@@ -190,14 +190,10 @@ class Signal extends InboxNetwork with HelperWatch {
   Future<bool> keptHere(AppState app) async => await _file.exists() || await Directory('$_dir/avatars').exists();
 
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac), else fetched
-  /// (lib/inbox/helper_store.dart); the phone's native libraries on Android.
+  /// (lib/inbox/helper_store.dart), as it always is on Android.
   Future<SignalLink?> _process() async {
     String? binary;
-    if (PlatformInfo.isAndroid) {
-      try {
-        binary = await const MethodChannel('ghost_messaging/sms').invokeMethod<String>('helperPath', {'name': 'signalsidecar'});
-      } catch (_) {}
-    } else if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
+    if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
       // Beside the app where this copy carries it (and, in a build of one's own, where helperPlace says), else fetched
       // and held to its pin (lib/inbox/helper_store.dart).
       binary = await HelperStore.instance.locate('signal', beside: [?helperPlace('signal-sidecar', env: 'GHOST_SIGNALSIDECAR')]);
@@ -205,10 +201,8 @@ class Signal extends InboxNetwork with HelperWatch {
     if (binary == null || !File(binary).existsSync()) return null;
     await Directory(_dir).create(recursive: true);
     try {
-      // On the phone libsignal needs Android's shared C++ library, which goes beside the helper
-      // (tool/build-signalsidecar.sh): the helper is started with its folder on the library path.
-      final env = PlatformInfo.isAndroid ? {'LD_LIBRARY_PATH': File(binary).parent.path} : null;
-      return _ProcessLink(await Process.start(binary, ['--dir', _dir], environment: env));
+      final (program, args) = helperCommand(binary, ['--dir', _dir]);
+      return _ProcessLink(await Process.start(program, args));
     } catch (_) {
       return null;
     }

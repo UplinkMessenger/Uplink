@@ -125,7 +125,7 @@ void main() {
     expect(asked, 1);
     expect(find.byKey(const ValueKey('helper-fetching')), findsOneWidget);
     expect(find.text('Downloading…'), findsOneWidget);
-    expect(find.text('25% of what Signal needs on this computer'), findsOneWidget);
+    expect(find.text('25% of what Signal needs on this device'), findsOneWidget);
     expect(find.text('Sign in'), findsNothing, reason: 'signing in waits for the helper');
 
     // The connection drops: the page offers to try again, and a press asks again.

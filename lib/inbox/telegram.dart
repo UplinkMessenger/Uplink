@@ -12,7 +12,6 @@ import 'inbox.dart';
 import 'kept_writer.dart';
 import 'helper_store.dart';
 import 'td_json.dart';
-import 'android_adapter.dart';
 
 /// Telegram, as a Telegram app: TDLib (Telegram's own client library, lib/inbox/td_json.dart) signed in to the
 /// person's account, its private chats and groups in a tab of the list, and replies sent from here.
@@ -166,11 +165,6 @@ class Telegram extends InboxNetwork {
     if (!configured) return;
     // TDLib is started only for someone who began signing in: until then the app does not load it at all.
     if (!app.flag('tg_used', fallback: false)) {
-      if (PlatformInfo.isAndroid && kReleaseMode && await AndroidAdapter.path('tdjson') == null) {
-        _state = InboxState.unavailable;
-        notifyListeners();
-        return;
-      }
       _state = InboxState.signedOut;
       notifyListeners();
       return;
@@ -197,11 +191,6 @@ class Telegram extends InboxNetwork {
 
   /// TDLib where this copy of the app carries it, else fetched and held to its pin (lib/inbox/helper_store.dart).
   static Future<TdTransport?> _tdlib() async {
-    if (PlatformInfo.isAndroid) {
-      final library = await AndroidAdapter.path('tdjson');
-      if (library != null) return TdJson.start(fetched: library);
-      if (kReleaseMode) return null;
-    }
     if (!kReleaseMode) {
       final carried = await TdJson.start();
       if (carried != null) return carried;

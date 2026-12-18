@@ -37,6 +37,7 @@ case "$want" in
     echo "ok $out/windows/$name-sidecar.exe"
     ;;
   android)
+    # -buildvcs=false: the commit stays out of the file, so a phone fetches it again only when its source changed.
     # -checklinkname=0: on Android, pion's WebRTC (the Discord helper's voice) lists the phone's network interfaces
     # through github.com/wlynxg/anet, which reaches net's own interface cache by go:linkname, and Go refuses that link
     # unless told (0.13.68's first Android build stopped on "invalid reference to net.zoneCache").
@@ -48,7 +49,7 @@ case "$want" in
     [ "${3:-}" = --ship ] && dest="$root/android/app/src/main/jniLibs/arm64-v8a"
     mkdir -p "$dest"
     (cd "$src" && CGO_ENABLED=1 CC="$tc/aarch64-linux-android29-clang" CXX="$tc/aarch64-linux-android29-clang++" \
-      GOOS=android GOARCH=arm64 go build -trimpath "-ldflags=-s -checklinkname=0" -o "$dest/lib${name}sidecar.so" .)
+      GOOS=android GOARCH=arm64 go build -buildvcs=false -trimpath "-ldflags=-s -checklinkname=0" -o "$dest/lib${name}sidecar.so" .)
     echo "ok $dest/lib${name}sidecar.so"
     ;;
   *) echo "x unknown target $want" >&2; exit 2 ;;

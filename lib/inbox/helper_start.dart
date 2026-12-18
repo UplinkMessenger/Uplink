@@ -39,6 +39,11 @@ String? helperPlace(
   return null;
 }
 
+/// How the helper at [binary] is run with [args]. Android 10 and later refuse to run a program from an app's own folder,
+/// where a fetched one is (lib/inbox/helper_store.dart), but let the system's linker load one from there and run it.
+(String, List<String>) helperCommand(String binary, List<String> args, {bool? android}) =>
+    android ?? PlatformInfo.isAndroid ? ('/system/bin/linker64', [binary, ...args]) : (binary, args);
+
 /// Deletes the files a network brought down and the copies of those sent through it, in its folder [dir], as it is
 /// signed out of (Matt, 2026-12-11). What the network holds is untouched.
 Future<void> forgetHelperFiles(String dir) async {
@@ -161,7 +166,8 @@ class HelperSeal {
 
   /// Runs the helper at [binary] with its session in [dir], handing it [key] where there is one.
   static Future<Process> start(String binary, String dir, {Uint8List? key}) async {
-    final p = await Process.start(binary, ['--dir', dir], environment: key == null ? null : environment);
+    final (program, args) = helperCommand(binary, ['--dir', dir]);
+    final p = await Process.start(program, args, environment: key == null ? null : environment);
     if (key != null) p.stdin.writeln(line(key));
     return p;
   }

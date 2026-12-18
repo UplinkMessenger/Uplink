@@ -49,8 +49,8 @@ android {
     // "I am okay with the trim").
     packaging { jniLibs { useLegacyPackaging = true; excludes += listOf("lib/armeabi-v7a/**", "lib/armeabi/**", "lib/x86/**", "lib/x86_64/**") } }
 
-    // Optional adapters ship in separately installed APKs. Exclude old
-    // --ship output as well, even on incremental builds.
+    // The other networks' helpers are fetched by the app (lib/inbox/helper_store.dart), not carried in it: what an
+    // earlier --ship build left is kept out, even of an incremental build.
     packaging { jniLibs {
         excludes += listOf("lib/**/libtdjson.so", "lib/**/libsignalsidecar.so", "lib/**/libwhatsappsidecar.so", "lib/**/libmatrixsidecar.so", "lib/**/libmessengersidecar.so", "lib/**/libinstagramsidecar.so", "lib/**/libdiscordsidecar.so", "lib/**/libtwittersidecar.so", "lib/**/libslacksidecar.so", "lib/**/libteamssidecar.so", "lib/**/libgooglechatsidecar.so")
     } }

@@ -11,7 +11,6 @@ import '../app_seen.dart';
 import '../files/received_file.dart';
 import '../platform_info.dart';
 import 'helper_store.dart';
-import 'android_adapter.dart';
 import 'office_flutter.dart';
 import 'office_wire.dart';
 
@@ -64,15 +63,12 @@ abstract class OfficeBridge extends InboxNetwork {
     if (clientId.isEmpty) return;
     _error = null;
     try {
-      final path = PlatformInfo.isAndroid
-          ? await AndroidAdapter.path(id)
-          : await HelperStore.instance.locate(
-              id,
-              beside: [
-                if (!kReleaseMode && !HelperStore.instance.offers(id))
-                  '${Directory.current.path}/build/adapters/$id-sidecar${PlatformInfo.isWindows ? ".exe" : ""}',
-              ],
-            );
+      final path = await HelperStore.instance.locate(
+        id,
+        beside: [
+          if (!kReleaseMode && !HelperStore.instance.offers(id)) '${Directory.current.path}/build/adapters/$id-sidecar${PlatformInfo.isWindows ? ".exe" : ""}',
+        ],
+      );
       if (_disposed) return;
       if (path == null) {
         _error = HelperStore.instance.error(id) ?? '$name is unavailable in this build.';
@@ -225,10 +221,7 @@ abstract class OfficeBridge extends InboxNetwork {
   }
 
   @override
-  Future<List<InboxContact>> findPeople(String query) async => [
-    ...await super.findPeople(query),
-    if (id == 'teams') ...await _people('find', query),
-  ];
+  Future<List<InboxContact>> findPeople(String query) async => [...await super.findPeople(query), if (id == 'teams') ...await _people('find', query)];
   @override
   Future<List<InboxContact>> lookupPeople(String query, {String? scope}) => _people('lookup', query);
   Future<List<InboxContact>> _people(String op, String query) async {
@@ -309,8 +302,7 @@ class TeamsBridge extends OfficeBridge implements TeamsConnection {
 }
 
 class GoogleChatBridge extends OfficeBridge implements GoogleChatConnection {
-  GoogleChatBridge({String clientId = const String.fromEnvironment('GHOST_GCHAT_CLIENT_ID')})
-    : super('googlechat', 'Google Chat', clientId);
+  GoogleChatBridge({String clientId = const String.fromEnvironment('GHOST_GCHAT_CLIENT_ID')}) : super('googlechat', 'Google Chat', clientId);
   @override
   Future<String?> begin() async => await _ask('begin') as String?;
   @override

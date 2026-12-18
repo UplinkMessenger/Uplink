@@ -36,10 +36,11 @@ if [ "$want" = android ]; then
   dest="$out/android"
   [ "$2" = --ship ] && dest="$root/android/app/src/main/jniLibs/arm64-v8a"
   mkdir -p "$dest"
+  # The C++ library libsignal needs, which a phone does not have, is linked into the helper, so there is one file to
+  # fetch: libsignalgo asks for it by the name the NDK gives the shared one, which names the static one here.
+  mkdir -p "$out/cxx" && echo 'INPUT(-lc++_static -lc++abi)' > "$out/cxx/libc++.so"
   (cd "$root/sidecar/signal" && CGO_ENABLED=1 CC="$tc/aarch64-linux-android29-clang" CXX="$tc/aarch64-linux-android29-clang++" \
-    CGO_LDFLAGS="-L$lib/target/aarch64-linux-android/release" GOOS=android GOARCH=arm64 go build $flags -o "$dest/libsignalsidecar.so" .)
-  # libsignal needs Android's shared C++ library, which a phone does not have: it goes beside the helper, and the app
-  # starts the helper with LD_LIBRARY_PATH on that folder (lib/inbox/signal.dart).
-  cp "$(dirname "$tc")/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$dest/libc++_shared.so"
-  echo "ok $dest/libsignalsidecar.so (and libc++_shared.so)"
+    CGO_LDFLAGS="-L$out/cxx -L$lib/target/aarch64-linux-android/release" GOOS=android GOARCH=arm64 go build -buildvcs=false $flags -o "$dest/libsignalsidecar.so" .)
+  rm -f "$dest/libc++_shared.so"
+  echo "ok $dest/libsignalsidecar.so"
 fi

@@ -27,6 +27,6 @@ if [ "$want" = android ]; then
   [ "$2" = --ship ] && dest="$root/android/app/src/main/jniLibs/arm64-v8a"
   mkdir -p "$dest"
   (cd "$root/sidecar/whatsapp" && CGO_ENABLED=1 CC="$tc/aarch64-linux-android29-clang" CXX="$tc/aarch64-linux-android29-clang++" \
-    GOOS=android GOARCH=arm64 go build $flags -o "$dest/libwhatsappsidecar.so" .)
+    GOOS=android GOARCH=arm64 go build -buildvcs=false $flags -o "$dest/libwhatsappsidecar.so" .)
   echo "ok $dest/libwhatsappsidecar.so"
 fi

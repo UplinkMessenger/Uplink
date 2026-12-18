@@ -7,7 +7,6 @@ import '../claude/claude_network.dart';
 import '../kept_lists.dart';
 import '../store_build.dart';
 import 'account_helper.dart';
-import 'android_adapter.dart';
 import 'bluesky.dart';
 import 'office_bridge.dart';
 import 'inbox_models.dart';
@@ -585,7 +584,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   String? get helperName => null;
 
   /// Its helper is not on this computer yet and would be fetched first: switching it on downloads it.
-  bool get wanting => helperName != null && state == InboxState.unavailable && (AndroidAdapter.offers(helperName) || HelperStore.instance.offers(helperName!));
+  bool get wanting => helperName != null && state == InboxState.unavailable && HelperStore.instance.offers(helperName!);
 
   /// Its helper keeps ending on this device (lib/inbox/helper_watch.dart): [error] says so, signed in or not.
   bool get troubled => false;

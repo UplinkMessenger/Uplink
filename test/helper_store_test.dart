@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart' show fetchFileInto;
+import 'package:ghost_messaging/inbox/helper_start.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 
 /// The helpers a computer fetches (lib/inbox/helper_store.dart; Matt, 2026-12-11: "make them download into the app"):
@@ -43,6 +44,22 @@ void main() {
   tearDown(() async {
     await server.close(force: true);
     await root.delete(recursive: true);
+  });
+
+  // Matt, 2026-12-18: "I just want them to download inside the app not a external APK".
+  test('an Android phone fetches the helpers its release names, and runs them through the linker', () async {
+    final sha = sha256.convert(helper).toString();
+    final pins = androidPins('signal:libsignalsidecar.so:0123456789ab:$sha:${helper.length},tdjson:libtdjson.so:0123456789ab:short:5,../x:libx.so:0123456789ab:$sha:5');
+    expect(pins.keys, ['android-arm64/signal'], reason: 'what is not a pin is left out');
+    expect(androidPins(''), isEmpty);
+    final s = store(pins: pins, platform: 'android-arm64');
+    final path = await s.ensure('signal');
+    expect(path, '${root.path}/signal/$sha/libsignalsidecar.so');
+    expect(await s.ensure('signal'), path);
+    expect(asked, 1, reason: 'the same helper in the next release is not fetched again');
+    final (program, args) = helperCommand(path!, ['--dir', 'd'], android: true);
+    expect([program, ...args], ['/system/bin/linker64', path, '--dir', 'd']);
+    expect(helperCommand(path, ['--dir', 'd'], android: false).$1, path);
   });
 
   test('a helper is fetched once, kept under its SHA-256, and can be run', () async {

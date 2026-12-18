@@ -28,7 +28,6 @@ import '../inbox/bluesky.dart';
 import '../inbox/alerts.dart';
 import '../claude/claude_network.dart' show ClaudeNetwork;
 import '../inbox/helper_store.dart';
-import '../inbox/android_adapter.dart';
 import '../inbox/inbox.dart';
 import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, workspacesOf;
 import '../inbox/mastodon.dart';
@@ -1864,14 +1863,8 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
           ),
         ] else if (fetching != null)
           // What it runs on is being fetched (lib/inbox/helper_store.dart): signing in waits for it.
-          SettingRow(key: const ValueKey('helper-fetching'), icon: _icon(Lucide.download), label: 'Downloading…', hint: Text('{percent}% of what {name} needs on this computer'.tf({'percent': '${(fetching * 100).round()}', 'name': n.name})), disabled: true)
-        else if (n.state == InboxState.unavailable && n.wanting && AndroidAdapter.offers(n.helperName)) ...[
-          SettingRow(icon: _icon(Lucide.download), label: 'Install ${n.name} adapter',
-              hint: const Text('Finish installing in Android, then come back here.'),
-              onPress: () => Sms.instance.openLink(AndroidAdapter.url(n.helperName!))),
-          SettingRow(icon: _icon(Lucide.arrowRight), label: 'Check installation',
-              onPress: () => unawaited(Inbox.instance.enable(n))),
-        ] else if (n.state == InboxState.unavailable && n.wanting)
+          SettingRow(key: const ValueKey('helper-fetching'), icon: _icon(Lucide.download), label: 'Downloading…', hint: Text('{percent}% of what {name} needs on this device'.tf({'percent': '${(fetching * 100).round()}', 'name': n.name})), disabled: true)
+        else if (n.state == InboxState.unavailable && n.wanting)
           // The fetch failed (the footer says why): asked for again.
           SettingRow(key: const ValueKey('helper-retry'), icon: _icon(Lucide.download), label: 'Try the download again', onPress: () => unawaited(Inbox.instance.enable(n)))
         else if (n.state == InboxState.unavailable)

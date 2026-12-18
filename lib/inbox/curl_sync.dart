@@ -378,7 +378,8 @@ class CurlSync {
     if (at <= already && already > 0) return;
 
     // Not started yet (a plugin switched off, or never started): switch it on so its helper runs, then sign in.
-    if (!n.enabled && n.helperName != null) return;
+    // Discord's alone: the others wait for their switch on this device.
+    if (!n.enabled && n.helperName != null && n.id != 'discord') return;
     if (n.state == InboxState.unavailable) await Inbox.instance.enable(n);
     // A helper just started takes a moment to say it is up: wait for it, rather than give up on this entry until the
     // next pull (the reason a synced Discord never signed in on a phone, 2026-11-21).

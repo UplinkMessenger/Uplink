@@ -644,7 +644,7 @@ void main() {
   // Matt, 2026-11-28 (GMFB-69): "I'm logged into discord on my phone and other accounts but it's not logging me in on
   // my desktop account". A device settles every network it finds no session of off at its first start, and the sync
   // took that for the person's own switch.
-  test('a disabled helper waits for the local plugin switch even when a sibling is ready', () async {
+  test('Discord settled off by the app itself is signed in with what the account keeps; switched off by the person on another device it is not', () async {
     final keys = NetKeys.generate();
     final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
     await hub.start();
@@ -673,10 +673,7 @@ void main() {
     expect(helper.signIns, isEmpty, reason: 'switched off by the person on another device: left off');
     elsewhere = false;
     await sync.pull();
-    expect(helper.signIns, isEmpty, reason: 'the helper is still disabled here');
-    app.set('inbox_on_discord', 'on');
-    await sync.pull();
-    expect(helper.signIns, [{'token': 'phone-token'}]);
+    expect(helper.signIns, [{'token': 'phone-token'}], reason: 'off only because the app settled it: signed in');
   });
 
   // Matt, 2026-11-28: "it's switched on it just says sign in". One try was all a synced sign-in ever got on a device:

@@ -17,7 +17,7 @@ out="$root/build/matrix-sidecar"
 want=${1:-mac}
 flags="-trimpath -tags goolm -ldflags=-s"
 # build GOOS GOARCH OUT [CC]: CGO only where a C compiler is given.
-build() { (cd "$root/sidecar/matrix" && if [ -n "$4" ]; then export CGO_ENABLED=1 CC="$4"; else export CGO_ENABLED=0; fi && GOOS="$1" GOARCH="$2" go build $flags -o "$3" .); }
+build() { (cd "$root/sidecar/matrix" && if [ -n "$4" ]; then export CGO_ENABLED=1 CC="$4"; else export CGO_ENABLED=0; fi && GOOS="$1" GOARCH="$2" go build $(if [ "$1" = android ]; then echo -buildvcs=false; fi) $flags -o "$3" .); }
 if [ "$want" = mac ] || [ "$want" = all ]; then
   mkdir -p "$out/mac"
   build darwin arm64 "$out/mac/matrix-sidecar"

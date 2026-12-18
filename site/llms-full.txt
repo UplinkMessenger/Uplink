@@ -4411,7 +4411,7 @@ Choose a service under **Settings › Connections** or in Plugins. Press **Conne
 
 None of them is an official Uplink connection: each signs in the way that network's own website or app does. Some don't allow other apps at all, and those show a warning you agree to first.
 
-On a computer, Uplink downloads the selected adapter and checks it before use. If it fails, try the download again. On supported Android builds, choose **Install**, finish installing the matching adapter in Android, then return and choose **Check installation**. Android manages the separate package. You can uninstall it from system settings.
+On a computer or an Android phone, Uplink downloads the selected adapter itself and checks it before use. If it fails, try the download again. Disconnecting removes it.
 
 Your texts, with Google Messages and its RCS chats, are separate: see [Texts and conversations](https://uplinkmessenger.com/docs/texts/).
 

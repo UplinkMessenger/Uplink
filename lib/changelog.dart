@@ -25,6 +25,11 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.12', '2026-12-18', [
+    'On Android, Discord, Signal, Telegram and your other networks work again after an update. Uplink downloads the adapter each one needs, with no separate APK to install.',
+    'A Discord sign-in from your other devices signs you in here too.',
+    'Channel groups you collapse in a Discord server, Slack workspace or circle stay collapsed.',
+  ]),
   ReleaseNotes('0.14.11', '2026-12-18', [
     'Local AI now has the same Uplink starters as Claude and Codex: build a plugin, add a feature, fix a bug or use the SDK, with a guide to Uplink\'s code included.',
     'Local AI\'s tabs, icons and labels are green to match it.',

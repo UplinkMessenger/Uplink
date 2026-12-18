@@ -462,15 +462,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   Uint8List? _sealKey;
 
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac, the program's
-  /// folder on Windows and Linux), else fetched (lib/inbox/helper_store.dart); the phone's native libraries on Android.
+  /// folder on Windows and Linux), else fetched (lib/inbox/helper_store.dart), as it always is on Android.
   Future<HelperLink?> _process() async {
     String? binary;
     final h = service.helper;
-    if (PlatformInfo.isAndroid) {
-      try {
-        binary = await const MethodChannel('ghost_messaging/sms').invokeMethod<String>('helperPath', {'name': '${h}sidecar'});
-      } catch (_) {}
-    } else if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
+    if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
       // Beside the app where this copy carries it (and, in a build of one's own, where helperPlace says), else fetched
       // and held to its pin (lib/inbox/helper_store.dart).
       binary = await HelperStore.instance.locate(h, beside: [?helperPlace('$h-sidecar', env: 'GHOST_${h.toUpperCase()}SIDECAR')]);

@@ -8,9 +8,11 @@
 ///   believed: a server that answers with anything else is answered with a refusal, and nothing of it is run.
 /// - **Where it is kept** is the app's own folder on the computer (`helpers/<name>/<sha256>/`), so an update of the app
 ///   leaves it in place, and a helper that did not change between two releases is not fetched again.
-/// - **Computers only.** A phone runs a helper only from inside its APK (Android 10 and later refuse to run a program
-///   from an app's own folder), an iPhone runs none, and a browser has no files: [here] is null on all three, and
-///   nothing is offered.
+/// - **Computers and Android.** An Android phone fetches them too, into the app, with nothing installed beside it (Matt,
+///   2026-12-18: "I just want them to download inside the app not a external APK"). Its pins are those of the helpers
+///   built with the release ([androidPins], tool/release.mjs), and it runs them through the system's linker
+///   ([helperCommand], lib/inbox/helper_start.dart). An iPhone runs none, and a browser has no files: [here] is null
+///   on both, and nothing is offered.
 /// - Release adapters must have a pin. Local development builds can use a sibling binary.
 library;
 
@@ -42,6 +44,16 @@ class HelperPin {
   final int bytes;
 }
 
+/// The helpers built with this Android release, as tool/release.mjs names them to the build:
+/// `<name>:<file>:<version>:<sha256>:<bytes>`, one after another with commas. Anything else in it is left out.
+Map<String, HelperPin> androidPins([String words = const String.fromEnvironment('UPLINK_ANDROID_HELPERS')]) {
+  final one = RegExp(r'^([a-z]+):(lib[a-z]+\.so):([0-9a-f]{12}):([0-9a-f]{64}):([1-9][0-9]*)$');
+  return {
+    for (final w in words.split(','))
+      if (one.firstMatch(w) case final m?) 'android-arm64/${m[1]}': HelperPin(file: m[2]!, version: m[3]!, sha256: m[4]!, bytes: int.parse(m[5]!)),
+  };
+}
+
 /// Fetches [url] into [path]`.part`, going on from what an earlier try left ([fetchFileInto]'s shape): a test gives
 /// its own.
 typedef HelperFetch = Future<void> Function(String url, String path, {int? most, required void Function(int got, int? whole) got, required bool Function() stop});
@@ -49,7 +61,7 @@ typedef HelperFetch = Future<void> Function(String url, String path, {int? most,
 class HelperStore extends ChangeNotifier {
   /// Nothing is read or fetched here: a test gives its own [pins], [root], [platform] and [fetch].
   HelperStore({Map<String, HelperPin>? pins, Directory? root, String? platform, String? base, HelperFetch? fetch})
-      : _pins = pins ?? helperPins,
+      : _pins = pins ?? (PlatformInfo.isAndroid ? androidPins() : helperPins),
         _root = root,
         _platform = platform,
         _base = base ?? '$backendUrl/helpers',
@@ -69,10 +81,10 @@ class HelperStore extends ChangeNotifier {
   final _part = <String, double>{};
   final _errors = <String, String>{};
 
-  /// What kind of computer this is, as a pin's key names it; null on a phone or in a browser, where nothing is fetched.
+  /// What kind of device this is, as a pin's key names it; null on an iPhone or in a browser, where nothing is fetched.
   static String? get here {
     if (kIsWeb) return null;
-    final os = PlatformInfo.isMacOS ? 'mac' : (PlatformInfo.isWindows ? 'windows' : (PlatformInfo.isLinux ? 'linux' : null));
+    final os = PlatformInfo.isMacOS ? 'mac' : (PlatformInfo.isWindows ? 'windows' : (PlatformInfo.isLinux ? 'linux' : (PlatformInfo.isAndroid ? 'android' : null)));
     if (os == null) return null;
     // The Dart runtime says what it was built for ('... on "macos_arm64"'): the processor this copy of the app runs as.
     return '$os-${PlatformInfo.runtimeVersion.contains('arm64') ? 'arm64' : 'x64'}';
@@ -80,8 +92,11 @@ class HelperStore extends ChangeNotifier {
 
   String? get _here => _platform ?? here;
 
-  /// The helpers' folder: the one given, else `helpers` in the app's own folder on this computer.
-  Directory get root => _root ??= Directory('${DeskStore.defaultDir().path}${PlatformInfo.pathSeparator}helpers');
+  /// The helpers' folder: the one given, else `helpers` in the app's own folder on this computer; on Android, in the
+  /// part of the app's storage its backups leave out.
+  Directory get root => _root ??= PlatformInfo.isAndroid
+      ? Directory('${Directory.systemTemp.parent.path}/no_backup/helpers')
+      : Directory('${DeskStore.defaultDir().path}${PlatformInfo.pathSeparator}helpers');
 
   /// What this build asks [name] to be on this computer, or null where it names none.
   HelperPin? pin(String name) {
@@ -187,8 +202,11 @@ class HelperStore extends ChangeNotifier {
   /// Lets the file at [path] be run, where it can't be yet. Windows asks nothing of a file for that.
   static Future<void> _mayRun(String path) async {
     if (PlatformInfo.isWindows || (await FileStat.stat(path)).mode & 0x49 == 0x49) return;
-    // By its whole path: the bare name is looked for wherever PATH says.
-    final r = await Process.run('/bin/chmod', ['755', path]);
+    // By its whole path: the bare name is looked for wherever PATH says. Android is moving to load only libraries no
+    // one can write to, so there it is read-only as well.
+    final r = PlatformInfo.isAndroid
+        ? await Process.run('/system/bin/chmod', ['555', path])
+        : await Process.run('/bin/chmod', ['755', path]);
     if (r.exitCode != 0) throw FileSystemException('Could not be made to run', path);
   }
 

@@ -39,7 +39,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { telegramDefines } from './telegram-defines.mjs';
 import { requireNotes } from './lib/notes.mjs';
-import { buildAdapter } from './lib/android_adapters.mjs';
+import { androidHelpers, helpersDefine } from './lib/android_helpers.mjs';
 import { requireGuards } from './lib/guards.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -216,11 +216,11 @@ say('> TDLib for the Telegram inbox');
 run('sh', [join(ROOT, 'tool/build-tdlib.sh'), 'android'], { cwd: ROOT });
 const telegram = telegramDefines();
 say(telegram.said);
-const adapters = ['signal','whatsapp','matrix','messenger','instagram','discord','twitter','slack']
-  .filter(name => existsSync(join(ROOT,'sidecar',name,'SOURCE_URL')));
-adapters.push('tdjson');
-const adapterFlag = '--dart-define=UPLINK_ANDROID_ADAPTERS=' + adapters.join(',');
-run('flutter', ['build', 'apk', '--release', '--target-platform', 'android-arm64', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, adapterFlag, ...telegram.args], { cwd: ROOT });
+// The networks' helpers built above, each named to the app by its SHA-256: it fetches one when its network is connected
+// (lib/inbox/helper_store.dart; Matt, 2026-12-18: "they should be built alongside releases", "download inside the app").
+const helpers = androidHelpers(ROOT);
+for (const h of helpers) say(`  ${h.name}: ${(h.bytes / 1e6).toFixed(1)} MB, ${h.sha256.slice(0, 12)}`);
+run('flutter', ['build', 'apk', '--release', '--target-platform', 'android-arm64', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, helpersDefine(helpers), ...telegram.args], { cwd: ROOT });
 const built = join(ROOT, 'build/app/outputs/flutter-apk/app-release.apk');
 if (!existsSync(built)) fail(`No APK at ${built}.`);
 // Under 200 MB, Signal's helper and all (Matt, 2026-11-16: "it's okay as long as our app bundle stays under 200mb").
@@ -254,14 +254,8 @@ if (existsSync(pinFile)) {
 const out = join(ROOT, 'build/release');
 mkdirSync(out, { recursive: true });
 copyFileSync(built, join(out, APK));
-const contents = capture('unzip',['-Z1',built]).split('\n');
-for (const name of adapters) {
-  const leaf = name==='tdjson' ? 'libtdjson.so' : `lib${name}sidecar.so`;
-  if (contents.some(f=>f.endsWith('/'+leaf))) fail(`Base APK contains ${name}`);
-  buildAdapter({sdk,buildTool,packageName:PACKAGE,version:versionCode,name,
-    folder:join(ROOT,'build',name==='tdjson'?'tdlib/android/arm64-v8a':`${name}-sidecar/android`),
-    target:join(out,'android-adapters'),signing:process.env.GHOSTMESSAGING_SIGNING || join(CONFIG,'signing.properties'),certificate:digest});
-}
+const contents = capture('unzip', ['-Z1', built]).split('\n');
+for (const h of helpers) if (contents.some((f) => f.endsWith('/' + h.file))) fail(`The APK carries ${h.name}'s helper, which it is to fetch.`);
 const bytes = readFileSync(join(out, APK));
 const info = {
   version: versionName,
@@ -294,7 +288,8 @@ box.logIn();
 const STAGE = '/tmp/ghost-messaging-stage';
 box.ssh(`rm -rf ${STAGE} && mkdir -p ${STAGE}`);
 say(`> Uploading (${(info.bytes / 1e6).toFixed(1)} MB)`);
-for (const name of adapters) box.rsync(['--progress'],join(out,'android-adapters',name+'.apk'),`${STAGE}/${name}.apk`);
+// The helpers first: no copy is told of an app whose helpers are not there yet. One published before is the same file.
+for (const h of helpers) box.rsync(['--progress'], h.path, `${STAGE}/${h.file}`);
 box.rsync(['--progress'], join(out, APK), `${STAGE}/${APK}`);
 box.rsync([], join(out, 'apk.json'), `${STAGE}/apk.json`);
 say('> Publishing');
@@ -306,10 +301,9 @@ SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
 stamp=$(date -u +%Y%m%d%H%M%S)
 $SUDO mkdir -p ${RELEASE} ${BACKUPS}
 if [ -f ${RELEASE}/apk.json ]; then $SUDO mkdir -p ${BACKUPS}/before-$stamp && $SUDO find ${RELEASE} -maxdepth 1 -type f -exec cp -p -t ${BACKUPS}/before-$stamp/ {} +; fi
-$SUDO mkdir -p ${RELEASE}/helpers/android/${versionCode}
-for name in ${adapters.join(' ')}; do
-  $SUDO install -m 644 -o root -g root ${STAGE}/$name.apk ${RELEASE}/helpers/android/${versionCode}/$name.apk
-done
+${helpers.map((h) => `[ "$(sha256sum ${STAGE}/${h.file} | cut -d' ' -f1)" = "${h.sha256}" ] || { echo "x ${h.file} arrived changed"; exit 1; }
+$SUDO mkdir -p ${RELEASE}/helpers/${h.name}/${h.sha256}
+[ -f ${RELEASE}/helpers/${h.name}/${h.sha256}/${h.file} ] || { $SUDO install -m 644 -o root -g root ${STAGE}/${h.file} ${RELEASE}/helpers/${h.name}/${h.sha256}/.new && $SUDO mv -f ${RELEASE}/helpers/${h.name}/${h.sha256}/.new ${RELEASE}/helpers/${h.name}/${h.sha256}/${h.file}; }`).join('\n')}
 $SUDO install -m 644 -o root -g root ${STAGE}/${APK} ${RELEASE}/.${APK}.new
 $SUDO mv -f ${RELEASE}/.${APK}.new ${RELEASE}/${APK}
 $SUDO install -m 644 -o root -g root ${STAGE}/apk.json ${RELEASE}/.apk.json.new
