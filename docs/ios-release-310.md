@@ -55,4 +55,10 @@ The ten data types below are linked to the user. None are used for tracking. Usa
 | User ID and device ID | App functionality and analytics |
 | Product interaction, performance data and other diagnostic data | Analytics |
 
-The app manifest covers seven types. The product page also accounts for messages shared in reports, screenshots attached to feedback and other user-submitted content. Recheck service-side processing and third parties before changing this inventory. [Apple’s data definitions](https://developer.apple.com/app-store/app-privacy-details/) explain which uses to include.
+Build 310’s app manifest covers seven types. The next build adds messages shared in reports, screenshots attached to feedback and other user-submitted content for app functionality, matching the published ten categories. Recheck service-side processing and third parties before changing this inventory. [Apple’s data definitions](https://developer.apple.com/app-store/app-privacy-details/) explain which uses to include.
+
+## Simulator follow-up for 310
+
+On an iPhone 17 Pro and a 13-inch iPad Pro running iOS 27.0, the store-configured client signed in to the two test accounts and restored each contact. With a local relay, username-only registration, two-way messaging, queued delivery across a relaunch, blocking, unblocking and both in-app deletion confirmations passed. An iPad circle, poll and vote also worked. The server removed both active accounts but retained prior usernames and synchronized records. Verify the server cleanup before release.
+
+A separate production reply sent during a full sign-out was missing after the recipient signed back in. Retest that path, including key rotation and delivery. The next build also skips the automatic Alpha Testers invitation visible in the production conversation view. These checks used simulator builds, so physical notification delivery and call media still need verification.
