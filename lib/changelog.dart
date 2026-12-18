@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.7', '2026-12-18', [
+    'On desktop, the Crystal Lake scene from sign-in now appears while Uplink starts and checks for updates. Downloads show the percentage complete.',
+    'Storage now lines up with the other entries in Settings.',
+  ]),
   ReleaseNotes('0.14.6', '2026-12-17', [
     'Drop lets you send text, links, photos and files to connected devices and verified friends with the plugin enabled.',
     'With Share Location enabled, use the pin in a friend chat to send a place or a wider area once. Choose whether to load a street map.',

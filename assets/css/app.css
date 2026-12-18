@@ -1535,3 +1535,8 @@ body:has(.app-headerPane) .app-statusScrim {
 :root[data-platform='desktop'] {
   --app-rail-ring: calc(var(--app-ring) * 0.86);
 }
+
+.launchProgress {
+  --glacier-accent-solid: #eff5ff;
+  --glacier-segment-track: rgba(255, 255, 255, 0.20);
+}

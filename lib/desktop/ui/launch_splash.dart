@@ -24,43 +24,72 @@ class LaunchSplash extends StatelessWidget {
 
   final ValueListenable<SplashStep> step;
 
-  /// How wide the logo is: 248 of the window's 300 (MainFlutterWindow.swift, splash.cpp), and 212 high of its 340,
-  /// with the words and a download's bar under it.
-  static const logoWidth = '15.5rem';
-
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    const white = Color(0xffffffff);
     return ColoredBox(
-      color: t.color('glacier-bg'),
-      child: Center(
-        child: ValueListenableBuilder<SplashStep>(
-          valueListenable: step,
-          builder: (context, now, _) => Column(mainAxisSize: MainAxisSize.min, children: [
-            // The logo turning (lib/art/loading_logo.dart; Matt, 2026-11-27: "update the update screen to use the
-            // loading_logo.mp4 and make it larger so it is visible"), in the page's ink and by itself: no tile behind
-            // it ("remove the uplink logo from the squircle on the loading page"). It is most of the window across
-            // ([logoWidth] of the splash's 300), where the still mark it replaces was 128 with air round it; it
-            // turns by itself, so nothing breathes it larger and smaller any more.
-            LoadingLogo(key: const ValueKey('splash-logo'), width: t.lenOf(logoWidth), color: t.color('app-ink')),
-            SizedBox(height: t.space(2)),
-            Text(
-              now.words,
-              key: const ValueKey('splash-words'),
-              textAlign: TextAlign.center,
-              style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2')),
-            ),
-            SizedBox(height: t.space(3)),
-            // Room for the bar always, so the words don't jump when a download starts.
-            SizedBox(
-              width: t.lenOf('10rem'),
-              height: t.lenOf('0.375rem'),
-              child: now.progress == null ? null : GlacierProgressBar(value: now.progress! * 100, ariaLabel: 'Downloading the update'),
-            ),
-          ]),
-        ),
-      ),
+      color: const Color(0xff06091b),
+      child: Center(child: FittedBox(
+        child: SizedBox(width: 300, height: 340, child: Stack(children: [
+          // Keep the landscape independent of progress ticks and the turning logo.
+          const Positioned.fill(child: RepaintBoundary(child: _CrystalLake())),
+          const Positioned(top: 68, left: 75.5, child: LoadingLogo(
+            key: ValueKey('splash-logo'), width: 149, color: white,
+          )),
+          Positioned(left: 16, right: 16, bottom: 28, child: ValueListenableBuilder<SplashStep>(
+            valueListenable: step,
+            builder: (context, now, _) {
+              final progress = now.progress;
+              return Column(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(height: 24, child: Center(child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(now.words, key: const ValueKey('splash-words'),
+                      style: pageText(t, 13, weight: 'semibold', color: white)),
+                    if (progress != null) ...[
+                      const SizedBox(width: 10),
+                      ExcludeSemantics(child: Text('${(progress * 100).round()}%',
+                        style: pageText(t, 12, weight: 'medium', color: const Color(0xffcdd6ff)))),
+                    ],
+                  ]),
+                ))),
+                const SizedBox(height: 10),
+                SizedBox(width: 198, height: 4, child: progress == null ? null : GlacierScope(
+                  classes: const {'launchProgress'},
+                  child: GlacierProgressBar(value: progress * 100, ariaLabel: 'Downloading the update'),
+                )),
+              ]);
+            },
+          )),
+        ])),
+      )),
     );
+  }
+}
+
+class _CrystalLake extends StatelessWidget {
+  const _CrystalLake();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget art(String name, double width, [double? height]) => Image.asset(
+      'assets/art/orbit/$name.webp', width: width, height: height, fit: BoxFit.fill,
+      cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
+      excludeFromSemantics: true,
+    );
+    return Stack(children: [
+      Positioned(top: 0, left: 0, child: art('crystal-lake', 300, 287)),
+      Positioned(top: 136, left: -9, child: art('island', 83)),
+      Positioned(top: 166, right: -17, child: art('east', 94)),
+      const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter, end: Alignment.bottomCenter,
+          colors: [Color(0x00060f38), Color(0x44060f38), Color(0xf5050a24), Color(0xff06091b)],
+          stops: [.67, .75, .84, 1],
+        ),
+      ))),
+    ]);
   }
 }
 

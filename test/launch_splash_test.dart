@@ -15,10 +15,6 @@ import 'support/list_harness.dart';
 /// The launch splash (lib/desktop/ui/launch_splash.dart; Matt, 2026-11-20): the logo, what it is doing, and a bar
 /// while an update comes down, in a window 300 by 340. Pictures in build/themes/launch-splash.
 ///
-/// The logo is the one that turns (lib/art/loading_logo.dart, test/loading_logo_test.dart), by itself and in the
-/// page's ink, most of the window across (Matt, 2026-11-27: "update the update screen to use the loading_logo.mp4 and
-/// make it larger so it is visible"; and of the tile it once stood in, the same day: "remove the uplink logo from the
-/// squircle on the loading page").
 /// The app's own letters, so the pictures say what the splash says.
 Future<void> _fonts() async {
   final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
@@ -34,17 +30,18 @@ void main() {
       final sheet = await loadSheet(tester);
       final step = ValueNotifier<SplashStep>((words: 'Checking for updates', progress: null));
       await pumpScreen(tester, sheet, LaunchSplash(step: step), AppState()..set('theme', dark ? 'dark' : 'light'), size: const Size(300, 340));
-      await filmShown(tester, find.byType(RawImage));
+      await filmShown(tester, find.descendant(of: find.byType(LoadingLogo), matching: find.byType(RawImage)));
+      for (final image in find.byType(Image).evaluate()) {
+        await filmShown(tester, find.descendant(of: find.byWidget(image.widget),
+          matching: find.byWidgetPredicate((w) => w is RawImage && w.image != null)));
+      }
       expect(find.text('Checking for updates'), findsOneWidget);
       expect(find.byType(GhostLogo), findsNothing, reason: 'no tile behind the logo');
-      final t = tester.element(find.byType(LaunchSplash)).tokens;
-      final logo = tester.widget<LoadingLogo>(find.byKey(const ValueKey('splash-logo')));
-      expect(logo.color, t.color('app-ink'), reason: 'the page\'s ink: the film is white, and the light page is too');
-      // Larger: 248 across where the still mark was 128, and the logo in it about 217 where it was 115.
+      expect(tester.widget<LoadingLogo>(find.byType(LoadingLogo)).color, const Color(0xffffffff));
       final box = tester.getRect(find.byType(LoadingLogo));
-      expect(box.size, Size(248, 248 / LoadingLogo.shape));
-      expect(box.width, greaterThan(300 * 0.8), reason: 'most of the window across');
-      // And it all still stands in the window, with room round it: the logo, the words, the bar's place.
+      expect(box.center.dx, 150);
+      expect(box.size, Size(149, 149 / LoadingLogo.shape));
+      expect(find.byType(GlacierProgressBar), findsNothing);
       final words = tester.getRect(find.byKey(const ValueKey('splash-words')));
       expect(box.left, greaterThanOrEqualTo(24));
       expect(box.top, greaterThanOrEqualTo(24));
@@ -52,21 +49,25 @@ void main() {
       expect(words.bottom, lessThanOrEqualTo(340 - 40), reason: 'the bar goes under the words');
       var drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
       drawn.keep('build/themes/launch-splash/checking-${dark ? 'dark' : 'light'}.png');
-      // Drawn in the ink on the page, and nothing of the film's black round it.
-      final page = t.color('glacier-bg');
-      final shares = drawn.shares(box, ink: logo.color, page: page);
-      expect(shares.ink, inInclusiveRange(0.15, 0.4), reason: '$shares');
-      expect(shares.page, inInclusiveRange(0.5, 0.85), reason: '$shares');
-      expect(shares.other, 0, reason: '$shares');
-      expect(drawn.not(Rect.fromLTWH(box.left, box.top, 40, 30), page), 0);
+      for (final name in ['crystal-lake', 'island', 'east']) {
+        expect(find.image(ResizeImage(AssetImage('assets/art/orbit/$name.webp'),
+          width: ({'crystal-lake': 300, 'island': 83, 'east': 94}[name]! * tester.view.devicePixelRatio).ceil())), findsOneWidget);
+      }
       step.value = (words: 'Downloading 0.9.38', progress: 0.42);
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Downloading 0.9.38'), findsOneWidget);
+      expect(find.text('42%'), findsOneWidget);
+      expect(tester.getRect(find.byKey(const ValueKey('splash-words'))).center.dy, words.center.dy);
       final bar = tester.getRect(find.byType(GlacierProgressBar));
       expect(bar.top, greaterThan(words.bottom));
       expect(bar.bottom, lessThanOrEqualTo(340 - 24));
       drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
       drawn.keep('build/themes/launch-splash/downloading-${dark ? 'dark' : 'light'}.png');
+      step.value = (words: 'Starting Uplink', progress: null);
+      await tester.pump();
+      expect(find.text('Starting Uplink'), findsOneWidget);
+      expect(find.text('42%'), findsNothing);
+      expect(find.byType(GlacierProgressBar), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }

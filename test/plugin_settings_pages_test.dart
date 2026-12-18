@@ -21,7 +21,7 @@ import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/world_tiles.dart' show loadWorldOverview;
-import 'package:glacier/glacier.dart' show GlacierSwitch;
+import 'package:glacier/glacier.dart' show GlacierContext, GlacierSwitch;
 
 import 'inbox_account_helper_test.dart' show FakeHelper;
 import 'support/list_harness.dart';
@@ -166,6 +166,15 @@ void main() {
     expect(editor, findsNothing);
   });
 
+  testWidgets('Storage uses the same icon sizing and label alignment as Privacy & security', (tester) async {
+    await ready();
+    await frame(tester, size: _wide, dark: true);
+    await openSettings(tester);
+    expect(tester.widget<SettingsSectionRow>(row('Storage')).accent, isNotNull);
+    double labelStart(String label) => tester.getTopLeft(find.descendant(of: row(label), matching: find.text(label))).dx;
+    expect(labelStart('Storage'), labelStart('Privacy & security'));
+  });
+
   testWidgets('Graphite applies hover immediately and keeps selection solid in every motion mode', (tester) async {
     await ready();
     await frame(tester, size: _wide, dark: true);
@@ -182,7 +191,10 @@ void main() {
     await mouse.moveTo(voice.centerLeft + const Offset(12, 0));
     await tester.pump();
     Color fill(String label) => tester.widget<ColoredBox>(find.descendant(of: surface(label), matching: find.byType(ColoredBox)).first).color;
-    expect(fill('Voice & video').toARGB32(), 0xff212123);
+    // Graphite takes its row hover from the selected palette.
+    final hover = tester.element(surface('Voice & video')).tokens.color('app-row-hover');
+    expect(hover.a, greaterThan(0));
+    expect(fill('Voice & video'), hover);
     expect(fill('Appearance'), isNot(fill('Voice & video')));
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.getRect(surface('Voice & video')), voice);
@@ -196,7 +208,7 @@ void main() {
     await settle(tester);
     await mouse.moveTo(voice.center);
     await tester.pump();
-    expect(fill('Voice & video').toARGB32(), 0xff212123);
+    expect(fill('Voice & video'), hover);
     await mouse.removePointer();
     await tester.tap(row('Notifications & sounds'));
     await settle(tester);

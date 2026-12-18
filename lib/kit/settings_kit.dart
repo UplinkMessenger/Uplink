@@ -56,7 +56,7 @@ Color? settingsAccent(Tokens t, [String? destination]) {
     'you' || 'conversations' || 'overview' => WalletHues.send,
     'security' || 'members' || 'friends-joining' => WalletHues.deposit,
     'alerts' || 'wallet' || 'invite' => WalletHues.wallet,
-    'voice' || 'spaces' => WalletHues.balances,
+    'voice' || 'spaces' || 'storage' => WalletHues.balances,
     'look' || 'plugins' => WalletHues.activity,
     'devices' || 'automod' => WalletHues.withdraw,
     'network' => WalletHues.network,

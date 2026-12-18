@@ -100,7 +100,7 @@ class StreetClient extends http.BaseClient {
     if (_closed || !allowed()) throw http.ClientException('Map closed');
     request.followRedirects = false;
     request.headers['User-Agent'] =
-        'UplinkMessenger/0.14.6 (+https://uplinkmessenger.com)';
+        'UplinkMessenger/0.14.7 (+https://uplinkmessenger.com)';
     final response = await _client
         .send(request)
         .timeout(const Duration(seconds: 12));

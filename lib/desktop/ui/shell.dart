@@ -8,7 +8,6 @@ import '../../ui/tldr_dashboard.dart' show TldrSwitch;
 import '../../ui/update_banner.dart';
 import '../desk.dart';
 import 'desk_settings.dart';
-import 'launch_splash.dart' show LaunchSplash;
 import 'wizard.dart';
 
 /// The Mac's frame, with a phone paired or on its own: the app's one frame (lib/ui/shell.dart), as the phone has it, with what is the
@@ -91,10 +90,7 @@ class _Nothing extends StatelessWidget {
         child: ListenableBuilder(
           listenable: scope.link,
           builder: (context, _) => Column(mainAxisSize: MainAxisSize.min, children: [
-            // The logo turning, as wide as the launch splash has it and in the page's ink as it is there
-            // (launch_splash.dart; lib/ui/shell.dart's PaneLogo says the rest), with the words as close under it.
-            // The ghost that stood here, 40 across, was the app's mark until 2026-11-27.
-            PaneLogo(width: t.lenOf(LaunchSplash.logoWidth), color: t.color('app-ink')),
+            PaneLogo(width: t.lenOf('15.5rem'), color: t.color('app-ink')),
             SizedBox(height: t.space(2)),
             Text('Choose a conversation', style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink-2'))),
             SizedBox(height: t.space(1)),
