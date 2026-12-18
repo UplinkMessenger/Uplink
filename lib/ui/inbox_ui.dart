@@ -68,6 +68,7 @@ import 'mention_field.dart' show mentionStyle;
 import 'profile_card.dart';
 import 'received_file_ui.dart';
 import 'composer_box.dart';
+import 'composer_effects.dart';
 import 'poof.dart';
 import 'sticker_picker.dart' show pickSticker;
 import 'reaction_stickers.dart';
@@ -2652,6 +2653,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                       enabled: files && _files.length < 10,
                       onImage: _pasted,
                       child: ComposerNewLine(controller: _text, child: TextSelectGestures(editableKey: _field, child: EditableText(
+                      inputFormatters: ComposerEffects.formatters(context, _field),
                       key: _field,
                       undoController: _undo,
                       selectionControls: GlacierTextSelectionControls(color: t.color('app-accent')),
