@@ -5,6 +5,7 @@ import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../art/plugin_icon.dart';
+import '../claude/assistant.dart';
 import '../claude/claude_dm.dart';
 import '../claude/claude_network.dart';
 import '../inbox/inbox.dart';
@@ -115,11 +116,11 @@ class AssistantTasks extends StatelessWidget {
     final terminal = layout == TaskLayout.terminal;
     final key = ValueKey((network.id, layout, filter));
     final ink = t.color('app-ink');
-    final accent = t.isDark
-        ? t.hueSwatch(network.assistant.isCodex ? 'blue' : 'coral')
-        : network.assistant.isCodex
-        ? const Color(0xFF235CC6)
-        : const Color(0xFFA44827);
+    final accent = switch (network.assistant) {
+      Assistant.local => t.isDark ? const Color(0xFF34C48A) : const Color(0xFF168364),
+      Assistant.codex => t.isDark ? t.hueSwatch('blue') : const Color(0xFF235CC6),
+      Assistant.claude => t.isDark ? t.hueSwatch('coral') : const Color(0xFFA44827),
+    };
     final rule = ink.withValues(alpha: .11);
     Widget tile(InboxMessage m, {bool featured = false}) => _Task(
       key: ValueKey('task-${m.id}'),
@@ -147,7 +148,7 @@ class AssistantTasks extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ClaudeMark(size: 42, assistant: network.assistant),
+                ClaudeMark(size: 42, assistant: network.assistant, color: network.assistant.isLocal ? accent : null),
                 const SizedBox(height: 18),
                 Text(
                   network.assistant.isLocal ? 'Ask a local model'.t : network.assistant.isCodex ? 'Give Codex a task'.t : 'Give Claude a task'.t,
@@ -179,7 +180,6 @@ class AssistantTasks extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (!network.assistant.isLocal) ...[
                 const SizedBox(height: 20),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 408),
@@ -215,7 +215,6 @@ class AssistantTasks extends StatelessWidget {
                     ],
                   ),
                 ),
-                ],
               ],
             ),
           ),

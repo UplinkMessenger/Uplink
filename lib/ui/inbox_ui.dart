@@ -2638,7 +2638,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           if (_n.canSendEmoji) EmojiSuggestions(suggester: _shortcodes),
           // The network's choices for what is written next (the Claude chat's model and effort).
           if (_n.picksIn(widget.chatId, thread: widget.thread) case final picks when picks.isNotEmpty)
-            InboxPicksRow(picks: picks, start: _n is ClaudeNetwork && !(_n as ClaudeNetwork).assistant.isLocal && widget.thread == null && _replying == null && _editing == null ? _startTask : null),
+            InboxPicksRow(picks: picks, start: _n is ClaudeNetwork && widget.thread == null && _replying == null && _editing == null ? _startTask : null),
           if (_editing == null && _files.isNotEmpty) _FilesStrip(files: _files, onRemove: (f) => setState(() => _files.remove(f))),
           if (widget.thread == null) ScheduledStrip(to: schedule),
           ComposerBox(

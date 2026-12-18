@@ -33,7 +33,13 @@ const claudeClay = Color(0xFFD97757);
 /// The ivory Claude's spark is drawn on, as its app's icon has it.
 const claudeIvory = Color(0xFFF0EEE6);
 const codexBlue = Color(0xFF2865DF);
-Color assistantColor(Assistant assistant) => assistant.isCodex ? codexBlue : claudeClay;
+/// Local AI's green, as its circle in Settings (WalletHues.deposit).
+const localGreen = Color(0xFF1FA971);
+Color assistantColor(Assistant assistant) => switch (assistant) {
+  Assistant.local => localGreen,
+  Assistant.codex => codexBlue,
+  Assistant.claude => claudeClay,
+};
 
 /// Claude's own mark, its spark: one path on a 24 by 24 square, from Simple Icons (simpleicons.org, CC0 1.0; read from
 /// its Iconify package as tool/company_marks.py reads the companies' marks). Matt, 2026-12-01: "make Claude use the
@@ -85,7 +91,7 @@ class ClaudeFace extends StatelessWidget {
           width: size,
           height: size,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: assistant.isCodex ? const Color(0xFFE5EEFF) : claudeIvory, shape: square ? BoxShape.rectangle : BoxShape.circle),
+          decoration: BoxDecoration(color: assistant.isLocal ? const Color(0xFFE2F5EC) : assistant.isCodex ? const Color(0xFFE5EEFF) : claudeIvory, shape: square ? BoxShape.rectangle : BoxShape.circle),
           child: ClaudeMark(size: size * .62, assistant: assistant),
         ),
       );

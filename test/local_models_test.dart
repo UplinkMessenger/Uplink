@@ -8,14 +8,19 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/claude/assistant.dart';
 import 'package:ghost_messaging/claude/claude_dm.dart';
 import 'package:ghost_messaging/claude/claude_network.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/claude/local_models.dart';
+import 'package:ghost_messaging/claude/uplink_project.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/ui/assistant_tasks.dart';
+import 'package:ghost_messaging/ui/claude_ui.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'support/list_harness.dart';
 
 class _Fake extends Ollama {
   final tags = <String>{};
   final turns = <List<Map<String, String>>>[];
+  final contexts = <int?>[];
   final finish = Completer<void>();
   @override
   Future<Set<String>> installed() async => tags;
@@ -27,8 +32,9 @@ class _Fake extends Ollama {
   }
 
   @override
-  Future<String> chat(String tag, List<Map<String, String>> messages) async {
+  Future<String> chat(String tag, List<Map<String, String>> messages, {int? context}) async {
     turns.add(messages);
+    contexts.add(context);
     return 'hello';
   }
 }
@@ -108,6 +114,23 @@ void main() {
     expect(dm.threadOf(other), isEmpty);
     expect(dm.owed, 0);
   });
+  test('a task naming Uplink gets the project guide as a system message, with room for it; others none', () async {
+    final dm = ClaudeDm(AppClaudeDmPort(null, Assistant.local));
+    final api = _Fake();
+    final runner = LocalRunner(dm, api)..start();
+    addTearDown(runner.stop);
+    dm.write("I'd like to build an Uplink plugin that sorts receipts", model: localModels.first.tag);
+    await Future<void>.delayed(Duration.zero);
+    expect(api.turns.last.first['role'], 'system');
+    expect(api.turns.last.first['content'], UplinkProject.guide(push: false, prs: false));
+    expect(api.turns.last.first['content'], contains('Pushing is disabled'));
+    expect(api.turns.last[1]['content'], contains('Uplink plugin'));
+    expect(api.contexts.last, 8192);
+    dm.write('Write a haiku about rain', model: localModels.first.tag);
+    await Future<void>.delayed(Duration.zero);
+    expect(api.turns.last.map((m) => m['role']), ['user']);
+    expect(api.contexts.last, isNull);
+  });
   for (final wide in [true, false]) {
     testWidgets(
       'model selector confirms, downloads and selects on ${wide ? 'desktop' : 'narrow'}',
@@ -137,6 +160,14 @@ void main() {
           size: size,
           theme: wide ? 'dark' : 'light',
         );
+        // The same Uplink starters as Claude and Codex, in Local AI's own green.
+        for (final starter in UplinkStarter.values) {
+          expect(find.byKey(ValueKey('starter-${starter.name}')), findsOneWidget);
+        }
+        final mark = tester.widget<AppIcon>(find.descendant(of: find.byKey(const ValueKey('starter-plugin')), matching: find.byType(AppIcon)).first);
+        expect(mark.color, wide ? const Color(0xFF34C48A) : const Color(0xFF168364));
+        expect(assistantColor(Assistant.local), localGreen);
+        if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/local-splash-$wide.png'));
         final chip = find.byKey(const ValueKey('pick-local-model'));
         expect(chip, findsOneWidget);
         expect(find.byKey(const ValueKey('pick-effort')), findsNothing);

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../l10n/words.dart';
 import 'claude_dm.dart';
+import 'uplink_project.dart';
 
 // Explicit Ollama library tags only. Never offer cloud aliases or arbitrary
 // user-supplied registries. Approximate downloads, not RAM requirements.
@@ -170,7 +171,7 @@ class Ollama {
     throw StateError('Download interrupted'.t);
   }
 
-  Future<String> chat(String tag, List<Map<String, String>> messages) async {
+  Future<String> chat(String tag, List<Map<String, String>> messages, {int? context}) async {
     if (!localModels.any((m) => m.tag == tag) ||
         !(await installed()).contains(tag)) {
       throw StateError('Choose an installed model first.'.t);
@@ -184,6 +185,7 @@ class Ollama {
       'model': tag,
       'messages': messages,
       'stream': true,
+      if (context != null) 'options': {'num_ctx': context},
     })) {
       answer.write(data['message']?['content'] ?? '');
       if (data['done'] == true && answer.toString().trim().isNotEmpty) {
@@ -291,7 +293,11 @@ class LocalRunner {
     var status = ClaudeTaskStatus.done;
     String answer;
     try {
-      answer = await api.chat(tag, [
+      // A task about Uplink gets the same project guide Claude and Codex get (UplinkProject), as a system message:
+      // the model can't read the checkout, push or open PRs from here.
+      final guide = UplinkProject.mentionedIn(root.text);
+      answer = await api.chat(tag, context: guide ? 8192 : null, [
+        if (guide) {'role': 'system', 'content': UplinkProject.guide(push: false, prs: false)},
         for (final m in turns)
           {
             'role': m.by == ClaudeBy.me ? 'user' : 'assistant',
