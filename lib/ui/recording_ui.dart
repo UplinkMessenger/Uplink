@@ -13,6 +13,8 @@ import 'package:glacier/glacier.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
+import '../art/lucide_more.dart';
+import 'hangout_screen.dart' show SpaceSplit;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../files/file_platform.dart';
@@ -27,53 +29,89 @@ import '../voice/scribe.dart';
 import '../voice/voice.dart';
 import 'common.dart';
 import 'followed_topics.dart';
-import 'recording_float.dart' show LevelMeter, showRecordingMixer, showRecordingPlayback;
+import 'recording_float.dart' show RecordingTimeline, LevelMeter, showRecordingMixer, showRecordingPlayback;
 import 'video_screen.dart';
 import '../l10n/words.dart';
 
-/// Reserve layout space for recording without covering call controls or shared screens.
+/// Chat and Studio share a single slot. Keep both mounted so switching doesn't
+/// discard a draft, the timeline position, or the current mixer settings.
 class RecordingStudio extends StatefulWidget {
-  const RecordingStudio({super.key, required this.visible, required this.enabled, required this.child});
-  final bool visible, enabled;
-  final Widget child;
+  const RecordingStudio({super.key, required this.child, required this.chat, this.preview, this.onPreviewStop, this.onPreviewStart});
+  final Widget child, chat;
+  final CallRecorder? preview;
+  final VoidCallback? onPreviewStop, onPreviewStart;
 
   @override
   State<RecordingStudio> createState() => _RecordingStudioState();
 }
 
 class _RecordingStudioState extends State<RecordingStudio> {
-  bool compact = false;
+  late bool studio = widget.preview != null || CallRecorder.instance.recording != null;
+
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-    final wide = box.maxWidth >= 820;
-    final side = wide && !compact;
-    final visible = widget.visible;
+  Widget build(BuildContext context) {
     final t = context.tokens;
-    final panel = DecoratedBox(
-      key: const ValueKey('recording-studio'),
-      decoration: BoxDecoration(color: t.color('app-paper'), border: BorderDirectional(
-        start: side ? BorderSide(color: t.color('app-rule')) : BorderSide.none,
-        bottom: side ? BorderSide.none : BorderSide(color: t.color('app-rule')),
-      )),
-      child: SafeArea(bottom: side, child: SingleChildScrollView(
-        primary: false,
-        child: RecordingBanner(enabled: widget.enabled, side: side,
-            toggle: wide ? () => setState(() => compact = !compact) : null),
-      )),
-    );
-    return Flex(direction: side ? Axis.horizontal : Axis.vertical, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (visible && !side) ConstrainedBox(constraints: BoxConstraints(maxHeight: box.maxHeight * .36), child: panel),
-      Expanded(key: const ValueKey('studio-call'), child: MediaQuery.removePadding(context: context, removeTop: visible && !side, child: widget.child)),
-      if (visible && side) SizedBox(width: 286, child: panel),
-    ]);
-  });
+    final rec = widget.preview ?? CallRecorder.instance;
+      final panel = ListenableBuilder(listenable: rec, builder: (context, _) {
+        final active = rec.recording != null && !rec.starting;
+        Widget segment(bool recording, String name, LucideIcon icon) {
+          final selected = studio == recording;
+          final color = t.color(selected ? 'app-ink' : 'app-ink-2');
+          return Expanded(child: Semantics(selected: selected, child: GlacierPressable(
+            semanticLabel: name,
+            onPressed: () {
+              FocusScope.of(context).unfocus();
+              setState(() => studio = recording);
+            },
+            builder: (context, state) => Container(
+              height: 38,
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(t.radius('md')),
+                color: selected ? t.color('app-paper') : state.hovered ? t.color('app-paper-3') : null),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                AppIcon(icon, size: 17, color: recording && active ? RecordingBanner.red : color),
+                const SizedBox(width: 7),
+                Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: color))),
+                if (recording && active) const Padding(padding: EdgeInsetsDirectional.only(start: 7),
+                  child: DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: RecordingBanner.red),
+                    child: SizedBox.square(dimension: 7))),
+              ]),
+            ),
+          )));
+        }
+        return ColoredBox(color: t.color('app-paper'), child: SafeArea(top: false, bottom: false, child: Column(children: [
+          Container(
+            constraints: const BoxConstraints(maxWidth: 360),
+            margin: const EdgeInsets.fromLTRB(12, 7, 12, 7),
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg'))),
+            child: Row(children: [segment(false, 'Chat', LucideMore.messageCircle), segment(true, 'Studio', Lucide.audioLines)]),
+          ),
+          Expanded(child: IndexedStack(index: studio ? 1 : 0, sizing: StackFit.expand, children: [
+            TickerMode(enabled: !studio, child: widget.chat),
+            TickerMode(enabled: studio, child: active
+                ? RecordingTimeline(key: ObjectKey(rec), recorder: rec, fullScreen: true, embedded: true,
+                    onClose: () => setState(() => studio = false),
+                    onStop: widget.onPreviewStop ?? () => RecordingBanner._stop(context))
+                : widget.onPreviewStart != null
+                    ? Center(child: GlacierPressable(semanticLabel: 'Start demo recording', onPressed: widget.onPreviewStart!,
+                        builder: (_, state) => Container(padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(color: RecordingBanner.red, borderRadius: BorderRadius.circular(10)),
+                          child: Text('Start demo recording', style: pageText(t, 15, color: const Color(0xFFFFFFFF))))))
+                    : const SingleChildScrollView(child: RecordingBanner(enabled: true, side: true, showConsent: false))),
+          ])),
+        ])));
+      });
+    return SpaceSplit(call: widget.child, studio: true,
+        chat: SizedBox(key: const ValueKey('recording-studio'), child: panel));
+  }
 }
 
 /// Transport, track levels and participation controls for the current call.
 class RecordingBanner extends StatefulWidget {
-  const RecordingBanner({super.key, this.enabled = false, this.side = false, this.toggle});
-  final VoidCallback? toggle;
+  const RecordingBanner({super.key, this.enabled = false, this.side = false, this.showConsent = true, this.consentOnly = false});
+  final bool showConsent, consentOnly;
   final bool enabled, side;
 
   static const red = Color(0xFFDD3A30);
@@ -169,16 +207,14 @@ class _RecordingBannerState extends State<RecordingBanner> {
         final mine = s.recording != null;
         final library = IconTap(icon: Lucide.folderOpen, label: 'Saved recordings', box: 40,
             onPressed: () => push(context, (_) => const RecordingsScreen()));
-        final toggle = IconTap(icon: side ? Lucide.chevronRight : Lucide.panelLeft,
-            label: side ? 'Compact studio' : 'Expand studio', box: 38, onPressed: widget.toggle);
         if (side) {
           lines.add(Row(children: [
             const AppIcon(Lucide.audioLines, size: 20, color: red),
             const SizedBox(width: 10),
             Expanded(child: Text('Recording Studio', style: pageText(t, t.fontSize('lg'), weight: 'bold', color: ink))),
-            if (widget.toggle != null) toggle,
           ]));
         }
+        if (!widget.consentOnly) {
         if (rec.finishing || rec.starting) {
           lines.add(Text(rec.finishing ? 'Saving the recording…' : 'Starting recording…',
               key: ValueKey(rec.finishing ? 'recording-saving' : 'recording-starting'), style: pageText(t, t.fontSize('sm'), color: ink)));
@@ -195,7 +231,6 @@ class _RecordingBannerState extends State<RecordingBanner> {
                     .copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
                 if (rec.recordingVideo) ...[const SizedBox(width: 6), AppIcon(Lucide.video, size: 16, color: muted)],
               ]),
-              if (!side && widget.toggle != null) toggle,
               button('Mixer', Lucide.slidersHorizontal, () => unawaited(showRecordingMixer(context))),
               button('Stop', Lucide.square, () => _stop(context), primary: true),
               IconTap(icon: Lucide.flag, label: 'Add marker', box: 38, onPressed: () {
@@ -228,7 +263,6 @@ class _RecordingBannerState extends State<RecordingBanner> {
           lines.add(wrap([
             SizedBox(width: side ? double.infinity : null, child: button('Record audio', Lucide.circleDot, () => start(false), primary: true)),
             if (CallRecorder.videoSupported) SizedBox(width: side ? double.infinity : null, child: button('Record video', Lucide.video, () => start(true))),
-            if (!side && widget.toggle != null) toggle,
             if (!side) library,
           ]));
           if (side) lines.add(note(s.channel.circle == null ? 'Saved on this device' : 'Saved here and in circle Files when available'));
@@ -237,8 +271,9 @@ class _RecordingBannerState extends State<RecordingBanner> {
           lines.add(Container(height: 1, color: t.color('app-rule')));
           lines.add(button('Saved recordings', Lucide.folderOpen, () => push(context, (_) => const RecordingsScreen())));
         }
-        if (!side && widget.toggle != null && !mine && !widget.enabled) lines.add(toggle);
+        }
         var consentIndex = side ? 1 : 0;
+        if (widget.showConsent) {
         for (final e in s.recordingsByOthers.entries) {
           final who = v.nameOf(e.value);
           final yes = s.agreed.contains(e.key), no = s.declined.contains(e.key);
@@ -260,6 +295,7 @@ class _RecordingBannerState extends State<RecordingBanner> {
               ]),
             ]),
           )));
+        }
         }
         if (lines.isEmpty) return const SizedBox.shrink();
         return Padding(

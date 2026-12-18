@@ -281,7 +281,9 @@ class _RecDotState extends State<_RecDot> with SingleTickerProviderStateMixin {
 
 /// The open panel: a video editor's timeline of the recording.
 class RecordingTimeline extends StatefulWidget {
-  const RecordingTimeline({super.key, required this.recorder, required this.onClose, this.navigator, this.fullScreen = false, this.onPlain});
+  const RecordingTimeline({super.key, required this.recorder, required this.onClose, this.navigator, this.fullScreen = false, this.onPlain, this.embedded = false, this.onStop});
+  final bool embedded;
+  final VoidCallback? onStop;
 
   /// A recording opened from a file: opens it in the app's video player instead ([showRecordingPlayback]'s `plain`).
   final VoidCallback? onPlain;
@@ -402,7 +404,7 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
           ];
           final levels = {...rec.meter.levels, _mixKey: _mixed(rec)};
           final app = AppState.maybeOf(context);
-          final mixer = _mixer ??= app?.choice(_viewPref, 'timeline') == 'mixer';
+          final mixer = _mixer ??= !widget.embedded && app?.choice(_viewPref, 'timeline') == 'mixer';
           final space = played != null ? played.recording.space : (Voice.instance.session?.channel.name ?? '');
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             // The header: the time as a timecode, what is recorded, the zoom, Live, Stop and the way out of the mixer.
@@ -410,6 +412,40 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(2), t.space(2)),
               color: _Studio.bar,
               child: LayoutBuilder(builder: (context, head) {
+                if (widget.embedded && live != null) {
+                  final tools = [
+                    _ToolButton(key: const ValueKey('recording-mark'), icon: Lucide.flag, label: 'Mark this moment',
+                        onPressed: () => live.mark()),
+                    if (!mixer) ...[
+                      _ToolButton(icon: Lucide.zoomOut, label: 'Zoom out', onPressed: () => setState(() => _perSecond = math.max(4, _perSecond / 1.5))),
+                      _ToolButton(icon: Lucide.zoomIn, label: 'Zoom in', onPressed: () => setState(() => _perSecond = math.min(160, _perSecond * 1.5))),
+                      if (_back > 0) _ToolButton(icon: Lucide.chevronRight, label: 'Live', onPressed: () => setState(() => _back = 0)),
+                    ],
+                    _ToolButton(key: const ValueKey('recording-view'), icon: mixer ? LucideMore.audioLines : LucideMore.slidersHorizontal,
+                      text: mixer ? 'Timeline' : 'Mixer', label: mixer ? 'Show the timeline' : 'Show the mixer',
+                      onPressed: () => setState(() => _mixer = !mixer)),
+                  ];
+                  final transport = Row(children: [
+                      const _RecDot(), const SizedBox(width: 8),
+                      Text(_timecode(elapsed), key: const ValueKey('recording-timecode'),
+                        style: pageText(t, 16, weight: 'bold', color: _Studio.ink, mono: true)),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text('${tracks.length - 1} tracks${live.recordingVideo ? ' · Video' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: small)),
+                      if (head.maxWidth >= 520) ...tools,
+                      const SizedBox(width: 12),
+                      GlacierPressable(key: const ValueKey('recording-stop'), semanticLabel: 'Stop recording',
+                        onPressed: widget.onStop, builder: (_, state) => Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(color: state.hovered ? const Color(0xFFB3261E) : _Studio.rec, borderRadius: BorderRadius.circular(9)),
+                          child: Row(children: [const AppIcon(Lucide.square, size: 13, color: Color(0xFFFFFFFF)),
+                            const SizedBox(width: 6), Text('Stop', style: pageText(t, 13, weight: 'bold', color: const Color(0xFFFFFFFF)))]))),
+                  ]);
+                  if (head.maxWidth >= 520) return transport;
+                  return Column(children: [
+                    transport,
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: tools),
+                  ]);
+                }
                 // On a phone the header keeps what it must: the time, the zoom, Stop and the way back.
                 final narrow = head.maxWidth < t.lenOf('34rem');
                 return Row(children: [
@@ -498,14 +534,17 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
             ),
             Container(height: 1, color: _Studio.edge),
             if (mixer)
-              Expanded(child: MixerView(key: const ValueKey('recording-mixer'), recorder: rec, tracks: tracks))
+              Expanded(child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(
+                primary: false,
+                child: SizedBox(height: math.max(210, box.maxHeight),
+                  child: MixerView(key: const ValueKey('recording-mixer'), recorder: rec, tracks: tracks)))))
             else
             Expanded(
               child: LayoutBuilder(builder: (context, box) {
                 final headerW = math.min(t.lenOf('12.5rem'), box.maxWidth * 0.42);
                 final rulerH = t.lenOf('1.6rem');
                 final rows = tracks.length;
-                final laneH = math.max(t.lenOf('2.5rem'), math.min(t.lenOf('3.75rem'), (box.maxHeight - rulerH) / rows));
+                final laneH = math.max(t.lenOf('2.5rem'), math.min(t.lenOf(widget.embedded ? '6rem' : '3.75rem'), (box.maxHeight - rulerH) / rows));
                 return SingleChildScrollView(
                   child: SizedBox(
                     height: rulerH + laneH * rows,

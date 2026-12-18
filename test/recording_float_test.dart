@@ -425,50 +425,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Studio can give space back to a running call and reopen', (tester) async {
-    final v = Voice.instance;
-    v.session = VoiceSession(channel: VoiceChannel.make('Friday hang'), route: _NoRoute(), media: _NoMedia(), name: 'Matt');
-    addTearDown(() => v.session = null);
+  testWidgets('Chat and Studio share a pane while video and the recording stay mounted', (tester) async {
     addTearDown(tester.view.reset);
     final h = await SpaceHarness.load(tester);
-    final studio = RecordingStudio(enabled: true, visible: true, child: TelegramCall(call: h.call()));
-    await h.shoot(tester, studio, 'studio', size: SpaceHarness.computer, dark: true, dir: '../build/themes/recording');
-    final call = find.byType(TelegramCall);
-    final original = tester.getSize(call);
-    expect(find.text('Recording Studio'), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('Compact studio'));
-    await tester.pump();
-    expect(tester.getSize(call).width, greaterThan(original.width));
-    await tester.tap(find.bySemanticsLabel('Expand studio'));
-    await tester.pump();
-    expect(tester.getSize(call), original);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('Studio reserves a side panel or a compact row without overlapping the call', (tester) async {
-    final v = Voice.instance;
-    final session = v.session = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: _NoMedia(), name: 'Matt');
-    addTearDown(() => v.session = null);
-    final sheet = await loadSheet(tester);
-    const call = SizedBox.expand(key: ValueKey('call-content'));
-    const studio = RecordingStudio(enabled: true, visible: true, child: call);
-    for (final size in [const Size(1100, 500), const Size(360, 640), const Size(640, 240)]) {
-      await pumpScreen(tester, sheet, studio, AppState(), size: size);
+    final rec = CallRecorder.standing(names: {'me': 'Jordan', 'a': 'Maya'}, since: DateTime.now().subtract(const Duration(seconds: 46)));
+    rec.meter.seed({'me': _speech(460, seed: 1), 'a': _speech(460, seed: 2)});
+    final call = h.call(chatBelow: true);
+    final page = RecordingStudio(preview: rec, onPreviewStop: rec.endForTest,
+        chat: const Text('Messages here'), child: TelegramCall(call: call));
+    for (final size in [SpaceHarness.computer, const Size(360, 700), const Size(840, 510)]) {
+      await h.shoot(tester, page, 'studio-${size.width}', size: size, dark: true, dir: '../build/themes/recording');
+      final video = find.byType(TelegramCall);
+      final original = tester.getRect(video);
       final panel = tester.getRect(find.byKey(const ValueKey('recording-studio')));
-      final page = tester.getRect(find.byWidget(call));
-      expect(panel.overlaps(page), isFalse);
-      expect(find.text('Record audio').hitTestable(), findsOneWidget);
-      expect(find.text('Record video'), CallRecorder.videoSupported ? findsOneWidget : findsNothing);
+      expect(panel.overlaps(original), isFalse);
+      expect(panel.top, greaterThanOrEqualTo(original.bottom));
+      expect(panel.width, original.width);
+      expect(find.byKey(const ValueKey('recording-lanes')), findsOneWidget);
+      expect(find.text('Messages here'), findsNothing);
+      await tester.tap(find.text('Chat').first);
+      await tester.pump();
+      expect(find.text('Messages here'), findsOneWidget);
+      expect(find.byKey(const ValueKey('recording-lanes')), findsNothing);
+      expect(tester.getRect(video), original);
+      await tester.tap(find.text('Studio'));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('recording-view')));
+      await tester.pump();
+      expect(find.byType(MixerView), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('recording-view')));
+      await tester.pump();
+      expect(rec.recording, isNotNull);
       expect(tester.takeException(), isNull);
     }
-    session.members['kev'] = const VoiceMember('kev', name: 'Kevin', notices: true, recording: 'rec-1');
-    await pumpScreen(tester, sheet, const RecordingStudio(enabled: false, visible: true, child: call), AppState(), size: const Size(320, 640));
-    expect(find.text('Record audio'), findsNothing);
-    await tester.tap(find.text('Include me'));
-    await tester.pump();
-    expect(session.agreed, contains('rec-1'));
-    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('the live studio has Mixer beside Stop, and Mixer opens the drawer', (tester) async {

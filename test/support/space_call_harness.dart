@@ -106,14 +106,14 @@ class SpaceHarness {
   /// A made-up call. [people]: how many besides this device (0 is alone, up to 8). [video]: who has video on (ids:
   /// `me`, `a` Maya, `b` Sam, `c` Riley, `d` Jordan, `e` Priya, `f` Alex, `g` Noor, `h` Hana). Every button's press is written to
   /// [log] ("mute", "leave", "person a", ...), so a test can see the buttons do what they say.
-  SpaceCall call({int people = 4, Set<String> video = const {'c'}, bool muted = false, bool deafened = false, bool myVideo = false, bool withChat = true, List<String>? log, bool micLocked = false, bool canShare = false, bool sharing = false}) {
+  SpaceCall call({bool chatBelow = false, int people = 4, Set<String> video = const {'c'}, bool muted = false, bool deafened = false, bool myVideo = false, bool withChat = true, List<String>? log, bool micLocked = false, bool canShare = false, bool sharing = false}) {
     final room = withChat ? this.room() : null;
     final roster = room?.roster;
     const names = {'a': 'Maya Chen', 'b': 'Sam Ortiz', 'c': 'Riley', 'd': 'Jordan Lee', 'e': 'Priya Natarajan', 'f': 'Alex Kim', 'g': 'Noor Haddad', 'h': 'Hana Sato'};
     final ids = names.keys.take(people.clamp(0, 8)).toList();
     final meId = room?.me ?? 'me-id';
     void say(String what) => log?.add(what);
-    return SpaceCall(
+    return SpaceCall(chatBelow: chatBelow,
       channel: room?.channel ?? VoiceChannel.make('Friday hang'),
       people: [
         SpacePerson(id: 'me', name: 'Me', me: true, muted: muted || deafened, video: myVideo || video.contains('me'), role: roster?.roleOf(meId), owner: roster?.isOwner(meId) ?? false),

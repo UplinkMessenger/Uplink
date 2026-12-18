@@ -1,6 +1,10 @@
 // Run with tool/design-studio/start.command. This entry point never boots the
 // desktop account, phone, updater, real network adapters or messaging service.
 import 'dart:async';
+import 'dart:math' as math;
+import 'package:ghost_messaging/ui/recording_ui.dart';
+import 'package:ghost_messaging/ui/call_layouts.dart';
+import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:ghost_messaging/ui/common.dart' show RightClick;
 
@@ -122,6 +126,7 @@ List<Scene> catalog(StudioData data) {
   shell('Chat settings', (s) => s.show(ChatSettingsScreen(thread: 1, people: [Person.from(person(0))])));
   shell('Feedback', (s) => s.show(const FeedbackScreen()));
   shell('Settings', (s) => s.settings());
+  add('Uplink', 'Recording Studio', () => _Call(data, studio: true));
   add('Uplink', 'Voice call', () => _Call(data));
   shell('My files', (s) => s.show(MyFilesScreen(drive: () async => data.files)));
   shell('Plugins', (s) => s.plugins());
@@ -491,7 +496,8 @@ class _FrameState extends State<_Frame> {
 }
 
 class _Call extends StatefulWidget {
-  const _Call(this.data);
+  const _Call(this.data, {this.studio = false});
+  final bool studio;
   final StudioData data;
   @override
   State<_Call> createState() => _CallState();
@@ -500,22 +506,63 @@ class _Call extends StatefulWidget {
 class _CallState extends State<_Call> {
   final levels = ValueNotifier<Map<String, double>>({'p0': 0.58});
   bool muted = false, deaf = false, video = false;
+  CallRecorder? demo;
+  Timer? clock;
+  final random = math.Random(24);
+  final samples = <String, List<double>>{};
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.studio) return;
+    video = true;
+    final faces = {for (final i in [0, 1, 2, 3]) i: studioFace(i)!};
+    CallPeople.debugPicture = (person) => Image.memory(faces[person.me ? 3 : int.parse(person.id.substring(1))]!, fit: BoxFit.cover);
+    startDemo(46);
+  }
+
+  void startDemo(int seconds) {
+    clock?.cancel();
+    final voices = {'me': names[3], for (final i in [0, 1, 2]) 'p$i': names[i]};
+    final rec = demo = CallRecorder.standing(names: voices, since: DateTime.now().subtract(Duration(seconds: seconds)),
+        markers: seconds > 0 ? [22, 40] : []);
+    samples.clear();
+    void tick() {
+      final at = samples['me']?.length ?? 0;
+      for (final (i, id) in voices.keys.indexed) {
+        final speaking = ((at + i * 24) % 94) < 29;
+        final volume = id == 'me' && muted ? 0.0 : (speaking ? .2 + random.nextDouble() * .7 : random.nextDouble() * .025);
+        (samples[id] ??= []).add(volume);
+      }
+    }
+    for (var i = 0; i < seconds * 10; i++) { tick(); }
+    rec.meter.seed(samples);
+    clock = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      tick();
+      rec.meter.seed(samples);
+      levels.value = {for (final e in samples.entries) e.key: e.value.last};
+    });
+  }
+
   @override
   void dispose() {
+    clock?.cancel();
+    if (widget.studio) CallPeople.debugPicture = null;
     levels.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => TelegramCall(
-    call: SpaceCall(
+  Widget build(BuildContext context) {
+    final call = SpaceCall(
+      chatBelow: widget.studio,
       channel: widget.data.room.channel,
       room: widget.data.room,
       levels: levels,
       changes: levels,
       people: [
         SpacePerson(id: 'me', name: 'Jordan Lee', me: true, muted: muted, video: video),
-        for (final i in [0, 1, 2, 4]) SpacePerson(id: 'p$i', name: names[i], muted: i == 1),
+        for (final i in widget.studio ? [0, 1, 2] : [0, 1, 2, 4]) SpacePerson(id: 'p$i', name: names[i], video: widget.studio, muted: !widget.studio && i == 1),
       ],
       since: DateTime.now().subtract(const Duration(minutes: 14)),
       muted: muted,
@@ -526,6 +573,12 @@ class _CallState extends State<_Call> {
       onVideo: () => setState(() => video = !video),
       onLeave: () => context.findAncestorStateOfType<_StudioState>()?.showScene(catalog(widget.data).first),
       chatBuilder: ({double bottom = 0}) => HangoutChat(room: widget.data.room, bottom: bottom),
-    ),
-  );
+    );
+    final page = TelegramCall(call: call);
+    if (!widget.studio) return page;
+    return RecordingStudio(chat: call.chat(), preview: demo, onPreviewStop: () {
+      clock?.cancel();
+      demo!.endForTest();
+    }, onPreviewStart: () => setState(() => startDemo(0)), child: page);
+  }
 }

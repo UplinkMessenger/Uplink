@@ -630,7 +630,9 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
     return ListenableBuilder(
       listenable: call.changes,
       builder: (context, _) {
-        final now = SpaceCall.live(minimize: minimize, chatBelow: widget.chatBelow, chatShown: widget.chatShown, onChatBelow: widget.onChatBelow) ?? call;
+        final current = Voice.instance.session;
+        final studio = current != null && ((CallRecorder.supported && CallPlugins.recordingEnabled(current.channel)) || current.recording != null || CallRecorder.instance.finishing);
+        final now = SpaceCall.live(minimize: minimize, chatBelow: widget.chatBelow || studio, chatShown: widget.chatShown, onChatBelow: widget.onChatBelow) ?? call;
         // What the plugins put over the call (Slots.callBanner): a line everyone must see.
         final session = Voice.instance.session;
         // Someone else's shared screen, large over the call until put away (GMFB-27); or whoever this device pinned
@@ -665,12 +667,16 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
         // the layout has it there (lib/ui/call_layouts.dart).
         final page = KeyedSubtree(key: const ValueKey('space-call'), child: TelegramCall(call: now, stage: stage));
         final stack = Stack(children: [page, if (banners.isNotEmpty) CallBanners(top: MediaQuery.paddingOf(context).top + 62, children: banners)]);
-        final enabled = session != null && CallRecorder.supported && CallPlugins.recordingEnabled(session.channel);
-        return RecordingStudio(
-          enabled: enabled,
-          visible: enabled || (session != null && RecordingBanner.shows(session)),
-          child: widget.chatBelow ? ClipRect(child: stack) : stack,
-        );
+        Widget video = widget.chatBelow ? ClipRect(child: stack) : stack;
+        if (session != null && session.recordingsByOthers.isNotEmpty) {
+          video = LayoutBuilder(builder: (context, box) => Column(children: [
+            ConstrainedBox(constraints: BoxConstraints(maxHeight: box.maxHeight * .4),
+              child: const SafeArea(bottom: false, child: SingleChildScrollView(child: RecordingBanner(consentOnly: true)))),
+            Expanded(child: stack),
+          ]));
+        }
+        if (!studio || widget.chatBelow) return video;
+        return RecordingStudio(chat: now.chat(bottom: MediaQuery.paddingOf(context).bottom), child: video);
       },
     );
   }

@@ -91,7 +91,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
   /// longer taken. It takes nothing and writes nothing.
   @visibleForTesting
   CallRecorder.standing({required Map<String, String> names, required DateTime since, Set<String> left = const {}, List<double> markers = const []}) {
-    final t = _now = _Taking('rec-standing', Directory.systemTemp.path, 'general', 'standing', since);
+    final t = _now = _Taking('rec-standing', kIsWeb ? '' : Directory.systemTemp.path, 'general', 'standing', since);
     t.names.addAll(names);
     t.tapped.addAll(names.keys.where((k) => k != 'me' && !left.contains(k)));
     t.markers.addAll(markers);

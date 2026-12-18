@@ -87,7 +87,7 @@ import 'skeleton.dart';
 import 'space_designs/space_design.dart';
 import 'split_handle.dart';
 import 'sms_space_ui.dart';
-import 'recording_ui.dart' show RecordingBanner;
+import 'recording_ui.dart' show RecordingBanner, RecordingStudio;
 import 'space_designs/call_plugins.dart' show CallPlugins;
 import '../voice/recorder.dart' show CallRecorder;
 import 'space_invite.dart';
@@ -482,10 +482,14 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
         // you can still quickly navigate the circle"). The call's page draws the call: its own header, its people and
         // its buttons, with no Chat panel of its own.
         if (wide && !open) {
+          final callPage = SpaceCallPage(key: ValueKey('split-call-${s.channel.room}'), inline: true, chatBelow: true);
+          if ((CallRecorder.supported && CallPlugins.recordingEnabled(s.channel)) || s.recording != null || CallRecorder.instance.finishing) {
+            return RecordingStudio(chat: chatOver(pill), child: callPage);
+          }
           return ColoredBox(
             color: t.color('glacier-bg'),
             child: SpaceSplit(
-              call: SpaceCallPage(key: ValueKey('split-call-${s.channel.room}'), inline: true, chatBelow: true),
+              call: callPage,
               chat: chatOver(pill),
             ),
           );
@@ -601,7 +605,8 @@ class _HangoutStageState extends State<HangoutStage> with HoldsSpace<HangoutStag
 /// with the device's choices; a double click puts it back at two thirds. However short the window, the chat keeps room
 /// for its composer and a few lines.
 class SpaceSplit extends StatefulWidget {
-  const SpaceSplit({super.key, required this.call, required this.chat});
+  const SpaceSplit({super.key, required this.call, required this.chat, this.studio = false});
+  final bool studio;
   final Widget call, chat;
 
   /// The call's share of the pane, as dragged, under this name in the device's choices.
@@ -640,7 +645,8 @@ class _SpaceSplitState extends State<SpaceSplit> {
   /// The call's share as being dragged; null for what is kept (or two thirds).
   double? _share;
 
-  double _kept(AppState? app) => (double.tryParse(app?.choice(SpaceSplit.pref, '') ?? '') ?? SpaceSplit.share).clamp(0.2, 0.9);
+  String get _pref => widget.studio ? 'space_split_studio' : SpaceSplit.pref;
+  double _kept(AppState? app) => (double.tryParse(app?.choice(_pref, '') ?? '') ?? (widget.studio ? .54 : SpaceSplit.share)).clamp(0.2, 0.9);
 
   @override
   Widget build(BuildContext context) {
@@ -671,11 +677,11 @@ class _SpaceSplitState extends State<SpaceSplit> {
             onDrag: (dy) => setState(() => _share = SpaceSplit.callHeight(high, (_share ?? top / high) + dy / high) / high),
             onDone: () {
               final now = _share;
-              if (now != null) app?.set(SpaceSplit.pref, now.toStringAsFixed(3));
+              if (now != null) app?.set(_pref, now.toStringAsFixed(3));
             },
             onReset: () {
               setState(() => _share = null);
-              app?.set(SpaceSplit.pref, '');
+              app?.set(_pref, '');
             },
           ),
         ),

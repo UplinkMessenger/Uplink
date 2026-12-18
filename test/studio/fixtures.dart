@@ -28,6 +28,8 @@ const names = ['Maya Chen', 'Sam Rivera', 'Zoe Ellis', 'Jordan Lee', 'David Park
 final _images = <String, dynamic>{};
 String? photo(int i) => _images.containsKey('$i') ? 'studio://face/$i' : null;
 
+Uint8List? studioFace(int index) => _readPhoto(photo(index));
+
 Uint8List? _readPhoto(Object? uri) {
   if (uri is! String || !uri.startsWith('studio://face/')) return null;
   final image = _images[uri.split('/').last];
