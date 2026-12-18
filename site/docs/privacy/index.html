@@ -104,12 +104,13 @@
 <p>The Marketplace is fetched from our server, which sees your device's address and which plugins you add, and keeps no record of either. A report sends the plugin, what you chose and wrote, and your username only if you say so. A plugin you submit is listed with your username, help address and screenshots.</p>
 
 <h2 id="usage">Usage</h2>
-<p>Unless you turn it off, the app tells PostHog, an analytics service, what you do in it, with your username (or, before you have one, an id made for your device): which buttons you press (by the button's own name, such as Send or Mute) and which pages you open and for how long, actions such as sending a message, starting a call or joining a circle, when the app is installed, updated, opened (and how long it took to start) and put away, every few minutes while it is in front or you are in a call that it is still in use, what didn't work (a message that didn't send, a call that couldn't be joined, whether notifications were allowed), the first time you sent a message, made a friend, were in a call or joined a circle, and, where something goes wrong, the kind of error and the place in the app's code (never its words). With each go your device type, its system's version, the app's version, the language the app is in, the country your device's region is set to (such as US) and its time zone's offset, never your address or where you are. This helps us see what's used, what's confusing and what breaks.</p>
+<p>Usage sharing is off by default in the App Store version for iPhone and iPad. You can turn it on or off under <span class="ui-path">Settings › Privacy &amp; security › Share usage</span>. In other versions that offer usage sharing, it starts on.</p>
+<p>When sharing is on, the app tells PostHog, an analytics service, what you do in it, with your username (or, before you have one, an id made for your device): which buttons you press (by the button's own name, such as Send or Mute) and which pages you open and for how long, actions such as sending a message, starting a call or joining a circle, when the app is installed, updated, opened (and how long it took to start) and put away, every few minutes while it is in front or you are in a call that it is still in use, what didn't work (a message that didn't send, a call that couldn't be joined, whether notifications were allowed), the first time you sent a message, made a friend, were in a call or joined a circle, and, where something goes wrong, the kind of error and the place in the app's code (never its words). With each go your device type, its system's version, the app's version, the language the app is in, the country your device's region is set to (such as US) and its time zone's offset, never your address or where you are. This helps us see what's used, what's confusing and what breaks.</p>
 <ul>
   <li>Never: what you write, your files, your contacts, phone numbers, or anyone else's name or username. A button or page named for a person, a circle or anything else of yours is sent as its kind only (a conversation, a circle), never by that name.</li>
   <li>What has not been sent yet waits on your device (the newest few hundred at most), so that nothing is lost while you are offline.</li>
   <li>They go through the relay you use, which passes them on to PostHog with nothing of your device's, so PostHog sees the relay's address, never yours.</li>
-  <li>Turn it off in Settings › Share usage. Nothing more is sent from then on, and what was waiting is deleted.</li>
+  <li>You can turn off Share usage at any time. Nothing more is sent from then on, and what was waiting is deleted.</li>
 </ul>
 
 <h2 id="block">Blocking and archiving</h2>
@@ -148,15 +149,19 @@
 </ul>
 
 <h2 id="leave">Leaving</h2>
+<p>On iPhone and iPad, choose <span class="ui-path">Settings › Profile &amp; account › Account › Delete your account</span> to release your username, delete your account and its backup from the server, and clear the account from that device. Other people keep their copies of messages you sent them. Signing out alone keeps your account.</p>
 <ul>
   <li><span class="ui-path">Settings › Me › Remove everything about me</span> unlinks every account and your number, and clears your watch list, on the phone and on the server.</li>
   <li><span class="ui-path">Settings › Me › Account › Sign out of this device</span> signs the device out. On an iPhone or a computer without a phone it offers to delete everything of your account from it too, and a browser always does; an Android phone, or a computer linked to one, keeps its texts and conversations. Remove other devices from <b>Signed in on these devices</b>.</li>
 </ul>
 
+<h2 id="privacy-contact">Privacy questions</h2>
+<p>For questions about your data or help deleting an account, email <a href="mailto:infamousvaguerat@gmail.com">infamousvaguerat@gmail.com</a>. Do not include passwords, recovery words or sign-in codes.</p>
+
     <nav class="prevnext"><a class="prev" href="/docs/vpn/"><small>Previous</small>VPN</a><a class="next" href="/docs/post-quantum/"><small>Next</small>Post-quantum encryption</a></nav>
     <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
-  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#sealed">What's sealed end to end</a><a href="#server">What the server sees</a><a href="#names">Looking up usernames</a><a href="#calls">In calls</a><a href="#hide">Hiding your address from the relay</a><a href="#device">On your device</a><a href="#usage">Usage</a><a href="#block">Blocking and archiving</a><a href="#forward">Forward secrecy</a><a href="#reporting">Reporting</a><a href="#circles">In circles</a><a href="#leave">Leaving</a></nav>
+  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#sealed">What's sealed end to end</a><a href="#server">What the server sees</a><a href="#names">Looking up usernames</a><a href="#calls">In calls</a><a href="#hide">Hiding your address from the relay</a><a href="#device">On your device</a><a href="#usage">Usage</a><a href="#block">Blocking and archiving</a><a href="#forward">Forward secrecy</a><a href="#reporting">Reporting</a><a href="#circles">In circles</a><a href="#leave">Leaving</a><a href="#privacy-contact">Privacy questions</a></nav>
 </div>
 <script src="/docs/docs.js" defer></script>
 <script src="/stats.js" defer></script>

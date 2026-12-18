@@ -157,7 +157,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       return;
     }
     // The friend's code, now there is a username for it to belong to.
-    if (_referral.text.trim().isNotEmpty) {
+    if (!StoreBuild.on && _referral.text.trim().isNotEmpty) {
       if (mounted) setState(() => _busy = 'Adding your friend\'s code…'.t);
       final said = await sendSignupReferral(_referral.text, Me.instance.claimReferral);
       Analytics.instance.capture(UsageEvent.onboardingStep, {'step': 'referral', 'choice': said == null ? 'none' : (said.ok ? 'added' : 'refused')});
@@ -265,7 +265,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
           Semantics(liveRegion: true, child: Text(_problem!, style: pageText(t, t.fontSize('sm'), color: t.danger))),
         ],
         SizedBox(height: t.space(2)),
-        if (!_showReferral)
+        if (!StoreBuild.on && !_showReferral)
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: SignalLink(
@@ -275,7 +275,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
               onPressed: busy != null ? null : () => setState(() => _showReferral = true),
             ),
           )
-        else ...[
+        else if (!StoreBuild.on) ...[
           SizedBox(height: t.space(1)),
           EntryField(
             key: const ValueKey('welcome-referral'),

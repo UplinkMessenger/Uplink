@@ -22,6 +22,7 @@ import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../platform_info.dart';
+import '../../store_build.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/wallet.dart';
 import '../wallet/own_approve.dart';
@@ -29,7 +30,7 @@ import '../computers.dart' show PairButton;
 import 'new_circle.dart' show circlePeople;
 
 /// Whether paid circles are offered on this device: not on iOS, and only once the CirclePass is on the chain.
-bool get paidCirclesHere => !PlatformInfo.isIOS && OwnChain.circlePass != null && WalletAsset.stardust != null;
+bool get paidCirclesHere => !StoreBuild.on && !PlatformInfo.isIOS && OwnChain.circlePass != null && WalletAsset.stardust != null;
 
 /// Stardust written for a person: "10", "0.25".
 String stardustWords(BigInt units) => coinsWords(units, places: 18);
@@ -182,6 +183,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     final edit = Circles.instance.signer?.id == c.manifest.ownerId;
     final pay = c.manifest.pay;
     final collect = pay == null || !pay.billsPosts ? const <({String id, SpendReceipt r})>[] : PaidPosts.instance.toCollect(pay);
+    if (StoreBuild.on) return const SizedBox.shrink();
     if (!paidCirclesHere) {
       return SettingsCallout(child: Text(PlatformInfo.isIOS ? 'Make a circle paid from Uplink on Android or a computer.'.t : 'Paid circles open once their contract is on {network}.'.tf({'network': OwnChain.chain.name})));
     }
@@ -355,6 +357,11 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
     final me = Circles.instance.signer?.id;
     if (pay == null || me == null) return const SizedBox.shrink();
     final buy = !widget.reading && pay.sellsAccess;
+    if (StoreBuild.on) {
+      return SettingsCallout(child: Text(buy
+          ? 'You do not have access to this circle.'.t
+          : 'You do not have permission to post here.'.t));
+    }
     final words = payWords(pay);
     final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'));
     final choices = <Widget>[];

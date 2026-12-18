@@ -16,6 +16,7 @@ import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../sms.dart';
+import '../store_build.dart';
 import 'add_friend_drawer.dart';
 import 'blocking.dart';
 import 'boned.dart';

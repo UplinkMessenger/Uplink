@@ -1791,6 +1791,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// it while it is open, so the window is the wallet's, its sidebar and the place chosen; a circle open in the list's
   /// place is put away first, as the rail's other places do ([_dockGo]). Already open, it is left as it is.
   void openWallet() {
+    if (StoreBuild.on) return;
     if (circleOpen || _circlePage) leaveCircle();
     if (_showing == 'wallet' && _open != null) return;
     show(const WalletHome(key: ValueKey('wallet-home')), showing: 'wallet');

@@ -28,7 +28,7 @@ Messages are sealed end to end, so we can't read them and don't scan them. When 
 
 - You must be old enough to agree to these terms where you live, and at least 13.
 - Your recovery words and your password are yours to keep safe. We never see them and can't get them back for you.
-- You can delete your account at any time, from **Settings › Me › Account › Delete your account** on an iPhone or iPad. Your username is given up, your account and its backup are deleted from the server, and everything of it on that device goes. Messages you sent stay with the people you sent them to.
+- You can delete your account at any time, from **Settings › Profile & account › Account › Delete your account** on an iPhone or iPad. Your username is given up, your account and its backup are deleted from the server, and everything of it on that device goes. Messages you sent stay with the people you sent them to.
 
 ## The service
 
@@ -36,7 +36,7 @@ Uplink is given as it is, without promises that it will always be there or never
 
 ## Reaching us
 
-Write to us from the app with **Settings › Share feedback**, or report someone as above.
+For support or safety concerns, email [infamousvaguerat@gmail.com](mailto:infamousvaguerat@gmail.com). You can also write to us from the app with **Settings › Share feedback**, or report someone as above.
 
 ---
 

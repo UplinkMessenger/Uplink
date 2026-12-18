@@ -41,6 +41,7 @@ abstract final class StoreBuild {
   /// The Settings sections the App Store build has none of, each with why.
   static const sectionsLeftOut = {
     'plugin-performance': 'Performance lives under Developer.',
+    'vpn': 'The store app does not ship the packet tunnel or support wallet billing.',
     'wallet': 'Wallet actions are unavailable in this build.',
     'storage': 'The text cleanup page requires a text inbox.',
     'plugin-cleaner': 'The text cleanup page requires a text inbox.',

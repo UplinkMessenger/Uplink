@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/looks.dart';
@@ -47,6 +48,29 @@ void main() {
   List<Map<String, Object?>> events() => [for (final b in sent) for (final e in b['batch']! as List) (e as Map).cast<String, Object?>()];
   Map<String, Object?> props(Map<String, Object?> e) => (e['properties']! as Map).cast<String, Object?>();
   List<String> names() => [for (final e in events()) e['event']! as String];
+
+  test('App Store analytics requires a fresh opt-in and stops when withdrawn', () async {
+    final app = AppState()..setFlag(Analytics.shareKey, true);
+    StoreBuild.testAs(true);
+    addTearDown(() => StoreBuild.testAs(null));
+    final analytics = Analytics.instance..useForTest(app);
+    expect(Analytics.sharing(app), isFalse);
+    analytics.begin();
+    analytics.capture(UsageEvent.messageSent);
+    await analytics.flush();
+    expect(sent, isEmpty);
+    app.setFlag(Analytics.shareKey, true);
+    analytics.settingsChanged();
+    analytics.capture(UsageEvent.messageSent);
+    await analytics.flush();
+    expect(names(), [UsageEvent.messageSent]);
+    analytics.capture(UsageEvent.messageSent);
+    app.setFlag(Analytics.shareKey, false);
+    analytics.settingsChanged();
+    await analytics.flush();
+    expect(names(), [UsageEvent.messageSent]);
+    expect(app.choice('analytics_queue', ''), isEmpty);
+  });
 
   test('an event goes under this install\'s own id, with the screen, the session, the platform and the version', () async {
     final app = AppState();

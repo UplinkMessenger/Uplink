@@ -61,12 +61,14 @@ The Marketplace is fetched from our server, which sees your device's address and
 
 ## Usage
 
-Unless you turn it off, the app tells PostHog, an analytics service, what you do in it, with your username (or, before you have one, an id made for your device): which buttons you press (by the button's own name, such as Send or Mute) and which pages you open and for how long, actions such as sending a message, starting a call or joining a circle, when the app is installed, updated, opened (and how long it took to start) and put away, every few minutes while it is in front or you are in a call that it is still in use, what didn't work (a message that didn't send, a call that couldn't be joined, whether notifications were allowed), the first time you sent a message, made a friend, were in a call or joined a circle, and, where something goes wrong, the kind of error and the place in the app's code (never its words). With each go your device type, its system's version, the app's version, the language the app is in, the country your device's region is set to (such as US) and its time zone's offset, never your address or where you are. This helps us see what's used, what's confusing and what breaks.
+Usage sharing is off by default in the App Store version for iPhone and iPad. You can turn it on or off under **Settings › Privacy & security › Share usage**. In other versions that offer usage sharing, it starts on.
+
+When sharing is on, the app tells PostHog, an analytics service, what you do in it, with your username (or, before you have one, an id made for your device): which buttons you press (by the button's own name, such as Send or Mute) and which pages you open and for how long, actions such as sending a message, starting a call or joining a circle, when the app is installed, updated, opened (and how long it took to start) and put away, every few minutes while it is in front or you are in a call that it is still in use, what didn't work (a message that didn't send, a call that couldn't be joined, whether notifications were allowed), the first time you sent a message, made a friend, were in a call or joined a circle, and, where something goes wrong, the kind of error and the place in the app's code (never its words). With each go your device type, its system's version, the app's version, the language the app is in, the country your device's region is set to (such as US) and its time zone's offset, never your address or where you are. This helps us see what's used, what's confusing and what breaks.
 
 - Never: what you write, your files, your contacts, phone numbers, or anyone else's name or username. A button or page named for a person, a circle or anything else of yours is sent as its kind only (a conversation, a circle), never by that name.
 - What has not been sent yet waits on your device (the newest few hundred at most), so that nothing is lost while you are offline.
 - They go through the relay you use, which passes them on to PostHog with nothing of your device's, so PostHog sees the relay's address, never yours.
-- Turn it off in Settings › Share usage. Nothing more is sent from then on, and what was waiting is deleted.
+- You can turn off Share usage at any time. Nothing more is sent from then on, and what was waiting is deleted.
 
 ## Blocking and archiving
 
@@ -107,8 +109,14 @@ A circle's messages, files and calls being set up are sealed with a key everyone
 
 ## Leaving
 
+On iPhone and iPad, choose **Settings › Profile & account › Account › Delete your account** to release your username, delete your account and its backup from the server, and clear the account from that device. Other people keep their copies of messages you sent them. Signing out alone keeps your account.
+
 - **Settings › Me › Remove everything about me** unlinks every account and your number, and clears your watch list, on the phone and on the server.
 - **Settings › Me › Account › Sign out of this device** signs the device out. On an iPhone or a computer without a phone it offers to delete everything of your account from it too, and a browser always does; an Android phone, or a computer linked to one, keeps its texts and conversations. Remove other devices from **Signed in on these devices**.
+
+## Privacy questions
+
+For questions about your data or help deleting an account, email [infamousvaguerat@gmail.com](mailto:infamousvaguerat@gmail.com). Do not include passwords, recovery words or sign-in codes.
 
 ---
 

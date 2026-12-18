@@ -2,6 +2,8 @@
 
 > Report a bug or ask for something, with screenshots, from anywhere in the app.
 
+For help with Uplink, email [infamousvaguerat@gmail.com](mailto:infamousvaguerat@gmail.com). If you can’t open the app, tell us which device you use and what happened. Never send your password, recovery words or a sign-in code.
+
 Found a bug, got stuck, or wish Uplink did something? **Share feedback** sends it straight to the Uplink team from wherever you are in the app, with screenshots if you like.
 
 ## Where it is

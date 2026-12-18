@@ -833,6 +833,44 @@ void main() {
     setUp(() => Sms.standalone = true);
     tearDown(() => Sms.standalone = false);
 
+    test('standalone account deletion gives up the username and removes both backups and local keys', () async {
+      final (phone, draft) = await made();
+      phone.store.set('me_username', phone.username);
+      final hub = _KeptHub(phone);
+      addTearDown(() async => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
+      await Me.instance.start(phone.store, ValueNotifier(0), () => hub);
+      expect(Me.instance.username, 'maya');
+      phone.secrets[ForwardSecrecy.secretsName] = 'prekeys';
+      phone.secrets[CircleKeys.secretsName] = 'circle keys';
+      expect(accounts.bytesKept, greaterThan(0));
+
+      expect(await phone.account.deleteAccount(), isTrue);
+      expect(phone.wipes, ['deleted']);
+      expect(phone.stops, greaterThan(0));
+      expect(phone.profileWipes, 1);
+      expect(phone.secrets, isEmpty);
+      expect(phone.account.signedIn, isFalse);
+      expect(accounts.bytesKept, 0);
+
+      final other = Device(accounts, handles);
+      await expectLater(other.account.signInWithPassword('maya', 'correct horse battery'), throwsA(isA<AccountNotFound>()));
+      expect((await other.account.signInWithWords(draft.words)).backedUp, isFalse);
+      await other.claim('maya');
+    });
+
+    test('standalone account deletion can retry a lost acknowledgement without losing the signing keys', () async {
+      final (phone, _) = await made();
+      phone.answersLost.add('acct-delete');
+      expect(await phone.account.deleteAccount(), isNull);
+      expect(phone.wipes, isEmpty);
+      expect(phone.account.signedIn, isTrue);
+      expect(phone.secrets, isNotEmpty);
+      expect(await phone.account.deleteAccount(), isTrue);
+      expect(phone.wipes, ['deleted']);
+      expect(phone.secrets, isEmpty);
+      expect(accounts.bytesKept, 0);
+    });
+
     test('removed from another device: everything of the account here deleted, its keys first, the routes stopped', () async {
       final (phone, _) = await made();
       final laptop = Device(accounts, handles);

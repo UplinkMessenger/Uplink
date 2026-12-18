@@ -218,13 +218,15 @@ Future<void> main() async {
   unawaited(ResourcePacks.instance.start(state));
   // The VPN (lib/vpn/vpn.dart), where it was left on with a lease still good: brought back without asking the wallet.
   if (Vpn.instance.offered) unawaited(Vpn.instance.resume());
-  // Stardust on chain (lib/stardust/stardust_v2.dart): the Uplink wallet links itself once the relay says the chain is
-  // the only ledger, and spends by signature are followed to the end.
-  // Friends are told which wallet is this account's own, so what they send can't be sent elsewhere by the relay.
-  StardustV2.instance.onLinkedHere = (chain, address) => unawaited(Buddies.instance.sayWallet(chain, address));
-  StardustV2.instance.watch();
-  // Pay to DM me (GMFB-161): a paid request answered gives its Stardust back, or keeps it where it was blocked.
-  Buddies.onPaidAnswer = (b, keep) => unawaited(keep ? PayToDm.instance.kept(b) : PayToDm.instance.answered(b));
+  if (!StoreBuild.on) {
+    // Stardust on chain (lib/stardust/stardust_v2.dart): the Uplink wallet links itself once the relay says the chain is
+    // the only ledger, and spends by signature are followed to the end.
+    // Friends are told which wallet is this account's own, so what they send can't be sent elsewhere by the relay.
+    StardustV2.instance.onLinkedHere = (chain, address) => unawaited(Buddies.instance.sayWallet(chain, address));
+    StardustV2.instance.watch();
+    // Pay to DM me (GMFB-161): a paid request answered gives its Stardust back, or keeps it where it was blocked.
+    Buddies.onPaidAnswer = (b, keep) => unawaited(keep ? PayToDm.instance.kept(b) : PayToDm.instance.answered(b));
+  }
   // The app's lock (GMFB-46, lib/app_lock), read before the first page is drawn: with a PIN set the app opens locked.
   // An iPhone keeps the lock's record as a computer does (the Keychain, and a file that says it is set).
   // Asked for above, beside the language.
@@ -239,7 +241,7 @@ Future<void> main() async {
   await InstalledPlugins.instance.load(state, appVersion: appVersion);
   // Someone opened the app while it was still reading, started with no screen: an ordinary start from here.
   if (_screenIsHere) _nowOnScreen();
-  // Usage events to PostHog, under the username (lib/analytics): on unless switched off, and only in a build with a key.
+  // Usage events to PostHog, under the username (lib/analytics), opt-in on the App Store, and only in a build with a key.
   // A start with no screen is nobody opening the app: that is said once someone does.
   Analytics.instance.start(state, appVersion: appVersion, opened: !Sms.noScreen);
   // Which plugins are on, synced across the Uplink account's devices (GMFB-9: lib/plugins/plugin_sync.dart): the

@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/vpn/tunnel.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/plugins/networks.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
@@ -55,6 +56,13 @@ void main() {
     expect(store, isNot(anyElement(isIn(StoreBuild.sectionsLeftOut.keys))));
     expect(store, [for (final id in every) if (!StoreBuild.sectionsLeftOut.containsKey(id)) id]);
     expect(store, containsAll(['me', 'about']), reason: 'Me, with the account and deleting it, and About, with the privacy policy and terms');
+  });
+
+  test('store settings and command actions have no VPN or wallet', () {
+    StoreBuild.testAs(true);
+    expect(VpnTunnel.offeredHere, isFalse);
+    expect(settingsSections.map((s) => s.id), isNot(anyElement(isIn(['vpn', 'wallet']))));
+    expect(settingsSections.firstWhere((s) => s.id == 'network').english, 'Routes');
   });
 
   test('it has no other networks', () {

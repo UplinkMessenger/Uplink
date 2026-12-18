@@ -20,6 +20,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../friends/buddies.dart';
+import '../store_build.dart';
 import 'stardust_bridge_api.dart';
 
 class PayToDm extends ChangeNotifier {
@@ -72,7 +73,7 @@ class PayToDm extends ChangeNotifier {
   /// [b]'s payment, where it is a request whose payment the relay holds for this account, from them; null otherwise
   /// (asked of the relay now, where it hasn't been).
   StardustDm? paidFor(Buddy b) {
-    if (b.state != 'invited' || b.pay.isEmpty) return null;
+    if (StoreBuild.on || b.state != 'invited' || b.pay.isEmpty) return null;
     final d = _held[b.id];
     if (d != null && d.id == b.pay) return d.held ? d : null;
     unawaited(check(b));

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
 
 import 'support/list_harness.dart';
@@ -34,6 +35,19 @@ void main() {
     final down = await sendSignupReferral('K7PQ2MXR', (_) async => throw StateError('no relay'));
     expect(down!.ok, isFalse);
     expect(down.words, contains('couldn\'t be sent just now'));
+  });
+
+  testWidgets('App Store sign-up offers terms and username without a reward or password', (tester) async {
+    StoreBuild.testAs(true);
+    addTearDown(() => StoreBuild.testAs(null));
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, StandaloneWelcome(onDone: () {}), AppState());
+    expect(find.byKey(const ValueKey('welcome-username')), findsOneWidget);
+    expect(find.byKey(const ValueKey('welcome-terms')), findsOneWidget);
+    expect(find.byKey(const ValueKey('welcome-password')), findsNothing);
+    expect(find.byKey(const ValueKey('welcome-add-referral')), findsNothing);
+    expect(find.byKey(const ValueKey('welcome-referral')), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   for (final direction in TextDirection.values) {

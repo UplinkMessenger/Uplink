@@ -161,8 +161,8 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     folder('security', 'Privacy & security', Lucide.shieldCheck, 'system', ['security-switches', ...FeatureHome.safety.pages, 'encryption', if (Sms.browser) 'vpn', 'blocked', 'pay-to-dm', 'reports', 'usage'], inline: {'security-switches', 'usage'}),
     if (FeatureHome.storage.pages.any(each.containsKey))
       folder('storage', 'Storage', Lucide.trash2, 'system', FeatureHome.storage.pages.toList()),
-    folder('devices', 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'keyboard']),
-    folder('network', 'Routes & VPN', Lucide.route, 'system', ['routes-switches', 'vpn', 'host-relay'], inline: {'routes-switches'}),
+    folder('devices', StoreBuild.on ? 'Devices' : 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'keyboard']),
+    folder('network', StoreBuild.on ? 'Routes' : 'Routes & VPN', Lucide.route, 'system', ['routes-switches', 'vpn', 'host-relay'], inline: {'routes-switches'}),
     folder('about-app', 'General', Lucide.slidersHorizontal, 'system', ['language', 'shortcuts', 'kept', 'updates', 'mac-updates', 'about', 'mac-about', 'browser-about', 'developer']),
   ]);
   for (final id in ['manage-looks', 'background', 'emoji-effects', 'emoji', 'effects']) {
@@ -479,7 +479,7 @@ List<SettingsSection> _sectionsEach() => [
     },
     page: _blocked,
   ),
-  // Usage events to PostHog (lib/analytics): on unless switched off here.
+  // Usage events to PostHog are opt-in on the App Store.
   SettingsSection(
     id: 'usage',
     label: 'Share usage',
@@ -487,7 +487,7 @@ List<SettingsSection> _sectionsEach() => [
     hue: 'blue',
     group: 'privacy',
     when: (m) => Analytics.projectKey.isNotEmpty,
-    summary: (m) => _onOff(m.app.flag(Analytics.shareKey)),
+    summary: (m) => _onOff(Analytics.sharing(m.app)),
     page: _usage,
   ),
   // Pay to DM me (GMFB-161; lib/stardust/pay_to_dm.dart): a price someone new pays for their request to reach
@@ -1622,13 +1622,15 @@ List<Widget> _usage(BuildContext context, SettingsModel m) {
   final app = m.app;
   return [
     PaneSection(
-      footer: const Tr('Sent with your username: which buttons you press and which pages you open, your device type and the app version. Never what you write, your files, your contacts or anyone else\'s name.'),
+      footer: StoreBuild.on
+          ? const Tr('If you turn this on, Uplink sends PostHog the pages you open, buttons you press, feature use, launch times and errors. These are linked to your username or installation ID and include your device type, system and app versions, language, region and time zone. You can turn sharing off here at any time.')
+          : const Tr('Sent with your username: which buttons you press and which pages you open, your device type and the app version. Never what you write, your files, your contacts or anyone else\'s name.'),
       children: [
         SettingRow(
           icon: _icon(Lucide.activity),
           label: 'Share usage',
           hint: const Tr('Helps us see what\'s used and what\'s confusing.'),
-          control: GlacierSwitch(checked: app.flag(Analytics.shareKey), onCheckedChange: (v) => app.setFlag(Analytics.shareKey, v), ariaLabel: 'Share usage'),
+          control: GlacierSwitch(checked: Analytics.sharing(app), onCheckedChange: (v) => app.setFlag(Analytics.shareKey, v), ariaLabel: 'Share usage'),
         ),
       ],
     ),

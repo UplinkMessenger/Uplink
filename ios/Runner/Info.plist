@@ -21,13 +21,13 @@
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Uplink writes out a recorded call's words on this device. Nothing is sent anywhere.</string>
+	<string>Uplink uses on-device speech recognition for live call captions and transcripts of recorded calls.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>To unlock Uplink with your face in place of your PIN, where you switched that on.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>For voice messages and calls.</string>
+	<string>Use your microphone to send voice messages and speak in voice and video calls.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>For video in calls.</string>
+	<string>Use your camera to share video with people in a call.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>To reach friends and your own devices on the same Wi-Fi directly, without going through the internet.</string>
 	<key>NSBonjourServices</key>

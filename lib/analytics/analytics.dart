@@ -16,6 +16,7 @@ import '../net/net.dart' show Net;
 import '../net/relay_web.dart';
 import '../platform_info.dart';
 import '../sms.dart';
+import '../store_build.dart';
 import '../voice/channels.dart' show Voice;
 import '../web/http.dart' show pageHttp;
 
@@ -23,7 +24,7 @@ import '../web/http.dart' show pageHttp;
 /// usernames to actions"): every press of a control, every page opened and the app's own actions named in
 /// [UsageEvent], each under this install's username once it has one, else an id made for this install.
 ///
-/// On unless the person turns it off (Settings › Privacy › Share usage, [shareKey]), and nothing at all in a build
+/// Opt-in on the App Store, otherwise on by default (Settings › Privacy & security › Share usage). Off in a build
 /// made without a project key (`--dart-define=POSTHOG_KEY=phc_…`), which tests and development builds are. What is
 /// sent is the action, where it was (a page's name and a control's widget, and the control's own name where that is
 /// one of the app's own words, [labelOf]), the platform, the version and the app's language: never what anyone
@@ -67,8 +68,9 @@ class Analytics {
   /// Where a batch goes: [relayHub]'s `/usage`; null where that relay isn't reached the way a page is.
   static Uri? get usageUrl => relayHttpAt(relayHub(), '/usage');
 
-  /// The person's switch: on unless switched off.
-  static const shareKey = 'analytics_share';
+  /// Keep App Store consent separate from older builds and their default-on preference.
+  static String get shareKey => StoreBuild.on ? 'analytics_store_opt_in' : 'analytics_share';
+  static bool sharing(AppState app) => app.flag(shareKey, fallback: !StoreBuild.on);
 
   /// The id this install goes by until it has a username, made once and kept.
   static const _installKey = 'analytics_install_id';
@@ -150,7 +152,7 @@ class Analytics {
     _launchSaid = false;
     _generation++;
     _batchLimit = _most;
-    _wasOn = app.flag(shareKey);
+    _wasOn = sharing(app);
     _frontAt = _lastInput = _relayLost = null;
     _relayUp = false;
     _failures = 0;
@@ -167,8 +169,10 @@ class Analytics {
     now = DateTime.now;
   }
 
+  bool get _sharing => _app != null && sharing(_app!);
+
   /// Whether events go anywhere: a key in the build, the person's switch on, and not a CI machine's launch check.
-  bool get enabled => !_ci && (projectKey.isNotEmpty || sendWith != null) && (_app?.flag(shareKey) ?? false);
+  bool get enabled => !_ci && (projectKey.isNotEmpty || sendWith != null) && _sharing;
 
   /// Set where the app was started by a GitHub Actions job: glyph's Linux and Windows workflows launch each build to
   /// check it starts, and each launch came to PostHog as a new install that opened the app and left (found
@@ -191,7 +195,7 @@ class Analytics {
     WidgetsBinding.instance.addObserver(_Lifecycle(this));
     app.addListener(_appChanged);
     Net.instance.addListener(_relayChanged);
-    _wasOn = app.flag(shareKey);
+    _wasOn = sharing(app);
     unawaited(_loadWords(bundle ?? rootBundle));
     _watchErrors();
     if (opened) {
@@ -748,7 +752,7 @@ class Analytics {
 
   bool _wasOn = true;
   void _appChanged() {
-    final on = _app?.flag(shareKey) ?? false;
+    final on = _sharing;
     if (on != _wasOn) {
       _wasOn = on;
       if (!on) {

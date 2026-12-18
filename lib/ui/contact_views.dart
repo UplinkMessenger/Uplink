@@ -314,7 +314,7 @@ class _ContactResults extends StatelessWidget {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
           if (showInvites) const SliverToBoxAdapter(child: UsernameFriends()),
-          if (showInvites && friends) const SliverToBoxAdapter(child: InviteCodeCard()),
+          if (!StoreBuild.on && showInvites && friends) const SliverToBoxAdapter(child: InviteCodeCard()),
           if (search.failed.isNotEmpty)
             SliverToBoxAdapter(child: Padding(
               padding: EdgeInsets.symmetric(horizontal: pad, vertical: gap),
@@ -379,7 +379,7 @@ class _ContactResults extends StatelessWidget {
             else
               SliverList.builder(itemCount: e.value.length, itemBuilder: (_, i) => tile(e.value[i])),
           ],
-          if (showInvites && !friends) const SliverToBoxAdapter(child: InviteCodeCard()),
+          if (!StoreBuild.on && showInvites && !friends) const SliverToBoxAdapter(child: InviteCodeCard()),
           SliverToBoxAdapter(child: SizedBox(height: t.space(6))),
         ],
       );

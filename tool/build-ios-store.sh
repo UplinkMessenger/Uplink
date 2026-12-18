@@ -15,13 +15,38 @@ set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 want=${1:-ipa}
+# The location pin only needs foreground permission. Swift Package Manager
+# reads this from the environment. CocoaPods has the same setting in ios/Podfile.
+export BYPASS_PERMISSION_LOCATION_ALWAYS=1
 store=--dart-define=GHOST_STORE=appstore
 # Release builds use the same optional project key as the other platforms. Never echo its value.
 device_id=${2:-}
+# The pinned native hook rejects an intentionally empty iOS runtime list.
+# Keep the override private to this build. Resolve the original lockfile on exit.
+case "$want" in
+  ipa|device|sim|sim-local)
+    flutter pub get --offline || flutter pub get
+    node tool/ios-hook.mjs
+    restore_ios_packages() {
+      node tool/ios-hook.mjs restore
+      flutter pub get --offline >/dev/null
+    }
+    trap restore_ios_packages EXIT
+    # Flutter can skip resolution when only pubspec_overrides.yaml has changed.
+    flutter pub get --offline
+    grep -q 'build/ios/llamadart-ios' .dart_tool/package_config.json || {
+      echo "Failed to select the iOS native hook" >&2
+      exit 1
+    }
+    ;;
+esac
 case "$want" in
   ipa|device)
     build=$(sed -n 's/^version: .*+\([0-9][0-9]*\)$/\1/p' pubspec.yaml)
-    set -- "$store" "--dart-define=GHOST_BUILD=$build"
+    # Allow another App Store upload of the same version without changing other platforms.
+    build=${IOS_BUILD_NUMBER:-$build}
+    case "$build" in ''|*[!0-9]*) echo "Invalid iOS build number" >&2; exit 1;; esac
+    set -- "$store" "--build-number=$build" "--dart-define=GHOST_BUILD=$build"
     usage=$(node --input-type=module -e "import { posthogDefine } from './tool/telegram-defines.mjs'; process.stdout.write(posthogDefine()[0] || '')")
     if [ -n "$usage" ]; then set -- "$@" "$usage"; fi
     ;;
@@ -30,6 +55,13 @@ case "$want" in
   ipa)
     # A release build only: the flag is a constant, so what it leaves out is not in the binary at all (2.3.1).
     flutter build ipa --release "$@" --export-method app-store
+    # Apple also checks the linked SDKs for location selectors after upload.
+    executable=build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Runner
+    test -s "$executable" && test -s build/ios/ipa/Uplink.ipa || exit 1
+    if LC_ALL=C grep -aq 'requestAlwaysAuthorization' "$executable"; then
+      echo "Unexpected background location API in iOS archive" >&2
+      exit 1
+    fi
     echo "✓ build/ios/ipa: the App Store build. Upload it with Transporter, or xcrun altool --upload-app."
     ;;
   sim)

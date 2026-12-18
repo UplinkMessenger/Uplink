@@ -25,6 +25,7 @@ import 'package:flutter/services.dart';
 
 import '../net/tunnel/tunnel.dart' show Tunnel;
 import '../platform_info.dart';
+import '../store_build.dart';
 import 'core_tunnel.dart';
 
 /// Where the tunnel stands, as the platform says it.
@@ -46,7 +47,7 @@ enum VpnTunnelState {
 abstract class VpnTunnel {
   /// Whether this kind of device has a tunnel in Uplink yet: wherever the build carries the core's, and the iPhone
   /// (whose channel says "coming soon" until it is signed for one).
-  static bool get offeredHere => !PlatformInfo.isWeb && (PlatformInfo.isIOS || CoreVpn.open() != null);
+  static bool get offeredHere => !StoreBuild.on && !PlatformInfo.isWeb && (PlatformInfo.isIOS || CoreVpn.open() != null);
 
   /// This device's tunnel: the core's where the build carries it, else the platform's over the channel.
   static VpnTunnel forHere() {
