@@ -2636,6 +2636,12 @@ Source: https://uplinkmessenger.com/docs/plugin-format/
 
 > Every field of a ghost-plugin/1 file, with its limits.
 
+## Visual plugins
+
+Choose `ghost-plugin/3` for typing effects. A visual pack declares scoped permissions and a `rules.effects` array. The [visual plugin guide](https://github.com/UplinkMessenger/Uplink/blob/main/docs/plugin-effects.md) includes a complete example, a validator and instructions for trying your pack locally. Workspace forms use `ghost-plugin/2`.
+
+## Text plugins
+
 A plugin is one file of JSON, named `<id>.uplinkplugin`, in the **ghost-plugin/1** format: one object holding the fields below. It's at most 256 KB (262,144 bytes) and nested at most 8 deep. Numbers in it are whole numbers, and `null` appears only where a field says it may. A key the format doesn't have is a problem at any depth (`unknown_field`), so a reviewer sees everything a plugin holds. Developer mode loads any file name, and the file laid out however you like.
 
 ## The fields
@@ -3260,6 +3266,12 @@ Bills' **More words for bills** is one, with `council tax, water rates` as the e
 Source: https://uplinkmessenger.com/docs/plugin-permissions/
 
 > Permissions, what each one lets a plugin do, and what people are told before they add it.
+
+## Typing effects
+
+Visual packs request `perm.composer.typing` and `perm.renderer.write`. They list the permitted operations on `window.content`, particles and shake. The optional `perm.theme.read` scope covers the accent color alone. Uplink draws the effects locally. The pack receives no typed characters, drafts or messages. A broader update needs your approval on this device.
+
+## Text rules
 
 A plugin's `permissions` list what it may do beyond reading texts to tag them. Each one a rule uses must be listed (`needs_permission`), and each one listed must be used (`permission_unused`), so the list is always exactly what the plugin does. People see it before they add a plugin, and on its page under **What it reads and keeps**, in lines the app makes from the file itself: never from the developer's own words, and never from anything the Marketplace's server says.
 
