@@ -265,15 +265,15 @@ void main() {
     expect(tester.widget(_key('plugins-chips')), isA<Wrap>());
   });
 
-  testWidgets('Translate\'s page shows a translated text as it looks: the words as sent dimmed in the card, the translation in the bubble', (tester) async {
+  testWidgets('Translate\'s page shows a translated text as it looks: the translation and its inline control', (tester) async {
     registry = PluginRegistry([const TranslatePlugin(), ..._plugins]);
     await page(tester, open: 'translate');
     expect(_key('plugins-detail-translate'), findsOneWidget);
     expect(_key('plugins-detail-preview'), findsOneWidget);
     final preview = find.byType(TranslatePreview);
-    expect(find.descendant(of: preview, matching: find.byType(OriginalCard)), findsOneWidget);
-    expect(find.descendant(of: preview, matching: find.text('¿Sigues viniendo a la cena del sábado?')), findsOneWidget);
-    expect(find.descendant(of: preview, matching: find.text('Are you still coming to dinner on Saturday?')), findsOneWidget);
+    expect(find.descendant(of: preview, matching: find.byType(TranslationMark)), findsOneWidget);
+    expect(find.descendant(of: preview, matching: find.text('¿Sigues viniendo a la cena del sábado?')), findsNothing);
+    expect(find.descendant(of: preview, matching: find.textContaining('Are you still coming to dinner on Saturday?')), findsOneWidget);
     // Featured, its pitch is whole: written for three lines, not the tagline cut off.
     expect(const TranslatePlugin().pitch.length, lessThan(80));
   });

@@ -377,7 +377,7 @@ void main() {
     expect(find.text('Message on Slack'), findsOneWidget, reason: 'the box\'s hint alone');
   });
 
-  testWidgets('a translation in place of the words, with the words as they came over it; a link\'s card under them', (tester) async {
+  testWidgets('a translation in place of the words, with an inline toggle; a link\'s card under them', (tester) async {
     await load(tester);
     final host = PluginRegistry.textHost, registry = PluginRegistry.instance;
     addTearDown(() {
@@ -394,11 +394,17 @@ void main() {
     const hola = 'Hola, ¿cómo estás? ¿Vienes a la fiesta esta noche?', hello = 'Hi, how are you? Are you coming to the party tonight?';
     PluginRegistry.textHost = FakeHost({hola: const DeviceTranslation('done', text: hello, from: 'es')});
     PluginRegistry.instance = PluginRegistry([const TranslatePlugin()]);
-    await _show(tester, InboxChatScreen(network: _slack(said: [InboxMessage(id: '2', text: hola, date: _at(0), mine: false, sender: 'Maya', senderId: 'U1')]), chatId: 'c'), prefs: {'plugin_translate': 'on'});
-    expect(find.byType(OriginalCard), findsOneWidget);
-    expect(find.text(hello), findsOneWidget);
-    expect(find.text(hola), findsOneWidget);
-    await _keep('slack-translated-412-light');
+    for (final dark in [false, true]) {
+      await _show(tester, InboxChatScreen(network: _slack(group: !dark, said: [InboxMessage(id: dark ? '3' : '2', text: hola, date: _at(0), mine: false, sender: 'Maya', senderId: 'U1')]), chatId: 'c'), size: dark ? const Size(1180, 800) : const Size(412, 900), dark: dark, prefs: {'plugin_translate': 'on'});
+      expect(find.descendant(of: find.byType(LinkedText), matching: find.byType(TranslationMark)), findsOneWidget);
+      expect(find.textContaining(hello), findsOneWidget);
+      expect(find.textContaining(hola), findsNothing);
+      await _keep(dark ? 'dm-translated-1180-dark' : 'slack-translated-412-light');
+      await tester.tap(find.byType(TranslationMark));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(hola), findsOneWidget);
+      expect(find.textContaining(hello), findsNothing);
+    }
   });
 
   testWidgets('loading shapes match the chat layout', (tester) async {

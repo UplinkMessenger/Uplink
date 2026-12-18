@@ -1,16 +1,7 @@
-/// A message's words as a plugin shows them ([ShownText]: the Translate plugin, lib/plugins/translate.dart), drawn the
-/// same way by every conversation that has bubbles: texts and Uplink (lib/ui/thread.dart), Telegram and Signal
-/// (lib/ui/inbox_ui.dart) and a space's chat (lib/ui/hangout_screen.dart). Matt, 2026-11-17: "add a translate plugin
-/// which can automatically translate texts when detected from another language and show the original text dimmed in a
-/// card with the translated text for the actual message bubble".
-///
-/// [ShownWords] asks the plugins (shown_store.dart) and hands its builder what to put in the bubble; [OriginalCard] is
-/// the dimmed card over the bubble with the words as they came, which a tap swaps with the bubble's and a long press
-/// copies; [OriginalLine] is the same said as a dim italic line under Dial-Up's transcript line, where there are no
-/// bubbles. Every colour is the look's own (app-paper-2, app-ink-3, the look's rim), so the card is at home in each.
+/// Inline message translations across conversations and the Translate preview.
 library;
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -27,26 +18,25 @@ import '../plugins/translate.dart' show TranslatePlugin;
 import 'boned.dart';
 import 'common.dart' show MenuTarget, copyChoice, showChoices, MessageMenuScope, Choice, GhostSpinner, toast;
 import 'dialup/bevel.dart' show DialupColors, isBevelChrome;
-import 'plugins_page/plugin_art.dart' show PluginHues;
-import 'message_line.dart' show lineSize;
+import 'nav_bar.dart' show HoverTip;
+import '../l10n/words.dart';
 
-/// What one message shows, and which way round: [bubble] in the bubble, [card] in the card over it.
+/// One visible wording, with the other available on demand.
 @immutable
 class ShownView {
   const ShownView(this.id, this.shown, {this.flipped = false});
   final String id;
   final ShownText shown;
 
-  /// The person swapped it: the words as they came in the bubble, the plugin's in the card.
+  /// The person swapped it: the original is now visible.
   final bool flipped;
 
   /// There are two wordings to swap, and the plugin has finished its own.
   bool get canFlip => shown.original != null && !shown.busy;
   bool get swapped => flipped && canFlip;
 
-  /// The words for the bubble and for the card (null: no card), the card's heading, and the word that swaps them.
   String get bubble => swapped ? shown.original! : shown.text;
-  String? get card => shown.original == null ? null : (swapped ? shown.text : shown.original);
+
   String? get heading => swapped ? (shown.flipNote ?? shown.note) : shown.note;
   String get word => swapped ? shown.showShown : shown.showOriginal;
 
@@ -120,104 +110,44 @@ void _translationMenu(BuildContext context, ShownView view) {
   ]);
 }
 
-void _copy(BuildContext context, String text) {
-  HapticFeedback.selectionClick();
-  Clipboard.setData(ClipboardData(text: text));
-  toast(context, 'Copied');
-}
+/// An inline suffix, not part of the text used for links, mentions or copying.
+InlineSpan translationMark(ShownView view, Color ink) => WidgetSpan(
+  alignment: PlaceholderAlignment.middle,
+  child: TranslationMark(view: view, ink: ink),
+);
 
-/// The card over a bubble: the words as they came, dimmed, under a quiet heading ("Translated from Spanish"), with the
-/// word that swaps them ("Show original") at its trailing edge. A tap swaps them with the bubble's; a long press copies
-/// what the card holds. While the plugin is still at work it is the heading alone, with a small spinner ("Getting
-/// Spanish ready…").
-///
-/// It sits on the bubble as a tab does, not as a second message (Matt, 2026-11-17: "show the original text dimmed in a
-/// card with the translated text for the actual message bubble"): set in from the bubble's edge, its corners small
-/// where it meets the bubble and a hair's gap between them, none in a look that rims its bubbles (Sharp),
-/// so the two rims run together. Its icon and its word are the plugin's own colour, the one cue in the chat that
-/// Translate did this; the words stay dimmed in the page's quiet ink.
-class OriginalCard extends StatelessWidget {
-  const OriginalCard({super.key, required this.view, required this.maxWidth, this.mine = false, this.scale = 1});
+class TranslationMark extends StatelessWidget {
+  const TranslationMark({super.key, required this.view, required this.ink});
   final ShownView view;
-  final double maxWidth;
-
-  /// On the person's own side (a message of theirs swapped back): the card's corners follow the bubble's side.
-  final bool mine;
-
-  /// Settings › Appearance › Text size, and a computer's smaller bubbles, as the bubble under it has them.
-  final double scale;
+  final Color ink;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final v = view;
-    final ink3 = t.color('app-ink-3');
-    final accent = PluginHues.of(t, const TranslatePlugin().hue).accent;
-    final rim = theirRim(t);
-    final round = Radius.circular(lookCorner(t, '0.9rem', most: 1));
-    final meet = Radius.circular(lookCorner(t, '0.35rem', most: 1));
-    final radius = BorderRadius.only(topLeft: round, topRight: round, bottomLeft: meet, bottomRight: meet);
-    final inset = t.space(2);
-    final small = pageText(t, t.fontSize('xs') * scale, weight: 'semibold', color: ink3, height: 1.3);
-    final card = v.card;
-    final heading = Text.rich(
-      TextSpan(children: [
-        WidgetSpan(alignment: PlaceholderAlignment.middle, child: Padding(padding: EdgeInsetsDirectional.only(end: t.space(1) + 1), child: AppIcon(LucideMore.languages, size: 12 * scale, strokeWidth: 2.2, wash: false, color: accent))),
-        TextSpan(text: v.heading ?? ''),
-        if (v.shown.busy) WidgetSpan(alignment: PlaceholderAlignment.middle, child: Padding(padding: EdgeInsetsDirectional.only(start: t.space(2)), child: SizedBox.square(dimension: 12 * scale, child: GhostSpinner(size: 12 * scale)))),
-      ]),
-      style: small,
-    );
-    // The word that swaps them stands apart from the heading, at its trailing edge, and drops whole to a line of its
-    // own where the two do not fit: in a monospaced look the heading's "·" was left alone at a line's end.
-    final head = !v.canFlip
-        ? heading
-        : Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: t.space(3),
-            runSpacing: 2,
-            children: [
-              heading,
-              Text(v.word, maxLines: 1, softWrap: false, style: small.copyWith(color: accent, decoration: TextDecoration.underline, decorationColor: accent.withValues(alpha: 0.5))),
-            ],
-          );
-    final body = Container(
-      constraints: BoxConstraints(maxWidth: maxWidth - inset),
-      padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2) - 1),
-      decoration: BoxDecoration(
-        // The page's own ground with a line round it, where a bubble is filled: the card reads as set aside, and it
-        // is still a card on a chat background.
-        color: t.color('glacier-bg'),
-        borderRadius: radius,
-        // The look's own rim where it rims its bubbles (Sharp); else the page's rule.
-        border: rim ?? Border.all(color: t.color('app-rule')),
-      ),
-      // As wide as its widest line wants, so the word goes to the trailing edge when the words under it are wider.
-      child: IntrinsicWidth(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          head,
-          if (card != null) ...[
-            SizedBox(height: t.space(1)),
-            Text(card, style: pageText(t, t.fontSize('sm') * scale, color: ink3, height: 1.35)),
-          ],
-        ]),
-      ),
-    );
-    return Padding(
-      padding: EdgeInsetsDirectional.only(bottom: rim != null ? 0 : t.space(1) / 2, start: mine ? 0 : inset, end: mine ? inset : 0),
-      child: Semantics(
-        button: v.canFlip,
-        label: [v.heading, card].whereType<String>().join(': '),
-        hint: v.canFlip ? v.word : null,
-        child: MenuTarget(
-          open: card == null ? null : () => _translationMenu(context, v),
-          child: GestureDetector(
-            onLongPress: card == null ? null : () => _copy(context, card),
-            child: GlacierPressable(
-              onPressed: v.canFlip ? v.flip : null,
-              builder: (context, state) => AnimatedOpacity(duration: const Duration(milliseconds: 90), opacity: state.pressed ? 0.7 : 1, child: body),
-            ),
+    final quiet = ink.withValues(alpha: 0.68);
+    // Keep actionable failures and download progress readable without a card.
+    if (!view.canFlip) {
+      return Padding(
+        padding: EdgeInsetsDirectional.only(start: t.space(1)),
+        child: Text.rich(TextSpan(children: [
+          if (view.shown.busy) const WidgetSpan(alignment: PlaceholderAlignment.middle, child: GhostSpinner(size: 12)),
+          if (view.heading case final note?) TextSpan(text: ' $note'),
+        ]), style: pageText(t, t.fontSize('xs'), color: quiet, height: 1.3)),
+      );
+    }
+    final label = [?view.heading, view.word.t].join(' · ');
+    return HoverTip(
+      message: label,
+      child: MenuTarget(
+        open: () => _translationMenu(context, view),
+        child: GlacierPressable(
+          semanticLabel: label,
+          onPressed: view.flip,
+          onLongPress: () => _translationMenu(context, view),
+          builder: (context, state) => SizedBox.square(
+            dimension: 24,
+            child: Center(child: AppIcon(view.swapped ? Lucide.rotateCcw : LucideMore.languages,
+              size: 14, strokeWidth: 2, wash: false, color: state.pressed ? ink : quiet)),
           ),
         ),
       ),
@@ -225,10 +155,7 @@ class OriginalCard extends StatelessWidget {
   }
 }
 
-/// What Translate does, drawn as it is in a conversation, for its page on the Plugins page (Matt, 2026-11-17: "show
-/// the original text dimmed in a card with the translated text for the actual message bubble"): a text in Spanish, the
-/// words as they came dimmed in the card and the translation in the bubble. Dial-Up's transcript line where its chrome
-/// is on. Nothing in it is pressable.
+/// The same inline treatment as the chat, with no live message behind it.
 class TranslatePreview extends StatelessWidget {
   const TranslatePreview({super.key});
 
@@ -245,10 +172,10 @@ class TranslatePreview extends StatelessWidget {
             TextSpan(children: [
               TextSpan(text: 'Lucía: ', style: TextStyle(color: c.nameTheirs, fontWeight: FontWeight.w700)),
               TextSpan(text: _view.bubble),
+              translationMark(_view, c.onChrome),
             ]),
             style: pageText(t, 15, color: c.onChrome, height: 1.35),
           ),
-          const OriginalLine(view: _view),
         ]),
       );
     }
@@ -256,54 +183,14 @@ class TranslatePreview extends StatelessWidget {
       final maxWidth = box.maxWidth * 0.86;
       final round = Radius.circular(lookCorner(t, '1.125rem', most: 1));
       return IgnorePointer(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          OriginalCard(view: _view, maxWidth: maxWidth),
-          Container(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-            decoration: BoxDecoration(color: theirBubble(t, onBackground: false), border: theirRim(t), borderRadius: BorderRadius.all(round)),
-            child: Text(_view.bubble, style: pageText(t, t.fontSize('md'), color: t.color('app-ink'), height: 1.3)),
-          ),
-        ]),
+        child: Container(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
+          decoration: BoxDecoration(color: theirBubble(t, onBackground: false), border: theirRim(t), borderRadius: BorderRadius.all(round)),
+          child: Text.rich(TextSpan(children: [TextSpan(text: _view.bubble), translationMark(_view, t.color('app-ink'))]), style: pageText(t, t.fontSize('md'), color: t.color('app-ink'), height: 1.3)),
+        ),
       );
     });
-  }
-}
-
-/// The card said as Dial-Up's transcript says things: a dim italic line under the message's own, the words as they
-/// came and, in brackets after them, what the line above is ("(translated from Spanish)"). A tap swaps them; a long
-/// press copies what the line holds.
-class OriginalLine extends StatelessWidget {
-  const OriginalLine({super.key, required this.view});
-  final ShownView view;
-
-  static String _lower(String s) => s.isEmpty ? s : s[0].toLowerCase() + s.substring(1);
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final c = DialupColors.of(t);
-    final v = view;
-    final card = v.card;
-    final note = v.swapped ? v.shown.called : _lower(v.heading ?? '');
-    final style = pageText(t, lineSize(context, 14), color: c.inkSoft, height: 1.35).copyWith(fontStyle: FontStyle.italic);
-    final line = Padding(
-      padding: const EdgeInsets.only(top: 1),
-      child: Text.rich(
-        TextSpan(children: [
-          if (card != null) TextSpan(text: '$card  '),
-          TextSpan(text: '($note)'),
-        ]),
-        style: style,
-      ),
-    );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: v.canFlip ? v.flip : null,
-      onLongPress: card == null ? null : () => _copy(context, card),
-      onSecondaryTap: card == null ? null : () => _translationMenu(context, v),
-      child: Semantics(button: v.canFlip, hint: v.canFlip ? v.word : null, child: line),
-    );
   }
 }
 

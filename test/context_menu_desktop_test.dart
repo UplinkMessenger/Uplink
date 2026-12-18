@@ -26,7 +26,7 @@ import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/souls.dart' show showSouls;
 import 'package:ghost_messaging/ui/sticker_picker.dart' show pickSticker;
 import 'package:ghost_messaging/ui/thread.dart';
-import 'package:ghost_messaging/ui/translated_card.dart' show OriginalCard, ShownView;
+import 'package:ghost_messaging/ui/translated_card.dart' show TranslationMark, ShownView;
 
 import 'inbox_screens_test.dart' show FakeNetwork;
 import 'support/list_harness.dart';
@@ -550,9 +550,9 @@ void main() {
     expect(choice('Open'), findsNothing);
   });
 
-  testWidgets('a translated card offers both wordings without writing to the clipboard on right click', (t) async {
+  testWidgets('the translation icon offers both wordings without writing to the clipboard on right click', (t) async {
     const view = ShownView('translated', ShownText(text: 'Hello', original: 'Hola', note: 'Spanish'));
-    await screen(t, const Center(child: OriginalCard(view: view, maxWidth: 240)));
+    await screen(t, const Center(child: TranslationMark(view: view, ink: Color(0xff000000))));
     final copied = <String>[];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -560,7 +560,7 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
-    await secondary(t, t.getCenter(find.text('Hola')));
+    await secondary(t, t.getCenter(find.byType(TranslationMark)));
     expect(choice('Copy original'), findsOneWidget);
     expect(choice('Copy translation'), findsOneWidget);
     expect(copied, isEmpty);

@@ -41,9 +41,7 @@ import 'market_parts.dart';
 import 'plugin_art.dart';
 import '../../l10n/words.dart';
 
-/// A picture of a plugin at work, for its page, where it has one: Translate's text with the words as they came dimmed
-/// in the card and the translation in the bubble (Matt, 2026-11-17: "show the original text dimmed in a card with the
-/// translated text for the actual message bubble"), as Market's pages show what a plugin does.
+/// A sample of the plugin in use, such as an inline translation.
 Widget? pluginPreview(GhostPlugin plugin) => switch (plugin.id) {
       'translate' => const TranslatePreview(),
       _ => null,
