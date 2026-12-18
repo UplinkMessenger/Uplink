@@ -2,6 +2,12 @@
 
 > Permissions, what each one lets a plugin do, and what people are told before they add it.
 
+## Typing effects
+
+Visual packs request `perm.composer.typing` and `perm.renderer.write`. They list the permitted operations on `window.content`, particles and shake. The optional `perm.theme.read` scope covers the accent color alone. Uplink draws the effects locally. The pack receives no typed characters, drafts or messages. A broader update needs your approval on this device.
+
+## Text rules
+
 A plugin's `permissions` list what it may do beyond reading texts to tag them. Each one a rule uses must be listed (`needs_permission`), and each one listed must be used (`permission_unused`), so the list is always exactly what the plugin does. People see it before they add a plugin, and on its page under **What it reads and keeps**, in lines the app makes from the file itself: never from the developer's own words, and never from anything the Marketplace's server says.
 
 ## The permissions, and what people see

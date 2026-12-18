@@ -1,3 +1,6 @@
+<h2 id="visual">Visual plugins</h2>
+<p>Choose <code>ghost-plugin/3</code> for typing effects. A visual pack declares scoped permissions and a <code>rules.effects</code> array. The <a href="https://github.com/UplinkMessenger/Uplink/blob/main/docs/plugin-effects.md">visual plugin guide</a> includes a complete example, a validator and instructions for trying your pack locally. Workspace forms use <code>ghost-plugin/2</code>.</p>
+<h2 id="text">Text plugins</h2>
 <p>A plugin is one file of JSON, named <code>&lt;id&gt;.uplinkplugin</code>, in the <b>ghost-plugin/1</b> format: one object holding the fields below. It's at most 256 KB (262,144 bytes) and nested at most 8 deep. Numbers in it are whole numbers, and <code>null</code> appears only where a field says it may. A key the format doesn't have is a problem at any depth (<code>unknown_field</code>), so a reviewer sees everything a plugin holds. Developer mode loads any file name, and the file laid out however you like.</p>
 
 <h2 id="fields">The fields</h2>
