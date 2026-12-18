@@ -1,4 +1,5 @@
 import '../chat_map_warmup.dart';
+import 'sidebar_typing.dart';
 import 'group_drawer.dart' show showGroupDrawer;
 import 'blocking.dart';
 import '../analytics/analytics.dart';
@@ -755,6 +756,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     return ConversationRow(
       key: ValueKey('space-row-${v.room}'),
       conversation: c,
+      typing: SidebarTyping.space(v),
       loadingPreview: loading && inCall == 0,
       timed: last != null || voice.lastActive(v) != null,
       unreadCount: unread,
@@ -1980,6 +1982,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                   ? PluginRow(conversation: c, look: look.$1, host: look.$2, selecting: _selecting, selected: selected, onPress: () => _selecting ? _toggle(c) : _open(c), onSecondary: () => _selectionMenu(c), onLongPress: () => _selecting ? _toggle(c) : _menu(c))
                   : ConversationRow(
                       conversation: c,
+                      typing: SidebarTyping.conversation(c),
                       // A group of friends' call, while anyone is in it: its space is its conversation's.
                       live: _groupInCall(c),
                       // Unread texts summed up by the phone's own model, made as the row is first shown.
@@ -2403,8 +2406,9 @@ String notePreviewWords(String note, {int most = 200}) {
 }
 
 class ConversationRow extends StatelessWidget {
-  const ConversationRow({super.key, required this.conversation, required this.onPress, required this.onLongPress, this.onSecondary, this.selecting = false, this.selected = false, this.summary, this.badge, this.unreadCount, this.live, this.face, this.timed = true, this.mentioned = false, this.notes, this.loadingPreview = false});
+  const ConversationRow({super.key, required this.conversation, required this.onPress, required this.onLongPress, this.onSecondary, this.selecting = false, this.selected = false, this.summary, this.badge, this.unreadCount, this.live, this.face, this.timed = true, this.mentioned = false, this.notes, this.typing, this.loadingPreview = false});
   final Conversation conversation;
+  final Widget? typing;
   final bool loadingPreview;
 
   /// The note Notes to self opens on, for its row's preview: [NotesDoc.instance] where the note is kept here
@@ -2532,6 +2536,7 @@ class ConversationRow extends StatelessWidget {
                         Expanded(
                           child: Row(children: [
                             Flexible(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), weight: unread ? 'bold' : 'semibold', color: t.color('app-ink')))),
+                            ?typing,
                             // Texts with this person go sealed (Uplink's own encryption).
                             if (c.encrypted) ...[
                               SizedBox(width: t.space(1)),
@@ -2703,6 +2708,7 @@ class ConversationRow extends StatelessWidget {
                               style: pageText(t, 16, weight: unread ? 'bold' : 'regular', color: ink),
                             ),
                           ),
+                          ?typing,
                           if (badge != null) ...[const SizedBox(width: 4), SizedBox.square(dimension: 14, child: FittedBox(child: badge))],
                           if (c.encrypted) ...[const SizedBox(width: 4), Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: soft))],
                         ]),

@@ -8,6 +8,7 @@
 /// and dark, through the app's tokens.
 library;
 
+import '../sidebar_typing.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:io';
@@ -722,6 +723,7 @@ class CircleSpaceTile extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
                 Flexible(child: SpaceLabel(space.name, style: pageText(t, t.spaceTree ? t.treeLabel.fontSize! : t.fontSize('md'), weight: bold ? 'semibold' : 'medium', color: ink))),
+                SidebarTyping.space(space.channel),
                 // Its call is the admins' alone (CircleSpace.adminsOnly): shown to everyone, locked.
                 if (space.space.adminsOnly && !space.blend) ...[
                   SizedBox(width: t.space(1) + 2),

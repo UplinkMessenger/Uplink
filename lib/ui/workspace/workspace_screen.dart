@@ -7,6 +7,7 @@
 library;
 
 import '../../chat_map_warmup.dart';
+import '../sidebar_typing.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -388,6 +389,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   key: ValueKey('workspace-chat-${c.id}'),
                   network: _n.id,
                   chatId: c.id,
+                  typing: SidebarTyping.workspace(_n, c.id),
                   face: Builder(builder: (context) {
                     final n = _n;
                     if (!c.group && c.avatar == null && n is AccountHelper) n.requestChatFace(c.id);
@@ -418,6 +420,7 @@ extension on _WorkspaceScreenState {
     if (!visible(c) && children.isEmpty) return;
     yield arrange.row(g, c.id, WorkspaceChatTile(
       key: ValueKey('workspace-chat-${c.id}'),
+      typing: SidebarTyping.workspace(_n, c.id),
       network: _n.id,
       chatId: c.id,
       icon: arrange.icons[c.id],
@@ -691,12 +694,13 @@ Widget? _badge(BuildContext context, int unread, int mentions, bool muted) {
 /// A channel's or a direct message's row: its mark (# or a lock, or the person's face), its name (bold while unread),
 /// a line under it for a direct message, then its count.
 class WorkspaceChatTile extends StatelessWidget {
-  const WorkspaceChatTile({super.key, this.network = 'slack', this.chatId, this.icon, this.face, required this.name, this.line = '', this.unread = 0, this.mentions = 0, this.muted = false, this.selected = false, required this.onPress, this.onMenu});
+  const WorkspaceChatTile({super.key, this.network = 'slack', this.chatId, this.icon, this.face, this.typing, required this.name, this.line = '', this.unread = 0, this.mentions = 0, this.muted = false, this.selected = false, required this.onPress, this.onMenu});
   final String? chatId;
   /// The network it is of, whose colour its mark takes.
   final String network;
   final LucideIcon? icon;
   final Widget? face;
+  final Widget? typing;
   final String name;
   final String line;
   final int unread;
@@ -744,6 +748,7 @@ class WorkspaceChatTile extends StatelessWidget {
               if (line.isNotEmpty) Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color(unread > 0 ? 'app-ink-2' : 'app-ink-3'))),
             ]),
           ),
+          ?typing,
           if (_badge(context, unread, mentions, muted) case final badge?) ...[
             SizedBox(width: t.space(2)),
             badge,
