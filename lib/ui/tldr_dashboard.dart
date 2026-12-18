@@ -874,16 +874,19 @@ class TldrCardView extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 2),
       decoration: BoxDecoration(color: selected ? accent.withValues(alpha: .10) : null, borderRadius: radius),
-      child: Row(children: [
-        Expanded(child: GlacierPressable(
-          key: ValueKey('tldr-card-${c.key}'),
-          onPressed: onPick, selected: selected, semanticLabel: label,
-          onLongPress: () => _cardMenu(context, c, onMark, draft?.trim().isNotEmpty == true ? onContinue : null),
-          builder: (context, state) => Container(
-            foregroundDecoration: state.focused ? BoxDecoration(border: Border.all(color: accent), borderRadius: radius) : null,
-            decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-ink').withValues(alpha: .05) : null, borderRadius: radius),
-            padding: EdgeInsetsDirectional.only(start: t.space(3), end: t.space(2)),
-            child: ExcludeSemantics(child: Row(children: [
+      // The mark at the row's end stands inside the pressable, so the wash of a hover or a press reaches as far as the
+      // selected one does.
+      child: GlacierPressable(
+        key: ValueKey('tldr-card-${c.key}'),
+        onPressed: onPick, selected: selected, semanticLabel: label,
+        onLongPress: () => _cardMenu(context, c, onMark, draft?.trim().isNotEmpty == true ? onContinue : null),
+        builder: (context, state) => Builder(builder: (context) => Container(
+          // The ring is the row's own: not while the focus is on the button in it.
+          foregroundDecoration: state.focused && Focus.of(context).hasPrimaryFocus ? BoxDecoration(border: Border.all(color: accent), borderRadius: radius) : null,
+          decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-ink').withValues(alpha: .05) : null, borderRadius: radius),
+          padding: EdgeInsetsDirectional.only(start: t.space(3)),
+          child: Row(children: [
+            Expanded(child: ExcludeSemantics(child: Row(children: [
               _Face(card: c, size: 35),
               SizedBox(width: t.space(3)),
               Expanded(child: Container(
@@ -909,20 +912,21 @@ class TldrCardView extends StatelessWidget {
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: c.missed ? t.color('app-ink-2') : muted)),
                 ]),
               )),
-            ])),
-          ),
+            ]))),
+            SizedBox(width: t.space(2)),
+            if (c.missed)
+              IconTap(key: ValueKey('tldr-mark-${c.key}'), icon: Lucide.circleCheck, label: 'Mark as read'.t, size: 17, color: muted, onPressed: onMark)
+            else
+              SizedBox.square(
+                dimension: t.lenOf('2.75rem'),
+                child: Center(
+                  child: AppIcon(Lucide.checkCheck, size: 17, wash: false, color: _accent(t, TldrKind.dm))
+                      .controlMotion(context, ControlEffect.markRead, value: c.key, order: index, onInsert: index < 2),
+                ),
+              ),
+          ]),
         )),
-        if (c.missed)
-          IconTap(key: ValueKey('tldr-mark-${c.key}'), icon: Lucide.circleCheck, label: 'Mark as read'.t, size: 17, color: muted, onPressed: onMark)
-        else
-          SizedBox.square(
-            dimension: t.lenOf('2.75rem'),
-            child: Center(
-              child: AppIcon(Lucide.checkCheck, size: 17, wash: false, color: _accent(t, TldrKind.dm))
-                  .controlMotion(context, ControlEffect.markRead, value: c.key, order: index, onInsert: index < 2),
-            ),
-          ),
-      ]),
+      ),
     );
   }
 }

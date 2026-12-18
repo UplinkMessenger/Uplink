@@ -9,12 +9,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
+import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -547,6 +549,87 @@ void main() {
     });
   }
 
+
+  // Matt, 2026-12-18: "the selected message pill should extend to include the indicators too". The wash under a pointer
+  // stopped short of the mark at the row's end; the selected one did not.
+  for (final direction in TextDirection.values) {
+    testWidgets('a row\'s wash, selected, hovered or pressed, holds the mark at its end ($direction)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      _seedSpaces();
+      final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
+      await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
+          size: const Size(1280, 860), platform: 'desktop', theme: 'dark', direction: direction);
+      await settle(tester);
+
+      /// The grounds drawn in the row of [key], its corners rounded: the selected one, and the pointer's.
+      List<Rect> washes(String key) => [
+            for (final e in find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(DecoratedBox)).evaluate())
+              if ((e.widget as DecoratedBox).decoration case BoxDecoration(color: final Color c, borderRadius: BorderRadius()) when c.a > 0 && c.a < .11)
+                if (tester.getRect(find.byElementPredicate((x) => x == e)) case final Rect r when r.width > 200) r,
+          ];
+      Finder mark(String key) => key == 'text:2'
+          ? find.descendant(of: find.byKey(ValueKey(key)), matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.checkCheck))
+          : find.byKey(ValueKey('tldr-mark-$key'));
+      void holds(String key, int count, String why) {
+        final at = tester.getRect(mark(key));
+        final found = washes(key);
+        expect(found, hasLength(count), reason: why);
+        for (final wash in found) {
+          expect(wash.expandToInclude(at), wash, reason: '$why: $wash holds $at');
+          expect(wash, found.first, reason: '$why: one shape');
+          if (key == 'text:2') expect(direction == TextDirection.ltr ? wash.right - at.right : at.left - wash.left, greaterThan(8), reason: why);
+        }
+      }
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      // One read, with its ticks, and one unread, with its button.
+      for (final key in ['text:2', 'text:1']) {
+        final words = find.descendant(of: _card(key), matching: find.byType(Text)).first;
+        await mouse.moveTo(Offset.zero);
+        await settle(tester);
+        final markAt = tester.getRect(mark(key)), wordsAt = tester.getRect(words);
+        expect(washes(key), isEmpty);
+        await mouse.moveTo(tester.getCenter(words));
+        await settle(tester);
+        holds(key, 1, '$key hovered');
+        if (key == 'text:2') {
+          (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/row-hover-${direction.name}.png');
+        }
+        await mouse.moveTo(tester.getCenter(mark(key)));
+        await settle(tester);
+        holds(key, 1, '$key with the pointer on its mark');
+        await mouse.moveTo(tester.getCenter(words));
+        await mouse.down(tester.getCenter(words));
+        await tester.pump(const Duration(milliseconds: 150));
+        holds(key, 1, '$key pressed');
+        await mouse.up();
+        await settle(tester);
+        expect(_spot(key), findsOneWidget);
+        holds(key, 2, '$key selected, still hovered');
+        await mouse.moveTo(Offset.zero);
+        await settle(tester);
+        holds(key, 1, '$key selected');
+        expect(tester.getRect(mark(key)), markAt, reason: 'nothing moves as it is chosen');
+        expect(tester.getRect(words).topLeft.dy, wordsAt.topLeft.dy);
+        expect(direction == TextDirection.ltr ? tester.getRect(words).left : tester.getRect(words).right,
+            direction == TextDirection.ltr ? wordsAt.left : wordsAt.right);
+        if (key == 'text:2') {
+          (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/row-selected-${direction.name}.png');
+        }
+      }
+
+      // The button in the row is still its own: to a screen reader, and to a press, which reads and does not choose.
+      expect(tester.getSemantics(mark('net:telegram:ana')), isSemantics(label: 'Mark as read', isButton: true, hasTapAction: true));
+      await tester.tap(mark('net:telegram:ana'));
+      await settle(tester);
+      expect(telegram.reads, ['ana']);
+      expect(_spot('text:1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+  }
 
   testWidgets('in the light look, and nothing in the dashboard reads a card as read', (tester) async {
     _seedSpaces();
