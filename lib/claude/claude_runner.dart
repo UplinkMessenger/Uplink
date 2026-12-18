@@ -35,6 +35,7 @@ import 'assistant.dart';
 import 'claude_agent.dart';
 import 'claude_browser.dart';
 import 'claude_dm.dart';
+import 'uplink_project.dart';
 
 /// What this computer is set to do for the Claude chat: kept here alone (Settings › Claude).
 @immutable
@@ -728,7 +729,8 @@ class ClaudeRunner extends ChangeNotifier {
           notes = await notesFor(dir, _home);
         }
       } catch (_) {}
-      system = '${systemFor(s, dir, task, tools: tools)}${notes.isEmpty ? '' : '\n\n$notes'}';
+      final request = dm.message(task)?.text ?? '';
+      system = '${systemFor(s, dir, task, tools: tools, request: request)}${notes.isEmpty ? '' : '\n\n$notes'}';
       await _log.writeSystem(task, system);
     }
     // What it is doing now, to the devices that are there: at most every [doingEvery], the newest said once that is
@@ -905,7 +907,7 @@ class ClaudeRunner extends ChangeNotifier {
 
   /// What Claude is told besides the person's words.
   @visibleForTesting
-  static String systemFor(ClaudeDeskSetup s, String dir, String task, {List<Map<String, Object?>> tools = ClaudeAgent.tools}) {
+  static String systemFor(ClaudeDeskSetup s, String dir, String task, {List<Map<String, Object?>> tools = ClaudeAgent.tools, String request = ''}) {
     final browser = tools.any((t) => t['type'] == ClaudeAgent.browserTool['type']);
     final name = s.assistant.label;
     final id = s.assistant.name;
@@ -935,6 +937,7 @@ class ClaudeRunner extends ChangeNotifier {
       'Commands get no keyboard: use flags that never wait for input (--yes, -y, --no-edit, GIT_EDITOR=true), and run long builds or test suites with their own output kept short (tail, grep) so the result fits.',
       'Several tasks may run at once. Before changing a repository, make a git worktree of your own for this task (branch $id/${task.substring(0, math.min(8, task.length))}-<short name>, under the repository\'s .$id/worktrees/) and work there, never in the shared checkout\'s files; when the work is meant for the main branch, land it as that repository\'s own instructions say.',
       'Follow each repository\'s own instructions (CLAUDE.md, AGENTS.md, its docs on releasing): read them before you change anything there.',
+      if (UplinkProject.mentionedIn(request)) UplinkProject.guide(push: s.push, prs: s.prs),
       'You may ${may.join(', ')}.${mayNot.isEmpty ? '' : ' You may not ${mayNot.join(', ')}: the person turned that off in Settings › $name, and such commands are refused; say what is ready and how they can do it.'}',
       'When you need a decision or information only the person has, stop and ask one clear question as the last line of your reply, starting with "$questionMark" (for example "$questionMark push to main, or open a pull request?"); they answer in this thread and you carry on from there. That line, and only that line, marks the task as waiting for their answer: never start a line with it otherwise, and never end a reply with a question you don\'t need answered (say what you could do next as a plain statement instead). Ask before anything hard to undo that they did not clearly ask for.',
       'Your last reply of a turn, with no tool calls, is your answer. End it with a short plain summary: what you did, the branches, commits and pull requests (with their links), and what is left. Keep it brief; it is read on a phone.',

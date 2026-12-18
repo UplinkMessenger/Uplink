@@ -721,6 +721,8 @@ void main() {
 
     test('Claude Code is told what Uplink is as a project, and never to release', () {
       final sys = ClaudeFixer.systemFor('claude/fix-x');
+      expect(sys, contains('ghost-plugin/2'));
+      expect(sys, isNot(contains('gh pr create')));
       expect(sys, allOf(contains('Flutter'), contains('ghost_messaging'), contains('flutter test'), contains('tool/l10n.dart'), contains('Never run anything in tool/ that releases or deploys')));
     });
 

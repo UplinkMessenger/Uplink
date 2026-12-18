@@ -40,6 +40,7 @@ import 'claude.dart';
 import '../claude/assistant.dart';
 import '../claude/claude_agent.dart';
 import '../claude/claude_runner.dart';
+import '../claude/uplink_project.dart';
 
 /// What fixing from chat is set to for one circle, on this computer.
 @immutable
@@ -710,7 +711,8 @@ class ClaudeFixer extends ChangeNotifier {
       'Your final message goes into the chat as it is: keep it short.\n\n$project';
 
   /// Uplink as a project, for Claude Code working in it (Matt: "it doesn't have an understanding of Uplink as a project").
-  static const project = '$projectBase Never run anything in tool/ that releases or deploys (release, deploy, publish).';
+  // Circle fixes already have a worktree and cannot submit PRs.
+  static const project = '$projectBase\n${UplinkProject.plugins}Never run anything in tool/ that releases or deploys (release, deploy, publish).';
 
   static const projectBase = 'About Uplink, the project you are in: a private messenger built with Flutter (the Dart package is ghost_messaging) for Android, Mac, Windows, Linux and the browser. '
       'lib/ holds the app (lib/ui the screens, lib/net the routes and the relay link, lib/voice spaces and calls, lib/circles circles, lib/plugins the plugins, lib/me the profile and shop); '

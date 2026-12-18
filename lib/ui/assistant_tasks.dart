@@ -3,6 +3,8 @@ import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
+import '../art/lucide_more.dart';
+import '../art/plugin_icon.dart';
 import '../claude/claude_dm.dart';
 import '../claude/claude_network.dart';
 import '../inbox/inbox.dart';
@@ -13,6 +15,47 @@ import '../l10n/words.dart';
 import 'claude_ui.dart';
 import 'common.dart';
 import 'settings.dart' show SettingsSectionScreen;
+
+/// These are editable openings. The runner supplies the project guide for
+/// requests naming Uplink, including ones typed without using this menu.
+enum UplinkStarter {
+  plugin(pluginIcon),
+  feature(Lucide.lightbulb),
+  bug(LucideMore.bug),
+  sdk(Lucide.code);
+
+  const UplinkStarter(this.icon);
+  final LucideIcon icon;
+
+  String get label => switch (this) {
+    plugin => 'Make a plugin'.t,
+    feature => 'Add a feature'.t,
+    bug => 'Fix a bug'.t,
+    sdk => 'Use the SDK'.t,
+  };
+
+  String get opening => switch (this) {
+    plugin => "I'd like to build an Uplink plugin that".t,
+    feature => "I'd like to build a new feature in Uplink".t,
+    bug => 'Fix this Uplink bug'.t,
+    sdk => "I'd like to use the Uplink SDK to".t,
+  };
+
+  static String get hint => 'Includes repository locations, build steps and pull request guidance.'.t;
+
+  static void choose(BuildContext chip, ValueChanged<UplinkStarter> start) {
+    final box = chip.findRenderObject();
+    final rtl = Directionality.of(chip) == TextDirection.rtl;
+    final at = box is RenderBox && box.hasSize ? box.localToGlobal(Offset(rtl ? 0 : box.size.width, -5)) : null;
+    showChoices(
+      chip,
+      anchor: RightClick.inOverlay(chip, at),
+      anchorRight: !rtl,
+      title: hint,
+      choices: [for (final starter in values) Choice(starter.label, starter.icon, () => start(starter))],
+    );
+  }
+}
 
 enum TaskLayout {
   focus(Lucide.locateFixed),
@@ -48,10 +91,11 @@ enum TaskLayout {
 /// Both plugins use the normal inbox composer and thread panel. Only the list
 /// of roots is laid out here. All views act on the same underlying task.
 class AssistantTasks extends StatelessWidget {
-  const AssistantTasks({super.key, required this.network, required this.threads, required this.open, required this.menu, this.selected});
+  const AssistantTasks({super.key, required this.network, required this.threads, required this.open, required this.menu, required this.start, this.selected});
   final ClaudeNetwork network;
   final InboxThreads threads;
   final void Function(InboxMessage) open, menu;
+  final ValueChanged<UplinkStarter> start;
   final String? selected;
 
   @override
@@ -98,7 +142,7 @@ class AssistantTasks extends StatelessWidget {
         }
         return Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(28),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 28),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -134,6 +178,41 @@ class AssistantTasks extends StatelessWidget {
                       ),
                     ),
                   ),
+                const SizedBox(height: 20),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 408),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final starter in UplinkStarter.values)
+                        GlacierPressable(
+                          key: ValueKey('starter-${starter.name}'),
+                          semanticLabel: starter.label,
+                          onPressed: () => start(starter),
+                          builder: (_, state) => Container(
+                            margin: const EdgeInsets.symmetric(vertical: 3),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            constraints: const BoxConstraints(minHeight: 48),
+                            decoration: BoxDecoration(
+                              color: t.color(state.hovered || state.focused || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                AppIcon(starter.icon, size: 18, color: accent),
+                                const SizedBox(width: 12),
+                                Expanded(child: Text('${starter.opening}…', style: pageText(t, 14, weight: 'medium', height: 1.35))),
+                                const SizedBox(width: 8),
+                                AppIcon(Lucide.arrowRight, size: 15, color: t.color('app-ink-3')),
+                              ],
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                      Text(UplinkStarter.hint, textAlign: TextAlign.center, style: pageText(t, 12, color: t.color('app-ink-2'), height: 1.4)),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),

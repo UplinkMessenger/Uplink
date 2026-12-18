@@ -641,7 +641,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
           ),
           // A workspace channel's topic over its messages (lib/ui/workspace/workspace_pages.dart).
           body: _n is ClaudeNetwork
-              ? AssistantTasks(network: _n as ClaudeNetwork, threads: threads, open: _openThread, menu: _messageMenu, selected: openThreadId)
+              ? AssistantTasks(network: _n as ClaudeNetwork, threads: threads, open: _openThread, menu: _messageMenu, selected: openThreadId,
+                  start: (starter) => _composer.currentState?._startTask(starter))
               : _withTopic(list.isEmpty && !_asked && _n.state == InboxState.ready
               // Its messages in bones until the network has answered once: "No messages yet" was said at once, of
               // every chat, before anything had been asked (lib/ui/skeleton.dart).
@@ -2256,6 +2257,22 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   late final EmojiShortcodeSuggester _shortcodes;
   late final _focus = FocusNode(onKeyEvent: (node, e) => _shortcodes.key(e) ?? KeyEventResult.ignored);
   final _field = GlobalKey<EditableTextState>();
+  String? _starterPrefix;
+
+  void _startTask(UplinkStarter starter) {
+    if (!mounted || _n is! ClaudeNetwork || widget.thread != null || _replying != null || _editing != null) return;
+    // Switching starters changes only the opening we inserted. Keep any
+    // existing draft, including edits to the opening, and attached files.
+    final before = _starterPrefix;
+    final draft = _text.text;
+    final rest = before != null && draft.startsWith(before) ? draft.substring(before.length) : draft;
+    final prefix = '${starter.opening} ';
+    final text = '$prefix$rest';
+    _starterPrefix = prefix;
+    _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    _keys();
+  }
+
   String? get workspaceDraft => mounted && _editing == null && _replying == null && !_sendingFiles ? _text.text : null;
   bool insertWorkspaceDraft(String before, String text) {
     if (workspaceDraft != before) return false;
@@ -2410,6 +2427,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   }
   void _typed() {
     final typing = _text.text.isNotEmpty;
+    if (!typing) _starterPrefix = null;
     // Said on the network as it is written, where it says who is typing (a workspace's chat; lib/inbox/workspaces.dart).
     if (typing && _editing == null) workspacesOf(_n)?.typing(widget.chatId);
     if (typing != _wasTyping && mounted) setState(() => _wasTyping = typing);
@@ -2614,7 +2632,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
               ))),
           if (_n.canSendEmoji) EmojiSuggestions(suggester: _shortcodes),
           // The network's choices for what is written next (the Claude chat's model and effort).
-          if (_n.picksIn(widget.chatId, thread: widget.thread) case final picks when picks.isNotEmpty) InboxPicksRow(picks: picks),
+          if (_n.picksIn(widget.chatId, thread: widget.thread) case final picks when picks.isNotEmpty)
+            InboxPicksRow(picks: picks, start: _n is ClaudeNetwork && widget.thread == null && _replying == null && _editing == null ? _startTask : null),
           if (_editing == null && _files.isNotEmpty) _FilesStrip(files: _files, onRemove: (f) => setState(() => _files.remove(f))),
           if (widget.thread == null) ScheduledStrip(to: schedule),
           ComposerBox(
@@ -2739,8 +2758,9 @@ class _InboxBusyLineState extends State<InboxBusyLine> {
 /// The network's choices over a box ([InboxNetwork.picksIn]): each a small button saying what is chosen, with a menu
 /// of what can be.
 class InboxPicksRow extends StatelessWidget {
-  const InboxPicksRow({super.key, required this.picks});
+  const InboxPicksRow({super.key, required this.picks, this.start});
   final List<InboxPick> picks;
+  final ValueChanged<UplinkStarter>? start;
 
   @override
   Widget build(BuildContext context) {
@@ -2757,6 +2777,12 @@ class InboxPicksRow extends StatelessWidget {
               for (final o in p.options) Choice(o.$2, Lucide.check, () => p.pick(o.$1), mark: o.$1 == p.value ? null : const SizedBox(width: 18)),
             ]),
           ),
+        if (start case final onStart?)
+          Builder(builder: (chip) => InboxChip(
+            key: const ValueKey('uplink-prompts'),
+            label: 'Uplink prompts'.t,
+            onTap: () => UplinkStarter.choose(chip, onStart),
+          )),
       ]),
     );
   }

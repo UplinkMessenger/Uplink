@@ -10,12 +10,15 @@ import 'package:ghost_messaging/claude/claude_agent.dart';
 import 'package:ghost_messaging/claude/claude_dm.dart';
 import 'package:ghost_messaging/claude/claude_network.dart';
 import 'package:ghost_messaging/claude/claude_runner.dart';
+import 'package:ghost_messaging/claude/uplink_project.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/ui/assistant_tasks.dart';
 import 'package:ghost_messaging/ui/claude_settings.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 
+import '../tool/l10n.dart' show keyOf;
 import 'support/list_harness.dart';
 
 void main() {
@@ -116,6 +119,7 @@ void main() {
     await tester.tap(find.text('Answer in thread'));
     await settle(tester);
     expect(find.text('Reply in thread'), findsOneWidget);
+    expect(find.byKey(const ValueKey('uplink-prompts')), findsNothing);
     n.setFilterIn(n.id, 'working');
     await settle(tester);
     expect(find.textContaining('Should the attachment button', findRichText: true), findsOneWidget);
@@ -224,7 +228,68 @@ void main() {
     expect(ClaudeNetwork.codex.pickedModel, 'gpt-6.1-terra');
   });
 
+  test('every localized starter identifies Uplink on the computer running the task', () {
+    for (final lang in Words.languages.keys) {
+      final translations = Words.parseArb(File('assets/l10n/app_$lang.arb').readAsStringSync());
+      for (final starter in UplinkStarter.values) {
+        final opening = translations[keyOf(starter.opening)]!;
+        expect(UplinkProject.mentionedIn(opening), isTrue, reason: '$lang · $opening');
+      }
+    }
+  });
+
   for (final a in Assistant.values) {
+    testWidgets('${a.label} starters fill the composer and preserve the draft until Send', (tester) async {
+      final sheet = await loadSheet(tester);
+      ClaudeNetwork.debugReset();
+      app.keep('${a.name}_dm', '');
+      if (!a.isCodex) app.set('look', 'porcelain');
+      ClaudeNetwork.startApp(app);
+      final n = ClaudeNetwork.of(a);
+      n.dm.here('Computer');
+      await pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: n.id), app,
+          size: a.isCodex ? const Size(390, 844) : const Size(1024, 790), theme: a.isCodex ? 'dark' : 'light');
+      if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/assistant-layouts/starters-${a.name}.png'));
+      final field = find.byType(EditableText);
+      EditableText editor() => tester.widget<EditableText>(field);
+      for (final starter in UplinkStarter.values) {
+        expect(find.text('${starter.opening}…'), findsOneWidget);
+        await tester.tap(find.byKey(ValueKey('starter-${starter.name}')));
+        await settle(tester);
+        expect(editor().controller.text, '${starter.opening} ');
+        expect(editor().controller.selection.extentOffset, editor().controller.text.length);
+        expect(editor().focusNode.hasFocus, isTrue);
+        expect(n.dm.tasks, isEmpty);
+      }
+
+      const draft = 'sorts receipts';
+      await tester.enterText(field, draft);
+      final menu = find.byKey(const ValueKey('uplink-prompts'));
+      await tester.tap(menu);
+      await settle(tester);
+      if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/assistant-layouts/prompts-${a.name}.png'));
+      await tester.tap(find.text('Make a plugin'));
+      await settle(tester);
+      const prompt = "I'd like to build an Uplink plugin that sorts receipts";
+      expect(editor().controller.text, prompt);
+      expect(editor().focusNode.hasFocus, isTrue);
+      expect(n.dm.tasks, isEmpty);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await settle(tester);
+      expect(n.dm.tasks.single.text, prompt);
+      expect(n.dm.tasks.single.model, a.defaultModel);
+      expect(n.dm.tasks.single.effort, 'high');
+      expect(editor().controller.text, isEmpty);
+      expect(find.byKey(const ValueKey('starter-plugin')), findsNothing);
+
+      await tester.tap(menu);
+      await settle(tester);
+      await tester.tap(find.text('Fix a bug'));
+      await settle(tester);
+      expect(editor().controller.text, 'Fix this Uplink bug ');
+      expect(n.dm.tasks, hasLength(1));
+    });
+
     testWidgets('${a.label} layouts on narrow and wide screens', (tester) async {
       final sheet = await loadSheet(tester);
       final n = ClaudeNetwork.of(a);
@@ -241,6 +306,7 @@ void main() {
             direction: width == 320 ? TextDirection.rtl : TextDirection.ltr,
           );
           expect(tester.takeException(), isNull);
+          expect(find.byKey(const ValueKey('uplink-prompts')), findsOneWidget);
           expect(find.text('Polish the mobile composer'), findsOneWidget);
           if (autoUpdateGoldenFiles && width != 320) {
             await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/assistant-layouts/${layout.name}-${a.name}-$width.png'));
