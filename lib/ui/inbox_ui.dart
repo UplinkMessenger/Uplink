@@ -2550,6 +2550,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       listenable: _n.changesFor(widget.chatId),
       builder: (context, _) {
         final style = composerTextStyle(t);
+        final line = composerLine(context);
         final strut = composerStrutStyle(style);
         final enterSends = app.enterSends;
         // Laid out as a conversation of texts is (Matt, 2026-11-15: "The compose window should also use the exact same
@@ -2591,7 +2592,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                   label: 'Stop',
                   filled: true,
                   size: 17,
-                  box: t.lenOf('2.25rem'),
+                  box: composerButtonSize(t),
                   onPressed: () => _n.stopIn(widget.chatId, thread: widget.thread),
                 )
               : null,
@@ -2658,11 +2659,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
               if (down != null && (e.position - down).distance < 18) _keys();
             },
             child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: t.lenOf('2.25rem')),
+              constraints: BoxConstraints(minHeight: line.height),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: t.lenOf('0.3rem')),
+                  padding: EdgeInsets.symmetric(vertical: line.pad),
                   child: Stack(children: [
                     if (_text.text.isEmpty)
                       IgnorePointer(child: Text(widget.thread != null ? 'Reply in thread'.t : _n is ClaudeNetwork

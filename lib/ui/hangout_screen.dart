@@ -3881,7 +3881,7 @@ class SpaceComposerState extends State<SpaceComposer> {
                   label: 'Save edit',
                   filled: true,
                   size: 16,
-                  box: t.lenOf('2.25rem'),
+                  box: composerButtonSize(t),
                   onPressed: _text.text.trim().isEmpty && _editing!.files.isEmpty ? null : _send,
                 ),
         );

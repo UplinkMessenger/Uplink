@@ -2360,6 +2360,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // The field's own tokens for what is typed in it (lib/ui/composer_box.dart): a look may write on another ground there.
     final typed = composerTokens(t);
     final composerText = composerTextStyle(t);
+    final line = composerLine(context);
     final composerStrut = StrutStyle.fromTextStyle(composerText, forceStrutHeight: true, leadingDistribution: TextLeadingDistribution.even);
     final canSend = editing ? _text.text.trim().isNotEmpty : (_text.text.trim().isNotEmpty || _attachments.isNotEmpty) && !_sending;
     final isMms = !_isGhost && (_group || _attachments.isNotEmpty);
@@ -2564,11 +2565,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                         if (down != null && (e.position - down).distance < 18) _field.currentState?.requestKeyboard();
                       },
                       child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: t.lenOf('2.25rem')),
+                      constraints: BoxConstraints(minHeight: line.height),
                       child: Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: t.lenOf('0.3rem')),
+                        padding: EdgeInsets.symmetric(vertical: line.pad),
                       child: Stack(children: [
                         if (_text.text.isEmpty)
                           composerHint(IgnorePointer(child: Text(hint, style: composerText.copyWith(color: typed.color('app-ink-3')), strutStyle: composerStrut, textHeightBehavior: _evenLeading))),
@@ -2636,14 +2637,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               emoji: Sms.remote,
               // The app's own picker (lib/ui/emoji_picker.dart), into the box where the cursor is.
               onEmoji: emoji,
-              send: editing ? IconTap(key: const ValueKey('composer-send'), icon: Lucide.check, label: 'Save edit', filled: true, size: 16, box: t.lenOf('2.25rem'), onPressed: canSend ? _saveEdit : null) : null,
+              send: editing ? IconTap(key: const ValueKey('composer-send'), icon: Lucide.check, label: 'Save edit', filled: true, size: 16, box: composerButtonSize(t), onPressed: canSend ? _saveEdit : null) : null,
               onSendMenu: editing || _replying != null || _attachments.isNotEmpty || _scheduleTarget == null || _text.text.trim().isEmpty ? null : _sendMenu,
               // The Wallet plugin's wallet, in a chat with a friend: its panel of balances, Send and Request.
               extra: [
                 if (_soulsFriend case final buddy? when !editing && !_notes && transferPlugin(AppState.of(context), location: true) != null)
-                  IconTap(key: const ValueKey('composer-share-location'), icon: Lucide.mapPin, label: 'Share Location', size: 19, box: t.lenOf('2.25rem'), color: t.color('app-ink-2'), onPressed: () => openTransfer(context, friend: buddy, pin: true)),
+                  IconTap(key: const ValueKey('composer-share-location'), icon: Lucide.mapPin, label: 'Share Location', size: 19, box: composerButtonSize(t), color: t.color('app-ink-2'), onPressed: () => openTransfer(context, friend: buddy, pin: true)),
                 if (!editing && _walletFriend != null && walletOn(context))
-                  IconTap(key: const ValueKey('composer-wallet'), icon: LucideMore.wallet, label: 'Wallet', size: 19, box: t.lenOf('2.25rem'), color: t.color('app-ink-2'), onPressed: _openWallet),
+                  IconTap(key: const ValueKey('composer-wallet'), icon: LucideMore.wallet, label: 'Wallet', size: 19, box: composerButtonSize(t), color: t.color('app-ink-2'), onPressed: _openWallet),
               ],
             );
             return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [

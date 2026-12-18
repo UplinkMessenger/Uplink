@@ -3,8 +3,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/composer_box.dart';
+import 'package:ghost_messaging/ui/text_scale.dart';
+import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
@@ -104,4 +107,72 @@ void main() {
     expect(tester.getCenter(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Mic')).dy, closeTo(tester.getCenter(plus).dy, 0.5), reason: 'all on one line');
     await tester.pumpWidget(const SizedBox());
   });
+
+  // Matt, 2026-12-18: "chatbar icons are not aligned properly there is too much top padding on the bar". The words' line
+  // had stayed 36 high when the buttons became 32, so they stood at its foot with all the room to spare above them.
+  for (final (name, look, platform, percent, direction) in [
+    ('on a computer', Look.orbit, 'desktop', 100, TextDirection.ltr),
+    ('on a phone', Look.orbit, 'mobile', 100, TextDirection.ltr),
+    ('in large words', Look.orbit, 'desktop', 150, TextDirection.ltr),
+    ('right to left', Look.orbit, 'desktop', 100, TextDirection.rtl),
+    ('over a rule', Look.rose, 'desktop', 100, TextDirection.ltr),
+    ('in the light look', Look.ghost, 'desktop', 100, TextDirection.ltr),
+  ]) {
+    testWidgets('the buttons stand on the middle of the words\' line, the last of several: $name', (tester) async {
+      final c = TextEditingController();
+      final focus = FocusNode();
+      addTearDown(c.dispose);
+      addTearDown(focus.dispose);
+      final app = AppState()
+        ..set(Look.pref, look.name)
+        ..setTextPercent(percent);
+      if (look == Look.ghost) app.set('theme', 'light');
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        AppTextScale(
+          child: ListenableBuilder(
+            listenable: c,
+            builder: (context, _) {
+              final has = c.text.isNotEmpty;
+              final b = composerButtons(context.tokens, hasSomething: has, emoji: true, onEmoji: () {}, onAttach: () {}, onSticker: () {}, onRecord: () {}, onSend: () {});
+              return Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                ComposerBox(typing: has, plus: b.plus, ends: b.ends, below: b.below, field: ComposerField(controller: c, focusNode: focus, hint: 'Message', onSubmitted: () {})),
+              ]);
+            },
+          ),
+        ),
+        app,
+        platform: platform,
+        direction: direction,
+      );
+      final box = find.byType(ComposerBox);
+      // The rule under an underlined box is no part of the room round what is in it.
+      final rule = look == Look.rose ? 2.0 : 0.0;
+      Rect bar() {
+        final r = tester.getRect(box);
+        return Rect.fromLTRB(r.left, r.top, r.right, r.bottom - rule);
+      }
+      Rect button(String key) => tester.getRect(find.byKey(ValueKey('composer-$key')));
+      final one = bar(), words = tester.getRect(find.byType(EditableText));
+      expect(words.center.dy, closeTo(one.center.dy, 1));
+      for (final key in ['plus', 'emoji', 'send']) {
+        expect(button(key).center.dy, closeTo(one.center.dy, 1), reason: key);
+      }
+      final room = one.bottom - button('send').bottom;
+      expect(button('send').top - one.top, closeTo(room, 1));
+      // No taller than its buttons need on a computer; as it was to the finger on a phone.
+      if (platform == 'desktop' && percent == 100) expect(room, lessThanOrEqualTo(5.01));
+      for (var lines = 2; lines <= 3; lines++) {
+        c.text = List.filled(lines, 'word').join('\n');
+        await settle(tester);
+        expect(bar().height - one.height, closeTo(words.height * (lines - 1), 1), reason: 'taller by its lines and no more');
+        for (final key in ['plus', 'emoji', 'send']) {
+          expect(bar().bottom - button(key).bottom, closeTo(one.bottom - one.center.dy - button(key).height / 2, 1), reason: '$key, $lines lines');
+        }
+        expect(button('send').center.dy, closeTo(tester.getRect(find.byType(EditableText)).bottom - words.height / 2, 1), reason: 'on the last of $lines lines');
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 }
