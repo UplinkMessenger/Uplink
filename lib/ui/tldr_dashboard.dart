@@ -662,7 +662,9 @@ class _Backdrop extends StatelessWidget {
           Container(
             width: double.infinity,
             constraints: BoxConstraints(minHeight: box.maxWidth.clamp(370.0, 432.0)),
-            padding: EdgeInsets.fromLTRB(side, 18, side, 10),
+            // What is in the card stands in by [side]. The buttons at its foot reach out past that by their padding,
+            // so the room for it is left to [_Feature].
+            padding: EdgeInsets.fromLTRB(side - _Action.pad(t), 18, side - _Action.pad(t), 10),
             child: child,
           ),
         ]),
@@ -706,6 +708,7 @@ class _Feature extends StatelessWidget {
     final status = c.mentioned ? '@  ${'Mentioned you'.t}' : c.missed ? '{n} unread'.tf({'n': c.unread}) : 'Read'.t;
     final align = sky ? TextAlign.start : TextAlign.center;
     final choices = replies ?? const [];
+    final inset = EdgeInsets.symmetric(horizontal: _Action.pad(t));
     void open() {
       final words = draft?.trim();
       openTldrCard(context, c, write: words == null || words.isEmpty ? null : words);
@@ -715,7 +718,7 @@ class _Feature extends StatelessWidget {
     return MenuTarget(open: () => _cardMenu(context, c, onMark, draft?.trim().isNotEmpty == true ? open : null), child: _Backdrop(
       kind: c.kind,
       child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Padding(padding: inset, child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Flexible(child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
@@ -726,10 +729,10 @@ class _Feature extends StatelessWidget {
             child: Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: sky ? ink : accent)),
           )),
           Text(listWhen(newest.at), style: pageText(t, t.fontSize('xs'), color: secondary, weight: 'medium')),
-        ]),
+        ])),
         if (sky) const SizedBox(height: 70),
         Padding(
-          padding: EdgeInsets.only(top: sky ? 0 : 16),
+          padding: inset.copyWith(top: sky ? 0 : 16),
           child: Column(crossAxisAlignment: sky ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
             if (!sky) ...[_Face(card: c, size: 62), SizedBox(height: t.space(3))],
             Row(mainAxisAlignment: sky ? MainAxisAlignment.start : MainAxisAlignment.center, children: [
@@ -750,7 +753,7 @@ class _Feature extends StatelessWidget {
           ]),
         ),
         Padding(
-          padding: EdgeInsets.symmetric(vertical: t.space(4)),
+          padding: inset.copyWith(top: t.space(4), bottom: t.space(4)),
           child: draft != null
               ? _Draft(key: ValueKey(c.replyKey), words: draft!, onChanged: onDraft, onContinue: open, ink: ink)
               : Wrap(
@@ -764,17 +767,17 @@ class _Feature extends StatelessWidget {
                   ],
                 ),
         ),
-        Container(
-          padding: const EdgeInsets.only(top: 6),
-          decoration: BoxDecoration(border: Border(top: BorderSide(color: ink.withValues(alpha: .22)))),
-          child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        // The buttons' grounds reach past the line above them; their mark and their words stand level with its ends.
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(height: 1, margin: inset.copyWith(bottom: 6), color: ink.withValues(alpha: .22)),
+          Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
             _Action(key: const ValueKey('tldr-open'), icon: Lucide.messageSquare, words: 'Open thread'.t, color: secondary, onPressed: open),
             if (c.missed)
               _Action(key: const ValueKey('tldr-mark'), icon: Lucide.checkCheck, words: 'Mark read'.t, color: secondary, onPressed: onMark)
             else
-              AppIcon(Lucide.checkCheck, size: 18, color: secondary, wash: false),
+              Padding(padding: inset, child: AppIcon(Lucide.checkCheck, size: 18, color: secondary, wash: false)),
           ]),
-        ),
+        ]),
       ]),
     ));
   }
@@ -819,7 +822,6 @@ class _Filters extends StatelessWidget {
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: t.space(1),
       children: [
         GlacierSegmentedControl(
           size: GlacierSegmentedSize.sm,
@@ -939,6 +941,9 @@ class _Action extends StatelessWidget {
   final Color? color;
   final bool iconOnly, iconLast;
 
+  /// From either end of the button's ground to the mark or the words beside it, as in a context menu's rows.
+  static double pad(Tokens t) => t.space(2);
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -951,6 +956,7 @@ class _Action extends StatelessWidget {
         final glyph = AppIcon(icon, size: 16, color: ink, wash: false);
         return Container(
           constraints: const BoxConstraints(minHeight: 36),
+          padding: EdgeInsets.symmetric(horizontal: pad(t)),
           decoration: BoxDecoration(
             color: state.hovered || state.pressed || state.focused ? ink.withValues(alpha: .10) : null,
             borderRadius: BorderRadius.circular(6),
@@ -958,7 +964,7 @@ class _Action extends StatelessWidget {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             if (!iconLast) glyph,
             Flexible(child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 5),
+              padding: EdgeInsetsDirectional.only(start: iconLast ? 0 : 5, end: iconLast ? 5 : 0),
               child: Text(words, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: ink)),
             )),
             if (iconLast) glyph,

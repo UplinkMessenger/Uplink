@@ -631,6 +631,63 @@ void main() {
     });
   }
 
+  // Matt, 2026-12-18: "the open thread button is missing padding on the left and right so the icon is right up against
+  // the edge". Its ground reaches past the card's content, so the icon at rest stays level with the line above it.
+  for (final direction in TextDirection.values) {
+    testWidgets('the quiet buttons have equal room at both ends, the foot\'s level with the card\'s content ($direction)', (tester) async {
+      _seedSpaces();
+      final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
+      await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
+          size: const Size(1280, 860), platform: 'desktop', theme: 'dark', direction: direction);
+      await settle(tester);
+      await tester.tap(_card('text:1'));
+      await settle(tester);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      final spot = _spot('text:1');
+      final usual = tester.element(spot).tokens.space(2); // as a context menu's rows have
+      final ltr = direction == TextDirection.ltr;
+      // The replies' row is as wide as the card's content.
+      final content = tester.getRect(find.byKey(const ValueKey('tldr-replies-text:1')));
+      Finder within(String key, Type type) => find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(type));
+
+      for (final key in ['tldr-open', 'tldr-mark', 'tldr-mark-all', 'tldr-previous', 'tldr-next']) {
+        final icon = tester.getRect(within(key, AppIcon)), words = tester.getRect(within(key, Text));
+        if (key == 'tldr-open') {
+          expect(ltr ? icon.left : icon.right, closeTo(ltr ? content.left : content.right, .01), reason: 'the icon starts where the content does');
+        }
+        if (key == 'tldr-mark') {
+          expect(ltr ? words.right : words.left, closeTo(ltr ? content.right : content.left, .01), reason: 'the words end where the content does');
+        }
+        await mouse.moveTo(tester.getCenter(within(key, Text)));
+        await settle(tester);
+        final wash = find.descendant(of: find.byKey(ValueKey(key)), matching: find.byWidgetPredicate(
+            (w) => w is DecoratedBox && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color != null));
+        expect(wash, findsOneWidget, reason: key);
+        final ground = tester.getRect(wash), held = icon.expandToInclude(words);
+        expect(held.left - ground.left, closeTo(ground.right - held.right, .01), reason: '$key: the same at both ends');
+        expect(held.left - ground.left, greaterThanOrEqualTo(usual - .01), reason: key);
+        expect(ground.height, 36, reason: key);
+        expect(tester.getRect(within(key, AppIcon)), icon, reason: '$key: nothing moves under the pointer');
+        if (key == 'tldr-open' || key == 'tldr-mark') {
+          final card = tester.getRect(spot);
+          expect(card.deflate(2).expandToInclude(ground), card.deflate(2), reason: '$key: inside the card');
+          // All of the ground answers the pointer, the part past the content too.
+          await mouse.moveTo(Offset.zero);
+          await settle(tester);
+          expect(wash, findsNothing);
+          await mouse.moveTo((key == 'tldr-open') == ltr ? ground.centerLeft + const Offset(2, 0) : ground.centerRight - const Offset(2, 0));
+          await settle(tester);
+          expect(wash, findsOneWidget, reason: '$key answers at its edge');
+        }
+        (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/$key-hover-${direction.name}.png');
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('in the light look, and nothing in the dashboard reads a card as read', (tester) async {
     _seedSpaces();
     await open(tester, choices: {tldrChoice: 'on', 'theme': 'light'});
