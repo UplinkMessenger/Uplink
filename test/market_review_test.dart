@@ -168,6 +168,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('team wallet preserves hub sign-in for reading and resolving abuse only', () async {
+    final wallet = OwnWallet.fromSeed(List.filled(64, 7));
+    final address = wallet.address.toLowerCase();
+    final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
+    final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
+    final team = TeamReviewer(address, roster, current: () => address, sign: (text) async => wallet.signText(text));
+    final client = MarketApi(hubUrl: 'https://relay.test', signer: admin, reviewer: team,
+      transport: (method, url, headers, body, {required int most}) async =>
+          (status: 403, headers: <String, String>{}, body: utf8.encode('{"ok":false,"error":"not_admin"}')));
+    final login = throwsA(isA<MarketError>().having((e) => e.code, 'code', 'not_admin'));
+    await expectLater(client.sealedReports(), login);
+    await expectLater(client.resolveSealedReport('0123456789abcdef'), login);
+    await expectLater(client.reviewQueue(), throwsA(isA<MarketError>().having((e) => e.code, 'code', 'review_denied')));
+  });
+
   testWidgets('Sign and publish sends a wallet approval for the inspected package and a device delegation', (tester) async {
     await ready(keys: const []);
     final wallet = OwnWallet.fromSeed(List.filled(64, 7));

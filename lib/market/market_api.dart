@@ -245,7 +245,7 @@ class MarketApi {
   static SubmissionView _submission(Map j) => SubmissionView.fromJson(j['submission'] is Map ? j['submission'] as Map : const {});
 
   /// Asks and reads a JSON answer: `ok: true`, or the relay's refusal thrown as a [MarketError].
-  Future<Map> _json(String method, List<String> path, {Object? body, String? who, NetSigner? signer, Duration answer = const Duration(seconds: 20), int most = MarketReads.other}) async => _decode(await _ask(method, path, body: body, who: who, signer: signer, most: most, answer: answer));
+  Future<Map> _json(String method, List<String> path, {Object? body, String? who, NetSigner? signer, Duration answer = const Duration(seconds: 20), int most = MarketReads.other}) async => _decode(await _ask(method, path, body: body, who: who, signer: signer, most: most, answer: answer), hubAdmin: path.first == 'abuse');
 
   /// Asks for a file: its bytes where the answer is 200, else the relay's refusal.
   Future<Uint8List> _bytes(String method, List<String> path, {required int most, String? who}) async {
@@ -256,7 +256,7 @@ class MarketApi {
   }
 
   /// [r]'s JSON, where it is `ok: true`; else what the relay said, or that it couldn't be read.
-  Map _decode(({int status, Map<String, String> headers, Uint8List body}) r) {
+  Map _decode(({int status, Map<String, String> headers, Uint8List body}) r, {bool hubAdmin = false}) {
     Map j;
     try {
       final decoded = jsonDecode(utf8.decode(r.body));
@@ -268,7 +268,8 @@ class MarketApi {
     if (j['ok'] == true) return j;
     final issues = <PackIssue>[for (final i in (j['issues'] is List ? j['issues'] as List : const [])) if (i is Map) PackIssue.fromJson(i)];
     final message = _text(j['message']);
-    if (reviewer != null && j['error'] == 'not_admin') {
+    // Reports of people need a separate hub session. Preserve not_admin so the page can ask for it.
+    if (!hubAdmin && reviewer != null && j['error'] == 'not_admin') {
       throw const MarketError('review_denied', 'Reopen Admin with a Team Uplink wallet.', status: 403);
     }
     throw MarketError(_text(j['error']).isEmpty ? 'broken' : _text(j['error']), message.isEmpty ? 'The Marketplace said no.' : message, status: r.status, issues: issues);
