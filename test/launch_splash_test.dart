@@ -49,9 +49,13 @@ void main() {
       expect(words.bottom, lessThanOrEqualTo(340 - 40), reason: 'the bar goes under the words');
       var drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
       drawn.keep('build/themes/launch-splash/checking-${dark ? 'dark' : 'light'}.png');
-      for (final name in ['crystal-lake', 'island', 'east']) {
+      final sky = find.image(ResizeImage(const AssetImage('assets/art/orbit/sky-still.webp'),
+        height: (340 * tester.view.devicePixelRatio).ceil()));
+      expect(tester.getRect(sky), const Rect.fromLTWH(0, 0, 300, 340));
+      expect(tester.widget<Image>(sky).fit, BoxFit.cover);
+      for (final (name, width) in [('island', 83), ('east', 94)]) {
         expect(find.image(ResizeImage(AssetImage('assets/art/orbit/$name.webp'),
-          width: ({'crystal-lake': 300, 'island': 83, 'east': 94}[name]! * tester.view.devicePixelRatio).ceil())), findsOneWidget);
+          width: (width * tester.view.devicePixelRatio).ceil())), findsOneWidget);
       }
       step.value = (words: 'Downloading 0.9.38', progress: 0.42);
       await tester.pump(const Duration(milliseconds: 200));

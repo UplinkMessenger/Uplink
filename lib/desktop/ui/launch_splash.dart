@@ -33,8 +33,8 @@ class LaunchSplash extends StatelessWidget {
       child: Center(child: FittedBox(
         child: SizedBox(width: 300, height: 340, child: Stack(children: [
           // Keep the landscape independent of progress ticks and the turning logo.
-          const Positioned.fill(child: RepaintBoundary(child: _CrystalLake())),
-          const Positioned(top: 68, left: 75.5, child: LoadingLogo(
+          const Positioned.fill(child: RepaintBoundary(child: _CloudSky())),
+          const Positioned(top: 78, left: 75.5, child: LoadingLogo(
             key: ValueKey('splash-logo'), width: 149, color: white,
           )),
           Positioned(left: 16, right: 16, bottom: 28, child: ValueListenableBuilder<SplashStep>(
@@ -68,25 +68,30 @@ class LaunchSplash extends StatelessWidget {
   }
 }
 
-class _CrystalLake extends StatelessWidget {
-  const _CrystalLake();
+class _CloudSky extends StatelessWidget {
+  const _CloudSky();
 
   @override
   Widget build(BuildContext context) {
-    Widget art(String name, double width, [double? height]) => Image.asset(
-      'assets/art/orbit/$name.webp', width: width, height: height, fit: BoxFit.fill,
+    Widget island(String name, double width) => Image.asset(
+      'assets/art/orbit/$name.webp', width: width,
       cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
       excludeFromSemantics: true,
     );
     return Stack(children: [
-      Positioned(top: 0, left: 0, child: art('crystal-lake', 300, 287)),
-      Positioned(top: 136, left: -9, child: art('island', 83)),
-      Positioned(top: 166, right: -17, child: art('east', 94)),
+      Positioned.fill(child: Image.asset(
+        'assets/art/orbit/sky-still.webp', fit: BoxFit.cover,
+        alignment: Alignment.centerLeft,
+        cacheHeight: (340 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+        excludeFromSemantics: true,
+      )),
+      Positioned(top: 156, left: -9, child: island('island', 83)),
+      Positioned(top: 180, right: -17, child: island('east', 94)),
       const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter, end: Alignment.bottomCenter,
-          colors: [Color(0x00060f38), Color(0x44060f38), Color(0xf5050a24), Color(0xff06091b)],
-          stops: [.67, .75, .84, 1],
+          colors: [Color(0x00060f38), Color(0x38060f38), Color(0xa0081034), Color(0xb80b1036)],
+          stops: [.61, .71, .82, 1],
         ),
       ))),
     ]);
