@@ -21,7 +21,7 @@ Right-click a specific item to see what you can do with it. Press **Shift+F10** 
 | [Search results](../lib/ui/command_preview.dart) and [TL;DR](../lib/ui/tldr_dashboard.dart) | Open the result or conversation, jump to a message, copy text, narrow a search, mark read or continue a draft as applicable. |
 | [Files](../lib/ui/files_space/files_screen.dart) | On the background, change sorting or view and create a folder or upload into the current directory if allowed. On individual transfers, retry or cancel when available. |
 | [People](../lib/ui/profile_card.dart) and [calls](../lib/ui/voice_screen.dart) | Open profile, messaging and participant actions. Device menus on the mic and camera let you pick a device without toggling it. |
-| [Chat map](../lib/ui/chat_rail.dart) and [history](../lib/ui/nav_history.dart) | Jump to a section or change its bookmark. Right-click Back or Forward to choose a nearby destination. |
+| [Chat map](../lib/ui/chat_rail.dart) and [history](../lib/ui/nav_history.dart) | Jump to a section, change its bookmark, or fold it into a summary. Tap the summary to expand it. Without an on-device summary, the card quotes the exchange. Right-click Back or Forward to choose a nearby destination. |
 
 ## Regression cases from the original review
 
