@@ -25,6 +25,9 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.8', '2026-12-18', [
+    'On Mac, the startup window expands to reveal more floating islands. The clouds drift aside as your chats appear.',
+  ]),
   ReleaseNotes('0.14.7', '2026-12-18', [
     'On desktop, the Crystal Lake scene from sign-in now appears while Uplink starts and checks for updates. Downloads show the percentage complete.',
     'Storage now lines up with the other entries in Settings.',
