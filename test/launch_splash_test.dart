@@ -25,7 +25,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
 
-  testWidgets('Mac splash keeps the panel centered with a cloud and islands crossing its edges', (tester) async {
+  testWidgets('Mac splash keeps the panel centered with rocks and islands crossing its edges', (tester) async {
     final step = ValueNotifier<SplashStep>((words: 'Downloading 0.14.7', progress: .64));
     await pumpScreen(tester, await loadSheet(tester), LaunchSplash(step: step, inset: 30),
         AppState(), platform: 'desktop', size: const Size(360, 340));
@@ -39,13 +39,16 @@ void main() {
     expect(tester.getCenter(find.byType(GlacierProgressBar)).dx, 180);
     final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
     drawn.keep('build/themes/launch-splash/mac.png');
+    expect(find.image(const ResizeImage(AssetImage('assets/art/orbit/debris.webp'), width: 240)), findsNWidgets(2));
     expect(drawn.at(const Offset(22, 84)).a, greaterThan(.5));
     expect(drawn.at(const Offset(342, 84)).a, 0);
     expect(drawn.at(const Offset(2, 84)).a, 0);
+    // The cyan beam passes below the logo and above the cloud bank.
+    expect(drawn.at(const Offset(180, 199)).g, greaterThan(.75));
     for (final x in [18.0, 342.0]) {
       expect(drawn.at(Offset(x, 50)).a, 0);
       expect(drawn.at(Offset(x, 300)).a, 0);
-      expect(drawn.at(Offset(x, x < 180 ? 190 : 218)).a, greaterThan(.9));
+      expect(drawn.at(Offset(x, x < 180 ? 197 : 220)).a, greaterThan(.9));
     }
   });
 
@@ -77,7 +80,7 @@ void main() {
         height: (340 * tester.view.devicePixelRatio).ceil()));
       expect(tester.getRect(sky), const Rect.fromLTWH(0, 0, 300, 340));
       expect(tester.widget<Image>(sky).fit, BoxFit.cover);
-      for (final (name, width) in [('island', 83), ('east', 94)]) {
+      for (final (name, width) in [('island', 98), ('east', 110)]) {
         expect(find.image(ResizeImage(AssetImage('assets/art/orbit/$name.webp'),
           width: (width * tester.view.devicePixelRatio).ceil())), findsOneWidget);
       }
