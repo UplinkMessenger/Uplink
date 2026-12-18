@@ -1,12 +1,10 @@
 # Uplink's plugins
 
-Plugins for [Uplink](https://uplinkmessenger.com) that are files rather than part of the app: packs in the
-`ghost-plugin/1` format (`.uplinkplugin`). A pack is data, never code: one JSON file of rules that Uplink compiles into
-the same hooks its own plugins use, and the only kind of plugin the app takes in while it runs. This is where they are
-written (Matt, 2026-12-11: "make sure the plugins and bridges are all in their own respective monorepos").
+External plugins for [Uplink](https://uplinkmessenger.com) ship as JSON files with the `.uplinkplugin` extension. Uplink checks their rules, settings and declared permissions at load time.
 
 | Folder | What it is |
 | --- | --- |
+| [Power Typing](power-typing/) | Visual effects pack for chat composers in the `ghost-plugin/3` format |
 | `examples/` | Two complete packs to load in Developer mode, try, and make your own from (`examples/README.md`) |
 
 Where the rest is:
@@ -18,7 +16,7 @@ Where the rest is:
   [Uplink](https://github.com/UplinkMessenger/Uplink)'s `lib/plugins`.
 - The guide: Build a plugin, in Uplink's docs.
 
-Uplink holds this repository as a submodule at `plugins/`.
+See the [visual plugin guide](../docs/plugin-effects.md) for the validator and packaging commands.
 
 ## Licence
 

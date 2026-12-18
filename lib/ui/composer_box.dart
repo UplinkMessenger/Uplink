@@ -8,6 +8,7 @@ import 'markdown_field.dart';
 import 'paste_images.dart';
 import 'emoji_picker.dart' show showEmojiPicker, insertEmoji;
 import 'interaction_motion.dart';
+import 'composer_effects.dart';
 
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
@@ -329,6 +330,7 @@ class _ComposerFieldState extends State<ComposerField> with WidgetsBindingObserv
                   _field.currentState?.requestKeyboard();
                 },
                 child: ComposerNewLine(controller: controller, child: TextSelectGestures(editableKey: _field, child: EditableText(
+                inputFormatters: ComposerEffects.formatters(context, _field),
                 key: _field,
                 undoController: _undo,
                 selectionControls: GlacierTextSelectionControls(color: t.color('app-accent')),
@@ -378,7 +380,7 @@ Widget composerMenu(EditableTextState editor, UndoHistoryController undo, {VoidC
       Choice('Cut', Lucide.scissors, () => editor.cutSelection(source)),
       Choice('Copy', Lucide.copy, () => editor.copySelection(source)),
     ],
-    Choice('Paste', Lucide.file, () => unawaited(PasteImages.paste(editor))),
+    Choice('Paste', Lucide.file, () => unawaited(ComposerEffects.pasting(() => PasteImages.paste(editor)))),
     if (text.text.isNotEmpty && (!range || selection.end - selection.start < text.text.length))
       Choice('Select all', Lucide.listChecks, () => editor.selectAll(source)),
     if (!range && emoji != null) Choice('Insert emoji', LucideMore.smile, emoji),
@@ -438,7 +440,7 @@ class ComposerNewLine extends StatelessWidget {
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: (_, e) => composerNewLineKey(e, controller),
-        child: child,
+        child: ComposerEffects.composer(context, child),
       );
 }
 

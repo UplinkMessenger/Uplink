@@ -14,6 +14,8 @@ import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/pack/pack.dart';
 import '../common.dart' show push;
+import '../composer_box.dart' show ComposerField;
+import '../composer_effects.dart';
 import '../workspace/workspace_tools.dart' show WorkspaceFormPage;
 import '../../plugins/registry.dart' show PluginStore;
 import '../../l10n/words.dart';
@@ -30,6 +32,7 @@ String _slotWords(String slot) => switch (slot) {
 /// What one trial came to, as lines: what it tagged, where the text went, its row, its buttons, what it would do as
 /// the text came, and what in this app would take it first.
 List<String> trialLines(PluginPack pack, PackTrial r) {
+  if (pack.effects != null) return packAdds(pack);
   if (pack.form != null) return const ['This form only uses the fields you enter.'];
   final extra = pack.rules.sections.any((s) => s.key == r.section && s.kind == 'tab' && !s.leavesMain);
   if (!r.seen) return const ['It doesn\'t see this text: it reads texts from numbers not in your contacts, one to one, and nothing else.'];
@@ -63,6 +66,7 @@ class TryPackSection extends StatefulWidget {
 
 class _TryPackSectionState extends State<TryPackSection> {
   final _text = TextEditingController();
+  final _previewFocus = FocusNode();
   final _from = TextEditingController(text: '72975');
   bool _on = false;
   List<String>? _result;
@@ -72,6 +76,7 @@ class _TryPackSectionState extends State<TryPackSection> {
 
   @override
   void dispose() {
+    _previewFocus.dispose();
     _text.dispose();
     _from.dispose();
     super.dispose();
@@ -117,6 +122,17 @@ class _TryPackSectionState extends State<TryPackSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.pack.effects != null) {
+      return PaneSection(title: 'Try typing effects', children: [
+        ClipRect(child: ComposerEffects.preview(
+          pack: widget.pack,
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: ComposerField(controller: _text, focusNode: _previewFocus, hint: 'Type a sample message', onSubmitted: () {}),
+          ),
+        )),
+      ]);
+    }
     if (widget.pack.form != null) {
       return PaneSection(title: 'Try the form', children: [
         for (final target in ['Slack · Example team · #testing', 'Discord · Example server · #forum · Test thread'])
