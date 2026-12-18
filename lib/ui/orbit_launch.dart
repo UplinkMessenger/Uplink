@@ -39,16 +39,16 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
     final westWidth = 105 * scale, eastWidth = 117 * scale;
     double phase(double start, double end) =>
         Interval(start, end, curve: Curves.easeInOutCubic).transform(progress);
-    final left = phase(.49, .71), right = phase(.53, .74);
+    final left = phase(.61, .83), right = phase(.64, .86);
     final shore = .07 * grow * world.width;
-    final west = _Layer('island', (widget.inset > 0 ? inset - 24 : -12) + shore - left * (westWidth + .1 * world.width), 156 / 340 - left * .12,
+    final west = _Layer('island', (widget.inset > 0 ? inset - 24 : -12) + shore - left * (westWidth + .1 * world.width), 156 / 340 + left * .62,
         westWidth, westWidth * 695 / 760, _reduced ? 0 : .45, _west.phase, beacon: _west.beacon);
-    final east = _Layer('east', (widget.inset > 0 ? 25 - inset : 18) - eastWidth - shore + right * (eastWidth + .1 * world.width), 167 / 340 + right * .15,
+    final east = _Layer('east', (widget.inset > 0 ? 25 - inset : 18) - eastWidth - shore + right * (eastWidth + .1 * world.width), 167 / 340 + right * .59,
         eastWidth, eastWidth * 700 / 840, _reduced ? 0 : .38, _east.phase, right: true, beacon: _east.beacon);
     final layers = [
       if (widget.inset > 0) ...[
-        _Layer('debris', inset - 23 + shore, 71 / 340 - .4 * phase(.4, .58), 36 * scale, 36 * scale, _reduced ? 0 : .4, .4, cell: Alignment.topLeft),
-        _Layer('debris', inset - 2 + shore, 49 / 340 - .25 * phase(.46, .62), 17 * scale, 17 * scale, _reduced ? 0 : .32, 2.4, cell: Alignment.bottomRight),
+        _Layer('debris', inset - 23 + shore, 71 / 340 + .87 * phase(.54, .88), 36 * scale, 36 * scale, _reduced ? 0 : .4, .4, cell: Alignment.topLeft),
+        _Layer('debris', inset - 2 + shore, 49 / 340 + .95 * phase(.52, .86), 17 * scale, 17 * scale, _reduced ? 0 : .32, 2.4, cell: Alignment.bottomRight),
       ],
       west, east,
     ];
@@ -100,16 +100,28 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
 
     Widget haven(int cell, double x, double y, double size) {
       final arrive = phase(.12 + .035 * cell, .39 + .025 * cell);
-      final depart = phase(.48 + .027 * cell, .68 + .027 * cell);
+      final depart = phase(.57 + .035 * cell, .87 + .025 * cell);
       final direction = y < .5 ? -1 : 1;
       return sprite(cell, x + (x - .5) * depart,
-        y + direction * (.5 * (1 - arrive) + .55 * depart), size, island: true);
+        y + direction * .5 * (1 - arrive) + (1.15 - y) * depart, size, island: true);
     }
 
-    // Let the trailing edge of a cloud front uncover the desktop. Clip the
-    // stars inside its solid core, well below the irregular transparent edge.
-    final sweep = const Interval(.47, 1, curve: Curves.easeInOutSine).transform(progress);
-    final front = -1.02 + 2.04 * sweep;
+    // A row of overlapping cutouts crosses the whole window. The sky
+    // ends inside the opaque bellies of the clouds, leaving both edges
+    // free to show their natural contours without an opacity ramp.
+    final sweep = const Interval(.44, 1, curve: Curves.easeInOutSine).transform(progress);
+    const diameter = .56;
+    final front = -.38 + 1.84 * sweep;
+    final count = (w / (diameter * h * .41)).ceil();
+    Widget billow(int i) {
+      final x = i / count;
+      final drift = math.sin(i * 1.7 + sweep * math.pi);
+      final size = diameter + .085 * math.cos(i * 2.15);
+      return sprite(3 + i % 3,
+        x + (i == 0 || i == count ? 0 : .07 * drift / count),
+        front - .06 + .04 * drift + .045 * (x - .5), size);
+    }
+
     final bank = Image.asset('assets/art/orbit/launch-cloudbank.webp',
         fit: BoxFit.fill, excludeFromSemantics: true);
     return Stack(children: [
@@ -117,28 +129,19 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
         key: const ValueKey('launch-sky'),
         borderRadius: BorderRadius.circular(widget.inset > 0 ? 16 * (1 - grow) : 0),
         child: Stack(fit: StackFit.expand, children: [
-          CustomPaint(painter: _NightSky((front + .52).clamp(0, 1))),
+          CustomPaint(painter: _NightSky(front.clamp(0, 1))),
           if (!_reduced && sweep == 0) CustomPaint(painter: _LaunchStars(_clock)),
-          sprite(0, .2 - .4 * phase(.39, .61), .16 - .21 * phase(.39, .61), .15),
-          sprite(1, .99 - .12 * grow + .45 * phase(.46, .66), .24, .27),
-          sprite(2, .025 - .33 * phase(.42, .63), .34, .28),
+          sprite(0, .2 - .12 * phase(.54, .87), .16 + .98 * phase(.54, .87), .15),
+          sprite(1, .99 - .12 * grow + .14 * phase(.56, .89), .24 + .95 * phase(.56, .89), .27),
+          sprite(2, .025 - .11 * phase(.56, .86), .34 + .86 * phase(.56, .86), .28),
           Positioned(left: -.08 * w, width: w * 1.16, height: h * .6,
-            top: h * (.54 + .52 * phase(.57, .84)), child: bank),
+            top: h * (.54 + .52 * phase(.68, .90)), child: bank),
           if (widget.inset > 0) ...[
             haven(0, .30, .25, .21), haven(1, .69, .19, .16),
             haven(2, .36, .72, .23), haven(3, .65, .68, .19),
           ],
-          if (sweep > 0) Positioned(left: -.1 * w * sweep, width: w * 1.1,
-            top: h * front, height: h, child: ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (rect) => const LinearGradient(
-                begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                colors: [Color(0xffffffff), Color(0x00ffffff)], stops: [.56, .99],
-              ).createShader(rect),
-              child: bank,
-            )),
-          sprite(3, .02 - .55 * phase(.69, .94), .81 - .08 * phase(.51, .72), .51),
-          sprite(4, .92 + .63 * phase(.73, .98), .87 - .13 * phase(.54, .75), .55),
+          sprite(3, .02 - .18 * phase(.69, .94), .81 + .49 * phase(.69, .94), .51),
+          sprite(4, .92 + .16 * phase(.73, .98), .87 + .46 * phase(.73, .98), .55),
           sprite(5, .54 - .23 * grow, 1.05 - .07 * grow + .48 * phase(.75, .96), .47),
           Opacity(opacity: 1 - grow, child: const DecoratedBox(decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -154,6 +157,12 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
         children: [for (final layer in layers) art(layer)],
       )),
       Positioned.fill(child: Opacity(opacity: 1 - phase(.4, .51), child: CustomPaint(painter: _BeaconLink(_clock, west, east, _reduced)))),
+      if (sweep > 0) Positioned.fill(child: Stack(
+        key: const ValueKey('launch-cloud-front'),
+        children: [
+          for (var i = 0; i <= count; i++) billow(i),
+        ],
+      )),
     ]);
   }
 }

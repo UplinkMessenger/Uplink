@@ -117,15 +117,25 @@ void main() {
         expect(sky(), const Rect.fromLTWH(0, 0, 1024, 640));
         final islands = find.image(const AssetImage('assets/art/orbit/launch-islands.webp'));
         expect(islands, findsNWidgets(4));
-        final skyParts = find.image(const AssetImage('assets/art/orbit/launch-sky.webp'));
+        final skyParts = find.descendant(of: find.byKey(const ValueKey('launch-sky')),
+          matching: find.image(const AssetImage('assets/art/orbit/launch-sky.webp')));
         expect(skyParts, findsNWidgets(6));
         final left = tester.getCenter(skyParts.at(3));
         final right = tester.getCenter(skyParts.at(4));
-        await tester.pump(const Duration(milliseconds: 500));
+        final clouds = find.descendant(of: find.byKey(const ValueKey('launch-cloud-front')),
+          matching: find.byType(ClipRect));
+        expect(tester.getRect(clouds.first).bottom, lessThan(0));
+        await tester.pump(const Duration(milliseconds: 380));
+        expect(tester.getCenter(clouds.first).dy, inExclusiveRange(0, sky().height));
+        await tester.pump(const Duration(milliseconds: 120));
         expect(tester.getCenter(skyParts.at(3)).dx, lessThan(left.dx));
         expect(tester.getCenter(skyParts.at(4)).dx, greaterThan(right.dx));
-        expect(find.image(const AssetImage('assets/art/orbit/launch-cloudbank.webp')), findsNWidgets(2));
-        await tester.pump(const Duration(milliseconds: 310));
+        expect(tester.getCenter(skyParts.at(3)).dy, greaterThan(left.dy));
+        expect(tester.getCenter(skyParts.at(4)).dy, greaterThan(right.dy));
+        expect(find.image(const AssetImage('assets/art/orbit/launch-cloudbank.webp')), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 260));
+        expect(tester.getRect(clouds.first).top, greaterThan(sky().bottom));
+        await tester.pump(const Duration(milliseconds: 50));
         await tester.pump();
       }
       expect(splash, findsNothing);
