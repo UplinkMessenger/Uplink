@@ -514,6 +514,22 @@ void main() {
       expect((await submit(maya, packOf())).status, 201);
     });
 
+    test('a scoped visual pack reaches review through the submission route', () async {
+      final visual = packOf(id: 'pulse', changes: {
+        'format': 'ghost-plugin/3',
+        'permissions': [
+          {'permission': 'perm.composer.typing'},
+          {'permission': 'perm.renderer.write', 'scope': {'surfaces': ['window.content'], 'operations': ['shake']}},
+        ],
+        'settings': [{'type':'toggle', 'label':'Motion', 'key':'motion', 'default':true}],
+        'rules': {'effects': [
+          {'on': 'composer.typed', 'surface': 'window.content', 'operation': 'shake', 'durationMs': 90, 'amplitudeX': 2, 'amplitudeY': 1, 'enabledBy':'motion'},
+        ]},
+      });
+      final response = await submit(maya, visual);
+      expect(response.status, 201, reason: response.json.toString());
+    });
+
     test('GET /market says what the store takes', () async {
       final got = await call('GET', '/market');
       expect(got.headers.contentType?.mimeType, 'application/json');
@@ -525,7 +541,8 @@ void main() {
         'ok': true,
         'market': 1,
         'format': 'ghost-plugin/1',
-        'formats': ['ghost-plugin/1','ghost-plugin/2'],
+        'formats': ['ghost-plugin/1','ghost-plugin/2','ghost-plugin/3'],
+        'effectPermissions': ['perm.composer.typing','perm.renderer.write','perm.theme.read'],
         'open': true,
         'limits': {'package': 262144, 'icon': 48000, 'shot': 1048576, 'shotSide': 2400, 'shots': 4, 'body': 6291456, 'notes': 1000},
         'labels': ['bills', 'codes', 'deliveries', 'events', 'filters', 'health', 'language', 'money', 'quiet', 'replies', 'safety', 'school', 'shopping', 'sorting', 'travel', 'work'],
