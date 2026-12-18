@@ -567,17 +567,18 @@ void main() {
         host: mac,
       );
       await shoot('7-update-ready', paired('local'), dark: dark, updates: ready);
-      // In the sidebar, above its title and search field, as wide as the list and no wider (Matt, 2026-11-14: "the
-      // banner shows up in the middle of the page instead of in the sidebar", then "move the update banner ... to show
-      // at the top of the sidebar above where it says messages"); in a column that narrow the app's name is left out.
-      expect(find.text('0.7.0 is ready'), findsOneWidget);
-      expect(tester.getRect(find.text('Relaunch now')).right, lessThan(390), reason: 'in the sidebar, at most 380 wide');
-      expect(tester.getRect(find.text('0.7.0 is ready')).bottom, lessThan(tester.getRect(find.byType(GlacierSearchField).first).top));
+      // Across the whole top of the window, over the rail, the list and the page alike (Matt, 2026-12-18: "make the
+      // "update available" banner span the whole top of the app not just the sidebar"), once, with the app's name.
+      expect(find.text('Uplink 0.7.0 is ready'), findsOneWidget);
+      expect(find.text('0.7.0 is ready'), findsNothing);
+      final banner = tester.getRect(find.byKey(const ValueKey('update-banner')));
+      expect((banner.left, banner.width), (0, tester.getSize(find.byType(DesktopApp)).width));
+      expect(banner.bottom, lessThan(tester.getRect(find.byType(GlacierSearchField).first).top));
       await tester.tap(find.text('Relaunch now'));
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
       expect(mac.restarts, 1);
-      expect(find.text('Installing 0.7.0…'), findsOneWidget);
+      expect(find.text('Installing Uplink 0.7.0…'), findsOneWidget);
       expect(find.text('Relaunch now'), findsNothing);
       // And in Settings: where the updates stand, and a look for one when asked.
       final idle = MacUpdates.standing(installed: const InstalledMac(version: '0.6.2', build: 456601, dir: '/tmp/none'), phase: MacUpdatePhase.idle, host: mac);

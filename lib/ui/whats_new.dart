@@ -73,6 +73,14 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['the update banner now runs'], Lucide.laptop),
+  (['invite people opens'], Lucide.userPlus),
+  (['pictures in a files grid'], Lucide.folderOpen),
+  (['a name takes the color'], Lucide.users),
+  (['navigation rail now share'], Lucide.smartphone),
+  (['hover over a reaction'], LucideMore.smile),
+  (['the message box has'], Lucide.messageSquare),
+  (['the send button is circular'], Lucide.send),
   (['find community plugins'], pluginIcon),
   (['submit a plugin at'], Lucide.send),
   (['team uplink reviewers'], Lucide.shieldCheck),

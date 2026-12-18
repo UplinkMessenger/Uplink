@@ -25,6 +25,15 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.13', '2026-12-18', [
+    'On desktop, the update banner now runs across the whole top of the window, on every page.',
+    'Invite people opens beside its button on desktop, at the same size as other menus.',
+    'Pictures in a Files grid load in full quality, under a plain header.',
+    'In a circle, a name takes the color of that person\'s highest role.',
+    'On phones, the top bar and navigation rail now share one color around a rounded card, as on desktop.',
+    'Hover over a reaction in Discord or Slack to see who reacted.',
+    'The message box has its buttons centered, and is slimmer on desktop. Lines between panels in the Orbit theme are softer.',
+  ]),
   ReleaseNotes('0.14.12', '2026-12-18', [
     'On Android, Discord, Signal, Telegram and your other networks work again after an update. Uplink downloads the adapter each one needs, with no separate APK to install.',
     'A Discord sign-in from your other devices signs you in here too.',
