@@ -136,7 +136,15 @@ void main() {
     await menu();
     String firstOffered() => (tester.widget<InboxReactionRow>(find.byType(InboxReactionRow))).choices.first;
     expect(firstOffered(), '❤️');
-    await tester.tap(find.descendant(of: find.byType(InboxReactionRow), matching: find.text('🔥')));
+    final row = find.byType(InboxReactionRow);
+    final more = find.byKey(const ValueKey('inbox-react-more'));
+    final first = find.descendant(of: row, matching: find.text('❤️'));
+    expect(tester.getCenter(more).dy, closeTo(tester.getCenter(first).dy, 1));
+    expect(more.hitTestable(), findsNothing);
+    await tester.drag(row, const Offset(-300, 0));
+    await settle(tester);
+    expect(more.hitTestable(), findsOneWidget);
+    await tester.tap(find.descendant(of: row, matching: find.text('🔥')));
     await settle(tester);
     expect(net.reacted.last, ('1', '🔥', false));
 
@@ -144,7 +152,8 @@ void main() {
     await menu();
     expect(firstOffered(), '🔥');
     // The + puts the menu away and opens the picker; one picked is the reaction, and the picker goes.
-    await tester.tap(find.byKey(const ValueKey('inbox-react-more')));
+    await tester.ensureVisible(more);
+    await tester.tap(more);
     await settle(tester);
     expect(find.byType(InboxReactionRow), findsNothing);
     expect(find.byType(EmojiSheet), findsOneWidget);
