@@ -144,13 +144,11 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
       final app = AppState.of(context);
       final tabs = marketSectionsNow(app, current: _tab).where((s) => s.group.isEmpty);
       final updates = MarketState.instance.updates.length;
-      final desktop = t.attrs['platform'] == 'desktop';
-      final compact = desktop ? GlacierFieldSize.sm : GlacierFieldSize.md;
       void search(String query) => setState(() => _query = query);
       void tools() => unawaited(AppShell.pushOver<void>(context, (_) => const _AuthorTools()));
       final switcher = GlacierSegmentedControl(
         fullWidth: true,
-        size: desktop ? GlacierSegmentedSize.sm : GlacierSegmentedSize.md,
+        size: GlacierSegmentedSize.md,
         ariaLabel: 'Plugins'.t,
         value: _tab,
         onValueChange: (tab) => setState(() => _tab = tab),
@@ -169,7 +167,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
         classes: const {'settingsCatalogField'},
         child: GlacierSearchField(
           key: const ValueKey('market-search'), value: _query,
-          placeholder: 'Search plugins'.t, size: compact, onValueChange: search,
+          placeholder: 'Search plugins'.t, size: GlacierFieldSize.md, onValueChange: search,
         ),
       );
       return GlacierScope(

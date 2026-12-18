@@ -198,7 +198,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // made small for it. Read only now that what answers the screens is chosen (Sms.calls, above): read before, as 0.10.0
   // did, the choices came from nowhere and every launch started with none, a computer of its own back at the welcome
   // (Matt, 2026-11-20: "when signing in the app re launches and I have to login twice").
-  final state = AppState.desktop();
+  final state = AppState();
   // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
   final loaded = await Future.wait<Object?>([AccentSheets.load(), state.load(), SpaceHistory.instance.ready()]);
   // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).

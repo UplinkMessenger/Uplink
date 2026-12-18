@@ -39,6 +39,10 @@ import '../art/ghost_icons.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../art/plugin_icon.dart';
+import '../market/listing_plugin.dart' show ListingPlugin;
+import '../market/market_state.dart' show MarketState;
+import '../plugins/registry.dart' show PluginRegistry;
+import 'plugins_page/plugins_page.dart' show marketPlugins, pluginSearchText;
 import '../circles/circles.dart';
 import '../files/drive.dart';
 import '../files/files_store.dart';
@@ -162,7 +166,7 @@ class CommandPaletteState extends State<CommandPalette> {
   Map<String, PaletteRow> _rows = const {};
 
   /// Settings' pages, read once each time the palette opens.
-  List<PaletteRow>? _pages;
+  List<PaletteRow>? _pages, _plugins;
 
   AppShellState get _shell => widget.shell;
   Tunnel get _tunnel => Tunnel.instance;
@@ -189,6 +193,7 @@ class CommandPaletteState extends State<CommandPalette> {
     _contacts = const [];
     _contactsFor = '';
     _pages = null;
+    _plugins = null;
     if (!widget.open) _rows = const {};
   }
 
@@ -263,7 +268,7 @@ class CommandPaletteState extends State<CommandPalette> {
     if (terms.isEmpty) return [..._recent(list), ..._actions(list, typed: false), ..._places()];
     return [
       ..._people(list, terms),
-      for (final r in [..._actions(list, typed: true), ..._places(), ...(_pages ??= _settingsPages())])
+      for (final r in [..._actions(list, typed: true), ..._places(), ...(_pages ??= _settingsPages()), ..._pluginRows()])
         if (_answers(r.command, terms)) r,
       ..._inMessages(list),
     ];
@@ -486,6 +491,21 @@ class CommandPaletteState extends State<CommandPalette> {
 
   SettingsModel get _model => _modelHeld ??= SettingsModel(AppState.of(context));
   SettingsModel? _modelHeld;
+
+  List<PaletteRow> _pluginRows() {
+    if (!Keys.offered(KeyCommand.plugins)) return const [];
+    return _plugins ??= marketPlugins(PluginRegistry.instance, MarketState.instance).map((p) {
+      final listing = p is ListingPlugin;
+      return PaletteRow(
+        CommandDescriptor(
+          id: listing ? 'plugin:listing:${p.id}' : 'plugin:${p.id}',
+          label: p.name.t, group: 'Plugins'.t, band: 2, detail: p.tagline.t,
+          keywords: '${p.id} ${pluginSearchText(p)}',
+        ),
+        () => _shell.plugins(plugin: p.id, arg: listing ? 'listing' : null), icon: p.icon,
+      );
+    }).toList();
+  }
 
   /// Settings' pages by name, as this device has them: each section in its list, and each part of a section's page
   /// (Notifications, Keyboard shortcuts), opened by the id `settings('…')` takes. Listed once a name is typed.

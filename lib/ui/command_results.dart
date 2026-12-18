@@ -1,7 +1,7 @@
 part of 'command_palette.dart';
 
 enum _Kind {
-  all('All'), people('People'), spaces('Spaces'), messages('Messages'), files('Files'), actions('Actions');
+  all('All'), people('People'), spaces('Spaces'), messages('Messages'), files('Files'), plugins('Plugins'), actions('Actions');
   const _Kind(this.label);
   final String label;
 }
@@ -122,6 +122,7 @@ class _Hit {
     _Kind.spaces => row.circle != null && row.channel == null ? 'Circle'.t : 'Space'.t,
     _Kind.messages => 'Message'.t,
     _Kind.files => id.startsWith('folder:') ? 'Folder'.t : 'File'.t,
+    _Kind.plugins => 'Plugins'.t,
     _ => '',
   };
   String get verb => switch (kind) {
@@ -129,6 +130,7 @@ class _Hit {
     _Kind.spaces => row.circle != null && row.channel == null ? 'Open circle'.t : 'Open space'.t,
     _Kind.messages => parent?.chat == null || parent?.jump != null ? 'Jump to message'.t : 'Open chat'.t,
     _Kind.files => id.startsWith('folder:') ? 'Open folder'.t : 'Open file'.t,
+    _Kind.plugins => 'Open'.t,
     _ => id.startsWith('go:') || id.startsWith('settings:') ? 'Open'.t : 'Run command'.t,
   };
 
@@ -190,6 +192,7 @@ class _PaletteIndex {
   final CommandPaletteState owner;
   final List<_Hit> destinations = [];
   final List<_Hit> actions = [];
+  late final plugins = [for (final row in owner._pluginRows()) _Hit(row, _Kind.plugins, row.command.detail ?? '')];
   final List<_Hit> recent = [];
   final Map<String, _Hit> _files = {};
   final Map<String, _Hit> _messages = {};
@@ -340,6 +343,7 @@ class _PaletteIndex {
         pool.addAll(destinations);
         pool.addAll(_contacts());
       }
+      if (kind == _Kind.plugins || kind == _Kind.all) pool.addAll(plugins);
       if (kind == _Kind.actions || kind == _Kind.all) {
         pool.addAll(actions);
         pool.addAll((owner._pages ??= owner._settingsPages()).map(_Hit.destination));

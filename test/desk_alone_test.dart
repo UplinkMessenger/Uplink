@@ -76,7 +76,7 @@ void main() {
     // A phone linked before the app opens, as lib/desktop/main.dart has it from the pairing kept.
     if (phone != null) link.linked(phone);
     var restarts = 0;
-    final state = AppState.desktop();
+    final state = AppState();
     if (review != null) state.set('acct_address', 'account');
     await tester.pumpWidget(DesktopApp(review: review, sheet: sheet, state: state, link: link, calls: LinkCalls(link, store), store: store, relaunch: () async => restarts++));
     await settle(tester);

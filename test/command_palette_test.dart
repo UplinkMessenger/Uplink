@@ -184,9 +184,8 @@ void main() {
     await tester.runAsync(buddies.start);
     Buddies.instance = buddies;
     Circles.instance.join(_circle);
-    final state = AppState();
+    final state = AppState()..setTheme(graphite ? 'dark' : 'light');
     if (graphite) {
-      state.setTheme('dark');
       state.set(NavStyle.pref, NavStyle.rail.name);
     }
     await pumpScreen(tester, sheet ?? await loadSheet(tester), const AppShell(), state, size: size, platform: 'desktop', direction: direction, theme: graphite ? 'dark' : 'light');
@@ -207,6 +206,22 @@ void main() {
   }
 
   Finder key(String name) => find.byKey(ValueKey(name));
+  testWidgets('Search Plugins from All or the Plugins filter and open the result', (tester) async {
+    PluginRegistry.instance = PluginRegistry(shippedPlugins.where((p) => p.id == 'soundboard').toList());
+    await open(tester, graphite: true);
+    await tester.tap(key('messages-open-palette'));
+    await settle(tester);
+    await type(tester, 'soundboard');
+    expect(_one('plugin:soundboard'), isNotNull);
+    await tester.tap(key('command-filter-plugins'));
+    await settle(tester);
+    expect(_palette.rows.single.id, 'plugin:soundboard');
+    await tester.tap(key('command-hit-plugin:soundboard'));
+    await settle(tester);
+    expect(key('command-preview'), findsNothing);
+    expect(key('plugins-add-soundboard'), findsOneWidget);
+  });
+
   testWidgets('Graphite Preview opens from Messages, filters real results and runs the selection', (tester) async {
     final h = await SpaceHarness.load(tester);
     final shell = await open(tester, graphite: true, sheet: h.sheet, size: const Size(1230, 780));

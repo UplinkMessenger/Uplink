@@ -224,7 +224,7 @@ class AssistantTasks extends StatelessWidget {
         }
       }
       return ListView.builder(
-        padding: EdgeInsets.symmetric(horizontal: terminal ? 0 : 16, vertical: terminal ? 0 : 10),
+        padding: EdgeInsets.symmetric(horizontal: layout == TaskLayout.timeline ? 16 : 0, vertical: terminal ? 0 : 10),
         itemCount: tasks.length,
         itemBuilder: (context, i) {
           final m = tasks[i];
@@ -240,7 +240,7 @@ class AssistantTasks extends StatelessWidget {
                 ),
               if (featured != null && i == 1)
                 Padding(
-                  padding: const EdgeInsets.only(top: 24, bottom: 4),
+                  padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
                   child: Text(
                     'Other tasks'.t,
                     style: pageText(t, 14, weight: 'semibold', color: t.color('app-ink-2')),
@@ -261,7 +261,10 @@ class AssistantTasks extends StatelessWidget {
                     ],
                   ),
                 ),
-              tile(m, featured: m == featured),
+              if (m == featured)
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: tile(m, featured: true))
+              else
+                tile(m),
             ],
           );
         },
@@ -334,7 +337,11 @@ class AssistantTasks extends StatelessWidget {
             child: Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: layout == TaskLayout.board ? 1350 : 900),
+                constraints: BoxConstraints(maxWidth: switch (layout) {
+                  TaskLayout.focus => double.infinity,
+                  TaskLayout.board => 1350,
+                  _ => 900,
+                }),
                 child: list(),
               ),
             ),

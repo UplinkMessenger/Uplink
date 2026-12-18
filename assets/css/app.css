@@ -1057,7 +1057,6 @@ body:has(.app-headerPane) .app-statusScrim {
   --app-graphite-unread: #88B6FF;
   --app-graphite-count: #BFD8FF;
   --app-graphite-aside: #17202C;
-  --app-selection-mark: bar;
   --app-graphite-compose: #263344;
   --app-graphite-edge: transparent;
   --app-compose-shape: lift;
@@ -1289,7 +1288,6 @@ body:has(.app-headerPane) .app-statusScrim {
   --app-bubble-theirs: #232931;
   --app-received-stroke: transparent;
   --app-graphite-selection: #242F3D;
-  --app-selection-mark: bar;
   --app-selection-stroke: #9ABCE5;
   --app-graphite-unread: #9ABCE5;
   --app-graphite-count: #C0D5F0;

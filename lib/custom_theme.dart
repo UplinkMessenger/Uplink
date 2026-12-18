@@ -247,7 +247,7 @@ class CustomTheme {
       if (app.look == Look.ghost && app.bubble == 'theme') app.setBubble(app.choice('bubble_before_look', 'white'));
       return;
     }
-    if (was == null && app.look == Look.ghost && app.bubble != 'theme') app.set('bubble_before_look', app.bubble);
+    if (was == null && app.bubble != 'theme') app.set('bubble_before_look', app.bubble);
     app.set(usedPref, theme.code);
     if (app.bubble != 'theme') app.setBubble('theme');
   }

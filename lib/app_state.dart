@@ -10,10 +10,6 @@ import 'store_build.dart';
 /// message is sent, previews and the code button as a notification is made). Calls' settings read their choices here
 /// ([VoiceChoices], packages/uplink_voice).
 class AppState extends ChangeNotifier implements VoiceChoices {
-  AppState() : _initialMode = 'system';
-  AppState.desktop() : _initialMode = 'dark';
-
-  final String _initialMode;
   Brightness _systemBrightness = Brightness.light;
 
   /// A saved preset always wins. Otherwise Orbit is the dark counterpart of
@@ -96,7 +92,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   void changed() => notifyListeners();
 
   /// system, light, dark.
-  String get theme => choice('theme', _initialMode);
+  String get theme => choice('theme', 'dark');
   void setTheme(String v) => set('theme', v);
 
   /// The emoji set (lib/emoji_sets.dart): 'system' is the phone's own.

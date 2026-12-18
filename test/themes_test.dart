@@ -160,7 +160,7 @@ void main() {
 
   test('a look stamps its preset and its fixed brightness; Uplink stamps neither, and follows Theme', () {
     _answerChannel();
-    final app = AppState();
+    final app = AppState()..setTheme('system');
     expect(ghostAttrs(app, 'mobile'), {'platform': 'mobile'}, reason: 'Uplink on System: exactly what the app stamped before looks');
     app.setTheme('dark');
     expect(ghostAttrs(app, 'desktop'), Look.orbit.attrs(platform: 'desktop'));
@@ -174,7 +174,7 @@ void main() {
 
   test('choosing a look makes your bubbles its own; Uplink again puts them back, unless a colour was chosen since', () {
     _answerChannel();
-    final app = AppState();
+    final app = AppState()..setLook(Look.ghost);
     expect(app.bubble, 'white');
     app.setLook(Look.lamplight);
     expect(app.bubble, 'theme');

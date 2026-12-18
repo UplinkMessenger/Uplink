@@ -157,6 +157,7 @@ void main() {
     n.setFilterIn(n.id, 'done');
     await settle(tester);
     expect(row('t2'), findsOneWidget);
+    expect(tester.getSize(row('t2')).width, tester.getSize(find.byType(AssistantTasks)).width);
     expect(find.text('Other tasks'), findsNothing);
     expect(find.text('Open thread'), findsNothing);
   });

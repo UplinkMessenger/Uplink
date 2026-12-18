@@ -888,7 +888,9 @@ void switchPlugin(BuildContext context, PluginRegistry registry, GhostPlugin p, 
 
 /// Whether [plugin] answers [query]: its name, its lines, its shelf, what it adds, who made it and its tags by the
 /// names they are shown by. The Marketplace's own search reads the same.
-bool pluginMatches(GhostPlugin plugin, String query) => settingsMatch(query, [plugin.name, plugin.tagline, plugin.description, plugin.shelf.label, ...plugin.adds, plugin.settingsPage?.label ?? '', plugin.developer ?? '', for (final l in plugin.labels) packLabels[l] ?? l].join(' '));
+bool pluginMatches(GhostPlugin plugin, String query) => settingsMatch(query, pluginSearchText(plugin));
+
+String pluginSearchText(GhostPlugin plugin) => [plugin.name, plugin.tagline, plugin.description, plugin.shelf.label, ...plugin.adds, plugin.settingsPage?.label ?? '', plugin.developer ?? '', for (final l in plugin.labels) packLabels[l] ?? l].join(' ');
 
 /// A plugin's page as the Plugins page draws it: Add or Remove, and once it is added its
 /// settings and what they come to. A plugin from another developer's page has its [PackPage] made here: where it came

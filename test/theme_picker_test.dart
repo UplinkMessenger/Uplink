@@ -34,8 +34,8 @@ void main() {
     }
   });
 
-  test('desktop starts in Orbit and honors saved looks and bubble colors', () {
-    final state = AppState.desktop();
+  test('Uplink starts in Orbit and honors saved looks and bubble colors', () {
+    final state = AppState();
     expect(state.theme, 'dark');
     expect(state.look, Look.orbit);
     expect(state.bubble, 'theme');
@@ -54,7 +54,7 @@ void main() {
     state.setBubble('pink');
     expect(state.look, Look.porcelain);
     expect(state.bubble, 'pink');
-    expect(AppState().look, Look.ghost);
+    expect(ghostAttrs(AppState(), 'mobile')['theme-preset'], 'orbit');
   });
 
   testWidgets('system dark mode selects Orbit until a preset is chosen', (tester) async {
@@ -65,6 +65,9 @@ void main() {
       state: app,
       child: Builder(builder: (context) => Text(AppState.of(context).look.name, textDirection: TextDirection.ltr)),
     ));
+    expect(find.text('orbit'), findsOneWidget);
+    app.setTheme('system');
+    await tester.pump();
     expect(find.text('ghost'), findsOneWidget);
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     await tester.pump();
@@ -86,6 +89,7 @@ void main() {
       final side = page.child(classes: {'app-side'});
       final rail = page.child(classes: {'app-side', 'app-rail'});
       expect(page.isDark && page.graphite, isTrue);
+      expect(side.rowMark(true, 8), isNull);
       expect(page.color('glacier-bg').toARGB32(), 0xff121418);
       expect(side.color('glacier-bg').toARGB32(), 0xff0d0f12);
       expect(rail.color('glacier-bg').toARGB32(), 0xff08090b);
@@ -170,13 +174,14 @@ void main() {
         ]);
         for (final name in [
           'app-row-mark',
-          'app-selection-mark',
+          if (look != Look.surroundings) 'app-selection-mark',
           'app-settings-group',
           'app-compose-shape',
           'app-compose-radius',
         ]) {
           expect(page.raw(name), original.raw(name), reason: '${look.name} $name');
         }
+        expect(page.raw('app-selection-mark'), isNot('bar'));
         expect(page.number('glacier-radius-scale'), study.round);
       }
     }

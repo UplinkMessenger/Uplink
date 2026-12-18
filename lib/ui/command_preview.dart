@@ -338,7 +338,8 @@ class _CommandPreviewState extends State<_CommandPreview> {
         Expanded(flex: 5, child: CupertinoTextField(
           key: const ValueKey('command-query'), controller: _text, focusNode: _field, autofocus: true,
           padding: EdgeInsets.zero, decoration: null, style: _style(t, narrow ? 16 : 18),
-          placeholder: scope == null ? 'Search Uplink or run a command…'.t
+          placeholder: _kind == _Kind.plugins ? 'Search plugins'.t
+              : scope == null ? 'Search Uplink or run a command…'.t
               : scope.results == null ? 'Search here…'.t
               : _kind == _Kind.people ? 'Search members or roles'.t : 'Search files'.t,
           placeholderStyle: _style(t, narrow ? 16 : 18, color: _quiet),
@@ -363,7 +364,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       padding: const EdgeInsetsDirectional.fromSTEB(15, 0, 15, 12),
       child: Row(children: [
         for (final k in _Kind.values)
-          if (scope == null || k == _Kind.messages || k == _Kind.files || k == _Kind.all)
+          if (scope == null ? k != _Kind.plugins || Keys.offered(KeyCommand.plugins) : k == _Kind.messages || k == _Kind.files || k == _Kind.all)
             Padding(padding: const EdgeInsetsDirectional.only(end: 4), child: _press(
               k.label.t, () => _filterBy(k),
               Padding(padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 11),

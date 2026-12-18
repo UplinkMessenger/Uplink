@@ -133,6 +133,9 @@ void main() {
       expect(_key('plugins-card-$id'), findsOneWidget);
       expect(find.descendant(of: find.byType(PluginSpotlight), matching: _key('plugins-card-$id')), findsOneWidget);
     }
+    final switcher = find.ancestor(of: _key('market-row-discover'), matching: find.byType(GlacierSegmentedControl));
+    expect(tester.widget<GlacierSegmentedControl>(switcher).size, GlacierSegmentedSize.md);
+    expect(tester.widget<GlacierSearchField>(_key('market-search')).size, GlacierFieldSize.md);
     final lead = tester.getRect(_key('plugins-card-humancheck'));
     final voicechanger = tester.getRect(_key('plugins-card-voicechanger'));
     final discordcloner = tester.getRect(_key('plugins-card-discordcloner'));
@@ -758,6 +761,7 @@ void main() {
   });
 
   testWidgets('a tab\'s menu names the plugin that made it, and opens its page, on a phone and beside the list', (tester) async {
+    state.setTheme('light'); // SectionTabs belongs to the classic layout.
     // A puzzling new tab leads back to its plugin (D.6), by a long press or the other button: nothing held the line
     // (review, 2026-11-20).
     final bill = packSamples.firstWhere((s) => s.id == 's01').text;

@@ -46,7 +46,7 @@ void main() {
       [for (final e in find.descendant(of: row(id), matching: find.byType(Text)).evaluate()) (e.widget as Text).data ?? ''];
 
   testWidgets('the picker offers the colour themes and rings Uplink while its pack is in use', (tester) async {
-    final app = await appearance(tester, AppState());
+    final app = await appearance(tester, AppState()..setLook(Look.ghost));
     final picker = find.byType(LookPicker);
     List<String> names() => [for (final e in find.descendant(of: picker, matching: find.byType(Text)).evaluate()) (e.widget as Text).data ?? '']
         .where((w) => w != 'Free?' && w != 'Yes!')
@@ -84,7 +84,7 @@ void main() {
   });
 
   testWidgets('Textures under Uplink: its own, Mist and Lamplight, the one in use ticked', (tester) async {
-    final app = await appearance(tester, AppState());
+    final app = await appearance(tester, AppState()..setLook(Look.ghost));
     expect(find.text('TEXTURES'), findsOneWidget);
     expect(words(tester, 'none').first, 'Uplink');
     expect(words(tester, 'mist').first, 'Mist');
