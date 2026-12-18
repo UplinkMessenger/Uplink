@@ -56,6 +56,7 @@ import '../friends/friend_files.dart';
 import '../files/file_platform.dart';
 import '../files/files_store.dart';
 import 'space_chat_files.dart';
+import 'files_space/file_badge.dart' show FileBadge;
 import 'text_attachment.dart';
 import 'boned.dart';
 import 'common.dart';
@@ -232,6 +233,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   final _field = GlobalKey<EditableTextState>();
   Offset? _fieldDown;
   final List<String> _attachments = [];
+  final _draftVideoPreviews = <String, Future<VideoPreview>>{};
   bool _sending = false;
 
   /// A voice message is being recorded (lib/ui/voice.dart): the most seconds it may run. Null when none is.
@@ -821,15 +823,21 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Message _showPending(String body, {List<String> files = const []}) {
     final now = DateTime.now();
     final held = <Attachment>[];
-    // The pictures as the composer showed them (Sms.photo of each one picked), held under numbers of their own.
+    // Keep the same preview when a draft becomes a pending message.
     for (final (i, uri) in files.indexed) {
       final id = -(now.microsecondsSinceEpoch % 1000000000) * 10 - i;
-      Sms.instance.holdPart(id, Sms.instance.photo(uri));
-      // A file that is not a picture (to a friend: lib/friends/file_card.dart) is drawn as its name while it goes.
-      final named = uri.split('/').last;
-      final kind = uri.startsWith('content:') ? 'image/jpeg' : FileKind.mimeOf(named);
-      held.add(Attachment(id: id, type: kind.startsWith('image/') || kind == 'application/octet-stream' ? 'image/jpeg' : kind, name: named));
+      final name = _draftName(uri);
+      final mime = FileKind.mimeOf(name);
+      if (FileKind.of(name) == FileKind.video) {
+        Sms.instance.holdVideoPreview(id, _draftVideo(uri));
+        held.add(Attachment(id: id, type: mime.startsWith('video/') ? mime : 'video/*', name: name));
+      } else {
+        Sms.instance.holdPart(id, Sms.instance.photo(uri));
+        final type = uri.startsWith('content:') || mime.startsWith('image/') || mime == 'application/octet-stream' ? 'image/jpeg' : mime;
+        held.add(Attachment(id: id, type: type, name: name));
+      }
     }
+    _draftVideoPreviews.clear();
     final m = Message(id: -now.microsecondsSinceEpoch, kind: 'pending', address: '', body: body, date: now, outgoing: true, state: 'sending', attachments: held);
     setState(() {
       _pending.insert(0, m);
@@ -993,6 +1001,67 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (mounted) setState(() => _sending = false);
       _load();
     }
+  }
+
+  String _draftName(String path) => path.split(PlatformInfo.pathSeparator).last.split('/').last;
+
+  // Extract a single small PNG and reuse it across keystrokes and while
+  // sending. Sms.photo would cache the entire video as if it were an image.
+  Future<VideoPreview> _draftVideo(String path) => _draftVideoPreviews.putIfAbsent(path, () async {
+    final frame = await FilesStore.thumbnailOfFile(path, FileKind.video);
+    return frame == null ? const VideoPreview() : VideoPreview(picture: frame.png, width: frame.width, height: frame.height);
+  });
+
+  void _removeAttachment(String path) => setState(() {
+    _attachments.remove(path);
+    if (!_attachments.contains(path)) _draftVideoPreviews.remove(path);
+  });
+
+  Widget _draftPreview(String path, Tokens t) {
+    final name = _draftName(path);
+    final kind = FileKind.of(name);
+    Widget fallback() => ColoredBox(
+      color: t.color('app-paper-2'),
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+          FileBadge(kind: kind, size: 24),
+          Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
+        ]),
+      ),
+    );
+    Widget image(Uint8List bytes) => Image.memory(
+      bytes, width: 72, height: 72, fit: BoxFit.cover, cacheWidth: 216,
+      frameBuilder: SkeletonPicture.sized(72, 72), errorBuilder: (_, _, _) => fallback(),
+    );
+
+    if (kind == FileKind.video) {
+      return FutureBuilder<VideoPreview>(
+        key: ValueKey(path),
+        future: _draftVideo(path),
+        builder: (_, snapshot) {
+          final frame = snapshot.data?.picture;
+          if (frame == null) return fallback();
+          return Stack(fit: StackFit.expand, children: [
+            image(frame),
+            const Center(child: DecoratedBox(
+              decoration: BoxDecoration(shape: BoxShape.circle, color: Color(0x99000000)),
+              child: Padding(padding: EdgeInsets.all(6), child: AppIcon(Lucide.play, size: 14, color: Color(0xFFFFFFFF), wash: false)),
+            )),
+          ]);
+        },
+      );
+    }
+    if (!path.startsWith('content:') && !FileKind.drawsAsPicture(name)) return fallback();
+    return FutureBuilder<Uint8List?>(
+      key: ValueKey(path),
+      future: Sms.instance.photo(path),
+      builder: (_, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) return const SkeletonPicture();
+        final bytes = snapshot.data;
+        return bytes == null ? fallback() : image(bytes);
+      },
+    );
   }
 
   /// Picks pictures to send with the next message: five at most in all.
@@ -2368,36 +2437,19 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                 height: 72,
                 child: ListView(scrollDirection: Axis.horizontal, children: [
                   for (final (i, a) in _attachments.indexed)
-                    MotionCue(delay: 24 * i, ms: 160, child: draftAttachment(context, a, () => setState(() => _attachments.remove(a)), Padding(
+                    MotionCue(delay: 24 * i, ms: 160, child: draftAttachment(context, a, () => _removeAttachment(a), Padding(
                         padding: EdgeInsetsDirectional.only(end: t.space(2)),
                         child: Stack(children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(t.radius('md')),
-                            child: FutureBuilder<Uint8List?>(
-                              future: Sms.instance.photo(a),
-                              builder: (context, s) => s.data == null
-                                  // Not a picture (a file for a friend), or not read yet: its name on the same square.
-                                  ? Container(
-                                      width: 72,
-                                      height: 72,
-                                      color: t.color('app-paper-2'),
-                                      padding: EdgeInsets.all(_comingPicture(a, s) ? 0 : 6),
-                                      alignment: AlignmentDirectional.bottomStart,
-                                      child: _comingPicture(a, s)
-                                          ? const SkeletonPicture()
-                                          : a.startsWith('content:') || FileKind.mimeOf(a).startsWith('image/')
-                                          ? null
-                                          : Text(a.split(PlatformInfo.pathSeparator).last.split('/').last, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
-                                    )
-                                  : Image.memory(s.data!, frameBuilder: SkeletonPicture.sized(72, 72), width: 72, height: 72, fit: BoxFit.cover, cacheWidth: 216),
-                            ),
+                            child: SizedBox.square(dimension: 72, child: _draftPreview(a, t)),
                           ),
                           PositionedDirectional(
                             end: 2,
                             top: 2,
                             child: GlacierPressable(
-                              onPressed: () => setState(() => _attachments.remove(a)),
-                              semanticLabel: 'Remove picture',
+                              onPressed: () => _removeAttachment(a),
+                              semanticLabel: FileKind.of(_draftName(a)) == FileKind.video ? 'Remove video'.t : 'Remove picture'.t,
                               builder: (context, state) => Container(
                                 width: 22,
                                 height: 22,
@@ -3016,9 +3068,6 @@ class _Bubble extends StatelessWidget {
     );
   }
 }
-
-/// Whether [a], attached and not sent, is a picture still being read.
-bool _comingPicture(String a, AsyncSnapshot<Uint8List?> s) => s.connectionState != ConnectionState.done && (a.startsWith('content:') || FileKind.mimeOf(a).startsWith('image/'));
 
 /// Where a picture would be, for one that is not here: being brought down, or it could not be.
 class _Undelivered extends StatelessWidget {

@@ -15,7 +15,7 @@ import '../desktop/platform.dart';
 /// - Mac: the Edit menu's Paste holds ⌘V and macOS hands a menu's key to the menu before the app, so a key binding here
 ///   never saw it. The window looks at ⌘V itself (macos/Runner/MainFlutterWindow.swift) while a field wrapped in this
 ///   has the cursor, and sends the picture over "ghost_desktop/paste"; this gives it to the field that has the cursor.
-/// - Windows and Linux: Ctrl+V reaches the app, so it is caught here, the picture asked for (clipboard.cpp), and the
+/// - Windows and Linux: Ctrl+V reaches the app, so it is caught here, the picture asked for (clipboard.cpp / .cc), and the
 ///   words pasted where there is none.
 /// - A phone: nothing (its keyboard's own picture insert is another matter).
 ///
@@ -116,8 +116,7 @@ class _PasteImagesState extends State<PasteImages> {
   /// The paste keys: a picture on the clipboard goes to [PasteImages.onImage]; anything else is pasted as words.
   Future<void> _paste([EditableTextState? editor]) async {
     final picture = widget.enabled ? await MacPlatform.pasteImage() : null;
-    if (!mounted) return;
-    if (editor != null && (!editor.mounted || !widget.focusNode.hasFocus)) return;
+    if (!mounted || !widget.focusNode.hasFocus || (editor != null && !editor.mounted)) return;
     if (picture != null) {
       if (!widget.enabled) return;
       widget.onImage(picture);

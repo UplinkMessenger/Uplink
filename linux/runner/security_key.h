@@ -5,7 +5,7 @@
 
 #include <flutter_linux/flutter_linux.h>
 
-// Answers "ghost_desktop/system" from [view]'s engine: `lockKeyCan`, `lockKeyMake` and `lockKeyAsk`. The channel has
+// Answers "ghost_desktop/system" from [view]'s engine: the lockKey methods and pasteImage (clipboard.cc). The channel has
 // one handler on Linux, this one, so any other method the app asks of the system here goes in its method_call too;
 // the rest are answered "not implemented", as they were before there was a handler.
 void security_key_attach(FlView* view);
