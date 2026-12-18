@@ -14,7 +14,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
+import 'market_consent.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
@@ -38,6 +38,8 @@ import 'market_forms.dart' show MarketLengthLimit;
 import '../../plugins/plugin_sync.dart';
 import '../../l10n/words.dart';
 
+export 'market_consent.dart' show MarketConsent;
+
 /// A computer on its own, with no phone's texts: a plugin from another developer has nothing here to sort.
 bool get marketNoTexts => !Sms.texts && !PlatformInfo.isAndroid && !PlatformInfo.isIOS;
 
@@ -51,77 +53,14 @@ String? listingWhyNot(ListingPlugin l) {
   return null;
 }
 
-/// The consent sheet's head (D.5), all of it made from the checked [pack]: its tile, who made it, that it was reviewed
-/// (or, [dev], that nobody did), each line of what it reads as on its page, what it adds, and where it works.
-class MarketConsent extends StatelessWidget {
-  const MarketConsent({super.key, required this.pack, required this.plugin, this.dev = false});
-
-  final PluginPack pack;
-
-  /// What its tile is drawn from (its picture and colour are its pack's).
-  final GhostPlugin plugin;
-  final bool dev;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final ink = t.color('app-ink');
-    final quiet = pageText(t, t.fontSize('sm'), height: 1.4, color: t.color('app-ink-3'));
-    final body = pageText(t, t.fontSize('md'), height: 1.4, color: ink);
-    Widget line(LucideIcon icon, String label, {String? hint, Key? key}) => Padding(
-          key: key,
-          padding: EdgeInsets.only(top: t.space(2)),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Padding(padding: EdgeInsets.only(top: t.lenOf('0.15rem')), child: AppIcon(icon, size: 16, strokeWidth: 2.2, color: t.color('app-ink-2'), wash: false)),
-            SizedBox(width: t.space(2)),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label, style: body),
-                if (hint != null) Text(hint, style: quiet),
-              ]),
-            ),
-          ]),
-        );
-    final adds = packAdds(pack);
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          PluginTile(plugin: plugin, size: t.lenOf('2.6rem')),
-          SizedBox(width: t.space(3)),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(pack.name, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: ink)),
-              if (pack.developer != null) Text('By @${pack.developer}', style: quiet),
-            ]),
-          ),
-        ]),
-        SizedBox(height: t.space(2)),
-        if (dev)
-          line(Lucide.flaskConical, 'Not reviewed by anyone: switch this on only if you made it.', key: const ValueKey('market-consent-dev'))
-        else
-          line(LucideMore.badgeCheck, 'Reviewed by Uplink'),
-        for (final r in packReaches(pack)) line(r.icon, r.label, hint: r.hint),
-        if (adds.isNotEmpty) ...[
-          Padding(padding: EdgeInsets.only(top: t.space(3)), child: Text('It adds:', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: ink))),
-          for (final a in adds) line(Lucide.check, a),
-        ],
-        Padding(padding: EdgeInsets.only(top: t.space(3)), child: Text('It works on this ${pluginsHere()} alone. Remove it at any time from its page in Plugins.', style: quiet)),
-      ]),
-    );
-  }
-}
-
 /// Adds the listing [l] once its sheet is agreed to. A new version by another developer than the copy on this device
 /// first removes that copy and its choices (D.5). Toasts how it went: its first tab named, or why not.
 Future<void> addListing(BuildContext context, ListingPlugin l, {MarketState? market}) async {
   final m = market ?? MarketState.instance;
   final why = listingWhyNot(l);
   if (why != null) return toast(context, why, tone: GlacierToastTone.danger);
-  await showChoices(context, title: 'Add ${l.name}?', header: MarketConsent(key: const ValueKey('market-consent'), pack: l.pack, plugin: l), choices: [
-    Choice('Add ${l.name}', Lucide.plus, () => unawaited(_add(context, l, m))),
-    Choice('Not now', Lucide.x, () {}),
-  ]);
+  final accepted = await showMarketConsent(context, pack: l.pack, plugin: l);
+  if (accepted && context.mounted) await _add(context, l, m);
 }
 
 /// Adds the listing once agreed to, over any store copy of the same pack already here, and says where its tab is.
@@ -149,13 +88,9 @@ Future<void> switchOnDev(BuildContext context, GhostPlugin plugin, PluginRegistr
   if (here.mayTurnOnDev(id)) return registry.setOn(plugin, store, true);
   final pack = packOf(plugin) ?? here.devOf(id)?.pack;
   if (pack == null) return;
-  await showChoices(context, title: 'Switch on ${plugin.name}?', header: MarketConsent(key: const ValueKey('market-consent'), pack: pack, plugin: plugin, dev: true), choices: [
-    Choice('Switch it on', Lucide.check, () async {
-      final out = await here.agreeDev(id, expected: pack);
-      if (!out.ok && context.mounted) toast(context, out.message, tone: GlacierToastTone.danger);
-    }),
-    Choice('Not now', Lucide.x, () {}),
-  ]);
+  if (!await showMarketConsent(context, pack: pack, plugin: plugin, dev: true)) return;
+  final out = await here.agreeDev(id, expected: pack);
+  if (!out.ok && context.mounted) toast(context, out.message, tone: GlacierToastTone.danger);
 }
 
 /// Removes the store pack [plugin] once that is agreed to: its files go, its choices stay.
@@ -194,21 +129,8 @@ Future<void> updateStorePack(BuildContext context, ListingPlugin l, {MarketState
   final m = market ?? MarketState.instance;
   final grew = packGrew(l.pack, m.installed.storeOf(l.pack.id)?.pack);
   if (grew.reaches.isEmpty && grew.adds.isEmpty) return _update(context, l, m);
-  final t = context.tokens;
-  final ink = pageText(t, t.fontSize('md'), height: 1.4, color: t.color('app-ink'));
-  final quiet = pageText(t, t.fontSize('sm'), height: 1.4, color: t.color('app-ink-3'));
-  await showChoices(context, title: 'Update ${l.name}?', header: Padding(
-    key: const ValueKey('market-update-grew'),
-    padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('It can now:', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
-      for (final r in grew.reaches) Padding(padding: EdgeInsets.only(top: t.space(2)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(r.label, style: ink), if (r.hint != null) Text(r.hint!, style: quiet)])),
-      for (final a in grew.adds) Padding(padding: EdgeInsets.only(top: t.space(2)), child: Text(a, style: ink)),
-    ]),
-  ), choices: [
-    Choice('Update ${l.name}', Lucide.download, () => unawaited(_update(context, l, m, approvedEffects: l.entry.sha256))),
-    Choice('Not now', Lucide.x, () {}),
-  ]);
+  final accepted = await showMarketConsent(context, pack: l.pack, plugin: l, changes: grew);
+  if (accepted && context.mounted) await _update(context, l, m, approvedEffects: l.entry.sha256);
 }
 
 Future<void> _update(BuildContext context, ListingPlugin l, MarketState m, {String? approvedEffects}) async {

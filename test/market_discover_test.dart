@@ -137,7 +137,7 @@ void main() {
     await settle(tester);
     final consent = _key('market-consent');
     expect(consent, findsOneWidget);
-    for (final line in ['By @maya', 'Reviewed by Uplink', 'Reads texts from numbers not in your contacts', 'Sorts texts into its own tabs and kinds', 'Can mark texts as read', 'Copies to your clipboard when you ask', 'It adds:', 'A Bills tab in the list', 'A kind in the list\'s filter: Receipts', 'Can mark Receipts texts as read as they come, once you switch it on']) {
+    for (final line in ['By @maya', 'Reviewed by Uplink', 'Reads texts from numbers not in your contacts', 'Sorts texts into its own tabs and kinds', 'Can mark texts as read', 'Copies to your clipboard when you ask', 'WHAT CHANGES', 'A Bills tab in the list', 'A kind in the list\'s filter: Receipts', 'Can mark Receipts texts as read as they come, once you switch it on']) {
       expect(find.descendant(of: consent, matching: find.text(line)), findsOneWidget, reason: line);
     }
     expect(_key('market-consent-dev'), findsNothing);

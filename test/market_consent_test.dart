@@ -1,0 +1,58 @@
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/plugins/pack/pack.dart';
+import 'package:ghost_messaging/plugins/plugin.dart';
+import 'package:ghost_messaging/ui/market/market_consent.dart';
+
+import 'support/list_harness.dart';
+import 'support/market_fakes.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('the PNG can supply an accent different from the declared amber hue', () async {
+    // Opaque purple 64px PNG, with no metadata.
+    final pack = billsPack(
+      icon: base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAeklEQVR4nO3PUQkAIBTAwBfNHKY2kiH8OITBAtxmr/N1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWPHYBzRShS3D+rPgAAAAASUVORK5CYII=',
+      ),
+    );
+    expect(pack.hue, 'amber');
+    final color = await pluginIconHue(pack.icon!);
+    expect(HSLColor.fromColor(color!).hue, closeTo(251, 2));
+    expect(await pluginIconHue(brokenPng()), isNull);
+    expect(await pluginIconHue(billsIcon), isNull, reason: 'The white glyph uses the tile color');
+  });
+
+  for (final desktop in [true, false]) {
+    testWidgets('Spotlight keeps consent actions visible on ${desktop ? "desktop" : "phone"}', (tester) async {
+      final pack = billsPack();
+      final plugin = PackPlugin(pack, source: PluginSource.reviewed);
+      final size = desktop ? const Size(800, 850) : const Size(360, 600);
+      const key = ValueKey('open');
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        const SizedBox(key: key),
+        AppState(),
+        size: size,
+        theme: 'dark',
+        platform: desktop ? 'desktop' : 'mobile',
+      );
+      final answer = showMarketConsent(tester.element(find.byKey(key)), pack: pack, plugin: plugin);
+      await settle(tester);
+      expect(find.text('Not now').hitTestable(), findsOneWidget);
+      expect(find.text('Add Bills').hitTestable(), findsOneWidget);
+      final before = tester.getCenter(find.text('Add Bills'));
+      await tester.ensureVisible(find.text('WHAT CHANGES'));
+      await settle(tester);
+      expect(tester.getCenter(find.text('Add Bills')), before);
+      await tester.tap(find.text('Not now'));
+      await settle(tester);
+      expect(await answer, isFalse);
+    });
+  }
+}
