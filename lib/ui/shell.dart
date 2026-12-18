@@ -2449,7 +2449,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               // as it comes, with Join and Not now (lib/ui/circles/circle_invite_card.dart); it gives way to a call.
               // Someone new, asked into the alpha testers' circle: a strip across the whole top, once
               // (lib/ui/circles/alpha_invite.dart); under a call ringing and a friend's invite, which it gives way to.
-              const PositionedDirectional(start: 0, end: 0, top: 0, child: AlphaInviteBanner()),
+              if (!StoreBuild.on) const PositionedDirectional(start: 0, end: 0, top: 0, child: AlphaInviteBanner()),
               const PositionedDirectional(start: 0, end: 0, top: 0, child: CircleInviteBanner()),
               // The command palette (KeyCommand.quickSwitch; lib/ui/command_palette.dart): it takes no room here and
               // draws over everything while up. What it lists is made only while it is up.

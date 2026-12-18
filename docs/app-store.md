@@ -34,6 +34,7 @@ Each with the guideline it would fail. The Settings sections and built-in plugin
 
 | Left out | Where | Why |
 | --- | --- | --- |
+| Automatic Alpha Testers invitation | First launch and the banner above conversations | The public release skips tester recruitment and its relay lookup, including after account restore (2.2). Ordinary circle invitations still work. |
 | Other networks: Telegram, Signal, WhatsApp, Matrix, Google Messages, Discord (the inbox, Settings › Connections, their plugins, Discord servers in the rail) | lib/inbox/inbox.dart, lib/voice/discord.dart, lib/ui/shell.dart | They sign in to other companies' services as the person, through unofficial clients and helpers, which their terms forbid (5.2.2, 5.2.3); Signal and WhatsApp through a helper on another device. |
 | Texts, the default SMS app, encrypted texts, Ghost Keyboard | Settings: texts, android, encryption, keyboard | Android's own; an iPhone gives apps no texts, and naming another phone platform is turned down (2.3.10). |
 | Stardust: the shop, the balance chip, Send stardust, the Stardust peek on a profile, levelling up a piece, "More in the shop", the bug bounty wording, the 0x address after sign-up | lib/ui/shop_page.dart, conversations.dart, thread.dart, profile_bubble.dart, cosmetics_picker.dart, feedback_screen.dart, account_screens.dart | A currency bought and spent outside In-App Purchase for digital goods (3.1.1), earned for actions (3.2.2), and tied to crypto (3.1.5). It can come back as In-App Purchase later. |

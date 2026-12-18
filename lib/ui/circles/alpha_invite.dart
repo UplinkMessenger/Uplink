@@ -23,6 +23,7 @@ import '../../circles/circles.dart';
 import '../../circles/invite_word.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
+import '../../store_build.dart';
 import '../../kit/settings_type.dart';
 import '../../voice/channels.dart';
 import '../common.dart';
@@ -42,12 +43,15 @@ const alphaInviteDone = 'done';
 /// Marks [app]'s install as new, to be asked into the alpha circle: said at a phone's first start
 /// (lib/first_start.dart startedFresh). One already asked, or already decided, stays as it is.
 void alphaInviteForNewInstall(AppState app) {
+  if (StoreBuild.on) return;
   if (app.choice(alphaInviteKey, '').isEmpty) app.set(alphaInviteKey, alphaInviteDue);
 }
 
 /// Whether [app]'s install is still to be asked. An install not yet decided is decided here: new where it has never
 /// been told what's new (it has run no build before this one), else not.
 bool alphaInviteIsDue(AppState app) {
+  // A restored installation may already have a pending invitation. Skip the relay lookup too.
+  if (StoreBuild.on) return false;
   final said = app.choice(alphaInviteKey, '');
   if (said.isNotEmpty) return said == alphaInviteDue;
   final fresh = app.choice(changelogSeenKey, '').isEmpty;

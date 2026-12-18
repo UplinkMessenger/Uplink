@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/circles/alpha_invite.dart';
 import 'package:ghost_messaging/ui/whats_new.dart' show changelogSeenKey;
 import 'package:ghost_messaging/voice/voice.dart';
@@ -27,6 +28,19 @@ void main() {
   tearDown(() async {
     Circles.instance.signerOverride = null;
     await Circles.instance.clear();
+  });
+
+  test('App Store installs skip alpha invitations, including ones pending before restore', () {
+    StoreBuild.testAs(true);
+    addTearDown(() => StoreBuild.testAs(null));
+    final fresh = AppState();
+    alphaInviteForNewInstall(fresh);
+    expect(alphaInviteIsDue(fresh), isFalse);
+    expect(fresh.choice(alphaInviteKey, ''), isEmpty);
+    final restored = AppState()..set(alphaInviteKey, alphaInviteDue);
+    expect(alphaInviteIsDue(restored), isFalse);
+    StoreBuild.testAs(false);
+    expect(alphaInviteIsDue(restored), isTrue);
   });
 
   test('who is new: an install that has never been told what\'s new, or one marked new at its first start; nobody twice', () {
