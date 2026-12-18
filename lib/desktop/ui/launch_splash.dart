@@ -8,6 +8,7 @@ import '../../account/account.dart';
 import '../../app_state.dart';
 import '../../art/loading_logo.dart';
 import '../../kit/settings_type.dart' show pageText;
+import '../../ui/orbit_scene.dart' show OrbitLaunch;
 import '../updates.dart';
 import '../window_size.dart';
 
@@ -34,9 +35,9 @@ class LaunchSplash extends StatelessWidget {
       child: Center(child: FittedBox(
         child: SizedBox(width: 300 + 2 * inset, height: 340, child: Stack(children: [
           // Keep the landscape independent of progress ticks and the turning logo.
-          Positioned.fill(child: RepaintBoundary(child: _CloudSky(inset))),
-          Positioned(top: 62, left: inset + 75.5, child: const LoadingLogo(
-            key: ValueKey('splash-logo'), width: 149, color: white,
+          Positioned.fill(child: RepaintBoundary(child: OrbitLaunch(inset: inset))),
+          Positioned(top: 62, left: inset + 75.5, child: LoadingLogo(
+            key: const ValueKey('splash-logo'), width: 149, color: white, turning: !t.reducedMotion,
           )),
           Positioned(left: inset + 16, right: inset + 16, bottom: 28, child: ValueListenableBuilder<SplashStep>(
             valueListenable: step,
@@ -67,89 +68,6 @@ class LaunchSplash extends StatelessWidget {
       )),
     );
   }
-}
-
-class _CloudSky extends StatelessWidget {
-  const _CloudSky(this.inset);
-  final double inset;
-
-  @override
-  Widget build(BuildContext context) {
-    final west = Rect.fromLTWH(inset > 0 ? inset - 24 : -12, 156, 98, 98 * 695 / 760);
-    final east = Rect.fromLTWH(300 + inset + (inset > 0 ? 25 : 18) - 110, 171, 110, 110 * 700 / 840);
-    Widget island(String name, Rect rect) => Positioned.fromRect(rect: rect, child: Image.asset(
-      'assets/art/orbit/$name.webp', fit: BoxFit.fill,
-      cacheWidth: (rect.width * MediaQuery.devicePixelRatioOf(context)).ceil(),
-      excludeFromSemantics: true,
-    ));
-    // The login artwork packs six rocks into a 3 x 2 sheet.
-    Widget rock(double x, double y, double size, Alignment cell) => Positioned(
-      left: inset + x, top: y, width: size, height: size,
-      child: ClipRect(child: OverflowBox(
-        alignment: cell,
-        minWidth: size * 3, maxWidth: size * 3, minHeight: size * 2, maxHeight: size * 2,
-        child: Image.asset('assets/art/orbit/debris.webp', cacheWidth: 240, excludeFromSemantics: true),
-      )),
-    );
-    return Stack(children: [
-      Positioned.fill(left: inset, right: inset, child: ClipRRect(
-        borderRadius: BorderRadius.circular(inset > 0 ? 16 : 0),
-        child: ColoredBox(color: const Color(0xff06091b), child: Stack(fit: StackFit.expand, children: [
-          Image.asset(
-            'assets/art/orbit/sky-still.webp', fit: BoxFit.cover,
-            alignment: Alignment.centerLeft,
-            cacheHeight: (340 * MediaQuery.devicePixelRatioOf(context)).ceil(),
-            excludeFromSemantics: true,
-          ),
-          const DecoratedBox(decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter, end: Alignment.bottomCenter,
-              colors: [Color(0x00060f38), Color(0x38060f38), Color(0xa0081034), Color(0xb80b1036)],
-              stops: [.61, .71, .82, 1],
-            ),
-          )),
-        ])),
-      )),
-      if (inset > 0) ...[
-        rock(-21, 71, 25, Alignment.topLeft),
-        rock(-5, 59, 11, Alignment.bottomRight),
-      ],
-      island('island', west),
-      island('east', east),
-      Positioned.fill(child: CustomPaint(painter: _BeaconLink(
-        west.topLeft + Offset(west.width * .616, west.height * .074),
-        east.topLeft + Offset(east.width * .304, east.height * .063),
-      ))),
-    ]);
-  }
-}
-
-/// Join the two tower lights with the pink-to-cyan arc from Orbit sign-in.
-class _BeaconLink extends CustomPainter {
-  const _BeaconLink(this.start, this.end);
-  final Offset start, end;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..moveTo(start.dx, start.dy)
-      ..quadraticBezierTo(size.width / 2, end.dy + 52, end.dx, end.dy);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..shader = const LinearGradient(
-        colors: [Color(0xffffaeff), Color(0xff90faff), Color(0xffffcaff)],
-      ).createShader(Rect.fromPoints(start, end));
-    canvas.drawPath(path, paint
-      ..strokeWidth = 4
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
-    canvas.drawPath(path, paint
-      ..strokeWidth = 1.2
-      ..maskFilter = null);
-  }
-
-  @override
-  bool shouldRepaint(_BeaconLink old) => start != old.start || end != old.end;
 }
 
 /// Keep the launch window during the first restore. A second device may be

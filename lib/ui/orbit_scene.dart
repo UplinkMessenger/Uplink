@@ -14,6 +14,7 @@ import '../l10n/words.dart';
 import 'window_chrome.dart';
 
 part 'orbit_motion.dart';
+part 'orbit_launch.dart';
 part 'orbit_shore.dart';
 
 /// The islands float above one continuous view of the lake. Only the form scrolls.
@@ -505,6 +506,32 @@ class _Layer {
   }
 }
 
+void _shootingStars(Canvas canvas, Size size, double time) {
+  // Three staggered shooting stars, each visible for less than two seconds.
+  for (final (x, y, delay, period, duration, span) in const [
+    (.96, -.045, .66, 8, 1.65, .65),
+    (.93, .03, .48, 8, 1.4, .45),
+    (.63, -.02, 4.8, 12, 1.85, .55),
+  ]) {
+    final p = (time * 24 + delay) % period / duration;
+    if (p > 1) continue;
+    final alpha = math.min(1.0, math.min(4 * p, (1 - p) * 3));
+    final distance = p * _lake.width * span;
+    final head = Offset(x * size.width - distance, y * size.height + distance * .43);
+    final tail = head + const Offset(180, -77);
+    final light = const Color(0xffffffff).withValues(alpha: alpha);
+    final paint = Paint()
+      ..strokeWidth = 3
+      ..shader = LinearGradient(
+        colors: [light, const Color(0x00ffadff)],
+        begin: Alignment.bottomLeft,
+        end: Alignment.topRight,
+      ).createShader(Rect.fromPoints(head, tail));
+    canvas.drawLine(head, tail, paint);
+    canvas.drawCircle(head, 4, Paint()..color = light);
+  }
+}
+
 class _SkyPainter extends CustomPainter {
   _SkyPainter(this.clock, this.reduced) : super(repaint: clock);
   final Animation<double> clock;
@@ -513,31 +540,7 @@ class _SkyPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final time = clock.value;
-    if (!reduced) {
-      // Three staggered shooting stars, each visible for less than two seconds.
-      for (final (x, y, delay, period, duration, span) in const [
-        (.96, -.045, .66, 8, 1.65, .65),
-        (.93, .03, .48, 8, 1.4, .45),
-        (.63, -.02, 4.8, 12, 1.85, .55),
-      ]) {
-        final p = (time * 24 + delay) % period / duration;
-        if (p > 1) continue;
-        final alpha = math.min(1.0, math.min(4 * p, (1 - p) * 3));
-        final distance = p * _lake.width * span;
-        final head = Offset(x * size.width - distance, y * size.height + distance * .43);
-        final tail = head + const Offset(180, -77);
-        final light = const Color(0xffffffff).withValues(alpha: alpha);
-        final paint = Paint()
-          ..strokeWidth = 3
-          ..shader = LinearGradient(
-            colors: [light, const Color(0x00ffadff)],
-            begin: Alignment.bottomLeft,
-            end: Alignment.topRight,
-          ).createShader(Rect.fromPoints(head, tail));
-        canvas.drawLine(head, tail, paint);
-        canvas.drawCircle(head, 4, Paint()..color = light);
-      }
-    }
+    if (!reduced) _shootingStars(canvas, size, time);
 
     final line = Paint()
       ..style = PaintingStyle.stroke

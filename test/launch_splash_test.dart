@@ -44,13 +44,44 @@ void main() {
     expect(drawn.at(const Offset(342, 84)).a, 0);
     expect(drawn.at(const Offset(2, 84)).a, 0);
     // The cyan beam passes below the logo and above the cloud bank.
-    expect(drawn.at(const Offset(180, 199)).g, greaterThan(.75));
+    expect([for (var y = 190; y <= 205; y++) drawn.at(Offset(180, y.toDouble())).g], contains(greaterThan(.75)));
     for (final x in [18.0, 342.0]) {
       expect(drawn.at(Offset(x, 50)).a, 0);
       expect(drawn.at(Offset(x, 300)).a, 0);
-      expect(drawn.at(Offset(x, x < 180 ? 197 : 220)).a, greaterThan(.9));
+      expect([for (var y = 175; y <= 232; y++) drawn.at(Offset(x, y.toDouble())).a], contains(greaterThan(.9)));
     }
   });
+
+  for (final reduced in [false, true]) {
+    testWidgets('Orbit splash movement respects Reduce Motion ($reduced)', (tester) async {
+      final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
+      await pumpScreen(tester, await loadSheet(tester), Builder(builder: (context) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+        child: LaunchSplash(step: step, inset: 30),
+      )), AppState(), platform: 'desktop', size: const Size(360, 340));
+      final sprites = find.descendant(of: find.byType(Flow), matching: find.byType(Image));
+      expect(sprites, findsNWidgets(4));
+      List<Offset> centers() => [for (var i = 0; i < 4; i++) tester.getCenter(sprites.at(i))];
+      final before = centers();
+      for (var frame = 0; frame < 24; frame++) {
+        await tester.pump(const Duration(seconds: 1));
+        for (var i = 0; i < 4; i++) {
+          final rect = tester.getRect(sprites.at(i));
+          expect(rect.center.dx, inInclusiveRange(0, 360));
+          if (i >= 2) {
+            expect(rect.left, greaterThanOrEqualTo(0));
+            expect(rect.right, lessThanOrEqualTo(360));
+            expect(rect.bottom, lessThan(272));
+          }
+        }
+      }
+      await tester.pump(const Duration(seconds: 2));
+      final after = centers();
+      for (var i = 0; i < 4; i++) {
+        expect(after[i], reduced ? equals(before[i]) : isNot(equals(before[i])));
+      }
+    });
+  }
 
   for (final dark in [false, true]) {
     testWidgets('it says what it is doing, with a bar for a download (${dark ? 'dark' : 'light'})', (tester) async {
@@ -80,7 +111,7 @@ void main() {
         height: (340 * tester.view.devicePixelRatio).ceil()));
       expect(tester.getRect(sky), const Rect.fromLTWH(0, 0, 300, 340));
       expect(tester.widget<Image>(sky).fit, BoxFit.cover);
-      for (final (name, width) in [('island', 98), ('east', 110)]) {
+      for (final (name, width) in [('island', 105), ('east', 117)]) {
         expect(find.image(ResizeImage(AssetImage('assets/art/orbit/$name.webp'),
           width: (width * tester.view.devicePixelRatio).ceil())), findsOneWidget);
       }
