@@ -288,7 +288,7 @@ class _StardustGuideState extends State<StardustGuide> {
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           AppIcon(Lucide.sparkles, size: 22, color: stardustGold(t)),
           SizedBox(width: t.space(2)),
-          Tr('Earn Stardust', style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink'))),
+          Flexible(child: Tr('Earn Stardust', textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink')))),
         ]),
         SizedBox(height: t.space(3)),
         if (_hasWallet) ...[

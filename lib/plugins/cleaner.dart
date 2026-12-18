@@ -20,6 +20,7 @@ import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'plugin.dart';
 import '../kit/semantic_colors.dart';
+import '../ui/common.dart' show panelAlignment;
 
 class CleanerPlugin extends GhostPlugin {
   const CleanerPlugin();
@@ -279,7 +280,7 @@ class CleanerSheetState extends State<CleanerSheet> {
       // Not closed by Android's back while it is deleting: Stop is the way to end it early.
       canPop: step != CleanerStep.deleting,
       child: Align(
-        alignment: Alignment.bottomCenter,
+        alignment: panelAlignment(context),
         child: Padding(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), pad.bottom + t.space(3)),
           child: ConstrainedBox(

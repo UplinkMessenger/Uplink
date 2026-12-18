@@ -8,9 +8,8 @@ import 'package:ghost_messaging/ui/common.dart';
 import 'circle_sample.dart';
 import 'support/space_call_harness.dart';
 
-/// A right click's menu beside the pointer (GMFB-140, Matt: "Move the right click context menus from the drawer to a
-/// actual context menu near the mouse when on desktop, also add mark as read to specific spaces in a circle"; right
-/// clicks only, his answer). lib/ui/common.dart showChoices, RightClick.
+/// Touch layouts keep their sheets for ordinary taps and use a menu at the
+/// pointer for a secondary click. Desktop layouts are covered separately.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(RightClick.watch);

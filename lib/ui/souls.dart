@@ -16,7 +16,6 @@ import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
-import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/locked_souls.dart';
@@ -338,21 +337,10 @@ Future<void> showSoulsGifts(BuildContext context, List<SoulsGift> gifts) {
 /// in the list's column it was pressed in (GMFB-76, Matt, Android 0.12.48: "Viewing souls from the sidebar on mobile
 /// limits the popup to the sidebar instead it should open over the whole app like the share feedback modal does").
 Future<void> showSouls(BuildContext context) {
-  return Navigator.of(context, rootNavigator: true).push<void>(PageRouteBuilder<void>(
-    opaque: false,
-    barrierDismissible: true,
-    barrierColor: context.tokens.sheetScrim,
-    transitionDuration: const Duration(milliseconds: 220),
-    reverseTransitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (context, _, _) => const SoulsSheet(),
-    transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-      child: child,
-    ),
-  ));
+  return showPanel<void>(context, (_) => const SoulsSheet(), popover: true);
 }
 
-/// The sheet [showSouls] slides up from the foot of the screen.
+/// Balance and actions for [showSouls].
 class SoulsSheet extends StatelessWidget implements UsagePage {
   const SoulsSheet({super.key});
 
@@ -363,117 +351,113 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final pad = MediaQuery.paddingOf(context);
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Padding(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), pad.bottom + t.space(3)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: t.lenOf('26rem')),
-          child: Container(
-            key: const ValueKey('souls-sheet'),
-            padding: EdgeInsets.all(t.space(5)),
-            decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('xl'))),
-            child: ListenableBuilder(
-              listenable: Me.instance,
-              builder: (context, _) {
-                final n = Me.instance.souls;
-                // Matt, 2026-12-10: "Redo the stardust popup make it contain more iconography and less text and smaller
-                // buttons, additionally remove the badge selector from that area as its unrelated": the count, what is
-                // locked or on chain, and a row of small icon buttons where the paragraphs and the two wide buttons
-                // were. Badges are chosen on the profile (lib/ui/profile.dart), not here.
-                void then(void Function(NavigatorState nav) go) {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  go(nav);
-                }
-                return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    SoulFlame(size: 30, twinkleOn: n),
+    return PopoverBody(
+      scroll: true,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: t.lenOf('26rem')),
+        child: Container(
+          key: const ValueKey('souls-sheet'),
+          padding: EdgeInsets.all(t.space(5)),
+          decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('xl'))),
+          child: ListenableBuilder(
+            listenable: Me.instance,
+            builder: (context, _) {
+              final n = Me.instance.souls;
+              // Matt, 2026-12-10: "Redo the stardust popup make it contain more iconography and less text and smaller
+              // buttons, additionally remove the badge selector from that area as its unrelated": the count, what is
+              // locked or on chain, and a row of small icon buttons where the paragraphs and the two wide buttons
+              // were. Badges are chosen on the profile (lib/ui/profile.dart), not here.
+              void then(void Function(NavigatorState nav) go) {
+                final nav = Navigator.of(context);
+                nav.pop();
+                go(nav);
+              }
+              return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  SoulFlame(size: 30, twinkleOn: n),
+                  SizedBox(width: t.space(2)),
+                  Text(soulsCount(n), style: pageText(t, t.fontSize('3xl'), weight: 'bold', color: t.color('app-ink'), height: 1.1)),
+                  SizedBox(width: t.space(2)),
+                  Expanded(child: Text('stardust', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), color: t.color('app-ink-2')))),
+                  // How it is earned: the guide, from a small round button where its line of words was.
+                  HoverTip(
+                    message: 'How to earn Stardust'.t,
+                    below: true,
+                    end: true,
+                    child: SoulsRoundButton(
+                      key: const ValueKey('souls-guide'),
+                      icon: Lucide.circleQuestionMark,
+                      label: 'How to earn Stardust'.t,
+                      onPressed: () => then((nav) => unawaited(showStardustGuide(nav.context))),
+                    ),
+                  ),
+                ]),
+                // On chain, where it is the only ledger (Stardust v2): the wallet, what is coming, what waits for a
+                // wallet to be linked.
+                if (Me.instance.chain case final chain?) ...[
+                  SizedBox(height: t.space(3)),
+                  ChainStardustCard(chain: chain),
+                ],
+                // Shown but not theirs yet (Matt, 2026-12-08: "can see what they WILL get").
+                if (Me.instance.locked case final locked?) ...[
+                  SizedBox(height: t.space(3)),
+                  LockedSoulsCard(locked: locked, onVerify: () => then((nav) => openSettingsMe(nav.context))),
+                ],
+                SizedBox(height: t.space(4)),
+                // Earned by reporting bugs and inviting friends, sent to a friend from a chat, spent in the shop
+                // (Matt, 2026-11-30: "also show the CTA for the shop where stardust is rendered"; none in the App Store
+                // build, lib/store_build.dart).
+                Row(key: const ValueKey('souls-ways'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: SoulsWay(
+                      key: const ValueKey('souls-feedback'),
+                      icon: LucideMore.bug,
+                      label: 'Feedback'.t,
+                      tip: 'Share feedback'.t,
+                      onPressed: () => then((nav) => FeedbackButton.open(nav.context)),
+                    ),
+                  ),
+                  Expanded(
+                    child: SoulsWay(
+                      key: const ValueKey('souls-invite'),
+                      icon: Lucide.userPlus,
+                      label: 'Invite'.t,
+                      tip: 'Invite friends'.t,
+                      onPressed: () => then((nav) => unawaited(pushOn<void>(nav, nav.context, (_) => const ReferralPage()))),
+                    ),
+                  ),
+                  // Since GMFB-39 some can be sent to a friend (lib/ui/souls_send.dart), from + in a chat with them.
+                  Expanded(
+                    child: SoulsWay(
+                      key: const ValueKey('souls-send'),
+                      icon: Lucide.send,
+                      label: 'Send'.t,
+                      tip: 'Press + in a chat to send a friend Stardust'.t,
+                      onPressed: () => toast(context, 'Press + in a chat to send a friend Stardust'.t),
+                    ),
+                  ),
+                  if (!StoreBuild.on)
+                    Expanded(
+                      child: SoulsWay(
+                        key: const ValueKey('souls-shop'),
+                        icon: LucideMore.store,
+                        label: 'Shop'.t,
+                        tip: 'Name effects'.t,
+                        onPressed: () => then((nav) => unawaited(pushOn<void>(nav, nav.context, (_) => const ShopPage()))),
+                      ),
+                    ),
+                ]),
+                // On a relay of one's own: whose count this is (GMFB-25).
+                if (soulsRelayWords(Net.instance.hubUrl) case final words?) ...[
+                  SizedBox(height: t.space(3)),
+                  Row(key: const ValueKey('souls-relay'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Padding(padding: const EdgeInsets.only(top: 1), child: AppIcon(Lucide.info, size: 14, color: t.color('app-ink-3'))),
                     SizedBox(width: t.space(2)),
-                    Text(soulsCount(n), style: pageText(t, t.fontSize('3xl'), weight: 'bold', color: t.color('app-ink'), height: 1.1)),
-                    SizedBox(width: t.space(2)),
-                    Expanded(child: Text('stardust', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), color: t.color('app-ink-2')))),
-                    // How it is earned: the guide, from a small round button where its line of words was.
-                    HoverTip(
-                      message: 'How to earn Stardust'.t,
-                      below: true,
-                      end: true,
-                      child: SoulsRoundButton(
-                        key: const ValueKey('souls-guide'),
-                        icon: Lucide.circleQuestionMark,
-                        label: 'How to earn Stardust'.t,
-                        onPressed: () => then((nav) => unawaited(showStardustGuide(nav.context))),
-                      ),
-                    ),
+                    Expanded(child: Text(words, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.4))),
                   ]),
-                  // On chain, where it is the only ledger (Stardust v2): the wallet, what is coming, what waits for a
-                  // wallet to be linked.
-                  if (Me.instance.chain case final chain?) ...[
-                    SizedBox(height: t.space(3)),
-                    ChainStardustCard(chain: chain),
-                  ],
-                  // Shown but not theirs yet (Matt, 2026-12-08: "can see what they WILL get").
-                  if (Me.instance.locked case final locked?) ...[
-                    SizedBox(height: t.space(3)),
-                    LockedSoulsCard(locked: locked, onVerify: () => then((nav) => openSettingsMe(nav.context))),
-                  ],
-                  SizedBox(height: t.space(4)),
-                  // Earned by reporting bugs and inviting friends, sent to a friend from a chat, spent in the shop
-                  // (Matt, 2026-11-30: "also show the CTA for the shop where stardust is rendered"; none in the App Store
-                  // build, lib/store_build.dart).
-                  Row(key: const ValueKey('souls-ways'), crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Expanded(
-                      child: SoulsWay(
-                        key: const ValueKey('souls-feedback'),
-                        icon: LucideMore.bug,
-                        label: 'Feedback'.t,
-                        tip: 'Share feedback'.t,
-                        onPressed: () => then((nav) => FeedbackButton.open(nav.context)),
-                      ),
-                    ),
-                    Expanded(
-                      child: SoulsWay(
-                        key: const ValueKey('souls-invite'),
-                        icon: Lucide.userPlus,
-                        label: 'Invite'.t,
-                        tip: 'Invite friends'.t,
-                        onPressed: () => then((nav) => unawaited(pushOn<void>(nav, nav.context, (_) => const ReferralPage()))),
-                      ),
-                    ),
-                    // Since GMFB-39 some can be sent to a friend (lib/ui/souls_send.dart), from + in a chat with them.
-                    Expanded(
-                      child: SoulsWay(
-                        key: const ValueKey('souls-send'),
-                        icon: Lucide.send,
-                        label: 'Send'.t,
-                        tip: 'Press + in a chat to send a friend Stardust'.t,
-                        onPressed: () => toast(context, 'Press + in a chat to send a friend Stardust'.t),
-                      ),
-                    ),
-                    if (!StoreBuild.on)
-                      Expanded(
-                        child: SoulsWay(
-                          key: const ValueKey('souls-shop'),
-                          icon: LucideMore.store,
-                          label: 'Shop'.t,
-                          tip: 'Name effects'.t,
-                          onPressed: () => then((nav) => unawaited(pushOn<void>(nav, nav.context, (_) => const ShopPage()))),
-                        ),
-                      ),
-                  ]),
-                  // On a relay of one's own: whose count this is (GMFB-25).
-                  if (soulsRelayWords(Net.instance.hubUrl) case final words?) ...[
-                    SizedBox(height: t.space(3)),
-                    Row(key: const ValueKey('souls-relay'), crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Padding(padding: const EdgeInsets.only(top: 1), child: AppIcon(Lucide.info, size: 14, color: t.color('app-ink-3'))),
-                      SizedBox(width: t.space(2)),
-                      Expanded(child: Text(words, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.4))),
-                    ]),
-                  ],
-                ]);
-              },
-            ),
+                ],
+              ]);
+            },
           ),
         ),
       ),

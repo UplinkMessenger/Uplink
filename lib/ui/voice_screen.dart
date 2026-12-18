@@ -612,7 +612,7 @@ Widget deviceMenu(BuildContext context, String kind, Widget child) => MenuTarget
 );
 
 Future<void> showDeviceChoices(BuildContext context, String kind) async {
-  final anchor = RightClick.inOverlay(context, RightClick.take());
+  final anchor = RightClick.inOverlay(context, RightClick.take()) ?? RightClick.recentPress(context);
   final v = Voice.instance;
   final camera = kind == 'videoinput';
   final input = kind == 'audioinput';
@@ -1510,21 +1510,10 @@ void sayMicLocked(BuildContext context, VoiceSession session) =>
 /// on a user to habe options like muting changing volume levels for that user and more"): silence them here, how loud
 /// they are here, add them as a friend where they have a username, copy their name. For yourself: mute and deafen.
 void showPerson(BuildContext context, VoiceSession session, String id, String name) {
-  Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-    opaque: false,
-    barrierDismissible: true,
-    barrierColor: context.tokens.sheetScrim,
-    transitionDuration: const Duration(milliseconds: 220),
-    reverseTransitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (context, _, _) => _PersonSheet(session: session, id: id, name: name),
-    transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-      child: child,
-    ),
-  ));
+  showPanel<void>(context, (_) => _PersonSheet(session: session, id: id, name: name), popover: true);
 }
 
-/// The sheet [showPerson] slides up from the foot: a tap outside it closes it, and it follows the call as it changes.
+/// Participant controls follow the call as it changes.
 class _PersonSheet extends StatelessWidget implements UsagePage {
   const _PersonSheet({required this.session, required this.id, required this.name});
   final VoiceSession session;
@@ -1538,172 +1527,168 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final pad = MediaQuery.paddingOf(context);
     final v = Voice.instance;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.of(context).pop(),
-      child: Align(
-        alignment: Alignment.bottomCenter,
+      child: PopoverBody(
+        scroll: true,
         child: GestureDetector(
           onTap: () {},
-          child: Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), pad.bottom + t.space(3)),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: t.lenOf('30rem')),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(t.radius('xl')),
-                child: ColoredBox(
-                  color: t.color('app-paper-2'),
-                  child: ListenableBuilder(
-                    listenable: Listenable.merge([v, session, CallPin.who]),
-                    builder: (context, _) {
-                      final me = id == 'me';
-                      final m = session.members[id];
-                      final gone = !me && m == null;
-                      final friend = m?.username == null ? null : Buddies.instance.all.where((b) => b.username == m!.username).firstOrNull;
-                      return Padding(
-                        padding: EdgeInsets.all(t.space(4)),
-                        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          Row(children: [
-                            callFace(context, session.channel, id, name: name, username: m?.username, size: 44),
-                            SizedBox(width: t.space(3)),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
-                                Text(
-                                  me ? 'You' : gone ? 'Left the call' : m!.guest ? 'Guest, from a link' : (m.username == null ? 'In the call' : '@${m.username}'),
-                                  style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
-                                ),
-                              ]),
-                            ),
-                          ]),
-                          SizedBox(height: t.space(3)),
-                          // Their picture kept large on this device until unpinned (GMFB-27: "can pin it"), while
-                          // their camera or screen is on. Nobody else is told.
-                          if (CallPin.canPin(session, id) || CallPin.inCall(session) == id)
-                            SettingRow(
-                              key: const ValueKey('sheet-pin'),
-                              icon: AppIcon(CallPin.inCall(session) == id ? Lucide.pinOff : Lucide.pin, size: 18),
-                              label: CallPin.inCall(session) == id ? 'Unpin' : 'Pin',
-                              hint: Text(CallPin.inCall(session) == id ? 'Back among the others.' : (me ? 'Keep your picture large. Only you see it that way.' : 'Keep their picture large. Only you see it that way.')),
-                              onPress: () {
-                                CallPin.toggle(session, id);
-                                Navigator.of(context).pop();
-                              },
-                            ),
-                          if (me) ...[
-                            SettingRow(
-                              label: 'Mute',
-                              // Locked, the switch stays on: the line under it says why (GMFB-49).
-                              hint: session.locked ? Text(v.hangoutFor(session.channel)?.micLockedWhy ?? 'You can\'t unmute in this space.') : null,
-                              control: GlacierSwitch(checked: session.muted, onCheckedChange: session.setMuted, ariaLabel: 'Mute'),
-                            ),
-                            SettingRow(label: 'Deafen', hint: const Tr('Hear nobody, and say nothing.'), control: GlacierSwitch(checked: session.deafened, onCheckedChange: session.setDeafened, ariaLabel: 'Deafen')),
-                            // The camera, in what a press on one's own video opens (GMFB-70, Matt: "add it to the menu
-                            // that pops up when tapping on a video"): the other side of a phone, or another of a
-                            // computer's (GMFB-68).
-                            if (session.canFlipCamera)
-                              SettingRow(key: const ValueKey('sheet-flip'), icon: AppIcon(Lucide.refreshCw, size: 18), label: 'Flip camera', hint: const Tr('Front or back'), onPress: () => unawaited(session.flipCamera()))
-                            else if (session.video && !session.screen && RtcMedia.choosesCamera)
-                              SettingRow(
-                                key: const ValueKey('sheet-camera'),
-                                icon: AppIcon(Lucide.video, size: 18),
-                                label: 'Change camera',
-                                onPress: () {
-                                  final root = Navigator.of(context, rootNavigator: true);
-                                  root.pop();
-                                  unawaited(showCameraChoices(root.context));
-                                },
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: t.lenOf('30rem')),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(t.radius('xl')),
+              child: ColoredBox(
+                color: t.color('app-paper-2'),
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([v, session, CallPin.who]),
+                  builder: (context, _) {
+                    final me = id == 'me';
+                    final m = session.members[id];
+                    final gone = !me && m == null;
+                    final friend = m?.username == null ? null : Buddies.instance.all.where((b) => b.username == m!.username).firstOrNull;
+                    return Padding(
+                      padding: EdgeInsets.all(t.space(4)),
+                      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Row(children: [
+                          callFace(context, session.channel, id, name: name, username: m?.username, size: 44),
+                          SizedBox(width: t.space(3)),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
+                              Text(
+                                me ? 'You' : gone ? 'Left the call' : m!.guest ? 'Guest, from a link' : (m.username == null ? 'In the call' : '@${m.username}'),
+                                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
                               ),
-                          ] else if (!gone) ...[
-                            SettingRow(
-                              icon: AppIcon(LucideMore.volumeX, size: 18),
-                              label: 'Mute for me',
-                              hint: const Tr('Only you stop hearing them. They aren\'t told.'),
-                              control: GlacierSwitch(checked: v.silenced(id), onCheckedChange: (on) => v.setSilenced(id, on), ariaLabel: 'Mute $name for me'),
-                            ),
-                            // Muted for everyone, for whoever can't change it (a moderator has the switch below).
-                            if (v.hangoutFor(session.channel) case final room? when room.mutedForAll(id) && !room.canMuteForAll(id))
-                              SettingRow(
-                                key: const ValueKey('muted-for-everyone'),
-                                icon: AppIcon(Lucide.lock, size: 18),
-                                label: 'Muted for everyone',
-                                hint: const Tr('A moderator muted them. Only a moderator can unmute them.'),
-                              ),
-                            Padding(
-                              padding: EdgeInsets.symmetric(vertical: t.space(2)),
-                              child: Row(children: [
-                                AppIcon(Lucide.volume2, size: 18, color: t.color('app-ink-2')),
-                                SizedBox(width: t.space(3)),
-                                Expanded(child: VolumeSlider(value: v.volumeOf(id).clamp(0.0, CallSound.most), max: CallSound.most, onChanged: (x) => v.setVolume(id, x), label: 'Volume for $name')),
-                                SizedBox(width: t.space(3)),
-                                SizedBox(width: 44, child: Text('${(v.volumeOf(id) * 100).round()}%', textAlign: TextAlign.end, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink')))),
-                              ]),
-                            ),
-                            // What the auto leveler is doing to them, while it is on (lib/voice/leveler.dart).
-                            ListenableBuilder(
-                              listenable: AutoLeveler.instance,
-                              builder: (context, _) {
-                                final lv = AutoLeveler.instance;
-                                if (!lv.active) return const SizedBox.shrink();
-                                final db = lv.dbOf(id);
-                                final words = db.abs() < 0.5 ? 'Auto leveler: as they are' : 'Auto leveler: ${db > 0 ? 'up' : 'down'} ${db.abs().toStringAsFixed(0)} dB';
-                                return Padding(
-                                  key: const ValueKey('leveler-line'),
-                                  padding: EdgeInsetsDirectional.only(start: 18 + t.space(3), bottom: t.space(2)),
-                                  child: Text(words, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                                );
-                              },
-                            ),
-                            // On a stage, whoever manages it brings people up to speak and sends them back to listen
-                            // (GMFB-29).
-                            Builder(builder: (context) {
-                              final room = v.hangoutFor(session.channel);
-                              if (room == null || !room.stage || !room.canManage || !room.roster.outranks(room.me, id)) return const SizedBox.shrink();
-                              final listening = room.listens(id);
-                              return SettingRow(
-                                key: const ValueKey('stage-speaker'),
-                                icon: AppIcon(listening ? Lucide.megaphone : LucideMore.headphones, size: 18),
-                                label: listening ? (m!.hand ? 'Bring up to speak (hand raised)' : 'Bring up to speak') : 'Move to the audience',
-                                onPress: () async {
-                                  final ok = await room.setSpeaker(id, listening);
-                                  if (context.mounted && !ok) toast(context, 'That couldn\'t be changed');
-                                },
-                              );
-                            }),
-                            if (m!.username != null && friend?.state != 'yes')
-                              SettingRow(
-                                icon: AppIcon(Lucide.userPlus, size: 18),
-                                label: friend?.state == 'asked' ? 'Friend request sent' : 'Add @${m.username} as a friend',
-                                disabled: friend != null,
-                                onPress: () async {
-                                  try {
-                                    await Buddies.instance.add(m.username!);
-                                    if (context.mounted) toast(context, 'Asked @${m.username}');
-                                  } catch (e) {
-                                    if (context.mounted) toast(context, '$e', tone: GlacierToastTone.danger);
-                                  }
-                                },
-                              ),
-                            SettingRow(
-                              icon: AppIcon(Lucide.copy, size: 18),
-                              label: 'Copy name',
-                              onPress: () {
-                                Clipboard.setData(ClipboardData(text: m.username == null ? name : '@${m.username}'));
-                                toast(context, 'Copied');
-                              },
-                            ),
-                            // A hangout's: their role, and what this device's role may do about them.
-                            if (v.hangoutFor(session.channel) case final room?) HangoutModeration(room: room, id: id, name: name),
-                          ],
-                          if (me)
-                            if (v.hangoutFor(session.channel) case final room?)
-                              SettingRow(icon: AppIcon(Lucide.shieldCheck, size: 18), label: 'Your role', value: RoleTag(role: room.roster.roleOf(room.me), owner: room.roster.isOwner(room.me))),
+                            ]),
+                          ),
                         ]),
-                      );
-                    },
-                  ),
+                        SizedBox(height: t.space(3)),
+                        // Their picture kept large on this device until unpinned (GMFB-27: "can pin it"), while
+                        // their camera or screen is on. Nobody else is told.
+                        if (CallPin.canPin(session, id) || CallPin.inCall(session) == id)
+                          SettingRow(
+                            key: const ValueKey('sheet-pin'),
+                            icon: AppIcon(CallPin.inCall(session) == id ? Lucide.pinOff : Lucide.pin, size: 18),
+                            label: CallPin.inCall(session) == id ? 'Unpin' : 'Pin',
+                            hint: Text(CallPin.inCall(session) == id ? 'Back among the others.' : (me ? 'Keep your picture large. Only you see it that way.' : 'Keep their picture large. Only you see it that way.')),
+                            onPress: () {
+                              CallPin.toggle(session, id);
+                              Navigator.of(context).pop();
+                            },
+                          ),
+                        if (me) ...[
+                          SettingRow(
+                            label: 'Mute',
+                            // Locked, the switch stays on: the line under it says why (GMFB-49).
+                            hint: session.locked ? Text(v.hangoutFor(session.channel)?.micLockedWhy ?? 'You can\'t unmute in this space.') : null,
+                            control: GlacierSwitch(checked: session.muted, onCheckedChange: session.setMuted, ariaLabel: 'Mute'),
+                          ),
+                          SettingRow(label: 'Deafen', hint: const Tr('Hear nobody, and say nothing.'), control: GlacierSwitch(checked: session.deafened, onCheckedChange: session.setDeafened, ariaLabel: 'Deafen')),
+                          // The camera, in what a press on one's own video opens (GMFB-70, Matt: "add it to the menu
+                          // that pops up when tapping on a video"): the other side of a phone, or another of a
+                          // computer's (GMFB-68).
+                          if (session.canFlipCamera)
+                            SettingRow(key: const ValueKey('sheet-flip'), icon: AppIcon(Lucide.refreshCw, size: 18), label: 'Flip camera', hint: const Tr('Front or back'), onPress: () => unawaited(session.flipCamera()))
+                          else if (session.video && !session.screen && RtcMedia.choosesCamera)
+                            SettingRow(
+                              key: const ValueKey('sheet-camera'),
+                              icon: AppIcon(Lucide.video, size: 18),
+                              label: 'Change camera',
+                              onPress: () {
+                                final root = Navigator.of(context, rootNavigator: true);
+                                root.pop();
+                                unawaited(showCameraChoices(root.context));
+                              },
+                            ),
+                        ] else if (!gone) ...[
+                          SettingRow(
+                            icon: AppIcon(LucideMore.volumeX, size: 18),
+                            label: 'Mute for me',
+                            hint: const Tr('Only you stop hearing them. They aren\'t told.'),
+                            control: GlacierSwitch(checked: v.silenced(id), onCheckedChange: (on) => v.setSilenced(id, on), ariaLabel: 'Mute $name for me'),
+                          ),
+                          // Muted for everyone, for whoever can't change it (a moderator has the switch below).
+                          if (v.hangoutFor(session.channel) case final room? when room.mutedForAll(id) && !room.canMuteForAll(id))
+                            SettingRow(
+                              key: const ValueKey('muted-for-everyone'),
+                              icon: AppIcon(Lucide.lock, size: 18),
+                              label: 'Muted for everyone',
+                              hint: const Tr('A moderator muted them. Only a moderator can unmute them.'),
+                            ),
+                          Padding(
+                            padding: EdgeInsets.symmetric(vertical: t.space(2)),
+                            child: Row(children: [
+                              AppIcon(Lucide.volume2, size: 18, color: t.color('app-ink-2')),
+                              SizedBox(width: t.space(3)),
+                              Expanded(child: VolumeSlider(value: v.volumeOf(id).clamp(0.0, CallSound.most), max: CallSound.most, onChanged: (x) => v.setVolume(id, x), label: 'Volume for $name')),
+                              SizedBox(width: t.space(3)),
+                              SizedBox(width: 44, child: Text('${(v.volumeOf(id) * 100).round()}%', textAlign: TextAlign.end, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink')))),
+                            ]),
+                          ),
+                          // What the auto leveler is doing to them, while it is on (lib/voice/leveler.dart).
+                          ListenableBuilder(
+                            listenable: AutoLeveler.instance,
+                            builder: (context, _) {
+                              final lv = AutoLeveler.instance;
+                              if (!lv.active) return const SizedBox.shrink();
+                              final db = lv.dbOf(id);
+                              final words = db.abs() < 0.5 ? 'Auto leveler: as they are' : 'Auto leveler: ${db > 0 ? 'up' : 'down'} ${db.abs().toStringAsFixed(0)} dB';
+                              return Padding(
+                                key: const ValueKey('leveler-line'),
+                                padding: EdgeInsetsDirectional.only(start: 18 + t.space(3), bottom: t.space(2)),
+                                child: Text(words, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                              );
+                            },
+                          ),
+                          // On a stage, whoever manages it brings people up to speak and sends them back to listen
+                          // (GMFB-29).
+                          Builder(builder: (context) {
+                            final room = v.hangoutFor(session.channel);
+                            if (room == null || !room.stage || !room.canManage || !room.roster.outranks(room.me, id)) return const SizedBox.shrink();
+                            final listening = room.listens(id);
+                            return SettingRow(
+                              key: const ValueKey('stage-speaker'),
+                              icon: AppIcon(listening ? Lucide.megaphone : LucideMore.headphones, size: 18),
+                              label: listening ? (m!.hand ? 'Bring up to speak (hand raised)' : 'Bring up to speak') : 'Move to the audience',
+                              onPress: () async {
+                                final ok = await room.setSpeaker(id, listening);
+                                if (context.mounted && !ok) toast(context, 'That couldn\'t be changed');
+                              },
+                            );
+                          }),
+                          if (m!.username != null && friend?.state != 'yes')
+                            SettingRow(
+                              icon: AppIcon(Lucide.userPlus, size: 18),
+                              label: friend?.state == 'asked' ? 'Friend request sent' : 'Add @${m.username} as a friend',
+                              disabled: friend != null,
+                              onPress: () async {
+                                try {
+                                  await Buddies.instance.add(m.username!);
+                                  if (context.mounted) toast(context, 'Asked @${m.username}');
+                                } catch (e) {
+                                  if (context.mounted) toast(context, '$e', tone: GlacierToastTone.danger);
+                                }
+                              },
+                            ),
+                          SettingRow(
+                            icon: AppIcon(Lucide.copy, size: 18),
+                            label: 'Copy name',
+                            onPress: () {
+                              Clipboard.setData(ClipboardData(text: m.username == null ? name : '@${m.username}'));
+                              toast(context, 'Copied');
+                            },
+                          ),
+                          // A hangout's: their role, and what this device's role may do about them.
+                          if (v.hangoutFor(session.channel) case final room?) HangoutModeration(room: room, id: id, name: name),
+                        ],
+                        if (me)
+                          if (v.hangoutFor(session.channel) case final room?)
+                            SettingRow(icon: AppIcon(Lucide.shieldCheck, size: 18), label: 'Your role', value: RoleTag(role: room.roster.roleOf(room.me), owner: room.roster.isOwner(room.me))),
+                      ]),
+                    );
+                  },
                 ),
               ),
             ),

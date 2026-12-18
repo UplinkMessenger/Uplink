@@ -60,18 +60,7 @@ void maybePromptUsername(BuildContext context) {
 /// [usernamePromptRest] before asking again.
 Future<void> showUsernamePrompt(BuildContext context, {Me? me}) async {
   final app = AppState.of(context);
-  await Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-    opaque: false,
-    barrierDismissible: true,
-    barrierColor: context.tokens.sheetScrim,
-    transitionDuration: const Duration(milliseconds: 240),
-    reverseTransitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (context, _, _) => UsernamePromptDrawer(me: me),
-    transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-      child: child,
-    ),
-  ));
+  await showPanel<void>(context, (_) => UsernamePromptDrawer(me: me), slideMs: 240);
   if ((me ?? Me.instance).username == null) app.set(usernamePromptKey, '${DateTime.now().millisecondsSinceEpoch}');
 }
 
@@ -143,7 +132,7 @@ class _UsernamePromptDrawerState extends State<UsernamePromptDrawer> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final typed = tidyHandle(_field.text);
     return Align(
-      alignment: Alignment.bottomCenter,
+      alignment: panelAlignment(context),
       child: Padding(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(3), pad.top + t.space(3), t.space(3), (keyboard > 0 ? keyboard : pad.bottom) + t.space(3)),
         child: ConstrainedBox(

@@ -21,7 +21,6 @@ import 'plugin.dart';
 import 'registry.dart';
 import 'tag_store.dart';
 import 'ui.dart';
-import '../kit/semantic_colors.dart';
 
 export 'plugin.dart' show ListPlace;
 export 'ui.dart' show PluginRow;
@@ -689,18 +688,7 @@ class _Host implements PluginHost {
   @override
   void present(WidgetBuilder page) {
     if (!context.mounted) return;
-    Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-      opaque: false,
-      barrierDismissible: false,
-      barrierColor: context.tokens.sheetScrim,
-      transitionDuration: const Duration(milliseconds: 220),
-      reverseTransitionDuration: const Duration(milliseconds: 180),
-      pageBuilder: (context, _, _) => page(context),
-      transitionsBuilder: (context, a, _, child) => SlideTransition(
-        position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-        child: child,
-      ),
-    ));
+    showPanel<void>(context, page, dismissible: false);
   }
 
   @override

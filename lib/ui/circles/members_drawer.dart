@@ -31,7 +31,7 @@ import '../../voice/channels.dart' show Voice;
 import '../boned.dart';
 import '../command_palette.dart' show ChatSearch;
 import '../shell.dart' show AppShell;
-import '../common.dart' show Avatar, GhostPage;
+import '../common.dart' show Avatar, GhostPage, panelAlignment, showPanel;
 import '../dialup/bevel.dart';
 import '../verified_badge.dart';
 import '../drawer_head.dart';
@@ -59,18 +59,7 @@ Future<void> showMembersDrawer(
   VoidCallback? onAddPeople,
   bool mayAdd = true,
 }) {
-  return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-    opaque: false,
-    barrierDismissible: true,
-    barrierColor: context.tokens.sheetScrim,
-    transitionDuration: const Duration(milliseconds: 220),
-    reverseTransitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (context, _, _) => MembersDrawer(title: title, subtitle: subtitle, face: face, list: list, onAddPeople: onAddPeople, mayAdd: mayAdd),
-    transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-      child: child,
-    ),
-  ));
+  return showPanel<void>(context, (_) => MembersDrawer(title: title, subtitle: subtitle, face: face, list: list, onAddPeople: onAddPeople, mayAdd: mayAdd));
 }
 
 /// A circle's members in the drawer: its owner, its admins and everyone seen in it, Add people opening the circle's
@@ -108,7 +97,7 @@ class MembersDrawer extends StatelessWidget implements UsagePage {
     final foot = math.max(pad.bottom, MediaQuery.viewInsetsOf(context).bottom);
     final add = onAddPeople;
     return Align(
-      alignment: Alignment.bottomCenter,
+      alignment: panelAlignment(context),
       child: Padding(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), foot + t.space(3)),
         child: ConstrainedBox(

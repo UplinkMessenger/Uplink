@@ -1,4 +1,4 @@
-/// A Signal or Telegram group's drawer, risen from the foot of the screen by a long press on the chat's name (Matt,
+/// A Signal or Telegram group's details, opened by a long press on the chat's name (Matt,
 /// 2026-11-16: "Add them to a drawer when pressing and holding on the group name add support for all supported
 /// featues"): its name, picture and description, the disappearing-message timer, who is in it (each made admin or
 /// removed), adding people, who may do what, the invite link, and leaving. Every change is made on the network itself
@@ -23,18 +23,7 @@ import '../l10n/words.dart';
 
 /// Opens the drawer of the group [chatId] on [network].
 Future<void> showGroupDrawer(BuildContext context, InboxNetwork network, String chatId) {
-  return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-    opaque: false,
-    barrierDismissible: true,
-    barrierColor: const Color(0x66000000),
-    transitionDuration: const Duration(milliseconds: 240),
-    reverseTransitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (context, _, _) => GroupDrawer(network: network, chatId: chatId),
-    transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-      child: child,
-    ),
-  ));
+  return showPanel<void>(context, (_) => GroupDrawer(network: network, chatId: chatId), slideMs: 240, scrim: const Color(0x66000000));
 }
 
 /// The words for a timer of [seconds].
@@ -207,7 +196,7 @@ class _GroupDrawerState extends State<GroupDrawer> {
     final pad = MediaQuery.paddingOf(context);
     final g = _g;
     return Align(
-      alignment: Alignment.bottomCenter,
+      alignment: panelAlignment(context),
       child: Padding(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(2), pad.top + t.space(6), t.space(2), pad.bottom + t.space(2)),
         child: ConstrainedBox(

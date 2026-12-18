@@ -2,7 +2,10 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
+import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/screen_share.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
@@ -11,6 +14,7 @@ import 'package:ghost_messaging/ui/window_chrome.dart' show MacChrome;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import 'support/list_harness.dart' show pumpScreen, settle;
 import 'support/space_call_harness.dart';
 
 /// What is shown large in a call (GMFB-27, "Viewers see the share as its own large tile, can pin it, and full-screen
@@ -218,6 +222,29 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     semantics.dispose();
+  });
+
+  testWidgets('desktop participant controls open at the button and close on Pin', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final session = _call();
+    await pumpScreen(tester, h.sheet, Align(
+      alignment: Alignment.topLeft,
+      child: Builder(builder: (context) => IconTap(
+        icon: Lucide.ellipsis,
+        label: 'Participant options',
+        onPressed: () => showPerson(context, session, 'b', 'Sam Ortiz'),
+      )),
+    ), AppState(), platform: 'desktop', size: const Size(960, 680));
+    final button = find.byType(IconTap);
+    final rect = tester.getRect(button);
+    await tester.tap(button, kind: PointerDeviceKind.mouse);
+    await settle(tester);
+    final popup = find.byKey(const ValueKey('action-popover'));
+    expect(tester.getRect(popup).top, closeTo(rect.bottom + 5, 1));
+    await tester.tap(find.byKey(const ValueKey('sheet-pin')));
+    await settle(tester);
+    expect(CallPin.inCall(session), 'b');
+    expect(popup, findsNothing);
   });
 
   testWidgets('what a press on someone opens has Pin while their picture is on, and Unpin once pinned', (tester) async {

@@ -162,17 +162,8 @@ Future<void> showInvitePeople(
   String? me,
   bool? canText,
 }) {
-  return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-    opaque: false,
-    barrierDismissible: true,
-    barrierColor: context.tokens.sheetScrim,
-    transitionDuration: const Duration(milliseconds: 220),
-    reverseTransitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (context, _, _) => InvitePeopleSheet(target: target, buddies: buddies, contacts: contacts, texts: texts, share: share, compose: compose, me: me, canText: canText),
-    transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-      child: child,
-    ),
+  return showPanel<void>(context, (_) => InvitePeopleSheet(
+    target: target, buddies: buddies, contacts: contacts, texts: texts, share: share, compose: compose, me: me, canText: canText,
   ));
 }
 
@@ -405,7 +396,7 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
       behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.of(context).pop(),
       child: Align(
-        alignment: Alignment.bottomCenter,
+        alignment: panelAlignment(context),
         child: GestureDetector(
           onTap: () {},
           child: Padding(

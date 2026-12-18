@@ -648,17 +648,18 @@ class IconTap extends StatelessWidget implements UsageLabeled {
   Widget build(BuildContext context) {
     final label = this.label.t;
     final t = context.tokens;
+    final press = RightClick._fromButton(context, onPressed);
     final box = this.box ?? t.lenOf('2.75rem');
     // Dial-Up: the one main action (Send) is a raised button with its word on it; the composer's own buttons stand
     // up as raised squares (RetroIcons); every other is a flat tool button that sinks while held.
     if (isBevelChrome(t)) {
-      if (filled) return DialupSendButton(onPressed: onPressed, label: DialupSendButton.wordFor(label), semanticLabel: label);
-      if (RetroIcons.of(context)) return RetroButton(onPressed: onPressed, icon: icon, semanticLabel: label, padding: EdgeInsets.zero);
-      return DialupTool(icon: icon, label: label, onPressed: onPressed, size: size, color: color, box: t.lenOf('2.75rem'));
+      if (filled) return DialupSendButton(onPressed: press, label: DialupSendButton.wordFor(label), semanticLabel: label);
+      if (RetroIcons.of(context)) return RetroButton(onPressed: press, icon: icon, semanticLabel: label, padding: EdgeInsets.zero);
+      return DialupTool(icon: icon, label: label, onPressed: press, size: size, color: color, box: t.lenOf('2.75rem'));
     }
     final motion = UiMotion.of(context);
     return GlacierPressable(
-      onPressed: onPressed,
+      onPressed: press,
       semanticLabel: label,
       builder: (context, state) {
         final off = onPressed == null;
@@ -1090,13 +1091,9 @@ void toast(BuildContext context, String message, {GlacierToastTone tone = Glacie
   GlacierToast.of(context).toast(message: Text(message), tone: tone, action: action);
 }
 
-/// A sheet rising from the foot of the screen with a list of choices: a long press's menu. [frame] is drawn round the
-/// whole sheet, its header and its choices both (a profile card's frame: Matt, 2026-12-03, "the alpha frame doesn't cover
-/// the whole user profile frame").
+/// Desktop actions open at their button or pointer. Touch layouts retain the
+/// sheet unless a caller explicitly supplies a position or a secondary click.
 Future<void> showChoices(BuildContext context, {List<Choice> selectionExtras = const [], Offset? anchor, bool anchorRight = false, bool profile = false, bool stagger = false, String? title, Widget? header, required List<Choice> choices, Widget Function(Widget sheet)? frame}) {
-  // Asked for by a right click: a menu beside the pointer, as a computer's are (GMFB-140, Matt: "Move the right click
-  // context menus from the drawer to a actual context menu near the mouse when on desktop"; right clicks only, his
-  // answer). A profile card, drawn in its frame, stays the sheet it is.
   final selection = RightClick.selected;
   final multiple = RightClick._multiple;
   final clicked = RightClick.take();
@@ -1108,56 +1105,101 @@ Future<void> showChoices(BuildContext context, {List<Choice> selectionExtras = c
     title = null;
     header = null;
   }
-  final at = anchor ?? RightClick.inOverlay(context, clicked);
-  if (profile && context.tokens.graphite && !context.tokens.touchLayout) {
-    return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-      opaque: false,
-      barrierDismissible: true,
-      barrierColor: const Color(0x00000000),
-      transitionDuration: Duration.zero,
-      reverseTransitionDuration: Duration.zero,
-      pageBuilder: (context, _, _) {
-        final card = SizedBox(
+  final desktop = !context.tokens.touchLayout;
+  final point = anchor ?? RightClick.inOverlay(context, clicked);
+  if (desktop || (point != null && frame == null && !isBevelChrome(context.tokens))) {
+    final origin = _MenuOrigin.capture(context, point: point, anchorRight: anchorRight);
+    return _pushMenu<void>(context, origin, (context) {
+      if (desktop && (profile || frame != null)) {
+        return SizedBox(
           width: context.tokens.lenOf('21.5rem'),
           child: _ChoiceSheet(stagger: false, title: title, header: header, choices: choices, frame: frame, anchored: true),
         );
-        // Keyboard openings have no pointer. Keep the same card within reach.
-        if (anchor == null) return Center(child: Padding(padding: const EdgeInsets.all(8), child: card));
-        return CustomSingleChildLayout(delegate: _MenuAt(anchor, 8, beside: true), child: card);
-      },
-    ));
+      }
+      return _ChoiceMenu(title: title, header: header, choices: choices);
+    }, beside: desktop && profile);
   }
-  if (at != null && frame == null && !isBevelChrome(context.tokens)) {
-    return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-      opaque: false,
-      barrierDismissible: true,
-      barrierColor: const Color(0x00000000),
-      transitionDuration: context.tokens.graphite ? Duration.zero : const Duration(milliseconds: 120),
-      reverseTransitionDuration: context.tokens.graphite ? Duration.zero : const Duration(milliseconds: 90),
-      pageBuilder: (context, _, _) => _ChoiceMenu(at: at, anchorRight: anchorRight, title: title, header: header, choices: choices),
-      transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a.drive(CurveTween(curve: Curves.easeOut)), child: child),
-    ));
-  }
-  // On the app's outermost navigator, over everything: asked for from the list, whose own navigator stands under the
-  // navigation pill, the sheet's last choices were behind the pill and could not be pressed (Matt, 2026-11-14: "the
-  // context menu ... opens behind the navbar so you can't click delete").
-  final still = UiMotion.of(context) == UiMotion.off;
-  return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-    opaque: false,
-    barrierDismissible: true,
-    barrierColor: context.tokens.sheetScrim,
-    transitionDuration: still ? Duration.zero : const Duration(milliseconds: 220),
-    reverseTransitionDuration: still ? Duration.zero : const Duration(milliseconds: 180),
-    pageBuilder: (context, _, _) => _ChoiceSheet(stagger: stagger, title: title, header: header, choices: choices, frame: frame),
-    transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(a.drive(CurveTween(curve: Curves.easeOutCubic))),
-      child: child,
-    ),
+  return showPanel<void>(context, (_) => _ChoiceSheet(
+    stagger: stagger, title: title, header: header, choices: choices, frame: frame,
   ));
 }
 
-/// Where the mouse's other button last went down, for a menu it asks for to open there ([showChoices], GMFB-140). Any
-/// other press forgets it, so a menu asked for by a click, a key or a finger is the sheet as before.
+/// Forms need room for editing. Pickers and call controls belong beside their
+/// trigger instead. Both use the original bottom sheet on touch layouts.
+Future<T?> showPanel<T>(
+  BuildContext context,
+  WidgetBuilder builder, {
+  bool popover = false,
+  bool localOnTouch = false,
+  bool dismissible = true,
+  int slideMs = 220,
+  Color? scrim,
+}) {
+  final touch = context.tokens.touchLayout;
+  if (!touch && popover) {
+    final point = RightClick.inOverlay(context, RightClick.take());
+    return _pushMenu<T>(context, _MenuOrigin.capture(context, point: point), builder);
+  }
+
+  // Keep dialogs above the navigation pill. Touch pickers can belong to
+  // the current chat navigator, which also receives the picker's result.
+  final motion = UiMotion.of(context);
+  return Navigator.of(context, rootNavigator: !touch || !localOnTouch).push<T>(PageRouteBuilder<T>(
+    opaque: false,
+    barrierDismissible: dismissible,
+    barrierColor: scrim ?? context.tokens.sheetScrim,
+    transitionDuration: motion.time(touch ? slideMs : 120),
+    reverseTransitionDuration: motion.time(touch ? 180 : 90),
+    pageBuilder: (context, _, _) => builder(context),
+    transitionsBuilder: (context, a, _, child) {
+      if (!touch) return FadeTransition(opacity: a, child: child);
+      return SlideTransition(
+        position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(a.drive(CurveTween(curve: Curves.easeOutCubic))),
+        child: child,
+      );
+    },
+  ));
+}
+
+Alignment panelAlignment(BuildContext context) => context.tokens.touchLayout ? Alignment.bottomCenter : Alignment.center;
+
+/// Pickers with a grid already manage their own scrolling.
+class PopoverBody extends StatelessWidget {
+  const PopoverBody({super.key, required this.child, this.scroll = false});
+  final Widget child;
+  final bool scroll;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    if (t.touchLayout) {
+      return Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), MediaQuery.paddingOf(context).bottom + t.space(3)),
+          child: child,
+        ),
+      );
+    }
+    return Container(
+      key: const ValueKey('action-popover'),
+      width: t.lenOf('25rem'),
+      clipBehavior: Clip.antiAlias,
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(t.radius('xl')),
+        border: Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')),
+      ),
+      decoration: BoxDecoration(
+        color: t.color('app-paper-2'),
+        borderRadius: BorderRadius.circular(t.radius('xl')),
+        boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 18, offset: Offset(0, 6))],
+      ),
+      child: scroll ? SingleChildScrollView(child: child) : child,
+    );
+  }
+}
+
+/// Explicit secondary clicks and ordinary button presses are tracked separately.
 abstract final class RightClick {
   static Offset? _at;
   static String? _selectedText;
@@ -1193,13 +1235,30 @@ abstract final class RightClick {
     open();
   }
 
+  // A button callback can open a menu through several layers of shared code.
+  // Keep its box available synchronously, without retaining contexts between events.
+  static BuildContext? _button;
+
+  static VoidCallback? _fromButton(BuildContext context, VoidCallback? press) {
+    if (press == null || context.tokens.touchLayout) return press;
+    return () {
+      final previous = _button;
+      _button = context;
+      try {
+        press();
+      } finally {
+        _button = previous;
+      }
+    };
+  }
+
   static Offset? _primary;
   static DateTime? _primaryWhen;
 
   /// Desktop popovers can be launched from a row as well as a standalone icon.
-  /// Keyboard and touch activations keep the usual sheet when no mouse clicked.
+  /// A keyboard command must not reuse the previous pointer position.
   static Offset? recentPress(BuildContext context) {
-    if (!context.tokens.graphite || _primaryWhen == null ||
+    if (context.tokens.touchLayout || _primaryWhen == null ||
         DateTime.now().difference(_primaryWhen!) > const Duration(milliseconds: 850)) {
       return null;
     }
@@ -1214,13 +1273,20 @@ abstract final class RightClick {
     if (_watching) return;
     _watching = true;
     GestureBinding.instance.pointerRouter.addGlobalRoute(_pressed);
+    FocusManager.instance.addEarlyKeyEventHandler((event) {
+      if (event is KeyDownEvent) {
+        _primary = null;
+        _at = null;
+      }
+      return KeyEventResult.ignored;
+    });
   }
 
   static void _pressed(PointerEvent e) {
     if (e is! PointerDownEvent) return;
     if (e.pointer != _selectedPointer || e.buttons & kSecondaryMouseButton == 0) _selectedText = null;
     _selectedPointer = null;
-    _primary = e.kind == PointerDeviceKind.mouse ? e.position : null;
+    _primary = e.position;
     _primaryWhen = DateTime.now();
     if (e.kind == PointerDeviceKind.mouse && e.buttons & kSecondaryMouseButton != 0) {
       _at = e.position;
@@ -1392,21 +1458,19 @@ class _EditorMenuState extends State<_EditorMenu> {
   @override
   Widget build(BuildContext context) {
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-    return _ChoiceMenu(
-      at: overlay.globalToLocal(widget.at), anchorRight: false, choices: _items, close: widget.close, active: _index, choose: _choose,
+    return CustomSingleChildLayout(
+      delegate: _MenuAt(_MenuOrigin(overlay.globalToLocal(widget.at)), context.tokens.space(2), _menuInsets(context)),
+      child: _ChoiceMenu(choices: _items, close: widget.close, active: _index, choose: _choose),
     );
   }
 }
 
-/// [showChoices] beside the pointer: a small menu with the same choices, standing at [at] and turned back from an edge
-/// it would run past, scrolling where it is taller than the window.
+/// Scrollable rows shared by the action menu and the text editor.
 class _ChoiceMenu extends StatelessWidget implements UsagePage {
-  const _ChoiceMenu({required this.at, required this.anchorRight, this.title, this.header, required this.choices, this.close, this.active = -1, this.choose});
+  const _ChoiceMenu({this.title, this.header, required this.choices, this.close, this.active = -1, this.choose});
   final ValueChanged<Choice>? choose;
   final int active;
   final VoidCallback? close;
-  final Offset at;
-  final bool anchorRight;
   final String? title;
   final Widget? header;
   final List<Choice> choices;
@@ -1417,10 +1481,12 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final edge = t.space(2);
     void dismiss() => close != null ? close!() : Navigator.of(context).pop();
+    // Embedded controls such as a screen picker or safety number need more
+    // room than a list of commands. The overlay still bounds narrow windows.
+    final width = t.lenOf(header != null && !t.touchLayout ? '25rem' : '18rem');
     final menu = ConstrainedBox(
-      constraints: BoxConstraints(minWidth: t.lenOf('12rem'), maxWidth: t.lenOf('18rem'), maxHeight: MediaQuery.sizeOf(context).height - edge * 2),
+      constraints: BoxConstraints(minWidth: t.lenOf('12rem'), maxWidth: width),
       child: Container(
         key: const ValueKey('choice-menu'),
         decoration: BoxDecoration(
@@ -1438,11 +1504,11 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
                 if (title != null)
                   Padding(
                     padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(1)),
-                    child: Text(title!.t, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.35)),
+                    child: Text(title!.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.35)),
                   ),
                 // Reaction rows may contain a horizontal viewport. Give it
                 // a width before IntrinsicWidth measures the other choices.
-                if (header != null) SizedBox(width: t.lenOf('18rem'), child: header),
+                if (header != null) SizedBox(width: width, child: header),
                 ...choiceRows(choices, dismiss, (_, c) =>
                   UsageName(c.label, child: GlacierPressable(
                     key: ValueKey('choice-${c.label}'),
@@ -1464,8 +1530,8 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
                           SizedBox(width: t.space(2)),
                           Flexible(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                              Text(c.label.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
-                              if (c.hint != null) Text(c.hint!.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                              Text(c.label.t, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
+                              if (c.hint != null) Text(c.hint!.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                             ]),
                           ),
                         ]),
@@ -1478,9 +1544,8 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
         ),
       ),
     );
-    return CustomSingleChildLayout(
-      delegate: _MenuAt(at, edge, anchorRight: anchorRight),
-      child: FocusTraversalGroup(child: Focus(
+    return FocusTraversalGroup(
+      child: Focus(
         skipTraversal: true,
         onKeyEvent: (node, e) {
           if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
@@ -1497,34 +1562,100 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
           return KeyEventResult.handled;
         },
         child: menu,
-      )),
+      ),
     );
   }
 }
 
-/// Lays [_ChoiceMenu] out at its point: to the right of and below it, or to the left of or above it where it would run
-/// past the window's edge, and never past an edge.
+EdgeInsets _menuInsets(BuildContext context) => MediaQuery.paddingOf(context) + MediaQuery.viewInsetsOf(context);
+
+/// Take the measurements before pushing a route changes the current focus.
+class _MenuOrigin {
+  const _MenuOrigin(this.point, {this.control, this.alignRight = false});
+  final Offset? point;
+  final Rect? control;
+  final bool alignRight;
+
+  factory _MenuOrigin.capture(BuildContext context, {Offset? point, bool anchorRight = false}) {
+    if (point != null) return _MenuOrigin(point, alignRight: anchorRight);
+    final recent = RightClick.recentPress(context);
+    final focus = FocusManager.instance.primaryFocus;
+    final button = RightClick._button ?? (recent == null && focus is! FocusScopeNode ? focus?.context : null);
+    final box = button != null && button.mounted ? button.findRenderObject() : null;
+    if (box is RenderBox && box.attached && box.hasSize && !box.size.isEmpty) {
+      final rect = Rect.fromPoints(
+        RightClick.inOverlay(context, box.localToGlobal(Offset.zero))!,
+        RightClick.inOverlay(context, box.localToGlobal(box.size.bottomRight(Offset.zero)))!,
+      );
+      // Align the trailing edges so header menus open into their own pane.
+      final right = anchorRight || Directionality.of(context) == TextDirection.ltr;
+      return _MenuOrigin(right ? rect.bottomRight : rect.bottomLeft, control: rect, alignRight: right);
+    }
+    return _MenuOrigin(recent, alignRight: anchorRight);
+  }
+}
+
+Future<T?> _pushMenu<T>(BuildContext context, _MenuOrigin origin, WidgetBuilder builder, {bool beside = false}) {
+  final still = context.tokens.graphite || UiMotion.of(context) == UiMotion.off;
+  return Navigator.of(context, rootNavigator: true).push<T>(PageRouteBuilder<T>(
+    opaque: false,
+    barrierDismissible: true,
+    barrierColor: const Color(0x00000000),
+    transitionDuration: still ? Duration.zero : const Duration(milliseconds: 120),
+    reverseTransitionDuration: still ? Duration.zero : const Duration(milliseconds: 90),
+    pageBuilder: (context, _, _) => CustomSingleChildLayout(
+      delegate: _MenuAt(origin, context.tokens.space(2), _menuInsets(context), beside: beside),
+      child: builder(context),
+    ),
+    transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a, child: child),
+  ));
+}
+
+/// A button menu opens below its trigger and flips above when necessary.
+/// A pointer menu opens at the pointer. Both stay inside the root overlay.
 class _MenuAt extends SingleChildLayoutDelegate {
-  _MenuAt(this.at, this.edge, {this.beside = false, this.anchorRight = false});
-  final bool anchorRight;
-  final bool beside;
-  final Offset at;
+  _MenuAt(this.origin, this.edge, this.insets, {this.beside = false});
+  final _MenuOrigin origin;
   final double edge;
+  final EdgeInsets insets;
+  final bool beside;
+  static const gap = 5.0;
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => BoxConstraints.loose(constraints.biggest).deflate(EdgeInsets.all(edge));
-
-  @override
-  Offset getPositionForChild(Size size, Size child) {
-    final gap = beside ? 28.0 : 0.0;
-    var x = anchorRight ? at.dx - child.width : at.dx + gap, y = at.dy - (beside ? 26 : 0);
-    if (x + child.width > size.width - edge) x = at.dx - child.width - gap;
-    if (y + child.height > size.height - edge) y = beside ? size.height - edge - child.height : at.dy - child.height;
-    return Offset(x.clamp(edge, math.max(edge, size.width - edge - child.width)), y.clamp(edge, math.max(edge, size.height - edge - child.height)));
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final available = BoxConstraints.loose(constraints.biggest).deflate(insets + EdgeInsets.all(edge));
+    final control = origin.control;
+    if (control == null || beside) return available;
+    final above = control.top - insets.top;
+    final below = constraints.maxHeight - insets.bottom - control.bottom;
+    final room = math.max(above, below) - edge - gap;
+    // In very short windows overlap the trigger instead of clipping the controls.
+    return room >= 120 && room < available.maxHeight ? available.copyWith(maxHeight: room) : available;
   }
 
   @override
-  bool shouldRelayout(_MenuAt old) => old.at != at || old.edge != edge || old.beside != beside || old.anchorRight != anchorRight;
+  Offset getPositionForChild(Size size, Size child) {
+    final area = insets.deflateRect(Offset.zero & size).deflate(edge);
+    final at = origin.point;
+    if (at == null) return area.center - child.center(Offset.zero);
+    final control = origin.control;
+    final side = beside ? 28.0 : 0.0;
+    var x = origin.alignRight ? at.dx - child.width - side : at.dx + side;
+    if (x + child.width > area.right) x = (control?.right ?? at.dx) - child.width - side;
+    if (x < area.left && origin.alignRight) x = (control?.left ?? at.dx) + side;
+    var y = at.dy + (beside ? -26 : control == null ? 0 : gap);
+    if (y + child.height > area.bottom + 0.001 && !beside) {
+      final above = control == null ? at.dy : control.top - gap;
+      if (above - area.top > area.bottom - y) y = above - child.height;
+    }
+    return Offset(
+      x.clamp(area.left, math.max(area.left, area.right - child.width)),
+      y.clamp(area.top, math.max(area.top, area.bottom - child.height)),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_MenuAt old) => old.origin != origin || old.edge != edge || old.beside != beside || old.insets != insets;
 }
 
 /// One row of [showChoices]: its words, its icon, and what pressing it does; [danger] draws it as something that

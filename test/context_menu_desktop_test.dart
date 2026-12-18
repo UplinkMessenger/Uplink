@@ -4,15 +4,18 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/emoji_data.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/plugins/plugin.dart' show ShownText;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/chat_rows.dart';
+import 'package:ghost_messaging/ui/circles/members_drawer.dart' show showMembersDrawer;
 import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/composer_box.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
+import 'package:ghost_messaging/ui/emoji_picker.dart' show pickReaction;
 import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutChat;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/markdown_field.dart' show MarkdownController;
@@ -20,6 +23,8 @@ import 'package:ghost_messaging/ui/media_menu.dart';
 import 'package:ghost_messaging/ui/merged_chat_ui.dart';
 import 'package:ghost_messaging/ui/nav_history.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/souls.dart' show showSouls;
+import 'package:ghost_messaging/ui/sticker_picker.dart' show pickSticker;
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/ui/translated_card.dart' show OriginalCard, ShownView;
 
@@ -74,6 +79,189 @@ void main() {
     await pumpScreen(t, await loadSheet(t), child, app, size: const Size(945, 720), platform: 'desktop');
     await settle(t);
   }
+
+  final menu = find.byKey(const ValueKey('choice-menu'));
+
+  testWidgets('Messages more options opens under the ellipsis on primary click', (t) async {
+    app.set('look', 'orbit');
+    final phone = ListPhone([ListPhone.conversation(7, '+15551230042', 'Hello', name: 'Maya', unread: true)])..install();
+    await screen(t, const AppShell());
+    final more = find.byWidgetPredicate((w) => w is IconTap && w.label == 'More options');
+    final button = t.getRect(more);
+    await t.tap(more, kind: PointerDeviceKind.mouse);
+    await settle(t);
+    expect(menu, findsOneWidget);
+    final popup = t.getRect(menu);
+    expect(popup.top, closeTo(button.bottom + 5, 1));
+    expect(popup.right, closeTo(button.right, 1));
+    expect(popup.width, lessThan(320));
+    expect(choice('Share feedback'), findsOneWidget);
+    expect(choice('Mark all read'), findsOneWidget);
+    expect(phone.asked.where((x) => x.startsWith('markRead')), isEmpty);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(menu, findsNothing);
+    await t.tap(more, kind: PointerDeviceKind.mouse);
+    await settle(t);
+    await t.tap(choice('Mark all read'));
+    await settle(t);
+    expect(menu, findsNothing);
+    expect(phone.asked.where((x) => x.startsWith('markRead')), isNotEmpty);
+  });
+
+  testWidgets('an ordinary desktop click uses the pointer in a narrow window and dismisses outside', (t) async {
+    app.set('look', 'dialup');
+    var picked = false;
+    await pumpScreen(t, await loadSheet(t), Builder(builder: (context) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showChoices(context, choices: [Choice('Copy', Lucide.copy, () => picked = true)]),
+      child: const SizedBox.expand(),
+    )), app, platform: 'desktop', size: const Size(345, 460));
+    const point = Offset(64, 95);
+    await t.tapAt(point, kind: PointerDeviceKind.mouse);
+    await settle(t);
+    expect(t.getTopLeft(menu), point);
+    await t.tapAt(const Offset(15, 15));
+    await settle(t);
+    expect(menu, findsNothing);
+    expect(picked, isFalse);
+  });
+
+  testWidgets('keyboard activation flips a long icon menu above the control and allows scrolling', (t) async {
+    int? picked;
+    await pumpScreen(t, await loadSheet(t), Align(
+      alignment: Alignment.bottomRight,
+      child: Builder(builder: (context) => IconTap(
+        icon: Lucide.ellipsis,
+        label: 'Options',
+        onPressed: () => showChoices(context, choices: [
+          for (var i = 0; i < 40; i++) Choice('Item $i', Lucide.check, () => picked = i),
+        ]),
+      )),
+    ), app, platform: 'desktop', size: const Size(370, 420));
+    final button = t.getRect(find.byType(IconTap));
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await settle(t);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(t);
+    final popup = t.getRect(menu);
+    expect(popup.bottom, closeTo(button.top - 5, 1));
+    expect(popup.right, lessThan(370));
+    expect(popup.top, greaterThan(0));
+    await t.ensureVisible(choice('Item 39'));
+    await settle(t);
+    await t.tap(choice('Item 39'));
+    await settle(t);
+    expect(picked, 39);
+    expect(menu, findsNothing);
+  });
+
+  testWidgets('an RTL header menu aligns to the button and follows arrow keys and Enter', (t) async {
+    String? picked;
+    await pumpScreen(t, await loadSheet(t), Center(
+      child: Builder(builder: (context) => IconTap(
+        icon: Lucide.ellipsis,
+        label: 'Options',
+        onPressed: () => showChoices(context, choices: [
+          Choice('First', Lucide.check, () => picked = 'first'),
+          Choice('Second', Lucide.copy, () => picked = 'second'),
+        ]),
+      )),
+    ), app, platform: 'desktop', size: const Size(900, 600), direction: TextDirection.rtl);
+    final trigger = find.byType(IconTap);
+    await t.tap(trigger, kind: PointerDeviceKind.mouse);
+    await settle(t);
+    expect(t.getRect(menu).left, closeTo(t.getRect(trigger).left, 1));
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await settle(t);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(t);
+    expect(picked, 'second');
+    expect(menu, findsNothing);
+  });
+
+  testWidgets('a reaction picker opens above the composer and returns one selection', (t) async {
+    await t.runAsync(EmojiData.load);
+    final picked = <String>[];
+    await screen(t, Align(
+      alignment: Alignment.bottomLeft,
+      child: Builder(builder: (context) => IconTap(
+        icon: Lucide.plus,
+        label: 'React',
+        onPressed: () => pickReaction(context, onPick: picked.add),
+      )),
+    ));
+    final trigger = find.byType(IconTap);
+    await t.tap(trigger, kind: PointerDeviceKind.mouse);
+    await settle(t);
+    final picker = find.byKey(const ValueKey('emoji-sheet'));
+    final box = t.getRect(picker);
+    expect(box.bottom, closeTo(t.getRect(trigger).top - 5, 1));
+    expect(box.width, lessThan(450));
+    await t.tap(find.byKey(const ValueKey('emoji-😀')).first);
+    await settle(t);
+    expect(picked, ['😀']);
+    expect(picker, findsNothing);
+  });
+
+  testWidgets('Escape cancels a sticker popover without a selection', (t) async {
+    final picked = <String?>[];
+    await screen(t, Align(
+      alignment: Alignment.topRight,
+      child: Builder(builder: (context) => IconTap(
+        icon: Lucide.plus,
+        label: 'Stickers',
+        onPressed: () => pickSticker(context).then(picked.add),
+      )),
+    ));
+    final trigger = find.byType(IconTap);
+    await t.tap(trigger, kind: PointerDeviceKind.mouse);
+    await settle(t);
+    final picker = find.byKey(const ValueKey('action-popover'));
+    expect(t.getRect(picker).top, closeTo(t.getRect(trigger).bottom + 5, 1));
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(picker, findsNothing);
+    expect(picked, [null]);
+  });
+
+  testWidgets('Stardust opens by the pointer and can open its guide in the same window', (t) async {
+    await screen(t, Builder(builder: (context) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showSouls(context),
+      child: const SizedBox.expand(),
+    )));
+    const where = Offset(120, 90);
+    await t.tapAt(where, kind: PointerDeviceKind.mouse);
+    await settle(t);
+    final card = find.byKey(const ValueKey('souls-sheet'));
+    expect(t.getTopLeft(card), where);
+    await t.tap(find.byKey(const ValueKey('souls-guide')));
+    await settle(t);
+    expect(card, findsNothing);
+    expect(menu, findsOneWidget);
+    t.view.physicalSize = const Size(680, 820);
+    await settle(t);
+    expect(t.getRect(menu).right, lessThan(340));
+    expect(t.getRect(menu).bottom, lessThan(410));
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(menu, findsNothing);
+  });
+
+  testWidgets('the shared members and feedback dialog opens in the middle of the desktop', (t) async {
+    await screen(t, Builder(builder: (context) => Center(child: IconTap(
+      icon: Lucide.plus,
+      label: 'People',
+      onPressed: () => showMembersDrawer(context, title: 'People', list: (_) => const Text('Maya')),
+    ))));
+    await t.tap(find.byType(IconTap));
+    await settle(t);
+    expect(t.getCenter(find.text('Maya')).dy, closeTo(360, 70));
+    await t.tapAt(const Offset(10, 10));
+    await settle(t);
+    expect(find.text('Maya'), findsNothing);
+  });
 
   for (final id in ['telegram:sample', 'text:+15551230042']) {
     testWidgets('secondary click on $id leaves the chats separate and unread', (t) async {

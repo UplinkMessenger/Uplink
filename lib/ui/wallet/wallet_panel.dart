@@ -21,7 +21,6 @@ import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
-import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../wallet/chains.dart';
@@ -73,20 +72,7 @@ String totalsWords(Map<WalletAsset, BigInt> totals, {String none = 'Nothing yet'
 
 /// Raises the wallet's drawer over the chat with [friend].
 Future<void> showWalletPanel(BuildContext context, WalletFriend friend, {List<ChatPayment> payments = const [], List<ChatRequest> requests = const [], Wallet? wallet}) {
-  return Navigator.of(context, rootNavigator: true).push(
-    PageRouteBuilder<void>(
-      opaque: false,
-      barrierDismissible: true,
-      barrierColor: context.tokens.sheetScrim,
-      transitionDuration: const Duration(milliseconds: 240),
-      reverseTransitionDuration: const Duration(milliseconds: 180),
-      pageBuilder: (context, _, _) => WalletPanelScreen(friend: friend, payments: payments, requests: requests, wallet: wallet),
-      transitionsBuilder: (context, a, _, child) => SlideTransition(
-        position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-        child: child,
-      ),
-    ),
-  );
+  return showPanel<void>(context, (_) => WalletPanelScreen(friend: friend, payments: payments, requests: requests, wallet: wallet), slideMs: 240);
 }
 
 /// The colours of the drawer's three actions: what each does, at a glance.
@@ -559,7 +545,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
     final name = wallet.usingOwn ? 'Uplink wallet'.t : wallet.walletName;
     final first = wallet.chains.isEmpty ? null : wallet.addressOn(wallet.chains.first);
     return Align(
-      alignment: Alignment.bottomCenter,
+      alignment: panelAlignment(context),
       child: Padding(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(3), pad.top + t.space(6), t.space(3), pad.bottom + t.space(3)),
         child: ConstrainedBox(

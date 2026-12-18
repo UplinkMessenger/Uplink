@@ -30,18 +30,7 @@ import '../l10n/words.dart';
 /// as it is typed: someone who has that username shows with Add (or with where you already stand with them). The
 /// server finds a username whole, not by its start: nobody can be listed by guessing letters.
 Future<void> showAddFriendDrawer(BuildContext context, {Buddies? buddies, Me? me}) {
-  return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-    opaque: false,
-    barrierDismissible: true,
-    barrierColor: context.tokens.sheetScrim,
-    transitionDuration: const Duration(milliseconds: 240),
-    reverseTransitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (context, _, _) => AddFriendDrawer(buddies: buddies, me: me),
-    transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-      child: child,
-    ),
-  ));
+  return showPanel<void>(context, (_) => AddFriendDrawer(buddies: buddies, me: me), slideMs: 240);
 }
 
 /// The round Add beside Contacts' search, as tall as the field.
@@ -229,7 +218,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
     final pad = MediaQuery.paddingOf(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return Align(
-      alignment: Alignment.bottomCenter,
+      alignment: panelAlignment(context),
       child: Padding(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), (keyboard > 0 ? keyboard : pad.bottom) + t.space(3)),
         child: ConstrainedBox(

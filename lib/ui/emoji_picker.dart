@@ -11,12 +11,13 @@ import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
 
 import 'boned.dart';
+import 'common.dart' show PopoverBody, showPanel;
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../emoji_data.dart';
-import '../kit/semantic_colors.dart';
+import '../kit/graphite.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 
@@ -32,24 +33,13 @@ void insertEmoji(TextEditingController c, String emoji) {
 
 /// Shows the picker; each emoji picked goes to [onPick] (and into the recent ones). Done when it is put away.
 Future<void> showEmojiPicker(BuildContext context, {required ValueChanged<String> onPick}) {
-  return Navigator.of(context).push<void>(PageRouteBuilder<void>(
-    opaque: false,
-    barrierDismissible: true,
-    barrierColor: context.tokens.sheetScrim,
-    transitionDuration: UiMotion.of(context).time(220),
-    reverseTransitionDuration: UiMotion.of(context).time(180),
-    pageBuilder: (context, _, _) => EmojiSheet(onPick: onPick),
-    transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-      child: child,
-    ),
-  ));
+  return showPanel<void>(context, (_) => EmojiSheet(onPick: onPick), popover: true, localOnTouch: true);
 }
 
 /// The picker for one reaction (GMFB-175: the + after the reactions offered): put away as soon as one is picked, which
 /// goes to [onPick].
 Future<void> pickReaction(BuildContext context, {required ValueChanged<String> onPick}) {
-  final navigator = Navigator.of(context);
+  final navigator = Navigator.of(context, rootNavigator: !context.tokens.touchLayout);
   var picked = false;
   return showEmojiPicker(context, onPick: (emoji) {
     if (picked) return;
@@ -122,7 +112,6 @@ class _EmojiSheetState extends State<EmojiSheet> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final choices = EmojiChoices(AppState.of(context));
-    final pad = MediaQuery.paddingOf(context);
     final screen = MediaQuery.sizeOf(context);
     final data = _data;
     final query = _search.text.trim();
@@ -203,108 +192,104 @@ class _EmojiSheetState extends State<EmojiSheet> {
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.of(context).maybePop()},
       child: Focus(
         autofocus: true,
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), pad.bottom + t.space(3)),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(t.radius('xl')),
-              child: ColoredBox(
-                key: const ValueKey('emoji-sheet'),
-                color: t.color('app-paper-2'),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: t.lenOf('30rem'), maxHeight: (screen.height * 0.55).clamp(300.0, 480.0)),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    // The search, and the skin tone: a hand in it, which offers the six.
+        child: PopoverBody(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(t.radius('xl')),
+            child: ColoredBox(
+              key: const ValueKey('emoji-sheet'),
+              color: t.color('app-paper-2'),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: t.lenOf('30rem'), maxHeight: (screen.height * 0.55).clamp(300.0, 480.0)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  // The search, and the skin tone: a hand in it, which offers the six.
+                  Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(1)),
+                    child: Row(children: [
+                      Expanded(
+                        child: GlacierInput(
+                          key: const ValueKey('emoji-search'),
+                          controller: _search,
+                          focusNode: _focus,
+                          placeholder: 'Search emoji'.t,
+                          ariaLabel: 'Search emoji',
+                          autoCorrect: false,
+                          size: GlacierFieldSize.sm,
+                        ),
+                      ),
+                      SizedBox(width: t.space(2)),
+                      GlacierPressable(
+                        key: const ValueKey('emoji-tone'),
+                        onPressed: () => setState(() => _tones = !_tones),
+                        semanticLabel: 'Skin tone',
+                        builder: (context, state) => Container(
+                          width: t.lenOf('2.25rem'),
+                          height: t.lenOf('2.25rem'),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: _tones || state.pressed ? t.color('app-paper-3') : const Color(0x00000000), borderRadius: BorderRadius.circular(t.radius('md'))),
+                          child: Text(hands[tone], style: pageText(t, t.lenOf('1.25rem'), color: t.color('app-ink')), textScaler: TextScaler.noScaling),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  if (_tones)
                     Padding(
-                      padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(1)),
-                      child: Row(children: [
-                        Expanded(
-                          child: GlacierInput(
-                            key: const ValueKey('emoji-search'),
-                            controller: _search,
-                            focusNode: _focus,
-                            placeholder: 'Search emoji'.t,
-                            ariaLabel: 'Search emoji',
-                            autoCorrect: false,
-                            size: GlacierFieldSize.sm,
+                      padding: EdgeInsets.symmetric(horizontal: t.space(3)),
+                      child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                        for (final (i, h) in hands.indexed)
+                          GlacierPressable(
+                            key: ValueKey('emoji-tone-$i'),
+                            onPressed: () => setState(() {
+                              choices.tone = i;
+                              _tones = false;
+                            }),
+                            semanticLabel: i == 0 ? 'No skin tone' : 'Skin tone $i',
+                            builder: (context, state) => Container(
+                              width: t.lenOf('2.25rem'),
+                              height: t.lenOf('2.25rem'),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: i == tone ? t.color('app-paper-3') : const Color(0x00000000),
+                                borderRadius: BorderRadius.circular(t.radius('md')),
+                                border: i == tone ? Border.all(color: t.color('app-ink-3')) : null,
+                              ),
+                              child: Text(h, style: pageText(t, t.lenOf('1.2rem'), color: t.color('app-ink')), textScaler: TextScaler.noScaling),
+                            ),
                           ),
-                        ),
-                        SizedBox(width: t.space(2)),
-                        GlacierPressable(
-                          key: const ValueKey('emoji-tone'),
-                          onPressed: () => setState(() => _tones = !_tones),
-                          semanticLabel: 'Skin tone',
-                          builder: (context, state) => Container(
-                            width: t.lenOf('2.25rem'),
-                            height: t.lenOf('2.25rem'),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(color: _tones || state.pressed ? t.color('app-paper-3') : const Color(0x00000000), borderRadius: BorderRadius.circular(t.radius('md'))),
-                            child: Text(hands[tone], style: pageText(t, t.lenOf('1.25rem'), color: t.color('app-ink')), textScaler: TextScaler.noScaling),
-                          ),
-                        ),
                       ]),
                     ),
-                    if (_tones)
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: t.space(3)),
-                        child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                          for (final (i, h) in hands.indexed)
+                  if (tabs.isNotEmpty)
+                    SizedBox(
+                      height: t.lenOf('2.5rem'),
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: EdgeInsets.symmetric(horizontal: t.space(2)),
+                        children: [
+                          for (final (i, (section, mark, name)) in tabs.indexed)
                             GlacierPressable(
-                              key: ValueKey('emoji-tone-$i'),
-                              onPressed: () => setState(() {
-                                choices.tone = i;
-                                _tones = false;
-                              }),
-                              semanticLabel: i == 0 ? 'No skin tone' : 'Skin tone $i',
+                              key: ValueKey('emoji-tab-$section'),
+                              onPressed: () => _jump(section),
+                              semanticLabel: name,
                               builder: (context, state) => Container(
-                                width: t.lenOf('2.25rem'),
-                                height: t.lenOf('2.25rem'),
+                                width: t.lenOf('2.5rem'),
                                 alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: i == tone ? t.color('app-paper-3') : const Color(0x00000000),
-                                  borderRadius: BorderRadius.circular(t.radius('md')),
-                                  border: i == tone ? Border.all(color: t.color('app-ink-3')) : null,
-                                ),
-                                child: Text(h, style: pageText(t, t.lenOf('1.2rem'), color: t.color('app-ink')), textScaler: TextScaler.noScaling),
+                                decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : const Color(0x00000000), borderRadius: BorderRadius.circular(t.radius('md'))),
+                                child: MotionCue(delay: i * 20, ms: 150, child: mark),
                               ),
                             ),
-                        ]),
-                      ),
-                    if (tabs.isNotEmpty)
-                      SizedBox(
-                        height: t.lenOf('2.5rem'),
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          padding: EdgeInsets.symmetric(horizontal: t.space(2)),
-                          children: [
-                            for (final (i, (section, mark, name)) in tabs.indexed)
-                              GlacierPressable(
-                                key: ValueKey('emoji-tab-$section'),
-                                onPressed: () => _jump(section),
-                                semanticLabel: name,
-                                builder: (context, state) => Container(
-                                  width: t.lenOf('2.5rem'),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : const Color(0x00000000), borderRadius: BorderRadius.circular(t.radius('md'))),
-                                  child: MotionCue(delay: i * 20, ms: 150, child: mark),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    Container(height: 1, color: t.color('app-rule')),
-                    Expanded(
-                      child: _bonesWhile(
-                        data == null,
-                        CustomScrollView(
-                              controller: data == null ? null : _scroll,
-                              slivers: [for (final s in slivers) SliverPadding(padding: EdgeInsets.symmetric(horizontal: t.space(2)), sliver: s), SliverToBoxAdapter(child: SizedBox(height: t.space(2)))],
-                            ),
+                        ],
                       ),
                     ),
-                  ]),
-                ),
+                  Container(height: 1, color: t.color('app-rule')),
+                  Expanded(
+                    child: _bonesWhile(
+                      data == null,
+                      CustomScrollView(
+                            controller: data == null ? null : _scroll,
+                            slivers: [for (final s in slivers) SliverPadding(padding: EdgeInsets.symmetric(horizontal: t.space(2)), sliver: s), SliverToBoxAdapter(child: SizedBox(height: t.space(2)))],
+                          ),
+                    ),
+                  ),
+                ]),
               ),
             ),
           ),

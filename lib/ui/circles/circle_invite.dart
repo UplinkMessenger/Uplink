@@ -104,7 +104,7 @@ class _CircleInviteSheetState extends State<CircleInviteSheet> {
       behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.of(context).pop(),
       child: Align(
-        alignment: Alignment.bottomCenter,
+        alignment: panelAlignment(context),
         child: GestureDetector(
           onTap: () {},
           child: Padding(
