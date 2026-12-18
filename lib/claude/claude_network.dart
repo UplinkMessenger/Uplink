@@ -35,6 +35,7 @@ import '../platform_info.dart';
 import '../plugins/registry.dart';
 import '../sms.dart';
 import 'assistant.dart';
+import 'local_models.dart';
 import 'claude_agent.dart';
 import 'claude_browser.dart' show ClaudeBrowsing;
 import 'claude_dm.dart';
@@ -61,6 +62,7 @@ class AppClaudeDmPort implements ClaudeDmPort {
 
   @override
   Future<bool> send(Map<String, Object?> body, {required bool keep}) async {
+    if (assistant.isLocal) return true; // This chat never leaves this device.
     if (app == null || !Sms.ownNetwork) return false;
     try {
       final packetKind = body.containsKey('s') && !keep ? liveKind : kind;
@@ -120,6 +122,7 @@ class ClaudeNetwork extends InboxNetwork {
   static final _networks = <Assistant, ClaudeNetwork>{};
   static ClaudeNetwork of(Assistant a) => _networks.putIfAbsent(a, () => ClaudeNetwork._(ClaudeDm(AppClaudeDmPort(null, a)), a));
   static ClaudeNetwork get instance => of(Assistant.claude);
+  static ClaudeNetwork get local => of(Assistant.local);
   static ClaudeNetwork get codex => of(Assistant.codex);
   static Iterable<ClaudeNetwork> get visible => _networks.values.where((n) => on(n._app, n.assistant));
   static bool isAssistant(String id) => Assistant.values.any((a) => a.name == id);
@@ -139,6 +142,18 @@ class ClaudeNetwork extends InboxNetwork {
   final ClaudeDm dm;
   AppState? _app;
   ClaudeRunner? runner;
+  LocalRunner? _local;
+  late final models = ModelLibrary(Ollama());
+  static const localFlag = 'local_ai_enabled';
+  InboxPick get localPick => InboxPick(
+    id: 'local-model', title: 'Local models'.t, value: pickedModel,
+    options: [('', 'Choose model'.t), for (final m in localModels) (m.tag, m.name)],
+    pick: (v) {
+      if (!models.installed.contains(v)) return;
+      _app?.keep(_modelKey, v);
+      notifyListeners();
+    },
+  );
 
   static const networkId = 'claude';
   static const chatId = 'claude';
@@ -209,6 +224,7 @@ class ClaudeNetwork extends InboxNetwork {
   @override
   List<InboxPick> picksIn(String chatId, {String? thread}) {
     if (chatId != id) return const [];
+    if (assistant.isLocal) return [localPick];
     return [
       InboxPick(
         id: 'model',
@@ -297,6 +313,7 @@ class ClaudeNetwork extends InboxNetwork {
   /// Whether the Claude plugin is on here: the chat is in Messages, and Settings › Claude is there, only then.
   static bool on(AppState? app, [Assistant assistant = Assistant.claude]) {
     if (app == null) return false;
+    if (assistant.isLocal) return canRun && app.flag(localFlag, fallback: false);
     final registry = PluginRegistry.instance;
     final plugin = registry.plugins.where((p) => p.id == assistant.name).firstOrNull;
     return plugin != null && registry.isOn(plugin, AppStore(app));
@@ -351,10 +368,10 @@ class ClaudeNetwork extends InboxNetwork {
     final n = _networks[a] = ClaudeNetwork._(ClaudeDm(port), a);
     n._app = app;
     n.listStore = app;
-    port.listen(n.dm);
+    if (!a.isLocal) port.listen(n.dm);
     app.addListener(n._appChanged);
     n._startOrStopRunner();
-    unawaited(n.dm.ask());
+    if (!a.isLocal) unawaited(n.dm.ask());
   }
 
   bool? _wasOn;
@@ -369,6 +386,15 @@ class ClaudeNetwork extends InboxNetwork {
 
   void _startOrStopRunner() {
     final app = _app;
+    if (assistant.isLocal) {
+      if (on(app, assistant)) {
+        _local ??= LocalRunner(dm, Ollama())..start();
+      } else {
+        _local?.stop();
+        _local = null;
+      }
+      return;
+    }
     final want = app != null && canRun && on(app, assistant) && setup.runHere;
     if (want && runner == null) {
       final t = assistant.isCodex ? codexForTest : forTest;
@@ -437,6 +463,7 @@ class ClaudeNetwork extends InboxNetwork {
   static void debugReset() {
     for (final n in _networks.values) {
       n._app?.removeListener(n._appChanged);
+      n._local?.stop();
       unawaited(n.runner?.stop());
     }
     _networks.clear();
@@ -493,7 +520,7 @@ class ClaudeNetwork extends InboxNetwork {
         : open > 0
             ? (open == 1 ? 'Working on 1 task'.t : 'Working on {n} tasks'.tf({'n': '$open'}))
             : last == null
-                ? (assistant.isCodex ? 'Give Codex a task'.t : 'Give Claude a task'.t)
+                ? (assistant.isLocal ? 'Ask a local model'.t : assistant.isCodex ? 'Give Codex a task'.t : 'Give Claude a task'.t)
                 : last.text.trim().isEmpty
                     ? FileCard.fromJson(last.files)?.line ?? ''
                     : last.text.split('\n').first;
@@ -580,7 +607,7 @@ class ClaudeNetwork extends InboxNetwork {
   bool? filesOn;
 
   @override
-  bool get canSendFiles => filesOn ?? _app != null;
+  bool get canSendFiles => !assistant.isLocal && (filesOn ?? _app != null);
 
   @override
   bool get canSendFilesInThreads => canSendFiles;
@@ -690,7 +717,7 @@ class ClaudeNetwork extends InboxNetwork {
         }
         final doing = s.doing.trim();
         return (
-          words: doing.isEmpty
+          words: assistant.isLocal ? doing : doing.isEmpty
               ? (assistant.isCodex ? 'Codex is working…'.t : 'Claude is working…'.t)
               : doing == 'Thinking' || doing == 'Starting'
                   ? (assistant.isCodex ? 'Codex is thinking…'.t : 'Claude is thinking…'.t)
@@ -732,7 +759,7 @@ class ClaudeNetwork extends InboxNetwork {
   Future<void> send(String chatId, String text) async {
     if (text.trim().isEmpty) return;
     dm.write(text.trim(), model: pickedModel, effort: pickedEffort);
-    Analytics.instance.capture(assistant.isCodex ? UsageEvent.codexTask : UsageEvent.claudeTask, {'model': pickedModel, 'effort': pickedEffort, 'reply': false});
+    if (!assistant.isLocal) Analytics.instance.capture(assistant.isCodex ? UsageEvent.codexTask : UsageEvent.claudeTask, {'model': pickedModel, 'effort': pickedEffort, 'reply': false});
     _revealNewTask();
   }
 
@@ -756,7 +783,7 @@ class ClaudeNetwork extends InboxNetwork {
     if (words.isEmpty) return;
     final root = dm.message(rootId)?.root ?? rootId;
     dm.write(words, root: root, model: pickedModel, effort: pickedEffort);
-    Analytics.instance.capture(assistant.isCodex ? UsageEvent.codexTask : UsageEvent.claudeTask, {'model': pickedModel, 'effort': pickedEffort, 'reply': true});
+    if (!assistant.isLocal) Analytics.instance.capture(assistant.isCodex ? UsageEvent.codexTask : UsageEvent.claudeTask, {'model': pickedModel, 'effort': pickedEffort, 'reply': true});
     // Words in a task put away bring it back.
     if (dm.archived(root)) dm.archive(root, on: false);
     if (words.toLowerCase() == 'stop') stopTask(root);
