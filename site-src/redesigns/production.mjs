@@ -47,6 +47,7 @@ export function buildOrbit(site,out){
   if(!frame||start<0||end<=start)throw Error('Missing Orbit frame or call controls');
   const call=home.slice(start,end).replace('autocomplete="nickname"','autocomplete="off" data-1p-ignore data-lpignore="true"');
   writeDesignAssets(site,join(out,'design'));
+  cpSync(join(site,'sitemap.xml'),join(out,'sitemap.xml'));
   for(const path of pages){
     // A pages-only release starts with an empty folder. Include each page's
     // own social image without replacing the book, docs or invite artwork.

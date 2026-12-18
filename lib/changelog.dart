@@ -25,6 +25,11 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.4', '2026-12-17', [
+    'Find community plugins under User submitted in the plugin store. Open a listing to see what it does and what access it needs.',
+    'Submit a plugin at uplinkmessenger.com/plugins with a one-time code from Plugin settings. Track feedback in My submissions.',
+    'Team Uplink reviewers can open Admin in Plugin settings with an approved wallet and sign each plugin version before publication.',
+  ]),
   ReleaseNotes('0.14.3', '2026-12-17', [
     'Orbit is now the default dark theme, with charcoal panels, soft blue replies and a hint of blue in the white buttons. Your saved theme and bubble colors stay in place.',
     'Sign in or create an account in a wider desktop window. The form stays in view as the floating islands move around it.',

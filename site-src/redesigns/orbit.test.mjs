@@ -400,6 +400,8 @@ test('the production package has only Orbit pages and assets, preserving native 
   const read=file=>readFileSync(join(dir,file),'utf8');
   const files=readdirSync(dir,{recursive:true,withFileTypes:true}).filter(entry=>entry.isFile());
   const allowed=new Set(pages.map(path=>join(dir,path,'index.html')));
+  allowed.add(join(dir,'sitemap.xml'));
+  assert.ok(read('sitemap.xml').includes('<loc>https://uplinkmessenger.com/plugins/</loc>'));
   for(const path of pages)allowed.add(join(dir,cardPath(path)));
   for(const file of files){
     const name=join(file.parentPath,file.name);
@@ -410,6 +412,7 @@ test('the production package has only Orbit pages and assets, preserving native 
     assert.ok(existsSync(join(dir,cardPath(path))),path);
     assert.ok(html.includes(`property="og:image" content="${cardImage(path)}"`),path);
     assert.ok(html.includes(`name="twitter:image" content="${cardImage(path)}"`),path);
+    assert.ok(html.includes('href="/plugins/"'),path);
     assert.ok(html.includes('href="/calls/#call"'),path);
     assert.doesNotMatch(html,/class="pv-tick"/,path);
     assert.doesNotMatch(html,/\/preview\/|\/ideas\/|noindex|rd-switch/);

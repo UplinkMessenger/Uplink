@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
@@ -13,6 +14,11 @@ import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
 import '../../market/market_state.dart';
+import '../../market/market_api.dart';
+import '../../market/team_uplink.dart';
+import '../../net/net.dart' show Net;
+import '../../wallet/wallet.dart';
+import '../../wallet/chains.dart' show shortAddress;
 import '../../me/me.dart';
 import '../../plugins/pack/pack.dart' show InstalledPlugins;
 import '../../plugins/registry.dart';
@@ -48,7 +54,7 @@ const List<MarketSection> marketSections = [
   MarketSection('submit', 'Submit a plugin', Lucide.send, 'blue', group: _make),
   MarketSection('mine', 'My submissions', Lucide.listChecks, 'purple', group: _make),
   MarketSection('dev', 'In development', Lucide.flaskConical, 'graphite', group: _make),
-  MarketSection('review', 'Review queue', Lucide.shieldCheck, 'coral', group: _admin),
+  MarketSection('review', 'Admin', Lucide.shieldCheck, 'coral', group: _admin),
 ];
 
 // The headings sections are grouped under in the list.
@@ -62,7 +68,7 @@ bool marketOffered(String id, AppState app, {String? current}) => switch (id) {
       'updates' => MarketState.instance.updates.isNotEmpty || current == 'updates',
       'submit' || 'mine' => !marketOnIphone,
       'dev' => app.flag('dev_mode', fallback: false) && InstalledPlugins.instance.devAllowed && !marketOnIphone,
-      'review' => adminOfferedFor(app) && MarketState.instance.api.signer != null,
+      'review' => !marketOnIphone && adminOfferedFor(app) && MarketState.instance.api.signer != null,
       _ => false,
     };
 
@@ -104,7 +110,7 @@ List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [for (
       return (text: [if (dev.length > off || off == 0) '${dev.length - off} loaded', if (off > 0) '$off not loading'].join(' · '), danger: false);
     case 'review':
       final n = m.reviewWaiting;
-      return (text: n == null ? 'What waits for review' : '$n waiting', danger: false);
+      return (text: n == null ? 'Review user submissions and reports' : '$n to review', danger: false);
   }
   return (text: '', danger: false);
 }
@@ -145,7 +151,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
       final tabs = marketSectionsNow(app, current: _tab).where((s) => s.group.isEmpty);
       final updates = MarketState.instance.updates.length;
       void search(String query) => setState(() => _query = query);
-      void tools() => unawaited(AppShell.pushOver<void>(context, (_) => const _AuthorTools()));
+      void tools() => unawaited(AppShell.pushOver<void>(context, (_) => const _PluginSettings()));
       final switcher = GlacierSegmentedControl(
         fullWidth: true,
         size: GlacierSegmentedSize.md,
@@ -182,12 +188,9 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
           actions: [
             if (marketOffered('submit', app))
               if (AppShell.wideOf(context) && MediaQuery.textScalerOf(context).scale(14) < 19)
-                MarketButton(key: const ValueKey('market-tools'), icon: Lucide.code, label: 'Make a plugin'.t, look: MarketButtonLook.ring, onPress: tools)
+                MarketButton(key: const ValueKey('market-tools'), icon: Lucide.settings, label: 'Plugin settings'.t, look: MarketButtonLook.ring, onPress: tools)
               else
-                IconTap(key: const ValueKey('market-tools'), icon: Lucide.code, label: 'Make a plugin'.t, onPressed: tools),
-            if (marketOffered('review', app))
-              IconTap(key: const ValueKey('market-row-review'), icon: Lucide.shieldCheck, label: 'Review queue'.t,
-                onPressed: () => openPluginsPage(context, 'review')),
+                IconTap(key: const ValueKey('market-tools'), icon: Lucide.settings, label: 'Plugin settings'.t, onPressed: tools),
             docsButton('plugins'),
           ],
           body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -218,13 +221,61 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
   );
 }
 
-/// Keep author tools reachable without interleaving them with the catalog.
-class _AuthorTools extends StatelessWidget {
-  const _AuthorTools();
+/// Plugin settings holds author tools and the address-gated Admin button.
+class _PluginSettings extends StatefulWidget {
+  const _PluginSettings();
+
+  @override
+  State<_PluginSettings> createState() => _PluginSettingsState();
+}
+
+class _PluginSettingsState extends State<_PluginSettings> {
+  Timer? _timer;
+  bool _copying = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_check());
+    _timer = Timer.periodic(const Duration(seconds: 45), (_) => unawaited(_check()));
+  }
+
+  Future<void> _check() async {
+    try {
+      await Wallet.instance.load();
+    } on WalletError {
+      // A locked or unavailable wallet must not block the author tools.
+      return;
+    }
+    if (mounted && reviewWallet() != null) await InstalledPlugins.instance.team.refresh(force: true);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copyCode() async {
+    if (_copying) return;
+    setState(() => _copying = true);
+    try {
+      final code = await MarketState.instance.api.webCode();
+      if (!mounted) return;
+      await Clipboard.setData(ClipboardData(text: code));
+      if (mounted) toast(context, 'Code copied. Paste it at uplinkmessenger.com/plugins within 10 minutes.');
+    } on MarketError catch (e) {
+      if (mounted) toast(context, e.message, tone: GlacierToastTone.danger);
+    } catch (_) {
+      if (mounted) toast(context, 'Could not copy a submission code. Try again.', tone: GlacierToastTone.danger);
+    } finally {
+      if (mounted) setState(() => _copying = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([MarketState.instance, InstalledPlugins.instance]),
+    listenable: Listenable.merge([MarketState.instance, InstalledPlugins.instance, InstalledPlugins.instance.team, Wallet.instance, Net.instance]),
     builder: (context, _) {
       final app = AppState.of(context);
       final t = context.tokens;
@@ -239,7 +290,7 @@ class _AuthorTools extends StatelessWidget {
         );
       }
       return GhostPage(
-        title: _make.t, titleWidget: SettingsTitle(_make.t), rule: true,
+        title: 'Plugin settings'.t, titleWidget: SettingsTitle('Plugin settings'.t), rule: true,
         body: SettingsPaneScope(
           finder: SettingsFinder(),
           child: ListView(
@@ -248,12 +299,30 @@ class _AuthorTools extends StatelessWidget {
               if (!marketOnIphone)
                 Center(child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 680),
-                  child: PaneSection(children: [
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (marketOffered('review', app)) ...[
+                      PaneSection(title: 'Team Uplink', children: [
+                        SettingRow(
+                          key: const ValueKey('market-row-review'), icon: const AppIcon(Lucide.shieldCheck, size: 18),
+                          label: 'Admin', hint: Text(marketSummary('review', app).text),
+                          value: Text(shortAddress(reviewWallet()!)),
+                          onPress: () => openPluginsPage(context, 'review'),
+                        ),
+                      ]),
+                      SizedBox(height: t.space(5)),
+                    ],
+                    PaneSection(title: _make, children: [
                     for (final s in sections) row(s),
+                    SettingRow(
+                      key: const ValueKey('market-web-code'), label: _copying ? 'Getting code…' : 'Copy web submission code',
+                      hint: const Tr('Allows one submission as you on uplinkmessenger.com/plugins for 10 minutes. Keep it private.'),
+                      icon: const AppIcon(Lucide.copy, size: 18), disabled: _copying, onPress: _copyCode,
+                    ),
                     SettingRow(
                       key: const ValueKey('market-docs'), label: 'How to build a plugin',
                       icon: const AppIcon(Lucide.bookOpen, size: 18), onPress: () => openDocs('build-a-plugin'),
                     ),
+                    ]),
                   ]),
                 )),
             ],
@@ -298,7 +367,7 @@ class _MarketSectionScreenState extends State<MarketSectionScreen> {
   Widget build(BuildContext context) {
     final shell = AppShell.maybeOf(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([InstalledPlugins.instance, MarketState.instance, Me.instance]),
+      listenable: Listenable.merge([InstalledPlugins.instance, MarketState.instance, Me.instance, if (widget.id == 'review') ...[InstalledPlugins.instance.team, Wallet.instance, Net.instance]]),
       builder: (context, _) {
         final app = AppState.of(context);
         // Its own page is what is open, so an emptied Updates page stays.
@@ -323,7 +392,7 @@ class _MarketSectionScreenState extends State<MarketSectionScreen> {
           'submit' => SubmitPluginScreen(start: widget.arg == null ? null : InstalledPlugins.instance.devOf(widget.arg!)?.pack, startFor: widget.arg),
           // The submission just sent, marked (SPEC D.9).
           'mine' => MySubmissionsScreen(highlight: widget.arg),
-          'review' => const ReviewQueueScreen(),
+          'review' => _review(),
           _ => const MarketplaceScreen(),
         };
         final t = context.tokens;
@@ -333,6 +402,13 @@ class _MarketSectionScreenState extends State<MarketSectionScreen> {
         );
       },
     );
+  }
+
+  Widget _review() {
+    final api = MarketState.instance.api;
+    final wallet = reviewWallet()!;
+    final session = api.forReview(TeamReviewer(wallet, InstalledPlugins.instance.team));
+    return ReviewQueueScreen(key: ValueKey((api.signer!.id, wallet)), api: session);
   }
 
   /// The row above In development's list that leads to Settings › Developer, where the packs are loaded.

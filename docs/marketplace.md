@@ -11,16 +11,32 @@ description, plugin tags, etc".
 
 The [catalog](plugin-catalog.md) is generated from the shipping registry. Device settings, circle choices and connection controls retain their existing IDs. The [implementation guide](plugin-workspaces.md) covers the workspace host, form review, adapter delivery and verification. Text rules use `ghost-plugin/1`. The separate draft format `ghost-plugin/2` has no text classifiers. Visual packs use `ghost-plugin/3` for [scoped typing effects](plugin-effects.md). All three formats use the same review and signature envelope.
 
+## Publishing plugins
+
+The [web marketplace](https://uplinkmessenger.com/plugins/) shows built-in plugins and the public catalog from the same relay as the app. The **User submitted** filter in Discover shows reviewed community plugins. The website checks each package against the approval metadata and SHA-256 in the relay's listing. It displays text and images without running plugin rules. Uplink checks the wallet signature and contract membership independently before installing a plugin.
+
+### Submit from a browser
+
+1. In an updated Uplink app, open **Plugins → Plugin settings → Copy web submission code**. Use an account with a claimed username that meets the relay's age requirement (seven days by default).
+2. Open **Submit a plugin** on the website. Choose a plugin file with an icon, check your username and public support contact, and optionally add up to four PNG screenshots and a private note. Leave **List publicly once approved** checked for immediate publication on approval.
+3. Paste the one-time code, accept the guidelines and send. Follow the review in **Plugin settings → My submissions**. A developer who chose to wait can list the approved version there.
+
+A signed POST to `/market/web-code` issues a random code for one upload. The relay keeps only its hash and the issuing identity in memory for ten minutes. Replacing a code, using it or restarting the relay invalidates it. The browser signs the submission request with a disposable P-256 key. The grant is accepted only on a real submission and gives no read, listing or moderation rights. The same developer ownership, file validation, block and quota checks apply as in the app.
+
+### Review with Team Uplink
+
+The registry is [Team Uplink on Monad testnet](https://testnet.monadscan.com/address/0xd6748B835132Fb58c0cbf7f154BB92f930Cd35af) on chain 10143. The initial reviewer is `0x4Da0e2113680004e1E2589eaA4Fd0Fb4E7105b14`. Only the contract owner can change membership with `setAdmin(address,bool)`. Ownership alone grants no review access. The app and relay pin the contract in `team_protocol.dart` and `market_team_protocol.dart`.
+
+Connect a listed wallet on a device with an Uplink identity. Go to **Plugins → Plugin settings → Admin**. Use **Open**, **Decided** and **Reports** to find a submission, review the file, ask for changes, reject or sign. The wallet delegates review to the device's public key for up to 30 minutes. The relay verifies the device's request and reads the contract for each delegated request. It denies access when membership cannot be verified. Sealed reports of people keep their separate hub authorization.
+
+**Sign and publish** signs the plugin ID, version and exact file hash in the registry's EIP-191 domain. A withdrawal also signs the time and reason. These are off-chain signatures. The relay stores the approval and respects the developer's choice to remain unlisted. New clients check the current roster when loading wallet-approved packages. Removing a reviewer can therefore stop their previous approvals from loading. Review those releases before removing a key.
+
 ## Original text pack design
 
 A plugin from another developer is a **pack**: one file of JSON in the format `ghost-plugin/1`, holding its manifest
 and its rules and nothing that runs. The app compiles a pack into the extension points its built-in plugins already
 use (tags, sections, rows, buttons, incoming rules, settings), and finds words with a phrase language of its own in
-place of regular expressions. Packs are sent for review to a store on the relay (`/market`); Matt reviews them in the
-app's admin page, and an approval is his device's signature over the exact file, which every build checks with the
-keys pinned in its code when the pack is added and every time the app starts. Plugins left Settings for a
-**Marketplace** ring on the rail; Settings › Developer gained **Plugins in development**. Not released; nothing of it is
-deployed.
+place of regular expressions. Packs are sent for review to the store on the relay (`/market`). The original P-256 signatures remain readable for existing packages. Team Uplink wallet approvals use version 2 of the signature envelope.
 
 | Part | Where | What |
 | --- | --- | --- |
@@ -232,7 +248,8 @@ can't keep a slot for its minute.
 | 4 | `GET /market/packages/<sha>` | anyone: an approved package (410 once revoked) |
 | 6 | `GET /market/shots/<sha>` | anyone: a listed version's screenshot (there is no icon route: the app draws icons from checked packages) |
 | 7 | `POST /market/report` | signed |
-| 8 | `POST /market/submissions` | a signed developer (`{package, check: true}` checks without storing) |
+| 26 | `POST /market/web-code` | a signed developer requesting a one-time code |
+| 8 | `POST /market/submissions` | a signed developer or browser with a one-time code (`{package, check: true}` checks without storing) |
 | 9 to 13 | `GET /market/mine`, `GET /market/submissions/<sid>` (and `/package`, `/shots/<n>`), `DELETE /market/submissions/<sid>` | the owner (an admin may read) |
 | 14 to 16 | `GET /market/review`, `GET` and `POST /market/review/<sid>` | a signed admin; approving needs a fresh one |
 | 17 | `POST /market/plugins/<id>/listing` | a fresh admin, or the owner (who can't list again what an admin unlisted) |
@@ -279,7 +296,7 @@ withdrawals had silently stopped reaching devices. Making room means shipping th
 (20), `GHOST_MARKET_MAX_PLUGINS` (1000), `GHOST_MARKET_BYTES_PER_DEVELOPER` (24 MiB), `GHOST_MARKET_SIGNED_AN_HOUR`
 (300), `GHOST_MARKET_SIGNED_PER_ADDRESS` (60 a minute), `GHOST_MARKET_VERIFY_A_SECOND` (20),
 `GHOST_MARKET_BODIES_IN_FLIGHT` (3), `GHOST_MARKET_READS_PER_MINUTE` (240), `GHOST_MARKET_REPORTS_A_DAY` (500),
-`GHOST_MARKET_NEED_VERIFIED` (0) and `GHOST_MARKET_REVIEW_KEYS` (empty: the signed-in admin's own key alone). A value
+`GHOST_MARKET_NEED_VERIFIED` (0) and `GHOST_MARKET_REVIEW_KEYS` (legacy P-256 keys only). A value
 that doesn't read keeps its default. Caddy sends `/market` and `/market/*` to the relay beside `/files` and
 `/feedback`, in the satellite.im, gogho.st and ghost-sms.com blocks (`tool/deploy-site.mjs`).
 
@@ -289,11 +306,8 @@ uploaded is ever served as HTML or SVG.
 
 ## Review
 
-- **Where.** The Marketplace's **Review queue** (Developer mode, @matt, the admin password over the hub): the queue, the
-  reports, and at its foot **This device's review key** and **Make a retirement for this key**. (Settings › Admin had
-  these too until 2026-12-10, when it was taken out.) The admin session is the connection's own, with its time (`Handles.adminSignedIn`): reading
-  needs a sign-in within 8 hours, approving, listing, withdrawing and blocking one within 30 minutes, and a relay restart
-  signs everyone out. The review screens sign in where they are and send a refused decision again with its note.
+The [Team Uplink workflow](#review-with-team-uplink) controls plugin moderation.
+
 - **What the reviewer sees**: what the pack can do (made from it, the same lines people see), "Look closely" (every
   `from`, every incoming rule and its switch, every `write` and `copy` text, the link, every anchorless phrase, and what
   changed among these since the last version), the checks, Try it with the samples, the whole file pretty-printed with
@@ -305,24 +319,8 @@ uploaded is ever served as HTML or SVG.
   developer, where one can't be fetched as the package names it, until each has loaded, and where one can't be shown
   here (it can't be checked). Notes, a report's words and the reviewer's notes are checked as the relay holds them (a
   plugin's rule for words, their length in UTF-16 code units) before they are sent, and line ends are made one kind.
-- **The words.** An approval is a P-256 signature by the reviewer's hub key over
-  `ghost-market approve v1\n<id>\n<version>\n<sha256>`; it travels in the catalog entry, and the relay takes one only
-  from the signed-in admin's own key, not retired, and in `GHOST_MARKET_REVIEW_KEYS` where that is set. A withdrawal
-  signs `ghost-market revoke v1\n<id>\n<sha256>\n<at>\n<why>`, so the reason shown is the reviewer's own; the relay takes
-  one only from a key in `GHOST_MARKET_REVIEW_KEYS` where that is set (a retired one's too), keeps one per package and
-  key, and the review screen offers Withdraw only where this build pins the device's key, since every app drops a
-  withdrawal by any other. A retirement signs `ghost-market retire v1\n<key>` with the key it retires.
-- **The pinned keys** are `marketReviewKeys` in `lib/plugins/pack/review_keys.dart`, empty until Matt gives his: copied
-  from Marketplace › Review queue › This device's review key on the device he reviews from and read back to him in
-  full, never from a `whois`, the hub or anything else the relay answers, which would make the relay the source of the
-  trust. Changing the list is an app release. With it empty, a build trusts no reviewer: Discover says "This version of
-  Uplink can't check plugins from other developers." and Approve is disabled.
-- **The review key's other lives.** It is the hub key of the device he reviews from: on his phone, the key its texting
-  encryption has (`Net.kt`); with an Uplink account, the account's, from the twelve recovery words, sealed on the relay
-  under his password and on every device signed in to it, a Mac's or a PC's key file included. Whoever gets any of
-  these can approve plugins every build trusts. The other way is to review from an identity used for nothing else,
-  which needs a second name in `GHOST_ADMIN_NAMES` and `adminNames`.
-- **Retiring a key.** Make the retirement as soon as the key is pinned (Make a retirement for this key copies it) and
+- **Legacy signatures** use the P-256 device keys in `lib/plugins/pack/review_keys.dart`. New wallet approvals use the on-chain Team Uplink roster. Each signature format is checked using its own message format and key type.
+- **Retiring a legacy P-256 key.** Make the retirement as soon as the key is pinned (Make a retirement for this key copies it) and
   keep it offline. If the key is ever lost or taken, send it:
 
   ```sh
@@ -342,15 +340,7 @@ uploaded is ever served as HTML or SVG.
 
 ## The app
 
-- **The Marketplace place.** A ring in `_appRings` (`lib/ui/shell.dart`) between Archive and Settings,
-  `Lucide.store`, so it is on the rail, the dock and classic pills, and Dial-Up's taskbar as "Market"; its count is the
-  updates waiting. `AppShell.marketplace({section, plugin, seek, arg})` opens it: its list in the list's place, a
-  section's page beside it on a wide window and over it on a phone (Discover, Added, Updates, Submit a plugin, My
-  submissions, In development, Review queue).
-- **What left Settings.** The `plugins` section is unlisted with no entry or screen; its page stays, so Settings'
-  search still finds every plugin and setting, and a hit opens Discover at that plugin with the setting lit.
-  `ui.openSettings('plugins')`, `settings('plugin-<id>')` and old links land there too. Circle settings › Plugins
-  (built-ins only), Settings › Developer, API and Admin stay.
+- Open **Plugins** from the rail or from Settings. Discover, Added and Updates share a search field. Plugin settings holds the author tools and the conditional Admin entry.
 - **Plugins in development** (`lib/ui/market/dev_plugins.dart`): from a file (Android and a Mac), pasted (everywhere),
   from a link (https, or plain http to the device itself, which `adb reverse` makes the developer's computer on
   Android), with Reload; each pack's page has its problems, its recent errors, Try it, its settings, Open in the
@@ -363,7 +353,7 @@ uploaded is ever served as HTML or SVG.
   screenshots' hashes) as canonical bytes. Its draft is kept per pack id in `<cache>/drafts/<packId>/` with its
   screenshots, so leaving the Marketplace loses nothing; a new version keeps the previous screenshots as `keep`s.
 - **Listings are drawn from checked packages only.** The catalog carries no display field at all; `MarketState` fetches
-  each listed package, checks its hash, its approval with a pinned key that isn't retired, that it isn't revoked and
+  each listed package, checks its hash, its approval with a current wallet or trusted legacy key, that it isn't revoked and
   that it parses as that id and version, and only then shows it, everything on its card, page and consent sheet made
   from the package. Signature checks run in `Isolate.run`, the good ones kept in `verified.json`.
 

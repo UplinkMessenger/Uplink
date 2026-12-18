@@ -53,11 +53,11 @@ void main() {
     expect(specialBadgesOf(me.special).map((b) => b.name), ['Bug hunter', 'Alpha tester'], reason: 'in the order they are drawn');
   });
 
-  test('the review queue is offered in developer mode, to @matt alone', () {
+  test('developer mode never grants plugin review access', () {
     final app = AppState();
     expect(adminOfferedFor(app), isFalse);
     app.setFlag('dev_mode', true);
-    expect(adminOfferedFor(app), Me.instance.username == 'matt');
+    expect(adminOfferedFor(app), isFalse);
   });
 
   test('special badges heard with the verified answer: by id and by username, and none for the rest', () {

@@ -495,7 +495,7 @@ class _PluginsPageState extends State<PluginsPage> {
     final query = _query.trim();
     final circled = every.where(_forCircles).toList();
     final shelf = switch (_shelf) {
-      _store when fromDevelopers.isEmpty => null,
+      _store when marketOnIphone => null,
       _dev when widget.head && inDevelopment.isEmpty => null,
       _circles when circled.isEmpty => null,
       _ => _shelf,
@@ -664,7 +664,7 @@ class _PluginsPageState extends State<PluginsPage> {
           categories: {
             null: 'All categories'.t,
             if (circled.isNotEmpty) _circles: 'For circles'.t,
-            if (fromDevelopers.isNotEmpty) _store: 'From developers'.t,
+            if (!marketOnIphone) _store: 'User submitted'.t,
             if (inDevelopment.isNotEmpty) _dev: 'In development'.t,
             for (final category in shelves) category.name: category.label.t,
           },
@@ -683,7 +683,7 @@ class _PluginsPageState extends State<PluginsPage> {
           MarketChip(key: const ValueKey('plugins-chip-all'), label: 'All', chosen: shelf == null, onPress: () => setState(() => _shelf = null)),
           MarketChip(key: const ValueKey('plugins-chip-added'), label: 'Added', count: added.length, chosen: shelf == _added, onPress: () => setState(() => _shelf = _added)),
           if (circled.isNotEmpty) MarketChip(key: const ValueKey('plugins-chip-circles'), label: 'For circles', chosen: shelf == _circles, onPress: () => setState(() => _shelf = _circles)),
-          if (fromDevelopers.isNotEmpty) MarketChip(key: const ValueKey('plugins-chip-store'), label: 'From developers', count: fromDevelopers.length, chosen: shelf == _store, onPress: () => setState(() => _shelf = _store)),
+          if (!marketOnIphone && (m != null || fromDevelopers.isNotEmpty)) MarketChip(key: const ValueKey('plugins-chip-store'), label: 'User submitted', count: fromDevelopers.length, chosen: shelf == _store, onPress: () => setState(() => _shelf = _store)),
           if (inDevelopment.isNotEmpty) MarketChip(key: const ValueKey('plugins-chip-dev'), label: 'In development', count: inDevelopment.length, chosen: shelf == _dev, onPress: () => setState(() => _shelf = _dev)),
           for (final s in shelves) MarketChip(key: ValueKey('plugins-chip-${s.name}'), label: s.label, chosen: shelf == s.name, onPress: () => setState(() => _shelf = s.name)),
         ], wide: wide),
@@ -697,7 +697,7 @@ class _PluginsPageState extends State<PluginsPage> {
     if (found.isEmpty && shelf != _added && !marketOnIphone && market?.loadingListings == true) {
       // The app's own plugins' cards stand in for them.
       if (every.isNotEmpty) {
-        parts.add(Boned(label: 'Loading…'.t, child: shelfOf('From developers', every.take(6).toList())));
+        parts.add(Boned(label: 'Loading…'.t, child: shelfOf('User submitted', every.take(6).toList())));
       } else {
         parts.add(PaneSection(children: BonedRow.many(4, face: t.lenOf('2.5rem'), label: 16, hint: 30, press: true)));
       }
@@ -705,6 +705,10 @@ class _PluginsPageState extends State<PluginsPage> {
     }
 
     if (found.isEmpty) {
+      if (shelf == _store && !searching) {
+        if (market?.problem == null) parts.add(nothing('No user submissions are listed yet. Submit yours in Plugin settings.'));
+        return parts;
+      }
       parts.add(nothing(searching ? 'Nothing called “$query”.' : (shelf == _added ? 'No plugin is added yet.' : 'No plugin here yet.')));
       return parts;
     }
@@ -713,8 +717,9 @@ class _PluginsPageState extends State<PluginsPage> {
       // Only the unfiltered Discover page promotes plugins. Keep each result
       // in one place, with the plugins for circles on a separate shelf.
       final picks = shelf == null && !searching ? featured.where((p) => !_forCircles(p)).toList() : const <GhostPlugin>[];
-      final personal = found.where((p) => !_forCircles(p) && !picks.contains(p)).toList();
-      final circles = found.where(_forCircles).toList();
+      final community = found.where((p) => p.source == PluginSource.reviewed).toList();
+      final personal = found.where((p) => p.source != PluginSource.reviewed && !_forCircles(p) && !picks.contains(p)).toList();
+      final circles = found.where((p) => p.source != PluginSource.reviewed && _forCircles(p)).toList();
       if (picks.isNotEmpty) {
         parts.add(Padding(
           key: const ValueKey('plugins-featured'),
@@ -722,12 +727,15 @@ class _PluginsPageState extends State<PluginsPage> {
           child: Semantics(container: true, label: 'Featured plugins'.t, child: PluginSpotlight(cards: picks.map(card).toList())),
         ));
       }
+      if (community.isNotEmpty) {
+        parts.add(shelfOf('User submitted', community, meta: '${community.length}', key: ValueKey(searching && personal.isEmpty ? 'plugins-shelf-found' : 'plugins-shelf-user-submitted')));
+      }
       if (personal.isNotEmpty) {
         parts.add(Padding(
           key: ValueKey(searching ? 'plugins-shelf-found' : 'plugins-shelf-discover'),
           padding: EdgeInsets.only(top: picks.isEmpty ? gap : 24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (picks.isNotEmpty) MarketHeading(title: 'More plugins'.t),
+            if (picks.isNotEmpty || community.isNotEmpty) MarketHeading(title: 'More plugins'.t),
             cards(personal),
           ]),
         ));
@@ -785,7 +793,7 @@ class _PluginsPageState extends State<PluginsPage> {
     // The two shelves of plugins from other developers are named here: they are no PluginShelf of the app's.
     final title = switch (shelf) {
       _added => 'Added',
-      _store => 'From developers',
+      _store => 'User submitted',
       _dev => 'In development',
       _ => PluginShelf.values.byName(shelf).label,
     };

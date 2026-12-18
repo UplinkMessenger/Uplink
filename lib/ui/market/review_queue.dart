@@ -3,8 +3,8 @@
 /// with who sent it and what to look at first (a new plugin or an update, sent again after a note, what it can now do
 /// that its listed version can't, an unverified or blocked developer), and the reports.
 ///
-/// Marketplace › Review queue, with this device's review key and its retirement at the foot. Where the relay has signed
-/// the admin out it signs in right here, never by a link that takes the Marketplace away.
+/// Plugins › Plugin settings › Admin. In production a Team Uplink wallet
+/// delegates one visit to this device and signs each publication separately.
 library;
 
 import 'dart:async';
@@ -20,6 +20,9 @@ import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../market/market_api.dart';
+import '../../net/net.dart' show Net;
+import '../../wallet/wallet.dart';
+import '../../wallet/chains.dart' show shortAddress;
 import '../../market/market_models.dart';
 import '../../market/market_state.dart';
 import '../../l10n/words.dart';
@@ -60,12 +63,24 @@ class ReviewQueueScreen extends StatefulWidget {
 class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
   late final MarketApi _api = widget.api ?? MarketState.instance.api;
   ReviewQueue? _queue;
+  Timer? _poll;
   bool _loading = true;
   MarketError? _error;
+  String _view = 'open', _query = '';
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
+    final reviewer = _api.reviewer;
+    if (reviewer != null) {
+      _poll = Timer.periodic(const Duration(seconds: 40), (_) => unawaited(reviewer.roster.refresh()));
+    }
     unawaited(_read());
   }
 
@@ -91,6 +106,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
         _loading = false;
         _error = error;
         if (got != null) _queue = got;
+        if (error?.code == 'review_denied' || error?.code == 'team_unavailable') _queue = null;
       });
     }
     return error;
@@ -136,8 +152,15 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     if (mounted) toast(context, 'Retirement copied: keep it somewhere safe');
   }
 
-  Future<void> _open(ReviewRow r) async {
-    await push<void>(context, (_) => ReviewItemScreen(r.sid, api: _api, ask: widget.ask));
+  // An item and reports live on separate routes above the queue. Remove
+  // their contents too when the account changes or a roster check fails.
+  Future<void> _openPage(Widget page) async {
+    final reviewer = _api.reviewer;
+    await push<void>(context, (_) => reviewer == null ? page : ListenableBuilder(
+      listenable: Listenable.merge([Wallet.instance, Net.instance, reviewer.roster]),
+      builder: (context, _) => reviewer.active && MarketState.instance.api.signer?.id == _api.signer?.id
+          ? page : const GhostPage(title: 'Plugins', body: SizedBox.shrink()),
+    ));
     if (mounted) unawaited(_read());
   }
 
@@ -148,6 +171,21 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     final q = _queue;
     final error = _error;
     final children = <Widget>[];
+    final wallet = _api.reviewer?.address;
+    final team = wallet != null;
+    if (team) {
+      children.addAll([
+        PaneSection(children: [
+          SettingRow(
+            icon: AppIcon(Lucide.shieldCheck, size: 20, color: t.color('app-accent')),
+            label: 'Team Uplink',
+            hint: Text('Monad testnet · ${shortAddress(wallet)}'),
+            value: q == null ? null : Text('${q.waiting} to review'),
+          ),
+        ]),
+        gap,
+      ]);
+    }
     if (error?.code == 'no_identity') {
       children.add(MarketBlock(key: const ValueKey('market-review-who'), words: error!.message, icon: Lucide.keyRound));
     } else if (error?.code == 'not_admin') {
@@ -159,40 +197,83 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     } else if (q == null) {
       children.add(PaneSection(title: 'Waiting', children: BonedRow.many(4, face: t.lenOf('1.85rem'), label: 26, hint: 34, value: 8, press: true)));
     } else {
-      Widget row(ReviewRow r, {bool decided = false}) => SettingRow(
-            key: ValueKey('market-review-${r.sid}'),
-            icon: PluginTile(plugin: MarketFace.of(r.view), size: t.lenOf('1.85rem')),
-            label: '${r.name.ifEmpty(r.plugin)} ${r.version} · @${r.developer ?? '?'}',
-            hint: Text(decided ? '${submissionStatusWords(r.view)} · ${reviewRowHint(r, current: _currentOf(q, r.plugin))}' : reviewRowHint(r, current: _currentOf(q, r.plugin))),
-            value: Text(marketDate(decided ? r.view.updatedAt : r.view.submittedAt)),
-            onPress: () => unawaited(_open(r)),
-          );
+      Widget row(ReviewRow r, {bool decided = false}) {
+        final name = r.name.ifEmpty(r.plugin);
+        final author = '@${r.developer ?? '?'}';
+        final hints = [
+          if (team) author,
+          if (decided) submissionStatusWords(r.view),
+          reviewRowHint(r, current: _currentOf(q, r.plugin)),
+        ];
+        return SettingRow(
+          key: ValueKey('market-review-${r.sid}'),
+          icon: PluginTile(plugin: MarketFace.of(r.view), size: t.lenOf('1.85rem')),
+          label: team ? '$name ${r.version}' : '$name ${r.version} · $author',
+          hint: Text(hints.join(' · ')),
+          value: Text(marketDate(decided ? r.view.updatedAt : r.view.submittedAt)),
+          onPress: () => unawaited(_openPage(ReviewItemScreen(r.sid, api: _api, ask: widget.ask))),
+        );
+      }
+
+      if (team) {
+        children.addAll([
+          GlacierSegmentedControl(
+            ariaLabel: 'Review submissions', fullWidth: true, value: _view,
+            onValueChange: (view) => setState(() => _view = view),
+            options: [
+              GlacierSegmentedOption(value: 'open', label: Text('Open · ${q.open.length}')),
+              const GlacierSegmentedOption(value: 'recent', label: Text('Decided')),
+              GlacierSegmentedOption(value: 'reports', label: Text('Reports · ${q.reports}')),
+            ],
+          ),
+          if (_view != 'reports') ...[
+            SizedBox(height: t.space(3)),
+            GlacierSearchField(
+              key: const ValueKey('market-review-search'), value: _query, placeholder: 'Search plugins or developers',
+              onValueChange: (text) => setState(() => _query = text),
+            ),
+          ],
+          gap,
+        ]);
+      }
+      final query = _query.trim().toLowerCase();
+      bool matches(ReviewRow r) => '${r.name} ${r.plugin} @${r.developer} ${r.version}'.toLowerCase().contains(query);
+      final open = q.open.where(matches).toList();
+      final recent = q.recent.where(matches).toList();
       final groups = [
-        ('Waiting', [for (final r in q.open) if (r.status == 'submitted') r]),
-        ('In review', [for (final r in q.open) if (r.status == 'in_review') r]),
-        ('Changes asked for', [for (final r in q.open) if (r.status == 'changes_requested') r]),
+        ('Waiting', [for (final r in open) if (r.status == 'submitted') r]),
+        ('In review', [for (final r in open) if (r.status == 'in_review') r]),
+        (team ? 'Changes requested' : 'Changes asked for', [for (final r in open) if (r.status == 'changes_requested') r]),
       ];
-      if (q.open.isEmpty) {
+      if (team && _view != 'reports' && (_view == 'open' ? open : recent).isEmpty) {
+        children.addAll([MarketBlock(key: const ValueKey('market-review-empty'),
+          words: query.isNotEmpty ? 'No matching submissions.' : _view == 'open' ? 'All caught up. New submissions will appear here.' : 'No recent decisions.',
+          icon: query.isEmpty ? Lucide.circleCheck : Lucide.search), gap]);
+      } else if (!team && q.open.isEmpty) {
         children.addAll([PaneSection(children: [SettingRow(key: const ValueKey('market-review-empty'), icon: const AppIcon(Lucide.circleCheck, size: 18), label: 'Nothing waits for review.')]), gap]);
       }
-      for (final (title, rows) in groups) {
-        if (rows.isEmpty) continue;
-        children.addAll([PaneSection(title: title, children: [for (final r in rows) row(r)]), gap]);
+      if (_view == 'open') {
+        for (final (title, rows) in groups) {
+          if (rows.isEmpty) continue;
+          children.addAll([PaneSection(title: team ? '$title · ${rows.length}' : title, children: [for (final r in rows) row(r)]), gap]);
+        }
       }
-      children.addAll([
-        PaneSection(children: [
-          SettingRow(key: const ValueKey('market-review-reports'), icon: const AppIcon(Lucide.flag, size: 18), label: 'Reports · ${q.reports} open', onPress: () => unawaited(push<void>(context, (_) => ReportsScreen(api: _api, ask: widget.ask)))),
-          // Reports of people and messages (GMFB-40), sealed to this device's key.
-          SettingRow(key: const ValueKey('market-review-people-reports'), icon: const AppIcon(Lucide.userRound, size: 18), label: 'Reports of people · ${q.abuse} open', onPress: () => unawaited(push<void>(context, (_) => PeopleReportsScreen(api: _api, ask: widget.ask)))),
-        ]),
-        gap,
-      ]);
-      if (q.recent.isNotEmpty) children.addAll([PaneSection(title: 'Decided lately', children: [for (final r in q.recent) row(r, decided: true)]), gap]);
+      if (!team || _view == 'reports') {
+        children.addAll([
+          PaneSection(children: [
+            SettingRow(key: const ValueKey('market-review-reports'), icon: const AppIcon(Lucide.flag, size: 18), label: 'Reports · ${q.reports} open', onPress: () => unawaited(_openPage(ReportsScreen(api: _api, ask: widget.ask)))),
+            // Reports of people and messages (GMFB-40), sealed to this device's key.
+            if (!team || isReviewKey(_api.signer!.publicKey)) SettingRow(key: const ValueKey('market-review-people-reports'), icon: const AppIcon(Lucide.userRound, size: 18), label: 'Reports of people · ${q.abuse} open', onPress: () => unawaited(_openPage(PeopleReportsScreen(api: _api, ask: widget.ask)))),
+          ]),
+          gap,
+        ]);
+      }
+      if ((!team || _view == 'recent') && recent.isNotEmpty) children.addAll([PaneSection(title: 'Decided lately', children: [for (final r in recent) row(r, decided: true)]), gap]);
       if (error != null) children.insertAll(0, [PaneSection(children: [SettingRow(icon: const AppIcon(Lucide.globe, size: 18), label: error.message)]), gap]);
     }
     // The key this device signs approvals with, and its retirement, made to keep (where Settings › Admin had them).
     final signer = _api.signer;
-    if (signer != null) {
+    if (signer != null && !team) {
       children.add(PaneSection(key: const ValueKey('market-review-key-section'), children: [
         SettingRow(key: const ValueKey('market-review-key'), icon: const AppIcon(Lucide.keyRound, size: 18), label: 'This device\'s review key', hint: Text(_keyHint(signer)), onPress: () => unawaited(_copyKey(signer))),
         SettingRow(key: const ValueKey('market-review-retire'), icon: const AppIcon(Lucide.archive, size: 18), label: 'Make a retirement for this key', hint: const Tr('Signed by this key, copied to keep offline. Nothing is sent.'), onPress: () => unawaited(_retire(signer))),
@@ -200,13 +281,13 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     }
     return GhostPage(
       key: const ValueKey('market-review'),
-      title: 'Review queue',
-      titleWidget: SettingsTitle('Review queue'.t), rule: true,
+      title: team ? 'Admin' : 'Review queue',
+      titleWidget: SettingsTitle(team ? 'Admin'.t : 'Review queue'.t), rule: true,
       actions: [IconTap(key: const ValueKey('market-review-refresh'), icon: Lucide.refreshCw, label: 'Refresh', onPressed: _loading ? null : () => unawaited(_read()))],
-      body: ListView(
+      body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 800), child: ListView(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
         children: children,
-      ),
+      ))),
     );
   }
 }

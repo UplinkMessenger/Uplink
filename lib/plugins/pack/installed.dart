@@ -15,6 +15,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import '../../app_state.dart';
+import '../../market/team_uplink.dart';
 import '../../desktop/store.dart' show DeskStore;
 import '../../sms.dart';
 import '../plugin.dart';
@@ -149,8 +150,9 @@ class PackNotice {
 class InstalledPlugins extends ChangeNotifier {
   /// Nothing is read or written here: [load] reads the folder, and a test puts its own here (a temp [root], its own
   /// [reviewKeys]) without touching the installed app's.
-  InstalledPlugins({Directory? root, PluginRegistry? registry, List<String>? reviewKeys, bool? storeAllowed, bool? devAllowed, HttpClient Function()? http, Future<bool> Function(String url)? openLink, DateTime Function()? now})
-      : _root = root,
+  InstalledPlugins({Directory? root, TeamRoster? team, PluginRegistry? registry, List<String>? reviewKeys, bool? storeAllowed, bool? devAllowed, HttpClient Function()? http, Future<bool> Function(String url)? openLink, DateTime Function()? now})
+      : team = team ?? TeamRoster(),
+        _root = root,
         _registry = registry,
         _reviewKeys = reviewKeys,
         _storeAllowed = storeAllowed,
@@ -191,6 +193,10 @@ class InstalledPlugins extends ChangeNotifier {
 
   /// The review keys whose approvals install: the ones given (a test's), else this build's.
   List<String> get reviewKeys => _reviewKeys ?? marketReviewKeys;
+
+  // Keep P-256 encryption recipients for abuse reports separate from wallets.
+  final TeamRoster team;
+  List<String> get trustedReviewers => [...reviewKeys, ...team.admins];
 
   /// Pinned keys retired by a verified PackRetirement.
   Set<String> get retiredKeys => {for (final k in _retired.keys) if (reviewKeys.contains(k)) k};
@@ -477,7 +483,8 @@ class InstalledPlugins extends ChangeNotifier {
   /// other fails at once, as verifyRevocation would have it), each once however often it is sent, and never one that
   /// failed before.
   Future<(List<PackRevocation>, List<PackRetirement>)> _check(List<Object?> revs, List<Object?> rets) async {
-    final keys = reviewKeys;
+    if (revs.any((r) => r is Map && r['v'] == 2)) await team.refresh();
+    final keys = trustedReviewers;
     final seen = <String>{};
     final fresh = <PackRevocation>[], retirements = <PackRetirement>[];
     final freshMarks = <String>[], retirementMarks = <String>[];
@@ -601,7 +608,8 @@ class InstalledPlugins extends ChangeNotifier {
     }
     // Every copy still standing after checks 1 to 5 has its approval checked, all at once.
     final asked = [for (final (_, copies) in packs) for (final c in copies) if (c.problem == null) c];
-    final held = await _approvalsHold([for (final c in asked) (c.approval!, c.id, c.version, c.sha256!)], reviewKeys, retiredKeys);
+    if (asked.any((c) => c.approval!.v == 2)) await team.refresh();
+    final held = await _approvalsHold([for (final c in asked) (c.approval!, c.id, c.version, c.sha256!)], trustedReviewers, retiredKeys);
     for (var i = 0; i < asked.length; i++) {
       final (signed, trusted) = held[i];
       final c = asked[i];
@@ -881,7 +889,8 @@ class InstalledPlugins extends ChangeNotifier {
     if (pack.icon == null) return PackOutcome.failed('invalid', 'It has no icon, which every plugin from the Marketplace has.', issues: parse.issues);
     if (!_sameBytes(parse.canonical!, bytes)) return const PackOutcome.failed('not_canonical', 'This copy isn\'t written as the Marketplace writes a plugin.');
     if (pack.id != approval.plugin || pack.version != approval.version) return const PackOutcome.failed('bad_approval', 'Its review is for another plugin or another version.');
-    final (signed, trusted) = (await _approvalsHold([(approval, pack.id, pack.version, sha256)], reviewKeys, retiredKeys)).single;
+    if (approval.v == 2) await team.refresh(force: true);
+    final (signed, trusted) = (await _approvalsHold([(approval, pack.id, pack.version, sha256)], trustedReviewers, retiredKeys)).single;
     if (!signed) return const PackOutcome.failed('bad_approval', 'Its review doesn\'t check out.');
     if (!trusted) return const PackOutcome.failed('untrusted_key', 'This version of Uplink can\'t check its review. An update may fix it.');
     if (_dev.containsKey(pack.id)) return PackOutcome.failed('id_installed', 'Your development copy of ${pack.name} is loaded. Remove it in Settings › Developer first.');
@@ -1454,7 +1463,7 @@ String _cut(String s, int n) {
 
 // Whether each withdrawal (first list) and each retirement (second) verifies, in the order given.
 List<List<bool>> _verifyBatch(List<String> keys, List<Map<String, Object?>> revs, List<Map<String, Object?>> rets) => [
-      [for (final r in revs) verifyRevocation(PackRevocation.fromJson(r), keys: keys)],
+      [for (final r in revs) verifyMarketRevocation(PackRevocation.fromJson(r), keys: keys)],
       [for (final r in rets) verifyRetirement(PackRetirement.fromJson(r))],
     ];
 
@@ -1463,6 +1472,6 @@ List<bool> _signedBatch(List<Map<String, Object?>> approvals, List<List<String>>
       for (var i = 0; i < approvals.length; i++)
         () {
           final a = PackApproval.fromJson(approvals[i]);
-          return verifyApproval(a, plugin: ids[i][0], version: ids[i][1], sha256: ids[i][2], keys: [a.key]);
+          return verifyMarketApproval(a, plugin: ids[i][0], version: ids[i][1], sha256: ids[i][2], keys: [a.key]);
         }(),
     ];

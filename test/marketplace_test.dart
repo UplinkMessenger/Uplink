@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
@@ -11,6 +12,11 @@ import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_state.dart';
+import 'package:ghost_messaging/me/name_chain.dart';
+import 'package:ghost_messaging/market/team_protocol.dart';
+import 'package:ghost_messaging/wallet/wallet.dart';
+import 'package:ghost_messaging/wallet/chains.dart';
+import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
@@ -47,6 +53,24 @@ Map<String, String> _wordsOf(String lang) {
   };
 }
 
+class _ReviewerWallet extends Wallet {
+  final key = OwnWallet.fromSeed(List.filled(64, 4));
+  bool connected = true;
+  @override
+  Future<void> load() async {}
+  @override
+  List<WalletChain> get chains => connected ? [OwnChain.chain] : [];
+  @override
+  String addressOn(WalletChain chain) => key.address;
+  @override
+  Future<WalletSignature> signMessage(String text) async => WalletSignature(chain: OwnChain.chain, address: key.address, signature: key.signText(text));
+
+  void disconnectForTest() {
+    connected = false;
+    notifyListeners();
+  }
+}
+
 void main() {
   late Directory dir;
   InstalledPlugins? installed;
@@ -76,6 +100,23 @@ void main() {
     PluginRegistry.instance = oldRegistry;
     dir.deleteSync(recursive: true);
   });
+
+  _ReviewerWallet connectTeamWallet() {
+    final oldWallet = Wallet.instance, oldRpc = NameChain.straight;
+    addTearDown(() {
+      Wallet.instance = oldWallet;
+      NameChain.straight = oldRpc;
+    });
+    final wallet = _ReviewerWallet();
+    Wallet.instance = wallet;
+    NameChain.straight = (url, body) async {
+      final request = jsonDecode(body);
+      expect(request['params'][0]['to'], TeamProtocol.contract);
+      final data = [10143, 64, 1].map((i) => i.toRadixString(16).padLeft(64, '0')).join();
+      return (status: 200, body: jsonEncode({'result': '0x$data${wallet.key.address.substring(2).padLeft(64, '0')}'}));
+    };
+    return wallet;
+  }
 
   AppShellState shell() => AppShellState.live!;
 
@@ -531,8 +572,20 @@ void main() {
     await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'matt'), ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     await settle(tester);
+    expect(marketOffered('review', state), isFalse, reason: 'a username is not an admin grant');
+    final wallet = connectTeamWallet();
+    await tester.tap(_key('market-tools'));
+    await settle(tester);
     expect(_key('market-row-review'), findsOneWidget);
     expect(marketOffered('review', state), isTrue);
+    expect(_key('market-web-code'), findsOneWidget);
+    await tester.tap(_key('market-row-review'));
+    await settle(tester);
+    expect(_key('market-review'), findsOneWidget);
+    expect(relay.asked.last.headers[TeamProtocol.header], isNotEmpty);
+    wallet.disconnectForTest();
+    await settle(tester);
+    expect(_key('market-review'), findsNothing);
     // A computer that follows its phone has no identity of its own: no review from there.
     MarketState.instance = MarketState(api: () => MarketApi(hubUrl: 'https://relay.test', transport: relay.call), cache: dir);
     expect(marketOffered('review', state), isFalse);
@@ -851,9 +904,10 @@ void main() {
     expect(shell().settingsSection.value, 'plugins');
     expect(_key('market-mine'), findsOneWidget);
     expect(find.descendant(of: _key('market-mine-marked'), matching: _key('market-mine-$sid')), findsOneWidget);
-    // The Review queue, for the admin, reads its queue in the pane.
-    state.setFlag('dev_mode', true);
-    await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'matt'), ValueNotifier(0), () => null));
+    // A contract-approved wallet does not depend on a username or developer mode.
+    state.setFlag('dev_mode', false);
+    connectTeamWallet();
+    await InstalledPlugins.instance.team.refresh();
     await settle(tester);
     shell().plugins(section: 'review');
     await settle(tester);

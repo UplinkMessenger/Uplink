@@ -1,6 +1,4 @@
-/// The Marketplace's admin sign-in: the review queue, the reports and a submission ask for it where the relay has signed
-/// the admin out. Settings › Admin, where it began (Matt, 2026-11-19), was taken out on 2026-12-10 with Stardust on the
-/// chain; plugin review stays in Marketplace › Review queue.
+/// Sealed abuse reports retain their own sign-in. Plugin review uses Team Uplink.
 library;
 
 import 'package:flutter/services.dart' show TextCapitalization;
@@ -8,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
+import '../../market/team_uplink.dart';
+import '../../plugins/pack/installed.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../kit/semantic_colors.dart';
@@ -15,15 +15,14 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
 
-/// Whether Marketplace › Review queue is offered: developer mode on, and this is Matt's account.
-bool adminOfferedFor(AppState app) => app.flag('dev_mode', fallback: false) && adminNames.contains(Me.instance.username);
+/// No developer flag, username or local address allowlist grants review access.
+bool adminOfferedFor(AppState app) {
+  final address = reviewWallet();
+  return address != null && InstalledPlugins.instance.team.admins.contains(address);
+}
 
-/// The Uplink usernames the review queue is offered to (the relay's GHOST_ADMIN_NAMES says who it answers).
-const adminNames = {'matt'};
-
-/// The admin sign-in (the admin username and password over this device's hub, only for @matt's account): the review
-/// queue's and a submission's when the relay has signed the admin out (it restarted, or the sign-in is older than the
-/// half hour an approval needs), so the reviewer signs in where they are and loses nothing.
+/// The separate hub sign-in for sealed reports. Plugin review access is
+/// checked through the wallet and never granted by this form.
 class AdminSignIn extends StatefulWidget {
   const AdminSignIn({super.key, required this.onDone, this.ask});
 

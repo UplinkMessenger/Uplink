@@ -8,6 +8,9 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_state.dart';
+import 'package:ghost_messaging/market/team_protocol.dart';
+import 'package:ghost_messaging/market/team_uplink.dart';
+import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
@@ -163,6 +166,33 @@ void main() {
     expect(_key('market-review-key'), findsNothing);
     expect(_key('market-review-retire'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Sign and publish sends a wallet approval for the inspected package and a device delegation', (tester) async {
+    await ready(keys: const []);
+    final wallet = OwnWallet.fromSeed(List.filled(64, 7));
+    final address = wallet.address.toLowerCase();
+    final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
+    final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
+    final signatures = <String>[];
+    final team = TeamReviewer(address, roster, current: () => address, sign: (text) async {
+      signatures.add(text);
+      return wallet.signText(text);
+    });
+    final sid = relay.store.put(bills());
+    await show(tester, ReviewItemScreen(sid, api: api.forReview(team)));
+    expect(find.text('Sign and publish'), findsOneWidget);
+    expect(pressable(tester, 'market-review-approve'), isTrue);
+    await tester.tap(_key('market-review-approve'));
+    await settle(tester);
+    final approval = PackApproval.fromJson(relay.store.decided.single['approval'] as Map);
+    final sha = sha256Hex(bills());
+    expect(approval.v, 2);
+    expect(verifyMarketApproval(approval, plugin: 'mybills', version: '1.0.0', sha256: sha, keys: [address]), isTrue);
+    expect(signatures, hasLength(2));
+    expect(signatures.first, contains('Device $adminKey'));
+    expect(signatures.last, TeamProtocol.approve('mybills', '1.0.0', sha));
+    expect(find.text('Approved and listed'), findsOneWidget);
   });
 
   testWidgets('the queue: signed out by the relay it signs in right there, then reads the queue', (tester) async {

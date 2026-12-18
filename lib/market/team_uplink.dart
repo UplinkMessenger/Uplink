@@ -1,0 +1,109 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import '../me/name_chain.dart';
+import '../net/hub_carrier.dart' show NetSigner;
+import '../plugins/pack/review.dart';
+import '../wallet/wallet.dart';
+import 'team_protocol.dart';
+
+/// The same direct RPC path as on-chain usernames. Only the contract address
+/// leaves the device. No wallet address or membership result is persisted.
+class TeamRoster extends ChangeNotifier {
+  TeamRoster({Future<String> Function()? read}) : _read = read ?? _direct;
+  final Future<String> Function() _read;
+  static Future<String> _direct() async =>
+      await NameChain.direct().call('eth_call', [
+            {'to': TeamProtocol.contract, 'data': TeamProtocol.call},
+            'latest',
+          ])
+          as String;
+
+  List<String> _admins = const [];
+  final _age = Stopwatch();
+  Future<void>? _reading;
+
+  List<String> get admins => _age.isRunning && _age.elapsed < const Duration(minutes: 1) ? _admins : const [];
+
+  Future<void> refresh({bool force = false}) {
+    if (!force && _age.isRunning && _age.elapsed < const Duration(seconds: 30)) return Future.value();
+    return _reading ??= _refresh().whenComplete(() => _reading = null);
+  }
+
+  Future<void> _refresh() async {
+    try {
+      _admins = TeamProtocol.decode(await _read().timeout(NameChain.wait));
+      _age
+        ..reset()
+        ..start();
+    } catch (_) {
+      _admins = const [];
+      _age.stop();
+    }
+    notifyListeners();
+  }
+}
+
+/// The active account used by Wallet.signMessage, including a connected wallet.
+String? reviewWallet() {
+  final wallet = Wallet.instance;
+  final chain = wallet.chains.firstOrNull;
+  return chain == null ? null : wallet.addressOn(chain)?.toLowerCase();
+}
+
+/// One visit to Admin. The wallet grants this particular hub key queue access,
+/// then signs each publication or withdrawal separately, including its hash.
+class TeamReviewer {
+  TeamReviewer(this.address, this.roster, {String? Function()? current, Future<String> Function(String)? sign})
+    : _current = current ?? reviewWallet,
+      _sign = sign ?? _walletSign;
+
+  final String address;
+  final TeamRoster roster;
+  final String? Function() _current;
+  final Future<String> Function(String) _sign;
+  static Future<String> _walletSign(String words) async => (await Wallet.instance.signMessage(words)).signature;
+  bool get active => _current() == address && roster.admins.contains(address);
+
+  Future<String> _signed(String words) async {
+    if (!active) throw const WalletError('Check your Team Uplink wallet and reopen Admin.');
+    final signature = (await _sign(words)).toLowerCase();
+    if (!active || !walletSigned(address, words, signature)) throw const WalletError('The signature did not match this wallet.');
+    return signature;
+  }
+
+  String? _proof, _device;
+  DateTime? _issued;
+  Future<String>? _pending;
+  Future<String> proof(NetSigner signer, DateTime now) async {
+    final key = base64Encode(signer.publicKey);
+    if (_device != null && _device != key) throw const WalletError('Your identity changed. Reopen Admin.');
+    _device = key;
+    await roster.refresh();
+    if (!active) throw const WalletError('Could not confirm Team Uplink membership.');
+    if (_proof != null && now.difference(_issued!) < TeamProtocol.lifetime - const Duration(minutes: 1)) return _proof!;
+    return _pending ??= _delegate(key, now).whenComplete(() => _pending = null);
+  }
+
+  Future<String> _delegate(String key, DateTime now) async {
+    final at = now.millisecondsSinceEpoch;
+    final sig = await _signed(TeamProtocol.access(key, at));
+    _issued = now;
+    return _proof = '$at.$sig';
+  }
+
+  Future<PackApproval> approve(String id, String version, String sha) async {
+    await roster.refresh(force: true);
+    final sig = await _signed(TeamProtocol.approve(id, version, sha));
+    return PackApproval(v: 2, plugin: id, version: version, sha256: sha, key: address, sig: sig, at: DateTime.now().millisecondsSinceEpoch);
+  }
+
+  Future<PackRevocation> revoke(String id, String sha, String why) async {
+    await roster.refresh(force: true);
+    final at = DateTime.now().millisecondsSinceEpoch;
+    final sig = await _signed(TeamProtocol.revoke(id, sha, at, why));
+    return PackRevocation(v: 2, plugin: id, sha256: sha, key: address, sig: sig, at: at, why: why);
+  }
+}

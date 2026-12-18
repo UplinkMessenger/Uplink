@@ -7,6 +7,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_models.dart';
 import 'package:ghost_messaging/market/market_state.dart';
+import 'package:ghost_messaging/market/team_protocol.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
@@ -453,7 +454,14 @@ class FakeMarketStore {
             s['status'] = 'in_review';
           case 'approve':
             final a = d['approval'] as Map;
-            if (a['key'] != headers['x-ghost-key'] || a['sha256'] != s['sha256'] || a['plugin'] != s['plugin'] || a['version'] != s['version']) return json(400, {'ok': false, 'error': 'bad_approval', 'message': 'The approval\'s signature or its words don\'t match this plugin.'});
+            final proof = headers[TeamProtocol.header]?.split('.');
+            final at = proof == null || proof.length != 2 ? null : int.tryParse(proof.first);
+            final signed = a['v'] == 2
+                ? at != null &&
+                    walletSigned(a['key'], TeamProtocol.access(headers['x-ghost-key']!, at), proof!.last) &&
+                    verifyMarketApproval(PackApproval.fromJson(a), plugin: s['plugin'] as String, version: s['version'] as String, sha256: s['sha256'] as String, keys: [a['key']])
+                : a['key'] == headers['x-ghost-key'];
+            if (!signed || a['sha256'] != s['sha256'] || a['plugin'] != s['plugin'] || a['version'] != s['version']) return json(400, {'ok': false, 'error': 'bad_approval', 'message': 'The approval\'s signature or its words don\'t match this plugin.'});
             _approve(s['sid'] as String);
             for (final r in (d['revokes'] as List? ?? const [])) {
               final sha = (r as Map)['sha256'];

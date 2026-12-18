@@ -8,7 +8,7 @@ import {orbitLetter,newsletter} from './letters.mjs';
 import {caverns,cavern} from './cavern.mjs';
 import {underground} from './core.mjs';
 
-export const pages = ['/', '/calls/', '/inbox/', '/desktop/', '/download/', '/partners/',
+export const pages = ['/', '/calls/', '/inbox/', '/desktop/', '/plugins/', '/download/', '/partners/',
   '/relays/', '/security/', '/audit/', '/provenance/', '/provenance/audits/', '/provenance/contracts/'];
 
 // Extract the original interactive components intact. Fail the build if their
@@ -116,7 +116,7 @@ export function render(html, d, path, review, motion, frame) {
   const inside = d.id === 'atlas' ? '#top' : '#inside';
   const jump = `<a class="rd-jump" href="/${inside}">App tour</a>`;
   const callPath = publish ? '/calls/#call' : orbitPreview ? 'https://uplinkmessenger.com/#call' : '/#call';
-  const more = `<a href="/#${orbitPreview?'sky-chat':'live'}">Live chat</a><a href="${callPath}">Try a call</a><a href="/#features">Feature demos</a>`
+  const more = `<a href="/#${orbitPreview?'sky-chat':'live'}">Live chat</a><a href="${callPath}">Try a call</a><a href="/#features">Feature demos</a><a href="/plugins/">Plugins</a>`
     + (orbitPreview?'<a href="/#sdk">Chat SDK</a>':'');
   if(home) {
     const main = slice(html, '<main>', '</main>');
@@ -143,6 +143,7 @@ export function render(html, d, path, review, motion, frame) {
     .replace('aria-label="Sections">', 'aria-label="Sections">'+jump)
     .replace(/<div class="pv-mega-p">/, '$&'+more)
     .replace(/id="pv-drawer" hidden><div class="u-wrap">/, '$&'+jump+more)
+    .replace(/<div><b>Uplink<\/b>(?!<a href="\/plugins\/")/, '$&<a href="/plugins/">Plugins</a>')
     .replace('<span>Get Uplink</span>',`<span>${icon('download')} Get Uplink</span>`)
     .replace(/href="\/(#[\w-]+)"/g,home?'href="$1"':'href="/$1"');
   if(!d.quiet) {
