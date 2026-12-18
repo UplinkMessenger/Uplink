@@ -1,5 +1,7 @@
 import '../chat_map_data.dart';
 import 'sidebar_typing.dart';
+import '../vault/host.dart' show vaultPlugin;
+import '../vault/vault_screen.dart' show openVault;
 import 'dart:async';
 import 'command_palette.dart' show ChatSearch;
 import 'media_menu.dart';
@@ -2513,6 +2515,35 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         'kind': ?kind, 'reply': reply, 'acceptance': 'adapter',
       }, () => InboxNetwork.accepted(send));
 
+  /// Send separately so a secret never becomes a draft or joins a queued attachment.
+  Future<void> _shareVault() async {
+    final network = _n;
+    final chat = widget.chatId;
+    final thread = widget.thread;
+    // Linked chats may switch destinations automatically on an incoming message.
+    final merged = network is MergedChats ? network : null;
+    final target = merged?.target(chat);
+    final member = merged?.membersOf(chat).where((m) => m.address == target).firstOrNull;
+    if (network is ClaudeNetwork || member?.network is ClaudeNetwork || (merged != null && member == null)) return;
+    final account = (member?.network ?? network).account;
+    await openVault(context, chat: (
+      destination: '${widget.title} (${network.name})',
+      unencrypted: false,
+      send: (value) async {
+        if (!mounted || !identical(_n, network) || widget.chatId != chat ||
+            widget.thread != thread || _sendingFiles || merged?.target(chat) != target ||
+            (member?.network ?? network).account != account) {
+          throw StateError('Chat changed');
+        }
+        if (thread == null) {
+          await network.send(chat, value);
+        } else {
+          await network.replyInThread(chat, thread, value);
+        }
+      },
+    ));
+  }
+
   /// Sends what is waiting: the files with the words as their caption, else the words, as a reply where one is being
   /// written.
   Future<void> _send() async {
@@ -2635,6 +2666,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         }
         final buttons = composerButtons(
           t,
+          onVault: _editing == null && !_sendingFiles && _n is! ClaudeNetwork &&
+              vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
           hasSomething: _text.text.isNotEmpty || _files.isNotEmpty,
           onAttach: files && _files.length < 10 ? _attach : null,
           onSticker: files && widget.thread == null && _n.canSendStickers && _files.isEmpty && !_sendingFiles ? _sticker : null,

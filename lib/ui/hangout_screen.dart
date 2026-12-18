@@ -1,4 +1,6 @@
 import '../chat_map_data.dart';
+import '../vault/host.dart' show vaultPlugin;
+import '../vault/vault_screen.dart' show openVault;
 import '../composer_handoff.dart';
 import '../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, CircleWelcome, SystemNoteKind, slowModeLabel, slowModeLeft;
 import 'package:flutter/foundation.dart' show listEquals;
@@ -3945,6 +3947,21 @@ class SpaceComposerState extends State<SpaceComposer> {
         final add = _editing == null ? _plusAction(canPick, polls: polls) : null;
         final buttons = composerButtons(
           t,
+          onVault: _editing == null && !waiting && vaultPlugin(AppState.of(context)) != null ? () {
+            final thread = widget.thread;
+            openVault(context, chat: (
+              destination: 'everyone in ${room.channel.name}',
+              unencrypted: false,
+              send: (value) async {
+                if (!mounted || !identical(widget.room, room) || widget.thread != thread ||
+                    room.outOfBlend || _slowLeft > Duration.zero ||
+                    !spaceMayWrite(room, circles: widget.circles, thread: thread) ||
+                    room.automodRefuses(value) != null || !room.send(value, thread: thread)) {
+                  throw StateError('Cannot send to space');
+                }
+              },
+            ));
+          } : null,
           hasSomething: _text.text.isNotEmpty || _picked.isNotEmpty,
           onAttach: add,
           attachmentMenu: polls,

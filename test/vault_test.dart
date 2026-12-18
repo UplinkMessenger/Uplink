@@ -16,6 +16,7 @@ import 'package:ghost_messaging/desktop/system_vault.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'app_lock_test.dart' as locks show MemoryStore;
 import 'support/plugin_modules.dart';
 import 'support/list_harness.dart';
 
@@ -28,10 +29,14 @@ class _Buddies extends Fake implements Buddies {
 
 class _Biometrics extends AppLockPlatform {
   bool accepts = false;
+  VoidCallback? onPrompt;
   @override
   Future<bool> canBiometric() async => true;
   @override
-  Future<bool> askBiometric(String reason) async => accepts;
+  Future<bool> askBiometric(String reason) async {
+    onPrompt?.call();
+    return accepts;
+  }
 }
 
 void main() {
@@ -303,7 +308,14 @@ void main() {
     InstalledPlugins.instance = InstalledPlugins(
       root: Directory('${root.path}/plugins'),
     );
-    AppLock.instance = AppLock(platform: device);
+    AppLock.instance = AppLock(
+      platform: device,
+      store: locks.MemoryStore(),
+      hasher: PinHash.here,
+      memoryKiB: 16,
+      passes: 1,
+      timers: false,
+    );
     Net.instance.id = account;
     Buddies.instance = _Buddies(account);
     MacPlatform.useSystemVaultForTest = true;
@@ -358,7 +370,16 @@ void main() {
       );
     }
 
+    device.onPrompt = () => tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.inactive,
+    );
     await tester.tap(find.text('Unlock Vault'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Checking…'), findsOneWidget);
+    expect(find.text('Add an item'), findsNothing);
+    device.onPrompt = null;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await until('Add an item');
     await tester.tap(find.text('Add an item'));
     await until('Save item');
@@ -382,6 +403,74 @@ void main() {
     await tester.pump();
     expect(find.text(password), findsNothing);
     expect(find.text('Vault locked'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(const SizedBox());
+
+    // Exercise a real route and grant. The confirmation never renders the value.
+    final sent = <String>[];
+    await pumpScreen(
+      tester,
+      sheet,
+      Builder(
+        builder: (context) => GestureDetector(
+          onTap: () => openVault(
+            context,
+            chat: (
+              destination: 'Test SMS',
+              unencrypted: true,
+              send: (value) async {
+                sent.add(value);
+              },
+            ),
+          ),
+          child: const Text('Open sharing'),
+        ),
+      ),
+      app,
+      size: const Size(390, 960),
+      theme: 'dark',
+    );
+    await tester.tap(find.text('Open sharing'));
+    await settle(tester);
+    await tester.tap(find.text('Unlock Vault'));
+    await until('My vault sample');
+    await tester.tap(find.text('My vault sample'));
+    await tester.pump();
+    expect(find.textContaining('unencrypted chat'), findsOneWidget);
+    expect(find.textContaining('Test SMS'), findsOneWidget);
+    expect(find.text(password), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    expect(sent, isEmpty);
+    await tester.tap(find.text('My vault sample'));
+    await tester.pump();
+    await tester.tap(find.text('Send anyway'));
+    await settle(tester);
+    expect(sent, [password]);
+    expect(find.text('Open sharing'), findsOneWidget);
+
+    // A configured PIN remains usable even when the biometric prompt fails.
+    await AppLock.instance.setPin('4829');
+    device.accepts = false;
+    await tester.tap(find.text('Open sharing'));
+    await settle(tester);
+    await tester.tap(find.text('Unlock Vault'));
+    await tester.pump();
+    await tester.tap(find.text('Use Uplink PIN'));
+    await settle(tester);
+    for (final digit in '4829'.split('')) {
+      await tester.tap(find.byKey(ValueKey('pin-key-$digit')));
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(const ValueKey('pin-submit')));
+    await settle(tester);
+    await until('My vault sample');
+    await tester.tap(find.text('My vault sample'));
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(find.text('Send anyway'), findsNothing);
+    expect(sent, [password]);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpWidget(const SizedBox());
   });

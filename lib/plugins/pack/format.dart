@@ -71,6 +71,7 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
   if (pack.core == CoreFeature.vault) {
     return const [
       PluginReach(Lucide.lockKeyhole, 'Opens Uplink Vault', 'Uplink keeps encrypted items on this device. The plugin receives no credentials, messages or keys.'),
+      PluginReach(Lucide.send, 'Send a secret as a message', 'After you confirm, Uplink can send one value in a chat. Ordinary messages may be unencrypted and cannot be revoked from Vault.'),
       PluginReach(Lucide.shieldCheck, 'Shares with verified friends', 'While your Vault is open, Uplink answers requests for items you shared. A friend can keep a copy.'),
     ];
   }
@@ -134,7 +135,7 @@ List<String> packAdds(PluginPack pack, {String? here}) {
   if (pack.spaces.isNotEmpty) return ['Workspace sidebar · ${pack.spaces.join(', ')}'];
   if (pack.core == CoreFeature.drop) return const ['Drop in Plugin settings', 'Drop in the friend attachment menu', 'Receive Drop keyboard shortcut'];
   if (pack.core == CoreFeature.sharelocation) return const ['Share Location pin in the friend chatbar', 'Recent pins in Plugin settings'];
-  if (pack.core == CoreFeature.vault) return const ['Uplink Vault in Plugin settings', 'Share secret in a verified friend chat'];
+  if (pack.core == CoreFeature.vault) return const ['Uplink Vault in Plugin settings', 'Share secret in the chat bar'];
   if (pack.effects != null) return const ['Typing effects in chats'];
   if (pack.tool case final tool?) {
     return [

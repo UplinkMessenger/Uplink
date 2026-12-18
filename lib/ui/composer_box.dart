@@ -564,6 +564,7 @@ class _ComposerAdd extends StatelessWidget {
   Widget? send,
   VoidCallback? onSendMenu,
   bool attachmentMenu = false,
+  VoidCallback? onVault,
   List<Widget> extra = const [],
   bool stickers = true,
   bool voice = true,
@@ -575,6 +576,7 @@ class _ComposerAdd extends StatelessWidget {
   final sendTap = send ?? IconTap(key: const ValueKey('composer-send'), icon: t.graphite ? Lucide.send : Lucide.arrowUp, label: 'Send', filled: true, size: 19, box: box, onPressed: ready);
   final sendButton = send != null || onSendMenu == null || ready == null ? sendTap : MenuTarget(open: onSendMenu, child: GestureDetector(key: const ValueKey('composer-send-hold'), onLongPress: onSendMenu, child: sendTap));
   final actions = <Widget>[
+    if (onVault != null) tap(_vaultSafe, 'Share secret', onVault, key: 'composer-vault'),
     ...extra,
     if (emoji) tap(LucideMore.smile, 'Emoji', onEmoji, key: 'composer-emoji'),
     if (stickers) tap(Lucide.sticker, 'Stickers', onSticker, key: 'composer-stickers'),
@@ -588,3 +590,10 @@ class _ComposerAdd extends StatelessWidget {
     below: actions,
   );
 }
+
+const _vaultSafe = LucideIcon('vault-safe', [
+  'M5 3H19Q21 3 21 5V18Q21 20 19 20H5Q3 20 3 18V5Q3 3 5 3Z',
+  'M6 20V22M18 20V22M17 9V14',
+  'M13 11.5A3.5 3.5 0 1 1 6 11.5A3.5 3.5 0 1 1 13 11.5Z',
+  'M9.5 8V10M6.5 13.25L8.2 12.25M12.5 13.25L10.8 12.25',
+], []);

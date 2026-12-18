@@ -870,6 +870,39 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     setState(() => _folded = Folded(messages: _folded.messages.where((x) => x.key != m.key).toList(), reactions: _folded.reactions));
   }
 
+  /// Send separately so a secret never becomes a draft or joins a queued attachment.
+  Future<void> _shareVault() async {
+    final buddy = _soulsFriend;
+    if (buddy != null) {
+      await openVault(context, friend: buddy);
+      return;
+    }
+    final target = _scheduleTarget;
+    if (target == null || (!_isGhost && _byName)) return;
+    final addresses = [for (final p in _people) p.address];
+    final thread = widget.thread;
+    final encryption = (_e2e.on, _e2e.id);
+    int? sent;
+    await openVault(context, chat: (
+      destination: _isGhost ? 'group: ${target.who}' : addresses.join(', '),
+      unencrypted: !_isGhost && !_e2e.on,
+      send: (value) async {
+        if (!mounted || widget.thread != thread || _scheduleTarget != target ||
+            _closed != null || _notes || _sending || encryption != (_e2e.on, _e2e.id) ||
+            !listEquals(addresses, [for (final p in _people) p.address])) {
+          throw StateError('Chat changed');
+        }
+        if (_isGhost) {
+          await _sendWords(value);
+        } else {
+          if (addresses.any(UsernameChats.isUsername)) throw StateError('Chat changed');
+          sent = await Sms.instance.send(addresses, value);
+        }
+      },
+    ));
+    if (mounted && widget.thread == thread && sent != null) _follow(sent!);
+  }
+
   /// Send: what is written and the pictures picked go, drawn at once as sending. If nothing went, the words and
   /// pictures are put back in the composer.
   Future<void> _send() async {
@@ -2665,6 +2698,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               send: editing ? IconTap(key: const ValueKey('composer-send'), icon: Lucide.check, label: 'Save edit', filled: true, size: 16, box: composerButtonSize(t), onPressed: canSend ? _saveEdit : null) : null,
               onSendMenu: editing || _replying != null || _attachments.isNotEmpty || _scheduleTarget == null || _text.text.trim().isEmpty ? null : _sendMenu,
               // The Wallet plugin's wallet, in a chat with a friend: its panel of balances, Send and Request.
+              onVault: !editing && !_notes && !_sending && _scheduleTarget != null &&
+                  (_isGhost || !_byName || _soulsFriend != null) && vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
               extra: [
                 if (_soulsFriend case final buddy? when !editing && !_notes && transferPlugin(AppState.of(context), location: true) != null)
                   IconTap(key: const ValueKey('composer-share-location'), icon: Lucide.mapPin, label: 'Share Location', size: 19, box: composerButtonSize(t), color: t.color('app-ink-2'), onPressed: () => openTransfer(context, friend: buddy, pin: true)),

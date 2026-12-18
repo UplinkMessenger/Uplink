@@ -103,9 +103,19 @@ class VaultHost {
     unawaited(exchange.receive(r.peer.id, r.envelope.body));
   }
 
+  // The screen can be reopened while a final write or file close is pending.
+  // Wait only for sessions already closing. DeviceStore still rejects a live owner.
+  static final _closing = <String, Future<void>>{};
+  static Future<void> waitForClose(String account) async {
+    await _closing[account];
+  }
+
   void close() {
+    if (vault.closed) return;
     Net.instance.unlisten(_receive);
     exchange.close();
-    unawaited(vault.close());
+    _closing[vault.account] = vault.close().whenComplete(() {
+      _closing.remove(vault.account);
+    });
   }
 }

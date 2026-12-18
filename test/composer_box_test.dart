@@ -34,6 +34,25 @@ class _Box extends StatelessWidget {
 
 /// The composer's buttons stay on the words' line as typing starts, the box keeping its height (GMFB-108).
 void main() {
+  testWidgets('Vault safe needs an action and stays tappable in a narrow composer', (tester) async {
+    ListPhone(const []).install();
+    final sheet = await loadSheet(tester);
+    var taps = 0;
+    for (final enabled in [false, true]) {
+      await pumpScreen(tester, sheet, Builder(builder: (context) {
+        final actions = composerButtons(context.tokens,
+          hasSomething: false, onAttach: null, onSticker: null, onRecord: null, onSend: null,
+          onVault: enabled ? () => taps++ : null);
+        return Center(child: ComposerBox(typing: false, field: const Text('Message'),
+          plus: actions.plus, ends: actions.ends, below: actions.below));
+      }), AppState(), size: const Size(320, 480));
+      final safe = find.byKey(const ValueKey('composer-vault'));
+      expect(safe, enabled ? findsOneWidget : findsNothing);
+      if (enabled) await tester.tap(safe);
+    }
+    expect(taps, 1);
+  });
+
   // GMFB-90 (Matt, Mac 0.13.4): "Right now shift enter sends a message but it should newline the text".
   testWidgets('Shift+Enter in a composer puts a new line where the caret is, and never sends', (tester) async {
     final c = TextEditingController(text: 'onetwo');

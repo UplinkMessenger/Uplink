@@ -24,11 +24,20 @@ import 'exchange.dart';
 import 'host.dart';
 import 'vault.dart';
 
+// A direct share sends only the selected value, never the whole record.
+typedef VaultChat = ({
+  String destination,
+  bool unencrypted,
+  Future<void> Function(String) send,
+});
+
 Future<void> openVault(
   BuildContext context, {
   Buddy? friend,
   VaultCard? card,
+  VaultChat? chat,
 }) async {
+  if (chat != null && (friend != null || card != null)) return;
   final app = AppState.of(context);
   final plugin = vaultPlugin(app);
   if (plugin == null) {
@@ -43,7 +52,8 @@ Future<void> openVault(
   if (context.mounted && current()) {
     await push<void>(
       context,
-      (_) => VaultScreen(friend: friend, card: card, grant: current),
+      (_) =>
+          VaultScreen(friend: friend, card: card, chat: chat, grant: current),
     );
   }
 }
@@ -161,10 +171,17 @@ class _Panel extends StatelessWidget {
   );
 }
 
-enum _Page { home, edit, folder, detail, share, access, received }
+enum _Page { home, edit, folder, detail, share, confirmText, access, received }
 
 class VaultScreen extends StatefulWidget {
-  const VaultScreen({super.key, required this.grant, this.friend, this.card});
+  const VaultScreen({
+    super.key,
+    required this.grant,
+    this.friend,
+    this.card,
+    this.chat,
+  });
+  final VaultChat? chat;
   final bool Function() grant;
   final Buddy? friend;
   final VaultCard? card;
@@ -227,16 +244,32 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     });
   }
 
+  Completer<void>? _resume;
+
+  // Touch ID and Windows Hello may complete before the window regains focus.
+  // Only wait during authentication. An open vault still locks immediately.
+  Future<bool> _foreground() async {
+    final binding = WidgetsBinding.instance;
+    if (binding.lifecycleState == AppLifecycleState.inactive) {
+      final resume = _resume = Completer<void>();
+      await resume.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+      if (identical(_resume, resume)) _resume = null;
+    }
+    return binding.lifecycleState == AppLifecycleState.resumed;
+  }
+
   void _locked() {
     if (_lock.locked) _seal();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed &&
-        (_host != null ||
-            state == AppLifecycleState.paused ||
-            state == AppLifecycleState.hidden)) {
+    if (state == AppLifecycleState.resumed) {
+      _resume?.complete();
+      _resume = null;
+      return;
+    }
+    if (_host != null || state != AppLifecycleState.inactive) {
       _seal();
     }
   }
@@ -250,6 +283,8 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
 
   void _seal({bool disposing = false, String? message}) {
     _epoch++;
+    _resume?.complete();
+    _resume = null;
     _host?.close();
     _host = null;
     _remote = null;
@@ -282,7 +317,23 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       ) ==
       true;
 
-  Future<void> _unlock() async {
+  bool _needsPin = false;
+
+  Future<void> _setPin() async {
+    if (_lock.isSet || !_needsPin || _busy || !widget.grant()) return;
+    await push<void>(
+      context,
+      (_) => PinSetScreen(lock: _lock, mode: PinSetMode.set),
+    );
+    if (!mounted || !_lock.isSet) return;
+    setState(() {
+      _needsPin = false;
+      _error = null;
+    });
+    // Creating a PIN does not authorize an unlock.
+  }
+
+  Future<void> _unlock({bool pin = false}) async {
     if (_busy || _host != null) return;
     setState(() {
       _busy = true;
@@ -303,9 +354,10 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
         return;
       }
       await _lock.platform.secure(true);
-      final bio = await _lock.askCanBiometric();
+      final bio = !pin && await _lock.askCanBiometric();
       if (!mounted || !live()) return;
-      if (!bio && !_lock.isSet) {
+      _needsPin = !bio && !_lock.isSet;
+      if (_needsPin) {
         _error =
             'Set an Uplink PIN in App lock or enable device biometrics first.';
         return;
@@ -313,10 +365,20 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       final ok = bio
           ? await _lock.askBiometric('Unlock Uplink Vault')
           : await _confirmPin();
-      if (!ok || !live()) return;
+      if (!live()) return;
+      if (!ok) {
+        _error = 'Authentication cancelled or unsuccessful. Try again.';
+        return;
+      }
+      await VaultHost.waitForClose(account);
+      if (!live() || !await _foreground() || !live()) {
+        if (mounted && attempt == _epoch) {
+          _error = 'Return to Uplink and try again.';
+        }
+        return;
+      }
       final vault = await Vault.unlock(account, DeviceStore());
-      if (!live() ||
-          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      if (!live() || !await _foreground() || !live()) {
         await vault.close();
         return;
       }
@@ -480,7 +542,9 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     for (final g in affected) {
       unawaited(host.exchange.changed(g));
     }
-    if (identical(host, _host)) _to(_Page.detail, id: item.id);
+    if (identical(host, _host)) {
+      _to(widget.chat == null ? _Page.detail : _Page.confirmText, id: item.id);
+    }
   });
 
   void _send() => _run((host) async {
@@ -590,7 +654,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                           padding: const EdgeInsets.only(bottom: 16),
                           child: Text(_error!, style: pageText(t, 14)),
                         ),
-                      if (!open)
+                      if (!open) ...[
                         _Panel(
                           title: 'Vault locked',
                           caption: widget.card == null
@@ -598,8 +662,16 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                               : 'From @${widget.friend!.username}. Unlocking requests access now. A one-time share is spent even if delivery fails.',
                           action: _busy ? 'Checking…' : 'Unlock Vault',
                           onTap: _busy ? null : _unlock,
-                        )
-                      else
+                        ),
+                        if (_needsPin && !_lock.isSet)
+                          _row('Set up App lock PIN', Lucide.lock, _setPin),
+                        if (_lock.isSet && _lock.canBiometric)
+                          _row(
+                            'Use Uplink PIN',
+                            Lucide.lock,
+                            () => _unlock(pin: true),
+                          ),
+                      ] else
                         ...switch (_page) {
                           _Page.home => _home(),
                           _Page.edit => _editor(),
@@ -610,6 +682,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
                           ),
                           _Page.received => _received(),
                           _Page.share => _share(),
+                          _Page.confirmText => _confirmText(),
                           _Page.access => _access(),
                         },
                       const SizedBox(height: 22),
@@ -690,8 +763,65 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   }
 
   static const gap = SizedBox(height: 18);
+  List<Widget> _confirmText() {
+    final chat = widget.chat!;
+    final item = _vault.items.firstWhere((s) => s.id == _selected);
+    return [
+      _Panel(
+        title: chat.unencrypted
+            ? 'Send to an unencrypted chat?'
+            : 'Send without Vault protection?',
+        caption:
+            'Send the value of “${item.title}” to ${chat.destination} as a normal message? '
+            '${chat.unencrypted ? 'This message is not end-to-end encrypted.' : 'Uplink cannot guarantee end-to-end encryption for this message.'} '
+            'Anyone with access to the chat can save or forward it. You cannot revoke it.',
+        action: 'Send anyway',
+        onTap: _busy
+            ? null
+            : () => _run((host) async {
+                if (_page != _Page.confirmText ||
+                    _selected != item.id ||
+                    ModalRoute.of(context)?.isCurrent != true) {
+                  return;
+                }
+                await chat.send(item.value);
+                if (mounted && identical(host, _host)) _backToChat();
+              }),
+      ),
+      gap,
+      _row('Cancel', Lucide.x, () => _to(_Page.home)),
+    ];
+  }
+
+  void _backToChat() {
+    _seal();
+    if (ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).pop();
+  }
+
   List<Widget> _home() {
     final items = _vault.items;
+    final chat = widget.chat;
+    if (chat != null) {
+      return [
+        PaneSection(
+          title: 'Share with ${chat.destination}',
+          description: const Text(
+            'Choose one item. Only its secret value will be sent, after confirmation.',
+          ),
+          children: [
+            if (items.isEmpty)
+              _row('Save your first secret', Lucide.keyRound, () => _edit()),
+            for (final s in items)
+              _entry(
+                s.title,
+                s.kind.title,
+                Lucide.lockKeyhole,
+                () => _to(_Page.confirmText, id: s.id),
+              ),
+          ],
+        ),
+      ];
+    }
     final folders = _vault.folders;
     final count = _vault.grants.where((g) => g.active(nowMs())).length;
     return [
