@@ -1,7 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat_map_data.dart';
+import 'package:ghost_messaging/chat_map_warmup.dart';
+import 'package:ghost_messaging/chat_topics.dart';
+import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/sms.dart' show Conversation, Message;
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:ghost_messaging/ui/inbox_thread.dart';
@@ -103,6 +108,51 @@ class _Net extends InboxNetwork {
   Future<void> signOut() async {}
 }
 
+class _WorkspaceNet extends _Net {
+  _WorkspaceNet(this.id) : super([]);
+
+  @override
+  final String id;
+  final loads = <String>[];
+  int reads = 0, opens = 0;
+  bool muted = false;
+  bool olderPage = false;
+
+  @override
+  List<InboxChat> get chats => [
+    if (olderPage)
+      for (var i = 0; i < 15; i++)
+        InboxChat(network: id, id: 'other-$i', title: 'Other $i', date: _at(120 - i), group: true, muted: true),
+    InboxChat(network: id, id: 'c', title: '#general', date: _at(90), group: true, muted: muted),
+    InboxChat(network: id, id: 'quiet', title: '#muted', date: _at(32), group: true, muted: true),
+  ];
+
+  @override
+  bool isBlocked(String chatId) => chatId == 'hidden';
+
+  @override
+  Future<void> load(String chatId, {bool older = false}) async {
+    loads.add(chatId);
+    if (_messages.isNotEmpty || chatId != 'c') return;
+    for (final thread in [null, '0']) {
+      for (var i = 0; i < 16; i++) {
+        _messages.add(InboxMessage(
+          id: thread == null ? '$i' : 'reply-$i',
+          thread: thread,
+          text: i == 4 ? 'Private blocked content' : '$id ${thread == null ? "channel" : "thread"} line $i for our meeting',
+          date: _at(i), mine: false, sender: 'Maya Chen', senderId: i == 4 ? 'hidden' : 'U1',
+        ));
+      }
+    }
+    notifyChat(chatId);
+  }
+
+  @override
+  Future<void> markRead(String chatId) async { reads++; }
+  @override
+  set watching(String? chatId) { opens++; }
+}
+
 final _day = DateTime(2026, 12, 1, 9);
 DateTime _at(int min) => _day.add(Duration(minutes: min));
 
@@ -145,6 +195,140 @@ Future<void> _menu(WidgetTester tester, String words) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('background chat map', () {
+    late ChatMapWarmup warmup;
+    late AppState app;
+    late List<String> prompts;
+    late List<_WorkspaceNet> networks;
+
+    setUp(() {
+      ListPhone([]).install();
+      app = AppState();
+      networks = [_WorkspaceNet('slack'), _WorkspaceNet('discord')];
+      Inbox.instance = Inbox.of(networks);
+      prompts = [];
+      ChatTopics.instance.debugReset();
+      LocalAi.instance.debugReset();
+      ChatTopics.debugOn = () => true;
+      LocalAi.debugCalls = (method, args) async {
+        if (method != 'summarize') return null;
+        final text = args['text'] as String;
+        prompts.add(text);
+        return '${text.contains("discord") ? "Discord" : "Slack"} ${text.contains("thread") ? "thread" : "channel"} recap';
+      };
+      warmup = ChatMapWarmup();
+    });
+
+    tearDown(() {
+      warmup.dispose();
+      ChatTopics.debugOn = null;
+      LocalAi.debugCalls = null;
+      ChatTopics.instance.debugReset();
+      LocalAi.instance.debugReset();
+      Inbox.instance = null;
+    });
+
+    testWidgets('Discord and Slack preload distinct channel and reply summaries without reading chats', (tester) async {
+      warmup.start(app);
+      expect(prompts, isEmpty);
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      expect(prompts, isNotEmpty);
+      expect(prompts.join(), isNot(contains('Private blocked content')));
+      for (final n in networks) {
+        expect(n.loads, ['c']);
+        expect(n.reads, 0);
+        expect(n.opens, 0);
+        final key = ChatMapData.inboxKey(n.id, 'c');
+        for (final id in [null, '0']) {
+          final marks = [for (final m in n.messagesOf('c').reversed) if (m.thread == id) ChatMapData.inbox(m, n, '#general')];
+          final chat = id == null ? key : ChatMapData.threadKey(key, id);
+          final topics = ChatTopics.instance.topicsFor(chat, marks);
+          expect(topics, isNotEmpty);
+          expect(topics.first.label, '${n.id == "slack" ? "Slack" : "Discord"} ${id == null ? "channel" : "thread"} recap');
+        }
+      }
+      final count = prompts.length;
+      await _page(tester, networks.last, size: const Size(390, 540));
+      expect(find.byKey(const ValueKey('chat-brackets')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('chat-rail-topics')));
+      await settle(tester);
+      expect(find.text('Discord channel recap'), findsWidgets);
+      expect(prompts.length, count, reason: 'opening the channel reuses precomputed answers');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('scrolling an older channel into view prepares it without opening it', (tester) async {
+      networks.first.olderPage = true;
+      networks.last.muted = true;
+      warmup.start(app);
+      await tester.pump(const Duration(seconds: 2));
+      expect(prompts, isEmpty);
+      warmup.inboxInView('slack', 'c');
+      await tester.pump(const Duration(seconds: 4));
+      expect(prompts, isNotEmpty);
+      expect(networks.first.loads, ['c']);
+      expect(networks.first.opens, 0);
+      expect(networks.first.reads, 0);
+    });
+
+    testWidgets('a new channel message refreshes its topic and leaves other channels and replies alone', (tester) async {
+      warmup.start(app);
+      await tester.pump(const Duration(seconds: 5));
+      expect(prompts, isNotEmpty);
+      prompts.clear();
+      // A speaker change at this length would start a new section.
+      networks.first.said(InboxMessage(id: 'next', date: _at(16), mine: false, sender: 'Maya Chen', senderId: 'U1', text: 'slack channel revised meeting time'));
+      await tester.pump(const Duration(seconds: 4));
+      expect(prompts, hasLength(1));
+      expect(prompts.single, contains('revised meeting time'));
+      expect(prompts.single, isNot(contains('thread')));
+      expect(networks.first.loads, ['c']);
+    });
+
+    testWidgets('the message feed warms texts with the same authors as the chat, skipping muted texts', (tester) async {
+      const number = '+15551230001';
+      final rows = [
+        ListPhone.conversation(11, number, 'Meeting agenda', name: 'Maya Chen'),
+        ListPhone.conversation(12, '+15551230002', 'Muted', muted: true),
+      ];
+      final phone = ListPhone(rows)..install();
+      for (final id in [11, 12]) {
+        phone.messages[id] = [
+          for (var i = 13; i >= 0; i--)
+            {'id': i, 'kind': 'sms', 'address': number, 'body': 'Meeting agenda for group $id line $i', 'date': _at(i).millisecondsSinceEpoch},
+        ];
+      }
+      for (final n in networks) {
+        n.muted = true;
+      }
+      warmup.textRows(rows.map(Conversation.from).toList());
+      warmup.start(app);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+      final marks = [for (final m in phone.messages[11]!) ChatMapData.text(Message.from(m), 'Maya Chen')];
+      expect(ChatTopics.instance.topicsFor('sms:11', marks), isNotEmpty);
+      expect(prompts, hasLength(1));
+      expect(prompts.single, startsWith('Maya Chen: Meeting agenda for group 11'));
+    });
+
+    testWidgets('off, muted, or disabled while queued never calls the model', (tester) async {
+      app.setFlag('chat_map_summaries', false);
+      warmup.start(app);
+      await tester.pump(const Duration(seconds: 2));
+      expect(networks.expand((n) => n.loads), isEmpty);
+      networks.first.muted = true;
+      app.setFlag('chat_map_summaries', true);
+      await tester.pump(ChatTopics.settle);
+      expect(networks.first.loads, isEmpty);
+      expect(networks.last.loads, ['c']);
+      app.setFlag('summaries', false);
+      await tester.pump(const Duration(seconds: 3));
+      expect(prompts, isEmpty);
+    });
+  });
 
   testWidgets('a channel: a thread\'s replies are off the chat, with a line under the message it hangs from; on a phone the line opens the thread\'s page', (tester) async {
     final net = _Net(_channel());

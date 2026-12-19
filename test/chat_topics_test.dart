@@ -1,9 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat_map_store.dart';
 import 'package:ghost_messaging/chat_topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/ui/chat_rail.dart';
 
+import 'support/list_harness.dart';
 import 'support/topic_chat.dart';
 
 // Asked 2026-12-13: the chat map understands topics. The device's own model finds where a conversation moves from one
@@ -238,6 +241,78 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(asked.length, lessThanOrEqualTo(1));
       expect(ChatTopics.instance.topicsFor('group', marks), hasLength(4));
+    });
+
+    testWidgets('a reader takes priority and background summaries cover only whole recent sections', (tester) async {
+      final topics = ChatTopics.instance;
+      final marks = topicMarks(_now);
+      final chunks = ChatTopics.chunksOf(marks);
+      final open = marks.sublist(18, 28);
+      topics.prepare('unopened', marks, allowed: () => true);
+      topics.ask('open', open);
+      topics.prepare('unopened', marks, allowed: () => true);
+      await tester.pump(const Duration(seconds: 2));
+      expect(asked, [chunks[1].lines, chunks.last.lines, chunks[2].lines]);
+      expect(topics.topicsFor('unopened', marks).map((t) => t.label), ['Being broke', 'New game']);
+      topics.ask('unopened', marks);
+      await tester.pump(const Duration(seconds: 2));
+      expect(asked, hasLength(4));
+      expect(asked.last, chunks.first.lines);
+      expect(topics.topicsFor('unopened', marks), hasLength(4));
+    });
+
+    testWidgets('restart uses persisted summaries before background or foreground requests, invalidating only edited input', (tester) async {
+      final phone = ListPhone([])..install();
+      final marks = topicMarks(_now);
+      final topics = ChatTopics.instance;
+      const chat = 'inbox:discord:general';
+      Future<AppState> restart() async {
+        topics.debugReset();
+        LocalAi.instance.debugReset();
+        asked.clear();
+        final app = AppState();
+        await app.load();
+        return app;
+      }
+      topics.prepare(chat, marks, app: AppState(), allowed: () => true);
+      await tester.pump(const Duration(seconds: 2));
+      expect(asked, hasLength(2));
+      expect(phone.prefs.values.join(), isNot(contains('money stress is the worst')));
+      final again = await restart();
+      topics.prepare(chat, marks, app: again, allowed: () => true);
+      expect(topics.topicsFor(chat, marks), hasLength(2));
+      await tester.pump(const Duration(seconds: 2));
+      expect(asked, isEmpty);
+      topics.ask(chat, marks, app: again);
+      await tester.pump(const Duration(seconds: 2));
+      expect(asked, hasLength(2), reason: 'only the older sections are missing');
+      final reopened = await restart();
+      topics.ask(chat, marks, app: reopened);
+      expect(topics.topicsFor(chat, marks), hasLength(4));
+      await tester.pump(const Duration(seconds: 2));
+      expect(asked, isEmpty);
+      final m = marks[24];
+      marks[24] = RailMark(id: m.id, at: m.at, mine: m.mine, who: m.who, name: m.name, text: 'the dog is back from the vet');
+      topics.ask(chat, marks, app: await restart());
+      expect(topics.topicsFor(chat, marks), hasLength(3));
+      await tester.pump(const Duration(seconds: 2));
+      expect(asked.single, contains('the dog is back from the vet'));
+    });
+
+    testWidgets('persisted answers are scoped to the chat and model and ignore damaged data', (tester) async {
+      ListPhone([]).install();
+      addTearDown(Qwen.instance.debugReset);
+      final app = AppState();
+      ChatMapStore.saveSummary(app, 'first', 'words', 'Saved');
+      expect(ChatMapStore.summary(app, 'first', 'words'), 'Saved');
+      expect(ChatMapStore.summary(app, 'second', 'words'), isNull);
+      Qwen.instance.debugReset(state: QwenState.ready, model: QwenModel.qwen35Two);
+      expect(ChatMapStore.summary(app, 'first', 'words'), isNull);
+      Qwen.instance.debugReset();
+      app.keep(app.withPrefix('map_summaries_').keys.single, '{bad');
+      expect(ChatMapStore.summary(app, 'first', 'words'), isNull);
+      expect(ChatMapStore.folds('[["ok","end"],[3,null],[""],null]'), {'ok': ['ok', 'end']});
+      expect(ChatMapStore.folds('{bad'), isEmpty);
     });
 
     testWidgets('switching models invalidates unchanged map sections', (tester) async {

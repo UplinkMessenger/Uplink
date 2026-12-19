@@ -90,7 +90,8 @@ class RowHeights {
   /// No row has ever been measured: nothing here says where anything is.
   bool get fresh => _fresh;
 
-  /// What a row not yet laid out is taken to be: the mean of those measured.
+  /// Estimate unbuilt messages from visible rows. Zero-height placeholders
+  /// in a folded topic would shrink the estimate for the entire history.
   double get guess => _measured == 0 ? _guess : _measuredSum / _measured;
 
   /// [by] more rows before row [at] (new messages: at the start, or over one still going up), each taken to be
@@ -155,7 +156,7 @@ class RowHeights {
     if (n == _n) return;
     if (n < _n) {
       for (var i = n; i < _n; i++) {
-        if (_known[i] == 0) continue;
+        if (_known[i] == 0 || _tall[i] == 0) continue;
         _measured--;
         _measuredSum -= _tall[i];
       }
@@ -174,7 +175,7 @@ class RowHeights {
     for (var i = _n; i < n; i++) {
       if (_known[i] == 1) {
         // As it measured when the list last held it.
-        _measured++;
+        if (_tall[i] > 0) _measured++;
         _measuredSum += _tall[i];
       } else {
         _tall[i] = g;
@@ -208,13 +209,11 @@ class RowHeights {
   void set(int index, double tall) {
     _fresh = false;
     final by = tall - _tall[index];
-    if (_known[index] == 0) {
-      _known[index] = 1;
-      _measured++;
-      _measuredSum += tall;
-    } else {
-      _measuredSum += by;
-    }
+    final previous = known(index) ? _tall[index] : 0.0;
+    if (previous == 0 && tall > 0) _measured++;
+    if (previous > 0 && tall == 0) _measured--;
+    _measuredSum += tall - previous;
+    _known[index] = 1;
     if (by == 0) return;
     _tall[index] = tall;
     for (var j = index + 1; j <= _n; j += j & -j) {
@@ -292,8 +291,9 @@ class RowHeights {
   }
 }
 
-/// Keep one slot per original row for map navigation and scroll anchors. A
-/// folded message needs no bubble, attachment, or plugin work in that slot.
+/// A collapsed exchange replaces its first message with a disclosure and
+/// gives the other messages zero extent. Keep the original indices so the
+/// map, incoming messages, uploads and jumps all address the same rows.
 class ChatRowOverrides extends InheritedWidget {
   const ChatRowOverrides({super.key, required this.rows, required super.child});
 
@@ -320,10 +320,9 @@ class ChatListView extends ListView {
     this.idOf,
     this.sentAt,
     this.onMenu,
-  }) : super.builder(itemBuilder: (context, index) {
-          final overrides = context.dependOnInheritedWidgetOfExactType<ChatRowOverrides>();
-          return overrides?.rows[index] ?? itemBuilder(context, index);
-        });
+  }) : super.builder(
+          itemBuilder: (context, i) => context.dependOnInheritedWidgetOfExactType<ChatRowOverrides>()?.rows[i] ?? itemBuilder(context, i),
+        );
 
   /// Time of the first row, only if it is an outgoing message.
   final DateTime? sentAt;

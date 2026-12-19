@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat_map_warmup.dart';
+import 'package:ghost_messaging/chat_topics.dart';
+import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart';
@@ -55,6 +59,54 @@ void main() {
   }
 
   for (final (service, chat, team, who) in [(slackService, 'T2-C9', 'T2', 'U4'), (discordService, 'guild:100:300', '100', '42')]) {
+    test('${service.id} prepares a joined workspace channel before it has a chat row', () async {
+      final helper = FakeHelper()..linked = true;
+      helper.answer = (r) => switch (r['op']) {
+        'workspaces' => [{'id': team, 'name': 'Team', 'me': '9', 'connected': true}],
+        'chats' => [],
+        'channels' => [
+          {'id': chat, 'name': 'general', 'member': true},
+          {'id': '${chat}1', 'name': 'quiet', 'member': true, 'muted': true},
+          {'id': '${chat}2', 'name': 'elsewhere', 'member': false},
+        ],
+        'history' => {
+          'messages': [
+            for (var i = 0; i < 14; i++)
+              {'id': 'm$i', 'from': who, 'name': 'Aya', 'ts': 1763200000000 + i * 1000, 'text': 'Notes for the team meeting $i'},
+          ],
+        },
+        _ => null,
+      };
+      final n = AccountHelper(service, link: () async => helper, folder: dir.path);
+      final app = AppState();
+      final warmup = ChatMapWarmup();
+      final asked = Completer<String>();
+      addTearDown(() {
+        warmup.dispose();
+        ChatTopics.debugOn = null;
+        LocalAi.debugCalls = null;
+        ChatTopics.instance.debugReset();
+        LocalAi.instance.debugReset();
+        Inbox.instance = null;
+        n.dispose();
+      });
+      Inbox.instance = Inbox.of([n]);
+      await n.start(app);
+      await settle();
+      expect(n.shownChats, isEmpty);
+      ChatTopics.debugOn = () => true;
+      LocalAi.debugCalls = (method, args) async {
+        if (method == 'summarize' && !asked.isCompleted) asked.complete(args['text'] as String);
+        return 'Team meeting notes';
+      };
+      warmup.start(app);
+      warmup.workspace(n, team, await n.channels(team, all: true));
+      expect(await asked.future.timeout(const Duration(seconds: 8)), contains('Notes for the team meeting'));
+      expect(helper.asked.where((r) => r['op'] == 'history').map((r) => r['chat']), [chat]);
+      expect(helper.ops, isNot(contains('read')));
+      expect(helper.ops, isNot(contains('join')));
+    });
+
     test('${service.id} fetches missing chat photos once and uses the correct workspace', () async {
       final helper = FakeHelper()..linked = true;
       helper.answer = (r) => switch (r['op']) {

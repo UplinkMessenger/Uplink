@@ -1,3 +1,4 @@
+import 'chat_map_warmup.dart';
 import 'ui/username_prompt.dart' show usernamePromptLive;
 import 'api/api.dart';
 import 'api/methods.dart';
@@ -579,6 +580,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       // Summaries of unread conversations by the phone's own model (lib/summaries.dart): where it stands, and asked
       // for where it can be had.
       Summaries.instance.start(app);
+      ChatMapWarmup.instance.start(app);
       // SMS spaces this phone texts for (lib/circles/sms_space.dart): their messages out by text, and the replies in.
       SmsSpaces.instance.start(app);
       // And the number's verification, done here for a paired computer that asks (Sms.me on the computer).

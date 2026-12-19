@@ -1,3 +1,4 @@
+import '../chat_map_data.dart';
 import '../composer_handoff.dart';
 import '../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, CircleWelcome, SystemNoteKind, slowModeLabel, slowModeLeft;
 import 'package:flutter/foundation.dart' show listEquals;
@@ -895,6 +896,7 @@ class _HangoutChatState extends State<HangoutChat> {
     }
     final root = m.thread == null ? null : room.messages.where((x) => x.id == m.thread).firstOrNull;
     if (root != null) return _openThread(root);
+    ChatRail.revealMessage(_scroll, id);
     setState(() => _shownId = id);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -1189,12 +1191,15 @@ class _HangoutChatState extends State<HangoutChat> {
       controller: _scroll,
       chat: _spot,
       incoming: _incoming(room),
-      inset: const EdgeInsets.only(right: 14, bottom: 12),
+      inset: EdgeInsets.only(right: ChatRail.gutterFor(list.length, context: context, small: 14), bottom: 12),
       child: Transcript(
-      child: ListView.builder(
-        controller: _scroll,
-        reverse: true,
-        padding: const EdgeInsets.symmetric(vertical: 4),
+      child: ChatRail.timeline(
+        controller: _scroll, chat: _spot, lead: going.length,
+        marks: [
+          for (final entry in list)
+            if (entry.m case final m?) ChatMapData.space(m, room.me)
+            else RailMark(at: entry.at, who: '', mine: false, quiet: true),
+        ],
         itemCount: going.length + list.length + 1,
         itemBuilder: (context, at) {
           // The well's own colours (a look may write its chat on another ground than its pages': `.parchment`).
@@ -1382,7 +1387,7 @@ class _HangoutChatState extends State<HangoutChat> {
                   incoming: _incoming(room),
                   // Left of the map's gutter, level with the bubbles' edge: at the list's own edge it stood over the
                   // map's foot and took the presses meant for its lowest lines.
-                  inset: EdgeInsets.only(right: ChatRail.gutter, bottom: t.space(3)),
+                  inset: EdgeInsets.only(right: ChatRail.gutterFor(rows.length, context: context), bottom: t.space(3)),
                   // The chat's map in the gutter at its right (lib/ui/chat_rail.dart).
                   child: ChatRail(
                     controller: _scroll,
@@ -1391,15 +1396,7 @@ class _HangoutChatState extends State<HangoutChat> {
                     marks: [
                       for (final row in rows)
                         if (row is HangoutMessage)
-                          RailMark(
-                            id: row.id,
-                            at: row.at,
-                            who: row.from == room.me ? 'me' : row.from,
-                            mine: row.from == room.me,
-                            name: row.from == room.me ? 'You' : (row.name.isEmpty ? Voice.instance.nameOf(row.from) : row.name),
-                            text: row.text,
-                            attachment: row.text.isEmpty ? row.what : '',
-                          )
+                          ChatMapData.space(row, room.me)
                         else if (row is CircleSystemNote)
                           RailMark(at: row.at, who: '', mine: false, quiet: true),
                     ],
@@ -1414,7 +1411,7 @@ class _HangoutChatState extends State<HangoutChat> {
                       _ => null,
                     },
                     reverse: true,
-                    padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), ChatRail.gutter, t.space(2)),
+                    padding: ChatRail.listPadding(t, rows.length),
                     chat: _spot,
                     // A message by its id, a note by what it says of whom and when, one still going up by itself.
                     idOf: (i) {

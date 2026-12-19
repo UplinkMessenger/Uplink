@@ -1125,6 +1125,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
           key: const ValueKey('settings-map-summaries'),
           icon: _icon(Lucide.listTree),
           label: 'Summaries on the chat map',
+          hint: const Tr('Prepare topic summaries on this device before you open recent chats and channels.'),
           disabledReason: Summaries.chosen(app) && canSummarize ? null : 'Needs summaries on',
           control: GlacierSwitch(checked: Summaries.chosen(app) && Summaries.mapChosen(app), onCheckedChange: (v) => app.setFlag('chat_map_summaries', v), ariaLabel: 'Summaries on the chat map'),
         ),

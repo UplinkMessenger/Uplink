@@ -1,3 +1,4 @@
+import '../chat_map_data.dart';
 import 'blocking.dart';
 import '../drop/host.dart';
 import '../drop/screen.dart';
@@ -664,6 +665,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       toast(context, 'That message isn\'t here any more');
       return;
     }
+    ChatRail.revealMessage(_scroll, key);
     setState(() => _shown = key);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -1972,7 +1974,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         incoming: _incoming,
         // Left of the map's gutter, level with the bubbles' edge: at the list's own edge it stood over the map's foot
         // and took the presses meant for its lowest lines.
-        inset: EdgeInsets.only(right: ChatRail.gutter, bottom: t.space(3)),
+        inset: EdgeInsets.only(right: ChatRail.gutterFor(msgs.length, context: context), bottom: t.space(3)),
         // Built a row at a time, as each comes near the screen: every message held was made a widget at every build
         // (120 at first, 300 more a page), with what the plugins find in each one's words
         // (docs/performance-audit.md, finding 3).
@@ -1983,16 +1985,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           follow: (id) => followTextChoice(context, widget.thread, msgs.where((m) => m.key == id).firstOrNull),
           marks: [
             for (final m in msgs)
-              RailMark(
-                id: m.key,
-                at: m.date.millisecondsSinceEpoch,
-                who: m.outgoing ? 'me' : m.address,
-                mine: m.outgoing,
-                name: m.outgoing ? 'You' : (_senders[m.address]?.label ?? (_people.length == 1 ? _people.first.label : m.address)),
-                text: _isLine(m) ? '' : FileCard.preview(m.body),
-                attachment: m.attachments.firstOrNull?.name ?? '',
-                quiet: _isLine(m),
-              ),
+              ChatMapData.text(m, _senders[m.address]?.label ?? (_people.length == 1 ? _people.first.label : m.address)),
           ],
           face: (who, name, mine, size) => Avatar(people: [mine ? const Person(address: '', name: 'You') : (_senders[who] ?? _people.where((p) => p.address == who).firstOrNull ?? (_people.length == 1 ? _people.first : Person(address: who)))], size: size, presence: false),
           // The list that can go straight to a row (lib/ui/chat_rows.dart): the map sends it to a message in one frame,
@@ -2003,7 +1996,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           sentAt: msgs.isNotEmpty && msgs.first.outgoing ? msgs.first.date : null,
           reverse: true,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), ChatRail.gutter, t.space(2)),
+          padding: ChatRail.listPadding(t, msgs.length),
           chat: _spot,
           idOf: (i) => i < msgs.length ? msgs[i].key : null,
           itemCount: msgs.length + tail.length,
@@ -2193,6 +2186,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final c = DialupColors.of(t);
     final msgs = _folded.messages;
     final items = <Widget>[];
+    // A day heading belongs to its message, so the map always addresses
+    // exactly one row per message across the transcript.
+    void finishDay(Message m, Message? older) {
+      if (older != null && _sameDay(older.date, m.date)) return;
+      items.last = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [HostLine.day(m.date), items.last]);
+    }
     final mediaWidth = math.min(MediaQuery.sizeOf(context).width * 0.7, 320.0);
     String? lastOutgoingKey;
     for (final m in msgs) {
@@ -2221,21 +2220,21 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             _fileCard(t, filed, m, maxWidth: PhotoStack.maxAcross(context), ground: c.chrome, ink: c.onChrome),
           ]),
         ));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
+        finishDay(m, older);
         continue;
       }
       // Souls sent, as the room's speaker says it (lib/ui/souls_send.dart; GMFB-39).
       final souls = _soulsCardOf(m);
       if (souls != null) {
         items.add(_soulsCard(souls, msgs, i, line: (words) => HostLine(words, onLongPress: () => _messageMenu(m))));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
+        finishDay(m, older);
         continue;
       }
       // The Wallet plugin's cards, as the room's speaker says them (lib/ui/wallet/wallet_cards.dart).
       final coins = _walletCard(m, msgs, i, line: (words) => HostLine(words, onLongPress: () => _messageMenu(m)));
       if (coins != null) {
         items.add(coins);
-        if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
+        finishDay(m, older);
         continue;
       }
       if (_isLine(m)) {
@@ -2244,7 +2243,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           m.notice == 'group' || m.notice == 'call' ? m.body : (m.notice == 'key' ? (m.outgoing ? 'You sent your encryption key.' : '$who sent an encryption key.') : '$who changed the chat background.'),
           onLongPress: () => _messageMenu(m),
         ));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
+        finishDay(m, older);
         continue;
       }
       final failed = m.state == 'failed';
@@ -2318,7 +2317,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           onLongPress: (at) => _messageMenu(m, at),
         )),
       ));
-      if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
+      finishDay(m, older);
     }
     if (_older) {
       items.add(SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group || _flatChat, row: _bone));
@@ -2337,13 +2336,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         controller: _scroll,
         chat: _spot,
         incoming: _incoming,
-        inset: const EdgeInsets.only(right: 8, bottom: 8),
-        child: ListView(
-          controller: _scroll,
-          reverse: true,
+        inset: EdgeInsets.only(right: ChatRail.gutterFor(msgs.length, context: context, small: 8), bottom: 8),
+        child: ChatRail.timeline(
+          controller: _scroll, chat: _spot,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          children: items,
+          marks: [for (final m in msgs) ChatMapData.text(m, nameOf(m))],
+          itemCount: items.length,
+          itemBuilder: (_, i) => items[i],
         ),
       ),
     );
@@ -2351,7 +2350,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
 
   /// Drawn as a line in the conversation, not a bubble: a text that carried a key or a chat background.
-  static bool _isLine(Message m) => m.notice == 'key' || m.notice == 'background' || m.notice == 'group' || m.notice == 'call' || m.notice == 'device' || m.notice == 'moved' || m.notice == 'contested';
+  static bool _isLine(Message m) => ChatMapData.isNotice(m);
 
   static const _evenLeading = TextHeightBehavior(leadingDistribution: TextLeadingDistribution.even);
 

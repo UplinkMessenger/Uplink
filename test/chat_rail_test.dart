@@ -123,7 +123,7 @@ void main() {
     /// A chat's list with its map, 700 by 600 with rows 48 tall unless [tall] says, or [row] makes them. [marks] can
     /// be given again, as when older messages are loaded or a new one comes. Every row built is noted in [built]. A
     /// row is keyed by its message's place from the oldest (`row-1` the oldest), which no newer message changes.
-    Future<ScrollController> openOn(WidgetTester tester, ValueNotifier<List<RailMark>> marks, {double Function(int i)? tall, Widget Function(int fromOldest)? row, ScrollPhysics? physics, List<int>? built, Size size = const Size(700, 600), AppState? app, String theme = 'light'}) async {
+    Future<ScrollController> openOn(WidgetTester tester, ValueNotifier<List<RailMark>> marks, {double Function(int i)? tall, Widget Function(int fromOldest)? row, ScrollPhysics? physics, List<int>? built, Size size = const Size(700, 600), AppState? app, String theme = 'light', String chat = 'test'}) async {
       final sheet = await loadSheet(tester);
       final c = ScrollController();
       addTearDown(c.dispose);
@@ -135,7 +135,7 @@ void main() {
           builder: (context, m, _) => ChatRail(
             controller: c,
             marks: m,
-            chat: 'test',
+            chat: chat,
             child: ChatListView.builder(
               controller: c,
               reverse: true,
@@ -605,7 +605,7 @@ void main() {
     // Matt, 2026-11-25: "it's a bit glitchy though when getting to the top or bottom dont change the main size of the
     // chatmap scroll it up and down as we go back through history". The map fitted every message into its height: 60
     // messages were 9 apart, 200 were 6 apart and several to a line, so a page of older ones drew it all again.
-    testWidgets('older messages loaded in at the top leave the map its size and its lines as far apart, and it glides to them', (tester) async {
+    testWidgets('older messages extend the top-right map without moving the first frame or changing its pitch', (tester) async {
       final marks = ValueNotifier(long(50));
       final c = await openOn(tester, marks);
       expect(painter(tester).ticks, hasLength(50), reason: 'a line a message');
@@ -623,7 +623,8 @@ void main() {
         await tester.pump();
         expect([for (final i in [0, 30, 49]) painter(tester).yOf(i)], was, reason: 'no line jumps');
         await settle(tester);
-        expect(tester.getRect(rail), box, reason: 'the map is where it was and as big, with $n');
+        expect(tester.getRect(rail).topRight, box.topRight);
+        expect(tester.getRect(rail).height, 540, reason: 'grows to the fixed viewport limit, then scrolls');
         expect(painter(tester).ticks, hasLength(n), reason: 'still a line a message');
         expect(painter(tester).yOf(0) - painter(tester).yOf(1), ChatRail.pitch, reason: 'as far apart as they were');
         // Glided on to its frame: what is on the screen (the oldest dozen or so of the fifty) in its middle.
@@ -755,8 +756,192 @@ void main() {
       }
 
       final card = find.byKey(const ValueKey('chat-rail-preview'));
-      final fold = find.byKey(const ValueKey('chat-rail-fold'));
+      final fold = find.byKey(const ValueKey('chat-rail-toggle'));
       final bookmark = find.byKey(const ValueKey('chat-rail-bookmark'));
+      final outline = find.byKey(const ValueKey('chat-rail-topics'));
+      Finder toggle(String id) => find.byKey(ValueKey('chat-topic-toggle-$id'));
+      Finder folded(String id) => find.byKey(ValueKey('chat-fold-$id'));
+
+      testWidgets('restart restores only this chat’s folds, even across partial pages and new replies', (tester) async {
+        ListPhone([]).install();
+        ChatTopics.debugOn = () => false;
+        final all = topicMarks(_now);
+        Future<void> reopen(String chat, ValueNotifier<List<RailMark>> marks) async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          final app = AppState();
+          await app.load();
+          await openOn(tester, marks, chat: chat, app: app);
+          await settle(tester);
+        }
+
+        const chat = 'inbox:slack:general';
+        await reopen(chat, ValueNotifier(all));
+        await tester.tap(outline);
+        await settle(tester);
+        for (final id in ['msg-12', 'msg-32']) {
+          await tester.tap(toggle(id));
+          await settle(tester);
+        }
+        expect(painter(tester).collapsed, {27, 7});
+        await reopen('inbox:discord:general', ValueNotifier(all));
+        expect(painter(tester).collapsed, isEmpty);
+        final fresh = RailMark(id: 'fresh', at: _now + _minute, mine: true, who: 'me', text: 'One more thing');
+        final page = ValueNotifier([fresh, ...all.take(20)]);
+        await reopen(chat, page);
+        expect(painter(tester).collapsed, {8});
+        expect(find.text('One more thing'), findsOneWidget);
+        await tester.tap(folded('msg-32'));
+        await settle(tester);
+        page.value = [fresh, ...all];
+        await settle(tester);
+        expect(painter(tester).collapsed, {28}, reason: 'expanding a newer fold preserves older, unloaded ones');
+        await reopen(chat, ValueNotifier(all));
+        expect(painter(tester).collapsed, {27});
+        await tester.tap(outline);
+        await settle(tester);
+        await tester.tap(find.text('Expand all'));
+        await settle(tester);
+        await reopen(chat, ValueNotifier(all));
+        expect(painter(tester).collapsed, isEmpty);
+        expect(asked, isEmpty);
+      });
+
+      testWidgets('brackets fold visible rows and the header keeps their state and jumps between topics', (tester) async {
+        ChatTopics.debugOn = () => false;
+        final c = await openOn(tester, ValueNotifier(topicMarks(_now)), size: const Size(390, 590));
+        final column = find.byKey(const ValueKey('chat-brackets'));
+        final strip = find.byKey(const ValueKey('chat-map-strip'));
+        expect(tester.getRect(rail).top, lessThan(60));
+        expect(tester.getRect(column).right, lessThanOrEqualTo(tester.getRect(rail).left));
+        final last = find.byKey(const ValueKey('row-40'));
+        await tester.tapAt(Offset(tester.getCenter(column).dx, tester.getCenter(last).dy));
+        await settle(tester);
+        expect(folded('msg-32'), findsOneWidget);
+        expect(painter(tester).collapsed, {7});
+        await tester.tap(outline);
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('chat-map-header')));
+        await settle(tester);
+        expect(strip, findsOneWidget);
+        expect(rail, findsNothing);
+        expect(folded('msg-32'), findsOneWidget);
+        await tester.tapAt(Offset(tester.getCenter(column).dx, tester.getCenter(folded('msg-32')).dy));
+        await settle(tester);
+        expect(folded('msg-32'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('chat-map-jump-39')));
+        await settle(tester);
+        expect(c.offset, closeTo(c.position.maxScrollExtent, 1));
+        await tester.tap(outline);
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('chat-map-right')));
+        await settle(tester);
+        expect(rail, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('Topics is visible without hover, folds independently, and can restore the whole chat', (tester) async {
+        ChatTopics.debugOn = () => false;
+        final marks = ValueNotifier(topicMarks(_now));
+        await openOn(tester, marks, size: const Size(320, 480));
+        expect(find.text('Topics'), findsOneWidget);
+        expect(find.text('Collapse'), findsNothing);
+        await tester.tap(outline);
+        await settle(tester);
+        expect(find.text('Collapse'), findsNWidgets(4));
+        expect(tester.getRect(toggle('msg-12')).right, lessThanOrEqualTo(320));
+        await tester.tap(toggle('msg-12'));
+        await settle(tester);
+        expect(folded('msg-12'), findsOneWidget);
+        expect(painter(tester).collapsed, {27});
+        await tester.tap(toggle('msg-32'));
+        await settle(tester);
+        expect(painter(tester).collapsed, {27, 7});
+        expect(folded('msg-32'), findsOneWidget);
+        expect(find.byKey(const ValueKey('row-40')), findsNothing);
+        await tester.tap(toggle('msg-12'));
+        await settle(tester);
+        expect(painter(tester).collapsed, {7});
+        expect(find.byKey(const ValueKey('row-13')), findsOneWidget);
+        await tester.tap(find.text('Expand all'));
+        await settle(tester);
+        expect(painter(tester).collapsed, isEmpty);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settle(tester);
+        expect(find.text('Chat topics'), findsNothing);
+        expect(tester.takeException(), isNull);
+        expect(asked, isEmpty);
+      });
+
+      testWidgets('the preview folds the selected exchange, a tap on its row shows its messages', (tester) async {
+        final (c, _) = await openNamed(tester);
+        final mouse = await hover(tester);
+        final action = find.byKey(const ValueKey('chat-rail-toggle'));
+        await mouse.moveTo(tester.getCenter(action));
+        await settle(tester);
+        expect(find.text('Collapse'), findsOneWidget);
+        await tester.tap(action);
+        await settle(tester);
+        expect(card, findsNothing);
+        expect(folded('msg-12'), findsOneWidget);
+        expect(find.text("Maya's dog"), findsOneWidget);
+        expect(find.byKey(const ValueKey('row-13')), findsNothing);
+        final top = tester.getTopLeft(folded('msg-12')).dy;
+        expect(top, inInclusiveRange(0, 500));
+        expect(c.position.maxScrollExtent, lessThan(40 * 48 - 600 - 350));
+        await tester.tap(folded('msg-12'));
+        await settle(tester);
+        expect(folded('msg-12'), findsNothing);
+        expect(tester.getTopLeft(find.byKey(const ValueKey('row-13'))).dy, closeTo(top, 1));
+        expect(find.text(topicTalk[13].$2), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a direct message jump opens only its own topic and system events stay visible', (tester) async {
+        ChatTopics.debugOn = () => false;
+        final marks = ValueNotifier(_chat(each: 8)..insert(4, RailMark(at: _now - 2 * _minute, who: '', mine: false, quiet: true, text: 'Sam joined')));
+        final c = await openOn(tester, marks);
+        await tester.tap(outline);
+        await settle(tester);
+        for (final id in ['1-7', '0-7']) {
+          await tester.tap(toggle(id));
+          await settle(tester);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settle(tester);
+        expect(find.text('Sam joined'), findsOneWidget);
+        expect(folded('0-7'), findsOneWidget);
+        ChatRail.revealMessage(c, '0-3');
+        await settle(tester);
+        expect(folded('0-7'), findsNothing);
+        expect(find.text('day 0 line 5'), findsOneWidget);
+        expect(folded('1-7'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a closed last topic never swallows new replies or loses its way back when the chat fits', (tester) async {
+        ChatTopics.debugOn = () => false;
+        final marks = ValueNotifier(_chat(each: 5));
+        final c = await openOn(tester, marks);
+        await tester.tap(outline);
+        await settle(tester);
+        await tester.tap(toggle('0-4'));
+        await settle(tester);
+        expect(c.position.maxScrollExtent, 0);
+        expect(outline, findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settle(tester);
+        marks.value = [RailMark(at: _now + _minute, id: 'new', who: 'maya', mine: false, text: 'still on for Friday'), ...marks.value];
+        await settle(tester);
+        expect(find.text('still on for Friday'), findsOneWidget);
+        expect(folded('0-4'), findsOneWidget);
+        expect(find.byKey(const ValueKey('row-15')), findsNothing);
+        expect(painter(tester).collapsed, {5});
+        marks.value = [...marks.value]..removeAt(3);
+        await settle(tester);
+        expect(folded('0-4'), findsNothing);
+        expect(painter(tester).collapsed, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
 
       testWidgets('a summary replaces just the excerpt and is invalidated by a mid-section edit', (tester) async {
         const summary = 'Maya’s beagle swallowed a sock. The vet says he’ll be fine, and Maya is sending a picture of him wearing the cone.';
@@ -803,7 +988,7 @@ void main() {
         await tester.tap(fold);
         await mouse.moveTo(const Offset(10, 10));
         await settle(tester);
-        final folded = find.byKey(const ValueKey('fold-msg-12'));
+        final folded = find.byKey(const ValueKey('chat-fold-msg-12'));
         expect(find.descendant(of: folded, matching: find.text(summary)), findsOneWidget);
         if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/folded.png'));
 
@@ -894,7 +1079,7 @@ void main() {
         await tester.tap(fold);
         await mouse.moveTo(const Offset(10, 10));
         await settle(tester);
-        final folded = find.byKey(const ValueKey('fold-msg-12'));
+        final folded = find.byKey(const ValueKey('chat-fold-msg-12'));
         expect(folded, findsOneWidget);
         expect(find.descendant(of: folded, matching: find.text("Maya's dog")), findsOneWidget);
         expect(find.text(topicTalk[15].$2), findsNothing);
@@ -919,7 +1104,7 @@ void main() {
         await tester.tap(fold);
         await mouse.moveTo(const Offset(10, 10));
         await settle(tester);
-        final folded = find.byKey(const ValueKey('fold-1-11'));
+        final folded = find.byKey(const ValueKey('chat-fold-1-11'));
         expect(folded, findsOneWidget);
         expect(find.text('You: day 1 line 1'), findsOneWidget);
         if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/narrow.png'));

@@ -11,6 +11,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import 'ai/qwen.dart';
+import 'app_state.dart';
+import 'chat_map_store.dart';
 import 'local_ai.dart';
 import 'summaries.dart';
 import 'ui/chat_rail.dart' show RailMark;
@@ -81,6 +83,7 @@ class ChatTopics extends ChangeNotifier {
   ChatTopics._() {
     Qwen.instance.selection.addListener(() {
       _soon?.cancel();
+      _soon = null;
       // In-flight answers are discarded by the identity check in _work.
       _chats.clear();
       notifyListeners();
@@ -110,12 +113,27 @@ class ChatTopics extends ChangeNotifier {
   /// All loaded messages, oldest section first. The previous section keeps
   /// any events before the next opening. A new prompt in an assistant chat
   /// starts its own turn, even when the exchange is only two messages long.
-  static List<ChatSection> sectionsOf(List<RailMark> marks, {bool turns = false, Set<String> bookmarks = const {}}) {
+  static List<ChatSection> sectionsOf(List<RailMark> marks, {bool turns = false, Set<String> bookmarks = const {}, Map<Object, List<Object>> collapsed = const {}}) {
     final messages = [for (var i = marks.length - 1; i >= 0; i--) if (!marks[i].quiet) i];
     if (messages.isEmpty) return const [];
     RailMark at(int j) => marks[messages[j]];
     final sections = <ChatSection>[];
     var start = 0;
+    // A fold covers exactly the messages the reader saw when they closed it.
+    // Pin both ends through paging and new replies. An insertion, removal or
+    // reordering inside the fold invalidates it instead of hiding new speech.
+    final pinned = <int, int>{};
+    if (collapsed.isNotEmpty) {
+      for (var j = 0; j < messages.length; j++) {
+        final ids = collapsed[at(j).identity];
+        if (ids == null || ids.isEmpty || j + ids.length > messages.length) continue;
+        var k = 0;
+        while (k < ids.length && at(j + k).identity == ids[k]) {
+          k++;
+        }
+        if (k == ids.length) pinned[j] = j + k;
+      }
+    }
     void cut(int end) {
       sections.add(ChatSection(oldest: messages[start], newest: end == messages.length ? 0 : messages[end] + 1, count: end - start));
       start = end;
@@ -163,6 +181,14 @@ class ChatTopics extends ChangeNotifier {
       final day = m.at >= tomorrow;
       if (day) tomorrow = midnight(m.at);
       final size = j - start;
+      if (pinned.isNotEmpty) {
+        final end = pinned[start];
+        if (end != null && j < end) continue;
+        if (j == end || pinned.containsKey(j)) {
+          cut(j);
+          continue;
+        }
+      }
       if (size >= most || bookmarks.contains(m.id) || (turns ? m.mine : day || gap >= pause)) {
         cut(j);
         continue;
@@ -195,7 +221,7 @@ class ChatTopics extends ChangeNotifier {
       final lines = <String>[];
       for (var i = section.oldest; i >= section.newest; i--) {
         final m = marks[i];
-        if (m.quiet || m.text.trim().isEmpty) continue;
+        if (m.quiet || !m.summarize || m.text.trim().isEmpty) continue;
         said.add(i);
         lines.add(SummaryKind.line(mine: m.mine, who: m.name, text: m.excerpt));
       }
@@ -317,7 +343,9 @@ class ChatTopics extends ChangeNotifier {
 
   /// Recent chats in order of last access.
   final LinkedHashMap<String, _Named> _chats = LinkedHashMap();
-  static const _keptChats = 40;
+  // Room for the recent chats and reply threads prepared at startup, plus
+  // the reader's own history. Evict idle background entries first.
+  static const _keptChats = 96;
 
   Timer? _soon;
   bool _working = false;
@@ -326,8 +354,9 @@ class ChatTopics extends ChangeNotifier {
     final had = _chats.remove(chat);
     final n = had ?? _Named();
     _chats[chat] = n;
-    while (_chats.length > _keptChats) {
-      _chats.remove(_chats.keys.first);
+    if (_chats.length > _keptChats) {
+      final idle = _chats.entries.where((e) => e.key != chat && e.value.keys.isEmpty && e.value.background.isEmpty);
+      _chats.remove(idle.firstOrNull?.key ?? _chats.keys.first);
     }
     return n;
   }
@@ -343,19 +372,50 @@ class ChatTopics extends ChangeNotifier {
 
   /// Summarize the newest sections first, once a burst settles. Keep answers
   /// only for the current window, even in a chat left open for days.
-  void ask(String chat, List<RailMark> marks, {List<TopicChunk>? chunks}) {
+  void ask(String chat, List<RailMark> marks, {List<TopicChunk>? chunks, AppState? app}) {
     if (!on || chat.isEmpty) return;
     final recent = chunks ?? chunksOf(marks);
     final n = _of(chat);
+    n.background = const [];
+    n.warmKeys = const {};
+    n.allowed = null;
     n.keys = {for (final c in recent) c.key};
     n.answers.removeWhere((key, _) => !n.keys.contains(key));
+    n.restore(app, chat, recent);
     n.waiting = [
       for (final c in recent.reversed)
         if (c.size >= fewest && !n.answers.containsKey(c.key)) c,
     ];
     if (n.waiting.isEmpty) return;
-    _soon?.cancel();
-    _soon = Timer(settle, () => unawaited(_work()));
+    _schedule();
+  }
+
+  /// Prepare only whole sections inside the newest twenty messages. Use
+  /// the same boundaries as the opened chat, including saved bookmarks.
+  /// A refresh here must never replace work requested by the reader.
+  void prepare(String chat, List<RailMark> marks, {required bool Function() allowed, bool turns = false, Set<String> bookmarks = const {}, AppState? app}) {
+    if (!on || chat.isEmpty || !allowed()) return;
+    final sections = sectionsOf(marks, turns: turns, bookmarks: bookmarks,
+        collapsed: app == null ? const {} : ChatMapStore.foldsFor(app, chat));
+    final window = [for (final s in sections) if (s.oldest < Summaries.most) s];
+    final recent = chunksOf(marks, sections: window).reversed.where((c) => c.size >= fewest).toList();
+    if (recent.isEmpty && !_chats.containsKey(chat)) return;
+    final n = _of(chat);
+    n.allowed = allowed;
+    n.warmKeys = {for (final c in recent) c.key};
+    n.answers.removeWhere((key, _) => !n.keys.contains(key) && !n.warmKeys.contains(key));
+    n.restore(app, chat, recent);
+    n.background = [for (final c in recent) if (!n.answers.containsKey(c.key) && !n.keys.contains(c.key)) c];
+    if (n.background.isNotEmpty) _schedule();
+  }
+
+  void _schedule() {
+    if (_working) return;
+    // A busy network must not indefinitely postpone another chat.
+    _soon ??= Timer(settle, () {
+      _soon = null;
+      unawaited(_work());
+    });
   }
 
   Future<void> _work() async {
@@ -363,15 +423,26 @@ class ChatTopics extends ChangeNotifier {
     _working = true;
     try {
       while (on) {
-        // The chat asked about last first.
-        final entry = _chats.entries.toList().reversed.where((e) => e.value.waiting.isNotEmpty).firstOrNull;
+        // Prioritize the most recently opened chat. Background jobs are
+        // submitted in order of recency, with a channel before its replies.
+        final newest = _chats.entries.toList().reversed;
+        final entry = newest.where((e) => e.value.waiting.isNotEmpty).firstOrNull ??
+            _chats.entries.where((e) => e.value.background.isNotEmpty).firstOrNull;
         if (entry == null) break;
         final n = entry.value;
-        final c = n.waiting.removeAt(0);
+        final background = n.waiting.isEmpty;
+        final c = (background ? n.background : n.waiting).removeAt(0);
+        if (background && n.allowed?.call() != true) {
+          n.background = const [];
+          continue;
+        }
         if (n.answers.containsKey(c.key)) continue;
         final name = brief(await LocalAi.instance.summarize(c.lines, kind: SummaryKind.chatMap));
-        if (!on || !n.keys.contains(c.key) || _chats[entry.key] != n) continue;
+        if (!on || _chats[entry.key] != n) continue;
+        if (!n.keys.contains(c.key) && (!background || !n.warmKeys.contains(c.key) || n.allowed?.call() != true)) continue;
         n.answers[c.key] = name;
+        final app = n.app;
+        if (app != null && name != null) ChatMapStore.saveSummary(app, entry.key, c.lines, name);
         n.version++;
         notifyListeners();
       }
@@ -384,15 +455,30 @@ class ChatTopics extends ChangeNotifier {
   @visibleForTesting
   void debugReset() {
     _soon?.cancel();
+    _soon = null;
     _chats.clear();
     _working = false;
   }
 }
 
 class _Named {
+  AppState? app;
+  void restore(AppState? state, String chat, Iterable<TopicChunk> chunks) {
+    if (state == null) return;
+    app = state;
+    for (final c in chunks) {
+      if (c.size < ChatTopics.fewest || answers.containsKey(c.key)) continue;
+      final saved = ChatMapStore.summary(state, chat, c.lines);
+      if (saved != null) answers[c.key] = saved;
+    }
+  }
+
   final Map<String, String?> answers = {};
   Set<String> keys = {};
+  Set<String> warmKeys = const {};
   List<TopicChunk> waiting = [];
+  List<TopicChunk> background = const [];
+  bool Function()? allowed;
   // Zero means the map needs to submit its chunks again.
   int version = 1;
 }

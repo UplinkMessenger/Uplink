@@ -16,6 +16,7 @@ import 'package:glacier/glacier.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
+import 'chat_rail.dart';
 import 'common.dart';
 import 'shell.dart';
 
@@ -215,7 +216,11 @@ class ThreadCount extends StatelessWidget {
 /// only the rows near what it shows and guesses the rest from them, so the jump fell short of the newest replies
 /// wherever they were taller than the guess. A thread too short to fill the list stands at its top, as it did.
 class ThreadList extends StatelessWidget {
-  const ThreadList({super.key, required this.controller, required this.padding, required this.children});
+  const ThreadList({super.key, required this.controller, required this.padding, required this.children,
+    required this.chat, required this.marks, this.lead = 0});
+  final String chat;
+  final List<RailMark> marks;
+  final int lead;
   final ScrollController controller;
   final EdgeInsetsGeometry padding;
 
@@ -234,10 +239,21 @@ class ThreadList extends StatelessWidget {
       });
 
   @override
-  Widget build(BuildContext context) => Align(
-        alignment: Alignment.topCenter,
-        child: ListView(controller: controller, reverse: true, shrinkWrap: true, padding: padding, children: children.reversed.toList()),
+  Widget build(BuildContext context) {
+    if (marks.length >= ChatRail.fewest) {
+      // Root and count stay outside the foldable range. Pending uploads
+      // occupy the first rows at the foot, just as in the parent channel.
+      return ChatRail.timeline(
+        controller: controller, chat: chat, marks: marks, lead: lead,
+        padding: padding.resolve(Directionality.of(context)), itemCount: children.length,
+        itemBuilder: (_, i) => children[children.length - 1 - i],
       );
+    }
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ListView(controller: controller, reverse: true, shrinkWrap: true, padding: padding, children: children.reversed.toList()),
+    );
+  }
 }
 
 /// A thread's frame beside its chat: a head with "Thread", the chat's name and a cross that puts it away, over what

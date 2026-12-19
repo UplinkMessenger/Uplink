@@ -1,3 +1,4 @@
+import '../chat_map_warmup.dart';
 import '../ui/username_prompt.dart' show usernamePromptLive;
 import 'links.dart';
 import 'dart:async';
@@ -247,6 +248,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   Sounds.instance.start(state);
   // Read this computer's model choice and the chat map switches before the first chat opens.
   unawaited(Summaries.instance.start(state));
+  ChatMapWarmup.instance.start(state);
   // A Mac's own notifications (lib/desktop/notices.dart; Matt, 2026-12-07: "I'd like to have better notifications in
   // the app"): who wrote and what, said by Notification Center while the app is out of sight. Before anything that
   // brings messages in is started, below.

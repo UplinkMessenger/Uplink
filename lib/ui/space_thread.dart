@@ -8,6 +8,7 @@
 /// chat draws a message (SpaceLine, lib/ui/hangout_screen.dart): its files, reactions, mentions and edits with it.
 library;
 
+import '../chat_map_data.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -153,6 +154,9 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
             child: ThreadList(
+              chat: ChatMapData.threadKey('space:${room.channel.room}', root.id),
+              marks: [for (final m in replies.reversed) ChatMapData.space(m, room.me)],
+              lead: going.length,
               controller: _scroll,
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(3)),
               children: [

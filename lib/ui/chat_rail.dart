@@ -34,16 +34,16 @@
 ///  * A wheel, two fingers on a trackpad, or a finger drawn over it at once scroll the chat as they do over the chat
 ///    itself.
 ///
-/// Sections are marked beside the ticks. Point at one or hold to scrub to
-/// preview the exchange, jump to its start or bookmark it. Optional summaries
-/// come from the device’s model. Without one the card quotes the chat itself.
+/// Topics opens an outline of the conversation. Each exchange can be
+/// folded at its bracket, in the outline or from its preview. The map keeps the
+/// same scale, with a stack in place of the folded exchange's ticks.
 library;
 
 import 'dart:async' show Timer, unawaited;
-import 'dart:convert' show jsonDecode, jsonEncode;
+import 'dart:convert' show jsonEncode;
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals, setEquals;
 import 'package:flutter/gestures.dart' show Drag, GestureBinding, LongPressGestureRecognizer, PointerDeviceKind, PointerScrollEvent, PointerScrollInertiaCancelEvent, TapGestureRecognizer, VerticalDragGestureRecognizer, kPrimaryButton;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -54,20 +54,27 @@ import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../chat_topics.dart';
+import '../chat_map_data.dart';
+import '../chat_map_store.dart';
 import '../kit/settings_type.dart' show pageText;
 import '../l10n/words.dart';
 import '../summaries.dart';
 import 'chat_rows.dart';
 import 'common.dart' show Choice, showChoices, IconTap, messageWhen;
-import 'dialup/bevel.dart' show isBevelChrome;
+
+part 'chat_rail_topics.dart';
+part 'chat_brackets.dart';
 
 /// One message, as the map needs it.
 @immutable
 class RailMark {
-  const RailMark({required this.at, required this.who, required this.mine, this.id = '', this.name = '', this.text = '', this.attachment = '', this.quiet = false});
+  const RailMark({required this.at, required this.who, required this.mine, this.id = '', this.name = '', this.text = '', this.attachment = '', this.quiet = false, this.summarize = true});
 
   /// A stable message id within its chat, for bookmarks across edits and paging.
   final String id;
+
+  /// Unidentified messages can only be matched while the same mark is held.
+  Object get identity => id.isEmpty ? this : id;
 
   /// When it was sent, in milliseconds.
   final int at;
@@ -94,6 +101,7 @@ class RailMark {
 
   /// Something that happened, not something said (a join, a pin): a faint line, and no part of a summary.
   final bool quiet;
+  final bool summarize;
 }
 
 /// One line of the map: one message, or several where there are more messages than lines.
@@ -116,6 +124,25 @@ class ChatRail extends StatefulWidget {
   /// Resolve the selected section's opening message only when its menu is requested.
   final Choice? Function(String id)? follow;
 
+  /// Transcripts and thread replies have their own presentation but use
+  /// the same measured, reverse chronological list and navigation.
+  static Widget timeline({
+    required ScrollController controller, required String chat, required List<RailMark> marks,
+    required int itemCount, required IndexedWidgetBuilder itemBuilder,
+    int lead = 0, bool turns = false, EdgeInsets padding = const EdgeInsets.symmetric(vertical: 4),
+    ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior,
+  }) => ChatRail(
+    controller: controller, chat: chat, marks: marks, lead: lead, turns: turns,
+    child: ChatListView.builder(
+      controller: controller, reverse: true, chat: chat,
+      keyboardDismissBehavior: keyboardDismissBehavior,
+      padding: marks.length < fewest ? padding : padding.copyWith(right: gutter),
+      itemCount: itemCount,
+      idOf: (i) => i >= lead && i - lead < marks.length ? marks[i - lead].identity : null,
+      itemBuilder: itemBuilder,
+    ),
+  );
+
   /// How many rows the list has before the first of [marks] (messages still going up, at a space's foot): a mark's
   /// row in the list is its place in [marks] and these.
   final int lead;
@@ -137,6 +164,21 @@ class ChatRail extends StatefulWidget {
   /// The chat's list, a [ChatListView]: the map asks it which rows are on the screen and sends it to a row.
   final Widget child;
 
+  /// A reminder or a reply link is a request for the actual message.
+  /// Unfold its section before the caller locates the message's row.
+  static void revealMessage(ScrollController controller, String id) {
+    final rail = controller.positions.singleOrNull?.context.storageContext.findAncestorStateOfType<_ChatRailState>();
+    if (rail == null || rail._collapsed.isEmpty) return;
+    final index = rail.widget.marks.indexWhere((m) => m.id == id);
+    if (index < 0 || index >= rail._sectionAt.length) return;
+    final section = rail._sectionAt[index];
+    if (section == null || !rail._closed(section)) return;
+    rail._expand(rail.widget.marks[section.oldest].identity);
+    // The old hold may be on a folded row near the bottom of the screen.
+    // Follow the requested message as its neighbours regain their heights.
+    rail._rows?.hold(controller.position, index + rail.widget.lead);
+  }
+
   /// Leave enough space for the magnified ticks to the right of the preview.
   static const double previewWidth = 324, previewGap = 26;
 
@@ -149,11 +191,23 @@ class ChatRail extends StatefulWidget {
 
   /// The room either side of the map, so it is not flush against the window's edge or the bubbles (Matt, 2026-11-25:
   /// "add a little padding on the left and right of the chat map so it's not flush against the edge").
-  static const double edge = 7;
+  static const double edge = 14;
 
   /// The gutter a chat's list keeps at its right for the map: its list's right padding (Matt, 2026-11-25: "add a
   /// little bit of space for a gutter on the right hand side of the chats in order to render this").
   static const double gutter = width + edge * 2;
+
+  /// The 44px Topics button sits directly above the ticks. Leave it some
+  /// breathing room without narrowing short chats that have no map.
+  static const double bracketWidth = 40, headerHeight = 54;
+  static double gutterFor(int count, {BuildContext? context, double small = 38}) {
+    if (count < fewest) return small;
+    final header = context != null && (AppState.maybeOf(context)?.flag('chat_map_header', fallback: false) ?? false);
+    return header ? gutter : gutter + bracketWidth;
+  }
+  static EdgeInsetsGeometry listPadding(Tokens t, int count) => count >= fewest
+      ? EdgeInsets.fromLTRB(t.space(3), t.space(2), gutter, t.space(2))
+      : EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), gutterFor(count), t.space(2));
 
   /// The space from one line to the next, always (Matt, 2026-11-25: "dont change the main size of the chatmap"; and
   /// 2026-11-26, after they were drawn larger for a day: "i don't want the actual chat map to be physically larger
@@ -184,7 +238,7 @@ class ChatRail extends StatefulWidget {
   static const double spill = 32, spillTall = 4;
 
   /// And past its right side: the round end of one's own line, swollen, reaches a pixel past the map's box there.
-  static const double spillRight = 4;
+  static const double spillRight = 8;
 
   /// The error function, to within 1.5e-7 (Abramowitz and Stegun 7.1.26).
   static double _erf(double x) {
@@ -312,7 +366,11 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       _rows = null;
     }
     if (old.chat != widget.chat) {
-      _folds.clear();
+      _collapsed.clear();
+      _foldRaw = null;
+      _remembered.clear();
+      _linked.value = null;
+      _outline = false;
       _rows = null;
       _at = 0;
       _ticksOf = null;
@@ -345,6 +403,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     _roll.dispose();
     _glide.dispose();
     _run.dispose();
+    _linked.dispose();
     _focus.dispose();
     _frame.dispose();
     super.dispose();
@@ -362,7 +421,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
 
   /// The same message, as far as the map can tell. (Not by its time alone: a network that dates to the second gives
   /// two messages in one second the same time, and the one that came was not counted.)
-  static bool _same(RailMark a, RailMark b) => a.at == b.at && a.id == b.id && a.who == b.who && a.mine == b.mine && a.quiet == b.quiet && a.text == b.text;
+  static bool _same(RailMark a, RailMark b) => a.at == b.at && a.id == b.id && a.who == b.who && a.mine == b.mine && a.quiet == b.quiet && a.summarize == b.summarize && a.text == b.text;
 
   void _lines() {
     final m = widget.marks;
@@ -418,21 +477,20 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     // A line a message, however many.
     _ticks = ChatRail.ticksOf(m, m.length);
     _others = {for (final x in m) if (!x.mine && !x.quiet) x.who}.toList()..sort();
-    _sections = ChatTopics.sectionsOf(m, turns: widget.turns, bookmarks: _bookmarks);
+    _collapsed.addAll(_remembered);
+    _sections = ChatTopics.sectionsOf(m, turns: widget.turns, bookmarks: _bookmarks, collapsed: _collapsed);
+    if (_collapsed.isNotEmpty) {
+      final valid = {
+        for (final s in _sections)
+          if (_collapsed.containsKey(m[s.oldest].identity) && listEquals(_collapsed[m[s.oldest].identity], _ids(s))) m[s.oldest].identity,
+      };
+      _collapsed.removeWhere((id, _) => !valid.contains(id));
+    }
     _savedMarks = {for (final s in _sections) if (_bookmarks.contains(m[s.oldest].id)) s.oldest};
+    _ordinal = {for (final (i, s) in _sections.indexed) s.oldest: i};
     _sectionAt = List.filled(m.length, null);
     for (final section in _sections) {
       _sectionAt.fillRange(section.newest, section.oldest + 1, section);
-    }
-    // Never sweep incoming messages into an existing fold. Keep a fold
-    // across paging or edits only while it represents the same messages.
-    if (_folds.isNotEmpty) {
-      final kept = <String>{};
-      for (final section in _sections) {
-        final id = m[section.oldest].id;
-        if (_folds.containsKey(id) && listEquals(_folds[id], _members(section))) kept.add(id);
-      }
-      _folds.removeWhere((id, _) => !kept.contains(id));
     }
     _chunks = null;
     // While the pointer is on the card (or the finger has lifted), keep
@@ -452,53 +510,113 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   Map<int, RailTopic> _topicAt = const {};
   int _version = -1;
 
-  // Local to this open chat. Keep ids, not a second copy of the conversation.
-  final _folds = <String, List<String>>{};
+  // Only complete, matching exchanges are active. A saved exchange can be
+  // outside the first page, so keep it until its messages arrive.
+  final _collapsed = <Object, List<Object>>{};
+  Map<String, List<String>> _remembered = {};
+  String? _foldRaw;
 
-  List<String> _members(ChatSection section) => [
-    for (var i = section.oldest; i >= section.newest; i--)
-      if (!widget.marks[i].quiet) widget.marks[i].id,
+  void _readFolds(AppState? app) {
+    final raw = widget.chat.isEmpty ? '' : app?.choice(ChatMapStore.foldKey(widget.chat), '') ?? '';
+    if (_foldRaw == raw) return;
+    _foldRaw = raw;
+    _collapsed.removeWhere((key, _) => _remembered.containsKey(key));
+    _remembered = ChatMapStore.folds(raw);
+    _ticksOf = null;
+  }
+
+  void _remember(Object? id) {
+    final app = AppState.maybeOf(context);
+    if (app == null || widget.chat.isEmpty) return;
+    // Start with the stored set so changing a visible fold never drops an
+    // older page or a choice made in another pane.
+    final saved = ChatMapStore.foldsFor(app, widget.chat);
+    if (id == null) {
+      saved.clear();
+    } else if (id is String) {
+      final members = _collapsed[id];
+      if (members == null) {
+        saved.remove(id);
+      } else if (members.every((m) => m is String && m.isNotEmpty)) {
+        saved[id] = List<String>.from(members);
+      }
+    }
+    ChatMapStore.saveFolds(app, widget.chat, saved);
+  }
+  bool _outline = false;
+  bool? _header;
+  final _linked = ValueNotifier<ChatSection?>(null);
+  Map<int, int> _ordinal = const {};
+
+  List<Object> _ids(ChatSection s) => [
+    for (var i = s.oldest; i >= s.newest; i--)
+      if (!widget.marks[i].quiet) widget.marks[i].identity,
   ];
 
-  VoidCallback? _foldAction(ChatSection section) {
-    final id = widget.marks[section.oldest].id;
-    if (id.isEmpty || section.count < 2) return null;
-    final chat = widget.chat;
-    return () {
-      // A menu may have stayed open across a page load or chat switch.
-      if (!mounted || chat != widget.chat) return;
-      final current = _sections.where((s) => widget.marks[s.oldest].id == id).firstOrNull;
-      if (current == null || current.count < 2) return;
-      _showPreview(false);
-      setState(() {
-        if (_folds.remove(id) == null) _folds[id] = _members(current);
-      });
-      _goTo(current.oldest.toDouble());
-    };
-  }
+  bool _closed(ChatSection s) => _collapsed.containsKey(widget.marks[s.oldest].identity);
 
-  Map<int, Widget> _foldRows() {
-    if (_folds.isEmpty) return const {};
-    final rows = <int, Widget>{};
-    for (final section in _sections) {
-      final opening = widget.marks[section.oldest];
-      if (!_folds.containsKey(opening.id)) continue;
-      for (var i = section.newest; i < section.oldest; i++) {
-        if (!widget.marks[i].quiet) rows[i + widget.lead] = const SizedBox.shrink();
-      }
-      rows[section.oldest + widget.lead] = _FoldedSection(
-        key: ValueKey('fold-${opening.id}'),
-        opening: opening,
-        count: section.count,
-        summary: _topicAt[section.oldest]?.label,
-        reply: section.reply(widget.marks),
-        expand: _foldAction(section)!,
-      );
+  void _toggle(ChatSection s) {
+    final id = widget.marks[s.oldest].identity;
+    final opening = s.oldest + widget.lead;
+    final rows = _rows;
+    _showPreview(false);
+    _run.stop();
+    _to = null;
+    // Keep the top of a visible opening in place. When the topic was
+    // selected from elsewhere, bring its first row into the reading area.
+    if (rows != null && rows.attached && _c.hasClients && opening < rows.heights.length) {
+      final height = _c.position.viewportDimension;
+      final top = rows.heights.before(opening + 1) - rows.scrolled;
+      final align = top > 64 && top <= height ? top / height : .78;
+      rows.hold(_c.position, opening, within: 1, align: align);
     }
-    return rows;
+    if (_closed(s)) return _expand(id);
+    setState(() => _collapsed[id] = _ids(s));
+    _remember(id);
+    _measureSoon();
   }
 
-  void _topicLines() {
+  void _expand([Object? id]) {
+    setState(() {
+      if (id == null) {
+        _collapsed.clear();
+      } else {
+        _collapsed.remove(id);
+      }
+      // New speech may now rejoin the end of the open section.
+      _ticksOf = null;
+    });
+    _remember(id);
+    _measureSoon();
+  }
+
+  Map<int, Widget> _foldedRows() {
+    if (_collapsed.isEmpty) return const {};
+    final folded = <int, Widget>{};
+    for (final s in _sections) {
+      if (!_closed(s)) continue;
+      final first = widget.marks[s.oldest];
+      folded[widget.lead + s.oldest] = _FoldedExchange(
+        key: first.id.isEmpty ? ObjectKey(first) : ValueKey('chat-fold-${first.id}'),
+        opening: first,
+        count: s.count,
+        summary: _topicAt[s.oldest]?.label,
+        onExpand: () => _toggle(s),
+      );
+      for (var i = s.newest; i < s.oldest; i++) {
+        if (!widget.marks[i].quiet) folded[widget.lead + i] = const SizedBox.shrink();
+      }
+    }
+    return folded;
+  }
+
+  int _destination(int index) {
+    if (_collapsed.isEmpty || index < 0 || index >= _sectionAt.length) return index;
+    final s = _sectionAt[index];
+    return s != null && _closed(s) && !widget.marks[index].quiet ? s.oldest : index;
+  }
+
+  void _topicLines(AppState? app) {
     final model = ChatTopics.instance;
     if (!ChatTopics.on || widget.chat.isEmpty) {
       _chunks = null;
@@ -507,7 +625,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     }
     if (_chunks == null || model.versionOf(widget.chat) == 0) {
       _chunks = ChatTopics.chunksOf(widget.marks, sections: _sections);
-      model.ask(widget.chat, widget.marks, chunks: _chunks);
+      model.ask(widget.chat, widget.marks, chunks: _chunks, app: app);
     } else if (_version == model.versionOf(widget.chat)) {
       return;
     }
@@ -532,14 +650,14 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   bool _previewPending = false;
 
   void _previewSoon() {
-    if (_previewPending || _target == null || (_byTouch && _grip == null)) return;
+    if (_outline || _previewPending || _target == null || (_byTouch && _grip == null)) return;
     _previewPending = true;
     // The list reports its final position during layout. Wait for the map
     // to paint there before matching the pointer against its magnified ticks.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _previewPending = false;
       final y = _target;
-      if (!mounted || !_shown || y == null || (_byTouch && _grip == null)) return;
+      if (!mounted || !_shown || _outline || y == null || (_byTouch && _grip == null)) return;
       final g = _grip;
       final line = g == null ? _lineAt(y) : _under(g);
       final mark = line.round();
@@ -586,14 +704,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     if (_saved == saved) return;
     _saved = saved;
     _ticksOf = null;
-    _bookmarks = {};
-    if (saved.isEmpty) return;
-    try {
-      final ids = jsonDecode(saved);
-      if (ids is List) _bookmarks = ids.whereType<String>().toSet();
-    } on FormatException {
-      // A malformed preference shouldn't prevent the chat from opening.
-    }
+    _bookmarks = ChatMapData.bookmarks(app, widget.chat);
   }
 
   void _bookmark(AppState app, String id) {
@@ -634,9 +745,9 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                       count: section.count,
                       summary: summary,
                       reply: summary == null ? section.reply(widget.marks) : null,
+                      collapsed: _closed(section),
+                      onToggle: section.count > 1 ? () => _toggle(section) : null,
                       saved: _bookmarks.contains(first.id),
-                      folded: _folds.containsKey(first.id),
-                      onFold: _foldAction(section),
                       follow: () => widget.follow?.call(first.id),
                       onSave: canSave ? () => _bookmark(app, first.id) : null,
                       onJump: () {
@@ -676,7 +787,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     var rows = _rows;
     if (rows != null && !rows.attached) rows = null;
     if (rows == null && _c.hasClients) rows = RenderChatRows.under(_c.position);
-    final live = rows != null && widget.marks.length >= ChatRail.fewest && _c.hasClients && _c.position.hasContentDimensions && _c.position.maxScrollExtent > 40;
+    final live = rows != null && _c.hasClients && _c.position.hasContentDimensions &&
+        (_collapsed.isNotEmpty || (widget.marks.length >= ChatRail.fewest && _c.position.maxScrollExtent > 40));
     if (!live && _live) _drop();
     if (live != _live || !identical(rows, _rows)) {
       setState(() {
@@ -690,6 +802,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   /// go, as far as it can know. Its gestures went with it, and a button let go meanwhile is never heard of: it came
   /// back still held, standing still while the chat scrolled, its swell up with nothing over it.
   void _drop() {
+    _outline = false;
     _mouse = false;
     _touching.clear();
     _letGo();
@@ -799,7 +912,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     final row = to.round();
     final still = context.tokens.reducedMotion;
     // From where it is, or from a little way off if it is far: only the last of the way is seen.
-    final off = still ? 0.0 : (rows.scrolled - rows.placeOf(row + widget.lead, within: to - row + 0.5)).clamp(-ChatRail.runway, ChatRail.runway);
+    final off = still ? 0.0 : (rows.scrolled - rows.placeOf(_destination(row) + widget.lead, within: to - row + 0.5)).clamp(-ChatRail.runway, ChatRail.runway);
     if (off.abs() < 1) {
       _run.stop();
       _runFrom = 0;
@@ -862,7 +975,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     final shift = _run.isAnimating ? _runFrom * (1 - Curves.easeOutCubic.transform(_run.value)) : 0.0;
     // A line is a message from its foot to its top: the pointer half way to the next line is the row's top in the
     // screen's middle, which is the next row's foot.
-    rows.hold(_c.position, mark + widget.lead, within: line - mark + 0.5, shift: shift);
+    final row = _destination(mark);
+    rows.hold(_c.position, row + widget.lead, within: row == mark ? line - mark + 0.5 : .5, shift: shift);
     _told = true;
     if (g == null && !_run.isAnimating) {
       _to = null;
@@ -1007,7 +1121,12 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     if (_rows == null || widget.marks.isEmpty || _pan != null || _grip != null) return;
     // The line drawn there now, though it be past either end of the chat's lines (a chat too short to fill the map
     // has room over and under them): drawn on from there, the pointer is on a line when the chat is at its message.
-    final drawn = _lineAt(y);
+    // During a handoff from mouse to touch, the fading swell can push
+    // the last tick into the blank margin. A hold there stays at the end.
+    final inset = (_tall - widget.marks.length * ChatRail.pitch) / 2;
+    final drawn = inset > 0 && (y < inset || y > _tall - inset)
+        ? (_tall - inset - y) / ChatRail.pitch - .5
+        : _lineAt(y);
     final line = drawn.roundToDouble();
     // Then the swell on the pointer, and the map moved by as much as the swell had that line out of its place (a
     // mouse pressed while still moving has the swell some way behind it): the line pressed is still the one under the
@@ -1167,17 +1286,23 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     final section = _sectionAt[index];
     if (section == null) return;
     final id = widget.marks[section.oldest].id;
+    final identity = widget.marks[section.oldest].identity;
+    final chat = widget.chat;
+    final closed = _closed(section);
     final app = AppState.maybeOf(context);
-    final fold = _foldAction(section);
-    final folded = _folds.containsKey(id);
     _showPreview(false);
     showChoices(context, choices: [
       Choice('Jump to section', Lucide.arrowUp, () {
-        if (!mounted) return;
-        final at = id.isEmpty ? section.oldest : widget.marks.indexWhere((m) => m.id == id);
+        if (!mounted || chat != widget.chat) return;
+        final at = widget.marks.indexWhere((m) => m.identity == identity);
         if (at >= 0 && at < widget.marks.length) _goTo(at.toDouble());
       }),
-      if (fold != null) Choice(folded ? 'Expand section'.t : 'Fold section'.t, folded ? Lucide.chevronsUpDown : Lucide.chevronsDownUp, fold),
+      if (section.count > 1)
+        Choice(closed ? 'Expand topic' : 'Collapse topic', closed ? Lucide.chevronsUpDown : Lucide.chevronsDownUp, () {
+          if (!mounted || chat != widget.chat) return;
+          final current = _sections.where((s) => widget.marks[s.oldest].identity == identity).firstOrNull;
+          if (current != null && current.count > 1 && _closed(current) == closed) _toggle(current);
+        }),
       if (app != null && widget.chat.isNotEmpty && id.isNotEmpty)
         Choice(_bookmarks.contains(id) ? 'Remove bookmark' : 'Bookmark', Lucide.bookmark, () {
           if (mounted) _bookmark(app, id);
@@ -1298,43 +1423,51 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     final t = context.tokens;
     // Not one that has left the page since it was found ([_measure] looks again once this frame is drawn).
     final rows = _rows != null && _rows!.attached ? _rows : null;
-    // No map under Dial-Up, whose chat is a transcript: taken away under a pointer, it lets go as it goes.
-    final shown = _live && !isBevelChrome(t);
+    final shown = _shown = _live;
     final app = AppState.maybeOf(context);
-    if (_shown && !shown && _live) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _drop();
-      });
-    }
-    _shown = shown;
-    // A fold can make the whole chat fit, hiding the map. Its summary and
-    // expand action must still follow updates to the conversation.
-    if (shown || _folds.isNotEmpty) {
+    _readFolds(app);
+    if (shown || _remembered.isNotEmpty || _collapsed.isNotEmpty) {
       _readBookmarks(app);
       _lines();
-      _topicLines();
+      if (shown) _topicLines(app);
     }
+    final hasTopics = shown && _sections.isNotEmpty;
+    final header = hasTopics && (app?.flag('chat_map_header', fallback: false) ?? _header ?? false);
+    final top = header ? ChatRail.headerHeight : 0.0;
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (_) {
         _measureSoon();
         return false;
       },
       child: Stack(children: [
-        ChatRowOverrides(rows: _foldRows(), child: widget.child),
+        Padding(
+          padding: EdgeInsets.only(top: top, right: hasTopics && !header ? ChatRail.bracketWidth : 0),
+          child: ChatRowOverrides(rows: shown ? _foldedRows() : const {}, child: widget.child),
+        ),
         if (shown)
           Positioned.fill(
             child: LayoutBuilder(builder: (context, box) {
               final ticks = _ticks, others = _others;
               final hues = [for (final h in _topicHues) t.colorOf(h)];
-              final moves = Listenable.merge([_c, if (rows != null) rows.laid, _focus, _glide, _frame, _preview, _previewShown]);
+              final colors = {for (final s in _sections) s.oldest: hues[(_topicAt[s.oldest]?.group ?? _ordinal[s.oldest]!) % hues.length]};
+              final folded = {for (final s in _sections) if (_closed(s)) s.oldest};
+              final senders = others.length < 2 ? const <String, Color>{} : {for (var i = 0; i < others.length; i++) others[i]: t.colorOf(_hues[i % _hues.length])};
+              final moves = Listenable.merge([_c, _linked, if (rows != null) rows.laid, _focus, _glide, _frame, _preview, _previewShown]);
               // Its one size, a whole number of lines, however few the messages: once there are more lines than room
               // the map is scrolled.
-              final height = _tall = (math.min(box.maxHeight * ChatRail.share, ChatRail.tallest) / ChatRail.pitch).floor() * ChatRail.pitch;
+              final topics = hasTopics && box.maxHeight >= 104;
+              final room = math.max(0.0, box.maxHeight - (topics ? ChatRail.headerHeight : 0));
+              final available = math.min(room, math.min(box.maxHeight * ChatRail.share, ChatRail.tallest));
+              // Anchor short maps just below Topics. Keep one empty pitch at
+              // either end, and glide from the same physical line on paging.
+              final height = math.min(ticks.length + 2, (available / ChatRail.pitch).floor()) * ChatRail.pitch;
+              if (_glide.isAnimating && _tall > 0) _glideFrom += _tall - height;
+              _tall = height;
               final width = math.min(ChatRail.previewWidth + ChatRail.previewGap, box.maxWidth - ChatRail.gutter - 8);
-              return Align(
-                alignment: Alignment.centerRight,
-                child: Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.ltr, children: [
-                  if (width >= 150 && height >= 40 + MediaQuery.textScalerOf(context).scale(40)) _card(app, height, width),
+              final map = Align(
+                alignment: Alignment.topRight,
+                child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, textDirection: TextDirection.ltr, children: [
+                  if (width >= 150 && room >= 76 + MediaQuery.textScalerOf(context).scale(40)) _card(app, room, width),
                   MouseRegion(
                     onEnter: (e) {
                       if (_touching.isEmpty && !_mouse) _aim(e.localPosition.dy);
@@ -1374,14 +1507,16 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                                   repaint: moves,
                                   mine: t.color('app-accent'),
                                   theirs: t.color('app-ink-2'),
-                                  hues: others.length < 2 ? const {} : {for (var i = 0; i < others.length; i++) others[i]: t.colorOf(_hues[i % _hues.length])},
+                                  hues: senders,
                                   quiet: t.color('app-ink-3'),
                                   sectionAt: _sectionAt,
                                   preview: _preview,
                                   shown: _previewShown,
                                   saved: _savedMarks,
+                                  collapsed: folded,
+                                  colors: colors,
+                                  linked: _linked,
                                   topicAt: _topicAt,
-                                  topicHues: hues,
                                 ),
                               ),
                             ),
@@ -1392,6 +1527,70 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                   ),
                 ]),
               );
+              if (!topics) return map;
+              final button = _TopicButton(
+                open: _outline,
+                count: _collapsed.length,
+                onOpen: (open) {
+                  if (open) _showPreview(false);
+                  setState(() => _outline = open);
+                },
+                panel: _TopicList(
+                  header: header,
+                  onPlace: (value) {
+                    _showPreview(false);
+                    _linked.value = null;
+                    setState(() {
+                      _header = value;
+                      _outline = false;
+                    });
+                    app?.setFlag('chat_map_header', value);
+                  },
+                  sections: _sections,
+                  marks: widget.marks,
+                  summaries: _topicAt,
+                  colors: colors,
+                  saved: _savedMarks,
+                  collapsed: _collapsed,
+                  current: () {
+                    if (_sectionAt.isEmpty) return null;
+                    final (lo, hi) = _view();
+                    return _sectionAt[((lo + hi) / 2).floor().clamp(0, _sectionAt.length - 1)];
+                  },
+                  onJump: (s) {
+                    setState(() => _outline = false);
+                    _goTo(s.oldest.toDouble());
+                  },
+                  onToggle: _toggle,
+                  onExpandAll: _expand,
+                  onClose: () => setState(() => _outline = false),
+                ),
+              );
+              return Stack(children: [
+                if (rows != null)
+                  Positioned(
+                    top: top, bottom: 0, right: header ? 4 : ChatRail.gutter, width: ChatRail.bracketWidth,
+                    child: _Brackets(
+                      rows: rows, lead: widget.lead, sections: _sectionAt, colors: colors, folded: folded,
+                      linked: _linked, onToggle: _toggle, moves: moves, preview: _preview, shown: _previewShown,
+                    ),
+                  ),
+                if (header)
+                  Positioned(
+                    top: 0, left: 6, right: 6, height: top,
+                    child: Row(textDirection: TextDirection.ltr, children: [
+                      button,
+                      Expanded(child: _TopicStrip(
+                        sections: _sections, ticks: ticks, colors: colors, senders: senders, folded: folded,
+                        linked: _linked, rows: rows, lead: widget.lead, onJump: (s) => _goTo(s.oldest.toDouble()),
+                      )),
+                    ]),
+                  )
+                else ...[
+                  Positioned.fill(top: ChatRail.headerHeight, child: map),
+                  Positioned(top: 2, right: 4, child: button),
+                ],
+              ]);
             }),
           ),
       ]),
@@ -1418,53 +1617,8 @@ class _PreviewPosition extends SingleChildLayoutDelegate {
   bool shouldRelayout(_PreviewPosition oldDelegate) => oldDelegate.y != y;
 }
 
-class _FoldedSection extends StatelessWidget {
-  const _FoldedSection({super.key, required this.opening, required this.reply, required this.summary, required this.count, required this.expand});
-
-  final RailMark opening;
-  final RailMark? reply;
-  final String? summary;
-  final int count;
-  final VoidCallback expand;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final secondary = t.color('app-ink-2');
-    final when = messageWhen(DateTime.fromMillisecondsSinceEpoch(opening.at));
-    final messages = '{n} messages'.tf({'n': count});
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: GlacierPressable(
-        onPressed: expand,
-        semanticLabel: '${'Expand section'.t} · $messages',
-        builder: (context, state) => Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: state.focused ? t.color('app-accent') : secondary.withValues(alpha: .18)),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              AppIcon(Lucide.chevronsUpDown, size: 16, wash: false, color: t.color('app-accent')),
-              const SizedBox(width: 8),
-              Expanded(child: Text('$messages  ·  $when', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 12, weight: 'semibold', color: secondary))),
-              if (summary != null) Semantics(label: 'On-device summary'.t, child: AppIcon(Lucide.sparkles, size: 14, wash: false, color: secondary)),
-            ]),
-            const SizedBox(height: 6),
-            Text(summary ?? '${opening.author}: ${opening.excerpt}', maxLines: summary == null ? 1 : 4, overflow: TextOverflow.ellipsis, style: pageText(t, 14, height: 1.4, color: t.color('app-ink'))),
-            if (summary == null && reply != null)
-              Text('${reply!.author}: ${reply!.excerpt}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 14, height: 1.4, color: secondary)),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
 class _SectionPreview extends StatelessWidget {
-  const _SectionPreview({super.key, required this.opening, required this.count, required this.summary, required this.reply, required this.saved, required this.folded, required this.onFold, required this.onSave, required this.onJump, required this.follow});
+  const _SectionPreview({super.key, required this.opening, required this.count, required this.summary, required this.reply, required this.saved, required this.onSave, required this.onJump, required this.collapsed, required this.onToggle, required this.follow});
   final Choice? Function() follow;
 
   final RailMark opening;
@@ -1474,8 +1628,8 @@ class _SectionPreview extends StatelessWidget {
   final bool saved;
   final VoidCallback? onSave;
   final VoidCallback onJump;
-  final bool folded;
-  final VoidCallback? onFold;
+  final bool collapsed;
+  final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -1487,7 +1641,7 @@ class _SectionPreview extends StatelessWidget {
     final ink = t.color('app-ink');
     final secondary = t.color('app-ink-2');
     final heading = Padding(
-      padding: EdgeInsetsDirectional.only(end: (onSave == null ? 0.0 : 28.0) + (onFold == null ? 0.0 : 40.0)),
+      padding: EdgeInsetsDirectional.only(end: onSave == null ? 0 : 24),
       child: Text(title, maxLines: body == null ? 3 : 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, weight: 'semibold', color: ink, height: 1.35)),
     );
     return Stack(children: [
@@ -1496,14 +1650,14 @@ class _SectionPreview extends StatelessWidget {
         onPressed: onJump,
         onLongPress: () => showChoices(context, choices: [
           Choice('Jump to section', Lucide.arrowUp, onJump),
-          if (onFold != null) Choice(folded ? 'Expand section'.t : 'Fold section'.t, folded ? Lucide.chevronsUpDown : Lucide.chevronsDownUp, onFold!),
+          if (onToggle != null) Choice(collapsed ? 'Expand topic' : 'Collapse topic', collapsed ? Lucide.chevronsUpDown : Lucide.chevronsDownUp, onToggle!),
           if (onSave != null) Choice(saved ? 'Remove bookmark' : 'Bookmark', Lucide.bookmark, onSave!),
           ?follow(),
         ]),
         semanticLabel: 'Go to start of section',
         builder: (context, state) => Container(
           width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          padding: EdgeInsets.fromLTRB(12, 10, 12, onToggle == null ? 10 : 0),
           decoration: BoxDecoration(
             color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
             borderRadius: BorderRadius.circular(13),
@@ -1516,31 +1670,21 @@ class _SectionPreview extends StatelessWidget {
               const SizedBox(height: 5),
               Flexible(child: Text(body, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: secondary, height: 1.45))),
             ],
-            const SizedBox(height: 8),
+            SizedBox(height: onToggle == null ? 8 : 3),
             Row(children: [
               if (summary != null) ...[
                 Semantics(label: 'On-device summary', child: AppIcon(Lucide.sparkles, size: 12, wash: false, color: secondary)),
                 const SizedBox(width: 4),
               ],
-              Expanded(child: Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 11, color: secondary, height: 1.25))),
+              Expanded(child: Text(details, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 11, color: secondary, height: 1.25))),
+              if (onToggle != null) ...[
+                const SizedBox(width: 4),
+                _FoldButton(key: const ValueKey('chat-rail-toggle'), collapsed: collapsed, count: count, onPressed: onToggle!),
+              ],
             ]),
           ]),
         ),
       ),
-      if (onFold != null)
-        PositionedDirectional(
-          top: 0,
-          end: onSave == null ? 0 : 40,
-          child: IconTap(
-            key: const ValueKey('chat-rail-fold'),
-            label: folded ? 'Expand section'.t : 'Fold section'.t,
-            icon: folded ? Lucide.chevronsUpDown : Lucide.chevronsDownUp,
-            size: 16,
-            box: 40,
-            color: secondary,
-            onPressed: onFold,
-          ),
-        ),
       if (onSave != null)
         PositionedDirectional(
           top: 0,
@@ -1562,17 +1706,19 @@ class _SectionPreview extends StatelessWidget {
 /// Draws the map's lines. Open to tests, which ask it where a message's line is.
 @visibleForTesting
 class RailPainter extends CustomPainter {
-  RailPainter({required this.ticks, required this.tall, required this.place, required this.focus, required Listenable repaint, required this.mine, required this.theirs, required this.hues, required this.quiet, required this.sectionAt, required this.preview, required this.shown, required this.saved, required this.topicAt, required this.topicHues}) : super(repaint: repaint);
+  RailPainter({required this.ticks, required this.tall, required this.place, required this.focus, required Listenable repaint, required this.mine, required this.theirs, required this.hues, required this.quiet, required this.sectionAt, required this.preview, required this.shown, required this.saved, required this.collapsed, required this.colors, required this.linked, required this.topicAt}) : super(repaint: repaint);
 
   final List<ChatSection?> sectionAt;
   final ValueListenable<({int mark, double y})?> preview;
   final Animation<double> shown;
   final Set<int> saved;
+  final Set<int> collapsed;
+  final Map<int, Color> colors;
+  final ValueListenable<ChatSection?> linked;
 
   /// The chat's stretches by topic, oldest first, each a band down the map's right edge in its topic's colour.
   final Map<int, RailTopic> topicAt;
   List<RailTopic> get topics => topicAt.values.toList();
-  final List<Color> topicHues;
 
   /// Where the band of [topic] is drawn now, from its top to its foot down the map, if any of it is on the map.
   ({double top, double foot})? bandOf(RailTopic topic) {
@@ -1644,7 +1790,7 @@ class RailPainter extends CustomPainter {
     // A short break in the edge bar separates sections without changing
     // the position or hit target of any message. Visit only visible sections.
     final hover = shown.value > 0 ? preview.value?.mark : null;
-    final active = hover != null && hover < n ? sectionAt[hover] : null;
+    final active = linked.value ?? (hover != null && hover < n ? sectionAt[hover] : null);
     final band = Paint()..strokeCap = StrokeCap.round;
     for (var i = first; i <= last;) {
       final section = sectionAt[i];
@@ -1653,14 +1799,35 @@ class RailPainter extends CustomPainter {
       final top = _edge(i.toDouble(), at), foot = _edge(section.newest.toDouble(), at);
       if (foot < 0 || top > tall) continue;
       final selected = section == active;
-      final topic = topicAt[section.oldest];
-      final color = topic == null ? mine : topicHues[topic.group % topicHues.length];
+      final color = colors[section.oldest]!;
       band
         ..strokeWidth = selected ? 2.8 : 2
-        ..color = color.withValues(alpha: selected ? 1 : topic == null ? .2 : .65);
+        ..color = color.withValues(alpha: selected ? 1 : .68);
       final inset = math.min(3.4, (foot - top) / 2);
       final start = math.max(0.0, top + inset), end = math.min(tall, foot - inset);
-      if (end >= start) canvas.drawLine(Offset(width + 2.4, start), Offset(width + 2.4, end), band);
+      if (end >= start) {
+        canvas.drawLine(Offset(width + 5, start), Offset(width + 5, end), band);
+        if (end - start >= 6) {
+          for (final edge in [start, end]) {
+            canvas.drawLine(Offset(width + 2, edge), Offset(width + 5, edge), band);
+          }
+        }
+      }
+      if (collapsed.contains(section.oldest)) {
+        // Keep the whole band hittable and the neighbouring ticks still.
+        // Three nested strokes replace the messages, even without a model.
+        final mid = (top + foot) / 2;
+        final step = math.min(4.0, (foot - top) / 4);
+        paint
+          ..color = color.withValues(alpha: selected ? 1 : .85)
+          ..strokeWidth = 2.3;
+        for (var j = -1; j <= 1; j++) {
+          final y = mid + j * step;
+          if (y < 0 || y > tall) continue;
+          final inset = 3.0 + 3 * (j + 1);
+          canvas.drawLine(Offset(inset, y), Offset(width - inset, y), paint);
+        }
+      }
     }
     for (var i = first; i <= last; i++) {
       // The newest at the foot.
@@ -1677,20 +1844,19 @@ class RailPainter extends CustomPainter {
       if (saved.contains(i)) {
         canvas.drawCircle(Offset(width + 2.4, y), 2.5, Paint()..color = mine);
       }
+      if (collapsed.contains(sectionAt[i]?.oldest) && !k.quiet) continue;
       // One's own from the right edge and everyone else's from the left, as their bubbles are, so the two are told
       // apart in a look whose accent is its ink.
-      // Swollen, a line grows toward the chat, out of the map's left side, as the Dock's icons grow up out of it.
-      final more = length * (m - 1);
-      if (k.mine && !k.quiet) {
-        canvas.drawLine(Offset(width - 2 - length - more, y), Offset(width - 2, y), paint);
-      } else {
-        canvas.drawLine(Offset(2 - more, y), Offset(2 + length, y), paint);
-      }
+      // Grow inward from the sender's own edge. The bracket and its
+      // neighbour's tap target stay clear at maximum magnification.
+      final extent = math.min(width - 4, length * (1 + (m - 1) * .32));
+      final x = k.mine && !k.quiet ? width - 2 - extent : 2.0;
+      canvas.drawLine(Offset(x, y), Offset(x + extent, y), paint);
     }
   }
 
   @override
-  bool shouldRepaint(RailPainter old) => !identical(old.ticks, ticks) || !identical(old.sectionAt, sectionAt) || !identical(old.topicAt, topicAt) || old.tall != tall || old.mine != mine || old.theirs != theirs || old.quiet != quiet;
+  bool shouldRepaint(RailPainter old) => !identical(old.ticks, ticks) || !identical(old.sectionAt, sectionAt) || !identical(old.topicAt, topicAt) || !setEquals(old.collapsed, collapsed) || old.tall != tall || old.mine != mine || old.theirs != theirs || old.quiet != quiet;
 }
 
 /// A mouse's button held on the map and drawn along it: a drag of its own kind, so it can stand beside the drag that

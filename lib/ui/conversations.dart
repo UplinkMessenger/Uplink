@@ -1,3 +1,4 @@
+import '../chat_map_warmup.dart';
 import 'group_drawer.dart' show showGroupDrawer;
 import 'blocking.dart';
 import '../analytics/analytics.dart';
@@ -360,6 +361,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   void _fed() {
     if (!mounted) return;
     final items = _feed.items ?? const <Conversation>[];
+    if (!widget.archived) ChatMapWarmup.instance.textRows(items);
     final whole = _feed.whole != _wholeSeen;
     _wholeSeen = _feed.whole;
     setState(() {
@@ -1862,6 +1864,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             final chat = rows[at] as InboxChat;
             final network = inbox ?? Inbox.instance.named(chat.network);
             if (network == null) return const SizedBox.shrink();
+            if (!widget.archived) ChatMapWarmup.instance.inboxInView(network.id, chat.id);
             final code = _section == CodesPlugin.section ? inboxCode(chat) : null;
             final codesHost = code == null ? null : _codesHost;
             final why = _section == SpamPlugin.section ? scamOf(chat) : null;
@@ -1932,6 +1935,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           if (at < rows.length && rows[at] is VoiceChannel) {
             final v = rows[at] as VoiceChannel;
             final archived = Voice.instance.archived(v);
+            if (!archived) ChatMapWarmup.instance.spaceInView(v.room);
             // Slid as a conversation is (Matt, 2026-11-17: "can be swiped to leave a space or delete / archive"): left
             // archives, further deletes (asked first), right leaves (asked first).
             return SwipeActions(
@@ -1955,6 +1959,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             // The one that is open is being read: its row does not say unread, however it came to be opened (a
             // tap here, a notification, another app's "text this number").
             final held = rows[at] as Conversation;
+            if (!widget.archived) ChatMapWarmup.instance.textInView(held);
             final c = held.id == open && held.unread ? held.copyWith(unread: false) : held;
             // Plugins: in a section, the row is drawn as the section's plugin describes it (a code large, with Copy).
             final look = _section == null ? null : _plugins.look(this.context, c, section: _section);

@@ -1,3 +1,4 @@
+import '../chat_map_data.dart';
 import 'dart:async';
 import 'command_palette.dart' show ChatSearch;
 import 'media_menu.dart';
@@ -253,7 +254,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
 
   /// The chat's list, starting where the chat was left (lib/ui/jump_to_latest.dart; Matt, 2026-11-17: "remember the
   /// scroll position when switching between chats").
-  String get _spot => 'inbox:${widget.network.id}:${widget.chatId}';
+  String get _spot => ChatMapData.inboxKey(widget.network.id, widget.chatId);
   late final ScrollController _scroll = ScrollMemory.controllerFor(() => _spot);
   bool _loadingOlder = false;
 
@@ -461,6 +462,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
       if (reply?.thread != null) _openThread(_rootOf(reply!));
       return;
     }
+    ChatRail.revealMessage(_scroll, id);
     final p = _scroll.position;
     RenderChatRows.under(p)?.hold(p, rows.length - 1 - index);
   }
@@ -672,7 +674,10 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   incoming: list.where((m) => !m.mine).map((m) => m.id),
                   // Left of the map's gutter, level with the bubbles' edge: at the list's own edge it stood over the
                   // map's foot and took the presses meant for its lowest lines.
-                  inset: isDialup(context) ? const EdgeInsets.only(right: 14, bottom: 12) : EdgeInsets.only(right: ChatRail.gutter, bottom: t.space(3)),
+                  inset: EdgeInsets.only(
+                    right: ChatRail.gutterFor(list.length, context: context, small: isDialup(context) ? 14 : 38),
+                    bottom: isDialup(context) ? 12 : t.space(3),
+                  ),
                   child: isDialup(context)
               // Dial-Up's transcript has no thread lines yet: every message is written in it, a thread's replies
               // among them quoting what they answer, so nothing said is out of sight.
@@ -683,19 +688,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   chat: _spot,
                   follow: (id) => followInboxChoice(context, _n, widget.chatId, list.where((m) => m.id == id).firstOrNull),
                   turns: _n is ClaudeNetwork,
-                  marks: [
-                    for (final m in list)
-                      RailMark(
-                        id: m.id,
-                        at: m.date.millisecondsSinceEpoch,
-                        who: m.mine ? 'me' : (m.senderId.isNotEmpty ? m.senderId : m.sender),
-                        mine: m.mine,
-                        name: m.mine ? 'You' : (m.sender.isNotEmpty ? m.sender : (chat?.title ?? '')),
-                        text: m.event ? '' : m.text,
-                        attachment: m.media.firstOrNull?.name ?? m.media.firstOrNull?.kind ?? '',
-                        quiet: m.event,
-                      ),
-                  ],
+                  marks: [for (final m in list) ChatMapData.inbox(m, _n, chat?.title ?? '')],
                   // Match the faces beside the messages.
                   face: flat ? (who, name, mine, size) => InboxFace(network: _n, chat: widget.chatId, id: mine ? myId : (list.any((m) => m.senderId == who) ? who : ''), name: name, mine: mine, size: size) : null,
                   // The list that can go straight to a row (lib/ui/chat_rows.dart).
@@ -704,7 +697,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   controller: _scroll,
                   sentAt: list.isNotEmpty && list.first.mine && !list.first.event ? list.first.date : null,
                   reverse: true,
-                  padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), ChatRail.gutter, t.space(2)),
+                  padding: ChatRail.listPadding(t, list.length),
                   chat: _spot,
                   idOf: (i) => i < list.length ? list[i].id : 'earlier',
                   itemCount: list.length + (_loadingOlder ? 1 : 0),
@@ -796,10 +789,9 @@ extension on _InboxChatScreenState {
     final group = chat?.group ?? false;
     final more = switch (_n) { Bluesky b => b.hasOlder(widget.chatId), Telegram t => t.hasOlder(widget.chatId), AccountHelper h => h.hasOlder(widget.chatId), _ => false };
     return Transcript(
-      child: ListView.builder(
-        controller: _scroll,
-        reverse: true,
-        padding: const EdgeInsets.symmetric(vertical: 4),
+      child: ChatRail.timeline(
+        controller: _scroll, chat: _spot, turns: _n is ClaudeNetwork,
+        marks: [for (final m in list) ChatMapData.inbox(m, _n, chat?.title ?? '')],
         itemCount: list.length,
         itemBuilder: (context, i) {
           // The well's own colours (a look may write its chat on another ground than its pages': `.parchment`).

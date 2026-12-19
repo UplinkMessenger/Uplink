@@ -5,6 +5,7 @@
 /// files, reactions and edits; what is written in its box goes into the thread on the network itself.
 library;
 
+import '../chat_map_data.dart';
 import 'workspace/workspace_pages.dart' show workspaceCanWrite;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -167,6 +168,8 @@ class _InboxThreadViewState extends State<InboxThreadView> {
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
             child: ThreadList(
+              chat: ChatMapData.threadKey(ChatMapData.inboxKey(_n.id, widget.chatId), root.id),
+              marks: [for (final m in replies.reversed) ChatMapData.inbox(m, _n, chat?.title ?? '')],
               controller: _scroll,
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(3)),
               children: [

@@ -262,6 +262,22 @@ void main() {
       expect(h.fresh, isFalse);
     });
 
+    test('folded rows have no extent and do not change estimates for unbuilt history', () {
+      final h = RowHeights(guess: 64)..resize(300);
+      h.set(0, 50);
+      h.set(1, 70);
+      for (var i = 1; i <= 15; i++) {
+        h.set(i, 0);
+      }
+      h.regive();
+      expect(h.before(16), 50);
+      expect(h.of(250), 50);
+      h.resize(1);
+      h.resize(300);
+      h.set(1, 70);
+      expect(h.guess, 60);
+    });
+
     test('kept by chat, the latest sixty-four of them', () {
       final a = RowHeights.named('sms:1');
       expect(identical(RowHeights.named('sms:1'), a), isTrue);
