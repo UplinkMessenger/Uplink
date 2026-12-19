@@ -167,7 +167,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   }
   var alone = !paired;
   if (!adopted) {
-    final mine = StandaloneCalls(Directory('${store.dir.path}/standalone'), keychain: store.keychain);
+    final mine = StandaloneCalls(Directory('${store.dir.path}/standalone'), keychain: store.keychain, updates: calls);
     try {
       await mine.loadAgain();
     } on KeychainUnavailable {
