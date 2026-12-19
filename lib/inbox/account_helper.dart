@@ -265,7 +265,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   bool _conversationV2 = false;
   bool get conversationV2 => _conversationV2;
   String? originalUrl(String chat, String target) {
-    if (!workspaceMessaging || _state != InboxState.ready || _revokedThreads.contains(chat) || _deleted.contains((chat, target))) return null;
+    if (!workspaceMessaging || _state != InboxState.ready || accessRevoked(chat) || _deleted.contains((chat, target))) return null;
     final team = workspaceOf(chat);
     if (team != null && (!team.connected || !synced(team.id) || hidden(team.id) || channelOf(chat)?.member == false)) return null;
     if (id == 'discord') {
@@ -289,6 +289,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   final _deleted = <(String, String)>{};
   // Ignore delayed events and in-flight history for a thread after losing access.
   final _revokedThreads = <String>{};
+  final _removedTeams = <String>{};
   int _accessEpoch = 0;
   int get accessEpoch => _accessEpoch;
 
@@ -714,6 +715,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _messages.clear();
     _deleted.clear();
     _revokedThreads.clear();
+    _removedTeams.clear();
     _news.clear();
     _pages.clear();
     _names.clear();
@@ -1002,6 +1004,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   void _takeChat(Map<String, Object?> m) {
     final chat = (m['id'] as String?) ?? '';
     if (chat.isEmpty) return;
+    if (_removedTeams.contains(_teamOf(chat, m))) return;
     if (_revokedThreads.contains(chat)) {
       if (m['thread'] != true || m['member'] != true) return;
       _revokedThreads.remove(chat);
@@ -1101,7 +1104,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// Keeps a message in its chat; false if it was here already.
   bool _take(Map<String, Object?> m, {_HistoryPage? page}) {
     final chat = '${m['chat'] ?? ''}';
-    if (chat.isEmpty || _revokedThreads.contains(chat)) return false;
+    if (chat.isEmpty || accessRevoked(chat)) return false;
     final from = '${m['from'] ?? ''}';
     final name = (m['name'] as String?)?.trim() ?? '';
     if (name.isNotEmpty && m['mine'] != true && from.isNotEmpty) _names.putIfAbsent(from, () => name);
@@ -1494,7 +1497,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final channel = workspaceMessaging ? channelOf(chat) : null;
     if (_state != InboxState.ready ||
         _disposed ||
-        _revokedThreads.contains(chat) ||
+        accessRevoked(chat) ||
         (workspaceMessaging &&
             (team != null && !synced(team) ||
                 channel?.member == false ||
@@ -1518,7 +1521,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   bool messageDeleted(String chat, String message) => _deleted.contains((chat, message));
-  bool threadRevoked(String chat) => _revokedThreads.contains(chat);
+  bool accessRevoked(String chat) => _revokedThreads.contains(chat) || _removedTeams.contains(_teamOf(chat));
 
   Map<String, Object?> _quoteFor(String chat, String target) {
     checkDestination(chat, target);
@@ -2047,14 +2050,15 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (id.isEmpty) return;
     final icon = w['icon'];
     if (_workspaces[id] case final old?) {
-      if (old.me != w['me']) {
-        _accessEpoch++;
-        sources.purge(team: id);
+      if (old.me.isNotEmpty && w['me'] != null && old.me != w['me']) {
+        // Two logins can share a workspace ID but have different private channels and DMs.
+        _dropWorkspace(id);
       } else if (old.connected && w['connected']==false) {
         _accessEpoch++;
         sources.gap(id);
       }
     }
+    _removedTeams.remove(id);
     _workspaces[id] = InboxWorkspace(
       network: this.id,
       id: id,
@@ -2109,15 +2113,18 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// The workspaces as the helper has them now: those it no longer keeps go.
   Future<void> _readWorkspaces() async {
     try {
-      final list = await _ask('workspaces') as List? ?? const [];
+      final epoch = accessEpoch;
+      final list = await _ask('workspaces');
+      if (_disposed || epoch != accessEpoch || list is! List) return;
       final ids = <String>{};
       for (final w in list) {
         if (w is! Map) continue;
         _takeWorkspace(w);
         ids.add('${w['id'] ?? ''}');
       }
-      for (final k in _workspaces.keys.where((key) => !ids.contains(key))) { sources.purge(team: k); }
-      _workspaces.removeWhere((k, _) => !ids.contains(k));
+      for (final k in _workspaces.keys.where((key) => !ids.contains(key)).toList()) {
+        _dropWorkspace(k);
+      }
       _save();
       notifyListeners();
     } catch (_) {}
@@ -2125,6 +2132,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   void _dropWorkspace(String team) {
     _accessEpoch++;
+    _removedTeams.add(team);
+    _news.removeWhere((chat, _) => _teamOf(chat) == team);
+    _exhausted.removeWhere((chat) => _teamOf(chat) == team);
     sources.purge(team: team);
     _workspaces.remove(team);
     _channelList.remove(team);
@@ -2609,7 +2619,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final epoch = accessEpoch;
     if (!workspaceMessaging ||
         _state != InboxState.ready ||
-        _revokedThreads.contains(chat) ||
+        accessRevoked(chat) ||
         _chats[chat]?['member'] == false ||
         _off.contains(_teamOf(chat))) {
       throw StateError('Conversation unavailable');
@@ -2661,7 +2671,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// oldest kept.
   @override
   Future<void> load(String chatId, {bool older = false}) async {
-    if (_state != InboxState.ready || _loading.contains(chatId)) return;
+    if (_state != InboxState.ready || _loading.contains(chatId) || accessRevoked(chatId)) return;
+    final epoch = accessEpoch;
     final held = _messages[chatId] ?? const <Map<String, Object?>>[];
     final timeline = held.where((m) => !_inThread(m));
     if (!older && timeline.length >= 20) return;
@@ -2672,6 +2683,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     try {
       // The oldest kept, by its id and by its time: a helper pages by whichever its service does.
       final r = (await _ask('history', {'chat': chatId, if(id=='slack') 'paged':true, if (older && oldest != null) ...{'before': '${oldest['id']}', 'before_ts': oldest['ts']}}) as Map?) ?? const {};
+      if (_disposed || epoch != accessEpoch || accessRevoked(chatId)) return;
       final list = _messages.putIfAbsent(chatId, () => []);
       final page = _HistoryPage(list);
       var took = 0;

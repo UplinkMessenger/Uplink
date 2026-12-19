@@ -517,8 +517,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
       listenable: _updates,
       builder: (context, _) {
         final chat = _n.chatById(widget.chatId) ?? widget.fallback;
-        if (_n case final AccountHelper helper when helper.threadRevoked(widget.chatId)) {
-          return const GhostPage(title: 'Thread', body: Center(child: Text('This thread is no longer available.')));
+        if (_n case final AccountHelper helper when helper.accessRevoked(widget.chatId)) {
+          return const GhostPage(title: 'Conversation', body: Center(child: Text('This conversation is no longer available.')));
         }
         // The chat's own messages, newest first: a thread's replies are in its thread, with a line under the message
         // it hangs from (lib/inbox/threads.dart). Every message, where the network keeps no threads.

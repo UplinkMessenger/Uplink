@@ -13,6 +13,8 @@ import 'package:ghost_messaging/inbox/threads.dart';
 import 'package:ghost_messaging/ui/inbox_thread.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/paste_images.dart';
+import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';
+import 'package:ghost_messaging/plugins/workspace_access.dart';
 
 import 'inbox_account_helper_test.dart' show FakeHelper, msg, settle;
 import 'support/list_harness.dart' as ui;
@@ -504,6 +506,74 @@ void main() {
     expect(sent['entities'], [
       {'start': 6, 'length': 7, 'user': 'role:S1'},
     ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    n.dispose();
+    await ui.settle(tester);
+  });
+
+  test('Removing the last workspace revokes queued Slack history and replies', () async {
+    final (n, w) = await start(slackService);
+    addTearDown(n.dispose);
+    const dm = 'T2-D1';
+    w.event({'ev': 'chat', 'id': dm, 'team': 'T2', 'kind': 'dm', 'title': 'Sam', 'group': false});
+    w.event(msg(dm, root, 'Private'));
+    await settle();
+    final epoch = n.accessEpoch;
+    w.answer = (r) => r['op'] == 'workspaces' ? [] : null;
+    w.event({'ev': 'workspaces'});
+    await settle();
+    expect(n.accessEpoch, greaterThan(epoch));
+    w.event(msg(dm, child, 'Late'));
+    await settle();
+    expect(n.messagesOf(dm), isEmpty);
+    expect(n.chatById(dm), isNull);
+    await expectLater(n.reply(dm, root, 'Hello'), throwsStateError);
+    await n.load(dm);
+    expect(w.ops, isNot(contains('history')));
+    expect(w.ops, isNot(contains('send')));
+  });
+
+  testWidgets('Workspace activity filters and deduplicates the first unread reply without crossing teams', (tester) async {
+    final (n, w) = await start(slackService);
+    Inbox.instance = Inbox.of([n]);
+    for (final id in [channel, 'T1-C1']) {
+      w.event({'ev': 'chat', 'id': id, 'team': id.split('-').first, 'title': '#work', 'group': true, 'kind': 'channel', 'member': true});
+    }
+    w.event({...msg(channel, root, 'From me', mine: true, ts: sentAt), 'group': true});
+    await tester.pump();
+    final ref = WorkspaceRef.capture(n, channel, message: n.messagesOf(channel).single)!;
+    n.sources.save(WorkspaceVault.personal, ref, 'From me', watch: true);
+    w.event({
+      ...msg(channel, child, 'First reply', ts: sentAt + 1),
+      'group': true,
+      'thread': root,
+      'mentions': ['U2'],
+    });
+    w.event({...msg(channel, 'next', 'Later reply', ts: sentAt + 2), 'group': true, 'thread': root});
+    w.event({
+      ...msg(channel, 'direct', 'Standalone mention', ts: sentAt + 3),
+      'group': true,
+      'mentions': ['U2'],
+    });
+    w.event({
+      ...msg('T1-C1', 'other', 'Another team', ts: sentAt + 4),
+      'group': true,
+      'mentions': ['me-1'],
+    });
+    await tester.pump();
+    final sheet = await ui.loadSheet(tester);
+    await ui.pumpScreen(tester, sheet, WorkspaceActivity(network: n, team: n.workspaceOf(channel)!), app);
+    await ui.settle(tester);
+    expect(find.text('First reply'), findsOneWidget);
+    expect(find.text('Later reply'), findsNothing);
+    expect(find.text('Another team'), findsNothing);
+    expect(find.text('Standalone mention'), findsOneWidget);
+    for (final filter in ['Following', 'Replies to me', 'Mentions']) {
+      await tester.tap(find.text(filter));
+      await ui.settle(tester);
+      expect(find.text('First reply'), findsOneWidget);
+      expect(find.text('Standalone mention'), filter == 'Mentions' ? findsOneWidget : findsNothing);
+    }
     await tester.pumpWidget(const SizedBox.shrink());
     n.dispose();
     await ui.settle(tester);

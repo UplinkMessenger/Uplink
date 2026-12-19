@@ -19,6 +19,17 @@ The [catalog test](../test/plugin_release_test.dart) compares the registry with 
 
 ## Slack and Discord
 
+### Conversations in 0.15.3
+
+- Slack direct messages and group DMs appear in **Messages** and in their workspace. Public and private channels stay in the workspace. Linked conversations keep one row in Messages.
+- Replying in a linked chat keeps the selected message's account, conversation and reply target for text, captions and files. If a send fails, check the draft and any remaining files. Cancel the reply before choosing another network.
+- In a workspace, type `@` to choose a person or `#` to choose a channel. Use **Find roles** in Discord or **Find user groups** in Slack and review the group before sending. Pasted names and broad mentions such as `@everyone` stay plain text. **Notify author** is a separate choice for Discord replies.
+- **Reply in thread** in Slack opens cached replies and fetches more on demand. Reading the channel leaves unread replies in other threads alone. Use **Also send to** to share a text reply with the channel.
+- In Discord, **Open thread** and **Back to original** connect a public thread to its known starter. **Threads & forums** lists entries the helper knows about. Discord handles creating threads and posts and reopening archived conversations.
+- **Mentions & replies** uses loaded messages in the selected workspace. Its filters show direct mentions, replies to you and followed conversations. Muted conversations are excluded. Search, pins and notifications can open a specific message. A missing message may still be unavailable after a bounded history request.
+
+These changes use existing connections and grant plugins no additional access. The [integration tests](../test/discord_slack_test.dart) use synthetic accounts and helper responses.
+
 Choose **Save source on this device** or **Follow changes on this device** on an eligible workspace message. Use **Saved sources** in that workspace to check status, open the source or remove it. The composer shows **Forms** only when an eligible form is installed and enabled. A user can try a form with sample data from the review screen without connecting an account.
 
 | Capability | Contract |
@@ -28,7 +39,7 @@ Choose **Save source on this device** or **Follow changes on this device** on an
 | P3 · Open, form and draft | The host shows the destination and previews the combined draft. It rechecks the composer and write access, including slow mode, before insertion. A changed composer or cancellation preserves the user's text. Sending is a separate user action. |
 | P4 · Private collections | Each plugin can keep 50 references per account and provider. Lists are scoped to the workspace. Records in the local provider cache contain IDs, a short label, status, expiry and recent revision hashes. Message bodies and grants are excluded. Entries expire after 90 days and clear on sign-out. The owner can inspect and remove them. |
 | P5 · Reviewed forms | The SDK form module and legacy `ghost-plugin/2` packs request only `write`. One template uses one to eight text, number or choice fields exactly once each. The kit and app validate the form. The relay checks the envelope and retains its legacy form validator. The host renders literal text and reviewers can preview it. A form gets no history, SMS rules, provider handles, new network access or send action. |
-| P6 · Selected changes | The host records status for explicitly followed items from events already received, including edits, reactions and Slack thread replies. It remembers up to eight revision hashes. Deletion is terminal. A restart or interrupted stream can leave gaps, shown as **Updates may be missing**. Following respects mutes and access. |
+| P6 · Selected changes | The host records status for explicitly followed items from events already received, including edits, reactions, Slack thread replies, Discord quotes and replies in accessible Discord threads with known starters. It remembers up to eight revision hashes. Deletion is terminal. A restart or interrupted stream can leave gaps, shown as **Updates may be missing**. Following respects mutes and access. |
 
 Compiled tools can check for [WorkspaceActions](../lib/plugins/workspace_access.dart) on the [workspace host](../lib/ui/workspace/workspace_pages.dart). The [form UI](../lib/ui/workspace/workspace_tools.dart) keeps form packs separate from those compiled tools. Use the [author guide](../docs-src/pages/build-a-plugin.html) and **Developer → Plugins in development** for local review. Existing text packs use `ghost-plugin/1`.
 
