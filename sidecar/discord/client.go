@@ -70,7 +70,7 @@ type client interface {
 	Upload(ctx context.Context, c chatRef, name, mime string, size int64, r io.Reader) (string, error)
 	React(ctx context.Context, c chatRef, message, emoji string, remove bool) error
 	Delete(ctx context.Context, c chatRef, message string) error
-	Edit(ctx context.Context, c chatRef, message, text string) (*discordgo.Message, error)
+	Edit(ctx context.Context, c chatRef, message, text string, allowed *discordgo.MessageAllowedMentions) (*discordgo.Message, error)
 	Ack(ctx context.Context, c chatRef, message string) error
 	User(ctx context.Context, id string) (*discordgo.User, error)
 	// Get fetches a file from Discord's servers into [w], no more than [limit] bytes.
@@ -367,8 +367,8 @@ func (c *discordClient) Delete(ctx context.Context, ch chatRef, message string) 
 	return c.s.ChannelMessageDelete(ch.Channel, message, opts(ctx, ch)...)
 }
 
-func (c *discordClient) Edit(ctx context.Context, ch chatRef, message, text string) (*discordgo.Message, error) {
-	return c.s.ChannelMessageEdit(ch.Channel, message, text, opts(ctx, ch)...)
+func (c *discordClient) Edit(ctx context.Context, ch chatRef, message, text string, allowed *discordgo.MessageAllowedMentions) (*discordgo.Message, error) {
+	return c.s.ChannelMessageEditComplex(&discordgo.MessageEdit{Channel: ch.Channel, ID: message, Content: &text, AllowedMentions: allowed}, opts(ctx, ch)...)
 }
 
 func (c *discordClient) Pins(ctx context.Context, ch chatRef) ([]*discordgo.Message, error) {

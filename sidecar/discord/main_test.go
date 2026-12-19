@@ -198,7 +198,7 @@ func (f *fake) Search(_ context.Context, guild, query string) ([]*discordgo.Mess
 		{ID: msg2, ChannelID: clubID, Author: ben, Content: "the plan, again", Timestamp: time.UnixMilli(t0 + 2000)},
 	}, nil
 }
-func (f *fake) Edit(_ context.Context, c chatRef, message, text string) (*discordgo.Message, error) {
+func (f *fake) Edit(_ context.Context, c chatRef, message, text string, allowed *discordgo.MessageAllowedMentions) (*discordgo.Message, error) {
 	f.note("edit %s %s %s", c.id(), message, text)
 	return &discordgo.Message{ID: message, ChannelID: c.Channel, Content: text}, nil
 }
@@ -618,7 +618,7 @@ func TestMessageOf(t *testing.T) {
 	reply := f.messages[dmID][0]
 	got := encode(t, messageOf(meID, dmID, false, reply))
 	want := `{"chat":"` + dmID + `","group":false,"id":"` + msg2 + `","from":"` + meID + `","name":"Mo Example","mine":true,"ts":` + fmt.Sprint(t0+2000) +
-		`,"text":"see you then","media":[],"quote":{"id":"` + msg1 + `","text":"lunch?"},"reactions":[{"from":"` + meID + `","emoji":"👍"}]}`
+		`,"text":"see you then","media":[],"quote":{"id":"` + msg1 + `","text":"lunch?"},"reactions":[{"count":2,"from":"` + meID + `","emoji":"👍"},{"count":1,"from":"","emoji":"🎉"}]}`
 	if got != want {
 		t.Fatalf("reply:\n got %s\nwant %s", got, want)
 	}
@@ -725,7 +725,7 @@ func TestSignInAndChats(t *testing.T) {
 		}
 	}
 	st, _ := do(request{ID: 2, Op: "status"})
-	if got := encode(t, st); !strings.HasPrefix(got, `{"connected":true,"handle":"mo","linked":true,"me":"`+meID+`","name":"Mo Example","workspaces":[{"id":"`+server2ID+`"`) {
+	if got := encode(t, st); !strings.HasPrefix(got, `{"connected":true,"conversation_v2":true,"handle":"mo","linked":true,"me":"`+meID+`","name":"Mo Example","workspaces":[{"id":"`+server2ID+`"`) {
 		t.Fatalf("status: %s", got)
 	}
 
@@ -1400,5 +1400,22 @@ func TestMarkup(t *testing.T) {
 	}
 	if got := encode(t, cards[1]); got != `{"pretext":"Poll","title":"Next book?","fields":[{"title":"Dune","value":"3 votes"},{"title":"📖 Emma","value":"1 vote"}]}` {
 		t.Fatalf("poll card: %s", got)
+	}
+}
+
+func TestSelectedMentions(t *testing.T) {
+	a := &account{cli: newFake()}
+	r := request{To: dmID, Quote: &quote{ID: msg1}, Text: "😀 @Alex @everyone <@123> @Alex", Entities: []entity{{3, 5, meID}}}
+	text, allowed, err := a.prepare(r)
+	if err != nil || len(allowed.Parse) != 0 || allowed.RepliedUser || len(allowed.Users) != 1 || allowed.Users[0] != meID || !strings.Contains(text, "<@"+meID+">") || strings.Contains(text, "<@123>") {
+		t.Fatalf("%v %+v %s", err, allowed, text)
+	}
+	r.Notify = true
+	if _, p, err := a.prepare(r); err != nil || !p.RepliedUser {
+		t.Fatal("notify author")
+	}
+	r.Quote.ID = "invalid"
+	if _, _, err := a.prepare(r); err == nil {
+		t.Fatal("invalid reference was accepted")
 	}
 }

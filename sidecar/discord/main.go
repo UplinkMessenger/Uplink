@@ -73,11 +73,14 @@ type quote struct {
 
 // request is one line Uplink sends: an op, and whichever of the other fields that op takes.
 type request struct {
-	ID      int64             `json:"id"`
-	Op      string            `json:"op"`
-	Cookies map[string]string `json:"cookies"`
-	Chat    string            `json:"chat"`
-	Before  string            `json:"before"`
+	Entities []entity          `json:"entities"`
+	Notify   bool              `json:"notify_author"`
+	Around   string            `json:"around"`
+	ID       int64             `json:"id"`
+	Op       string            `json:"op"`
+	Cookies  map[string]string `json:"cookies"`
+	Chat     string            `json:"chat"`
+	Before   string            `json:"before"`
 	// Taken and not needed: Discord pages history by message id.
 	BeforeTS int64           `json:"before_ts"`
 	To       string          `json:"to"`
@@ -444,7 +447,7 @@ func status() map[string]any {
 		return map[string]any{"linked": false, "connected": false, "me": "", "name": "", "handle": ""}
 	}
 	// The servers, as Slack's helper gives its workspaces here (servers.go).
-	return map[string]any{"linked": true, "connected": up, "me": a.me, "name": a.name, "handle": a.handle, "workspaces": a.workspaces()}
+	return map[string]any{"conversation_v2": true, "linked": true, "connected": up, "me": a.me, "name": a.name, "handle": a.handle, "workspaces": a.workspaces()}
 }
 
 // signIn takes the browser's token and connects with it: Discord's READY says whose it is, which is also the check
@@ -560,10 +563,13 @@ func (a *account) do(ctx context.Context, r request) (any, error) {
 	case "chats":
 		return a.sayChats(ctx, chatsListed), nil
 	case "history":
-		return a.history(ctx, r.Chat, r.Before)
+		return a.history(ctx, r.Chat, r.Before, r.Around)
 	case "send":
 		return a.send(ctx, r, nil)
 	case "send_media":
+		if _, _, err := a.prepare(r); err != nil {
+			return nil, err
+		}
 		att, err := a.upload(ctx, r)
 		if err != nil {
 			return nil, err
@@ -986,7 +992,7 @@ func (a *account) isGroup(c chatRef) bool {
 // --- history --------------------------------------------------------------------------------------------------------
 
 // history is a page of a chat's messages older than [before] (the newest, with none), oldest first.
-func (a *account) history(ctx context.Context, chat, before string) (any, error) {
+func (a *account) history(ctx context.Context, chat, before string, focus ...string) (any, error) {
 	c, err := parseChat(chat)
 	if err != nil {
 		return nil, err
@@ -994,7 +1000,14 @@ func (a *account) history(ctx context.Context, chat, before string) (any, error)
 	if before != "" && !snowflake(before) {
 		return nil, errors.New("that is not a Discord message")
 	}
-	msgs, err := a.cli.Messages(ctx, c, pageSize, before, "")
+	around := ""
+	if len(focus) > 0 {
+		around = focus[0]
+	}
+	if around != "" && !snowflake(around) {
+		return nil, errors.New("invalid message id")
+	}
+	msgs, err := a.cli.Messages(ctx, c, pageSize, before, around)
 	if err != nil {
 		return nil, err
 	}
@@ -1046,15 +1059,20 @@ func (a *account) send(ctx context.Context, r request, att *discordgo.MessageAtt
 	if strings.TrimSpace(r.Text) == "" && att == nil {
 		return nil, errors.New("nothing to send")
 	}
-	if len([]rune(r.Text)) > 2000 {
+	text, allowed, err := a.prepare(r)
+	if err != nil {
+		return nil, err
+	}
+	if len([]rune(text)) > 2000 {
 		return nil, errors.New("Discord takes at most 2000 characters in a message")
 	}
-	m := &discordgo.MessageSend{Content: r.Text, Nonce: nonce(time.Now())}
+	m := &discordgo.MessageSend{Content: text, AllowedMentions: allowed, Nonce: nonce(time.Now())}
 	if att != nil {
 		m.Attachments = []*discordgo.MessageAttachment{att}
 	}
-	if r.Quote != nil && snowflake(r.Quote.ID) {
-		m.Reference = &discordgo.MessageReference{MessageID: r.Quote.ID, ChannelID: c.Channel, GuildID: c.Guild}
+	if r.Quote != nil {
+		strict := true
+		m.Reference = &discordgo.MessageReference{MessageID: r.Quote.ID, ChannelID: c.Channel, GuildID: c.Guild, FailIfNotExists: &strict}
 	}
 	sent, err := a.cli.Send(ctx, c, m)
 	if err != nil {
@@ -1278,6 +1296,28 @@ func (a *account) onEvent(raw any) {
 		setConnected(a, false)
 	case *discordgo.InvalidAuth:
 		spawn(func() { ended(a, errBadToken) })
+	case *discordgo.ThreadCreate:
+		a.syncThread(ev.Channel, false)
+	case *discordgo.ThreadUpdate:
+		a.syncThread(ev.Channel, false)
+	case *discordgo.ThreadDelete:
+		a.syncThread(ev.Channel, true)
+	case *discordgo.ThreadListSync:
+		if !a.leftOut(ev.GuildID) {
+			active := []string{}
+			for _, ch := range ev.Threads {
+				if a.syncThread(ch, false) {
+					active = append(active, chatID(ev.GuildID, ch.ID))
+				}
+			}
+			event("thread_sync", map[string]any{"team": ev.GuildID, "parents": ev.ChannelIDs, "active": active})
+		}
+	case *discordgo.ThreadMemberUpdate:
+		if ev.ThreadMember != nil {
+			a.syncThread(a.cli.Channel(ev.ID), false)
+		}
+	case *discordgo.ThreadMembersUpdate:
+		a.syncThread(a.cli.Channel(ev.ID), slices.Contains(ev.RemovedMembers, a.me))
 	case *discordgo.ChannelCreate:
 		if private(ev.Channel) {
 			a.sayChat(ev.Channel)
@@ -1352,6 +1392,9 @@ func (a *account) onMessage(m *discordgo.Message) {
 	if !snowflake(c.Channel) || m.ID == "" {
 		return
 	}
+	if ch := a.cli.Channel(c.Channel); thread(ch) && !a.visibleThread(ch) {
+		return
+	}
 	if a.leftOut(c.Guild) || (!a.passed(c) && !mentionsMe(a.me, m)) {
 		// A channel the person can't see (or of a server not yet described): passed on once a message is for them.
 		return
@@ -1392,7 +1435,7 @@ func (a *account) onEdit(m *discordgo.Message) {
 	if known && before == m.Content {
 		return
 	}
-	event("edited", map[string]any{"chat": c.id(), "target": m.ID, "text": messageText(m)})
+	event("edited", map[string]any{"chat": c.id(), "target": m.ID, "text": messageText(m), "entities": messageEntities(m)})
 }
 
 // onDelete says a message deleted, in a chat the app hears of.

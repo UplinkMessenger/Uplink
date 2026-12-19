@@ -315,8 +315,32 @@ func (a *account) edit(ctx context.Context, ch, target, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("nothing to change it to")
 	}
-	_, _, _, err := a.cli.UpdateMessageContext(ctx, ch, target, slack.MsgOptionText(text, true))
+	_, _, _, err := a.cli.UpdateMessageContext(ctx, ch, target, slack.MsgOptionText(text, false))
 	return err
+}
+
+// A panel requests exactly one page at a time. Leave the cursor with the
+// caller so a failed next page can be retried without replaying the first.
+func (a *account) threadPage(ctx context.Context, ch string, req request) (any, error) {
+	if req.Target == "" {
+		return nil, errors.New("missing thread")
+	}
+	r, err := a.cli.GetConversationRepliesContext(ctx, &slack.GetConversationRepliesParameters{
+		GetConversationHistoryParameters: slack.GetConversationHistoryParameters{ChannelID: ch, Limit: 15, Cursor: req.Cursor, Oldest: req.Around, Inclusive: req.Around != ""},
+		Timestamp:                        req.Target,
+	})
+	if err != nil {
+		return nil, err
+	}
+	page := make([]slack.Msg, 0, len(r.Messages))
+	for _, m := range r.Messages {
+		page = append(page, m.Msg)
+	}
+	next := r.ResponseMetaData.NextCursor
+	if r.HasMore && (next == "" || next == req.Cursor) {
+		return nil, errors.New("Slack returned an incomplete thread")
+	}
+	return map[string]any{"messages": a.messagesOf(ctx, ch, page), "next": next, "more": next != ""}, nil
 }
 
 // thread answers `thread`: a thread's first message and its replies (conversations.replies, a thousand at most),

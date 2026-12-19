@@ -562,5 +562,5 @@ func threadOpen(ch *discordgo.Channel) bool {
 // canSendInThread is whether the person may write in a thread: its own permission, Discord's "send messages in threads".
 func (a *account) canSendInThread(ch *discordgo.Channel) bool {
 	p, ok := a.cli.Permissions(ch.ID)
-	return !ok || p&discordgo.PermissionAdministrator != 0 || p&discordgo.PermissionSendMessagesInThreads != 0
+	return ok && p&(discordgo.PermissionAdministrator|discordgo.PermissionSendMessagesInThreads) != 0
 }

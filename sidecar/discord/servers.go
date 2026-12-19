@@ -424,7 +424,7 @@ func (a *account) serverChannels(g *discordgo.Guild) (chans []*discordgo.Channel
 	}
 	// Open threads, of a text channel or a forum the person can see.
 	for _, ch := range g.Threads {
-		if threadOpen(ch) && a.canSee(ch) {
+		if a.visibleThread(ch) {
 			chans = append(chans, ch)
 		}
 	}
@@ -714,7 +714,14 @@ func (a *account) edit(ctx context.Context, r request) (any, error) {
 	} else if len(text) == 0 {
 		return nil, errors.New("a message can't be edited to nothing; delete it instead")
 	}
-	m, err := a.cli.Edit(ctx, c, r.Target, r.Text)
+	text, allowed, err := a.prepare(r)
+	if err != nil {
+		return nil, err
+	}
+	if len([]rune(text)) > 2000 {
+		return nil, errors.New("message too long")
+	}
+	m, err := a.cli.Edit(ctx, c, r.Target, text, allowed)
 	if err != nil {
 		return nil, err
 	}
@@ -730,4 +737,55 @@ func (a *account) takeSettings() {
 		a.mutes.take(s)
 	}
 	a.armMutes()
+}
+
+func (a *account) visibleThread(ch *discordgo.Channel) bool {
+	if !threadOpen(ch) || a.leftOut(ch.GuildID) {
+		return false
+	}
+	if ch.Type == discordgo.ChannelTypeGuildPrivateThread && ch.Member == nil {
+		return false
+	}
+	p, known := a.cli.Permissions(ch.ParentID)
+	return known && p&(discordgo.PermissionAdministrator|discordgo.PermissionViewChannel) != 0
+}
+
+func (a *account) syncThread(ch *discordgo.Channel, removed bool) bool {
+	if ch == nil || a.leftOut(ch.GuildID) {
+		return false
+	}
+	if removed || !a.visibleThread(ch) {
+		event("left", map[string]any{"chat": chatID(ch.GuildID, ch.ID)})
+		return false
+	}
+	a.sayChat(ch)
+	return true
+}
+
+func (a *account) prepare(r request) (string, *discordgo.MessageAllowedMentions, error) {
+	c, err := parseChat(r.To)
+	if err != nil {
+		return "", nil, err
+	}
+	if r.Quote != nil && !snowflake(r.Quote.ID) {
+		return "", nil, errors.New("invalid reply target")
+	}
+	if c.Guild != "" {
+		ch := a.cli.Channel(c.Channel)
+		if a.leftOut(c.Guild) || ch == nil || ch.GuildID != c.Guild || !a.canSee(ch) ||
+			(thread(ch) && (!a.visibleThread(ch) || !a.canSend(ch))) {
+			return "", nil, errors.New("channel unavailable")
+		}
+	}
+	text, err := renderText(r.Text, r.Entities)
+	if err != nil {
+		return "", nil, err
+	}
+	allowed := &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}, RepliedUser: r.Notify && r.Quote != nil}
+	for _, e := range r.Entities {
+		if snowflake(e.User) {
+			allowed.Users = append(allowed.Users, e.User)
+		}
+	}
+	return text, allowed, nil
 }

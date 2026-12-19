@@ -306,7 +306,7 @@ func TestMessageOf(t *testing.T) {
 		Reactions: []slack.ItemReaction{{Name: "+1", Users: []string{"UME", "UBEN"}}},
 	}
 	got := encode(t, messageOf(v, "D1", false, reply))
-	want := `{"chat":"T1-D1","group":false,"id":"1700000002.000000","from":"UANN","name":"Ann Lee","mine":false,"ts":1700000002000,"text":"yes @Mo 🎉\nhttps://drive.example/doc",` +
+	want := `{"entities":[{"start":4,"length":3,"user":"UME"}],"chat":"T1-D1","group":false,"id":"1700000002.000000","from":"UANN","name":"Ann Lee","mine":false,"ts":1700000002000,"text":"yes @Mo 🎉\nhttps://drive.example/doc",` +
 		`"media":[{"pointer":{"file":"F1","url":"https://files.slack.com/files-pri/T1-F1/download/menu.pdf","kind":"file"},"mime":"application/pdf","name":"menu.pdf","size":4096,"width":0,"height":0},` +
 		`{"pointer":{"file":"F2","url":"https://files.slack.com/files-pri/T1-F2/pic.png","kind":"image"},"mime":"image/png","name":"pic.png","size":0,"width":640,"height":480}],` +
 		`"quote":{"id":"1700000001.000000","text":"lunch?"},"reactions":[{"from":"UME","emoji":"👍️"},{"from":"UBEN","emoji":"👍️"}],` +
@@ -1411,6 +1411,14 @@ func TestSlackLayout(t *testing.T) {
 		t.Fatalf("edit: %v", up)
 	}
 
+	part := h.ask("thread", map[string]any{"to": "T1-D1", "target": "1700000001.000000", "paged": true}).(map[string]any)
+	if part["more"] != true || part["next"] == "" || len(part["messages"].([]any)) != 2 {
+		t.Fatalf("first page: %v", part)
+	}
+	next := h.ask("thread", map[string]any{"to": "T1-D1", "target": "1700000001.000000", "paged": true, "cursor": part["next"]}).(map[string]any)
+	if next["more"] != false {
+		t.Fatalf("last page: %v", next)
+	}
 	// thread: the first message and every reply, from both pages, oldest first; a reply names its thread.
 	th := h.ask("thread", map[string]any{"to": "T1-D1", "target": "1700000001.000000"}).(map[string]any)["messages"].([]any)
 	if len(th) != 3 {
@@ -1587,5 +1595,16 @@ func TestCards(t *testing.T) {
 	}
 	if cardColor("good") != "#2eb67d" || cardColor("#F00") != "#ff0000" || cardColor("3AA3E3") != "#3aa3e3" || cardColor("nope") != "" {
 		t.Fatal("cardColor")
+	}
+}
+
+func TestSelectedMentions(t *testing.T) {
+	text, spans := display("😀 <@U1> <@U2> <@U1>", func(string) string { return "李 李" }, nil)
+	if len(spans) != 3 || spans[0].Start != 3 || spans[2].Start != 13 {
+		t.Fatalf("%s %+v", text, spans)
+	}
+	raw, err := renderText(text+" <!here> <@U3>", spans)
+	if err != nil || raw != "😀 <@U1> <@U2> <@U1> &lt;!here&gt; &lt;@U3&gt;" {
+		t.Fatalf("%s %v", raw, err)
 	}
 }

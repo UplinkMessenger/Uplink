@@ -104,15 +104,31 @@ func unescape(s string) string {
 // the address beside, ":shortcode:" as its emoji. Bold and the like (*, _, ~, `) are Slack's marks over the same words
 // and are left as written. [user] and [channel] name an id, or "".
 func plainText(s string, user, channel func(string) string) string {
+	text, _ := display(s, user, channel)
+	return text
+}
+
+func display(s string, user, channel func(string) string) (string, []entity) {
+	var spans []entity
 	var b strings.Builder
 	last := 0
 	for _, m := range tagPattern.FindAllStringSubmatchIndex(s, -1) {
 		b.WriteString(emoji.ReplaceShortcodesWithUnicode(unescape(s[last:m[0]])))
-		b.WriteString(tagText(s[m[2]:m[3]], user, channel))
+		tag := s[m[2]:m[3]]
+		label := tagText(tag, user, channel)
+		target, _, _ := strings.Cut(tag, "|")
+		if len(target) > 1 && (target[0] == '@' || target[0] == '#') && validMentionID(target[1:]) {
+			id := target[1:]
+			if target[0] == '#' {
+				id = "channel:" + id
+			}
+			spans = append(spans, entity{utfLength(b.String()), utfLength(label), id})
+		}
+		b.WriteString(label)
 		last = m[1]
 	}
 	b.WriteString(emoji.ReplaceShortcodesWithUnicode(unescape(s[last:])))
-	return b.String()
+	return b.String(), spans
 }
 
 // tagText is one tag's words, from what stands between its "<" and ">": "target|label", the label optional. A
@@ -376,6 +392,7 @@ type quoteOut struct {
 
 // reactionOut is one person's reaction; Slack's count of an emoji is spread into one of these for each person.
 type reactionOut struct {
+	Count int    `json:"count,omitempty"`
 	From  string `json:"from"`
 	Emoji string `json:"emoji"`
 }
@@ -385,6 +402,8 @@ type reactionOut struct {
 // thread's first message its replies' count, up to five of who wrote them and the newest one's time; whether the
 // words were changed; whether it is pinned (where Slack says); and who its words name.
 type messageOut struct {
+	Broadcast bool          `json:"broadcast,omitempty"`
+	Entities  []entity      `json:"entities,omitempty"`
 	Chat      string        `json:"chat"`
 	Group     bool          `json:"group"`
 	ID        string        `json:"id"`
@@ -539,6 +558,10 @@ func messageOf(v view, channel string, group bool, m slack.Msg) messageOut {
 		Cards:    cardsOf(v, m),
 	}
 	out.CardsOnly = cardsOnly(m, out.Cards)
+	out.Broadcast = m.SubType == slack.MsgSubTypeThreadBroadcast
+	if displayText, spans := display(m.Text, v.name, v.channel); strings.HasPrefix(out.Text, displayText) {
+		out.Entities = spans
+	}
 	if out.Text == "" {
 		out.Text = cardSnippet(out.Cards)
 	}
@@ -566,6 +589,9 @@ func messageOf(v view, channel string, group bool, m slack.Msg) messageOut {
 	}
 	for _, r := range m.Reactions {
 		e := reactionEmoji(r.Name)
+		if r.Count > len(r.Users) {
+			out.Reactions = append(out.Reactions, reactionOut{Emoji: e, Count: r.Count - len(r.Users)})
+		}
 		for _, u := range r.Users {
 			out.Reactions = append(out.Reactions, reactionOut{From: u, Emoji: e})
 		}
