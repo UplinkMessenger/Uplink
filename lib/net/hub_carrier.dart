@@ -587,6 +587,7 @@ class HubCarrier implements Carrier, QuietSender {
       _rooms.add(RoomEvent(room, closed: true, replaced: replaced));
     }
     // Lost: nobody is known to be here until the hub says again.
+    looking.clear();
     if (here.value.isNotEmpty || away.value.isNotEmpty || busy.value.isNotEmpty) {
       here.value = const {};
       away.value = const {};

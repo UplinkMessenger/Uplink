@@ -26,6 +26,8 @@ class SpaceVotes {
 
   bool get isEmpty => _votes.isEmpty;
 
+  Iterable<MapEntry<String, PollVote>> votesFor(String poll) => _votes[poll]?.entries ?? const [];
+
   /// Whether [voter]'s vote at [at] in [poll] is already held (or superseded by a newer one), and already has a seal
   /// when [sealed] is true: avoids re-verifying seals on replayed kept packets or history sync.
   bool holds(String poll, String voter, int at, {required bool sealed}) {

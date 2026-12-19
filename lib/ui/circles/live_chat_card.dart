@@ -1,0 +1,850 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
+
+import '../../art/app_icon.dart';
+import '../../art/lucide.g.dart';
+import '../../art/lucide_more.dart';
+import '../../circles/circles.dart';
+import '../../circles/live_chat.dart';
+import '../../friends/buddies.dart';
+import '../../kit/graphite.dart';
+import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
+import '../../sms.dart' show Sms;
+import '../../snooze.dart';
+import '../../voice/channels.dart';
+import '../../voice/hangout.dart';
+import '../../voice/voice.dart';
+import '../common.dart';
+import '../ripple_avatar.dart';
+import '../shell.dart';
+import '../space_designs/space_design.dart' show callLevels;
+import 'circle_screen.dart' show openCircleSpace;
+
+/// A single space at a time above Messages or the Circle list. In the
+/// invite sheet a specific space stays visible even after the call ends.
+class LiveChats extends StatefulWidget {
+  const LiveChats({super.key, this.circleSeed, this.channel});
+  final String? circleSeed;
+  final VoiceChannel? channel;
+
+  @override
+  State<LiveChats> createState() => _LiveChatsState();
+}
+
+class _LiveChatsState extends State<LiveChats> {
+  String? _chosen;
+
+  int priority(LiveChat c) {
+    final g = c.featured;
+    if (g != null && g.mine && g.ready) return 5;
+    if (c.mentioned) return 4;
+    if (c.voice.isNotEmpty) return 3;
+    if (c.active) return 2;
+    return 1;
+  }
+
+  @override
+  Widget build(BuildContext context) => _Watching(
+    room: widget.channel == null ? null : Voice.instance.heldHangout(widget.channel!),
+    builder: (context) {
+      final target = widget.channel;
+      final voice = Voice.instance;
+      final chats = <LiveChat>[];
+      for (final circle in Circles.instance.all) {
+        if (widget.circleSeed != null && widget.circleSeed != circle.seed) continue;
+        if (target != null && target.circle != circle.seed) continue;
+        for (final space in circle.spaces) {
+          if (target != null && target.seed != space.seed) continue;
+          final room = voice.heldHangout(circle.channelOf(space));
+          if (room == null || room.channel.circle != circle.seed) continue;
+          final chat = LiveChat.read(room);
+          if (chat == null) continue;
+          if (target == null && (chat.snoozed || !chat.connected || (!chat.active && chat.featured == null))) continue;
+          chats.add(chat);
+        }
+      }
+      if (chats.isEmpty) return const SizedBox.shrink();
+      chats.sort((a, b) {
+        final rank = priority(b).compareTo(priority(a));
+        if (rank != 0) return rank;
+        final count = b.voice.length.compareTo(a.voice.length);
+        return count != 0 ? count : b.latest.compareTo(a.latest);
+      });
+      final index = math.max(0, chats.indexWhere((c) => c.channel.seed == _chosen));
+      final chat = chats[index];
+      return Padding(
+        padding: EdgeInsets.symmetric(horizontal: context.tokens.space(3), vertical: context.tokens.space(2)),
+        child: LiveChatCard(
+          key: ValueKey('live-${chat.channel.room}'),
+          chat: chat,
+          inSheet: target != null,
+          next: chats.length < 2
+              ? null
+              : (index: index + 1, count: chats.length, go: () => setState(() => _chosen = chats[(index + 1) % chats.length].channel.seed)),
+        ),
+      );
+    },
+  );
+}
+
+/// Changes of room, membership and permissions, plus the passing of time
+/// when nobody writes. No polling of a network or new room subscriptions.
+class _Watching extends StatefulWidget {
+  const _Watching({required this.builder, this.room});
+  final WidgetBuilder builder;
+  final HangoutRoom? room;
+
+  @override
+  State<_Watching> createState() => _WatchingState();
+}
+
+class _WatchingState extends State<_Watching> {
+  late final Timer _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 10), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _clock.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      widget.room ?? Voice.instance,
+      if (widget.room != null) Voice.instance.people,
+      Circles.instance,
+      Buddies.instance,
+      Snoozed.instance,
+    ]),
+    builder: (context, _) => widget.builder(context),
+  );
+}
+
+class LiveChatCard extends StatefulWidget {
+  const LiveChatCard({super.key, required this.chat, this.inSheet = false, this.next});
+  final LiveChat chat;
+  final bool inSheet;
+  final ({int index, int count, VoidCallback go})? next;
+
+  @override
+  State<LiveChatCard> createState() => _LiveChatCardState();
+}
+
+class _LiveChatCardState extends State<LiveChatCard> {
+  late bool _inviting = widget.inSheet;
+  bool _planning = false;
+  int _needed = 4;
+  int _minutes = 30;
+  final _activity = TextEditingController();
+  final _chosen = <String>{};
+  String? _feedback;
+
+  @override
+  void dispose() {
+    _activity.dispose();
+    super.dispose();
+  }
+
+  void _open() {
+    final chat = widget.chat.refresh();
+    if (chat == null) return;
+    final shell = AppShell.maybeOf(context);
+    if (shell != null) {
+      shell.openSpace(chat.channel);
+    } else {
+      openCircleSpace(context, chat.channel);
+    }
+  }
+
+  Future<void> _join() async {
+    final chat = widget.chat.refresh();
+    final voice = Voice.instance;
+    if (chat == null ||
+        !chat.connected ||
+        voice.session != null ||
+        voice.joining != null ||
+        (chat.voice.isEmpty && !(chat.featured?.ready ?? false))) {
+      return;
+    }
+    try {
+      await voice.join(chat.channel);
+      if (mounted && voice.session?.channel.room == chat.channel.room) _open();
+    } catch (error) {
+      if (mounted) {
+        toast(context, 'Couldn’t join ${chat.channel.name}. ${error is StateError ? error.message : error}', tone: GlacierToastTone.danger);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final c = widget.chat;
+    final g = c.featured;
+    final call = c.voice.isNotEmpty;
+    final canJoin =
+        c.channel.hasVoice &&
+        Sms.callsHere &&
+        Voice.instance.session == null &&
+        Voice.instance.joining == null &&
+        (call || (g != null && g.mine && g.ready));
+    final messages = c.excerpts;
+    final planning = _planning && g == null;
+    final reviewing = _inviting && !planning;
+    final guests = c.mayInvite && !planning ? c.suggestions : const <ChatGuest>[];
+    return Align(
+      alignment: Alignment.topCenter,
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 638),
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final inset = (bounds.maxWidth * .04).clamp(14.0, 25.0);
+            final narrow = bounds.maxWidth < 420 || MediaQuery.textScalerOf(context).scale(14) > 18;
+            final plan = _Action(
+              planning ? 'Cancel'.t : 'I’m in if…'.t,
+              () => setState(() {
+                _planning = !planning;
+                _feedback = null;
+              }),
+              icon: Lucide.clock,
+              link: !widget.inSheet,
+            );
+            return _Frame(
+              padding: EdgeInsets.zero,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(inset, widget.inSheet ? 18 : 10, inset, 18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Text('Circles'.t, style: t.liveText(14, bold: true)),
+                            const SizedBox(width: 7),
+                            AppIcon(Lucide.chevronRight, size: 14, color: t.mutedInk),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(c.circle.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.liveText(12, muted: true)),
+                            ),
+                            if (!widget.inSheet) ...[
+                              const SizedBox(width: 8),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(maxWidth: bounds.maxWidth * .39),
+                                child: _Action('Open chat'.t, _open, icon: LucideMore.messageCircle, link: true),
+                              ),
+                            ],
+                          ],
+                        ),
+                        SizedBox(height: widget.inSheet ? 14 : 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '#${c.channel.name}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: pageText(t, narrow ? 22 : 25, weight: 'bold', color: t.liveInk, height: 1.2, tracking: -.8),
+                              ),
+                            ),
+                            if (widget.next case final next?)
+                              _Action('${next.index}/${next.count}', next.go, icon: Lucide.chevronRight, label: 'Next active chat'.t),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        _Activity(c, onJoin: canJoin && !widget.inSheet ? _join : null),
+                        // Keep the confirmation in reach when the phone's
+                        // card switches from discovery to review.
+                        if (messages.isNotEmpty && !(narrow && (reviewing || planning))) ...[
+                          const SizedBox(height: 18),
+                          _Timeline(chat: c, messages: messages),
+                        ],
+                        if (g != null) ...[
+                          const SizedBox(height: 16),
+                          Text(g.message.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: t.liveText(14, bold: true)),
+                          _Headcount(c, g),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (c.mayInvite)
+                    Container(
+                      decoration: BoxDecoration(
+                        border: Border(top: BorderSide(color: t.line)),
+                      ),
+                      padding: EdgeInsets.fromLTRB(inset, 15, inset, 18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (planning) ...[
+                            Row(
+                              children: [
+                                Expanded(child: Text('I’m in if…'.t, style: t.liveText(15, bold: true))),
+                                plan,
+                              ],
+                            ),
+                            ..._plan(t, c),
+                          ] else ...[
+                            _Footer(
+                              title: 'Suggested invites'.t,
+                              detail: reviewing
+                                  ? 'Only you see these suggestions'.t
+                                  : guests.isEmpty
+                                  ? 'No other eligible members online'.t
+                                  : '${guests.take(2).map((p) => p.name).join(', ')}${guests.length > 2 ? ' +${guests.length - 2}' : ''}',
+                              narrow: narrow,
+                              actions: [
+                                if (g == null && (!reviewing || widget.inSheet)) plan,
+                                if (!widget.inSheet && (guests.isNotEmpty || reviewing))
+                                  _Action(
+                                    reviewing ? 'Close'.t : 'Invite'.t,
+                                    () => setState(() {
+                                      _inviting = !reviewing;
+                                      _chosen.clear();
+                                      _feedback = null;
+                                    }),
+                                    icon: reviewing ? Lucide.x : Lucide.userPlus,
+                                    strong: !reviewing,
+                                  ),
+                              ],
+                            ),
+                            if (reviewing) ..._suggestions(t, c),
+                          ],
+                          if (c.waiting && (planning || reviewing)) const _Hint('Slow mode is on. Wait before posting again.'),
+                          if (_feedback != null) _Hint(_feedback!),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _suggestions(Tokens t, LiveChat chat) {
+    final preview = chat.preview(_chosen);
+    return [
+      if (chat.suggestions.isEmpty) const _Hint('No other eligible Circle members are online right now.'),
+      for (final (index, p) in chat.suggestions.indexed)
+        Semantics(
+          selected: _chosen.contains(p.id),
+          child: GlacierPressable(
+            key: ValueKey('suggest-${p.id}'),
+            semanticLabel: '${p.name}, ${p.reason}',
+            onPressed: () => setState(() {
+              _feedback = null;
+              if (!_chosen.remove(p.id)) _chosen.add(p.id);
+            }),
+            builder: (context, state) {
+              final picked = _chosen.contains(p.id);
+              return Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                margin: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: picked || state.hovered || state.pressed ? t.tray : null),
+                child: Row(
+                  children: [
+                    _Badge(
+                      t.tint(index),
+                      Text(p.name.characters.first.toUpperCase(), style: t.liveText(13, bold: true).copyWith(color: t.tint(index))),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.liveText(14, bold: true)),
+                          Text(p.reason, style: t.liveText(12, muted: true)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    AppIcon(picked ? Lucide.check : Lucide.plus, size: 18, color: picked ? t.mint : t.mutedInk),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      if (preview != null) ...[
+        Container(
+          margin: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: t.tray),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(preview.text, style: t.liveText(14)),
+              Row(
+                children: [
+                  AppIcon(Lucide.users, size: 14, color: t.mutedInk),
+                  const SizedBox(width: 6),
+                  Expanded(child: _Hint('Visible to everyone in #${chat.channel.name}')),
+                ],
+              ),
+            ],
+          ),
+        ),
+        _Action(
+          'Send invite'.t,
+          chat.waiting
+              ? null
+              : () {
+                  final ok = chat.invite(_chosen, preview.text);
+                  setState(() {
+                    _feedback = ok ? 'Invite posted in #${chat.channel.name}' : 'The room changed. Review your choices again.';
+                    _chosen.clear();
+                  });
+                },
+          strong: true,
+          icon: Lucide.send,
+        ),
+      ] else if (_chosen.isNotEmpty) ...[
+        const _Hint('The guest list changed. Review your choices.'),
+        _Action('Clear selection'.t, () => setState(_chosen.clear)),
+      ],
+    ];
+  }
+
+  List<Widget> _plan(Tokens t, LiveChat chat) => [
+    const _Hint('What’s the plan?'),
+    GlacierInput(
+      key: const ValueKey('gather-activity'),
+      controller: _activity,
+      placeholder: 'Co-op tonight (optional)'.t,
+      ariaLabel: 'Activity'.t,
+      maxLength: 80,
+    ),
+    const _Hint('How many people, including you?'),
+    Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: t.space(3),
+      children: [
+        _Action('−', _needed <= 2 ? null : () => setState(() => _needed--), label: 'Fewer people'.t),
+        Text('$_needed', style: t.liveText(16, bold: true)),
+        _Action('+', _needed >= PollSpec.maxGroup ? null : () => setState(() => _needed++), label: 'More people'.t),
+      ],
+    ),
+    const _Hint('Wait up to'),
+    Wrap(
+      spacing: t.space(1),
+      runSpacing: t.space(1),
+      children: [
+        for (final minutes in [15, 30, 60, 120])
+          _Action(minutes < 60 ? '${minutes}m' : '${minutes ~/ 60}h', () => setState(() => _minutes = minutes), strong: minutes == _minutes),
+      ],
+    ),
+    _Hint('Post in #${chat.channel.name}. Votes are visible. When $_needed opt in, each gets one invitation. Joining is optional.'),
+    _Action(
+      'Post and count me in'.t,
+      chat.waiting
+          ? null
+          : () {
+              final ok = chat.start(_needed, _minutes, activity: _activity.text);
+              if (ok) _activity.clear();
+              setState(() {
+                _planning = !ok;
+                _feedback = ok ? 'Gathering posted' : 'Couldn’t post. Check this room and try again.';
+              });
+            },
+      strong: true,
+    ),
+  ];
+}
+
+/// Never infer speech from the relay's occupancy list. Only a local call
+/// supplies audio levels. Repaint this strip alone as levels change.
+class _Activity extends StatelessWidget {
+  const _Activity(this.chat, {this.onJoin});
+  final LiveChat chat;
+  final VoidCallback? onJoin;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final session = Voice.instance.session;
+    final call = chat.voice.isNotEmpty;
+    final people = call ? chat.voice : chat.writers;
+    final names = {for (final id in people.take(3)) id: chat.name(id)};
+    final count = people.length;
+    final status = !chat.connected
+        ? 'Connecting…'.t
+        : call
+        ? '$count in voice'
+        : chat.mentioned
+        ? 'You were mentioned'.t
+        : count > 1
+        ? '$count writers in the last 5 min'
+        : count == 1
+        ? '1 writer in the last 5 min'.t
+        : chat.featured != null
+        ? 'Gathering'.t
+        : 'Quiet now'.t;
+    Widget strip(Map<String, double> levels) {
+      final speaking = people.where((id) {
+        if (!call || session == null || !chat.inCall) return false;
+        final mine = id == chat.room.me;
+        if (mine ? session.muted : session.members[id]?.muted ?? false) return false;
+        return (levels[mine ? 'me' : id] ?? 0) > RippleAvatar.talking;
+      }).firstOrNull;
+      final detail = speaking != null
+          ? '${chat.name(speaking)} speaking'
+          : call
+          ? '${names.values.join(', ')}${count > 3 ? ' +${count - 3}' : ''}'
+          : '';
+      return Row(
+        children: [
+          AppIcon(call ? Lucide.audioLines : LucideMore.messageCircle, size: 17, color: chat.active ? t.mint : t.mutedInk),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 1,
+              children: [
+                Text(status, style: t.liveText(13, muted: true)),
+                if (detail.isNotEmpty)
+                  Text(
+                    detail,
+                    style: t.liveText(14, bold: true).copyWith(color: t.mint),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+          if (onJoin != null) ...[const SizedBox(width: 6), _Action('Join'.t, onJoin, icon: LucideMore.headphones, strong: true)],
+        ],
+      );
+    }
+
+    return Container(
+      padding: onJoin == null ? const EdgeInsets.symmetric(horizontal: 14, vertical: 12) : const EdgeInsetsDirectional.fromSTEB(14, 6, 6, 6),
+      decoration: BoxDecoration(color: t.tray, borderRadius: BorderRadius.circular(12)),
+      child: call && chat.inCall && session != null
+          ? ValueListenableBuilder<Map<String, double>>(valueListenable: callLevels(session), builder: (context, levels, _) => strip(levels))
+          : strip(const {}),
+    );
+  }
+}
+
+class _Timeline extends StatelessWidget {
+  const _Timeline({required this.chat, required this.messages});
+  final LiveChat chat;
+  final List<HangoutMessage> messages;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Column(
+      children: [
+        for (final (i, m) in messages.indexed)
+          Stack(
+            children: [
+              if (i < messages.length - 1) PositionedDirectional(start: 16, top: 34, bottom: 0, width: 2, child: ColoredBox(color: t.line)),
+              Padding(
+                padding: EdgeInsets.only(bottom: i == messages.length - 1 ? 0 : 16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _Badge(
+                      t.tint(i),
+                      AppIcon(
+                        m.voice
+                            ? Lucide.audioLines
+                            : m.from == chat.room.me
+                            ? Lucide.send
+                            : LucideMore.messageCircle,
+                        size: 16,
+                        color: t.tint(i),
+                        wash: false,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(chat.name(m.from), style: t.liveText(13, bold: true), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(clock(DateTime.fromMillisecondsSinceEpoch(m.at)), style: t.liveText(12, muted: true)),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(m.extras ? m.summary : '“${m.summary}”', style: t.liveText(14), maxLines: 2, overflow: TextOverflow.ellipsis),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge(this.tint, this.child);
+  final Color tint;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 34,
+    height: 34,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(shape: BoxShape.circle, color: tint.withValues(alpha: .11)),
+    child: child,
+  );
+}
+
+class _Footer extends StatelessWidget {
+  const _Footer({required this.title, required this.detail, required this.narrow, required this.actions});
+  final String title;
+  final String detail;
+  final bool narrow;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: t.liveText(14, bold: true)),
+        const SizedBox(height: 2),
+        Text(detail, style: t.liveText(12, muted: true), maxLines: 2, overflow: TextOverflow.ellipsis),
+      ],
+    );
+    if (actions.isEmpty) return words;
+    final buttons = Wrap(alignment: WrapAlignment.spaceBetween, spacing: 10, runSpacing: 4, children: actions);
+    if (narrow && actions.length > 1) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [words, const SizedBox(height: 8), buttons]);
+    }
+    return LayoutBuilder(
+      builder: (context, bounds) => Row(
+        children: [
+          Expanded(child: words),
+          const SizedBox(width: 12),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: bounds.maxWidth * (actions.length == 1 ? .44 : .6)),
+            child: buttons,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The same opt-in and withdrawal controls inside the original chat message.
+class GatheringBubble extends StatelessWidget {
+  const GatheringBubble({super.key, required this.room, required this.message, required this.maxWidth});
+  final HangoutRoom room;
+  final HangoutMessage message;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) => _Watching(
+    room: room,
+    builder: (context) {
+      final t = context.tokens;
+      final chat = LiveChat.read(room);
+      final g = chat?.gathering(message);
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: math.min(maxWidth, t.lenOf('24rem'))),
+        child: _Frame(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(message.text, style: t.liveText(16, bold: true)),
+              if (chat != null && g != null) _Headcount(chat, g) else const _Hint('Gathering unavailable'),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _Headcount extends StatelessWidget {
+  const _Headcount(this.chat, this.g);
+  final LiveChat chat;
+  final GatheringState g;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final minutes = ((g.goal.until - g.now) / 60000).ceil();
+    final label = g.ended
+        ? 'Ended'.t
+        : !chat.connected
+        ? 'Connecting…'.t
+        : g.ready
+        ? (g.mine ? 'Your group is ready'.t : 'Group ready'.t)
+        : 'I’m in if…'.t;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Hint('$label · ${g.count}/${g.goal.needed}${g.ended ? '' : ' · ${minutes}m left'}'),
+        SizedBox(height: t.space(1)),
+        Row(
+          children: [
+            for (var i = 0; i < g.goal.needed; i++)
+              Expanded(
+                child: Container(
+                  height: 4,
+                  margin: const EdgeInsetsDirectional.only(end: 2),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(2), color: i < g.count && !g.ended ? t.mint : t.line),
+                ),
+              ),
+          ],
+        ),
+        if (!g.ended && chat.connected && chat.room.mayComment) ...[
+          SizedBox(height: t.space(2)),
+          _Action(g.mine ? 'Withdraw'.t : 'Count me in'.t, () {
+            final latest = chat.refresh();
+            final state = latest?.gathering(g.message);
+            if (latest == null ||
+                !latest.connected ||
+                state == null ||
+                state.ended ||
+                state.mine != g.mine ||
+                !chat.room.messages.any((m) => m.id == g.message.id)) {
+              return;
+            }
+            chat.room.vote(g.message, g.mine ? const [] : const [0]);
+          }),
+        ],
+      ],
+    );
+  }
+}
+
+class _Hint extends StatelessWidget {
+  const _Hint(this.words);
+  final String words;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Padding(
+      padding: EdgeInsets.only(top: t.space(2), bottom: t.space(1)),
+      child: Text(words.t, style: t.liveText(12, muted: true)),
+    );
+  }
+}
+
+/// Shared light and dark surfaces from the Follow this topic and Live Chat
+/// concepts. Uplink's typeface and the user's text scale still apply.
+extension _LiveStyle on Tokens {
+  Color get surface => isDark ? const Color(0xff1b1d23) : const Color(0xffffffff);
+  Color get liveInk => isDark ? const Color(0xfff4f6fb) : const Color(0xff181a21);
+  Color get mutedInk => isDark ? const Color(0xffb0b5c2) : const Color(0xff555d6c);
+  Color get line => isDark ? const Color(0xff363942) : const Color(0xffe1e4eb);
+  Color get tray => isDark ? const Color(0xff252831) : const Color(0xfff2f4f9);
+  Color get mint => isDark ? const Color(0xff7be5c5) : const Color(0xff007353);
+  Color tint(int index) => switch (index % 3) {
+    0 => isDark ? const Color(0xffd6b6ff) : const Color(0xff7549b2),
+    1 => isDark ? const Color(0xffa6bdff) : const Color(0xff315bc5),
+    _ => mint,
+  };
+  TextStyle liveText(double size, {bool muted = false, bool bold = false}) =>
+      pageText(this, size, height: 1.4, weight: bold ? 'semibold' : 'regular', color: muted ? mutedInk : liveInk);
+}
+
+class _Frame extends StatelessWidget {
+  const _Frame({required this.child, this.padding = const EdgeInsets.all(16)});
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: t.surface,
+        borderRadius: BorderRadius.circular(21),
+        border: Border.all(color: t.line),
+        boxShadow: [BoxShadow(blurRadius: 18, offset: const Offset(0, 5), color: Color(t.isDark ? 0x20000000 : 0x0e233359))],
+      ),
+      child: child,
+    );
+  }
+}
+
+class _Action extends StatelessWidget {
+  const _Action(this.text, this.press, {this.strong = false, this.label, this.icon, this.link = false});
+  final String text;
+  final VoidCallback? press;
+  final bool strong;
+  final String? label;
+  final LucideIcon? icon;
+  final bool link;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final on = press != null && strong;
+    final ink = on
+        ? t.surface
+        : press == null || link
+        ? t.mutedInk
+        : t.liveInk;
+    return GlacierPressable(
+      onPressed: press,
+      semanticLabel: label ?? text,
+      builder: (context, state) => Container(
+        constraints: BoxConstraints(minHeight: t.touchLayout ? 44 : 36, minWidth: 36),
+        padding: EdgeInsets.symmetric(horizontal: link ? 0 : 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: on
+              ? t.liveInk
+              : link
+              ? null
+              : t.tray,
+          borderRadius: BorderRadius.circular(50),
+          border: !link && (state.hovered || state.pressed) ? Border.all(color: t.tint(1)) : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[AppIcon(icon!, size: 15, color: ink, wash: false), const SizedBox(width: 6)],
+            Flexible(
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: pageText(t, link ? 12 : 13, weight: link ? 'medium' : 'semibold', height: 1.2, color: state.hovered && link ? t.liveInk : ink),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

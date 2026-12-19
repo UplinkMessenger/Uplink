@@ -1,5 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+/// A gathering is scoped to the space that holds its poll. It carries no room
+/// link or address. Older clients can still read the question and vote.
+typedef Gathering = ({int needed, int until});
+
 /// Polls in a space's chat (Matt, 2026-11-19: "add Polls as a default feature"): a question with two to ten answers,
 /// asked as a message ([PollSpec], the message's words the question), and answered by everyone who may write there.
 ///
@@ -10,7 +14,22 @@ import 'package:flutter/foundation.dart';
 /// device, from the votes it has: no server counts anything.
 @immutable
 class PollSpec {
-  const PollSpec({required this.options, this.multi = false});
+  const PollSpec({required this.options, this.multi = false, this.gathering});
+
+  static const gatheringOptions = ['Count me in', 'Can’t make it'];
+  static const maxGroup = 12;
+  static const maxWait = Duration(hours: 4);
+  final Gathering? gathering;
+
+  Gathering? gatheringAt(int posted) {
+    final g = gathering;
+    if (g == null || multi || !listEquals(options, gatheringOptions) ||
+        g.needed < 2 || g.needed > maxGroup || g.until <= posted ||
+        g.until - posted > maxWait.inMilliseconds) {
+      return null;
+    }
+    return g;
+  }
 
   /// The answers, in their order; [least] to [most] of them, none empty, none longer than [optionMost].
   final List<String> options;
@@ -24,7 +43,11 @@ class PollSpec {
   static const optionMost = 80;
   static const questionMost = 300;
 
-  Map<String, Object> toJson() => {'o': options, if (multi) 'm': 1};
+  Map<String, Object> toJson() => {
+    'o': options,
+    if (multi) 'm': 1,
+    if (gathering case final g?) 'g': [g.needed, g.until],
+  };
 
   /// From what came, or null where it is not a poll this app can show.
   static PollSpec? fromJson(Object? j) {
@@ -34,7 +57,14 @@ class PollSpec {
         if (o is String && o.trim().isNotEmpty) o.trim().length > optionMost ? o.trim().substring(0, optionMost) : o.trim(),
     ];
     if (options.length < least) return null;
-    return PollSpec(options: options, multi: j['m'] == 1);
+    return PollSpec(
+      options: options,
+      multi: j['m'] == 1,
+      gathering: switch (j['g']) {
+        [int needed, int until] => (needed: needed, until: until),
+        _ => null,
+      },
+    );
   }
 
   /// [options] as written, tidied: blank ones left out, each cut to [optionMost], no more than [most]; null where
@@ -48,10 +78,10 @@ class PollSpec {
   }
 
   @override
-  bool operator ==(Object other) => other is PollSpec && other.multi == multi && listEquals(other.options, options);
+  bool operator ==(Object other) => other is PollSpec && other.multi == multi && other.gathering == gathering && listEquals(other.options, options);
 
   @override
-  int get hashCode => Object.hash(multi, Object.hashAll(options));
+  int get hashCode => Object.hash(multi, gathering, Object.hashAll(options));
 }
 
 /// One person's vote: the answers they chose (their indexes) and when.

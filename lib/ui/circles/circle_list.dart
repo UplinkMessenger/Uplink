@@ -50,6 +50,7 @@ import 'blend_ui.dart' show BlendBadge;
 import 'circle_drag.dart';
 import 'circle_face.dart';
 import 'circle_view.dart';
+import 'live_chat_card.dart';
 import '../../kit/picture_decode.dart';
 import '../watched.dart';
 
@@ -392,6 +393,7 @@ class CircleSpaceList extends StatelessWidget {
     final sections = view.sections;
     final folded = {for (final g in sections) if (g.name != null && folding?.isFolded(g.name!) == true) g.name!};
     final rows = <Widget>[
+        if (!view.replaying) LiveChats(circleSeed: view.circle.seed),
         // The list's top, where a space dropped goes first under no grouping.
         CircleDropZone(
           key: const ValueKey('circle-drop-top'),

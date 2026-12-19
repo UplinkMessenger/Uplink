@@ -58,6 +58,7 @@ import '../circles/circles.dart';
 import 'circles/circle_face.dart';
 import 'circles/circle_invite_card.dart' show circleInviteRows;
 import 'circles/circle_screen.dart';
+import 'circles/live_chat_card.dart';
 import 'circles/new_circle.dart';
 import 'space_designs/space_design.dart';
 import '../voice/voice.dart';
@@ -1674,9 +1675,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // Mark all read, Share feedback and the tabs' toggle scroll away with the list, the search staying (Matt, 2026-11-20:
     // "scroll the share feedback mark all as read and the segmented toggle when scrolling down"): the list's first row.
     // Dial-Up's list is a well sunk into the window, so there they stay over it.
-    final lead = widget.archived || _selecting || dialup || graphite
+    final showLive = _query.isEmpty && (_section == null || _section == circlesTab);
+    final lead = widget.archived || _selecting
         ? null
-        : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [_quickRows(t, unreadHere), ?_tabsRow(t)]);
+        : dialup || graphite
+        ? (showLive ? const LiveChats() : null)
+        : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _quickRows(t, unreadHere),
+            ?_tabsRow(t),
+            if (showLive) const LiveChats(),
+          ]);
 
     Widget body;
     // The way to the archive, a row at the foot of Messages: alone (a test of this screen), and in the frame beside the

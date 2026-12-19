@@ -701,11 +701,13 @@ class HangoutRoom extends ChangeNotifier {
   set messages(List<HangoutMessage> value) {
     _messages = value;
     _timeline = null;
+    _gatheringPolls = null;
     _threads = null;
     _indexed = false;
   }
 
   List<HangoutMessage>? _timeline;
+  List<HangoutMessage>? _gatheringPolls;
   bool _indexed = false;
   bool _ordered = false;
   Map<String, ({int count, HangoutMessage last})>? _threads;
@@ -1348,10 +1350,18 @@ class HangoutRoom extends ChangeNotifier {
   /// The most polls whose votes are kept, newest first ([_keepVotes]): older polls' votes go.
   static const pollsKept = SpaceVotes.pollsKept;
 
+  /// Cache candidates with the message list. Typing, reactions and other
+  /// rooms' activity shouldn't rescan hours of chat for a gathering.
+  List<HangoutMessage> gatheringPolls(int now) => _gatheringPolls ??= [
+    for (final m in messages.reversed.takeWhile((m) => m.at > now - PollSpec.maxWait.inMilliseconds))
+      if (m.thread == null && m.poll?.gatheringAt(m.at) != null) m,
+  ];
+
   /// Asks [question] with [poll]'s answers; false where this device may not write here or it is not a poll.
-  bool sendPoll(String question, PollSpec poll) {
+  bool sendPoll(String question, PollSpec poll, {bool countMeIn = false}) {
     var q = question.trim();
     if (q.isEmpty || poll.options.length < PollSpec.least || !mayWrite) return false;
+    if (countMeIn && (!mayComment || poll.gatheringAt(DateTime.now().millisecondsSinceEpoch) == null)) return false;
     if (q.length > PollSpec.questionMost) q = q.substring(0, PollSpec.questionMost);
     var m = HangoutMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), from: me, name: name, text: q, at: DateTime.now().millisecondsSinceEpoch, poll: poll, circle: channel.blend ? blendTag?.call() : null);
     m = HangoutMessage.fromJson(m.toJson(), me) ?? m;
@@ -1367,6 +1377,7 @@ class HangoutRoom extends ChangeNotifier {
     _add([m]);
     _sayMessage(m);
     _noteSaid();
+    if (countMeIn) vote(m, const [0]);
     return true;
   }
 
@@ -1375,6 +1386,8 @@ class HangoutRoom extends ChangeNotifier {
     final spec = poll.poll;
     // Whoever may comment, a feed's members too, as a vote is heard (_heardVote).
     if (spec == null || !mayComment) return false;
+    final gathering = spec.gatheringAt(poll.at);
+    if (gathering != null && DateTime.now().millisecondsSinceEpoch >= gathering.until) return false;
     final chosen = PollVote.valid(spec, choices);
     final v = PollVote(chosen, DateTime.now().millisecondsSinceEpoch);
     _votes.take(poll.id, me, v);
@@ -1386,6 +1399,17 @@ class HangoutRoom extends ChangeNotifier {
 
   /// [poll]'s answers counted, each person once (by their username, where they said it, across their devices).
   PollTally tally(HangoutMessage poll) => _votes.tally(poll.id, poll.poll!, personOf: _personOf, me: me);
+
+  /// Only current participants' timely votes count. Reuse the poll's account
+  /// identity so a second device can withdraw the first device's vote.
+  PollTally gatheringTally(HangoutMessage poll, int now, bool Function(String) eligible) {
+    final spec = poll.poll!;
+    final until = spec.gatheringAt(poll.at)!.until;
+    return tallyPoll(spec, {
+      for (final e in _votes.votesFor(poll.id))
+        if (e.value.at >= poll.at && e.value.at <= now && e.value.at < until && eligible(e.key)) e.key: e.value,
+    }, personOf: (id) => _personOf(sameAs(id)), me: me);
+  }
 
   /// What a vote by [id] is counted under: their username where they said one (`u:` and it, lowercase), so one
   /// person's devices count once; else the id itself.
