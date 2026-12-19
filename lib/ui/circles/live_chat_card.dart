@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -22,6 +23,7 @@ import '../common.dart';
 import '../ripple_avatar.dart';
 import '../shell.dart';
 import '../space_designs/space_design.dart' show callLevels;
+import '../watched.dart';
 import 'circle_screen.dart' show openCircleSpace;
 
 /// A single space at a time above Messages or the Circle list. In the
@@ -103,23 +105,30 @@ class _Watching extends StatefulWidget {
 }
 
 class _WatchingState extends State<_Watching> {
-  late final Timer _clock;
+  Timer? _clock;
 
   @override
-  void initState() {
-    super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 10), (_) => setState(() {}));
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Messages remains mounted behind a Circle. Resume with a fresh read
+    // when it comes back, without polling or following every hidden room.
+    if (TickerMode.valuesOf(context).enabled) {
+      _clock ??= Timer.periodic(const Duration(seconds: 10), (_) => setState(() {}));
+    } else {
+      _clock?.cancel();
+      _clock = null;
+    }
   }
 
   @override
   void dispose() {
-    _clock.cancel();
+    _clock?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([
+    listenable: _clock == null ? kAlwaysCompleteAnimation : Listenable.merge([
       widget.room ?? Voice.instance,
       if (widget.room != null) Voice.instance.people,
       Circles.instance,
@@ -188,6 +197,28 @@ class _LiveChatCardState extends State<LiveChatCard> {
 
   @override
   Widget build(BuildContext context) {
+    final c = widget.chat;
+    // In a busy text room only the three excerpts normally change. Keep
+    // their layout, buttons and activity strip mounted. Interactive forms,
+    // calls and gatherings always use the latest room and permission state.
+    if (widget.inSheet || _inviting || _planning || c.voice.isNotEmpty || c.featured != null) {
+      return _card(context);
+    }
+    final messages = c.excerpts;
+    return _Excerpts(
+      lines: [for (final m in messages) (name: c.name(m.from), text: _words(m), time: clock(DateTime.fromMillisecondsSinceEpoch(m.at)))],
+      child: DrawnFor(
+        of: [
+          context.tokens, c.room, c.circle.name, c.channel.name, c.connected, c.mentioned, c.writers.length,
+          c.mayInvite, if (c.mayInvite) ...c.suggestions, _feedback, widget.next?.index, widget.next?.count,
+          for (final m in messages) (m.voice, m.from == c.room.me),
+        ],
+        builder: _card,
+      ),
+    );
+  }
+
+  Widget _card(BuildContext context) {
     final t = context.tokens;
     final c = widget.chat;
     final g = c.featured;
@@ -261,7 +292,7 @@ class _LiveChatCardState extends State<LiveChatCard> {
                               ),
                             ),
                             if (widget.next case final next?)
-                              _Action('${next.index}/${next.count}', next.go, icon: Lucide.chevronRight, label: 'Next active chat'.t),
+                              _Action('${next.index}/${next.count}', () => widget.next?.go(), icon: Lucide.chevronRight, label: 'Next active chat'.t),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -482,7 +513,7 @@ class _Activity extends StatelessWidget {
     final session = Voice.instance.session;
     final call = chat.voice.isNotEmpty;
     final people = call ? chat.voice : chat.writers;
-    final names = {for (final id in people.take(3)) id: chat.name(id)};
+    final names = {if (call) for (final id in people.take(3)) id: chat.name(id)};
     final count = people.length;
     final status = !chat.connected
         ? 'Connecting…'.t
@@ -545,10 +576,37 @@ class _Activity extends StatelessWidget {
   }
 }
 
+String _words(HangoutMessage m) => m.extras ? m.summary : '“${m.summary}”';
+
+/// Keep names, times and text independent. A new minute shouldn't redraw
+/// the card's controls, and a new message rarely changes all three times.
+typedef _Line = ({String name, String text, String time});
+typedef _Field = (int, String Function(_Line));
+
+class _Excerpts extends InheritedModel<_Field> {
+  const _Excerpts({required this.lines, required super.child});
+  final List<_Line> lines;
+
+  static String? read(BuildContext context, int i, String Function(_Line) field) {
+    final data = InheritedModel.inheritFrom<_Excerpts>(context, aspect: (i, field));
+    return data == null ? null : field(data.lines[i]);
+  }
+
+  @override
+  bool updateShouldNotify(_Excerpts oldWidget) => !listEquals(lines, oldWidget.lines);
+
+  @override
+  bool updateShouldNotifyDependent(_Excerpts oldWidget, Set<_Field> dependencies) =>
+      lines.length != oldWidget.lines.length || dependencies.any((key) => key.$2(lines[key.$1]) != key.$2(oldWidget.lines[key.$1]));
+}
+
 class _Timeline extends StatelessWidget {
   const _Timeline({required this.chat, required this.messages});
   final LiveChat chat;
   final List<HangoutMessage> messages;
+  static String _name(_Line line) => line.name;
+  static String _text(_Line line) => line.text;
+  static String _time(_Line line) => line.time;
 
   @override
   Widget build(BuildContext context) {
@@ -585,14 +643,14 @@ class _Timeline extends StatelessWidget {
                           Row(
                             children: [
                               Expanded(
-                                child: Text(chat.name(m.from), style: t.liveText(13, bold: true), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                child: Builder(builder: (context) => Text(_Excerpts.read(context, i, _name) ?? chat.name(m.from), style: t.liveText(13, bold: true), maxLines: 1, overflow: TextOverflow.ellipsis)),
                               ),
                               const SizedBox(width: 6),
-                              Text(clock(DateTime.fromMillisecondsSinceEpoch(m.at)), style: t.liveText(12, muted: true)),
+                              Builder(builder: (context) => Text(_Excerpts.read(context, i, _time) ?? clock(DateTime.fromMillisecondsSinceEpoch(m.at)), style: t.liveText(12, muted: true))),
                             ],
                           ),
                           const SizedBox(height: 3),
-                          Text(m.extras ? m.summary : '“${m.summary}”', style: t.liveText(14), maxLines: 2, overflow: TextOverflow.ellipsis),
+                          Builder(builder: (context) => Text(_Excerpts.read(context, i, _text) ?? _words(m), style: t.liveText(14), maxLines: 2, overflow: TextOverflow.ellipsis)),
                         ],
                       ),
                     ),

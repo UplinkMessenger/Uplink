@@ -57,7 +57,7 @@ class _BracketPainter extends CustomPainter {
     if (!rows.attached || view == null || size.isEmpty) return;
     canvas.clipRect(Offset.zero & size);
     final mark = source.preview.value?.mark;
-    final active = source.linked.value ?? (source.shown.value > 0 && mark != null && mark < source.sections.length ? source.sections[mark] : null);
+    final active = source.linked.value ?? (!source.shown.isDismissed && mark != null && mark < source.sections.length ? source.sections[mark] : null);
     final x = size.width / 2;
     final limit = math.min(source.sections.length, view.hi.ceil() - source.lead);
     for (int i = math.max(0, view.lo.floor() - source.lead); i < limit;) {

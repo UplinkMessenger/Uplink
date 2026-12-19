@@ -450,6 +450,15 @@ class SendBubble extends StatefulWidget {
 
 class _SendBubbleState extends State<SendBubble> {
   bool _updated = false;
+  _SendTransitionState? _send;
+
+  void _tick() => setState(() {});
+
+  @override
+  void dispose() {
+    _send?.clock.removeListener(_tick);
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(SendBubble old) {
@@ -459,17 +468,18 @@ class _SendBubbleState extends State<SendBubble> {
 
   @override
   Widget build(BuildContext context) {
+    // Only the head follows the clock. Keep the child mounted when it
+    // moves down, without an idle AnimatedBuilder on every older bubble.
     final send = widget.newest ? context.findAncestorStateOfType<_SendTransitionState>() : null;
-    return AnimatedBuilder(
-      animation: send?.clock ?? kAlwaysCompleteAnimation,
-      child: widget.child,
-      builder: (context, child) {
-        final p = send == null ? 1.0 : send._motion.curve.transform(send.clock.value);
-        return Opacity(
-          opacity: p.clamp(0, 1),
-          child: Transform.scale(scale: .94 + .06 * p, alignment: AlignmentDirectional.bottomEnd, child: child),
-        );
-      },
+    if (send != _send) {
+      _send?.clock.removeListener(_tick);
+      _send = send;
+      send?.clock.addListener(_tick);
+    }
+    final p = send == null ? 1.0 : send._motion.curve.transform(send.clock.value);
+    return Opacity(
+      opacity: p.clamp(0, 1),
+      child: Transform.scale(scale: .94 + .06 * p, alignment: AlignmentDirectional.bottomEnd, child: widget.child),
     );
   }
 }

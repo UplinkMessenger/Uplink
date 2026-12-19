@@ -347,7 +347,9 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed) _go();
       });
-    _previewShown = AnimationController(vsync: this, duration: const Duration(milliseconds: 160));
+    _previewShown = AnimationController(vsync: this, duration: const Duration(milliseconds: 160))
+      ..addStatusListener(_syncCard);
+    _preview.addListener(_syncCard);
     _c.addListener(_previewSoon);
     _focus.addListener(_previewSoon);
     _glide.addListener(_previewSoon);
@@ -396,6 +398,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     _c.removeListener(_previewSoon);
     _preview.dispose();
     _previewShown.dispose();
+    _cardContent.dispose();
     _hold?.cancel();
     _pan?.cancel();
     _rollArm?.cancel();
@@ -501,6 +504,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       final index = m.indexWhere((x) => mark.id.isNotEmpty ? x.id == mark.id : _same(x, mark));
       _preview.value = index < 0 ? null : (mark: index, y: point.y);
     }
+    _syncCard();
     _previewSoon();
   }
 
@@ -646,6 +650,18 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   // destination. Follow scrolling and edge rolls even with a still pointer.
   final _preview = ValueNotifier<({int mark, double y})?>(null);
   late final AnimationController _previewShown;
+  // The layout follows every pointer move. The text and actions only change
+  // at a section boundary or when the card starts or finishes disappearing.
+  final _cardContent = ValueNotifier<({ChatSection section, bool interactive})?>(null);
+
+  void _syncCard([AnimationStatus? _]) {
+    final mark = _preview.value?.mark;
+    final section = mark == null || mark >= _sectionAt.length ? null : _sectionAt[mark];
+    _cardContent.value = section == null || _previewShown.isDismissed
+        ? null
+        : (section: section, interactive: _previewShown.isForwardOrCompleted);
+  }
+
   Timer? _previewOff;
   bool _previewPending = false;
 
@@ -718,42 +734,44 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     return SizedBox(
       width: width,
       height: height,
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_preview, _previewShown]),
-        builder: (context, _) {
-          final point = _preview.value;
-          if (point == null || _previewShown.isDismissed || point.mark >= _sectionAt.length) return const SizedBox.shrink();
-          final section = _sectionAt[point.mark];
-          if (section == null) return const SizedBox.shrink();
+      child: ValueListenableBuilder(
+        valueListenable: _cardContent,
+        builder: (context, content, _) {
+          if (content == null) return const SizedBox.shrink();
+          final section = content.section;
           final first = widget.marks[section.oldest];
           final summary = _topicAt[section.oldest]?.label;
           final canSave = app != null && widget.chat.isNotEmpty && first.id.isNotEmpty;
-          return IgnorePointer(
-            ignoring: !_previewShown.isForwardOrCompleted,
-            child: FadeTransition(
-              opacity: _previewShown,
-              child: CustomSingleChildLayout(
-                delegate: _PreviewPosition(point.y),
-                child: MouseRegion(
-                  onEnter: (_) => _showPreview(true),
-                  onExit: (_) => _showPreview(false, after: const Duration(milliseconds: 180)),
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: ChatRail.previewGap),
-                    child: _SectionPreview(
-                      key: ValueKey('topic-${section.oldest}'),
-                      opening: first,
-                      count: section.count,
-                      summary: summary,
-                      reply: summary == null ? section.reply(widget.marks) : null,
-                      collapsed: _closed(section),
-                      onToggle: section.count > 1 ? () => _toggle(section) : null,
-                      saved: _bookmarks.contains(first.id),
-                      follow: () => widget.follow?.call(first.id),
-                      onSave: canSave ? () => _bookmark(app, first.id) : null,
-                      onJump: () {
-                        _showPreview(false);
-                        _goTo(section.oldest.toDouble());
-                      },
+          // Move the small opacity layer with the card. Its display list can
+          // be retained as the pointer moves, including during a fade.
+          return RepaintBoundary(
+            child: CustomSingleChildLayout(
+              delegate: _PreviewPosition(_preview, MediaQuery.devicePixelRatioOf(context)),
+              child: IgnorePointer(
+                ignoring: !content.interactive,
+                child: FadeTransition(
+                  opacity: _previewShown,
+                  child: MouseRegion(
+                    onEnter: (_) => _showPreview(true),
+                    onExit: (_) => _showPreview(false, after: const Duration(milliseconds: 180)),
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: ChatRail.previewGap),
+                      child: _SectionPreview(
+                        key: ValueKey('topic-${section.oldest}'),
+                        opening: first,
+                        count: section.count,
+                        summary: summary,
+                        reply: summary == null ? section.reply(widget.marks) : null,
+                        collapsed: _closed(section),
+                        onToggle: section.count > 1 ? () => _toggle(section) : null,
+                        saved: _bookmarks.contains(first.id),
+                        follow: () => widget.follow?.call(first.id),
+                        onSave: canSave ? () => _bookmark(app, first.id) : null,
+                        onJump: () {
+                          _showPreview(false);
+                          _goTo(section.oldest.toDouble());
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -1452,7 +1470,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
               final colors = {for (final s in _sections) s.oldest: hues[(_topicAt[s.oldest]?.group ?? _ordinal[s.oldest]!) % hues.length]};
               final folded = {for (final s in _sections) if (_closed(s)) s.oldest};
               final senders = others.length < 2 ? const <String, Color>{} : {for (var i = 0; i < others.length; i++) others[i]: t.colorOf(_hues[i % _hues.length])};
-              final moves = Listenable.merge([_c, _linked, if (rows != null) rows.laid, _focus, _glide, _frame, _preview, _previewShown]);
+              final brackets = Listenable.merge([_c, _linked, if (rows != null) rows.laid, _cardContent]);
+              final moves = Listenable.merge([brackets, _focus, _glide, _frame, _preview]);
               // Its one size, a whole number of lines, however few the messages: once there are more lines than room
               // the map is scrolled.
               final topics = hasTopics && box.maxHeight >= 104;
@@ -1572,7 +1591,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                     top: top, bottom: 0, right: header ? 4 : ChatRail.gutter, width: ChatRail.bracketWidth,
                     child: _Brackets(
                       rows: rows, lead: widget.lead, sections: _sectionAt, colors: colors, folded: folded,
-                      linked: _linked, onToggle: _toggle, moves: moves, preview: _preview, shown: _previewShown,
+                      linked: _linked, onToggle: _toggle, moves: brackets, preview: _preview, shown: _previewShown,
                     ),
                   ),
                 if (header)
@@ -1604,17 +1623,22 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
 /// Centre on the pointer unless the card would leave the chat. Measure
 /// the real card first so a short reply and a three-line summary both fit.
 class _PreviewPosition extends SingleChildLayoutDelegate {
-  const _PreviewPosition(this.y);
-  final double y;
+  const _PreviewPosition(this.point, this.dpr) : super(relayout: point);
+  final ValueListenable<({int mark, double y})?> point;
+  final double dpr;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) => constraints.loosen();
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) => Offset(0, (y - childSize.height / 2).clamp(0.0, size.height - childSize.height));
+  Offset getPositionForChild(Size size, Size childSize) {
+    final top = (point.value?.y ?? 0) - childSize.height / 2;
+    final last = ((size.height - childSize.height) * dpr).floor();
+    return Offset(0, (top * dpr).round().clamp(0, last) / dpr);
+  }
 
   @override
-  bool shouldRelayout(_PreviewPosition oldDelegate) => oldDelegate.y != y;
+  bool shouldRelayout(_PreviewPosition oldDelegate) => oldDelegate.point != point || oldDelegate.dpr != dpr;
 }
 
 class _SectionPreview extends StatelessWidget {
@@ -1789,7 +1813,7 @@ class RailPainter extends CustomPainter {
     if (last < first) return;
     // A short break in the edge bar separates sections without changing
     // the position or hit target of any message. Visit only visible sections.
-    final hover = shown.value > 0 ? preview.value?.mark : null;
+    final hover = shown.isDismissed ? null : preview.value?.mark;
     final active = linked.value ?? (hover != null && hover < n ? sectionAt[hover] : null);
     final band = Paint()..strokeCap = StrokeCap.round;
     for (var i = first; i <= last;) {

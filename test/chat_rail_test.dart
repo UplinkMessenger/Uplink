@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph, debugOnProfilePaint;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -761,6 +762,39 @@ void main() {
       final outline = find.byKey(const ValueKey('chat-rail-topics'));
       Finder toggle(String id) => find.byKey(ValueKey('chat-topic-toggle-$id'));
       Finder folded(String id) => find.byKey(ValueKey('chat-fold-$id'));
+
+      testWidgets('moving inside a section keeps preview text still on the pixel grid without rebuilding or repainting it', (tester) async {
+        await openNamed(tester);
+        final mouse = await hover(tester);
+        final box = tester.getRect(rail);
+        final before = tester.getTopLeft(card);
+        final words = find.descendant(of: card, matching: find.byType(Text));
+        final elements = words.evaluate().toSet();
+        final paragraphs = elements.map((e) => e.findRenderObject()).whereType<RenderParagraph>().toSet();
+        expect(paragraphs, isNotEmpty);
+        var builds = 0, paints = 0, offGrid = 0;
+        final onBuild = debugOnRebuildDirtyWidget, onPaint = debugOnProfilePaint;
+        debugOnRebuildDirtyWidget = (e, _) {
+          if (elements.contains(e)) builds++;
+        };
+        debugOnProfilePaint = (o) {
+          if (paragraphs.contains(o)) paints++;
+        };
+        try {
+          for (var i = 1; i <= 24; i++) {
+            await mouse.moveTo(box.center + Offset(0, 1 + .41 * i));
+            await tester.pump(const Duration(milliseconds: 16));
+            final y = tester.getTopLeft(card).dy * tester.view.devicePixelRatio;
+            if ((y - y.round()).abs() > .001) offGrid++;
+          }
+        } finally {
+          debugOnRebuildDirtyWidget = onBuild;
+          debugOnProfilePaint = onPaint;
+        }
+        expect(words.evaluate().toSet(), elements);
+        expect(tester.getTopLeft(card).dy, greaterThan(before.dy + 8));
+        expect((builds, paints, offGrid), (0, 0, 0));
+      });
 
       testWidgets('restart restores only this chat’s folds, even across partial pages and new replies', (tester) async {
         ListPhone([]).install();
