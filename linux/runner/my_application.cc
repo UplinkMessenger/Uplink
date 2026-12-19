@@ -116,6 +116,13 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_default_size(window, 1280, 720);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
+#ifdef GDK_WINDOWING_WAYLAND
+  // At 1x on Wayland, Impeller's GLES path leaves small vector icons with
+  // visibly stepped edges. Use Skia's path antialiasing while keeping OpenGL.
+  if (GDK_IS_WAYLAND_DISPLAY(display)) {
+    fl_dart_project_set_enable_impeller(project, FALSE);
+  }
+#endif
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
