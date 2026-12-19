@@ -73,6 +73,14 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['reorder circle roles'], Lucide.shieldCheck),
+  (['who is live in a circle'], Lucide.users),
+  (['chat and recording studio'], Lucide.mic),
+  (['follow a topic across chats'], Lucide.messageSquare),
+  (['whisper to one person'], LucideMore.headphones),
+  (['preview all 17 sounds'], Lucide.bell),
+  (['typing activity in the sidebar'], Lucide.feather),
+  (['reopen your vault'], Lucide.lock),
   (['try on crystal valley'], Lucide.store),
   (['wear the pieces together'], Lucide.palette),
   (['the launch animation'], Lucide.laptop),

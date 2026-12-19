@@ -25,6 +25,16 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.0', '2026-12-18', [
+    'Reorder Circle roles and compare their permissions side by side. Right-click a member or type / in chat to review a promotion, demotion or permission grant.',
+    'See who is live in a Circle and review invitations before sending them.',
+    'Switch between chat and Recording Studio during a call to follow individual tracks and control the recording.',
+    'Follow a topic across chats and call transcripts. Use the brackets on the chat map to fold sections and revisit summaries.',
+    'Whisper to one person in a group call, or ask a mutual friend for an introduction.',
+    'Preview all 17 sounds in Settings and choose how much of a message appears in notifications.',
+    'Spot typing activity in the sidebar and see which controls respond as you move the pointer.',
+    'Reopen your Vault more reliably and confirm what you share with a chat.',
+  ]),
   ReleaseNotes('0.14.14', '2026-12-18', [
     'Try on Crystal Valley in the Stardust Shop. The animated profile frame, picture border and nameplate are 1,000 Stardust each.',
     'Wear the pieces together or mix them with your favorites in Profile › Look. Reduce Motion keeps the artwork still.',
