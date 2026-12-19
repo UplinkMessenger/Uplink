@@ -25,6 +25,14 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.3', '2026-12-19', [
+    'Slack DMs are back in Messages. You can still find them in their workspace, including group DMs.',
+    'Reply attachments and captions stay with the original Discord or Slack conversation, even when another linked chat gets a new message.',
+    'Pick people with @ and channels with # in workspace chats. Discord replies let you choose whether to notify the author.',
+    'Slack threads show reply counts before you open them. Load more replies, attach files, edit messages or share a reply with the channel.',
+    'Open a Discord thread from its starter message and jump back to the original.',
+    'Mentions & replies brings together direct mentions, answers and followed conversations. Open a result to see the message in context.',
+  ]),
   ReleaseNotes('0.15.2', '2026-12-19', [
     'Chat map colors stay steady as summaries arrive. Folded sections show who said what while you wait for a recap.',
     'Choose a larger on-device model for summaries in Settings → Messages. Your suggested replies keep using the same model as before.',

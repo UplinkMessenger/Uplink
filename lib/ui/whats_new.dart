@@ -73,6 +73,12 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['slack dms'], Lucide.messageSquare),
+  (['reply attachments'], Lucide.link),
+  (['pick people with'], Lucide.users),
+  (['slack threads'], Lucide.hash),
+  (['open a discord thread'], Lucide.messageSquare),
+  (['mentions & replies'], Lucide.bell),
   (['chat map colors'], Lucide.listTree),
   (['larger on-device model'], Lucide.brain),
   (['send summaries to phone'], Lucide.smartphone),
