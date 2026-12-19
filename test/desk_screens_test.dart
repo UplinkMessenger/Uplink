@@ -27,6 +27,7 @@ import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/ui/plugins_page/plugins_page.dart' show PluginsPage;
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/ui/common.dart';
 import 'package:glacier/glacier.dart';
 
@@ -144,6 +145,26 @@ Future<void> _fonts() async {
 }
 
 void main() {
+  test('Relaunch now reaches the desktop updater without a linked phone', () async {
+    final dir = Directory.systemTemp.createTempSync('standalone-update');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final host = _Mac();
+    final link = PhoneLink(store: _Store(), name: 'Computer', app: '0.6.0');
+    final calls = LinkCalls(link, DeskStore(dir, keychain: false));
+    calls.attachUpdates(MacUpdates.standing(
+      installed: InstalledMac(version: '0.6.0', build: 1, dir: dir.path),
+      phase: MacUpdatePhase.ready,
+      release: MacRelease(version: '0.7.0', build: 2, sha256: 'ab' * 32, bytes: 42, url: Uri.parse('https://example.com/update')),
+      host: host,
+    ));
+    final previous = Sms.calls;
+    addTearDown(() => Sms.calls = previous);
+    Sms.calls = StandaloneCalls(dir, keychain: false, updates: calls);
+    await Sms.instance.updateInstall();
+    expect(host.restarts, 1);
+    expect((await Sms.instance.update()).phase, 'installing');
+  });
+
   setUpAll(_fonts);
   for (final windows in [false, true]) {
     testWidgets('a phone-sized desktop window keeps the chat and draft (${windows ? 'Windows' : 'Mac'})', (tester) async {

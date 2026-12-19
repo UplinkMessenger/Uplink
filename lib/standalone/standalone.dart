@@ -40,15 +40,18 @@ import 'store_files.dart';
 /// for the app in a web page, which runs these same calls (lib/web).
 class StandaloneCalls implements SmsCalls {
   /// Kept in [dir], and in the Keychain where [keychain] (a build for a device; a test keeps it all in the folder).
-  StandaloneCalls(Directory dir, {bool keychain = true}) : this.on(StandaloneFiles(dir, keychain: keychain));
+  StandaloneCalls(Directory dir, {bool keychain = true, SmsCalls? updates}) : this.on(StandaloneFiles(dir, keychain: keychain), updates: updates);
 
   /// Kept wherever [store] keeps things: a browser's own store (lib/web), which has no folder.
-  StandaloneCalls.on(this.store) {
+  StandaloneCalls.on(this.store, {SmsCalls? updates}) : _updates = updates {
     chats = UsernameChats(save: _save, buddies: () => _buddyList, onRead: (address, at) => Friends.ifStarted?.noteRead(address, at), photos: true, notes: () => Me.instance.username != null);
   }
 
   /// Where the JSON, the identity's key and the secrets are kept (store.dart).
   final StandaloneStore store;
+
+  /// Desktop updates belong to the computer even when no phone is linked.
+  final SmsCalls? _updates;
 
   /// Who this iPhone is, once [load] has run; the person's choices; and the friends by username, as the JSON
   /// [Buddies] gave to be kept.
@@ -300,6 +303,8 @@ class StandaloneCalls implements SmsCalls {
   Future<Object?> _answer(String method, Map a) async {
     int thread() => (a['thread'] as num).toInt();
     switch (method) {
+      case 'update' || 'updateCheck' || 'updateInstall' || 'updatePage' || 'updateBackground':
+        return _updates?.invokeMethod<Object?>(method, a);
       // Who this iPhone is, and who it reaches.
       case 'netIdentity':
         final k = _keys!;
