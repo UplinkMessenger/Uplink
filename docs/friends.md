@@ -31,6 +31,27 @@ with them is turned off, and with a key of theirs that is not the one it was mad
   `wss://ghost-sms.com/hub` since 2026-11-14 04:35 UTC (network.md), so the first release that carries friends
   offers them wherever both phones have the app; 0.7.4 was cut before they landed and does not.
 
+## Friends of friends
+
+Open **Contacts → Friends of friends → Ask friends**. Write a question, choose up to eight friends by
+username on the same Uplink network, and review it before sending. Each friend receives a separate sealed
+question and can choose one of their own friends. The person they suggest cannot pass the question on.
+Keep identifying details out of the question and the note. Both people see that text before deciding.
+
+The mutual friend's device coordinates the exchange. It checks the proposed match with the asker's device
+using a tag specific to the request before forwarding the question. Each side checks its own contacts locally.
+The mutual friend already knows both people, but sees no individual decision in the app. Each person's
+approval is signed for the exact question, note and pair. Only after both approvals does each device get the
+other's username and public key to verify against the directory. Both devices must confirm they are ready.
+
+Once connected, both are Uplink friends. **Open chat** uses the usual username conversation. There is no
+automatic first message. Normal friend profile sharing applies. Declining or withdrawing quietly closes the
+pending introduction. Requests expire after seven days. The three devices need to reconnect to complete
+an introduction, and a paid or unavailable DM permission check prevents a new connection.
+
+The protocol lives in `lib/friends/introductions.dart`, with the screens in `lib/ui/introductions_ui.dart`.
+Run `flutter test test/introductions_test.dart` for the synthetic three-person flow.
+
 ## What friends write
 
 - Words alone, to one friend, with a route that costs nothing up: an envelope of kind `text`. Pictures, stickers,

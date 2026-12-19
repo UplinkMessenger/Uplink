@@ -24,10 +24,13 @@ import '../net/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
 import '../sounds.dart';
+import '../stardust/stardust_bridge_api.dart' show StardustBridgeApi;
 import 'friend_devices.dart';
 import 'vouches.dart';
 import 'wallet_word.dart';
 import '../analytics/analytics.dart';
+
+part 'introductions.dart';
 
 /// Someone added by their username on Uplink, with no phone number between the two (Matt, 2026-11-14:
 /// "create a profile and username under "me" to register a username and add friends on the platform").
@@ -332,7 +335,13 @@ class Buddies extends ChangeNotifier {
   /// (Matt, 2026-12-10: "New friend requests don't update notification badge on the dock icon or on the contacts /
   /// friends page button"). Only those asked of this person ([requests]), never those this person sent ([asked]); one
   /// accepted, declined, withdrawn by its sender or blocked is no longer counted.
-  int get waiting => requests.length;
+  int get waiting => requests.length + introductions.waiting;
+
+  late final introductions = Introductions._(this);
+  void _introductionsChanged() => notifyListeners();
+
+  /// Stop processing even in-flight approvals as soon as this account leaves.
+  static void forgetIntroductions() => _instance?.introductions._forget();
 
   /// Uplink people this phone blocked (GMFB-40: "Reporting a person also offers to block them").
   List<Buddy> get blocked => [for (final b in all) if (b.state == 'blocked') b];
@@ -576,6 +585,7 @@ class Buddies extends ChangeNotifier {
     }
     // What the phone's friends are playing (lib/games/game_activity.dart): said to the phone, so told here by it.
     if (r['ga'] is Map) GameActivities.instance.heardAll(r['ga']);
+    if (r.containsKey('introductions')) introductions._fromPhone(r['introductions']);
     return r;
   }
 
@@ -617,6 +627,8 @@ class Buddies extends ChangeNotifier {
     Buddy want() => byId('${what['id']}') ?? (throw MeError('That friend request is no longer here.'));
     List<Object> list() => [for (final b in all) b.toJson()];
     switch (what['op']) {
+      case 'introductions':
+        await introductions._onPhone(what);
       case 'lookup':
         return {'found': (await lookup('${what['u'] ?? ''}')).name, 'list': list()};
       case 'add':
@@ -639,7 +651,9 @@ class Buddies extends ChangeNotifier {
         // The computer's game, said to friends in this phone's name: the phone is who they are friends with.
         await sayActivity(GameActivity.fromJson(what['ga']));
     }
-    final answer = <String, Object?>{'list': list(), 'ga': GameActivities.instance.all()};
+    final answer = <String, Object?>{'list': list(), 'ga': GameActivities.instance.all(),
+      if (what['op'] == 'list' || what['op'] == 'introductions') 'introductions': introductions._forComputer(),
+    };
     // The computer's asking every twenty seconds, answered in a word where it has all of this already ([stampedFor]).
     return what['op'] == 'list' ? stampedFor(what['have'], answer) : answer;
   }
@@ -666,6 +680,7 @@ class Buddies extends ChangeNotifier {
     // This account's vouches (lib/friends/vouches.dart), kept under its own name.
     try {
       final me = _me = await _port.me();
+      introductions._load();
       vouches.load(me.id, key: me.key);
       _readWallet(me);
       _carryIfOwed();
@@ -690,6 +705,7 @@ class Buddies extends ChangeNotifier {
     // asked again: a little after starting, once the hub is reached, and every few minutes, for two weeks. The other
     // side takes a request it holds already as the same one, and answers one it has said yes to again.
     Timer(startWait, () {
+      introductions.retry();
       unawaited(askAgain().then((_) => checkRequests()));
       // The account's other devices are asked what they vouched for, and told what this one did (GMFB-33); and what
       // they have of the profile that is newer than this one's (a picture changed while this was closed). In the
@@ -706,6 +722,7 @@ class Buddies extends ChangeNotifier {
       if (!_remote) unawaited(Me.instance.syncOwnWords());
     });
     _again = Timer.periodic(askEvery, (_) {
+      introductions.retry();
       unawaited(askAgain().then((_) => checkRequests()));
       // Asked again until the routes took it once.
       if (!_ownAsked) unawaited(syncVouches(ask: true, keep: false));
@@ -1155,6 +1172,7 @@ class Buddies extends ChangeNotifier {
 
   /// Keeps the list on the phone and tells listeners.
   Future<void> _save() async {
+    introductions._reconcile();
     await _port.keep(jsonEncode([for (final b in all) b.toJson()]));
     notifyListeners();
   }
@@ -2054,6 +2072,7 @@ class Buddies extends ChangeNotifier {
 
   /// A sealed `buddy` envelope from someone on the list: their yes, no or end, a changed profile, or their game.
   void _sealed(String from, Envelope e) {
+    if (e.kind == Introductions.kind) return introductions._receive(from, e.body);
     if (e.kind == movedKind) return _heardMove(from, e.body);
     // Where a friend lives, as they signed it (kind `home`).
     if (e.kind == 'home') return _heardHome(from, e.body['rec'], e.body['has']);
@@ -2127,6 +2146,7 @@ class Buddies extends ChangeNotifier {
 
   @override
   void dispose() {
+    introductions._dispose();
     _poll?.cancel();
     _again?.cancel();
     _teller?.cancel();
@@ -2141,7 +2161,13 @@ class Buddies extends ChangeNotifier {
 }
 
 /// The port in the app: the routes ([Net]) and their hub, followed as they start again.
-class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, BuddiesSigner, BuddiesMine {
+class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, BuddiesMine {
+  @override
+  Future<bool> allowsIntroduction(String id) async {
+    final api = StardustBridgeApi.live();
+    return api.me == id && await api.allowsUnpaidDm(id);
+  }
+
   _AppBuddiesPort() {
     Net.instance.listen((r) => _in.add((from: r.peer.id, envelope: r.envelope)));
     Net.instance.addListener(_follow);

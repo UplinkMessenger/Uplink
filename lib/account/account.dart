@@ -580,6 +580,7 @@ class Account extends ChangeNotifier {
     } catch (_) {}
     // The new identity, then everything that hangs off it, then this device's account; the old identity is gone
     // from the moment the first is written, so nothing below may fail half way and leave this install between the two.
+    if (identical(this, _instance) && Buddies.instance.me?.id != identity.id) Buddies.forgetIntroductions();
     await port.identityImport(identity.scalar, identity.public);
     await profiles.apply(restore.backup);
     _keepHere(address: restore.address, mode: restore.backup.mode, sealed: sealed);
@@ -999,6 +1000,7 @@ class Account extends ChangeNotifier {
 
   Future<void> _forgetHere() async {
     _left++;
+    if (identical(this, _instance)) Buddies.forgetIntroductions();
     // The account's keys this run holds in memory go first, and at once: the one its devices seal copies to each
     // other with (and with it the account's own room and the local network's links to its other devices), and the one
     // the synced entries are sealed with. They stayed until the app was closed, so a device removed from the account
