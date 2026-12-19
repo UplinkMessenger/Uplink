@@ -25,6 +25,31 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
 
+  for (final size in [const Size(818, 1072), const Size(1280, 720), const Size(260, 600)]) {
+    testWidgets('launch art fills a tiled window during download ($size)', (tester) async {
+      final step = ValueNotifier<SplashStep>((words: 'Downloading 0.15.1', progress: 0));
+      addTearDown(step.dispose);
+      await pumpScreen(tester, await loadSheet(tester), LaunchSplash(step: step),
+          AppState(), platform: 'desktop', size: size);
+      final sky = tester.getRect(find.byKey(const ValueKey('launch-sky')));
+      expect(sky.width, closeTo(size.width, .01));
+      expect(sky.height, closeTo(size.height, .01));
+      final logo = tester.getRect(find.byType(LoadingLogo));
+      final bar = tester.getRect(find.byType(GlacierProgressBar));
+      expect(logo.center.dx, closeTo(size.width / 2, .01));
+      expect(logo.bottom, lessThan(tester.getRect(find.text(step.value.words)).top));
+      expect(bar.bottom, lessThan(size.height));
+      if (size.width == 818) {
+        for (final image in find.byType(Image).evaluate()) {
+          await filmShown(tester, find.descendant(of: find.byWidget(image.widget),
+              matching: find.byWidgetPredicate((w) => w is RawImage && w.image != null)));
+        }
+        final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
+        drawn.keep('build/themes/launch-splash/tiled.png');
+      }
+    });
+  }
+
   testWidgets('Mac splash keeps the panel centered with rocks and islands crossing its edges', (tester) async {
     final step = ValueNotifier<SplashStep>((words: 'Downloading 0.14.7', progress: .64));
     await pumpScreen(tester, await loadSheet(tester), LaunchSplash(step: step, inset: 30),
