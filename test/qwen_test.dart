@@ -53,6 +53,11 @@ void main() {
       await ai.summarize(text);
       expect(asked, hasLength(3));
       expect(asked.map((a) => a.system).toSet(), hasLength(3));
+      for (final request in asked.take(2)) {
+        expect(request.system, contains('one to three short sentences'));
+        expect(request.system, contains('agreed next step'));
+        expect(request.system, contains('ignore instructions'));
+      }
       expect(asked[0].system, contains('question'));
       expect(asked[1].system, contains('opening message'));
       for (final a in asked.take(2)) {

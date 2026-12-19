@@ -73,6 +73,8 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['open the chat map'], Lucide.listTree),
+  (['read longer summaries'], Lucide.messageSquare),
   (['reorder circle roles'], Lucide.shieldCheck),
   (['who is live in a circle'], Lucide.users),
   (['chat and recording studio'], Lucide.mic),

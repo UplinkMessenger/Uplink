@@ -339,7 +339,7 @@ class Qwen extends ChangeNotifier {
               // Qwen3.5 must spend the short output budget on the answer.
               enableThinking: false,
               params: recap
-                  ? GenerationParams(maxTokens: 70, temp: 0, penalty: 1.05)
+                  ? GenerationParams(maxTokens: 160, temp: 0, penalty: 1.05)
                   : GenerationParams(maxTokens: json ? 90 : 70, temp: json ? 0.5 : 0.2),
               responseFormat: json ? _repliesFormat : null,
             )

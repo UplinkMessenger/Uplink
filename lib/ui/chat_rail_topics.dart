@@ -103,15 +103,12 @@ class _FoldButton extends StatelessWidget {
 
 class _TopicList extends StatefulWidget {
   const _TopicList({required this.sections, required this.marks, required this.summaries, required this.colors, required this.saved, required this.collapsed,
-    required this.header, required this.onPlace,
     required this.current, required this.onJump, required this.onToggle, required this.onExpandAll, required this.onClose});
 
   final List<ChatSection> sections;
   final List<RailMark> marks;
   final Map<int, RailTopic> summaries;
   final Map<int, Color> colors;
-  final bool header;
-  final ValueChanged<bool> onPlace;
   final Set<int> saved;
   final Map<Object, List<Object>> collapsed;
   final ChatSection? Function() current;
@@ -139,11 +136,12 @@ class _TopicListState extends State<_TopicList> {
     final active = widget.current();
     final media = MediaQuery.of(context);
     final height = (media.size.height - media.viewInsets.bottom - 92).clamp(144.0, 484.0);
-    final extent = math.max(76.0, media.textScaler.scale(52) + 22);
+    final lines = widget.summaries.isEmpty ? 2 : 6;
+    final extent = math.max(76.0, media.textScaler.scale(17 * lines + 18.0) + 22);
     if (_scroll == null) {
       final index = active == null ? -1 : widget.sections.indexOf(active);
       final fromEnd = index < 0 ? 0 : widget.sections.length - 1 - index;
-      final visible = math.max(1, ((height - 96) / extent).floor());
+      final visible = math.max(1, ((height - 52) / extent).floor());
       _scroll = ScrollController(initialScrollOffset: math.max(0, fromEnd - visible ~/ 2) * extent, keepScrollOffset: false);
     }
     return Container(
@@ -157,31 +155,6 @@ class _TopicListState extends State<_TopicList> {
           if (widget.collapsed.isNotEmpty) _FoldButton(collapsed: true, onPressed: widget.onExpandAll),
           IconTap(label: 'Close', icon: Lucide.x, size: 18, box: 44, onPressed: widget.onClose),
         ]),
-        if (height >= 180)
-          Row(children: [
-            for (final header in [false, true])
-              Expanded(child: GlacierPressable(
-                key: ValueKey(header ? 'chat-map-header' : 'chat-map-right'),
-                onPressed: () => widget.onPlace(header),
-                semanticLabel: header ? 'Header'.t : 'Top right'.t,
-                builder: (context, state) => Container(
-                  height: 36,
-                  margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: ink.withValues(alpha: widget.header == header ? .14 : state.hovered ? .08 : .035),
-                    border: Border.all(color: ink.withValues(alpha: state.focused ? .85 : .08)),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: FittedBox(fit: BoxFit.scaleDown, child: Row(children: [
-                    if (widget.header == header) AppIcon(Lucide.check, size: 14, color: ink, wash: false),
-                    if (widget.header == header) const SizedBox(width: 6),
-                    Text(header ? 'Header'.t : 'Top right'.t, style: pageText(t, 13, weight: 'semibold', color: widget.header == header ? ink : secondary)),
-                  ])),
-                ),
-              )),
-          ]),
         Flexible(child: ListView.builder(
           shrinkWrap: true,
           padding: EdgeInsets.zero,
@@ -226,7 +199,7 @@ class _TopicListState extends State<_TopicList> {
                       ),
                       const SizedBox(width: 10),
                       Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Flexible(child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, height: 1.25, color: folded ? secondary : ink, weight: 'semibold'))),
+                        Flexible(child: Text(title, maxLines: lines, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, height: 1.25, color: folded ? secondary : ink, weight: 'semibold'))),
                         const SizedBox(height: 4),
                         Row(children: [
                           if (widget.saved.contains(s.oldest)) ...[
@@ -287,7 +260,7 @@ class _FoldedExchange extends StatelessWidget {
             AppIcon(Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight, size: 18, color: ink, wash: false),
             const SizedBox(width: 8),
             Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, weight: 'semibold', color: ink, height: 1.25)),
+              Text(title, maxLines: summary == null ? 2 : 6, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, weight: 'semibold', color: ink, height: 1.25)),
               const SizedBox(height: 3),
               Text('${_messageCount(count)}  ·  $when', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, color: secondary)),
             ])),

@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.1', '2026-12-18', [
+    'Open the chat map from one icon. Fold and expand conversations even when the map is closed.',
+    'Read longer summaries in the chat map and TL;DR, with more room for decisions, next steps and unanswered questions.',
+  ]),
   ReleaseNotes('0.15.0', '2026-12-18', [
     'Reorder Circle roles and compare their permissions side by side. Right-click a member or type / in chat to review a promotion, demotion or permission grant.',
     'See who is live in a Circle and review invitations before sending them.',

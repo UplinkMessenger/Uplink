@@ -279,6 +279,8 @@ void main() {
       final count = prompts.length;
       await _page(tester, networks.last, size: const Size(390, 540));
       expect(find.byKey(const ValueKey('chat-brackets')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('chat-map-toggle')));
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('chat-rail-topics')));
       await settle(tester);
       expect(find.text('Discord channel recap'), findsWidgets);

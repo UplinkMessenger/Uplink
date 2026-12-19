@@ -124,7 +124,7 @@ void main() {
     /// A chat's list with its map, 700 by 600 with rows 48 tall unless [tall] says, or [row] makes them. [marks] can
     /// be given again, as when older messages are loaded or a new one comes. Every row built is noted in [built]. A
     /// row is keyed by its message's place from the oldest (`row-1` the oldest), which no newer message changes.
-    Future<ScrollController> openOn(WidgetTester tester, ValueNotifier<List<RailMark>> marks, {double Function(int i)? tall, Widget Function(int fromOldest)? row, ScrollPhysics? physics, List<int>? built, Size size = const Size(700, 600), AppState? app, String theme = 'light', String chat = 'test'}) async {
+    Future<ScrollController> openOn(WidgetTester tester, ValueNotifier<List<RailMark>> marks, {bool expandMap = true, double Function(int i)? tall, Widget Function(int fromOldest)? row, ScrollPhysics? physics, List<int>? built, Size size = const Size(700, 600), AppState? app, String theme = 'light', String chat = 'test'}) async {
       final sheet = await loadSheet(tester);
       final c = ScrollController();
       addTearDown(c.dispose);
@@ -160,6 +160,11 @@ void main() {
       );
       await tester.pump();
       await tester.pump();
+      final toggle = find.byKey(const ValueKey('chat-map-toggle'));
+      if (expandMap && toggle.evaluate().isNotEmpty) {
+        await tester.tap(toggle);
+        await tester.pump();
+      }
       return c;
     }
 
@@ -840,36 +845,26 @@ void main() {
         expect(asked, isEmpty);
       });
 
-      testWidgets('brackets fold visible rows and the header keeps their state and jumps between topics', (tester) async {
+      testWidgets('one icon opens the map and closing it keeps the folds', (tester) async {
         ChatTopics.debugOn = () => false;
-        final c = await openOn(tester, ValueNotifier(topicMarks(_now)), size: const Size(390, 590));
+        await openOn(tester, ValueNotifier(topicMarks(_now)), size: const Size(390, 590), expandMap: false);
         final column = find.byKey(const ValueKey('chat-brackets'));
-        final strip = find.byKey(const ValueKey('chat-map-strip'));
-        expect(tester.getRect(rail).top, lessThan(60));
-        expect(tester.getRect(column).right, lessThanOrEqualTo(tester.getRect(rail).left));
+        final icon = find.byKey(const ValueKey('chat-map-toggle'));
+        expect(rail, findsNothing);
+        expect(outline, findsNothing);
+        expect(find.byKey(const ValueKey('chat-map-strip')), findsNothing);
         final last = find.byKey(const ValueKey('row-40'));
         await tester.tapAt(Offset(tester.getCenter(column).dx, tester.getCenter(last).dy));
         await settle(tester);
         expect(folded('msg-32'), findsOneWidget);
+        await tester.tap(icon);
+        await settle(tester);
         expect(painter(tester).collapsed, {7});
-        await tester.tap(outline);
+        expect(tester.getRect(column).right, lessThanOrEqualTo(tester.getRect(rail).left));
+        await tester.tap(icon);
         await settle(tester);
-        await tester.tap(find.byKey(const ValueKey('chat-map-header')));
-        await settle(tester);
-        expect(strip, findsOneWidget);
         expect(rail, findsNothing);
         expect(folded('msg-32'), findsOneWidget);
-        await tester.tapAt(Offset(tester.getCenter(column).dx, tester.getCenter(folded('msg-32')).dy));
-        await settle(tester);
-        expect(folded('msg-32'), findsNothing);
-        await tester.tap(find.byKey(const ValueKey('chat-map-jump-39')));
-        await settle(tester);
-        expect(c.offset, closeTo(c.position.maxScrollExtent, 1));
-        await tester.tap(outline);
-        await settle(tester);
-        await tester.tap(find.byKey(const ValueKey('chat-map-right')));
-        await settle(tester);
-        expect(rail, findsOneWidget);
         expect(tester.takeException(), isNull);
       });
 
@@ -1013,6 +1008,7 @@ void main() {
         answer.complete('Summary: $summary');
         await settle(tester);
         expect(find.text(summary), findsOneWidget);
+        expect(tester.widget<Text>(find.text(summary)).maxLines, 8);
         expect(tester.getCenter(card), center);
         expect(tester.getRect(card).right, lessThan(tester.getRect(rail).left));
         if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/summary.png'));

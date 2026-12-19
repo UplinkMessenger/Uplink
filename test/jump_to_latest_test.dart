@@ -552,6 +552,8 @@ void main() {
     await _open(tester, sheet, InboxChatScreen(network: n, chatId: 'a'), AppState());
     await _up(tester, _list(tester).viewportDimension * 1.5);
     expect(_arrow(), isTrue);
+    await tester.tap(find.byKey(const ValueKey('chat-map-toggle')));
+    await tester.pump();
     final map = tester.getRect(find.byKey(const ValueKey('chat-rail')));
     final arrow = tester.getRect(find.byKey(const ValueKey('jump-to-latest')));
     expect(arrow.right, lessThanOrEqualTo(map.left + 0.01), reason: 'left of the map\'s gutter');

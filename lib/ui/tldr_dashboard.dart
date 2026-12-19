@@ -749,7 +749,7 @@ class _Feature extends StatelessWidget {
                 style: pageText(t, t.lenOf('1.625rem'), weight: 'semibold', color: ink, height: 1.18, tracking: -.85)),
             if (detail != null) ...[
               SizedBox(height: t.space(2)),
-              Text(ownWords(detail), textAlign: align, maxLines: 3, overflow: TextOverflow.ellipsis,
+              Text(ownWords(detail), textAlign: align, maxLines: summary == null ? 3 : 6, overflow: TextOverflow.ellipsis,
                   style: pageText(t, t.fontSize('sm'), color: secondary, height: 1.4)),
             ],
           ]),

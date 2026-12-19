@@ -180,7 +180,7 @@ class ChatRail extends StatefulWidget {
   }
 
   /// Leave enough space for the magnified ticks to the right of the preview.
-  static const double previewWidth = 324, previewGap = 26;
+  static const double previewWidth = 376, previewGap = 26;
 
   /// Fewer messages than this have no map: there is nothing to find one's way in.
   static const fewest = 12;
@@ -197,14 +197,10 @@ class ChatRail extends StatefulWidget {
   /// little bit of space for a gutter on the right hand side of the chats in order to render this").
   static const double gutter = width + edge * 2;
 
-  /// The 44px Topics button sits directly above the ticks. Leave it some
-  /// breathing room without narrowing short chats that have no map.
+  // At rest the map icon shares the column used by the fold controls.
   static const double bracketWidth = 40, headerHeight = 54;
-  static double gutterFor(int count, {BuildContext? context, double small = 38}) {
-    if (count < fewest) return small;
-    final header = context != null && (AppState.maybeOf(context)?.flag('chat_map_header', fallback: false) ?? false);
-    return header ? gutter : gutter + bracketWidth;
-  }
+  static double gutterFor(int count, {BuildContext? context, double small = 38}) =>
+      count < fewest ? small : gutter;
   static EdgeInsetsGeometry listPadding(Tokens t, int count) => count >= fewest
       ? EdgeInsets.fromLTRB(t.space(3), t.space(2), gutter, t.space(2))
       : EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), gutterFor(count), t.space(2));
@@ -373,6 +369,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       _remembered.clear();
       _linked.value = null;
       _outline = false;
+      _mapOpen = false;
       _rows = null;
       _at = 0;
       _ticksOf = null;
@@ -548,7 +545,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     ChatMapStore.saveFolds(app, widget.chat, saved);
   }
   bool _outline = false;
-  bool? _header;
+  bool _mapOpen = false;
   final _linked = ValueNotifier<ChatSection?>(null);
   Map<int, int> _ordinal = const {};
 
@@ -1449,8 +1446,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       if (shown) _topicLines(app);
     }
     final hasTopics = shown && _sections.isNotEmpty;
-    final header = hasTopics && (app?.flag('chat_map_header', fallback: false) ?? _header ?? false);
-    final top = header ? ChatRail.headerHeight : 0.0;
+    final expanded = _mapOpen && hasTopics;
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (_) {
         _measureSoon();
@@ -1458,7 +1454,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       },
       child: Stack(children: [
         Padding(
-          padding: EdgeInsets.only(top: top, right: hasTopics && !header ? ChatRail.bracketWidth : 0),
+          padding: EdgeInsets.only(right: expanded ? ChatRail.bracketWidth : 0),
           child: ChatRowOverrides(rows: shown ? _foldedRows() : const {}, child: widget.child),
         ),
         if (shown)
@@ -1545,7 +1541,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                   ),
                 ]),
               );
-              if (!topics) return map;
+              if (!topics) return const SizedBox.shrink();
               final button = _TopicButton(
                 open: _outline,
                 count: _collapsed.length,
@@ -1554,16 +1550,6 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                   setState(() => _outline = open);
                 },
                 panel: _TopicList(
-                  header: header,
-                  onPlace: (value) {
-                    _showPreview(false);
-                    _linked.value = null;
-                    setState(() {
-                      _header = value;
-                      _outline = false;
-                    });
-                    app?.setFlag('chat_map_header', value);
-                  },
                   sections: _sections,
                   marks: widget.marks,
                   summaries: _topicAt,
@@ -1587,27 +1573,31 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
               return Stack(children: [
                 if (rows != null)
                   Positioned(
-                    top: top, bottom: 0, right: header ? 4 : ChatRail.gutter, width: ChatRail.bracketWidth,
+                    top: 48, bottom: 0, right: expanded ? ChatRail.gutter : 4, width: ChatRail.bracketWidth,
                     child: _Brackets(
                       rows: rows, lead: widget.lead, sections: _sectionAt, colors: colors, folded: folded,
                       linked: _linked, onToggle: _toggle, moves: brackets, preview: _preview, shown: _previewShown,
                     ),
                   ),
-                if (header)
-                  Positioned(
-                    top: 0, left: 6, right: 6, height: top,
-                    child: Row(textDirection: TextDirection.ltr, children: [
-                      button,
-                      Expanded(child: _TopicStrip(
-                        sections: _sections, ticks: ticks, colors: colors, senders: senders, folded: folded,
-                        linked: _linked, rows: rows, lead: widget.lead, onJump: (s) => _goTo(s.oldest.toDouble()),
-                      )),
-                    ]),
-                  )
-                else ...[
+                if (expanded) ...[
                   Positioned.fill(top: ChatRail.headerHeight, child: map),
                   Positioned(top: 2, right: 4, child: button),
                 ],
+                Positioned(
+                  top: 2,
+                  right: expanded ? ChatRail.gutter : 4,
+                  child: IconTap(
+                    key: const ValueKey('chat-map-toggle'),
+                    label: expanded ? 'Close chat map' : 'Chat map',
+                    icon: expanded ? Lucide.x : Lucide.listTree,
+                    size: 18,
+                    box: 44,
+                    onPressed: () {
+                      if (expanded) _drop();
+                      setState(() => _mapOpen = !expanded);
+                    },
+                  ),
+                ),
               ]);
             }),
           ),
@@ -1691,7 +1681,7 @@ class _SectionPreview extends StatelessWidget {
             if (body == null) Flexible(child: heading) else heading,
             if (body != null) ...[
               const SizedBox(height: 5),
-              Flexible(child: Text(body, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: secondary, height: 1.45))),
+              Flexible(child: Text(body, maxLines: summary == null ? 3 : 8, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: secondary, height: 1.45))),
             ],
             SizedBox(height: onToggle == null ? 8 : 3),
             Row(children: [
