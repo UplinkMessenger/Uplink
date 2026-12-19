@@ -25,6 +25,12 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.5', '2026-12-19', [
+    'Start a Discord thread from a message or a text channel and continue the conversation in Uplink.',
+    'Choose Start private thread in a Discord text channel when you want to limit who can see the conversation.',
+    'Open Archived threads in the channel menu to browse public threads and private threads you joined. You can also find archived forum posts in Threads & forums.',
+    'Reopen an archived thread without sending a message. Moderators can reopen locked threads while keeping the lock in place.',
+  ]),
   ReleaseNotes('0.15.4', '2026-12-19', [
     'Open View summary progress in TL;DR for a weekly catch-up. Close the panel and keep using the dashboard while summaries finish.',
     'Weekly catch-up checks read and unread messages in connected chats, including Slack channels, Discord servers, threads and DMs. Incomplete history is flagged.',
