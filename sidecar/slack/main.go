@@ -931,6 +931,10 @@ func (a *account) do(ctx context.Context, r request) (result any, failure error)
 		}
 	}
 	switch r.Op {
+	case "recap_chats":
+		return a.recapChats(ctx, r.Cursor)
+	case "recap_roots":
+		return a.recapRoots(ctx, r.BeforeTS, r.Cursor)
 	case "chats":
 		return a.chats(ctx)
 	case "history":
@@ -1706,7 +1710,11 @@ func (a *account) history(ctx context.Context, ch, before string, lean ...bool) 
 			page = append(page, m.Msg)
 		}
 	}
-	return map[string]any{"messages": a.messagesOf(ctx, ch, page), "more": more}, nil
+	oldest := ""
+	if len(resp.Messages) > 0 {
+		oldest = resp.Messages[len(resp.Messages)-1].Timestamp
+	}
+	return map[string]any{"messages": a.messagesOf(ctx, ch, page), "more": more, "before": oldest}, nil
 }
 
 // messagesOf puts messages of channel [ch] into the protocol's shape, oldest first: those to show, with everyone
