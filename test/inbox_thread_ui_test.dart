@@ -117,6 +117,13 @@ class _WorkspaceNet extends _Net {
   int reads = 0, opens = 0;
   bool muted = false;
   bool olderPage = false;
+  int historyReads = 0;
+
+  @override
+  List<InboxMessage> messagesOf(String chatId) {
+    if (chatId == 'c') historyReads++;
+    return super.messagesOf(chatId);
+  }
 
   @override
   List<InboxChat> get chats => [
@@ -196,6 +203,25 @@ Future<void> _menu(WidgetTester tester, String words) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('channel rows keep their bodies through arrivals and refresh on edit', (tester) async {
+    final net = _Net(_channel());
+    await _page(tester, net);
+    final row = find.byKey(const ValueKey('2'));
+    final line = tester.widget<InboxLine>(row);
+    final element = tester.element(row);
+    net.said(InboxMessage(id: '4', text: 'Another message', date: _at(50), mine: false, sender: 'Maya Chen', senderId: 'U1'));
+    await settle(tester);
+    expect(tester.element(row), same(element));
+    expect(tester.widget<InboxLine>(row), same(line));
+    net._messages[1] = InboxMessage(id: '2', text: 'Lunch at one?', date: _at(10), mine: false, sender: 'Kevin Moss', senderId: 'U2');
+    net.notifyChat('c');
+    await settle(tester);
+    expect(tester.element(row), same(element));
+    expect(find.text('Lunch at one?'), findsOneWidget);
+    expect(find.text('Lunch at noon?'), findsNothing);
+    expect(find.byKey(const ValueKey('thread-line-2')), findsOneWidget);
+  });
+
   group('background chat map', () {
     late ChatMapWarmup warmup;
     late AppState app;
@@ -272,6 +298,24 @@ void main() {
       expect(networks.first.loads, ['c']);
       expect(networks.first.opens, 0);
       expect(networks.first.reads, 0);
+    });
+
+    testWidgets('warming a changed channel skips unrelated history and respects network-wide updates', (tester) async {
+      warmup.start(app);
+      await tester.pump(const Duration(seconds: 5));
+      final net = networks.first;
+      final reads = net.historyReads;
+      expect(reads, greaterThan(0));
+      net.notifyChat('other');
+      await tester.pump(const Duration(seconds: 4));
+      expect(net.historyReads, reads);
+      net.notifyChat('c');
+      await tester.pump(const Duration(seconds: 4));
+      expect(net.historyReads, greaterThan(reads));
+      final after = net.historyReads;
+      net.notifyListeners();
+      await tester.pump(const Duration(seconds: 4));
+      expect(net.historyReads, greaterThan(after));
     });
 
     testWidgets('a new channel message refreshes its topic and leaves other channels and replies alone', (tester) async {

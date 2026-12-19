@@ -129,7 +129,7 @@ class Summaries extends ChangeNotifier {
         if (prefix != _prefix) continue;
         final at = c.date.millisecondsSinceEpoch;
         _made[c.id] = (at: at, text: text);
-        _app?.set('summary_${c.id}', '$prefix$at\t${text ?? ''}');
+        _app?.keep('summary_${c.id}', '$prefix$at\t${text ?? ''}');
         if (text != null) notifyListeners();
       }
     } finally {

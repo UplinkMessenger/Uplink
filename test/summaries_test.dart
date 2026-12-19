@@ -113,11 +113,18 @@ void main() {
       final app = AppState();
       await Summaries.instance.start(app);
       expect(Summaries.instance.status, 'available');
+      var appChanges = 0, summaryChanges = 0;
+      app.addListener(() => appChanges++);
+      void changed() => summaryChanges++;
+      Summaries.instance.addListener(changed);
+      addTearDown(() => Summaries.instance.removeListener(changed));
       final c = Conversation.from({'id': 7, 'date': 3000, 'people': [{'address': '+15551230001', 'name': 'Maya Chen'}], 'snippet': 'bring the cable', 'unread': true});
       expect(Summaries.instance.of(c), isNull);
       Summaries.instance.want(c);
       await pumpEventQueue();
       expect(Summaries.instance.of(c), 'Maya asks about a movie at 7 and the cable.');
+      expect(summaryChanges, 1);
+      expect(appChanges, 0);
       expect(asked.where((m) => m == 'summarize'), hasLength(1));
       // Asked again for the same newest text: nothing new is made.
       Summaries.instance.want(c);

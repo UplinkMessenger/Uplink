@@ -331,6 +331,16 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Goes up each time this network tells its listeners anything: what was worked out from it is worked out again.
   int stamp = 0;
 
+  // Record only histories a reader is caching. Eviction is conservative:
+  // the next lookup returns the current network stamp and may reread once.
+  final _historyStamps = <String, int>{};
+  int stampFor(String chatId) {
+    if (_historyStamps.length >= 32 && !_historyStamps.containsKey(chatId)) {
+      _historyStamps.remove(_historyStamps.keys.first);
+    }
+    return _historyStamps.putIfAbsent(chatId, () => stamp);
+  }
+
   // List and merged-chat listeners still see every event. Open timelines
   // can skip work when an adapter knows only one conversation changed.
   Listenable changesFor(String chatId) => _ChatChanges(this, chatId);
@@ -351,6 +361,11 @@ abstract class InboxNetwork extends ChangeNotifier {
     final previous = _notifyingChat;
     _notifyingChat = _nextChat;
     _nextChat = null;
+    if (_notifyingChat == null) {
+      _historyStamps.clear();
+    } else {
+      _historyStamps.remove(_notifyingChat);
+    }
     try {
       super.notifyListeners();
     } finally {

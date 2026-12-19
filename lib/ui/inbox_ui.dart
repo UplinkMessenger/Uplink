@@ -61,6 +61,7 @@ import 'inbox_cards.dart';
 import '../plugins/plugin.dart' show MessageFacts;
 import 'chat_rail.dart';
 import 'chat_rows.dart';
+import 'watched.dart' show DrawnFor;
 import 'boned.dart';
 import 'common.dart';
 import 'followed_topics.dart';
@@ -355,13 +356,13 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// [child], [m]'s line or bubble, with the bar a computer's mouse brings up at its top corner (GMFB-127;
   /// lib/ui/message_hover_bar.dart): three of the network's reactions, Reply, Reply in thread where the chat has
   /// threads, and … for the menu a right click opens.
-  Widget _hover(InboxMessage m, Widget child) {
+  Widget _hover(InboxMessage m, Widget child, {required List<String> quick}) {
     final sent = inboxMessageSent(m);
     final writable = workspaceCanWrite(_n, widget.chatId);
     final threads = writable && _n.threadsIn(widget.chatId);
     return MessageHoverBar(
       onMore: () => _messageMenu(m),
-      quick: _n.canReact && sent ? ReactionUsage.quick(AppState.of(context), _n.reactionChoices, any: _n.anyReaction) : const [],
+      quick: _n.canReact && sent ? quick : const [],
       onReact: _n.canReact && sent ? (emoji) => _react(m, emoji) : null,
       onMoreReactions: sent && _n.canReact && _n.anyReaction ? () => pickReaction(context, onPick: (emoji) => _react(m, emoji)) : null,
       onReply: writable && _n.canReply && sent && (!threads || !_n.replyIsThread) ? () => _startReply(m) : null,
@@ -487,6 +488,10 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         // it hangs from (lib/inbox/threads.dart). Every message, where the network keeps no threads.
         final threads = InboxThreads.of(_n.shownMessages(widget.chatId));
         final list = threads.timeline.reversed.toList();
+        // A prepend shifts every visible index. Match by message ID so a
+        // running animation, selection or image stays with its own row.
+        late final places = {for (final (i, m) in list.indexed) m.id: i};
+        late final quick = _n.canReact ? ReactionUsage.quick(app, _n.reactionChoices, any: _n.anyReaction) : const <String>[];
         // The thread open beside the chat, by the message it hangs from: in the shell's aside, or in the chat's own
         // panel where there is no shell.
         final inAside = AppShell.asideOf(this.context);
@@ -704,6 +709,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   padding: ChatRail.listPadding(t, list.length),
                   chat: _spot,
                   idOf: (i) => i < list.length ? list[i].id : 'earlier',
+                  findChildIndexCallback: (key) => key is ValueKey<(String, String)> && key.value.$1 == 'inbox-row' ? places[key.value.$2] : null,
                   itemCount: list.length + (_loadingOlder ? 1 : 0),
                   itemBuilder: (context, i) {
                     if (i >= list.length) return SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: flat, row: bone);
@@ -742,13 +748,23 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         gone: _poofing.containsKey(m.id),
                         side: m.mine && !asLine ? AxisDirection.right : AxisDirection.left,
                         onDone: () => _n.deleteMessage(widget.chatId, m.id, forEveryone: _poofing.remove(m.id) ?? false),
-                        child: _hover(m, asLine
-                            ? InboxLine(key: ValueKey(m.id), network: _n, chatId: widget.chatId, message: m, first: newRun, myId: myId, unnamed: group ? null : chat?.title, onMenu: () => _messageMenu(m), onReact: (emoji) => _react(m, emoji), onEditedTap: () => _showOriginal(m))
-                            : GestureDetector(
-                        onLongPress: () => _messageMenu(m),
-                        onSecondaryTap: () => _messageMenu(m),
-                        child: _InboxBubble(key: ValueKey(m.id), network: _n, chatId: widget.chatId, message: m, first: firstOfRun, last: lastOfRun, mineBg: mineBg, mineInk: mineInk, onReactionsTap: () => _messageMenu(m), onEditedTap: () => _showOriginal(m)),
-                      ))),
+                        // Messages are immutable. Keep the expensive body and
+                        // refresh the controls, thread and dividers separately.
+                        child: _hover(m, DrawnFor(
+                          of: [
+                            _n, widget.chatId, m, asLine, group, chat?.title, t, _n.account, _n.canReact, _n.hasProfiles,
+                            if (asLine) ...[newRun, myId, if (newRun && (m.mine ? myId : m.senderId).isNotEmpty) _n.faceOf(m.mine ? myId : m.senderId)]
+                            else ...[firstOfRun, lastOfRun, mineBg, mineInk, if (lastOfRun) messageWhen(m.date)],
+                          ],
+                          builder: (context) => asLine
+                              ? InboxLine(key: ValueKey(m.id), network: _n, chatId: widget.chatId, message: m, first: newRun, myId: myId, unnamed: group ? null : chat?.title, onMenu: () => _messageMenu(m), onReact: (emoji) => _react(m, emoji), onEditedTap: () => _showOriginal(m))
+                              : GestureDetector(
+                                  onLongPress: () => _messageMenu(m),
+                                  onSecondaryTap: () => _messageMenu(m),
+                                  child: _InboxBubble(key: ValueKey(m.id), network: _n, chatId: widget.chatId, message: m, first: firstOfRun, last: lastOfRun, mineBg: mineBg, mineInk: mineInk, onReactionsTap: () => _messageMenu(m), onEditedTap: () => _showOriginal(m)),
+                                ),
+                        ), quick: quick),
+                      ),
                       // Its thread's line under it, where it has one: under a line's words, or at a bubble's side.
                       if (threads.lineOf(m.id) case final thread?)
                         ThreadLine(

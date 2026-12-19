@@ -201,7 +201,7 @@ class ChatMapWarmup {
       if (seen.contains(key) || !_canRead(n, c)) continue;
       seen.add(key);
       final account = n.account;
-      if (_readInbox[key] == (n, account, n.stamp)) continue;
+      if (_readInbox[key] == (n, account, n.stampFor(c.id))) continue;
       bool allowed() {
         if (!current() || n.account != account || n.state != InboxState.ready) return false;
         final fresh = _channel(n, c.id);
@@ -211,7 +211,7 @@ class ChatMapWarmup {
         if (!allowed()) return;
         final all = n.shownMessages(c.id);
         if (all.length >= ChatRail.fewest) {
-          _readInbox[key] = (n, account, n.stamp);
+          _readInbox[key] = (n, account, n.stampFor(c.id));
           _prepareInbox(n, c, all, allowed);
           return;
         }
@@ -224,7 +224,7 @@ class ChatMapWarmup {
           _requested[key] = DateTime.now();
           await n.load(c.id);
           if (!allowed()) return;
-          _readInbox[key] = (n, account, n.stamp);
+          _readInbox[key] = (n, account, n.stampFor(c.id));
           _prepareInbox(n, c, n.shownMessages(c.id), allowed);
         };
         unawaited(_fetch());

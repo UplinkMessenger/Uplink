@@ -355,7 +355,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     _glide.addListener(_previewSoon);
     _frame.addListener(_previewSoon);
     ChatTopics.instance.addListener(_named);
-    Summaries.instance.addListener(_modelMoved);
+    Summaries.instance.addListener(_named);
     _measureSoon();
   }
 
@@ -393,7 +393,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   @override
   void dispose() {
     ChatTopics.instance.removeListener(_named);
-    Summaries.instance.removeListener(_modelMoved);
+    Summaries.instance.removeListener(_named);
     _previewOff?.cancel();
     _c.removeListener(_previewSoon);
     _preview.dispose();
@@ -496,10 +496,10 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       _sectionAt.fillRange(section.newest, section.oldest + 1, section);
     }
     _chunks = null;
-    // While the pointer is on the card (or the finger has lifted), keep
-    // its actions on the same message as the conversation moves under it.
+    // Keep the current message even on the rail itself. The next hit test
+    // runs after paint, so reusing the old index can flash a different topic.
     final point = _preview.value;
-    if (_target == null && point != null && !_previewShown.isDismissed && had != null && point.mark < had.length) {
+    if (point != null && !_previewShown.isDismissed && had != null && point.mark < had.length) {
       final mark = had[point.mark];
       final index = m.indexWhere((x) => mark.id.isNotEmpty ? x.id == mark.id : _same(x, mark));
       _preview.value = index < 0 ? null : (mark: index, y: point.y);
@@ -639,11 +639,10 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   }
 
   void _named() {
-    if (mounted && (_version != ChatTopics.instance.versionOf(widget.chat) || ChatTopics.on != (_chunks != null))) setState(() {});
-  }
-
-  void _modelMoved() {
-    if (mounted) setState(() {});
+    if (!mounted || !_shown || widget.chat.isEmpty) return;
+    if (ChatTopics.on != (_chunks != null) || (_chunks != null && _version != ChatTopics.instance.versionOf(widget.chat))) {
+      setState(() {});
+    }
   }
 
   // The pointer can cross from the map to the card without changing its

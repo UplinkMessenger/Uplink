@@ -1177,6 +1177,19 @@ void main() {
         expect(painter(tester).saved, isEmpty);
       });
 
+      testWidgets('an arrival at a section boundary never flashes the neighbouring section', (tester) async {
+        ChatTopics.debugOn = () => false;
+        final marks = ValueNotifier(_chat(each: 12));
+        await openOn(tester, marks);
+        await hover(tester, mark: 12);
+        expect(find.byKey(const ValueKey('topic-23')), findsOneWidget);
+        marks.value = [RailMark(id: 'fresh', at: _now + _minute, who: 'me', mine: true, text: 'fresh'), ...marks.value];
+        // Check the first frame, before the hit test of the repainted map takes effect.
+        await tester.pump();
+        expect(find.byKey(const ValueKey('topic-24')), findsOneWidget);
+        await settle(tester);
+      });
+
       testWidgets('an incoming message while the pointer is on the card keeps the bookmark target', (tester) async {
         ChatTopics.debugOn = () => false;
         final marks = ValueNotifier(_chat(each: 12));
