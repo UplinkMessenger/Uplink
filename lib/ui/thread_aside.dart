@@ -97,7 +97,7 @@ class ThreadLine extends StatelessWidget {
           child: GlacierPressable(
             onPressed: onOpen,
             onLongPress: () => threadMenu(context, open: onOpen, jump: onJump, write: onWrite),
-            semanticLabel: 'Open the thread, $replies, the newest from $who',
+            semanticLabel: who.isEmpty ? 'Open the thread, $replies' : 'Open the thread, $replies, the newest from $who',
             builder: (context, state) => Container(
               key: const ValueKey('thread-card'),
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(2)),
@@ -120,16 +120,18 @@ class ThreadLine extends StatelessWidget {
                         SizedBox(width: t.space(2)),
                         Text(ago(at), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                       ]),
-                      SizedBox(height: t.space(1)),
-                      Row(mainAxisSize: MainAxisSize.min, children: [
-                        face?.call(faceSize) ?? _Initial(name: who, size: faceSize),
-                        SizedBox(width: t.space(2)),
-                        Text(who, key: const ValueKey('thread-who'), maxLines: 1, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
-                        if (line.isNotEmpty) ...[
+                      if (who.isNotEmpty) ...[
+                        SizedBox(height: t.space(1)),
+                        Row(mainAxisSize: MainAxisSize.min, children: [
+                          face?.call(faceSize) ?? _Initial(name: who, size: faceSize),
                           SizedBox(width: t.space(2)),
-                          Flexible(child: Text(line, key: const ValueKey('thread-words'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
-                        ],
-                      ]),
+                          Text(who, key: const ValueKey('thread-who'), maxLines: 1, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
+                          if (line.isNotEmpty) ...[
+                            SizedBox(width: t.space(2)),
+                            Flexible(child: Text(line, key: const ValueKey('thread-words'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
+                          ],
+                        ]),
+                      ],
                     ]),
                   ),
                 ]),

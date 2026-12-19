@@ -673,9 +673,9 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       final at = req.inbox!.indexOf(':');
       final network = at < 0 ? null : Inbox.instance.named(req.inbox!.substring(0, at));
       if (network != null) {
-        final id = req.inbox!.substring(at + 1);
+        final (id, target, root) = InboxAlerts.destination(req.inbox!.substring(at + 1));
         final chat = network.chats.where((c) => c.id == id).firstOrNull;
-        shell.show(InboxChatScreen(network: network, chatId: id, fallback: chat), showing: 'inbox:${network.id}:$id');
+        shell.show(InboxChatScreen(network: network, chatId: id, fallback: chat, showMessage: target, showRoot: root), showing: 'inbox:${network.id}:$id');
       }
     } else if (req.circle != null) {
       // A circle's invite link opened from outside the app: the circle where it is held, else its invite to answer.

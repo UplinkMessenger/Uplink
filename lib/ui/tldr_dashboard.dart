@@ -877,7 +877,7 @@ class TldrCardView extends StatelessWidget {
       preview,
     ].join(', ');
     final radius = BorderRadius.circular(lookCorner(t, '0.75rem'));
-    return Container(
+    return _CardHover(builder: (hovered) => Container(
       margin: const EdgeInsets.only(bottom: 2),
       decoration: BoxDecoration(color: selected ? accent.withValues(alpha: .10) : null, borderRadius: radius),
       // The mark at the row's end stands inside the pressable, so the wash of a hover or a press reaches as far as the
@@ -889,7 +889,7 @@ class TldrCardView extends StatelessWidget {
         builder: (context, state) => Builder(builder: (context) => Container(
           // The ring is the row's own: not while the focus is on the button in it.
           foregroundDecoration: state.focused && Focus.of(context).hasPrimaryFocus ? BoxDecoration(border: Border.all(color: accent), borderRadius: radius) : null,
-          decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-ink').withValues(alpha: .05) : null, borderRadius: radius),
+          decoration: BoxDecoration(color: hovered || state.pressed ? t.color('app-ink').withValues(alpha: .05) : null, borderRadius: radius),
           padding: EdgeInsetsDirectional.only(start: t.space(3)),
           child: Row(children: [
             Expanded(child: ExcludeSemantics(child: Row(children: [
@@ -933,8 +933,28 @@ class TldrCardView extends StatelessWidget {
           ]),
         )),
       ),
-    );
+    ));
   }
+}
+
+// The nested mark-read button handles its own presses. Keep the entire card
+// highlighted when the pointer crosses from the conversation to that button.
+class _CardHover extends StatefulWidget {
+  const _CardHover({required this.builder});
+  final Widget Function(bool) builder;
+
+  @override
+  State<_CardHover> createState()=>_CardHoverState();
+}
+
+class _CardHoverState extends State<_CardHover> {
+  bool hovered=false;
+  @override
+  Widget build(BuildContext context)=>MouseRegion(
+    onEnter:(_)=>setState(()=>hovered=true),
+    onExit:(_)=>setState(()=>hovered=false),
+    child:widget.builder(hovered),
+  );
 }
 
 class _Action extends StatelessWidget {
@@ -1059,14 +1079,14 @@ class _Face extends StatelessWidget {
 /// circle).
 void openTldrCard(BuildContext context, TldrCard c, {String? write}) {
   final shell = AppShell.maybeOf(context);
-  if (write != null) ComposerHandoff.put(c.replyKey, write);
+  if (write != null && c.message==null) ComposerHandoff.put(c.replyKey, write);
   switch (c.opens) {
     case final Conversation conversation:
       shell?.openThread(conversation.id, conversation.people);
     case final InboxChat chat:
       final network = c.network;
       if (network == null) return;
-      openInboxChat(context, network, chat);
+      openInboxChat(context, network, chat,message:c.message?.id,root:c.message?.thread,response:write);
     case final VoiceChannel space:
       shell?.openSpace(space);
   }

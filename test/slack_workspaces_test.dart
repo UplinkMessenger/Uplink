@@ -440,13 +440,15 @@ void main() {
     }
   });
 
-  testWidgets('a workspace\'s chats are under its face on the rail, not among the conversations, but a search finds them', (tester) async {
+  testWidgets('Slack DMs appear in Messages while workspace channels remain searchable', (tester) async {
     final helper = FakeHelper()..linked = true;
     helper.answer = (r) => switch (r['op']) {
           'workspaces' => [acme],
           'chats' => [
               {'id': 'T1-C1', 'title': '#general', 'group': true, 'team': 'T1', 'kind': 'channel', 'name': 'general', 'member': true, 'unread': 4, 'last': 1763200000000},
               {'id': 'T1-D1', 'title': 'Jo Bloggs', 'group': false, 'team': 'T1', 'kind': 'dm', 'unread': 1, 'last': 1763200000000},
+              {'id': 'T1-G1', 'title': 'Jo and Lee', 'group': true, 'team': 'T1', 'kind': 'group', 'last': 1763200000000},
+              {'id': 'T1-G2', 'title': '#private', 'group': true, 'team': 'T1', 'kind': 'private', 'last': 1763200000000},
             ],
           _ => null,
         };
@@ -463,7 +465,10 @@ void main() {
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const ConversationsScreen(), AppState());
     expect(find.text('#general'), findsNothing);
-    expect(find.text('Jo Bloggs'), findsNothing);
+    expect(find.text('Jo Bloggs'), findsOneWidget);
+    expect(find.text('Jo and Lee'), findsOneWidget);
+    expect(find.text('#private'), findsNothing);
+    expect(inAWorkspace(n.chatById('T1-D1')!),isTrue);
     await tester.enterText(find.byType(EditableText).first, 'gen');
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('#general'), findsOneWidget, reason: 'a search still finds a workspace\'s chats');

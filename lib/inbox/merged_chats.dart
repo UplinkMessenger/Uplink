@@ -613,11 +613,16 @@ class MergedChats extends InboxNetwork {
   @override
   bool get replyIsThread => false;
 
+  (InboxNetwork, String, String)? replySource(String chatId, String messageId) {
+    final parts = split(messageId);
+    if (parts == null || ChatLinks.instance.personOf(parts.$1) != chatId) return null;
+    return _on(messageId);
+  }
+
   @override
   Future<void> reply(String chatId, String messageId, String text) async {
-    final on = _on(messageId);
-    // A reply goes where the message it answers is.
-    if (on == null) return send(chatId, text);
+    final on = replySource(chatId, messageId);
+    if (on == null) throw StateError('The original chat is unavailable');
     return on.$1.reply(on.$2, on.$3, text);
   }
 

@@ -247,6 +247,14 @@ class InboxMessage {
     this.mentions = const [],
     this.senderId = '',
     this.thread,
+    this.replyCount = 0,
+    this.replyUsers = const [],
+    this.lastReply,
+    this.broadcast = false,
+    this.mentioned = false,
+    this.unreadReply = false,
+    this.replyAuthor,
+    this.pinned = false,
     this.cards = const [],
     this.cardsOnly = false,
     this.via,
@@ -272,6 +280,11 @@ class InboxMessage {
   /// the chat itself, the message a thread hangs from among them. Shown in that thread, with a line under the message
   /// it hangs from saying how many (lib/inbox/threads.dart).
   final String? thread;
+  final int replyCount;
+  final List<String> replyUsers;
+  final DateTime? lastReply;
+  final String? replyAuthor;
+  final bool broadcast, mentioned, unreadReply, pinned;
 
   /// The people its words @mention, in order ([InboxMention]).
   final List<InboxMention> mentions;

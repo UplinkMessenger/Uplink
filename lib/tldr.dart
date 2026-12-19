@@ -9,6 +9,7 @@ import 'circles/circle.dart' show Circle;
 import 'circles/circles.dart' show Circles;
 import 'friends/buddies.dart' show Buddies;
 import 'inbox/inbox.dart';
+import 'inbox/account_helper.dart';
 import 'inbox/scams.dart' show scamOf;
 import 'inbox/workspaces.dart' show workspacesOf;
 import 'l10n/words.dart';
@@ -45,6 +46,7 @@ class TldrCard {
     this.mentioned = false,
     this.people = const [],
     this.network,
+    this.message,
     this.circle,
     List<TldrLine>? replyLines,
   }) : replyLines = replyLines ?? lines;
@@ -52,6 +54,7 @@ class TldrCard {
   /// What it is known by from one reading to the next: `text:<thread>`, `net:<network>:<chat>`, `space:<seed>` or
   /// `circle:<seed>`.
   final String key;
+  final InboxMessage? message;
   final TldrKind kind;
   final String title;
 
@@ -284,7 +287,13 @@ class TldrDay extends ChangeNotifier {
             await Sms.instance.markRead(conversation.id);
             _changed.add(conversation.id);
           case final InboxChat chat:
-            await card.network!.markRead(chat.id);
+            final n=card.network!;
+            final m=card.message;
+            if(n is AccountHelper && m?.thread!=null) {
+              await n.readThread(chat.id,m!.thread!,m.id);
+            } else {
+              await n.markRead(chat.id);
+            }
           case final VoiceChannel space:
             final circle = card.circle;
             if (circle == null) {
@@ -455,19 +464,41 @@ class TldrDay extends ChangeNotifier {
   List<TldrCard> _netCards(DateTime from) => [
         for (final n in Inbox.instance.ready)
           for (final c in n.shownChats)
-            if (!c.service && (c.unread > 0 || !c.date.isBefore(from)) && !_mutedOn(n, c) && scamOf(c) == null) ?_netCard(n, c, from),
+            if (!c.service && (c.unread > 0 || !c.date.isBefore(from)) && !_mutedOn(n, c) && scamOf(c) == null) ..._conversations(n,c,from),
       ];
 
   /// Whether [c] is muted on its network now: by itself, or as its channel is listed (a Discord channel in a muted
   /// category), as its row in the workspace shows it (lib/ui/workspace/workspace_screen.dart).
   static bool _mutedOn(InboxNetwork n, InboxChat c) => c.muted || (workspacesOf(n)?.channelOf(c.id)?.muted ?? false);
 
-  TldrCard? _netCard(InboxNetwork n, InboxChat c, DateTime from) {
-    final all = [for (final m in n.shownMessages(c.id)) if (!m.event) m];
+  Iterable<TldrCard> _conversations(InboxNetwork n, InboxChat c, DateTime from) sync* {
+    final all = [
+      for (final m in n.shownMessages(c.id))
+        if (!m.event) m,
+    ];
+    final replies = <String, List<InboxMessage>>{};
+    final timeline = <InboxMessage>[];
+    for (final m in all) {
+      if (n.id == 'slack' && m.thread != null) {
+        (replies[m.thread!] ??= []).add(m);
+      } else {
+        timeline.add(m);
+      }
+    }
+    final unread = all.where((m) => m.unreadReply).length;
+    if (_netCard(n, c, from, timeline, (c.unread - unread).clamp(0, c.unread)) case final card?) yield card;
+    for (final thread in replies.values) {
+      final count = thread.where((m) => m.unreadReply).length;
+      if (count == 0 && thread.last.date.isBefore(from)) continue;
+      if (_netCard(n, c, from, thread, count, root: thread.first.thread) case final card?) yield card;
+    }
+  }
+
+  TldrCard? _netCard(InboxNetwork n, InboxChat c, DateTime from,List<InboxMessage> all,int pending,{String? root}) {
     // What someone blocked wrote in a group is no one's words, nor unread.
     bool blocked(InboxMessage m) => !m.mine && m.senderId.isNotEmpty && n.isBlocked(m.senderId);
     final held = [for (final m in all) if (!blocked(m)) m];
-    final unread = held.length == all.length ? c.unread : c.unread - all.reversed.where((m) => !m.mine).take(c.unread).where(blocked).length;
+    final unread = held.length == all.length ? pending : pending - all.reversed.where((m) => !m.mine).take(pending).where(blocked).length;
     var day = [for (final m in held) if (!m.date.isBefore(from)) m];
     if (day.isEmpty && unread > 0) {
       final theirs = [for (final m in held) if (!m.mine) m];
@@ -480,19 +511,21 @@ class TldrDay extends ChangeNotifier {
           (who: m.mine ? 'You'.t : (m.sender.isNotEmpty ? m.sender : (c.group ? '' : c.title)), text: words, at: m.date, mine: m.mine),
     ];
     // Nothing held of it yet (a network that brings a chat's messages when it is opened): its last line.
-    if (lines.isEmpty && held.length == all.length && c.snippet.trim().isNotEmpty) {
+    if (root==null && lines.isEmpty && held.length == all.length && c.snippet.trim().isNotEmpty) {
       lines.add((who: c.lastFromMe ? 'You'.t : (c.group ? '' : c.title), text: _line(MessageFormat.plain(c.snippet)), at: c.date, mine: c.lastFromMe));
     }
     if (lines.isEmpty) return null;
     return TldrCard(
-      key: 'net:${n.id}:${c.id}',
+      key: 'net:${n.id}:${c.id}${root==null?'':':thread:$root'}',
+      message: n.id=='slack' || n.id=='discord' ? day.where((m)=>!m.mine).lastOrNull ?? day.lastOrNull : null,
+      mentioned: day.any((m)=>!m.mine && m.mentioned),
       kind: c.group ? TldrKind.chat : TldrKind.dm,
-      title: c.title,
+      title: root==null?c.title:'Thread · ${c.title}',
       where: n.name,
       lines: lines,
       count: day.isNotEmpty ? day.length : (unread > 0 ? unread : 1),
       unread: unread,
-      last: c.date,
+      last: root==null?c.date:held.last.date,
       opens: c,
       network: n,
       people: [Person(address: '${c.network}:${c.id}', name: c.title, photo: c.avatar)],

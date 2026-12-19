@@ -34,7 +34,7 @@ import '../inbox/alerts.dart';
 import '../claude/claude_network.dart' show ClaudeNetwork;
 import '../inbox/helper_store.dart';
 import '../inbox/inbox.dart';
-import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, workspacesOf;
+import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, WorkspaceMember, workspacesOf;
 import '../inbox/mastodon.dart';
 import '../desktop/ui/qr.dart';
 import '../inbox/signal.dart';
@@ -50,7 +50,7 @@ import '../kit/settings_type.dart';
 import '../kit/graphite.dart';
 import '../me/me.dart' as me;
 import '../me/me.dart' show Me;
-import '../mentions.dart' show Mention;
+import '../mentions.dart' show Mention, MentionPerson, MentionQuery, matchMentions;
 import '../sms.dart';
 import '../plugins/codes.dart' show signInCode;
 import 'link_cards.dart';
@@ -72,7 +72,7 @@ import 'photo_stack.dart';
 import 'emoji_picker.dart';
 import 'emoji_suggestions.dart';
 import 'message_hover_bar.dart';
-import 'mention_field.dart' show mentionStyle;
+import 'mention_field.dart' show mentionStyle, MentionController, MentionSuggestions, mentionKey;
 import 'profile_card.dart';
 import 'received_file_ui.dart';
 import 'composer_box.dart';
@@ -100,7 +100,7 @@ import 'thread_aside.dart';
 import 'settings.dart';
 import 'shell.dart';
 import 'workspace/workspace_screen.dart' show WorkspaceFace;
-import 'workspace/workspace_pages.dart' show workspaceMessageChoices, workspaceChatActions, WorkspaceChatBar, workspaceCanWrite, showWorkspaceChannelMenu;
+import 'workspace/workspace_pages.dart' show WorkspaceProfilePage, WorkspaceButton, openWorkspacePage, workspaceMessageChoices, workspaceChatActions, WorkspaceChatBar, workspaceCanWrite, showWorkspaceChannelMenu;
 import '../kit/semantic_colors.dart';
 import '../kit/message_menu.dart';
 import 'dialup/bevel.dart' show DialupColors, isDialup;
@@ -218,8 +218,8 @@ Choice dontAskAgainChoice(AppState app, VoidCallback delete) => Choice('Delete, 
     }, danger: true, hint: 'Sliding deletes straight away. Ask again in Settings › Writing.');
 
 /// Opens [chat] in the pane beside the list, or over it on a phone.
-void openInboxChat(BuildContext context, InboxNetwork network, InboxChat chat) {
-  final page = InboxChatScreen(network: network, chatId: chat.id, fallback: chat);
+void openInboxChat(BuildContext context, InboxNetwork network, InboxChat chat,{String? message,String? root,String? response}) {
+  final page = InboxChatScreen(network: network, chatId: chat.id, fallback: chat,showMessage:message,showRoot:root,response:response);
   final shell = AppShell.maybeOf(context);
   if (shell != null) {
     shell.show(page, showing: 'inbox:${network.id}:${chat.id}');
@@ -231,8 +231,8 @@ void openInboxChat(BuildContext context, InboxNetwork network, InboxChat chat) {
 /// A chat on another network: its messages, and a line to answer in. Sent from here, a message goes as the network's own
 /// app would send it. Only phone texts use bubbles, including in linked chats.
 class InboxChatScreen extends StatefulWidget implements UsagePage {
-  const InboxChatScreen({super.key, required this.network, required this.chatId, this.fallback, this.source, this.showMessage, this.draft, this.validateDraft});
-  final String? showMessage, draft;
+  const InboxChatScreen({super.key, required this.network, required this.chatId, this.fallback, this.source, this.showMessage, this.showRoot, this.response, this.draft, this.validateDraft});
+  final String? showMessage, showRoot, response, draft;
   final Future<bool> Function()? validateDraft;
   final WorkspaceRef? source;
   final InboxNetwork network;
@@ -292,9 +292,6 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     InboxAlerts.showing = '${_n.id}:${widget.chatId}';
     // How many were unread as it was opened, before they are marked read: where the New messages divider goes.
     _unreadAtOpen = (_n.chatById(widget.chatId) ?? widget.fallback)?.unread ?? 0;
-    if (widget.showMessage case final id?) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _jump(id));
-    }
     // Read as it opens where the app is in front of the person; opened behind another window (the app brought back
     // to a chat by the system, not by a press), it is read on coming back ([didChangeAppLifecycleState]).
     _n.load(widget.chatId).then((_) async {
@@ -303,6 +300,9 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
       await _n.markRead(widget.chatId);
     }).whenComplete(() {
       if (mounted) setState(() => _asked = true);
+      if (mounted && widget.showMessage!=null) {
+        WidgetsBinding.instance.addPostFrameCallback((_)=>_jump(widget.showMessage!,root:widget.showRoot,response:widget.response));
+      }
       final source = widget.source;
       if (source != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -311,7 +311,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
             toast(context, 'This saved source is unavailable.');
             return;
           }
-          _jump(source.message);
+          _jump(source.message,root:source.root);
         });
       }
     });
@@ -420,6 +420,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// hangs from; and whether it was opened to reply in.
   InboxMessage? _threadRoot;
   bool _threadWrite = false;
+  String? _focusMessage, _threadTarget, _threadDraft;
 
   /// A thread of this chat in the shell's aside, by the message it hangs from ('' for what they all start with).
   String _asideId(String root) => inboxThreadAsideId(_n, widget.chatId, root);
@@ -440,13 +441,17 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
 
   /// Opens the thread that hangs from [root] (lib/ui/thread_aside.dart): in the aside at the window's end in a wide
   /// window, in a panel beside the chat where there is no shell, as its page on a phone. [write]: to reply in.
-  void _openThread(InboxMessage root, {bool write = false}) {
-    final title = (_n.chatById(widget.chatId) ?? widget.fallback)?.title ?? _n.name;
+  void _openThread(InboxMessage root, {bool write = false,String? target,String? draft}) {
+    _threadTarget=target;
+    _threadDraft=draft;
+    final chatTitle = (_n.chatById(widget.chatId) ?? widget.fallback)?.title ?? _n.name;
+    final workspace = workspacesOf(_n)?.workspaceOf(widget.chatId);
+    final title = workspace == null ? chatTitle : '$chatTitle · ${workspace.name}';
     switch (threadPlaceOf(context)) {
       case ThreadPlace.aside:
         final taken = AppShell.maybeOf(context)?.openAside(ShellAside(
               id: _asideId(root.id),
-              builder: (context, close) => InboxThreadPanel(key: const ValueKey('thread-panel'), network: _n, chatId: widget.chatId, root: root, chat: title, write: write, onClose: close),
+              builder: (context, close) => InboxThreadPanel(key: const ValueKey('thread-panel'), network: _n, chatId: widget.chatId, root: root, chat: title, write: write,target:target,draft:draft,onClose: close),
             )) ??
             false;
         // The shell has nothing to put it beside: in this chat's own panel.
@@ -454,27 +459,54 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
       case ThreadPlace.beside:
         _besideThread(root, write);
       case ThreadPlace.page:
-        openInboxThread(context, _n, widget.chatId, root, chat: title, write: write);
+        openInboxThread(context, _n, widget.chatId, root, chat: title, write: write,target:target,draft:draft);
     }
   }
 
-  void _jump(String id) {
-    if (!mounted || !_scroll.hasClients) return;
-    final messages = _n.shownMessages(widget.chatId);
-    final rows = InboxThreads.of(messages).timeline;
-    final index = rows.indexWhere((m) => m.id == id);
-    if (index < 0) {
-      final reply = messages.where((m) => m.id == id).firstOrNull;
-      if (reply?.thread != null) _openThread(_rootOf(reply!));
+  Future<void> _jump(String id, {String? root, String? response}) async {
+    if (!mounted) return;
+    final n = _n;
+    final chat = widget.chatId;
+    final epoch = n is AccountHelper ? n.accessEpoch : null;
+    InboxMessage? find() => n.shownMessages(chat).where((m) => m.id == id).firstOrNull;
+    if (find() == null && n is AccountHelper && n.workspaceMessaging && n.conversationV2) {
+      try {
+        await n.loadThread(chat, root?.isNotEmpty == true ? root! : id, around: id);
+        await WidgetsBinding.instance.endOfFrame;
+      } catch (_) {}
+      if (!mounted || n.accessEpoch != epoch || chat != widget.chatId) return;
+    }
+    final m = find();
+    if (m == null) {
+      if (mounted) toast(context, 'This message is unavailable.');
       return;
     }
+    if (m.thread != null || (response != null && n.id == 'slack')) {
+      _openThread(_rootOf(m), target: id, write: response != null, draft: response);
+      return;
+    }
+    if (response != null) {
+      final box = _composer.currentState;
+      if (box != null && box._text.text.isEmpty) {
+        box.reply(m);
+        box._text.text = response;
+      }
+    }
+    if (!_scroll.hasClients) return;
+    final rows = InboxThreads.of(n.shownMessages(chat)).timeline;
+    final index = rows.indexWhere((m) => m.id == id);
+    if (index < 0) return;
+    setState(() => _focusMessage = id);
     ChatRail.revealMessage(_scroll, id);
     final p = _scroll.position;
     RenderChatRows.under(p)?.hold(p, rows.length - 1 - index);
   }
 
   /// Makes the next message an answer to [m].
-  void _startReply(InboxMessage m) => _composer.currentState?.reply(m);
+  void _startReply(InboxMessage m) {
+    _composer.currentState?.reply(m);
+    if (_n is MergedChats) setState(() {});
+  }
 
 
   @override
@@ -485,6 +517,9 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
       listenable: _updates,
       builder: (context, _) {
         final chat = _n.chatById(widget.chatId) ?? widget.fallback;
+        if (_n case final AccountHelper helper when helper.threadRevoked(widget.chatId)) {
+          return const GhostPage(title: 'Thread', body: Center(child: Text('This thread is no longer available.')));
+        }
         // The chat's own messages, newest first: a thread's replies are in its thread, with a line under the message
         // it hangs from (lib/inbox/threads.dart). Every message, where the network keeps no threads.
         final threads = InboxThreads.of(_n.shownMessages(widget.chatId));
@@ -506,7 +541,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         final flat = _n.id != 'sms';
         final newAt = flat ? _firstNewId : null;
         // Which person here is oneself, as the network knows them: the face by one's own lines, and who a mention means.
-        final myId = flat ? list.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '' : '';
+        final myId = (_n is AccountHelper ? (_n as AccountHelper).selfFor(widget.chatId) : null) ?? (flat ? list.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '' : '');
         final (mineBg, mineInk) = myBubble(t, app);
         // The window is named for the chat while it is open (lib/ui/window_title.dart).
         // What the name brings up, held down or pressed with a mouse's other button: a group's drawer, or one to one
@@ -658,8 +693,14 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               // composer for telegram"), and a thread's too ([InboxComposer]).
               // Join where this account is not in the channel, who is typing, plugins' lines.
               WorkspaceChatBar(network: _n, chatId: widget.chatId, top: false),
+              if (_n case final AccountHelper h)
+                if (h.threadOrigin(widget.chatId) case final parent?)
+                  Align(alignment:Alignment.centerLeft,child:WorkspaceButton(small:true,onPressed:(){
+                    final chat=h.chatById(parent.$1);
+                    if(chat!=null) openInboxChat(context,h,chat,message:parent.$2);
+                  },child:const Text('Back to original'))),
               // Which of the person's chats the next message goes to, chosen here (lib/ui/merged_chat_ui.dart).
-              if (merged) SendOnBar(person: widget.chatId),
+              if (merged && _composer.currentState?._replying == null) SendOnBar(person: widget.chatId),
               // Who is at work on an answer here (Claude, on its tasks).
               InboxBusyLine(network: _n, chatId: widget.chatId),
               if (workspaceCanWrite(_n, widget.chatId)) InboxComposer(key: _composer, jump: _jump, network: _n, chatId: widget.chatId, title: chat?.title ?? _n.name,
@@ -748,7 +789,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                           child: Text(m.text, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-3'))),
                         )
                       else ...[
-                      Poof(
+                      ColoredBox(color:_focusMessage==m.id?t.color('app-accent').withValues(alpha:.12):const Color(0x00000000),child:Poof(
                         key: ValueKey('poof-${m.id}'),
                         gone: _poofing.containsKey(m.id),
                         side: m.mine && !asLine ? AxisDirection.right : AxisDirection.left,
@@ -769,13 +810,19 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                                   child: _InboxBubble(key: ValueKey(m.id), network: _n, chatId: widget.chatId, message: m, first: firstOfRun, last: lastOfRun, mineBg: mineBg, mineInk: mineInk, onReactionsTap: () => _messageMenu(m), onEditedTap: () => _showOriginal(m)),
                                 ),
                         ), quick: quick),
-                      ),
+                      )),
+                      if (_n case final AccountHelper h)
+                        if (h.childThread(widget.chatId,m.id) case final child?)
+                          Align(alignment:Alignment.centerLeft,child:WorkspaceButton(small:true,onPressed:(){
+                            final c=h.chatById(child) ?? InboxChat(network:h.id,id:child,title:h.channelOf(child)?.name??'Thread',group:true,date:m.date);
+                            openInboxChat(context,h,c);
+                          },child:const Text('Open thread'))),
                       // Its thread's line under it, where it has one: under a line's words, or at a bubble's side.
                       if (threads.lineOf(m.id) case final thread?)
                         ThreadLine(
                           key: ValueKey('thread-line-${m.id}'),
                           count: thread.count,
-                          who: _nameIn(thread.last, unnamed: group ? null : chat?.title),
+                          who: thread.last.id.isEmpty ? '' : _nameIn(thread.last, unnamed: group ? null : chat?.title),
                           words: thread.last.text,
                           face: (size) => InboxFace(network: _n, chat: widget.chatId, id: thread.last.mine ? myId : thread.last.senderId, name: _nameIn(thread.last, unnamed: group ? null : chat?.title), mine: thread.last.mine, size: size),
                           at: thread.last.date,
@@ -800,7 +847,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         if (root == null || threadPlaceOf(this.context) == ThreadPlace.page) return page;
         return BesideThread(
           chat: page,
-          panel: InboxThreadPanel(key: const ValueKey('thread-panel'), network: _n, chatId: widget.chatId, root: root, chat: chat?.title ?? _n.name, write: _threadWrite, onClose: () => setState(() => _threadRoot = null)),
+          panel: InboxThreadPanel(key: const ValueKey('thread-panel'), network: _n, chatId: widget.chatId, root: root, chat: chat?.title ?? _n.name, write: _threadWrite,target:_threadTarget,draft:_threadDraft,onClose: () => setState(() => _threadRoot = null)),
         );
       },
     );
@@ -850,9 +897,9 @@ extension on _InboxChatScreenState {
                 mine: m.mine,
                 body: shown?.bubble ?? m.shownText,
                 // A group's lines as a circle's are: a mention or a name pressed for its profile card, and an edit said.
-                mentions: group ? _mentionsIn(m, shown?.bubble ?? m.text) : const [],
+                mentions: group ? _mentionsIn(m, shown?.bubble ?? m.text,_n) : const [],
                 mentionStyle: mentionStyle(context.tokens, on: c.ink),
-                onMention: group ? (x) => showProfile(context, subjectOfMention(x.id, words: (shown?.bubble ?? m.text).substring(x.start, x.end), network: _n)) : null,
+                onMention: group ? (x) => _openMention(context,_n,widget.chatId,x,(shown?.bubble ?? m.text).substring(x.start,x.end)) : null,
                 onNameTap: !group || m.mine || m.senderId.isEmpty || !_n.hasProfiles ? null : () => showProfile(context, ProfileSubject.on(_n, id: m.senderId, name: m.sender)),
                 edited: group && m.edited ? 'Edited' : null,
                 onEditedTap: () => _showOriginal(m),
@@ -1016,7 +1063,8 @@ class InboxFace extends StatelessWidget {
 
 /// [m]'s words, with their links and mentions pressable, in a bubble or on the page.
 class _InboxWords extends StatelessWidget {
-  const _InboxWords({required this.network, required this.message, required this.text, required this.ink, required this.style, this.mentionOn, this.after = const []});
+  final String chatId;
+  const _InboxWords({required this.chatId,required this.network, required this.message, required this.text, required this.ink, required this.style, this.mentionOn, this.after = const []});
   final InboxNetwork network;
   final InboxMessage message;
 
@@ -1038,16 +1086,62 @@ class _InboxWords extends StatelessWidget {
         // Who an "@" means, as the network said (or the "@username" written, where it said nothing or the words shown are a
         // translation), pressed for their profile (Matt, 2026-11-19: "when clicking on a @mention anywhere including signal
         // and telegram chats show this profile popup").
-        mentions: _mentionsIn(message, text),
+        mentions: _mentionsIn(message, text,network),
         mentionStyle: mentionStyle(context.tokens, on: mentionOn),
-        onMention: (x) => showProfile(context, subjectOfMention(x.id, words: text.substring(x.start, x.end), network: network)),
+        onMention: (x) => _openMention(context,network,chatId,x,text.substring(x.start,x.end)),
       );
 }
 
-List<Mention> _mentionsIn(InboxMessage m, String text) => text == m.text && m.mentions.isNotEmpty ? inboxMentions(m) : handleMentions(text);
+void _quoteJump(BuildContext context,InboxNetwork n,String chat,String id) {
+  final screen=context.findAncestorStateOfType<_InboxChatScreenState>();
+  if(screen!=null && screen.widget.chatId==chat) {screen._jump(id);return;}
+  final c=n.chatById(chat);
+  if(c!=null) openInboxChat(context,n,c,message:id);
+}
+
+List<Mention> _mentionsIn(InboxMessage m, String text, InboxNetwork n) {
+  if (n is AccountHelper && n.workspaceMessaging || m.via == 'discord' || m.via == 'slack') {
+    return [
+      if (text == m.text)
+        for (final e in m.mentions) Mention(e.start, e.length, 'n:${e.user}'),
+    ];
+  }
+  return text == m.text && m.mentions.isNotEmpty ? inboxMentions(m) : handleMentions(text);
+}
+
+void _openMention(BuildContext context, InboxNetwork n, String chat, Mention x, String words) {
+  if (n is AccountHelper && n.workspaceMessaging) {
+    final ws = n.workspaceOf(chat);
+    if (ws == null || !ws.connected || !n.synced(ws.id) || n.hidden(ws.id)) return;
+    final user = x.id.substring(2);
+    if (user.startsWith('channel:')) {
+      final id = user.substring(8);
+      final address = n.id == 'discord' ? 'guild:${ws.id}:$id' : '${ws.id}-$id';
+      final c = n.chatById(address);
+      if (c != null && n.channelOf(address)?.member == true) {
+        openInboxChat(context, n, c);
+      } else {
+        toast(context, 'Channel unavailable');
+      }
+    } else if (!user.startsWith('role:')) {
+      openWorkspacePage(
+        context,
+        WorkspaceProfilePage(
+          network: n,
+          workspace: ws.id,
+          member: WorkspaceMember(id: user, name: words.substring(1)),
+        ),
+        'profile:${ws.id}:$user',
+      );
+    }
+    return;
+  }
+  showProfile(context, subjectOfMention(x.id, words: words, network: n));
+}
 
 /// One message of a group on another network, as a channel's line: the same line a circle's chat is drawn with
 /// (lib/ui/flat_line.dart), with what a network's message has in it.
+
 class InboxLine extends StatelessWidget {
   const InboxLine({super.key, required this.network, required this.chatId, required this.message, required this.first, required this.myId, required this.onMenu, required this.onReact, required this.onEditedTap, this.inThread = false, this.unnamed});
 
@@ -1082,7 +1176,7 @@ class InboxLine extends StatelessWidget {
     if (message.mine) return false;
     final account = (network.account ?? '').toLowerCase();
     bool me(String id) => id.startsWith('n:') ? myId.isNotEmpty && id == 'n:$myId' : account.startsWith('@') && id == 'u:${account.substring(1)}';
-    return _mentionsIn(message, message.text).any((x) => me(x.id.startsWith('u:') ? x.id.toLowerCase() : x.id));
+    return message.mentioned || _mentionsIn(message, message.text,network).any((x) => me(x.id.startsWith('u:') ? x.id.toLowerCase() : x.id));
   }
 
   @override
@@ -1136,7 +1230,7 @@ class InboxLine extends StatelessWidget {
       if (m.replyTo != null && !(inThread && m.replyTo == m.thread))
         Padding(
           padding: EdgeInsets.only(bottom: t.space(1)),
-          child: FlatQuote(key: ValueKey('inbox-quote-${m.id}'), who: m.replySender ?? '', text: quoted.isEmpty ? 'A message' : quoted, ink: ink),
+          child: GestureDetector(onTap:()=>_quoteJump(context,network,chatId,m.replyTo!),child:FlatQuote(key: ValueKey('inbox-quote-${m.id}'), who: m.replySender ?? '', text: quoted.isEmpty ? 'A message' : quoted, ink: ink)),
         ),
       for (final (i, item) in media.indexed)
         Padding(
@@ -1144,7 +1238,7 @@ class InboxLine extends StatelessWidget {
           child: item,
         ),
       if (text.isNotEmpty)
-        _InboxWords(network: network, message: m, text: text, ink: ink, style: style, after: [?edited, if (shown != null) translationMark(shown, ink)])
+        _InboxWords(chatId:chatId,network: network, message: m, text: text, ink: ink, style: style, after: [?edited, if (shown != null) translationMark(shown, ink)])
       else if (edited != null)
         Text.rich(TextSpan(children: [edited]), style: style),
       // An app's cards (Slack's alerts: lib/ui/inbox_cards.dart).
@@ -1215,13 +1309,13 @@ class _InboxBubble extends StatelessWidget {
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 // The message it answers, quoted at its head.
-                if (m.replyTo != null) InboxQuote(sender: m.replySender, text: m.replyText, ink: m.mine ? mineInk : t.color('app-ink')),
+                if (m.replyTo != null) GestureDetector(onTap:()=>_quoteJump(context,network,chatId,m.replyTo!),child:InboxQuote(sender: m.replySender, text: m.replyText, ink: m.mine ? mineInk : t.color('app-ink'))),
                 for (final item in media) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : t.space(2)), child: item),
                 // Links underlined and opened by a press, as in a conversation of texts (Matt, 2026-11-16: "links are
                 // not expanding or clickable on telegram and signal chats").
                 if (text.isNotEmpty)
                   _InboxWords(
-                    network: network,
+                    chatId:chatId,network: network,
                     message: m,
                     text: text,
                     ink: m.mine ? mineInk : t.color('app-ink'),
@@ -2324,14 +2418,145 @@ class InboxComposer extends StatefulWidget {
 class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserver {
   bool _checkingDraft = false;
   final _undo = UndoHistoryController();
-  final _text = TextEditingController();
+  final _text = MentionController();
+  Timer? _debounce;
+  int _lookup = 0;
+  int _choice = 0;
+  bool _channelQuery = false;
+  List<MentionPerson> _people = const [];
+  MentionQuery? _query;
+  Object? _scope, _suggestionScope, _editScope, _draftScope;
+  InboxMessage? _draftReply;
+  bool _notify = false, _broadcast = false;
+  List<Mention> _draftTags = const [];
+
+  AccountHelper? get _helper => _n is AccountHelper && (_n as AccountHelper).workspaceMessaging ? _n as AccountHelper : null;
+
+  Object? get _currentScope {
+    final h = _helper;
+    return h == null ? null : (h, widget.chatId, h.selfFor(widget.chatId), h.accessEpoch);
+  }
+
+  void _suggest() {
+    final h = _helper;
+    if (h == null || !h.conversationV2) return;
+    final team = h.workspaceOf(widget.chatId);
+    if (team == null || !team.connected || !h.synced(team.id) || h.hidden(team.id)) return;
+    final value = _text.text;
+    final cursor = _text.selection.baseOffset;
+    final q = _text.query;
+    final channel = cursor > 0 && _text.selection.isCollapsed
+        ? MentionQuery.at(value.replaceAll('#', '@'), cursor, mentions: _text.mentions)
+        : null;
+    final next = channel != null && value[channel.start] == '#' ? channel : q;
+    final hash = next != null && value[next.start] == '#';
+    if (_query == next && _channelQuery == hash && _suggestionScope == _currentScope) return;
+    _debounce?.cancel();
+    final lookup = ++_lookup;
+    _query = next;
+    _channelQuery = hash;
+    if (mounted) setState(() => _people = const []);
+    if (next == null || value.substring(0, next.start).split(String.fromCharCode(96)).length.isEven) {
+      _query = null;
+      return;
+    }
+    final scope = _suggestionScope = _currentScope;
+    _debounce = Timer(const Duration(milliseconds: 180), () async {
+      try {
+        final found = <MentionPerson>[];
+        if (hash) {
+          for (final c in await h.channels(team.id)) {
+            if (!c.member || c.archived || c.thread) continue;
+            final id = c.chatId.split(h.id == 'discord' ? ':' : '-').last;
+            found.add(MentionPerson(id: 'channel:$id', name: c.name, username: null));
+          }
+        } else {
+          final people = await h.members(team.id, query: next.text);
+          final recent = {
+            for (final m in h.shownMessages(widget.chatId))
+              if (!m.event && m.senderId.isNotEmpty) m.senderId: m.date.millisecondsSinceEpoch,
+          };
+          for (final p in people) {
+            if (h.isBlocked(p.id) || p.id.isEmpty || p.name.isEmpty) continue;
+            found.add(
+              MentionPerson(
+                id: p.id,
+                name: p.name,
+                username: p.handle.isEmpty ? p.id : p.handle,
+                here: recent.containsKey(p.id),
+                last: recent[p.id] ?? 0,
+              ),
+            );
+          }
+        }
+        if (!mounted || lookup != _lookup || scope != _currentScope || _query != next || hash != _channelQuery) return;
+        setState(() {
+          _people = matchMentions(next.text, found, most: 5);
+          _choice = 0;
+        });
+      } catch (_) {
+        /* Directory unavailable. Keep the draft literal. */
+      }
+    });
+  }
+
+  Future<void> _groups() async {
+    final h = _helper;
+    final team = h?.workspaceOf(widget.chatId);
+    final scope = _currentScope;
+    final q = _query;
+    if (q == null || h == null || team == null || _channelQuery || _suggestionScope != scope) return;
+    _debounce?.cancel();
+    final lookup = ++_lookup;
+    try {
+      final groups = await h.mentionGroups(team.id);
+      if (!mounted || lookup != _lookup || scope != _currentScope || q != _query) return;
+      final candidates = [
+        for (final e in groups.entries) MentionPerson(id: 'role:${e.key}', name: e.value, username: h.id == 'discord' ? 'role' : 'group'),
+      ];
+      final matches = matchMentions(q.text, candidates, most: 5);
+      if (matches.isEmpty) {
+        toast(context, 'No matching groups are available.');
+        return;
+      }
+      setState(() {
+        _people = matches;
+        _choice = 0;
+      });
+    } catch (_) {
+      if (mounted) toast(context, 'The group directory is unavailable.');
+    }
+  }
+
+  void _pick(MentionPerson p) {
+    final q = _query;
+    if (q == null || _suggestionScope != _currentScope) return;
+    if (_text.mentions.isNotEmpty && _scope != _currentScope) {
+      toast(context, 'Account changed. Remove the previous mentions first.');
+      return;
+    }
+    _scope = _currentScope;
+    _text.pick(q, p, prefix: _channelQuery ? '#' : '@');
+    setState(() => _people = const []);
+    _focus.requestFocus();
+  }
+
+  List<Map<String, Object>> _selections(String text) {
+    final offset = text.length - text.trimLeft().length;
+    return [
+      for (final m in _text.mentions)
+        if (m.start >= offset && m.end <= text.trimRight().length) {'start': m.start - offset, 'length': m.length, 'user': m.id},
+    ];
+  }
+
   InboxNetwork get _n => widget.network;
 
   /// The emoji a ":jo" being written finds, over the box, and a whole ":joy:" put in as 😂 (lib/ui/emoji_suggestions.dart;
   /// GMFB-22, Matt, Mac 0.12.6: "typing :joy: or something should expand the emoji to the joy emoji and auto suggest
   /// with a popup"). Its list has the keys first while it is open, so Enter there picks rather than sends.
   late final EmojiShortcodeSuggester _shortcodes;
-  late final _focus = FocusNode(onKeyEvent: (node, e) => _shortcodes.key(e) ?? KeyEventResult.ignored);
+  late final _focus = FocusNode(onKeyEvent: (node, e) => mentionKey(e,count:_people.length,chosen:_choice,
+    choose:(i)=>setState(()=>_choice=i),pick:()=>_pick(_people[_choice]),close:()=>setState(()=>_people=const [])) ?? _shortcodes.key(e) ?? KeyEventResult.ignored);
   final _field = GlobalKey<EditableTextState>();
   String? _starterPrefix;
 
@@ -2361,6 +2586,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.thread != null) _bind(widget.thread!);
     // A reply pressed on a TL;DR card (lib/composer_handoff.dart): written in, to send or change.
     final handed = widget.draft ?? (widget.thread == null ? ComposerHandoff.take('net:${widget.network.id}:${widget.chatId}') : null);
     if (handed != null) {
@@ -2384,6 +2610,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _debounce?.cancel();
     _text.removeListener(_typed);
     _undo.dispose();
     _shortcodes.dispose();
@@ -2407,12 +2634,19 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   /// Puts this account's own message [m] in the box to change (where the network can: Slack's,
   /// [InboxNetwork.canEdit]).
   void edit(InboxMessage m) {
+    if (_sendingFiles) return;
+    if (_draft==null) {
+      _draftTags=_text.mentions;
+      _draftScope=_scope;
+      _draftReply=_replying;
+    }
     _draft ??= _text.value;
     setState(() {
       _editing = m;
       _replying = null;
     });
-    _text.text = m.text;
+    _editScope=_scope=_currentScope;
+    _text.load(m.text,[if (_helper?.conversationV2==true) for(final x in m.mentions) Mention(x.start,x.length,x.user)]);
     _text.selection = TextSelection.collapsed(offset: m.text.length);
     _focus.requestFocus();
   }
@@ -2441,6 +2675,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       final dir = await Directory.systemTemp.createTemp('ghost-sticker');
       final file = File('${dir.path}/${asset.split('/').last}');
       await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      if (!mounted || _replying != null) return;
       await _submit(() => _n.sendFiles(widget.chatId, [file.path], sticker: true), files: 1, kind: 'sticker');
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the sticker: $e', tone: GlacierToastTone.danger);
@@ -2504,29 +2739,65 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     setState(() => _recording = null);
   }
   void _typed() {
+    _suggest();
     final typing = _text.text.isNotEmpty;
     if (!typing) _starterPrefix = null;
     // Said on the network as it is written, where it says who is typing (a workspace's chat; lib/inbox/workspaces.dart).
-    if (typing && _editing == null) workspacesOf(_n)?.typing(widget.chatId);
+    if (typing && _editing == null && _replying==null) workspacesOf(_n)?.typing(widget.chatId);
     if (typing != _wasTyping && mounted) setState(() => _wasTyping = typing);
   }
 
   /// The message being answered, while a reply is being written (Matt, 2026-11-17: "Id like to be able to reply to
   /// messages as well as react to telegram and signal messages").
   InboxMessage? _replying;
+  (InboxNetwork, String, String)? _source(String target) {
+    final n = _n;
+    return n is MergedChats ? n.replySource(widget.chatId, target) : (n, widget.chatId, target);
+  }
+
+  (InboxNetwork, String, String)? _bound;
+  Object? _identity;
+  String? _replyDestination;
+  Object? _accountOf((InboxNetwork, String, String)? source) {
+    if (source == null) return null;
+    final (n, chat, _) = source;
+    return (n.account, n is AccountHelper ? (n.accessEpoch, n.selfFor(chat), n.workspaceOf(chat)?.id) : null);
+  }
+
+  void _bind(String target) {
+    _bound = _source(target);
+    final bound = _bound;
+    _replyDestination = bound != null && bound.$1 is AccountHelper ? (bound.$1 as AccountHelper).replyTarget(bound.$2, bound.$3) : bound?.$3;
+    _identity = _accountOf(_bound);
+  }
+
+  void _endReply() {
+    setState(() => _replying = null);
+    if (_n is MergedChats) _n.notifyChat(widget.chatId);
+  }
 
   /// The message of this account's being changed, while it is.
   InboxMessage? _editing;
   TextEditingValue? _draft;
 
   void _finishEdit() {
-    setState(() => _editing = null);
+    setState(() {
+      _editing = null;
+      _replying = _draftReply;
+      _draftReply = null;
+      _scope = _draftScope;
+    });
+    _text.load(_draft?.text ?? '',_draftTags);
     _text.value = _draft ?? TextEditingValue.empty;
+    _draftTags=const [];
     _draft = null;
   }
 
   void _startReply(InboxMessage m) {
     if (_editing != null) _finishEdit();
+    if (_sendingFiles || _recording != null) return;
+    _notify=false;
+    _bind(m.id);
     setState(() => _replying = m);
     _focus.requestFocus();
   }
@@ -2535,7 +2806,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       Analytics.instance.submitMessage({
         'chat': thread ? 'network_thread' : 'network', 'network': _n.id, 'files': files,
         'kind': ?kind, 'reply': reply, 'acceptance': 'adapter',
-      }, () => InboxNetwork.accepted(send));
+      }, () async {
+        if (!await InboxNetwork.accepted(send)) throw StateError(_n.error ?? 'Message was refused');
+        return true;
+      });
 
   /// Send separately so a secret never becomes a draft or joins a queued attachment.
   Future<void> _shareVault() async {
@@ -2553,7 +2827,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       unencrypted: false,
       send: (value) async {
         if (!mounted || !identical(_n, network) || widget.chatId != chat ||
-            widget.thread != thread || _sendingFiles || merged?.target(chat) != target ||
+            widget.thread != thread || _replying != null || _sendingFiles || merged?.target(chat) != target ||
             (member?.network ?? network).account != account) {
           throw StateError('Chat changed');
         }
@@ -2569,6 +2843,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   /// Sends what is waiting: the files with the words as their caption, else the words, as a reply where one is being
   /// written.
   Future<void> _send() async {
+    if (_sendingFiles || _checkingDraft) return;
     _shortcodes.finishFaces();
     final text = _text.text;
     if (widget.validateDraft case final check?) {
@@ -2582,16 +2857,162 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         return;
       }
     }
+    final entities = _selections(text);
+    if (entities.isNotEmpty && _scope != _currentScope) {
+      toast(context, 'Account changed. Select the mentions again.');
+      return;
+    }
     final replying = _replying;
     final editing = _editing;
+    final groups = [
+      for (final m in _text.mentions)
+        if (m.id.startsWith('role:')) text.substring(m.start, m.end),
+    ];
+    if (groups.isNotEmpty) {
+      if (_checkingDraft) return;
+      _checkingDraft = true;
+      final scope = _currentScope;
+      final tags = _text.mentions;
+      final options = (_notify, _broadcast);
+      final files = List.of(_files);
+      var approved = false;
+      await showChoices(
+        context,
+        title: 'Notify ${groups.toSet().join(', ')} in ${widget.title}?',
+        choices: [Choice('Send with group mentions', Lucide.bell, () => approved = true)],
+      );
+      _checkingDraft = false;
+      if (!approved ||
+          !mounted ||
+          _sendingFiles ||
+          options != (_notify, _broadcast) ||
+          text != _text.text ||
+          tags != _text.mentions ||
+          scope != _currentScope ||
+          replying != _replying ||
+          editing != _editing ||
+          files.join('\u0000') != _files.join('\u0000')) {
+        return;
+      }
+    }
     if (editing != null) {
+      if (_editScope != _currentScope) {
+        toast(context, 'Account changed. Open the message again to edit it.');
+        return;
+      }
       // Saved on the network; unchanged words just stop the editing.
-      _finishEdit();
-      if (text.trim().isEmpty || text == editing.text) return;
+      if (text.trim().isEmpty || text == editing.text && _helper == null) {
+        _finishEdit();
+        return;
+      }
       try {
-        await _n.editMessage(widget.chatId, editing.id, text);
+        if (_helper case final h?) {
+          await h.editMessage(widget.chatId, editing.id, text.trim(), entities: entities);
+        } else {
+          await _n.editMessage(widget.chatId, editing.id, text);
+        }
+        if (mounted && _editing == editing && _text.text == text) _finishEdit();
       } catch (e) {
-        if (mounted) toast(context, 'Couldn\'t save the change: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '')}', tone: GlacierToastTone.danger);
+        if (mounted) {
+          toast(
+            context,
+            'Couldn\'t save the change: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '')}',
+            tone: GlacierToastTone.danger,
+          );
+        }
+      }
+      return;
+    }
+    final target = replying?.id ?? widget.thread;
+    final bound = _bound;
+    final identity = _identity;
+    final destination = _replyDestination;
+    void verify() {
+      if (!mounted ||
+          target == null ||
+          bound == null ||
+          _source(target) != bound ||
+          _accountOf(bound) != identity ||
+          target != (_replying?.id ?? widget.thread)) {
+        throw StateError('The original conversation changed. Select the message again.');
+      }
+      if (bound.$1 case final AccountHelper helper) helper.checkDestination(bound.$2, bound.$3);
+    }
+
+    if (target != null || _helper != null || (_n is AccountHelper && _files.isNotEmpty)) {
+      final pending = List.of(_files);
+      if (pending.isEmpty && text.trim().isEmpty) return;
+      var done = 0;
+      setState(() => _sendingFiles = true);
+      try {
+        if (target != null) verify();
+        final (network, chat, _) = target == null ? (_n, widget.chatId, '') : bound!;
+        final original = target == null ? '' : destination!;
+        if (pending.isNotEmpty) {
+          await _submit(
+            () async {
+              if (network is AccountHelper) {
+                await network.sendFiles(
+                  chat,
+                  pending,
+                  caption: network.workspaceMessaging ? text.trim() : text,
+                  entities: entities,
+                  notify: _notify && replying != null,
+                  target: target == null ? null : original,
+                  verify: target == null ? null : verify,
+                  acceptedFile: () => done++,
+                );
+              } else if (widget.thread != null) {
+                await network.sendFilesInThread(chat, original, pending, caption: text);
+              } else {
+                throw UnsupportedError('Files cannot be sent with this reply');
+              }
+            },
+            files: pending.length,
+            thread: widget.thread != null,
+            reply: target != null,
+          );
+          done = pending.length;
+        } else {
+          await _submit(
+            () => network is AccountHelper && network.workspaceMessaging
+                ? network.compose(
+                    chat,
+                    text,
+                    target: target == null ? null : original,
+                    entities: entities,
+                    notify: _notify && replying != null,
+                    broadcast: _broadcast,
+                  )
+                : widget.thread != null
+                ? network.replyInThread(chat, original, text)
+                : network.reply(chat, original, text),
+            thread: widget.thread != null,
+            reply: target != null,
+          );
+        }
+        if (mounted && _text.text == text) {
+          _text.clear();
+          _broadcast = false;
+          if (replying != null) _endReply();
+        }
+      } catch (e) {
+        if (mounted) {
+          toast(
+            context,
+            'Couldn\'t send: ${'$e'.replaceFirst(RegExp(r'^(Bad state|Unsupported operation|Exception): '), '')}',
+            tone: GlacierToastTone.danger,
+          );
+        }
+      } finally {
+        if (mounted) {
+          setState(() {
+            for (final path in pending.take(done)) {
+              _files.remove(path);
+            }
+            _sendingFiles = false;
+          });
+        }
       }
       return;
     }
@@ -2606,8 +3027,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       final thread = widget.thread;
       try {
         await _submit(
-          () => thread != null ? _n.sendFilesInThread(widget.chatId, thread, files, caption: text) : _n.sendFiles(widget.chatId, files, caption: text),
-          files: files.length, thread: thread != null,
+          () => thread != null
+              ? _n.sendFilesInThread(widget.chatId, thread, files, caption: text)
+              : _n.sendFiles(widget.chatId, files, caption: text),
+          files: files.length,
+          thread: thread != null,
         );
       } catch (e) {
         // Kept in the box, with the network's reason said.
@@ -2616,7 +3040,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
             if (_files.isEmpty) _files.addAll(files);
           });
           if (_text.text.isEmpty) _text.text = text;
-          toast(context, 'Couldn\'t send: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '')}', tone: GlacierToastTone.danger);
+          toast(
+            context,
+            'Couldn\'t send: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '')}',
+            tone: GlacierToastTone.danger,
+          );
         }
       } finally {
         if (mounted) setState(() => _sendingFiles = false);
@@ -2624,34 +3052,12 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       return;
     }
     if (text.trim().isEmpty) return;
-    final thread = widget.thread;
-    if (thread != null) {
-      // Into the thread, on the network itself. Kept in the box where the network refuses them, with its reason said.
-      if (_sendingFiles) return;
-      _text.clear();
-      setState(() => _sendingFiles = true);
-      try {
-        await _submit(() => _n.replyInThread(widget.chatId, thread, text), thread: true, reply: true);
-      } catch (e) {
-        if (mounted) {
-          if (_text.text.isEmpty) _text.text = text;
-          toast(context, 'Couldn\'t send: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '')}', tone: GlacierToastTone.danger);
-        }
-      } finally {
-        if (mounted) setState(() => _sendingFiles = false);
-      }
-      return;
-    }
     _text.clear();
-    if (replying != null) setState(() => _replying = null);
     try {
-      await _submit(() => replying == null ? _n.send(widget.chatId, text) : _n.reply(widget.chatId, replying.id, text), reply: replying != null);
+      await _submit(() => _n.send(widget.chatId, text));
     } catch (_) {
       if (!mounted) return;
-      if (_text.text.isEmpty) {
-        _text.text = text;
-        setState(() => _replying ??= replying);
-      }
+      if (_text.text.isEmpty) _text.text = text;
       toast(context, 'Couldn\'t send the message.', tone: GlacierToastTone.danger);
     }
   }
@@ -2663,6 +3069,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     return ListenableBuilder(
       listenable: _n.changesFor(widget.chatId),
       builder: (context, _) {
+        _text.style=mentionStyle(t);
         final style = composerTextStyle(t);
         final line = composerLine(context);
         final strut = composerStrutStyle(style);
@@ -2672,10 +3079,12 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         // Into a thread a network takes words alone here (InboxNetwork.replyInThread), and files where it says so
         // (InboxNetwork.canSendFilesInThreads, the Claude chat's): what it can't send is greyed out there, as it is
         // wherever a network can't send it. Stickers and voice messages go to the chat itself alone.
-        final files = _editing == null && _n.canSendFiles && (widget.thread == null || _n.canSendFilesInThreads);
+        final route = _replying == null ? _n : _bound?.$1;
+        final files = _editing == null && route?.canSendFiles == true && (widget.thread == null || _n.canSendFilesInThreads) &&
+            (_replying == null || route is AccountHelper && route.workspaceMessaging);
         final canSend = (_text.text.trim().isNotEmpty || (_editing == null && _files.isNotEmpty)) && !_sendingFiles;
         // The phone's microphone, or a computer's own (GMFB-32).
-        final voice = files && widget.thread == null && _n.canSendVoice && Sms.canRecordVoice;
+        final voice = files && _replying == null && widget.thread == null && _n.canSendVoice && Sms.canRecordVoice;
         if (_recording != null) {
           return VoiceRecorder(limit: _recording!, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false);
         }
@@ -2688,11 +3097,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         }
         final buttons = composerButtons(
           t,
-          onVault: _editing == null && !_sendingFiles && _n is! ClaudeNetwork &&
+          onVault: _editing == null && _replying == null && widget.thread == null && !_sendingFiles && _n is! ClaudeNetwork &&
               vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
           hasSomething: _text.text.isNotEmpty || _files.isNotEmpty,
           onAttach: files && _files.length < 10 ? _attach : null,
-          onSticker: files && widget.thread == null && _n.canSendStickers && _files.isEmpty && !_sendingFiles ? _sticker : null,
+          onSticker: files && _replying == null && widget.thread == null && _n.canSendStickers && _files.isEmpty && !_sendingFiles ? _sticker : null,
           onRecord: voice && _files.isEmpty ? _record : null,
           onSend: canSend ? _send : null,
           // A chat that reads words alone (the Claude chat's) has no emoji, stickers or voice to offer at all.
@@ -2716,7 +3125,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           onEmoji: emoji,
           // Send later (lib/ui/schedule_ui.dart): words alone, as a new message in this chat.
           // To the chat itself only: a message kept for later is sent as one of the chat's, in no thread.
-          onSendMenu: widget.validateDraft != null || widget.thread != null || _editing != null || _replying != null || _files.isNotEmpty || _text.text.trim().isEmpty ? null : () {
+          onSendMenu: _text.mentions.isNotEmpty || widget.validateDraft != null || widget.thread != null || _editing != null || _replying != null || _files.isNotEmpty || _text.text.trim().isEmpty ? null : () {
             openSendMenu(context, to: schedule, text: _text.text, onScheduled: () {
               _text.clear();
               setState(() => _replying = null);
@@ -2744,14 +3153,30 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
             ))
           else if (_replying != null)
             MotionCue(key: ValueKey(_replying!.id), cue: Cue.reply, ms: 220, child: draftBar(context,
-                cancel: () => setState(() => _replying = null),
+                cancel: _endReply,
                 jump: widget.jump == null ? null : () => widget.jump!(_replying!.id),
                 child: InboxReplyBar(
-                to: _replying!.mine ? 'yourself' : (_replying!.sender.isNotEmpty ? _replying!.sender : (widget.title)),
+                to: [if (_replying!.mine) 'yourself' else if (_replying!.sender.isNotEmpty) _replying!.sender else widget.title,
+                  if (_bound != null && (_n is MergedChats || _helper!=null)) _bound!.$1.name].join(' · '),
                 text: _replying!.text.isNotEmpty ? _replying!.text : (_replying!.media.isNotEmpty ? 'A picture or file' : ''),
-                onClose: () => setState(() => _replying = null),
+                onClose: _endReply,
               ))),
-          if (_n.canSendEmoji) EmojiSuggestions(suggester: _shortcodes),
+          if (_replying!=null && _bound?.$1 is AccountHelper && _bound?.$1.id=='discord' &&
+             (_bound!.$1 as AccountHelper).conversationV2 && !_replying!.mine)
+            Align(alignment:Alignment.centerLeft,child:WorkspaceButton(small:true,filled:_notify,
+              onPressed:()=>setState(()=>_notify=!_notify), child:Text(_notify?'✓ Notify author':'Notify author'))),
+          if (_editing==null && widget.thread!=null && _helper?.id=='slack' && _helper?.conversationV2==true &&
+              _helper?.channelOf(widget.chatId)!=null && _files.isEmpty)
+            Align(alignment:Alignment.centerLeft,child:WorkspaceButton(small:true,filled:_broadcast,
+              onPressed:()=>setState(()=>_broadcast=!_broadcast),child:Text("${_broadcast?'✓ ':''}Also send to #${_helper!.channelOf(widget.chatId)!.name}"))),
+          if (_query!=null && !_channelQuery && _helper?.channelOf(widget.chatId)!=null)
+            Align(alignment:Alignment.centerLeft,child:WorkspaceButton(small:true,onPressed:_groups,
+              child:Text(_helper?.id=='slack'?'Find user groups':'Find roles'))),
+          if (_people.isNotEmpty && _suggestionScope == _currentScope)
+            MentionSuggestions(people:_people,chosen:_choice,onPick:_pick,
+              faceOf: (p) => p.id.contains(':') || _n.faceOf(p.id)==null ? null :
+                InboxFace(network:_n,chat:widget.chatId,id:p.id,name:p.name,mine:false,size:26))
+          else if (_n.canSendEmoji) EmojiSuggestions(suggester: _shortcodes),
           // The network's choices for what is written next (the Claude chat's model and effort).
           if (_n.picksIn(widget.chatId, thread: widget.thread) case final picks when picks.isNotEmpty)
             InboxPicksRow(picks: picks, start: _n is ClaudeNetwork && widget.thread == null && _replying == null && _editing == null ? _startTask : null),

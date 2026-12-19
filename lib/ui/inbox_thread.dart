@@ -6,7 +6,10 @@
 library;
 
 import '../chat_map_data.dart';
-import 'workspace/workspace_pages.dart' show workspaceCanWrite;
+import '../inbox/account_helper.dart';
+import '../inbox/alerts.dart';
+import '../app_seen.dart';
+import 'workspace/workspace_pages.dart' show workspaceCanWrite, WorkspaceButton;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -24,12 +27,33 @@ import 'thread_aside.dart';
 String inboxThreadAsideId(InboxNetwork network, String chatId, String root) => 'inbox:${network.id}:$chatId:$root';
 
 /// Opens the thread that hangs from [root] as a page of its own. [chat] is the chat's name, said under "Thread".
-Future<void> openInboxThread(BuildContext context, InboxNetwork network, String chatId, InboxMessage root, {required String chat, bool write = false}) =>
-    push(context, (_) => InboxThreadScreen(network: network, chatId: chatId, root: root, chat: chat, write: write));
+Future<void> openInboxThread(
+  BuildContext context,
+  InboxNetwork network,
+  String chatId,
+  InboxMessage root, {
+  required String chat,
+  bool write = false,
+  String? target,
+  String? draft,
+}) => push(
+  context,
+  (_) => InboxThreadScreen(network: network, chatId: chatId, root: root, chat: chat, write: write, target: target, draft: draft),
+);
 
 /// A network thread's page, on a phone ([InboxThreadView]).
 class InboxThreadScreen extends StatelessWidget implements UsagePage {
-  const InboxThreadScreen({super.key, required this.network, required this.chatId, required this.root, required this.chat, this.write = false});
+  const InboxThreadScreen({
+    super.key,
+    required this.network,
+    required this.chatId,
+    required this.root,
+    required this.chat,
+    this.write = false,
+    this.target,
+    this.draft,
+  });
+  final String? target, draft;
   final InboxNetwork network;
   final String chatId;
   final InboxMessage root;
@@ -41,12 +65,27 @@ class InboxThreadScreen extends StatelessWidget implements UsagePage {
   String get usagePage => 'conversation/${network.id}/thread';
 
   @override
-  Widget build(BuildContext context) => GhostPage(title: 'Thread', subtitle: chat, body: InboxThreadView(network: network, chatId: chatId, root: root, write: write));
+  Widget build(BuildContext context) => GhostPage(
+    title: 'Thread',
+    subtitle: chat,
+    body: InboxThreadView(network: network, chatId: chatId, root: root, write: write, target: target, draft: draft),
+  );
 }
 
 /// A network thread beside its chat: the thread's frame ([ThreadAside]) over what its page has ([InboxThreadView]).
 class InboxThreadPanel extends StatelessWidget {
-  const InboxThreadPanel({super.key, required this.network, required this.chatId, required this.root, required this.chat, required this.onClose, this.write = false});
+  const InboxThreadPanel({
+    super.key,
+    required this.network,
+    required this.chatId,
+    required this.root,
+    required this.chat,
+    required this.onClose,
+    this.write = false,
+    this.target,
+    this.draft,
+  });
+  final String? target, draft;
   final InboxNetwork network;
   final String chatId;
   final InboxMessage root;
@@ -56,17 +95,34 @@ class InboxThreadPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ThreadAside(
-        chat: chat,
-        onClose: onClose,
-        child: InboxThreadView(key: ValueKey('thread-${root.id}'), network: network, chatId: chatId, root: root, write: write),
-      );
+    chat: chat,
+    onClose: onClose,
+    child: InboxThreadView(
+      key: ValueKey('thread-${root.id}'),
+      network: network,
+      chatId: chatId,
+      root: root,
+      write: write,
+      target: target,
+      draft: draft,
+    ),
+  );
 }
 
 /// What a network's thread shows: the message it hangs from, its replies, and the chat's own composer to reply in
 /// ([InboxComposer]; Matt, 2026-12-02: "the threads compose should use the same one as the main chat not this custom
 /// one").
 class InboxThreadView extends StatefulWidget {
-  const InboxThreadView({super.key, required this.network, required this.chatId, required this.root, this.write = false});
+  const InboxThreadView({
+    super.key,
+    required this.network,
+    required this.chatId,
+    required this.root,
+    this.write = false,
+    this.target,
+    this.draft,
+  });
+  final String? target, draft;
   final InboxNetwork network;
   final String chatId;
 
@@ -98,19 +154,87 @@ class _InboxThreadViewState extends State<InboxThreadView> {
     final all = _messages();
     final under = InboxThreads.of(all).repliesOf(widget.root.id);
     if (under.isNotEmpty) return under;
-    return [for (final m in all) if (m.thread == widget.root.id) m]..sort((a, b) => a.date.compareTo(b.date));
+    return [
+      for (final m in all)
+        if (m.thread == widget.root.id) m,
+    ]..sort((a, b) => a.date.compareTo(b.date));
+  }
+
+  final _composer = GlobalKey<InboxComposerState>();
+  bool _loading = false, _failed = false;
+  bool _showLater = false;
+  String _cursor = '', _read = '';
+  String get _key => '${_n.id}:${widget.chatId}:${widget.root.id}';
+
+  List<InboxMessage> _shown(List<InboxMessage> all) {
+    if (_showLater || widget.target == null || widget.target == widget.root.id) return all;
+    final index = all.indexWhere((m) => m.id == widget.target);
+    return index < 0 ? all : all.take(index + 1).toList();
+  }
+
+  void _showMore() {
+    setState(() => _showLater = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _visible());
+  }
+
+  Future<void> _fetch() async {
+    final n = _n;
+    if (n is! AccountHelper || n.id != 'slack' || _loading) return;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      _cursor = await n.loadThread(
+        widget.chatId,
+        widget.root.id,
+        cursor: _cursor,
+        around: widget.target != null && widget.target != widget.root.id ? widget.target! : '',
+      );
+    } catch (_) {
+      _failed = true;
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _visible() {
+    final n = _n;
+    if (!mounted ||
+        n is! AccountHelper ||
+        n.id != 'slack' ||
+        !AppSeen.inFront ||
+        !ThreadList.atFoot(_scroll) ||
+        InboxAlerts.showingThread != _key) {
+      return;
+    }
+    final shown = _shown(_replies());
+    if (!_showLater && widget.target != null && widget.target != widget.root.id && shown.lastOrNull?.id != widget.target) return;
+    final last = shown.where((m) => !m.mine).lastOrNull;
+    if (last == null || last.id == _read || _read.compareTo(last.id) >= 0) return;
+    _read = last.id;
+    n.readThread(widget.chatId, widget.root.id, _read);
   }
 
   @override
   void initState() {
     super.initState();
+    InboxAlerts.showingThread = _key;
     _had = _replies().length;
+    _scroll.addListener(_visible);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _visible();
+        _fetch();
+      }
+    });
     // Its newest reply first: drawn from its foot up (ThreadList), a thread opens at what was said last.
     _updates.addListener(_changed);
   }
 
   @override
   void dispose() {
+    if (InboxAlerts.showingThread == _key) InboxAlerts.showingThread = null;
     _updates.removeListener(_changed);
     _scroll.dispose();
     super.dispose();
@@ -125,16 +249,18 @@ class _InboxThreadViewState extends State<InboxThreadView> {
     if (!more || !_scroll.hasClients) return;
     if (!ThreadList.atFoot(_scroll) && !mine) return;
     ThreadList.follow(_scroll, this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _visible());
   }
 
   void _menu(InboxMessage m) => showInboxMessageMenu(
-        context,
-        _n,
-        widget.chatId,
-        m,
-        // In the thread a reply is what its box sends: no line for it here.
-        onDelete: (forEveryone) => _n.deleteMessage(widget.chatId, m.id, forEveryone: forEveryone),
-      );
+    context,
+    _n,
+    widget.chatId,
+    m,
+    onEdit: m.mine && _n.canEdit(widget.chatId, m) && workspaceCanWrite(_n, widget.chatId) ? () => _composer.currentState?.edit(m) : null,
+    // In the thread a reply is what its box sends: no line for it here.
+    onDelete: (forEveryone) => _n.deleteMessage(widget.chatId, m.id, forEveryone: forEveryone),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -145,54 +271,106 @@ class _InboxThreadViewState extends State<InboxThreadView> {
         final all = _messages();
         // The message as the network holds it now (edited since, reacted to), or as the thread was opened.
         final root = all.where((m) => m.id == widget.root.id).firstOrNull ?? widget.root;
-        final replies = _replies();
-        final myId = all.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '';
+        final full = _replies();
+        final replies = _shown(full);
+        final deleted = _n is AccountHelper && (_n as AccountHelper).messageDeleted(widget.chatId, widget.root.id);
+        final myId =
+            (_n is AccountHelper ? (_n as AccountHelper).selfFor(widget.chatId) : null) ??
+            all.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ??
+            '';
         // With one person, the one the network gives no name is the chat's.
         final chat = _n.chatById(widget.chatId);
         final unnamed = chat == null || chat.group ? null : chat.title;
         final inset = MediaQuery.viewInsetsOf(context).bottom;
-        Widget line(InboxMessage m, {required bool first}) => MessageMenuScope(open: () => _menu(m), child: MenuTarget(focusable: true, mouse: false, open: () => _menu(m), child: InboxLine(
-              key: ValueKey(m.id),
-              network: _n,
-              chatId: widget.chatId,
-              message: m,
-              first: first,
-              myId: myId,
-              inThread: true,
-              unnamed: unnamed,
-              onMenu: () => _menu(m),
-              onReact: (emoji) => inboxReact(context, _n, widget.chatId, m, emoji),
-              onEditedTap: () => showInboxOriginal(context, _n, m),
-            )));
-        String who(InboxMessage m) => m.mine ? 'me' : (m.senderId.isNotEmpty ? m.senderId : m.sender);
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(
-            child: ThreadList(
-              chat: ChatMapData.threadKey(ChatMapData.inboxKey(_n.id, widget.chatId), root.id),
-              marks: [for (final m in replies.reversed) ChatMapData.inbox(m, _n, chat?.title ?? '')],
-              controller: _scroll,
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(3)),
-              children: [
-                line(root, first: true),
-                ThreadCount(replies.length),
-                for (final (i, m) in replies.indexed)
-                  // A run from one person within five minutes is under one face and name, as in the chat.
-                  line(m, first: i == 0 || replies[i - 1].via != m.via || who(replies[i - 1]) != who(m) || m.date.difference(replies[i - 1].date).inMinutes >= 5),
-              ],
+        Widget line(InboxMessage m, {required bool first}) => ColoredBox(
+          color: widget.target == m.id ? t.color('app-accent').withValues(alpha: .12) : const Color(0x00000000),
+          child: MessageMenuScope(
+            open: () => _menu(m),
+            child: MenuTarget(
+              focusable: true,
+              mouse: false,
+              open: () => _menu(m),
+              child: InboxLine(
+                key: ValueKey(m.id),
+                network: _n,
+                chatId: widget.chatId,
+                message: m,
+                first: first,
+                myId: myId,
+                inThread: true,
+                unnamed: unnamed,
+                onMenu: () => _menu(m),
+                onReact: (emoji) => inboxReact(context, _n, widget.chatId, m, emoji),
+                onEditedTap: () => showInboxOriginal(context, _n, m),
+              ),
             ),
           ),
-          if (_n.state == InboxState.ready && workspaceCanWrite(_n, widget.chatId))
-            Padding(
-              // The chat's own foot (composerFootPadding), over the keyboard while it is up: on a phone the thread is
-              // a page's body, which the page leaves under the keyboard.
-              padding: composerFootPadding(t, bottom: inset > 0 ? inset : MediaQuery.paddingOf(context).bottom),
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                // Who is at work on an answer in the thread: Claude, while it works on the task.
-                InboxBusyLine(network: _n, chatId: widget.chatId, thread: root.id),
-                InboxComposer(network: _n, chatId: widget.chatId, title: chat?.title ?? _n.name, thread: root.id, write: widget.write),
-              ]),
+        );
+        String who(InboxMessage m) => m.mine ? 'me' : (m.senderId.isNotEmpty ? m.senderId : m.sender);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ThreadList(
+                chat: ChatMapData.threadKey(ChatMapData.inboxKey(_n.id, widget.chatId), root.id),
+                marks: [for (final m in replies.reversed) ChatMapData.inbox(m, _n, chat?.title ?? '')],
+                controller: _scroll,
+                padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(3)),
+                children: [
+                  if (deleted) const Text('The original message was deleted.') else line(root, first: true),
+                  ThreadCount(root.replyCount > full.length ? root.replyCount : full.length),
+                  for (final (i, m) in replies.indexed)
+                    // A run from one person within five minutes is under one face and name, as in the chat.
+                    line(
+                      m,
+                      first:
+                          i == 0 ||
+                          replies[i - 1].via != m.via ||
+                          who(replies[i - 1]) != who(m) ||
+                          m.date.difference(replies[i - 1].date).inMinutes >= 5,
+                    ),
+                ],
+              ),
             ),
-        ]);
+            if (replies.length < full.length)
+              Center(
+                child: WorkspaceButton(small: true, onPressed: _showMore, child: const Text('Show newer replies')),
+              ),
+            if (_loading)
+              const Center(child: Text('Loading replies…'))
+            else if (_failed || _cursor.isNotEmpty)
+              Center(
+                child: WorkspaceButton(
+                  small: true,
+                  onPressed: _fetch,
+                  child: Text(_failed ? 'Could not load replies · Retry' : 'Load more replies'),
+                ),
+              ),
+            if (_n.state == InboxState.ready && workspaceCanWrite(_n, widget.chatId))
+              Padding(
+                // The chat's own foot (composerFootPadding), over the keyboard while it is up: on a phone the thread is
+                // a page's body, which the page leaves under the keyboard.
+                padding: composerFootPadding(t, bottom: inset > 0 ? inset : MediaQuery.paddingOf(context).bottom),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Who is at work on an answer in the thread: Claude, while it works on the task.
+                    InboxBusyLine(network: _n, chatId: widget.chatId, thread: root.id),
+                    InboxComposer(
+                      key: _composer,
+                      draft: widget.draft,
+                      network: _n,
+                      chatId: widget.chatId,
+                      title: chat?.title ?? _n.name,
+                      thread: root.id,
+                      write: widget.write,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
       },
     );
   }

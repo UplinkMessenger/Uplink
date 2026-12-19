@@ -27,6 +27,7 @@ class InboxThreads {
         strays.add(m.id);
       } else {
         replies.putIfAbsent(root, () => []).add(m);
+        if (m.broadcast) timeline.add(m);
       }
     }
     // A reply to a reply (a network whose threads have threads): no thread hangs from a message that is itself off
@@ -68,7 +69,8 @@ class InboxThreads {
   final Set<String> strays;
 
   /// Whether any message here is in a thread.
-  bool get any => _replies.isNotEmpty;
+  late final _summaries = {for (final m in timeline) if (m.replyCount > 0) m.id: m};
+  bool get any => _replies.isNotEmpty || _summaries.isNotEmpty;
 
   /// The replies in the thread that hangs from [root], oldest first; none where it has no thread.
   List<InboxMessage> repliesOf(String root) => _replies[root] ?? const [];
@@ -76,9 +78,15 @@ class InboxThreads {
   /// How many are in [root]'s thread and the newest of them, for the line under it; null where it has none.
   ({int count, InboxMessage last})? lineOf(String root) {
     final list = _replies[root];
-    return list == null || list.isEmpty ? null : (count: list.length, last: list.last);
+    final parent = _summaries[root];
+    if (parent == null) return list == null || list.isEmpty ? null : (count: list.length, last: list.last);
+    final last = list?.lastOrNull;
+    final count = list?.length ?? 0;
+    return (count: count > parent.replyCount ? count : parent.replyCount,
+        last: last ?? InboxMessage(id: '', text: '', date: parent.lastReply ?? parent.date,
+          senderId: parent.replyUsers.lastOrNull ?? '', mine: false));
   }
 
   /// The messages threads hang from, by id.
-  Iterable<String> get roots => _replies.keys;
+  Iterable<String> get roots => {..._replies.keys, ..._summaries.keys};
 }

@@ -81,10 +81,10 @@ class MentionController extends MarkdownController {
   }
 
   /// [p] in [q]'s place: "@Name" and a space, the cursor after it.
-  void pick(MentionQuery q, MentionPerson p) {
+  void pick(MentionQuery q, MentionPerson p, {String prefix = '@'}) {
     final name = MentionPerson.written(p.name);
     if (name.isEmpty || q.end > text.length) return;
-    final words = '@$name';
+    final words = '$prefix$name';
     final before = text.substring(0, q.start), after = text.substring(q.end);
     final space = after.startsWith(' ') ? '' : ' ';
     final by = words.length + space.length - (q.end - q.start);
@@ -124,7 +124,8 @@ class MentionController extends MarkdownController {
 /// username where they have one. A press, Enter or Tab puts the one chosen in; the arrows move the choice and Escape
 /// closes the list ([MentionKeys]).
 class MentionSuggestions extends StatelessWidget {
-  const MentionSuggestions({super.key, required this.people, required this.chosen, required this.onPick, this.inkOf});
+  const MentionSuggestions({super.key, required this.people, required this.chosen, required this.onPick, this.inkOf, this.faceOf});
+  final Widget? Function(MentionPerson person)? faceOf;
   final List<MentionPerson> people;
   final int chosen;
   final ValueChanged<MentionPerson> onPick;
@@ -173,7 +174,7 @@ class MentionSuggestions extends StatelessWidget {
           borderRadius: BorderRadius.circular(radius == 0 ? 0 : t.lenOf('0.75rem')),
         ),
         child: Row(children: [
-          ExcludeSemantics(child: RippleAvatar(name: p.name, level: 0, size: 26, ringed: false)),
+          ExcludeSemantics(child: faceOf?.call(p) ?? RippleAvatar(name: p.name, level: 0, size: 26, ringed: false)),
           SizedBox(width: t.space(2)),
           Flexible(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink))),
           if ((p.username ?? '').isNotEmpty) ...[

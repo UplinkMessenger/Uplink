@@ -60,10 +60,10 @@ Color workspaceInk(Tokens t, [String network = 'slack']) => circleHueInk(t, work
 
 /// Opens [ws]'s chat [chatId] in the pane beside the list, or over it on a phone: the network's own chat page, with the
 /// workspace's bar over it (lib/ui/workspace/workspace_pages.dart WorkspaceChatBar).
-void openWorkspaceChat(BuildContext context, InboxNetwork n, String chatId, {String? title}) {
+void openWorkspaceChat(BuildContext context, InboxNetwork n, String chatId, {String? title, String? message, String? root}) {
   final chat = n.chats.where((c) => c.id == chatId).firstOrNull ??
       InboxChat(network: n.id, id: chatId, title: title ?? chatId, date: DateTime.fromMillisecondsSinceEpoch(0), group: workspacesOf(n)?.kindOf(chatId) != WorkspaceChatKind.dm);
-  openInboxChat(context, n, chat);
+  openInboxChat(context, n, chat, message:message,root:root);
 }
 
 /// A workspace's face: its picture where it has one, else its first letters on its colour, in a square with round
@@ -314,6 +314,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           padding: EdgeInsets.only(bottom: foot + t.space(4)),
           children: [
             SizedBox(height: t.space(1)),
+            if (_n case final AccountHelper helper when helper.workspaceMessaging)
+              WorkspaceQuickRow(key:const ValueKey('workspace-activity'),icon:Lucide.messageSquare,label:'Mentions & replies',
+                onPress:()=>openWorkspacePage(context,WorkspaceActivity(network:helper,team:ws),'activity:${ws.key}')),
             if (!t.spaceTree && _w.offers(WorkspaceFeature.search))
               WorkspaceQuickRow(key: const ValueKey('workspace-search'), icon: Lucide.search, label: 'Search'.t, onPress: () => openWorkspacePage(context, WorkspaceSearchPage(network: _n, workspace: ws.id), 'search:${ws.key}')),
             if (!t.spaceTree && _w.offers(WorkspaceFeature.browse))
@@ -788,6 +791,8 @@ void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws, 
     if (w.offers(WorkspaceFeature.browse)) Choice('Browse channels', Lucide.hash, () => openWorkspacePage(context, WorkspaceChannelsPage(network: n, workspace: ws.id), 'channels:${ws.key}')),
     if (w.offers(WorkspaceFeature.newChannel)) Choice('New channel', Lucide.plus, () => askNewChannel(context, n, ws.id)),
     if (w.offers(WorkspaceFeature.people)) Choice('People', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws.id), 'people:${ws.key}')),
+    if(n is AccountHelper && n.id=='discord' && n.conversationV2)
+      Choice('Threads & forums', Lucide.messageSquare, ()=>openWorkspacePage(context,DiscordThreadDirectory(network:n,team:ws),'directory:${ws.key}')),
     if (w.offers(WorkspaceFeature.search)) Choice('Search', Lucide.search, () => openWorkspacePage(context, WorkspaceSearchPage(network: n, workspace: ws.id), 'search:${ws.key}')),
     if (arrange != null) Choice('Arrange channels', Lucide.gripVertical, arrange),
     if (w.offers(WorkspaceFeature.emoji)) Choice('Custom emoji', LucideMore.smile, () => openWorkspacePage(context, WorkspaceEmojiPage(network: n, workspace: ws.id), 'emoji:${ws.key}')),

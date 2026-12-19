@@ -702,6 +702,183 @@ String? localTimeIn(String tz) {
 
 // --- search, pins, emoji -------------------------------------------------------------------------------------------
 
+/// Entries come from this server's visible gateway state. Actions that
+/// reopen a thread or create a forum post are reviewed in Discord.
+class DiscordThreadDirectory extends StatefulWidget {
+  const DiscordThreadDirectory({super.key, required this.network, required this.team});
+  final AccountHelper network;
+  final InboxWorkspace team;
+
+  @override
+  State<DiscordThreadDirectory> createState() => _DiscordThreadDirectoryState();
+}
+
+class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
+  late final epoch = widget.network.accessEpoch;
+  late final data = widget.network.threadDirectory(widget.team.id);
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.network,
+    builder: (context, _) {
+      final n = widget.network;
+      final team = widget.team;
+      bool current() =>
+          n.accessEpoch == epoch &&
+          n.state == InboxState.ready &&
+          n.synced(team.id) &&
+          !n.hidden(team.id) &&
+          n.workspaces.any((w) => w.id == team.id && w.me == team.me && w.connected);
+      return GhostPage(
+        title: 'Threads & forums',
+        subtitle: team.name,
+        body: FutureBuilder(
+          future: data,
+          builder: (context, snap) {
+            if (!current() || snap.hasError) return const Center(child: Text('Server unavailable.'));
+            final entries = snap.data;
+            if (entries == null) return const Center(child: Text('Loading threads…'));
+            final rows = <Widget>[];
+            for (final e in entries) {
+              final id = '${e['id']}';
+              if (!RegExp(r'^\d+$').hasMatch(id)) continue;
+              final chat = 'guild:${team.id}:$id';
+              final forum = e['kind'] == 'forum';
+              final archived = e['archived'] == true;
+              final locked = e['locked'] == true;
+              final title = '${e['name']}';
+              final label = forum
+                  ? (e['can_post'] == true ? 'New post in Discord' : 'Forum in Discord')
+                  : locked
+                  ? 'Locked'
+                  : archived
+                  ? 'Archived'
+                  : 'Thread';
+              rows.add(
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: WorkspaceButton(
+                    child: Text('$title · $label', overflow: TextOverflow.ellipsis),
+                    onPressed: () {
+                      if (!current()) return;
+                      if (!forum && !archived && !locked && n.channelOf(chat)?.member == true) {
+                        openWorkspaceChat(context, n, chat, title: title);
+                        return;
+                      }
+                      Sms.instance.openLink('https://discord.com/channels/${team.id}/$id');
+                    },
+                  ),
+                ),
+              );
+            }
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text('Known threads and forums in this server. Replying in Discord can reopen an archived thread.'),
+                const SizedBox(height: 12),
+                if (rows.isEmpty) const Text('No threads or forums available.'),
+                ...rows,
+              ],
+            );
+          },
+        ),
+      );
+    },
+  );
+}
+
+/// Activity uses the already visible local conversations. It grants no extra
+/// access to a plugin or to content beyond the selected workspace.
+class WorkspaceActivity extends StatefulWidget {
+  const WorkspaceActivity({super.key, required this.network, required this.team});
+  final AccountHelper network;
+  final InboxWorkspace team;
+  @override
+  State<WorkspaceActivity> createState() => _WorkspaceActivityState();
+}
+
+class _WorkspaceActivityState extends State<WorkspaceActivity> {
+  int filter = 0;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.network,
+    builder: (context, _) {
+      final n = widget.network;
+      final team = widget.team;
+      final available =
+          n.state == InboxState.ready &&
+          n.synced(team.id) &&
+          !n.hidden(team.id) &&
+          n.workspaces.any((w) => w.id == team.id && w.me == team.me && w.connected && !w.mutedNow);
+      final followed = {
+        for (final source in n.sources.forOwner(n.id, team.me, team.id))
+          if (source.watching && source.ref.check(n, WorkspaceEffect.openSource) == WorkspaceResult.completed)
+            (source.ref.chat, source.ref.message),
+      };
+      final rows = <Widget>[];
+      if (available) {
+        for (final chat in n.shownChats) {
+          final ch = n.channelOf(chat.id);
+          if (n.workspaceOf(chat.id)?.id != team.id || chat.muted || ch?.member == false || ch?.archived == true || ch?.muted == true) continue;
+          final all = n.shownMessages(chat.id);
+          final mine = {
+            for (final m in all)
+              if (m.mine) m.id,
+          };
+          final origin = n.threadOrigin(chat.id);
+          final repliedInChild = origin != null && n.shownMessages(origin.$1).any((m) => m.id == origin.$2 && m.mine);
+          final hits = <String, InboxMessage>{};
+          for (final m in all) {
+            if (m.mine || m.event || n.isBlocked(m.senderId)) continue;
+            final parent = m.thread ?? m.replyTo;
+            final direct = m.mentioned;
+            final reply = repliedInChild || mine.contains(parent) || m.replyAuthor == team.me;
+            final watched = followed.contains((chat.id, parent)) || (origin != null && followed.contains(origin));
+            if (!(switch (filter) {
+              1 => direct,
+              2 => reply,
+              3 => watched,
+              _ => direct || reply || watched,
+            })) {
+              continue;
+            }
+            final key = m.thread ?? m.id;
+            if (hits[key]?.unreadReply != true) hits[key] = m;
+          }
+          for (final m in hits.values.toList().reversed) {
+            rows.add(_FoundRow(key: ValueKey((chat.id, m.id)), network: n, chatId: chat.id, message: m));
+          }
+        }
+      }
+      return GhostPage(
+        title: 'Mentions & replies',
+        subtitle: team.name,
+        body: ListView(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final (i, name) in const ['All', 'Mentions', 'Replies to me', 'Following'].indexed)
+                    WorkspaceButton(small: true, filled: filter == i, onPressed: () => setState(() => filter = i), child: Text(name)),
+                ],
+              ),
+            ),
+            if (rows.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(available ? 'No matching activity in loaded messages.' : 'Workspace unavailable or muted.'),
+              ),
+            ...rows,
+          ],
+        ),
+      );
+    },
+  );
+}
+
 /// A message found or pinned: who wrote it, where, when, and what it says; a press opens its chat.
 class _FoundRow extends StatelessWidget {
   const _FoundRow({super.key, required this.network, required this.chatId, required this.message, this.onMenu});
@@ -723,7 +900,7 @@ class _FoundRow extends StatelessWidget {
       behavior: HitTestBehavior.translucent,
       onSecondaryTap: onMenu,
       child: GlacierPressable(
-        onPressed: () => openWorkspaceChat(context, network, chatId, title: where),
+        onPressed: () => openWorkspaceChat(context, network, chatId, title: where,message:m.id,root:m.thread),
         onLongPress: onMenu,
         semanticLabel: '${m.sender}, $where, ${m.text}',
         builder: (context, state) => Container(
@@ -1185,10 +1362,15 @@ String slowmodeWords(int seconds) {
 List<Choice> workspaceMessageChoices(BuildContext context, InboxNetwork n, String chatId, InboxMessage m) {
   final w = workspacesOf(n);
   final ws = w?.workspaceOf(chatId);
-  if (w == null || ws == null || m.state == 'sending') return const [];
+  final url=n is AccountHelper?n.originalUrl(chatId,m.id):null;
+  final original=url==null?null:Choice('Open in ${n.name}',Lucide.externalLink,()=>Sms.instance.openLink(url));
+  if (w == null || ws == null || m.state == 'sending') return [?original];
   final place = WorkspaceMessagePlace(network: n.id, workspace: ws.id, chat: chatId, message: m.id, text: m.text, from: m.senderId, mine: m.mine, thread: m.thread);
   final reg = PluginRegistry.instance;
   return [
+    if (n is AccountHelper && n.canStartThread(chatId) && url!=null && n.childThread(chatId,m.id)==null)
+      Choice('Start thread in Discord',Lucide.messageSquare,()=>Sms.instance.openLink(url),hint:'Opens this message to finish in Discord.')
+    else ?original,
     ...sourceChoices(context, n, chatId, m),
     if (w.offers(WorkspaceFeature.pins))
     Choice('Pin to the channel', Lucide.pin, () async {

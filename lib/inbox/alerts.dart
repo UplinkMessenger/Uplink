@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'human_check.dart';
+import 'account_helper.dart';
 import 'chat_links.dart';
 import 'inbox.dart';
 import 'merged_chats.dart';
@@ -47,6 +48,16 @@ class InboxAlerts {
   /// The chat on the screen (`network:chat`), set by its page (lib/ui/inbox_ui.dart): not notified while Uplink is in
   /// front.
   static String? showing;
+  static String? showingThread;
+  final _targets = <String,String>{};
+
+  /// Keep both IDs so a notification can open a Slack reply after cache eviction.
+  static (String, String?, String?) destination(String id) {
+    final at = id.lastIndexOf('\u001e');
+    if (at < 0) return (id, null, null);
+    final parts = id.substring(at + 1).split('\u001f');
+    return (id.substring(0, at), parts.first, parts.length > 1 ? parts.last : null);
+  }
 
   /// The app's own, once watching (lib/main.dart).
   static InboxAlerts? instance;
@@ -104,14 +115,25 @@ class InboxAlerts {
       final key = '${n.id}:${c.id}';
       final was = before[c.id] ?? 0;
       if (c.unread == 0) {
-        if (was > 0) cancel(key);
+        if (was > 0) cancel(_targets.remove(key) ?? key);
         continue;
       }
-      if (c.unread <= was || c.lastFromMe || c.muted || !c.date.isAfter(since)) continue;
+      if (c.unread <= was || c.muted) continue;
+      final event = n is AccountHelper ? n.latestEvent(c.id) : null;
+      if ((event?.mine ?? c.lastFromMe) || !(event?.date ?? c.date).isAfter(since)) continue;
+      if (event != null && (n.isBlocked(event.senderId) || !n.shownMessages(c.id).any((m) => m.id == event.id))) continue;
       if (scamOf(c) != null) continue;
       if (quiet?.call(n, c.id) == true) continue;
-      if ((showing == key || _showingMerged(key)) && inFront()) continue;
-      notify(InboxAlert(key: key, network: n.name, title: c.title, body: c.snippet, group: c.group, count: c.unread));
+      final inThread = event?.thread != null && event?.broadcast != true;
+      if (inFront() && (inThread ? showingThread == '$key:${event?.thread}' : showing == key || _showingMerged(key))) continue;
+      final root = event?.thread;
+      final target = event == null ? key : '$key\u001e${event.id}${root == null ? '' : '\u001f$root'}';
+      final prior = _targets[key];
+      if (prior == target) continue;
+      if (prior != null) cancel(prior);
+      if (event!=null) _targets[key]=target;
+      final body = event == null ? c.snippet : event.text.isNotEmpty ? event.text : 'A picture or file';
+      notify(InboxAlert(key: target, network: n.name, title: c.title, body: body, group: c.group, count: c.unread));
     }
   }
 

@@ -141,6 +141,8 @@ class _Telegram extends InboxNetwork {
 /// A Discord with the server Book Club (its #general, and #mods in a category) and a direct message with Ann. What is
 /// muted there is set by the test, which then has it said ([said]).
 class _Discord extends _Telegram implements InboxWorkspaces {
+  @override
+  List<String> typingIn(String chatId) => const [];
   bool server = false, general = false, category = false, dm = false;
   DateTime? serverUntil;
 

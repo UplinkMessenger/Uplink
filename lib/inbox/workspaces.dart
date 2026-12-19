@@ -393,12 +393,21 @@ abstract interface class WorkspaceSwitch {
   bool get hasWorkspaces;
 }
 
-/// Whether [c] is a chat of one of its network's workspaces: such a chat is listed under its workspace on the rail
-/// (lib/ui/workspace/workspace_screen.dart), not among the conversations (Matt, 2026-12-09: "make it so that slack
-/// messages render in the slack group in the navigation rail not in the normal list of DMs").
+/// True for both channels and direct messages inside a workspace.
 bool inAWorkspace(InboxChat c) {
   final n = Inbox.instance.named(c.network);
   return n != null && workspacesOf(n)?.workspaceOf(c.id) != null;
+}
+
+/// Slack DMs, including multi-person DMs, appear in both Messages and their workspace.
+/// A private channel is still a channel.
+bool workspaceOnly(InboxChat c) {
+  if (!inAWorkspace(c)) return false;
+  if (c.network != 'slack') return true;
+  final w = workspacesOf(Inbox.instance.named(c.network)!)!;
+  final team = w.workspaceOf(c.id)!;
+  return !w.synced(team.id) || w.hidden(team.id) ||
+      !const {WorkspaceChatKind.dm, WorkspaceChatKind.group}.contains(w.kindOf(c.id));
 }
 
 /// The workspaces on the navigation rail: every one of every network that is on and signed in, in the networks' order,

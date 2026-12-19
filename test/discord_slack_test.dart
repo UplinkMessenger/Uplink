@@ -1,0 +1,571 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/inbox/account_helper.dart';
+import 'package:ghost_messaging/inbox/alerts.dart';
+import 'package:ghost_messaging/inbox/chat_links.dart';
+import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/merged_chats.dart';
+import 'package:ghost_messaging/inbox/threads.dart';
+import 'package:ghost_messaging/ui/inbox_thread.dart';
+import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/paste_images.dart';
+
+import 'inbox_account_helper_test.dart' show FakeHelper, msg, settle;
+import 'support/list_harness.dart' as ui;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory dir;
+  late AppState app;
+  const channel = 'T2-C1';
+  const root = '1700000001.000000';
+  const child = '1700000002.000000';
+  const sentAt = 1700000001000;
+
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ghost_messaging/sms'),
+      (_) async => null,
+    );
+    dir = Directory.systemTemp.createTempSync('uplink-probe-');
+    app = AppState();
+    ChatLinks.reset(app);
+    MergedChats.reset();
+  });
+  tearDown(() {
+    Inbox.instance = null;
+    ChatLinks.reset();
+    MergedChats.reset();
+    dir.deleteSync(recursive: true);
+  });
+
+  Future<(AccountHelper, FakeHelper)> start(HelperService service) async {
+    final wire = FakeHelper()..linked = true;
+    wire.answer = (request) => switch (request['op']) {
+      'workspaces' =>
+        service == slackService
+            ? [
+                {'id': 'T1', 'name': 'One', 'me': 'me-1', 'connected': true},
+                {'id': 'T2', 'name': 'Two', 'me': 'U2', 'connected': true},
+              ]
+            : [
+                {'id': '10', 'name': 'Server', 'me': 'me-1', 'connected': true},
+              ],
+      'chats' => [],
+      'send' => {'id': '9001', 'ts': sentAt + 3000},
+      // Stop at dispatch. No file is opened, copied or transmitted.
+      'send_media' => throw StateError('Stopped by the probe'),
+      _ => null,
+    };
+    final network = AccountHelper(service, link: () async => wire, folder: '${dir.path}/${service.id}');
+    await network.start(app);
+    expect(network.state, InboxState.ready);
+    wire.event({'ev': 'linked', 'linked': true, 'conversation_v2': true, 'connected': true, 'me': 'me-1', 'name': 'Matt', 'handle': 'matt'});
+    for (var i = 0; i < 8; i++) {
+      await Future<void>.value();
+    }
+    return (network, wire);
+  }
+
+  test('Slack thread, mention, alert and read targets', () async {
+    final (n, wire) = await start(slackService);
+    addTearDown(n.dispose);
+    wire.event({'ev': 'chat', 'id': channel, 'title': '#release', 'group': true, 'team': 'T2', 'kind': 'channel', 'member': true});
+    wire.event({
+      ...msg(channel, root, 'Build ready', ts: sentAt),
+      'group': true,
+      'replies': 42,
+      'reply_users': ['U3'],
+      'last_reply': sentAt + 1000,
+    });
+    await settle();
+    expect(n.workspaceOf(channel)?.me, 'U2');
+    final messages = <InboxAlert>[];
+    final inbox = Inbox.of([n]);
+    final alerts = InboxAlerts(
+      notify: messages.add,
+      cancel: (_) {},
+      keepAlive: (_) {},
+      inFront: () => false,
+      now: () => DateTime.fromMillisecondsSinceEpoch(sentAt - 100),
+    );
+    alerts.check(n, inbox);
+    final before = InboxThreads.of(n.messagesOf(channel)).lineOf(root);
+    wire.event({
+      ...msg(channel, child, '@Sam Lee check this', ts: sentAt + 1000),
+      'group': true,
+      'thread': root,
+      'quote': {'id': root},
+      'mentions': ['U2'],
+      'entities': [
+        {'start': 0, 'length': 8, 'user': 'U2'},
+      ],
+    });
+    await settle();
+    alerts.check(n, inbox);
+    final rows = n.messagesOf(channel);
+    final split = InboxThreads.of(rows);
+    expect(rows.map((m) => m.id), containsAll([root, child]));
+    expect(before?.count, 42);
+    expect(split.lineOf(root)?.count, 42);
+    expect(rows.last.mentions.single.user, 'U2');
+    expect(n.channelOf(channel)?.mentions, 1);
+    expect(messages.single.body, '@Sam Lee check this');
+    expect(InboxAlerts.destination(messages.single.key), ('slack:$channel', child, root));
+    expect(InboxAlerts.destination('discord:guild:10:200'), ('discord:guild:10:200', null, null));
+    await n.markRead(channel);
+    expect(wire.asked.lastWhere((r) => r['op'] == 'read')['upto'], root);
+    expect(n.channelOf(channel)?.unread, 1);
+    await n.readThread(channel, root, child);
+    expect(n.channelOf(channel)?.unread, 0);
+    expect(wire.asked.last['op'], 'thread_read');
+    await n.replyInThread(channel, root, 'On it');
+    expect(n.messagesOf(channel).last.senderId, 'U2');
+    expect(n.canSendFilesInThreads, isTrue);
+  });
+
+  test('Same text in two Slack threads, second echo arrives first', () async {
+    final (n, wire) = await start(slackService);
+    addTearDown(n.dispose);
+    const other = '1700000003.000000';
+    wire.event(msg(channel, root, 'First', ts: sentAt));
+    wire.event(msg(channel, other, 'Second', ts: sentAt + 2000));
+    await settle();
+    var calls = 0;
+    wire.answer = (r) {
+      if (r['op'] != 'send') return null;
+      calls++;
+      if (calls == 2) {
+        // An own-message event can arrive before either send response.
+        wire.event({
+          ...msg(channel, '1700000005.000000', 'OK', ts: sentAt + 4000, mine: true),
+          'quote': {'id': other},
+          'thread': other,
+        });
+      }
+      return {'id': '170000000${3 + calls}.000000', 'ts': sentAt + (2 + calls) * 1000};
+    };
+    await Future.wait([n.replyInThread(channel, root, 'OK'), n.replyInThread(channel, other, 'OK')]);
+    await settle();
+    expect(calls, 2);
+    expect(
+      n.messagesOf(channel).where((m) => m.mine).map((m) => (m.id, m.thread)),
+      unorderedEquals([('1700000004.000000', root), ('1700000005.000000', other)]),
+    );
+  });
+
+  test('Slack history, edits and reactions', () async {
+    final (n, wire) = await start(slackService);
+    addTearDown(n.dispose);
+    wire.answer = (r) => r['op'] == 'history'
+        ? {
+            'messages': [
+              {
+                ...msg(channel, root, 'Build ready', ts: sentAt),
+                'edited': true,
+                'reactions': [
+                  {'from': 'U3', 'emoji': '👍'},
+                  {'from': 'U3', 'emoji': '🎉'},
+                ],
+              },
+              for (var i = 1; i <= 19; i++)
+                {
+                  ...msg(channel, '1700000001.0000${i.toString().padLeft(2, '0')}', 'Next $i', ts: sentAt),
+                  'thread': root,
+                  'quote': {'id': root},
+                },
+            ],
+          }
+        : null;
+    await n.load(channel);
+    final rows = n.messagesOf(channel);
+    expect(rows.length, 20);
+    final first = rows.singleWhere((m) => m.id == root);
+    expect(first.edited, isTrue);
+    expect(first.reactions, hasLength(2));
+    await n.load(channel);
+    expect(wire.ops.where((op) => op == 'history'), hasLength(2));
+  });
+
+  testWidgets('Open a partially cached Slack thread and simulate a refused reply', (tester) async {
+    final (n, wire) = await start(slackService);
+    Inbox.instance = Inbox.of([n]);
+    wire.event({'ev': 'chat', 'id': channel, 'title': '#release', 'group': true, 'team': 'T2', 'kind': 'channel', 'member': true});
+    wire.event({...msg(channel, root, 'Build ready', ts: sentAt), 'group': true, 'replies': 42});
+    wire.event({
+      ...msg(channel, child, 'First reply', ts: sentAt + 1000),
+      'group': true,
+      'thread': root,
+      'quote': {'id': root},
+    });
+    await tester.pump();
+    wire.answer = (r) => r['op'] == 'thread' ? throw StateError('Temporary error') : null;
+    final sheet = await ui.loadSheet(tester);
+    await ui.pumpScreen(tester, sheet, InboxThreadScreen(network: n, chatId: channel, root: n.messagesOf(channel).first, chat: '#release'), app);
+    await ui.settle(tester);
+    expect(find.text('First reply'), findsOneWidget);
+    expect(wire.ops.where((op) => op == 'thread'), hasLength(1));
+    expect(find.text('Could not load replies · Retry'), findsOneWidget);
+    wire.answer = (r) => r['op'] == 'thread' ? {'messages': [], 'next': 'page-two'} : null;
+    await tester.tap(find.text('Could not load replies · Retry'));
+    await ui.settle(tester);
+    expect(find.text('Load more replies'), findsOneWidget);
+    wire.answer = (r) => r['op'] == 'send' ? throw StateError('restricted_action') : null;
+    final field = find.byType(EditableText);
+    await tester.enterText(field, 'Try again');
+    await ui.settle(tester);
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await ui.settle(tester);
+    expect(wire.ops, contains('send'));
+    expect(tester.widget<EditableText>(field).controller.text, 'Try again');
+    expect(n.messagesOf(channel).last.state, 'failed');
+    await tester.pumpWidget(const SizedBox.shrink());
+    n.dispose();
+    await ui.settle(tester);
+  });
+
+  test('Slack media keeps the root across a partial upload and an id-less acknowledgement', () async {
+    final (n, w) = await start(slackService);
+    addTearDown(n.dispose);
+    w.event(msg(channel, root, 'Root'));
+    w.event({...msg(channel, child, 'Child'), 'thread': root});
+    await settle();
+    var received = 0;
+    w.answer = (r) {
+      if (r['op'] != 'send_media') return null;
+      if (received == 1) throw StateError('Upload rejected');
+      return {'id': ''};
+    };
+    await expectLater(
+      n.sendFiles(channel, ['one.txt', 'two.txt'], target: child, caption: 'Hi', acceptedFile: () => received++),
+      throwsStateError,
+    );
+    final requests = w.asked.where((r) => r['op'] == 'send_media');
+    expect(received, 1);
+    expect(requests.map((r) => (r['quote'] as Map)['id']), [root, root]);
+    expect(requests.map((r) => r['text']), ['', 'Hi']);
+    expect(n.messagesOf(channel), hasLength(2));
+  });
+
+  test('Linked Slack reply survives a Discord arrival and fails after unlink', () async {
+    final (n, w) = await start(slackService);
+    final (d, dw) = await start(discordService);
+    Inbox.instance = Inbox.of([n, d]);
+    addTearDown(n.dispose);
+    addTearDown(d.dispose);
+    w.event({'ev': 'chat', 'id': 'T1-D1', 'title': 'Sam', 'group': false, 'team': 'T1', 'kind': 'dm'});
+    dw.event({'ev': 'chat', 'id': '100', 'title': 'Sam', 'group': false});
+    w.event(msg('T1-D1', root, 'Hello', ts: sentAt));
+    await settle();
+    final chat = ChatLinks.instance.link('discord:100', 'slack:T1-D1');
+    final merged = MergedChats.instance;
+    final selected = merged.messagesOf(chat).single;
+    dw.event(msg('100', '251', 'Arrived later', ts: sentAt + 2000));
+    await settle();
+    await merged.reply(chat, selected.id, 'Answer');
+    expect(w.asked.lastWhere((r) => r['op'] == 'send')['quote'], containsPair('id', root));
+    ChatLinks.instance.unlink('slack:T1-D1');
+    await expectLater(merged.reply(chat, selected.id, 'Try again'), throwsStateError);
+    expect(dw.ops, isNot(contains('send')));
+    expect(w.ops.where((op) => op == 'send'), hasLength(1));
+  });
+
+  testWidgets('A linked Slack child keeps its DM and root when a Discord DM becomes the latest during composition', (tester) async {
+    final (slack, sw) = await start(slackService);
+    final (discord, dw) = await start(discordService);
+    Inbox.instance = Inbox.of([slack, discord]);
+    const dm = 'T1-D1';
+    sw.event({'ev': 'chat', 'id': dm, 'title': 'Sam', 'group': false, 'team': 'T1', 'kind': 'dm'});
+    dw.event({'ev': 'chat', 'id': '100', 'title': 'Sam', 'group': false});
+    sw.event(msg(dm, root, 'Proposal', ts: sentAt));
+    sw.event({
+      ...msg(dm, child, 'Original question', ts: sentAt + 1000),
+      'thread': root,
+      'quote': {'id': root},
+    });
+    await tester.pump();
+    final chat = ChatLinks.instance.link('discord:100', 'slack:$dm');
+    final n = MergedChats.instance;
+    final sheet = await ui.loadSheet(tester);
+    await ui.pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: chat), app);
+    await ui.settle(tester);
+    await tester.longPress(find.text('Original question').last);
+    await ui.settle(tester);
+    await tester.tap(find.text('Reply'));
+    await ui.settle(tester);
+    await tester.enterText(find.byType(EditableText), 'See attachment');
+    dw.event(msg('100', '900', 'Meanwhile', ts: sentAt + 2000));
+    await ui.settle(tester);
+    expect(PasteImages.pastedForTest('${dir.path}/reply.txt'), isTrue);
+    await ui.settle(tester);
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await ui.settle(tester);
+    expect(dw.ops, isNot(contains('send_media')));
+    final sent = sw.asked.singleWhere((r) => r['op'] == 'send_media');
+    expect(sent['to'], dm);
+    expect(sent['quote'], containsPair('id', root));
+    expect(sent['text'], 'See attachment');
+    await tester.pumpWidget(const SizedBox.shrink());
+    discord.dispose();
+    slack.dispose();
+    await ui.settle(tester);
+  });
+
+  test('Slack broadcasts appear once in each view and thread reads are isolated', () async {
+    final (n, w) = await start(slackService);
+    addTearDown(n.dispose);
+    w.event({...msg(channel, root, 'Root'), 'replies': 2});
+    w.event({...msg(channel, child, 'Question'), 'thread': root, 'broadcast': true});
+    w.event({...msg(channel, 'another', 'Reply'), 'thread': root});
+    w.event({...msg(channel, 'other', 'Elsewhere'), 'thread': 'second-root'});
+    await settle();
+    final split = InboxThreads.of(n.messagesOf(channel));
+    expect(split.timeline.where((m) => m.id == child), hasLength(1));
+    expect(split.repliesOf(root).where((m) => m.id == child), hasLength(1));
+    w.event({'ev': 'receipt', 'chat': channel, 'from': 'U2', 'thread': root, 'id': 'another', 'kind': 'read'});
+    await settle();
+    expect(n.messagesOf(channel).where((m) => m.unreadReply).single.id, 'other');
+  });
+
+  testWidgets('People with the same display name have distinct mention targets', (tester) async {
+    final (n, w) = await start(slackService);
+    Inbox.instance = Inbox.of([n]);
+    w.event({'ev': 'chat', 'id': channel, 'team': 'T2', 'title': '#release', 'kind': 'channel', 'group': true, 'member': true});
+    await tester.pump();
+    w.answer = (r) => switch (r['op']) {
+      'people' => [
+        {'id': 'U3', 'name': 'Alex', 'handle': 'alex1'},
+        {'id': 'U4', 'name': 'Alex', 'handle': 'alex2'},
+      ],
+      'send' => {'id': child, 'ts': sentAt + 1000},
+      _ => null,
+    };
+    final sheet = await ui.loadSheet(tester);
+    await ui.pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: channel), app);
+    await ui.settle(tester);
+    await tester.enterText(find.byType(EditableText), '  😀 @Al');
+    await tester.pump(const Duration(milliseconds: 300));
+    await ui.settle(tester);
+    expect(w.asked.lastWhere((r) => r['op'] == 'people')['team'], 'T2');
+    await tester.tap(find.byKey(const ValueKey('mention-U4')));
+    await ui.settle(tester);
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await ui.settle(tester);
+    final sent = w.asked.singleWhere((r) => r['op'] == 'send');
+    expect(sent['text'], '😀 @Alex');
+    expect(sent['entities'], [
+      {'start': 3, 'length': 5, 'user': 'U4'},
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    n.dispose();
+    await ui.settle(tester);
+  });
+
+  test('Concurrent Slack thread opens share a request, keep the cursor on failure and enrich cached replies on retry', () async {
+    final (n, w) = await start(slackService);
+    addTearDown(n.dispose);
+    w.event(msg(channel, root, 'Root', ts: sentAt));
+    await settle();
+    var fail = true;
+    w.answer = (r) {
+      if (r['op'] != 'thread') return null;
+      if (r['cursor'] == null) {
+        return {
+          'next': 'next-page',
+          'messages': [
+            {...msg(channel, child, 'Initial', ts: sentAt + 100), 'thread': root},
+            {...msg(channel, 'foreign', 'Other thread'), 'thread': 'different'},
+          ],
+        };
+      }
+      if (fail) throw StateError('Rate limited');
+      return {
+        'messages': [
+          {...msg(channel, child, 'Final', ts: sentAt + 100), 'thread': root, 'edited': true},
+          {...msg(channel, 'another', 'Later', ts: sentAt + 200), 'thread': root},
+        ],
+      };
+    };
+    final first = n.loadThread(channel, root);
+    expect(n.loadThread(channel, root), same(first));
+    final cursor = await first;
+    expect(cursor, 'next-page');
+    expect(w.ops.where((op) => op == 'thread'), hasLength(1));
+    await expectLater(n.loadThread(channel, root, cursor: cursor), throwsStateError);
+    expect(n.messagesOf(channel).map((m) => m.text), ['Root', 'Initial']);
+    fail = false;
+    expect(await n.loadThread(channel, root, cursor: cursor), '');
+    final rows = n.messagesOf(channel);
+    expect(rows.map((m) => m.text), ['Root', 'Final', 'Later']);
+    expect(rows[1].edited, isTrue);
+    expect(w.asked.where((r) => r['op'] == 'thread').map((r) => r['cursor']), [null, cursor, cursor]);
+  });
+
+  test('Discord connects a public thread to a known starter and drops revoked content and late events', () async {
+    final (n, w) = await start(discordService);
+    addTearDown(n.dispose);
+    const parent = 'guild:10:100', thread = 'guild:10:201';
+    const active = {
+      'ev': 'chat',
+      'id': thread,
+      'team': '10',
+      'title': 'Review',
+      'member': true,
+      'group': true,
+      'kind': 'channel',
+      'thread': true,
+      'parent': parent,
+    };
+    w.event({'ev': 'chat', 'id': parent, 'team': '10', 'title': '#work', 'member': true, 'group': true, 'kind': 'channel'});
+    w.event(active);
+    await settle();
+    expect(n.threadOrigin(thread), isNull);
+    w.event({...msg(parent, '201', 'Original'), 'group': true});
+    w.event({...msg(thread, '301', 'Follow-up'), 'group': true});
+    await settle();
+    expect(n.threadOrigin(thread), (parent, '201'));
+    expect(n.childThread(parent, '201'), thread);
+    expect(n.originalUrl(thread, '301'), 'https://discord.com/channels/10/201/301');
+    await n.compose(thread, 'Reply', target: '301', notify: true);
+    final request = w.asked.singleWhere((r) => r['op'] == 'send');
+    expect(request['to'], thread);
+    expect(request['quote'], containsPair('id', '301'));
+    expect(request['notify_author'], true);
+    w.event({...active, 'kind': 'private'});
+    await settle();
+    expect(n.threadOrigin(thread), isNull);
+    w.event({'ev': 'left', 'chat': thread});
+    w.event({...msg(thread, '401', 'Delayed'), 'group': true});
+    await settle();
+    expect(n.messagesOf(thread), isEmpty);
+    expect(n.originalUrl(thread, '301'), isNull);
+    await expectLater(n.reply(thread, '301', 'No'), throwsStateError);
+    expect(w.ops.where((op) => op == 'send'), hasLength(1));
+    w.event(active);
+    await settle();
+    expect(n.threadOrigin(thread), (parent, '201'));
+    w.event({
+      'ev': 'thread_sync',
+      'team': '10',
+      'parents': ['100'],
+      'active': [],
+    });
+    await settle();
+    expect(n.threadOrigin(thread), isNull);
+  });
+
+  test('A Slack channel broadcast requires an explicit thread and cannot be used in a DM', () async {
+    final (n, w) = await start(slackService);
+    addTearDown(n.dispose);
+    w.event({'ev': 'chat', 'id': channel, 'team': 'T2', 'title': '#work', 'member': true, 'group': true, 'kind': 'channel'});
+    w.event({'ev': 'chat', 'id': 'T2-D1', 'team': 'T2', 'title': 'Sam', 'kind': 'dm', 'group': false});
+    w.event({...msg(channel, root, 'Root'), 'group': true});
+    await settle();
+    await expectLater(n.compose(channel, 'No', broadcast: true), throwsStateError);
+    await expectLater(n.compose('T2-D1', 'No', target: root, broadcast: true), throwsStateError);
+    await n.compose(channel, 'Yes', target: root, broadcast: true);
+    final request = w.asked.singleWhere((r) => r['op'] == 'send');
+    expect(request['broadcast'], true);
+    expect(request['quote'], containsPair('id', root));
+  });
+
+  testWidgets('Slack user groups require a selection and confirmation before sending', (tester) async {
+    final (n, w) = await start(slackService);
+    Inbox.instance = Inbox.of([n]);
+    w.event({'ev': 'chat', 'id': channel, 'team': 'T2', 'title': '#release', 'kind': 'channel', 'group': true, 'member': true});
+    await tester.pump();
+    w.answer = (r) => switch (r['op']) {
+      'people' => [],
+      'mention_roles' => {'S1': 'oncall'},
+      'send' => {'id': child, 'ts': sentAt + 1000},
+      _ => null,
+    };
+    final sheet = await ui.loadSheet(tester);
+    await ui.pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: channel), app);
+    await ui.settle(tester);
+    await tester.enterText(find.byType(EditableText), 'Hello @on');
+    await ui.settle(tester);
+    expect(w.ops, isNot(contains('mention_roles')));
+    await tester.tap(find.text('Find user groups'));
+    await ui.settle(tester);
+    await tester.tap(find.byKey(const ValueKey('mention-role:S1')));
+    await ui.settle(tester);
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await ui.settle(tester);
+    expect(w.ops, isNot(contains('send')));
+    await tester.tap(find.text('Send with group mentions'));
+    await ui.settle(tester);
+    final sent = w.asked.singleWhere((r) => r['op'] == 'send');
+    expect(sent['text'], 'Hello @oncall');
+    expect(sent['entities'], [
+      {'start': 6, 'length': 7, 'user': 'role:S1'},
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    n.dispose();
+    await ui.settle(tester);
+  });
+
+  test('Discord reply after its target disappears', () async {
+    final (n, wire) = await start(discordService);
+    addTearDown(n.dispose);
+    wire.event(msg('100', '200', 'Build ready'));
+    await settle();
+    final selected = n.messagesOf('100').single;
+    wire.event({'ev': 'deleted', 'chat': '100', 'target': selected.id});
+    await settle();
+    expect(n.messagesOf('100'), isEmpty);
+    await expectLater(n.reply('100', selected.id, 'OK'), throwsStateError);
+    expect(wire.ops, isNot(contains('send')));
+  });
+
+  for (final linked in [false, true]) {
+    testWidgets('Discord reply with a file, linked = $linked', (tester) async {
+      final (discord, dw) = await start(discordService);
+      final (slack, sw) = await start(slackService);
+      Inbox.instance = Inbox.of([discord, slack]);
+      dw.event({'ev': 'chat', 'id': '100', 'title': 'Sam', 'group': false});
+      sw.event({'ev': 'chat', 'id': 'T1-D1', 'title': 'Sam', 'group': false, 'team': 'T1', 'kind': 'dm'});
+      dw.event(msg('100', '200', 'Build ready', ts: sentAt));
+      sw.event(msg('T1-D1', '1700000002.000000', 'Later DM', ts: sentAt + 1000));
+      await tester.pump();
+      final InboxNetwork n = linked ? MergedChats.instance : discord;
+      final chat = linked ? ChatLinks.instance.link('discord:100', 'slack:T1-D1') : '100';
+      if (linked) expect(MergedChats.instance.target(chat), 'slack:T1-D1');
+      if (linked) {
+        await n.reply(chat, n.messagesOf(chat).first.id, 'Text reply');
+        final request = dw.asked.singleWhere((r) => r['op'] == 'send');
+        expect(request['to'], '100');
+        expect(request['quote'], containsPair('id', '200'));
+        MergedChats.instance.choose(chat, 'slack:T1-D1');
+        expect(MergedChats.instance.target(chat), 'slack:T1-D1');
+      }
+      final sheet = await ui.loadSheet(tester);
+      await ui.pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: chat), app);
+      await ui.settle(tester);
+      await tester.longPress(find.text('Build ready').last);
+      await ui.settle(tester);
+      await tester.tap(find.text('Reply'));
+      await ui.settle(tester);
+      expect(find.byType(InboxReplyBar), findsOneWidget);
+      await tester.enterText(find.byType(EditableText), 'Review attached');
+      expect(PasteImages.pastedForTest('${dir.path}/example.txt'), isTrue);
+      await ui.settle(tester);
+      await tester.tap(find.byKey(const ValueKey('composer-send')));
+      await ui.settle(tester);
+      expect(sw.ops, isNot(contains('send_media')));
+      final upload = dw.asked.singleWhere((r) => r['op'] == 'send_media');
+      expect(upload['to'], '100');
+      expect(upload['quote'], containsPair('id', '200'));
+      expect(upload['text'], 'Review attached');
+      expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'Review attached');
+      await tester.pumpWidget(const SizedBox.shrink());
+      discord.dispose();
+      slack.dispose();
+      await ui.settle(tester);
+    });
+  }
+}

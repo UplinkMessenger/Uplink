@@ -203,10 +203,10 @@ class DeskNotices {
     if (split < 0) return;
     final network = Inbox.instance.named(key.substring('inbox:'.length, split));
     if (network == null) return;
-    final id = key.substring(split + 1);
+    final (id, target, root) = InboxAlerts.destination(key.substring(split + 1));
     final chat = network.chats.where((c) => c.id == id).firstOrNull;
     shell.home();
-    shell.show(InboxChatScreen(network: network, chatId: id, fallback: chat), showing: key);
+    shell.show(InboxChatScreen(network: network, chatId: id, fallback: chat, showMessage: target, showRoot: root), showing: key);
   }
 
   static Future<void> openInShell(int thread) async {
