@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -144,8 +145,15 @@ class LaunchSplash extends StatelessWidget {
       animation: exit,
       builder: (context, child) {
         final grow = const Interval(0, .42, curve: Curves.easeInOutCubic).transform(exit.value);
-        final world = Size.lerp(Size(300 + 2 * inset, 340), box.biggest, grow)!;
-        final logo = 149 + 64 * grow;
+        // Tiling compositors give us the full window from the first frame.
+        // Keep the scene's aspect ratio equal to the window's, scaling down
+        // only when the logo and progress controls would no longer fit.
+        if (box.biggest.isEmpty) return const SizedBox.shrink();
+        final fit = math.min(box.maxWidth / 300, box.maxHeight / 340);
+        final world = inset > 0
+            ? Size.lerp(Size(300 + 2 * inset, 340), box.biggest, grow)!
+            : box.biggest / math.min(1.0, fit);
+        final logo = inset > 0 ? 149 + 64 * grow : (149 * fit).clamp(149.0, 213.0);
         return ColoredBox(
           color: inset > 0 ? const Color(0x00000000) : const Color(0xff06091b),
           child: Center(child: FittedBox(child: SizedBox.fromSize(size: world, child: Stack(children: [

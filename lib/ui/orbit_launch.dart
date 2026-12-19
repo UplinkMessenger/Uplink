@@ -35,7 +35,7 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     final OrbitLaunch(:world, :grow, :progress) = widget;
     final inset = widget.inset * (1 - grow);
-    final scale = (world.height / 340).clamp(1.0, 1.95);
+    final scale = math.min(world.height / 340, world.width / 300).clamp(1.0, 1.95);
     final westWidth = 105 * scale, eastWidth = 117 * scale;
     double phase(double start, double end) =>
         Interval(start, end, curve: Curves.easeInOutCubic).transform(progress);
@@ -75,7 +75,7 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
     // phase so the first frame of expansion doesn't wait on image decoding.
     Widget sprite(int cell, double x, double y, double size, {bool island = false}) {
       final cols = island ? 2 : 3;
-      final side = size * h;
+      final side = size * math.min(h, w * 1.5);
       final tile = ClipRect(child: OverflowBox(
         alignment: Alignment((cell % cols) * 2 / (cols - 1) - 1, cell < cols ? -1 : 1),
         minWidth: side * cols, maxWidth: side * cols,
