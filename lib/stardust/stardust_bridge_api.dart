@@ -270,6 +270,14 @@ class StardustBridgeApi {
     return n is int ? n : 0;
   }
 
+  /// An introduction grants messaging access. A missing price or a failed
+  /// lookup cannot count as permission to start a free conversation.
+  Future<bool> allowsUnpaidDm(String id) async {
+    final n = (await _get(['dm-price', id], const {}))?['n'];
+    if (n is! int) throw StardustMoveError.of('unreachable');
+    return n == 0;
+  }
+
   /// Sets this account's price for a stranger's first message (0: off): the price now.
   Future<int> setDmPrice(int n) async {
     final j = await _ask('dm-price', {'n': n});
