@@ -25,6 +25,14 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.2', '2026-12-19', [
+    'Chat map colors stay steady as summaries arrive. Folded sections show who said what while you wait for a recap.',
+    'Choose a larger on-device model for summaries in Settings → Messages. Your suggested replies keep using the same model as before.',
+    'Turn on Send summaries to phone on your desktop to share encrypted recaps with a phone signed in to the same account.',
+    'Linked chats show the sending service beside the name in a smaller, tinted circle. Earlier messages keep their original service icons.',
+    'The original Satellite HUD sounds are back for messages, calls and notifications.',
+    'Desktop updates work again in standalone mode. On Linux with Wayland, icons render more smoothly and joining voice no longer triggers a known crash.',
+  ]),
   ReleaseNotes('0.15.1', '2026-12-18', [
     'Open the chat map from one icon. Fold and expand conversations even when the map is closed.',
     'Read longer summaries in the chat map and TL;DR, with more room for decisions, next steps and unanswered questions.',
