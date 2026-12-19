@@ -186,6 +186,24 @@ func TestMessagesReactionsAndDeletes(t *testing.T) {
 	if m["ev"] != "message" || m["chat"] != "15550100@s.whatsapp.net" || m["id"] != "M1" || m["text"] != "yes!" || m["name"] != "Jo" || m["mine"] != false || m["ts"] != int64(1763200000000) {
 		t.Fatalf("message: %v", m)
 	}
+	if m["durable_text"] != true {
+		t.Fatal("missing eligibility for ordinary text")
+	}
+	text := &waE2E.Message{Conversation: proto.String("hello")}
+	for _, e := range []*events.Message{
+		{Info: info, Message: text, IsEphemeral: true},
+		{Info: info, Message: text, IsViewOnce: true},
+		{Info: info, Message: &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+			Text: proto.String("hi"), ContextInfo: &waE2E.ContextInfo{Expiration: proto.Uint32(90)},
+		}}},
+	} {
+		if messageMap(c, e, false)["durable_text"] != false {
+			t.Fatal("temporary text marked durable")
+		}
+	}
+	if messageMap(c, &events.Message{Info: info, Message: text}, true)["durable_text"] != false {
+		t.Fatal("unknown history marked durable")
+	}
 	q := m["quote"].(map[string]any)
 	if q["id"] != "M0" || q["author"] != "15550100@s.whatsapp.net" || q["text"] != "coming?" {
 		t.Fatalf("quote: %v", q)

@@ -91,6 +91,23 @@ class Telegram extends InboxNetwork {
   String? get portableAccountId => _meId?.toString();
 
   @override
+  String? topicAccountFor(String chat, String message) {
+    final raw = _raw['$chat/$message'];
+    final c = _chatsById[int.tryParse(chat)];
+    if (raw == null || c == null ||
+        (c['type'] as Map?)?['@type'] == 'chatTypeSecret' ||
+        ((c['message_auto_delete_time'] as num?) ?? 0) > 0 ||
+        raw['self_destruct_type'] != null ||
+        ((raw['self_destruct_in'] as num?) ?? 0) > 0 ||
+        ((raw['auto_delete_in'] as num?) ?? 0) > 0 ||
+        ((raw['ttl'] as num?) ?? 0) > 0 ||
+        raw['has_protected_content'] == true || c['has_protected_content'] == true) {
+      return null;
+    }
+    return portableAccountId;
+  }
+
+  @override
   String? get account => _account;
   /// The chats the list shows: those in the main list that can be written in (private chats and groups, not
   /// channels), the newest first, as they stand among the texts.
@@ -266,6 +283,7 @@ class Telegram extends InboxNetwork {
     _order.clear();
     _users.clear();
     _messages.clear();
+    _raw.clear();
     _exhausted.clear();
     _chats = const [];
     _account = null;
@@ -610,6 +628,10 @@ class Telegram extends InboxNetwork {
         _patch(m, {'action_bar': m['action_bar']});
       case 'updateChatNotificationSettings':
         _patch(m, {'notification_settings': m['notification_settings']});
+      case 'updateChatMessageAutoDeleteTime':
+        _patch(m, {'message_auto_delete_time': m['message_auto_delete_time']});
+      case 'updateChatHasProtectedContent':
+        _patch(m, {'has_protected_content': m['has_protected_content']});
       case 'updateFile':
         _fileUpdated(m['file'] as Map);
         _messageFile(m['file'] as Map);

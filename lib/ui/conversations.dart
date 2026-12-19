@@ -47,6 +47,9 @@ import '../summaries.dart';
 import 'account_screens.dart' show ChangePasswordScreen, ShowWordsScreen;
 import 'secure_reminder.dart';
 import 'common.dart';
+import 'followed_topics.dart';
+import '../followed_topics.dart' show FollowedTopics;
+import '../topic_suggestions.dart';
 import 'voice_screen.dart';
 import 'hangout_screen.dart';
 import '../circles/circles.dart';
@@ -959,6 +962,19 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   Widget _quickRows(Tokens t, int unread) => Padding(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(2), 0, t.space(2), t.space(2)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (FollowedTopics(AppState.of(context)).all.isNotEmpty)
+            ListenableBuilder(
+              listenable: TopicSuggestions.of(AppState.of(context)),
+              builder: (context, _) {
+                final n = TopicSuggestions.of(AppState.of(context)).changeCount;
+                return QuickRow(
+                  key: const ValueKey('followed-topics'),
+                  icon: Lucide.bookmark,
+                  label: n == 0 ? 'Followed topics' : 'Followed topics · $n to review',
+                  onPress: () => openFollowedTopics(context),
+                );
+              },
+            ),
           // A plugin's (the cleaner's Clean up, while there is something to clean; Matt, 2026-11-20: "also the clean
           // button is still in the header we should remove that"). Dial-Up keeps them in its title bar.
           if (!isBevelChrome(t))
@@ -994,6 +1010,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   void _messageActions(int unread) {
     showChoices(context, title: 'Messages', choices: [
+      if (FollowedTopics.owner != null) Choice('Followed topics', Lucide.bookmark, () => openFollowedTopics(context)),
       if (unread > 0) Choice('Mark all read', Lucide.checkCheck, () => _markAllRead(_section)),
       Choice('Share feedback', LucideMore.messageSquareWarning, () => FeedbackButton.open(context)),
       for (final a in quickActions) Choice(a.label, a.icon, a.press),

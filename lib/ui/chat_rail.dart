@@ -111,7 +111,10 @@ class RailTick {
 }
 
 class ChatRail extends StatefulWidget {
-  const ChatRail({super.key, required this.controller, required this.marks, required this.child, this.chat = '', this.face, this.turns = false, this.lead = 0});
+  const ChatRail({super.key, required this.controller, required this.marks, required this.child, this.chat = '', this.face, this.turns = false, this.lead = 0, this.follow});
+
+  /// Resolve the selected section's opening message only when its menu is requested.
+  final Choice? Function(String id)? follow;
 
   /// How many rows the list has before the first of [marks] (messages still going up, at a space's foot): a mark's
   /// row in the list is its place in [marks] and these.
@@ -634,6 +637,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                       saved: _bookmarks.contains(first.id),
                       folded: _folds.containsKey(first.id),
                       onFold: _foldAction(section),
+                      follow: () => widget.follow?.call(first.id),
                       onSave: canSave ? () => _bookmark(app, first.id) : null,
                       onJump: () {
                         _showPreview(false);
@@ -1178,6 +1182,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
         Choice(_bookmarks.contains(id) ? 'Remove bookmark' : 'Bookmark', Lucide.bookmark, () {
           if (mounted) _bookmark(app, id);
         }),
+      ?widget.follow?.call(id),
     ]);
   }
 
@@ -1459,7 +1464,8 @@ class _FoldedSection extends StatelessWidget {
 }
 
 class _SectionPreview extends StatelessWidget {
-  const _SectionPreview({super.key, required this.opening, required this.count, required this.summary, required this.reply, required this.saved, required this.folded, required this.onFold, required this.onSave, required this.onJump});
+  const _SectionPreview({super.key, required this.opening, required this.count, required this.summary, required this.reply, required this.saved, required this.folded, required this.onFold, required this.onSave, required this.onJump, required this.follow});
+  final Choice? Function() follow;
 
   final RailMark opening;
   final int count;
@@ -1492,6 +1498,7 @@ class _SectionPreview extends StatelessWidget {
           Choice('Jump to section', Lucide.arrowUp, onJump),
           if (onFold != null) Choice(folded ? 'Expand section'.t : 'Fold section'.t, folded ? Lucide.chevronsUpDown : Lucide.chevronsDownUp, onFold!),
           if (onSave != null) Choice(saved ? 'Remove bookmark' : 'Bookmark', Lucide.bookmark, onSave!),
+          ?follow(),
         ]),
         semanticLabel: 'Go to start of section',
         builder: (context, state) => Container(

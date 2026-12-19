@@ -74,13 +74,13 @@ Future<void> showRecordingMixer(BuildContext context, {CallRecorder? recorder}) 
 /// There [plain] is given: the way to the app's video player for the same file, a button in the drawer's header and
 /// under the words where the voices couldn't be opened; the drawer is closed first. And [passing] is true: the file
 /// is in no list here, so what is decoded of it goes when the drawer closes (RecordingPlayback.passing).
-Future<void> showRecordingPlayback(BuildContext context, Recording recording, {VoidCallback? plain, bool passing = false}) {
+Future<void> showRecordingPlayback(BuildContext context, Recording recording, {VoidCallback? plain, bool passing = false, Duration? start}) {
   final nav = Navigator.of(context, rootNavigator: true);
   return nav.push(PageRouteBuilder<void>(
     opaque: true,
     transitionDuration: const Duration(milliseconds: 260),
     reverseTransitionDuration: const Duration(milliseconds: 200),
-    pageBuilder: (context, _, _) => RecordingPlaybackDrawer(recording: recording, plain: plain, passing: passing),
+    pageBuilder: (context, _, _) => RecordingPlaybackDrawer(recording: recording, plain: plain, passing: passing, start: start),
     transitionsBuilder: (context, a, _, child) => SlideTransition(
       position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
       child: child,
@@ -90,7 +90,8 @@ Future<void> showRecordingPlayback(BuildContext context, Recording recording, {V
 
 /// The drawer [showRecordingPlayback] opens: the recording's voices decoded (with how far), then its timeline.
 class RecordingPlaybackDrawer extends StatefulWidget implements UsagePage {
-  const RecordingPlaybackDrawer({super.key, required this.recording, this.playback, this.plain, this.passing = false});
+  const RecordingPlaybackDrawer({super.key, required this.recording, this.playback, this.plain, this.passing = false, this.start});
+  final Duration? start;
   final Recording recording;
 
   /// Opens the same file in the app's video player, once this drawer has closed; null where the drawer was opened
@@ -112,9 +113,20 @@ class RecordingPlaybackDrawer extends StatefulWidget implements UsagePage {
 }
 
 class _RecordingPlaybackDrawerState extends State<RecordingPlaybackDrawer> {
-  late final RecordingPlayback _p = widget.playback ?? (RecordingPlayback(widget.recording)
-    ..passing = widget.passing
-    ..open());
+  late final RecordingPlayback _p = widget.playback ?? (RecordingPlayback(widget.recording)..passing = widget.passing);
+
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  Future<void> _open() async {
+    if (widget.playback == null) await _p.open();
+    if (mounted && widget.start != null && _p.ready) {
+      await _p.seek(widget.start!.inMilliseconds / 1000);
+    }
+  }
 
   @override
   void dispose() {

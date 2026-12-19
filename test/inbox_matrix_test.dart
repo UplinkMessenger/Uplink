@@ -387,6 +387,8 @@ void main() {
     var held = m.messagesOf('!dm:matrix.org');
     expect([for (final x in held) x.text], ['are you coming tonight?', Matrix.lockedText]);
     expect(held.first.reactions.single.mine, isTrue);
+    expect(m.topicAccountFor('!dm:matrix.org', held.first.id), me);
+    expect(m.topicAccountFor('!dm:matrix.org', held.last.id), isNull);
 
     unlocked = true;
     await m.unlock('  EsTc 1234 abcd  ');

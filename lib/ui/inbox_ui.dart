@@ -59,6 +59,7 @@ import 'chat_rail.dart';
 import 'chat_rows.dart';
 import 'boned.dart';
 import 'common.dart';
+import 'followed_topics.dart';
 import 'skeleton.dart';
 import 'window_title.dart';
 import 'picture_overlay.dart';
@@ -221,7 +222,9 @@ void openInboxChat(BuildContext context, InboxNetwork network, InboxChat chat) {
 /// A chat on another network: its messages, and a line to answer in. Sent from here, a message goes as the network's own
 /// app would send it. Only phone texts use bubbles, including in linked chats.
 class InboxChatScreen extends StatefulWidget implements UsagePage {
-  const InboxChatScreen({super.key, required this.network, required this.chatId, this.fallback, this.source});
+  const InboxChatScreen({super.key, required this.network, required this.chatId, this.fallback, this.source, this.showMessage, this.draft, this.validateDraft});
+  final String? showMessage, draft;
+  final Future<bool> Function()? validateDraft;
   final WorkspaceRef? source;
   final InboxNetwork network;
   final String chatId;
@@ -280,6 +283,9 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     InboxAlerts.showing = '${_n.id}:${widget.chatId}';
     // How many were unread as it was opened, before they are marked read: where the New messages divider goes.
     _unreadAtOpen = (_n.chatById(widget.chatId) ?? widget.fallback)?.unread ?? 0;
+    if (widget.showMessage case final id?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jump(id));
+    }
     // Read as it opens where the app is in front of the person; opened behind another window (the app brought back
     // to a chat by the system, not by a press), it is read on coming back ([didChangeAppLifecycleState]).
     _n.load(widget.chatId).then((_) async {
@@ -638,7 +644,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               if (merged) SendOnBar(person: widget.chatId),
               // Who is at work on an answer here (Claude, on its tasks).
               InboxBusyLine(network: _n, chatId: widget.chatId),
-              if (workspaceCanWrite(_n, widget.chatId)) InboxComposer(key: _composer, jump: _jump, network: _n, chatId: widget.chatId, title: chat?.title ?? _n.name),
+              if (workspaceCanWrite(_n, widget.chatId)) InboxComposer(key: _composer, jump: _jump, network: _n, chatId: widget.chatId, title: chat?.title ?? _n.name,
+                  draft: widget.draft, validateDraft: widget.validateDraft),
             ]),
           ),
           // A workspace channel's topic over its messages (lib/ui/workspace/workspace_pages.dart).
@@ -672,6 +679,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               : ChatRail(
                   controller: _scroll,
                   chat: _spot,
+                  follow: (id) => followInboxChoice(context, _n, widget.chatId, list.where((m) => m.id == id).firstOrNull),
                   turns: _n is ClaudeNetwork,
                   marks: [
                     for (final m in list)
@@ -918,6 +926,7 @@ void showInboxMessageMenu(
     if (writable && network.canReply && sent && onReply != null && (onThread == null || !network.replyIsThread)) Choice('Reply', LucideMore.reply, onReply),
     if (writable && onThread != null && sent) Choice('Reply in thread', Lucide.messageSquare, onThread),
     if (m.shownText.isNotEmpty) copyChoice('Copy', m.shownText),
+    if (sent) ?followInboxChoice(context, network, chatId, m),
     if (writable && onEdit != null && sent && m.mine && network.canEdit(chatId, m)) Choice('Edit', Lucide.penLine, onEdit),
     // A workspace's own lines (lib/ui/workspace/workspace_pages.dart): pin, and plugins' (Slots.workspaceMessage).
     if (sent) ...workspaceMessageChoices(context, network, chatId, m),
@@ -2237,7 +2246,9 @@ class InboxReplyBar extends StatelessWidget {
 /// go into the thread on the network, and what a network sends only to the chat itself (files, a sticker, a voice
 /// message, a message for later) is greyed out or left off there.
 class InboxComposer extends StatefulWidget {
-  const InboxComposer({super.key, required this.network, required this.chatId, required this.title, this.thread, this.jump, this.write = false});
+  const InboxComposer({super.key, required this.network, required this.chatId, required this.title, this.thread, this.jump, this.write = false, this.draft, this.validateDraft});
+  final String? draft;
+  final Future<bool> Function()? validateDraft;
   final ValueChanged<String>? jump;
   final InboxNetwork network;
   final String chatId;
@@ -2256,6 +2267,7 @@ class InboxComposer extends StatefulWidget {
 }
 
 class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserver {
+  bool _checkingDraft = false;
   final _undo = UndoHistoryController();
   final _text = TextEditingController();
   InboxNetwork get _n => widget.network;
@@ -2293,18 +2305,20 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   @override
   void initState() {
     super.initState();
-    // The composer lays itself out by whether there are words (lib/ui/composer_box.dart).
-    _text.addListener(_typed);
-    _shortcodes = EmojiShortcodeSuggester(_text, app: () => mounted ? AppState.maybeOf(context) : null);
     WidgetsBinding.instance.addObserver(this);
     // A reply pressed on a TL;DR card (lib/composer_handoff.dart): written in, to send or change.
-    final handed = widget.thread == null ? ComposerHandoff.take('net:${widget.network.id}:${widget.chatId}') : null;
+    final handed = widget.draft ?? (widget.thread == null ? ComposerHandoff.take('net:${widget.network.id}:${widget.chatId}') : null);
     if (handed != null) {
       _text.value = TextEditingValue(text: handed, selection: TextSelection.collapsed(offset: handed.length));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focus.requestFocus();
       });
     }
+    // Seed the field before installing the listeners. A draft isn't typing
+    // and the shortcode listener needs an initialized inherited context.
+    _wasTyping = _text.text.isNotEmpty;
+    _text.addListener(_typed);
+    _shortcodes = EmojiShortcodeSuggester(_text, app: () => mounted ? AppState.maybeOf(context) : null);
     if (widget.write) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focus.requestFocus();
@@ -2473,6 +2487,17 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   Future<void> _send() async {
     _shortcodes.finishFaces();
     final text = _text.text;
+    if (widget.validateDraft case final check?) {
+      if (_checkingDraft) return;
+      _checkingDraft = true;
+      final valid = await check();
+      _checkingDraft = false;
+      if (!mounted || text != _text.text) return;
+      if (!valid) {
+        toast(context, 'This update is out of date. Review the topic again.');
+        return;
+      }
+    }
     final replying = _replying;
     final editing = _editing;
     if (editing != null) {
@@ -2605,7 +2630,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           onEmoji: emoji,
           // Send later (lib/ui/schedule_ui.dart): words alone, as a new message in this chat.
           // To the chat itself only: a message kept for later is sent as one of the chat's, in no thread.
-          onSendMenu: widget.thread != null || _editing != null || _replying != null || _files.isNotEmpty || _text.text.trim().isEmpty ? null : () {
+          onSendMenu: widget.validateDraft != null || widget.thread != null || _editing != null || _replying != null || _files.isNotEmpty || _text.text.trim().isEmpty ? null : () {
             openSendMenu(context, to: schedule, text: _text.text, onScheduled: () {
               _text.clear();
               setState(() => _replying = null);

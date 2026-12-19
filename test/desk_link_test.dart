@@ -571,6 +571,27 @@ void main() {
     expect(shown, hasLength(1));
   });
 
+  test('local topic discovery never asks the paired phone for missing conversations or more messages', () async {
+    final link = mac(MemoryStore());
+    await pair(link, 'local');
+    final dir = Directory.systemTemp.createTempSync('topics-on-desktop');
+    final bridge = LinkCalls(link, DeskStore(dir, keychain: false));
+    addTearDown(() async {
+      await bridge.cache.settled();
+      bridge.dispose();
+      dir.deleteSync(recursive: true);
+    });
+    Sms.calls = bridge;
+    expect((await Sms.instance.conversationsPage(localOnly: true)).items, isEmpty);
+    expect(await Sms.instance.conversation(7, localOnly: true), isNull);
+    expect(await Sms.instance.messages(7, localOnly: true), isEmpty);
+    expect(phone.askedMessages, isEmpty);
+    expect(await Sms.instance.messages(7), isNotEmpty);
+    final requests = phone.askedMessages.length;
+    expect(await Sms.instance.messages(7, limit: 1500, localOnly: true), isNotEmpty);
+    expect(phone.askedMessages, hasLength(requests));
+  });
+
   test('what is kept is sealed on the disk, is there when the app opens with the phone away, and goes with the pairing', () async {
     final store = MemoryStore();
     final link = mac(store);

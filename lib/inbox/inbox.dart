@@ -251,6 +251,10 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Who is signed in (a handle or a name), once signed in.
   String? get account;
 
+  /// Stable identity for a local topic reference, only where the adapter
+  /// can establish this message isn't disappearing. Never use a display name.
+  String? topicAccountFor(String chat, String message) => null;
+
   /// The chats, the newest first.
   List<InboxChat> get chats;
 

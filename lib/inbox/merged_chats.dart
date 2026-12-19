@@ -287,6 +287,11 @@ class MergedChats extends InboxNetwork {
     return i < 0 ? null : (id.substring(0, i), id.substring(i + 1));
   }
 
+  /// Recover the original text key (including its kind) for a selected
+  /// message. The current sending target has no bearing on this lookup.
+  Message? originalText(String address, String id) =>
+      _textRaw[address]?.where((m) => '${m.kind}${m.id}' == id).firstOrNull;
+
   /// Each conversation of texts' messages once read, by address, the oldest first: as the phone gave them, and as
   /// they are drawn here (made again as a picture of theirs is brought down).
   final Map<String, List<Message>> _textRaw = {};

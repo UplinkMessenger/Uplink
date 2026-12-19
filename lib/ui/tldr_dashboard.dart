@@ -26,6 +26,7 @@ import 'circles/circle_screen.dart' show CircleRowFace;
 import 'common.dart' show MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, toast;
 import 'inbox_ui.dart' show inboxMark, openInboxChat;
 import 'shell.dart' show AppShell;
+import 'followed_topics.dart';
 
 /// The idle conversation pane shows TL;DR until the person switches back to the logo.
 const tldrChoice = 'tldr_dashboard';
@@ -183,6 +184,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       ]);
                       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         _Head(cards: day.cards, loading: loading),
+                        const FollowedTopicStrip(),
                         const SizedBox(height: 16),
                         if (loading)
                           Boned(key: const ValueKey('tldr-reading'), label: 'Reading the last day…', child: body)

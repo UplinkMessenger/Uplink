@@ -39,6 +39,7 @@ import 'call_float.dart' show CallPageMark;
 import 'boned.dart';
 import 'held_space.dart';
 import 'common.dart';
+import 'followed_topics.dart';
 import 'synced_draft.dart';
 import 'automod_screens.dart';
 import 'connecting_banner.dart';
@@ -132,7 +133,8 @@ import 'tips_ui.dart';
 /// Out of the call it is the chat, with who is here and a way into voice at its top. In the call, a toggle chooses the
 /// people or the chat, with the call's dock over either. The shield opens its roles (RolesScreen).
 class HangoutScreen extends StatefulWidget implements UsagePage {
-  const HangoutScreen({super.key, required this.channel, this.onClose, this.inSidebar = false});
+  const HangoutScreen({super.key, required this.channel, this.onClose, this.inSidebar = false, this.showMessage});
+  final String? showMessage;
   final VoiceChannel channel;
 
   /// Opened in the list's place, under the pill: the chat's composer and the call's dock leave it room (Matt,
@@ -381,7 +383,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
         Widget chatOver(double bottom) => room == null
             ? _NoRoomYet(channel: widget.channel, bottom: bottom)
             : paidCard != null
-                ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [paidCard, Expanded(child: HangoutChat(room: room, bottom: bottom))])
+                ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [paidCard, Expanded(child: HangoutChat(room: room, bottom: bottom, showMessage: widget.showMessage))])
             : room.waitingForKey
                 // The circle's key changed and this device hasn't got the new one yet (GMFB-26): what is written waits.
                 ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -389,9 +391,9 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
                       padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(1)),
                       child: Text(room.channel.blend ? 'Waiting for the blend\'s key. What you write goes once it arrives.' : 'Waiting for the circle\'s new key. What you write goes once it arrives.', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
                     ),
-                    Expanded(child: HangoutChat(room: room, bottom: bottom)),
+                    Expanded(child: HangoutChat(room: room, bottom: bottom, showMessage: widget.showMessage)),
                   ])
-                : HangoutChat(room: room, bottom: bottom);
+                : HangoutChat(room: room, bottom: bottom, showMessage: widget.showMessage);
         // Open to websites (CircleSpace.web): said to everyone in it, over the chat, whoever opened it.
         final said = chatOver(bottom);
         final chat = !(room?.channel ?? widget.channel).webOpen
@@ -766,7 +768,8 @@ class _JoinButton extends StatelessWidget {
 /// A hangout's chat: its messages, newest at the foot, and the composer, which says why where this device may not
 /// write. A message held down offers to delete it where this device may.
 class HangoutChat extends StatefulWidget {
-  const HangoutChat({super.key, required this.room, this.bottom = 0, this.uploads, this.circles});
+  const HangoutChat({super.key, required this.room, this.bottom = 0, this.uploads, this.circles, this.showMessage});
+  final String? showMessage;
   final HangoutRoom room;
 
   /// Room left under the composer (the call's dock).
@@ -1029,7 +1032,7 @@ class _HangoutChatState extends State<HangoutChat> {
     AppSeen.front.addListener(_frontChanged);
     _roomChanged(first: true);
     // Opened from a snoozed message's notification (lib/main.dart): that message, once the chat is drawn.
-    final show = Snoozed.instance.takeShow(_snoozeKey);
+    final show = widget.showMessage ?? Snoozed.instance.takeShow(_snoozeKey);
     Snoozed.instance.showRequests.addListener(_revealRequested);
     if (show != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _showMessage(show) : null);
     HangoutChat.threadAsked.addListener(_threadAsked);
@@ -1118,6 +1121,7 @@ class _HangoutChatState extends State<HangoutChat> {
       ...pinChoice(widget.room, m),
       // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
       snoozeMessageChoice(context, chat: _snoozeKey, id: m.id, title: widget.room.channel.name, words: m.text.isEmpty ? m.what : m.text),
+      ?followSpaceChoice(context, widget.room.channel, m),
       ...translateChoices(context, spaceFacts(m, mine: m.from == widget.room.me)),
       // Report (GMFB-40): someone else's message.
       if (m.from != widget.room.me) Choice('Report', Lucide.flag, () => reportSpaceMessage(context, widget.room, m)),
@@ -1376,6 +1380,7 @@ class _HangoutChatState extends State<HangoutChat> {
                   child: ChatRail(
                     controller: _scroll,
                     chat: _spot,
+                    follow: (id) => followSpaceChoice(context, room.channel, room.messages.where((m) => m.id == id).firstOrNull),
                     marks: [
                       for (final row in rows)
                         if (row is HangoutMessage)
@@ -2036,6 +2041,7 @@ class _Message extends StatelessWidget {
         if (!inThread) ...pinChoice(room, m),
         // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
         snoozeMessageChoice(context, chat: Snoozed.space(room.channel.room), id: m.id, title: room.channel.name, words: m.text.isEmpty ? m.what : m.text),
+        ?followSpaceChoice(context, room.channel, m),
         ...translateChoices(context, spaceFacts(m, mine: mine)),
         // Report (GMFB-40): someone else's message.
         if (!mine) Choice('Report', Lucide.flag, () => reportSpaceMessage(context, room, m)),

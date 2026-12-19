@@ -129,11 +129,13 @@ void main() {
     expect(w.messagesOf(jo), hasLength(2));
 
     // A message in, in the group.
-    helper.event({'ev': 'message', 'chat': crew, 'group': true, 'id': 'G2', 'from': jo, 'name': 'Jo Park', 'mine': false, 'ts': 1763200200000, 'text': 'who is driving?', 'media': []});
+    helper.event({'ev': 'message', 'chat': crew, 'group': true, 'id': 'G2', 'from': jo, 'name': 'Jo Park', 'mine': false, 'ts': 1763200200000, 'text': 'who is driving?', 'media': [], 'durable_text': true});
     await drain();
     chats = w.chats;
     expect(chats.first.id, crew);
     expect((chats.first.unread, chats.first.snippet), (1, 'who is driving?'));
+    expect(w.topicAccountFor(crew, 'G2'), w.portableAccountId);
+    expect(w.topicAccountFor(jo, w.messagesOf(jo).first.id), isNull);
 
     // A message out.
     await w.send(jo, 'on my way');

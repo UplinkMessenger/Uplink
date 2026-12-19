@@ -5,7 +5,6 @@ import '../platform_info.dart';
 import '../files/received_file.dart';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 
 import '../app_state.dart';
 import '../desktop/store.dart';
@@ -92,6 +91,13 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   String? get error => _error;
   /// Used locally to match a connection even after a display name changes.
   String? get portableAccountId => _jid?.split('@').first.split(':').first;
+
+  @override
+  String? topicAccountFor(String chat, String message) {
+    // History and older helpers have no reliable expiry information.
+    final row = _messages[chat]?.where((m) => m['id'] == message).firstOrNull;
+    return row?['durable_text'] == true ? portableAccountId : null;
+  }
 
   @override
   String? get account => _account;
@@ -575,6 +581,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       'text': m['text'] ?? '',
       'media': m['media'] ?? const [],
       'state': m['mine'] == true ? 'sent' : 'received',
+      if (m['durable_text'] == true) 'durable_text': true,
       if (m['quote'] is Map) 'quote': m['quote'],
       if (m['reactions'] is Map) 'reactions': m['reactions'],
     });

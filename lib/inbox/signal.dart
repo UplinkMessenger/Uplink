@@ -5,7 +5,6 @@ import '../platform_info.dart';
 import '../files/received_file.dart';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 
 import '../app_state.dart';
 import '../desktop/store.dart';
@@ -80,6 +79,17 @@ class Signal extends InboxNetwork with HelperWatch {
   String? get error => _error;
   /// Used locally to match a connection even after a display name changes.
   String? get portableAccountId => _aci;
+
+  @override
+  String? topicAccountFor(String chat, String message) {
+    // Older helpers did not check the timer. For those, only plain text
+    // we sent here in a direct chat has a known lifetime.
+    final rows = (_messages[chat] ?? const []).where((m) => '${m['ts']}' == message);
+    if (rows.length != 1) return null;
+    final m = rows.single;
+    if (m['durable_text'] == true) return _aci;
+    return !_groups.contains(chat) && m['mine'] == true && m['from'] == '' && (m['media'] as List?)?.isEmpty == true ? _aci : null;
+  }
 
   @override
   String? get account => _account;
@@ -575,6 +585,7 @@ class Signal extends InboxNetwork with HelperWatch {
       'text': m['text'] ?? '',
       'media': m['media'] ?? const [],
       'state': m['mine'] == true ? 'sent' : 'received',
+      if (m['durable_text'] == true) 'durable_text': true,
       if (m['quote'] is Map) 'quote': m['quote'],
       if (m['mentions'] is List && (m['mentions'] as List).isNotEmpty) 'mentions': m['mentions'],
     });

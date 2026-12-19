@@ -1,0 +1,522 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/followed_topics.dart';
+import 'package:ghost_messaging/inbox/chat_links.dart';
+import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/merged_chats.dart';
+import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/sms.dart' show Sms;
+import 'package:ghost_messaging/topic_suggestions.dart';
+import 'package:ghost_messaging/ui/followed_topics.dart';
+import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/recorder.dart';
+import 'package:ghost_messaging/voice/scribe.dart';
+import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
+
+import 'support/drawn_ink.dart';
+import 'support/list_harness.dart';
+
+const _name = 'Friday’s show';
+const _before = 'East gate at 7 PM';
+const _after = 'North gate at 8:15 PM. I’m still sorting out our fee.';
+final _now = DateTime(2026, 12, 18, 19);
+
+class _Net extends InboxNetwork {
+  _Net(this.id, this.name, this.title, this.mine);
+  @override
+  final String id, name;
+  final String title;
+  final bool mine;
+  bool muted = false, blocked = false, disappearing = false, gone = false;
+  int reads = 0, loads = 0, sends = 0;
+  String? edit;
+  @override
+  InboxState state = InboxState.ready;
+  @override
+  String? get error => null;
+  @override
+  String get account => 'Same display name';
+  String stableId = 'account-one';
+  @override
+  String? topicAccountFor(String chat, String message) => disappearing ? null : stableId;
+  @override
+  bool isBlocked(String chatId) => blocked;
+  @override
+  List<InboxChat> get chats => [InboxChat(network: id, id: 'chat', title: title, date: _now, muted: muted)];
+  @override
+  List<InboxMessage> messagesOf(String chatId) => [
+    if (!gone)
+      InboxMessage(
+        id: 'one',
+        text: edit ?? (mine ? _before : _after),
+        date: mine ? _now : _now.add(const Duration(minutes: 10)),
+        mine: mine,
+        senderId: 'author',
+        edited: edit != null,
+      ),
+  ];
+  TopicSource? get source => TopicSource.linked(this, 'chat', messagesOf('chat').single);
+  @override
+  Future<void> load(String chatId, {bool older = false}) async {
+    loads++;
+  }
+
+  @override
+  Future<void> send(String chatId, String text) async {
+    sends++;
+  }
+
+  @override
+  Future<void> markRead(String chatId) async {
+    reads++;
+  }
+
+  @override
+  set watching(String? chatId) {}
+  @override
+  Future<void> start(AppState app) async {}
+  @override
+  Future<void> signOut() async {}
+  void change() => notifyListeners();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final loader = FontLoader('Inter Variable')
+      ..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(b.buffer)));
+    await loader.load();
+  });
+  late _Net signal, telegram;
+  late AppState app;
+  late FollowedTopics topics;
+  late ListPhone phone;
+
+  setUp(() {
+    Net.instance.id = 'this-device';
+    app = AppState();
+    ChatLinks.reset(app);
+    MergedChats.reset();
+    topics = FollowedTopics(app);
+    signal = _Net('signal', 'Signal', 'Jo', true)..listStore = app;
+    telegram = _Net('telegram', 'Telegram', 'Maya', false)..listStore = app;
+    Inbox.instance = Inbox.of([signal, telegram]);
+    phone = ListPhone([ListPhone.conversation(1, '@jo', _before, name: 'Jo', unread: true)])..install();
+    phone.messages[1] = [
+      {'id': 1, 'kind': 'sms', 'address': '@jo', 'body': _before, 'date': _now.millisecondsSinceEpoch, 'outgoing': true, 'state': 'sent'},
+    ];
+  });
+
+  tearDown(() {
+    Inbox.instance = null;
+    ChatLinks.reset();
+    MergedChats.reset();
+    Net.instance.id = null;
+  });
+
+  Future<TopicChange> confirm(TopicRef a, TopicRef b) async {
+    expect(await topics.attach(_name, b), isTrue);
+    expect(await topics.attach(_name, a), isTrue);
+    expect(await topics.attach(_name, a), isTrue);
+    expect(topics.all.single.refs.map((r) => r.id), [a.id, b.id]);
+    expect(topics.all.single.change, isNull);
+    expect(await topics.confirm(_name, b, a), isFalse);
+    expect(await topics.confirm(_name, a, b), isTrue);
+    return topics.all.single.change!;
+  }
+
+  test('private local Uplink and linked refs resolve in order without marking read or storing quotes', () async {
+    final earlier = await FollowedTopics.readText(1, 'sms:1');
+    final change = await confirm(earlier!.ref, telegram.source!.ref);
+    expect((await topics.destination(_name, change, to: earlier.ref))!.destination, 'Jo · Uplink');
+    expect(phone.conversations.single['unread'], isTrue);
+    expect(phone.asked, isEmpty);
+    expect(telegram.reads + telegram.loads + telegram.sends, 0);
+    final raw = app.withPrefix('local_topics_').values.single;
+    expect(raw, contains(_name));
+    for (final secret in [_before, _after, 'Jo', 'Maya', 'account-one', '@jo']) {
+      expect(raw, isNot(contains(secret)));
+    }
+    phone.conversations.single['muted'] = true;
+    expect(await topics.destination(_name, change, to: earlier.ref), isNull);
+    phone.messages[1] = [];
+    phone.conversations.single['muted'] = false;
+    expect(await topics.resolve(earlier.ref), isNull);
+  });
+
+  test('stale drafts fail after edits, deletion, account change or removing a reference', () async {
+    final a = signal.source!.ref;
+    final b = telegram.source!.ref;
+    final change = await confirm(a, b);
+    expect((await topics.destination(_name, change, to: a))!.network, signal);
+    telegram.edit = 'Could we do nine?';
+    expect((await topics.resolve(b))!.ref.revision, isNot(b.revision));
+    expect(await topics.destination(_name, change, to: a), isNull);
+    expect(await topics.confirm(_name, a, b), isFalse);
+    telegram.edit = null;
+    signal.stableId = 'different-account';
+    expect(await topics.destination(_name, change, to: a), isNull);
+    signal.stableId = 'account-one';
+    telegram.gone = true;
+    expect(await topics.resolve(b), isNull);
+    expect(await topics.destination(_name, change, to: a), isNull);
+    telegram.gone = false;
+    Net.instance.id = 'another-device';
+    expect(topics.all, isEmpty);
+    expect(FollowedTopics(app).all, isEmpty);
+    expect(await topics.attach(_name, a), isFalse);
+    Net.instance.id = 'this-device';
+    topics.remove(_name, a);
+    expect(topics.all.single.change, isNull);
+    expect(await topics.destination(_name, change, to: a), isNull);
+    topics.remove(_name);
+    expect(topics.all, isEmpty);
+  });
+
+  test('mutes, disappearing sources, blocked senders, codes and disconnected accounts are gaps', () async {
+    final ref = telegram.source!.ref;
+    telegram.muted = true;
+    telegram.change();
+    expect(await topics.resolve(ref), isNull);
+    telegram.muted = false;
+    telegram.change();
+    telegram.disappearing = true;
+    expect(await topics.resolve(ref), isNull);
+    telegram.disappearing = false;
+    telegram.blocked = true;
+    expect(await topics.resolve(ref), isNull);
+    telegram.blocked = false;
+    telegram.edit = 'Your verification code is 123456';
+    expect(await topics.resolve(ref), isNull);
+    telegram.edit = null;
+    telegram.state = InboxState.unavailable;
+    expect(await topics.resolve(ref), isNull);
+  });
+
+  testWidgets('automatic matches are private, scoped to revisions and removed on mute or pause', (tester) async {
+    final first = await FollowedTopics.readText(1, 'sms:1');
+    expect(await topics.attach(_name, first!.ref), isTrue);
+    final engine = TopicSuggestions.of(app);
+    void listen() {}
+    engine.addListener(listen);
+    addTearDown(() => engine.removeListener(listen));
+    await settle(tester);
+    final change = engine.forTopic(_name).single;
+    expect(change.flag, 'Time and place');
+    expect(change.ref.provider, 'telegram');
+    expect(change.before!.version, first.ref.version);
+    expect(topics.all.single.refs, hasLength(1));
+    expect(topics.all.single.change, isNull);
+    expect(phone.conversations.single['unread'], isTrue);
+    expect(telegram.reads + telegram.loads + telegram.sends, 0);
+    topics.dismiss(_name, change.ref);
+    await settle(tester);
+    expect(engine.forTopic(_name), isEmpty);
+    expect(topics.snapshot, isNot(contains(_after)));
+    telegram.edit = 'North gate at 9 PM instead?';
+    telegram.change();
+    await settle(tester);
+    expect(engine.forTopic(_name).single.flag, isNull);
+    expect(await topics.confirm(_name, first.ref, change.ref, suggestion: true), isFalse);
+    telegram.edit = 'East gate at 19:00';
+    telegram.change();
+    await settle(tester);
+    expect(engine.forTopic(_name).single.flag, isNull);
+    telegram.edit = 'Soccer practice Friday at 8 PM';
+    telegram.change();
+    await settle(tester);
+    expect(engine.forTopic(_name), isEmpty);
+    telegram.edit = 'Friday’s show has been cancelled';
+    telegram.change();
+    await settle(tester);
+    expect(engine.forTopic(_name).single.flag, 'Plan');
+    telegram.muted = true;
+    telegram.change();
+    await settle(tester);
+    expect(engine.forTopic(_name), isEmpty);
+    telegram.muted = false;
+    telegram.disappearing = true;
+    telegram.change();
+    await settle(tester);
+    expect(engine.forTopic(_name), isEmpty);
+    telegram.disappearing = false;
+    telegram.change();
+    await settle(tester);
+    expect(engine.changeCount, 1);
+    topics.suggestions(_name, false);
+    await settle(tester);
+    expect(engine.forTopic(_name), isEmpty);
+    expect(FollowedTopics(app).named(_name)!.suggest, isFalse);
+    topics.suggestions(_name, true);
+    await settle(tester);
+    expect(engine.changeCount, 1);
+    Net.instance.id = 'other';
+    expect(engine.forTopic(_name), isEmpty);
+    expect(engine.changeCount, 0);
+  });
+
+  testWidgets('the foreground watcher notices a new Uplink message and a saved edit with the dashboard closed', (tester) async {
+    final engine = TopicSuggestions.of(app)..attach();
+    addTearDown(engine.detach);
+    telegram.gone = true;
+    await topics.attach(_name, signal.source!.ref);
+    await settle(tester);
+    expect(engine.forTopic(_name), isEmpty);
+    final pages = phone.lots.length;
+    phone.conversations.add(ListPhone.conversation(2, '@maya', _after, unread: true));
+    phone.messages[2] = [
+      {
+        'id': 2,
+        'kind': 'sms',
+        'address': '@maya',
+        'body': _after,
+        'date': _now.add(const Duration(minutes: 6)).millisecondsSinceEpoch,
+        'outgoing': false,
+        'state': 'received',
+      },
+    ];
+    Sms.instance.changes.add(2);
+    await settle(tester);
+    final change = engine.forTopic(_name).single;
+    expect(change.flag, 'Time and place');
+    expect(change.ref.provider, 'text');
+    expect(phone.lots, hasLength(pages), reason: 'A single arrival should only check the changed conversation.');
+    expect(phone.conversations.last['unread'], isTrue);
+    expect(await topics.confirm(_name, signal.source!.ref, change.ref, suggestion: true), isTrue);
+    await settle(tester);
+    expect(engine.changeCount, 0);
+    phone.messages[2]!.first['body'] = 'North gate at 8:45 PM';
+    Sms.instance.changes.add(2);
+    await settle(tester);
+    expect(engine.changeCount, 1);
+    expect(await topics.reviewEdit(_name, change.ref), isFalse);
+    final current = await topics.resolve(change.ref);
+    expect(await topics.reviewEdit(_name, current!.ref), isTrue);
+    await settle(tester);
+    expect(engine.changeCount, 0);
+    expect(topics.all.single.change, isNull);
+    expect(topics.snapshot, isNot(contains('8:45')));
+    topics.remove(_name);
+    await settle(tester);
+    expect(engine.forTopic(_name), isEmpty);
+  });
+
+  testWidgets('dates, equivalent clocks and a possible change from a confirmed baseline', (tester) async {
+    final engine = TopicSuggestions.of(app)..attach();
+    addTearDown(engine.detach);
+    signal.edit = 'Friday show at 8:15 PM, room 1';
+    telegram.edit = 'Friday show at 20:15 in room 1';
+    await topics.attach(_name, signal.source!.ref);
+    await settle(tester);
+    expect(engine.forTopic(_name).single.flag, isNull);
+    telegram.edit = 'Friday show at 8:15 AM, room 1';
+    telegram.change();
+    await settle(tester);
+    expect(engine.forTopic(_name).single.flag, 'Time');
+    telegram.edit = 'Show on Saturday at 8:15 PM, room 1';
+    telegram.change();
+    await settle(tester);
+    expect(engine.forTopic(_name).single.flag, 'Date');
+    final hit = engine.forTopic(_name).single;
+    expect(await topics.confirm(_name, hit.before!, hit.ref, suggestion: true), isTrue);
+    phone.messages[1]!.first.addAll({
+      'body': 'Show on Saturday at 8:15 PM, room 1',
+      'date': _now.add(const Duration(minutes: 12)).millisecondsSinceEpoch,
+    });
+    await settle(tester);
+    expect(engine.forTopic(_name).single.flag, isNull);
+    phone.messages[1]!.first['body'] = 'Show on Saturday at 8:15 PM, room 2';
+    Sms.instance.changes.add(1);
+    await settle(tester);
+    expect(engine.forTopic(_name).single.before!.version, hit.ref.version);
+    expect(engine.forTopic(_name).single.flag, 'Place');
+  });
+
+  testWidgets('the dashboard flags a change across chats, lets you dismiss it and accepts a newer revision', (tester) async {
+    await topics.attach(_name, signal.source!.ref);
+    await pumpScreen(tester, await loadSheet(tester), const FollowedTopicStrip(), app);
+    expect(find.text('1 possible change'), findsOneWidget);
+    expect(find.text(_after), findsNothing);
+    await tester.tap(find.text(_name));
+    await settle(tester);
+    expect(find.text('Possible change · Time and place'), findsOneWidget);
+    await tester.ensureVisible(find.text('Dismiss'));
+    await tester.tap(find.text('Dismiss'));
+    await settle(tester);
+    expect(find.text(_after), findsNothing);
+    telegram.edit = 'Friday show will have an encore';
+    telegram.change();
+    await settle(tester);
+    expect(find.text(telegram.edit!), findsOneWidget);
+    await tester.ensureVisible(find.text('Add to timeline'));
+    await tester.tap(find.text('Add to timeline'));
+    await settle(tester);
+    expect(topics.all.single.refs, hasLength(2));
+    expect(topics.all.single.change, isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
+  test('a timestamp links to the local call and can support a correction for a separately selected DM', () async {
+    final dir = Directory.systemTemp.createTempSync('follow-call');
+    CallRecorder.folderForTest = dir;
+    final room = VoiceChannel.make('The band');
+    Voice.instance.own = [room];
+    final recording = Recording(
+      id: 'rec-one',
+      path: '${dir.path}/show.mp4',
+      space: room.name,
+      seed: room.seed,
+      at: _now.subtract(const Duration(minutes: 13)),
+      seconds: 1500,
+      people: ['Maya'],
+    );
+    addTearDown(() {
+      Voice.instance.own = [];
+      CallRecorder.instance.delete(recording);
+      CallRecorder.folderForTest = null;
+      dir.deleteSync(recursive: true);
+    });
+    File(recording.path).createSync();
+    const line = SaidLine(
+      who: 'Maya',
+      start: Duration(minutes: 12, seconds: 8),
+      end: Duration(minutes: 12, seconds: 12),
+      text: 'Load-in at the east gate',
+    );
+    const later = SaidLine(
+      who: 'Maya',
+      start: Duration(minutes: 14),
+      end: Duration(minutes: 14, seconds: 5),
+      text: 'Meet at the north gate at 8:15 PM',
+    );
+    File('${dir.path}/show.transcript.json').writeAsStringSync(jsonEncode(const Transcript(lines: [line, later])));
+    CallRecorder.instance.keep(recording);
+    final call = TopicSource.moment(recording, line)!;
+    expect(call.via, 'Call · 12:08');
+    await topics.attach(_name, signal.source!.ref);
+    final engine = TopicSuggestions.of(app);
+    final scanned = Completer<void>();
+    void listen() {
+      if (!scanned.isCompleted && engine.forTopic(_name).isNotEmpty) scanned.complete();
+    }
+    engine.addListener(listen);
+    try {
+      await scanned.future.timeout(const Duration(seconds: 15));
+      final fromCall = engine.forTopic(_name).where((h) => h.ref.provider == 'call').toList();
+      expect(fromCall.first.flag, 'Time and place');
+      expect((await topics.resolve(fromCall.first.ref))!.via, 'Call · 14:00');
+      expect(fromCall.last.ref.version, call.ref.version);
+      expect(fromCall.last.flag, isNull, reason: 'Earlier context cannot override a newer plan.');
+      expect(engine.changeCount, 2);
+    } finally {
+      engine.removeListener(listen);
+    }
+    topics.remove(_name);
+    final change = await confirm(call.ref, telegram.source!.ref);
+    final jo = signal.source!.ref;
+    expect(await topics.destination(_name, change, to: jo), isNull);
+    expect(await topics.attach(_name, jo), isTrue);
+    expect((await topics.destination(_name, change, to: jo))!.network, signal);
+    final stored = app.withPrefix('local_topics_').values.single;
+    for (final text in [recording.path, room.seed, line.text, line.who]) {
+      expect(stored, isNot(contains(text)));
+    }
+    File(recording.path).deleteSync();
+    expect(await topics.resolve(call.ref), isNull);
+    expect(await topics.destination(_name, change, to: jo), isNull);
+  });
+
+  testWidgets('TL;DR opens the comparison without marking read and returns to the original Uplink message', (tester) async {
+    final earlier = (await FollowedTopics.readText(1, 'sms:1'))!;
+    await confirm(earlier.ref, telegram.source!.ref);
+    await pumpScreen(tester, await loadSheet(tester), const FollowedTopicStrip(), app, size: const Size(900, 720), theme: 'dark');
+    expect(find.text(_before), findsNothing);
+    await tester.tap(find.text(_name));
+    await settle(tester);
+    expect(phone.asked, isEmpty);
+    expect(telegram.reads + telegram.loads, 0);
+    expect(find.text(_before), findsOneWidget);
+    expect(find.text(_after), findsOneWidget);
+    expect(tester.getCenter(find.text(_before)).dx, lessThan(tester.getCenter(find.text(_after)).dx));
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/topics/desktop.png');
+    await tester.tap(find.text('Open original').first);
+    await settle(tester);
+    final thread = tester.widget<ThreadScreen>(find.byType(ThreadScreen));
+    expect(thread.thread, 1);
+    expect(thread.showMessage, 'sms:1');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('Friday’s show opens the exact Signal composer with only the typed correction', (tester) async {
+    final sheet = await loadSheet(tester);
+    final person = ChatLinks.instance.link('signal:chat', 'telegram:chat');
+    final merged = MergedChats.instance;
+    await pumpScreen(
+      tester,
+      sheet,
+      Builder(
+        builder: (context) {
+          final sent = merged.shownMessages(person).firstWhere((m) => m.mine);
+          final choice = followInboxChoice(context, merged, person, sent)!;
+          return GestureDetector(onTap: choice.onPress, child: Text(choice.label));
+        },
+      ),
+      app,
+      size: const Size(360, 800),
+    );
+
+    Future<void> tap(String label) async {
+      final target = find.text(label).first;
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await settle(tester);
+    }
+
+    await tap('Follow this topic');
+    await tester.enterText(find.byType(EditableText), _name);
+    await tap('Save topic');
+    expect(topics.all.single.refs.single.provider, 'signal');
+    openFollowedTopics(tester.element(find.text('Follow this topic')), name: _name);
+    await settle(tester);
+    expect(find.text(_before), findsWidgets);
+    expect(find.text(_after), findsWidgets);
+    expect(find.text('Possible change · Time and place'), findsOneWidget);
+    expect(topics.all.single.refs, hasLength(1));
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/topics/review.png');
+    await tap('Confirm change');
+    expect(topics.all.single.refs, hasLength(2));
+    expect(topics.all.single.change, isNotNull);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/topics/phone.png');
+    await tap('Draft update');
+    expect(signal.loads + telegram.loads + signal.reads + telegram.reads, 0);
+    const update = 'North gate at 8:15 PM';
+    await tester.enterText(find.byType(EditableText), update);
+    await settle(tester);
+    await tap('Open draft for Jo · Signal');
+    final page = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+    expect(page.network, same(signal));
+    expect(page.chatId, 'chat');
+    expect(page.draft, update);
+    expect(find.text(update), findsOneWidget);
+    expect(find.text(_after), findsNothing);
+    expect(signal.sends + telegram.sends + telegram.reads, 0);
+    telegram.gone = true;
+    telegram.change();
+    await settle(tester);
+    expect(await page.validateDraft!(), isFalse);
+    expect(find.byType(InboxChatScreen), findsNothing);
+    expect(find.text(update), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+}

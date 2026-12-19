@@ -238,6 +238,13 @@ void main() {
     td.say({'@type': 'updateNewMessage', 'message': {'id': 77, 'chat_id': 10, 'is_outgoing': true, 'date': 1763200100, 'can_be_deleted_for_all_users': true, 'content': {'@type': 'messageText', 'text': {'text': 'oops'}}}});
     await settle();
     final oops = tg.messagesOf('10').single;
+    expect(tg.topicAccountFor('10', oops.id), '1');
+    td.say({'@type': 'updateChatMessageAutoDeleteTime', 'chat_id': 10, 'message_auto_delete_time': 600});
+    await settle();
+    expect(tg.topicAccountFor('10', oops.id), isNull);
+    td.say({'@type': 'updateChatMessageAutoDeleteTime', 'chat_id': 10, 'message_auto_delete_time': 0});
+    await settle();
+    expect(tg.topicAccountFor('10', oops.id), '1');
     expect(tg.canDeleteForEveryone('10', oops), isTrue);
     await tg.deleteMessage('10', '77', forEveryone: true);
     final dm = td.sent.lastWhere((r) => r['@type'] == 'deleteMessages');

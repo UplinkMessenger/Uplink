@@ -4,7 +4,6 @@ import 'dart:io';
 import '../platform_info.dart';
 import '../files/received_file.dart';
 
-import 'package:flutter/services.dart' show MethodChannel;
 
 import '../app_state.dart';
 import '../desktop/store.dart';
@@ -86,6 +85,14 @@ class Matrix extends InboxNetwork with HelperWatch {
 
   /// This account's user id (@me:server), once signed in.
   String? get userId => _me;
+
+  @override
+  String? topicAccountFor(String chat, String message) {
+    final room = _rooms[chat];
+    if (room == null || room['invite'] == true) return null;
+    final row = _messages[chat]?.where((m) => m['id'] == message).firstOrNull;
+    return row == null || row['undecryptable'] == true ? null : _me;
+  }
 
   /// Whether the recovery key has signed this device ([unlock]).
   bool get verified => _verified;

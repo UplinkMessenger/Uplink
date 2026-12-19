@@ -63,6 +63,8 @@ import '../voice/channels.dart';
 import '../voice/voice.dart' show VoiceChannel, SpaceKind;
 import '../vpn/vpn.dart';
 import 'common.dart';
+import 'followed_topics.dart';
+import '../followed_topics.dart' show FollowedTopics;
 import 'skeleton.dart' show SkeletonPicture;
 import 'circles/circle_face.dart' show CircleFace;
 import 'circles/circle_list.dart' show CircleBanner;
@@ -400,6 +402,11 @@ class CommandPaletteState extends State<CommandPalette> {
     PaletteRow key(KeyCommand c, LucideIcon icon) => row('key:${c.name}', keyCommandLabel(c), icon, () => shell.runCommand(c), on: c);
 
     final out = <PaletteRow>[row('do:new-message', 'New message'.t, Lucide.messageSquarePlus, shell.compose, keywords: 'New chat'.t)];
+    if (FollowedTopics.owner != null) {
+      final topics = FollowedTopics(AppState.of(context));
+      out.add(row('do:topics', 'Followed topics'.t, Lucide.bookmark, () => openFollowedTopics(shell.context, store: topics),
+          keywords: ['TL;DR', for (final t in topics.all) t.name].join(' ')));
+    }
     if (list != null) {
       // What the Mark all read key runs, with how many it would read: listed, but not run, with nothing unread.
       final unread = list.unreadShown;

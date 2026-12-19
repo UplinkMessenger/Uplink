@@ -25,6 +25,7 @@ import '../voice/recorder.dart';
 import '../voice/scribe.dart';
 import '../voice/voice.dart';
 import 'common.dart';
+import 'followed_topics.dart';
 import 'recording_float.dart' show showRecordingMixer, showRecordingPlayback;
 import 'video_screen.dart';
 import '../l10n/words.dart';
@@ -311,7 +312,11 @@ class TranscriptScreen extends StatelessWidget implements UsagePage {
                 Padding(
                   padding: EdgeInsets.only(bottom: t.space(3)),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${l.who} · ${Transcript.clock(l.start)}', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-3'))),
+                    Row(children: [
+                      Expanded(child: Text('${l.who} · ${Transcript.clock(l.start)}', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-3')))),
+                      if (space != null && r.people.isNotEmpty)
+                        IconTap(icon: Lucide.bookmark, label: 'Follow this topic', onPressed: () => followMoment(context, r, l)),
+                    ]),
                     SizedBox(height: t.space(1)),
                     Text(l.text, style: pageText(t, t.fontSize('md'))),
                   ]),

@@ -179,6 +179,8 @@ void main() {
     expect((sent['to'], sent['text']), ('aci-jo', 'on my way'));
     final mine = s.messagesOf('aci-jo').last;
     expect((mine.id, mine.mine, mine.state), ('1763200500000', true, 'sent'));
+    expect(s.topicAccountFor('aci-jo', mine.id), 'aci-me');
+    expect(s.topicAccountFor('aci-jo', '1763200000000'), isNull, reason: 'Inbound timer is unknown');
 
     await s.markRead('aci-jo');
     final read = helper.asked.lastWhere((r) => r['op'] == 'read');
@@ -264,9 +266,10 @@ void main() {
     helper.event({'ev': 'linked', 'aci': 'aci-me', 'number': '+15550100199'});
     await settle();
     const gid = 'R3JvdXAtd2Vla2VuZC1jcmV3LWlkLTAwMDAwMDAwMDA=';
-    helper.event({'ev': 'message', 'chat': gid, 'group': true, 'from': 'aci-jo', 'name': 'Jo Park', 'ts': 1763300000000, 'text': 'tent is packed'});
+    helper.event({'ev': 'message', 'chat': gid, 'group': true, 'from': 'aci-jo', 'name': 'Jo Park', 'ts': 1763300000000, 'text': 'tent is packed', 'durable_text': true});
     await settle();
     expect(s.chats.single.title, 'Signal group', reason: 'nothing known of it yet');
+    expect(s.topicAccountFor(gid, '1763300000000'), 'aci-me');
 
     // The helper tells its name as soon as it has looked it up.
     helper.event({'ev': 'group', 'id': gid, 'title': 'Hiking crew', 'members': ['aci-jo'], 'avatar': null});

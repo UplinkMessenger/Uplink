@@ -1290,6 +1290,10 @@ func messageMap(c *whatsmeow.Client, evt *events.Message, past bool) map[string]
 		"ev": "message", "chat": chat, "group": info.IsGroup, "id": info.ID, "from": from, "name": name,
 		"mine": info.IsFromMe, "ts": info.Timestamp.UnixMilli(), "text": text, "media": media,
 	}
+	// Only plain, non-expiring text is eligible for local topic suggestions.
+	// History may contain the unwrapped content without its original envelope.
+	m["durable_text"] = !past && !evt.IsEphemeral && !evt.IsViewOnce && ctxInfo.GetExpiration() == 0 &&
+		(msg.GetConversation() != "" || (msg.GetExtendedTextMessage() != nil && !msg.GetExtendedTextMessage().GetViewOnce()))
 	if past {
 		m["history"] = true
 	}

@@ -64,6 +64,8 @@ import 'files_space/file_badge.dart' show FileBadge;
 import 'text_attachment.dart';
 import 'boned.dart';
 import 'common.dart';
+import 'followed_topics.dart';
+import '../followed_topics.dart' show FollowedTopics;
 import 'synced_draft.dart';
 import 'snooze_ui.dart';
 import '../snooze.dart';
@@ -122,7 +124,9 @@ import 'text_select_gestures.dart';
 
 /// One conversation: its messages oldest at the top, newest by the composer.
 class ThreadScreen extends StatefulWidget implements UsagePage {
-  const ThreadScreen({super.key, required this.thread, required this.people, this.draft, this.onExpand, this.earlier = false});
+  const ThreadScreen({super.key, required this.thread, required this.people, this.draft, this.onExpand, this.earlier = false, this.showMessage, this.validateDraft});
+  final String? showMessage;
+  final Future<bool> Function()? validateDraft;
   final int thread;
   final List<Person> people;
   final String? draft;
@@ -352,6 +356,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Where a message scheduled from Send goes (lib/ui/schedule_ui.dart): this group of friends, or these people by
   /// text (to a friend by the app's routes where one is up, as Send does); none in a group that can't be written to.
   ScheduleTarget? get _scheduleTarget {
+    if (widget.validateDraft != null) return null;
     if (_people.isEmpty) return null;
     final who = _people.map((p) => p.label).join(', ');
     if (_isGhost) return _closed != null ? null : (kind: 'group', target: _ghost?.id ?? _groupId!, who: who);
@@ -398,10 +403,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // put away it is not (lib/app_seen.dart), and is read on coming back ([didChangeAppLifecycleState]).
     Sms.instance.setOpenThread(AppSeen.inFront ? widget.thread : null);
     // Opened from a snoozed message's notification (lib/main.dart): that message, once the messages are read.
-    _showOnLoad = Snoozed.instance.takeShow(Snoozed.text(widget.thread));
+    _showOnLoad = widget.showMessage ?? Snoozed.instance.takeShow(Snoozed.text(widget.thread));
     Snoozed.instance.showRequests.addListener(_revealRequested);
     // A reply pressed on a TL;DR card (lib/composer_handoff.dart): written in, to send or change.
-    final handed = ComposerHandoff.take('text:${widget.thread}');
+    final handed = widget.showMessage == null ? ComposerHandoff.take('text:${widget.thread}') : null;
     if (handed != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _writeIn(handed) : null);
     _load(markRead: AppSeen.inFront);
     TipBook.instance.addListener(_tipsChanged);
@@ -428,7 +433,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       // Told as typing to a friend, or a group of friends (lib/typing.dart), but not while a sent one is changed.
       if (!_restoringDraft) _typingOut.changed(_editing == null ? _text.text : '');
       // What is typed and not sent is kept for this conversation, a moment after the typing stops.
-      if (_editing != null) return;
+      if (_editing != null || widget.validateDraft != null) return;
       _draftSave?.cancel();
       _draftSave = Timer(const Duration(milliseconds: 500), () => Sms.instance.setDraft(widget.thread, _text.text));
     });
@@ -455,7 +460,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // Leaving the conversation: a recording under way is thrown away, and whatever is playing stops.
     if (_recordingLimit != null) Sms.instance.cancelVoice().catchError((_) {});
     Sms.instance.stopVoice().catchError((_) {});
-    if (_editing == null) Sms.instance.setDraft(widget.thread, _text.text);
+    if (_editing == null && widget.validateDraft == null) Sms.instance.setDraft(widget.thread, _text.text);
     _typingOut.dispose();
     // The spot itself was kept by the arrow (JumpToLatest) as it went; how many messages it took to get there goes with it.
     ScrollMemory.hold(_spot, _limit);
@@ -604,7 +609,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// How many of the newest messages are held. A conversation opens on its newest [_opening], which is several
   /// screens of them, and takes [_step] more each time the reader nears the oldest held (Matt, 2026-11-13: "load by
   /// most recent first so that things are faster"). Before this it held the newest 300 and no way to the rest.
-  late int _limit = math.max(_opening, ScrollMemory.of(_spot)?.held ?? 0);
+  late int _limit = math.max(widget.showMessage == null ? _opening : FollowedTopics.textLimit, ScrollMemory.of(_spot)?.held ?? 0);
   static const _opening = 120;
   static const _step = 300;
 
@@ -868,6 +873,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _shortcodes.finishFaces();
     final typed = _text.text.trim();
     if ((typed.isEmpty && _attachments.isEmpty) || _sending) return;
+    if (widget.validateDraft case final check?) {
+      _sending = true;
+      final valid = await check();
+      _sending = false;
+      if (!mounted || typed != _text.text.trim()) return;
+      if (!valid) {
+        toast(context, 'This update is out of date. Review the topic again.');
+        return;
+      }
+    }
     final to = _people.map((p) => p.address).toList();
     if (to.isEmpty) return;
     final files = List<String>.of(_attachments);
@@ -882,7 +897,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _text.clear();
     _attachments.clear();
     _draftSave?.cancel();
-    Sms.instance.setDraft(widget.thread, '');
+    if (widget.validateDraft == null) Sms.instance.setDraft(widget.thread, '');
     try {
       await Analytics.instance.submitMessage(usage, () async {
         // To a friend, words alone go by the app's routes where one that costs nothing is up, and are kept with the
@@ -1327,6 +1342,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (m.notice == null) ..._plugins.message(context, m),
       // Snooze this one message (GMFB-36): back pinned at the top of this conversation at its time.
       if (m.notice == null) snoozeMessageChoice(context, chat: Snoozed.text(widget.thread), id: m.key, title: _titleNow, words: m.body.isEmpty ? 'A picture or a file' : FileCard.preview(m.body)),
+      ?followTextChoice(context, widget.thread, m),
       // Report (GMFB-40): someone else's message, in a chat by username or a group of friends.
       if (_reportable && !m.outgoing && m.notice == null) Choice('Report', Lucide.flag, () => _report(m)),
       if (Sms.can('deleteMessage'))
@@ -1958,6 +1974,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         child: ChatRail(
           controller: _scroll,
           chat: _spot,
+          follow: (id) => followTextChoice(context, widget.thread, msgs.where((m) => m.key == id).firstOrNull),
           marks: [
             for (final m in msgs)
               RailMark(

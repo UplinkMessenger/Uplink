@@ -1530,7 +1530,7 @@ func message(c *signalmeow.Client, chat string, group bool, sender uuid.UUID, dm
 	m := map[string]any{
 		"chat": chat, "group": group, "from": sender.String(), "name": name,
 		"mine": sender == c.Store.ACI, "ts": dm.GetTimestamp(), "text": dm.GetBody(), "media": media,
-		"mentions": mentionsOf(dm),
+		"mentions": mentionsOf(dm), "durable_text": durableText(dm),
 	}
 	if q := dm.GetQuote(); q != nil {
 		author, _ := signalmeow.ParseStringOrBinaryUUID(q.GetAuthorAci(), q.GetAuthorAciBinary())
