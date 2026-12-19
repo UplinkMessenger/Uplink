@@ -104,7 +104,7 @@ class TorChip extends StatelessWidget {
                 height: side,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: t.color(press.pressed ? 'app-paper-3' : 'app-paper-2'),
+                  color: t.color(press.pressed || press.hovered ? 'app-paper-3' : 'app-paper-2'),
                   border: Border.all(color: warns ? hue.withValues(alpha: 0.6) : t.color('app-rule')),
                 ),
                 alignment: Alignment.center,

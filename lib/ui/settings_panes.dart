@@ -44,6 +44,8 @@ import '../custom_theme.dart';
 import '../looks.dart';
 import '../sms.dart';
 import '../sounds.dart';
+import 'settings_sound_previews.dart';
+import 'message_banner.dart' show NoticeWords;
 import 'background_picker.dart';
 import '../desktop/platform.dart' show computerWord;
 import 'profile_card.dart' show ProfileFace;
@@ -151,7 +153,7 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     if (FeatureHome.presence.pages.any(each.containsKey))
       folder('presence', 'Presence', Lucide.userRound, 'me', FeatureHome.presence.pages.toList()),
     folder('conversations', 'Messages', LucideMore.messageCircle, 'preferences', ['messages', 'receipts', 'archived', ...FeatureHome.messages.pages], inline: {'messages', 'receipts'}),
-    folder('alerts', each.containsKey('notifications') ? 'Notifications & sounds' : 'Sounds', Lucide.bell, 'preferences', ['notifications', 'sounds'], inline: {'notifications', 'sounds'}),
+    folder('alerts', 'Notifications & sounds', Lucide.bell, 'preferences', ['notifications', 'sounds'], inline: {'notifications', 'sounds'}),
     SettingsSection(id: voice.id, label: voice.english, icon: voice.icon, hue: voice.hue, group: voice.group,
       when: voice.when, summary: voice.summary, page: (context, model) => [
         ...settingsPartsPage(context, model, [for (final p in callFeatures) if (settingsHere(p, model)) p]),
@@ -1032,14 +1034,41 @@ List<Widget> _effects(BuildContext context, SettingsModel m) {
 
 // --- Sounds -----------------------------------------------------------------------------------------------------------
 
-/// The app's sounds (lib/sounds.dart): on or off, the two loud ones to hear, and how loud the rest are (Matt,
-/// 2026-11-16: "for most UI sounds (outside of calling and new messages) play them at 33% volume by default"). One
-/// sound for each thing, the Satellite HUD set (2026-11-30): nothing to pick between.
+SettingRow _previewSwitch(AppState app) => SettingRow(
+  label: 'Message previews',
+  hint: app.flag('notif_preview') ? null : const Tr('The sender’s name stays visible.'),
+  control: GlacierSwitch(checked: app.flag('notif_preview'), onCheckedChange: (v) => app.setFlag('notif_preview', v), ariaLabel: 'Message previews'),
+);
+
+List<SettingRow> _activitySwitches(AppState app) => [
+  // Matt, 2026-11-19: "Add mentions support to spaces and circles with the @user prefix".
+  SettingRow(
+    label: 'Mentions in spaces',
+    control: GlacierSwitch(checked: app.flag('notif_mentions'), onCheckedChange: (v) => app.setFlag('notif_mentions', v), ariaLabel: 'Mentions in spaces'),
+  ),
+  // Matt, 2026-11-19: "add join notifications for memebers in circles".
+  SettingRow(
+    label: 'Joins in circles',
+    control: GlacierSwitch(checked: app.flag('notif_joins'), onCheckedChange: (v) => app.setFlag('notif_joins', v), ariaLabel: 'Joins in circles'),
+  ),
+];
+
 List<Widget> _sounds(BuildContext context, SettingsModel m) {
   final s = Sounds.instance;
   final t = context.tokens;
   final quiet = pluginPages().where((p) => p.id == 'plugin-quiet' && settingsHere(p, m)).firstOrNull;
   return [
+    if (Sms.remote) ...[
+      _NotificationSample(showMessage: m.app.flag('notif_preview')),
+      PaneSection(title: 'Notifications', children: [
+        _previewSwitch(m.app),
+        ..._activitySwitches(m.app),
+        SettingRow(
+          label: 'In-app notifications',
+          control: GlacierSwitch(checked: m.app.flag('notif_island'), onCheckedChange: (v) => m.app.setFlag('notif_island', v), ariaLabel: 'In-app notifications'.t),
+        ),
+      ]),
+    ],
     PaneSection(title: 'Sounds', children: [
       SettingRow(
         label: 'In-app sounds',
@@ -1047,6 +1076,7 @@ List<Widget> _sounds(BuildContext context, SettingsModel m) {
       ),
       if (s.on) SettingRow(
         label: 'Other sounds',
+        hint: const Tr('Other sounds are relative to new messages and ringing.'),
         layout: SettingRowLayout.adaptive,
         control: Row(children: [
           Expanded(child: VolumeSlider(value: s.quiet / 100, max: 1, label: 'Loudness of the other sounds', onChanged: (x) => s.setQuiet((x * 100).round()))),
@@ -1061,15 +1091,7 @@ List<Widget> _sounds(BuildContext context, SettingsModel m) {
           onPress: () => _openSection(context, m, quiet.id),
         ),
     ]),
-    if (s.on) PaneSection(
-      title: 'Preview sounds',
-      footer: const Tr('Other sounds are relative to new messages and ringing.'),
-      children: [
-        if (!Sms.browser) SettingRow(icon: _icon(Lucide.play), label: 'New message', onPress: () => s.play(UiSound.messageIn)),
-        SettingRow(icon: _icon(Lucide.play), label: 'Ringing', onPress: () => s.play(UiSound.ringIn)),
-        SettingRow(icon: _icon(Lucide.play), label: 'Mute', onPress: () => s.play(UiSound.mute)),
-      ],
-    ),
+    if (s.on) const SoundPreviews(),
   ];
 }
 
@@ -1350,25 +1372,12 @@ List<Widget> _notifications(BuildContext context, SettingsModel m) {
     PaneSection(
       title: 'Notifications',
       children: [
-        SettingRow(
-          label: 'Message previews',
-          hint: app.flag('notif_preview') ? null : const Tr('The sender’s name stays visible.'),
-          control: GlacierSwitch(checked: app.flag('notif_preview'), onCheckedChange: (v) => app.setFlag('notif_preview', v), ariaLabel: 'Message previews'),
-        ),
+        _previewSwitch(app),
         SettingRow(
           label: 'Copy code button',
           control: GlacierSwitch(checked: app.flag('notif_code'), onCheckedChange: (v) => app.setFlag('notif_code', v), ariaLabel: 'Copy code button'),
         ),
-        // Matt, 2026-11-19: "Add mentions support to spaces and circles with the @user prefix".
-        SettingRow(
-          label: 'Mentions in spaces',
-          control: GlacierSwitch(checked: app.flag('notif_mentions'), onCheckedChange: (v) => app.setFlag('notif_mentions', v), ariaLabel: 'Mentions in spaces'),
-        ),
-        // Matt, 2026-11-19: "add join notifications for memebers in circles".
-        SettingRow(
-          label: 'Joins in circles',
-          control: GlacierSwitch(checked: app.flag('notif_joins'), onCheckedChange: (v) => app.setFlag('notif_joins', v), ariaLabel: 'Joins in circles'),
-        ),
+        ..._activitySwitches(app),
         if (!StoreBuild.on)
           SettingRow(
             label: 'Android alerts', icon: _icon(Lucide.smartphone),
@@ -1408,27 +1417,34 @@ class _NotificationSample extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final sounds = Sounds.instance;
     return Semantics(
       liveRegion: true,
       label: 'Message previews'.t,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
-        decoration: BoxDecoration(color: t.isDark ? const Color(0xff101010) : t.color('app-paper-2'), borderRadius: BorderRadius.circular(10), border: Border.all(color: t.color('app-rule'))),
-        child: Container(
         key: const ValueKey('settings-notification-preview'),
-        decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(10), border: Border.all(color: t.color('app-rule'))),
-        padding: const EdgeInsets.all(14),
-        child: Row(children: [
-          const ProfileFace(name: 'Maya', size: 34),
-          const SizedBox(width: 11),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Maya Chen', style: pageText(t, 14, weight: 'semibold')),
-            Text(showMessage ? 'The desktop version is ready.'.t : 'New message'.t, style: pageText(t, 14)),
-          ])),
-          const SizedBox(width: 10),
-          Text('now'.t, style: pageText(t, 12, color: t.color('app-ink-3'))),
-        ]),
+        padding: EdgeInsets.all(t.space(4)),
+        decoration: BoxDecoration(
+          color: t.color('app-paper-2'),
+          borderRadius: BorderRadius.circular(t.radius('lg')),
+          border: Border.all(color: t.color('app-rule')),
         ),
+        child: Row(children: [
+          ProfileFace(name: 'Maya', size: 38, ground: t.color('app-paper-3')),
+          SizedBox(width: t.space(3)),
+          Expanded(child: NoticeWords(title: 'Maya Chen', body: showMessage ? 'The desktop version is ready.'.t : 'New message'.t)),
+          if (sounds.on && sounds.enabled(UiSound.messageIn))
+            ValueListenableBuilder(
+              valueListenable: sounds.previewing,
+              builder: (context, playing, _) => IconTap(
+                key: const ValueKey('notification-sample-play'),
+                label: '${'Preview'.t} ${'New message'.t}',
+                icon: playing == UiSound.messageIn ? Lucide.square : Lucide.volume2,
+                onPressed: () => sounds.preview(UiSound.messageIn),
+                filled: true,
+              ),
+            ),
+        ]),
       ),
     );
   }

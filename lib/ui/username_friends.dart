@@ -191,26 +191,27 @@ class _Row extends StatelessWidget {
             decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('app-paper-3')),
             child: Center(child: AppIcon(icon ?? Lucide.userPlus, size: 18, color: t.color('app-ink'))),
           );
-    final body = Padding(
-      padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
-      child: Row(children: [
-        face,
-        SizedBox(width: t.space(3)),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
-            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-          ]),
-        ),
-        if (trailing != null) ...[SizedBox(width: t.space(2)), trailing!],
-      ]),
-    );
-    if (onPress == null) return onMenu == null ? body : GestureDetector(behavior: HitTestBehavior.translucent, onLongPress: onMenu, onSecondaryTap: onMenu, child: body);
+    final vertical = t.space(2) + 2;
+    final body = Row(children: [
+      face,
+      SizedBox(width: t.space(3)),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
+          Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+        ]),
+      ),
+      if (trailing != null) ...[SizedBox(width: t.space(2)), trailing!],
+    ]);
+    if (onPress == null) {
+      final plain = Padding(padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: vertical), child: body);
+      return onMenu == null ? plain : GestureDetector(behavior: HitTestBehavior.translucent, onLongPress: onMenu, onSecondaryTap: onMenu, child: plain);
+    }
     return GlacierPressable(
       onPressed: onPress,
       onLongPress: onMenu ?? onPress,
       semanticLabel: '$title, $sub',
-      builder: (context, state) => ColoredBox(color: state.pressed || state.hovered ? t.color('app-paper-2') : const Color(0x00000000), child: body),
+      builder: (context, state) => insetRow(t, state, vertical: vertical, child: body),
     );
   }
 }
@@ -231,7 +232,7 @@ class _Pill extends StatelessWidget {
       semanticLabel: label,
       builder: (context, state) => AnimatedOpacity(
         duration: const Duration(milliseconds: 120),
-        opacity: onPress == null ? 0.5 : (state.pressed ? 0.8 : 1),
+        opacity: onPress == null ? 0.5 : state.buttonOpacity(),
         child: Container(
           constraints: BoxConstraints(minHeight: t.lenOf('2.1rem')),
           padding: EdgeInsets.symmetric(horizontal: t.space(3)),

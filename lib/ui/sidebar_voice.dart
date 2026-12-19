@@ -28,6 +28,25 @@ class SidebarVoicePerson {
 class SidebarVoicePeople extends StatelessWidget {
   const SidebarVoicePeople({super.key, required this.prefix, required this.people, required this.total, this.session, this.listening, this.extra});
 
+  /// The participant list opens one channel. Keep its highlight under the
+  /// channel name, leaving room for the speaking rings around each avatar.
+  static Widget surface(Tokens t, PressState state, Widget people) => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      PositionedDirectional(
+        start: SidebarSpaceRow.nameInset(t) - 10,
+        end: t.graphite ? 11 : t.space(2),
+        top: 1,
+        bottom: t.space(1) + 1,
+        child: DecoratedBox(decoration: BoxDecoration(
+          color: state.hovered || state.pressed || state.focused ? t.color('glacier-hover') : null,
+          borderRadius: BorderRadius.circular(t.radius('md')),
+        )),
+      ),
+      people,
+    ],
+  );
+
   static const most = 12;
   static double faceOf(Tokens t) => (t.graphite ? t.lenOf('1.4375rem') : 32.0) * sidebarSpaceScale;
   final String prefix;

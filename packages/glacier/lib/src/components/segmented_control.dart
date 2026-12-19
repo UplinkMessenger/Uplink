@@ -315,8 +315,12 @@ class _GlacierSegmentedControlState extends State<GlacierSegmentedControl> with 
           pressScale: PressScale.chip,
           focusNode: _nodes[index],
           excludeSemantics: true,
-          builder: (context, state) => SizedBox(
+          builder: (context, state) => Container(
             height: segmentHeight,
+            decoration: BoxDecoration(
+              color: state.hovered && !isSelected ? t.color('glacier-text').withValues(alpha: .08) : null,
+              borderRadius: BorderRadius.circular(radius),
+            ),
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: padding),
               child: Center(

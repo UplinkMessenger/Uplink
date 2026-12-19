@@ -176,7 +176,7 @@ class AssistantTasks extends StatelessWidget {
                       padding: const EdgeInsets.all(14),
                       child: Text(
                         'Open settings'.t,
-                        style: pageText(t, 14, weight: 'semibold', color: accent),
+                        style: pageText(t, 14, weight: 'semibold', color: accent).copyWith(decoration: state.hovered ? TextDecoration.underline : null),
                       ),
                     ),
                   ),

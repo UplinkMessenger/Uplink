@@ -316,7 +316,7 @@ extension _FileViews on _FilesSpaceScreenState {
               child: _Corner(
                 child: Padding(
                   padding: const EdgeInsets.all(6),
-                  child: AppIcon(Lucide.maximize, size: 15, color: t.color('app-ink')),
+                  child: AppIcon(Lucide.maximize, size: 15, color: t.color(state.hovered || state.pressed ? 'app-accent' : 'app-ink')),
                 ),
               ),
             ),

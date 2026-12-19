@@ -174,7 +174,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
             onPressed: ready ? _next : null,
             builder: (context, state) => Container(
               padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-              decoration: BoxDecoration(color: t.color(ready ? 'app-ink' : 'app-paper-3'), borderRadius: BorderRadius.circular(t.lenOf('1.2rem'))),
+              decoration: BoxDecoration(color: t.color(ready ? (state.hovered || state.pressed ? 'app-ink-2' : 'app-ink') : 'app-paper-3'), borderRadius: BorderRadius.circular(t.lenOf('1.2rem'))),
               child: Text('Next', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(ready ? 'app-paper' : 'app-ink-3'))),
             ),
           ),
@@ -194,7 +194,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
                   semanticLabel: 'Remove ${p.label}',
                   builder: (context, state) => Container(
                     padding: EdgeInsetsDirectional.fromSTEB(t.space(1), t.space(1), t.space(3), t.space(1)),
-                    decoration: BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(dialup ? 0 : t.lenOf('1rem'))),
+                    decoration: BoxDecoration(color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(dialup ? 0 : t.lenOf('1rem'))),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Avatar(people: [p], size: t.lenOf('1.5rem')),
                       SizedBox(width: t.space(2)),
@@ -298,23 +298,19 @@ class _ContactRow extends StatelessWidget {
     final t = context.tokens;
     return GlacierPressable(
       onPressed: onPress,
-      builder: (context, state) => ColoredBox(
-        color: state.pressed ? t.color('app-paper-2') : const Color(0x00000000),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
-          child: Row(children: [
-            Avatar(people: [person], size: t.lenOf('2.5rem')),
-            SizedBox(width: t.space(3)),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(person.name ?? person.address, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
-                if (person.name != null || line.isNotEmpty)
-                  Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-              ]),
-            ),
-            if (mark != null) ...[SizedBox(width: t.space(2)), mark!],
-          ]),
-        ),
+      builder: (context, state) => insetRow(t, state, vertical: t.space(2) + 2,
+        child: Row(children: [
+          Avatar(people: [person], size: t.lenOf('2.5rem')),
+          SizedBox(width: t.space(3)),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(person.name ?? person.address, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
+              if (person.name != null || line.isNotEmpty)
+                Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+            ]),
+          ),
+          if (mark != null) ...[SizedBox(width: t.space(2)), mark!],
+        ]),
       ),
     );
   }

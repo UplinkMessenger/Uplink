@@ -262,7 +262,7 @@ class _SoulsChipState extends State<SoulsChip> {
                 constraints: BoxConstraints(minWidth: side),
                 padding: EdgeInsets.symmetric(horizontal: widget.compact ? 0 : t.space(3)),
                 decoration: BoxDecoration(
-                  color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                  color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
                   borderRadius: BorderRadius.circular(side / 2),
                   border: Border.all(color: t.color('app-rule')),
                 ),
@@ -594,7 +594,7 @@ class _LockedLine extends StatelessWidget {
       key: pressKey,
       onPressed: onPressed,
       semanticLabel: pressLabel ?? what,
-      builder: (context, state) => line(state.pressed),
+      builder: (context, state) => line(state.pressed || state.hovered),
     );
   }
 }

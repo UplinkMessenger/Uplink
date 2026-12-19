@@ -1038,7 +1038,7 @@ class PluginsEntry extends StatelessWidget {
           scale: !t.graphite && state.pressed && !isBevelChrome(t) ? 0.985 : 1,
           child: DecoratedBox(
             position: DecorationPosition.foreground,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius), border: selected ? Border.all(color: t.color('app-ink'), width: 2) : null),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius), border: selected ? Border.all(color: t.color('app-ink'), width: 2) : state.hovered ? Border.all(color: t.color('app-ink-3')) : null),
             child: ExcludeSemantics(child: PluginsBand(plugins: [...featured, ...all.where((p) => !featured.contains(p))], added: added, line: pluginsLine(), wide: false, compact: true)),
           ),
         ),

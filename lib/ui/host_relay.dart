@@ -499,7 +499,7 @@ class InkButton extends StatelessWidget {
         radius: t.radius('md'),
         child: AnimatedOpacity(
           duration: t.duration('glacier-duration-fast'),
-          opacity: off ? 0.45 : (state.pressed ? 0.8 : 1),
+          opacity: off ? 0.45 : state.buttonOpacity(),
           child: Container(
             constraints: BoxConstraints(minHeight: t.space(10)),
             padding: EdgeInsets.symmetric(horizontal: t.space(4)),

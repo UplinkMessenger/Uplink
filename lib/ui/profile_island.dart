@@ -15,7 +15,7 @@ enum _Holds { nothing, me, call, said }
 ///   leaves those two out there: [_Peek.island]);
 /// - **in a call** that is not on the screen, the call: its name, its clock, who is talking, Mute and Leave
 ///   (lib/ui/voice_screen.dart's CallBanner in its island form; until now a bar of its own above the panel);
-/// - **a message that just came** ([IslandNotices]), who wrote and their newest line for [saidFor]; pressed, its
+/// - **a message that just came** ([IslandNotices]), who wrote and their newest line for [IslandNotices.duration]; pressed, its
 ///   conversation opens.
 ///
 /// Pressed comes before the call, and the call before a message: Mute and Leave are never taken away by one. Not
@@ -29,9 +29,6 @@ class _Island extends StatefulWidget {
 
   /// The call you are in, drawn for the island; null while it is on the screen itself, or under a page.
   final Widget? call;
-
-  /// How long a message that came is said.
-  static const saidFor = Duration(seconds: 6);
 
   @override
   State<_Island> createState() => _IslandState();
@@ -59,7 +56,6 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   IslandNotice? _said;
   IslandNotice? _saidDrawn;
   List<Person>? _saidPeople;
-  Timer? _saidTimer;
 
   /// The conversation open in the pane as last built: a message in it is on the screen already.
   int? _openThread;
@@ -101,7 +97,6 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
     CallFloat.instance.removeListener(_sync);
     IslandNotices.latest.removeListener(_onSaid);
     Me.instance.removeListener(_onMe);
-    _saidTimer?.cancel();
     _grow.dispose();
     _held.dispose();
     _status.dispose();
@@ -161,22 +156,24 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
     Buddies.instance.shareProfile();
   }
 
-  /// A message came: said for [_Island.saidFor], unless its conversation is the one open.
+  /// MessageBanner clears the shared notice when it expires or is read.
   void _onSaid() {
     final said = IslandNotices.latest.value;
-    if (said == null || !mounted || said.thread == _openThread) return;
-    _saidTimer?.cancel();
+    if (!mounted) return;
+    if (said == null || said.thread == null || said.thread == _openThread) {
+      if (_said != null) {
+        _said = null;
+        _sync();
+      }
+      return;
+    }
     _said = said;
     _saidDrawn = said;
     _saidPeople = said.people;
-    _saidTimer = Timer(_Island.saidFor, () {
-      _said = null;
-      _sync();
-    });
     // Whoever is in it, for their face, where the notice did not say; their letter until then, and where they can't
     // be read.
     if (said.people == null) {
-      unawaited(Sms.instance.people(said.thread).then((people) {
+      unawaited(Sms.instance.people(said.thread!).then((people) {
         if (mounted && identical(_said, said)) setState(() => _saidPeople = people);
       }).catchError((_) {}));
     }
@@ -188,14 +185,12 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
     final said = _said;
     if (said == null) return;
     final shell = AppShell.maybeOf(context);
-    _saidTimer?.cancel();
-    _said = null;
-    _sync();
+    IslandNotices.clear(said.key);
     try {
-      final people = _saidPeople ?? await Sms.instance.people(said.thread);
+      final people = _saidPeople ?? await Sms.instance.people(said.thread!);
       if (shell == null || !shell.mounted) return;
       shell.home();
-      shell.openThread(said.thread, people);
+      shell.openThread(said.thread!, people);
     } catch (_) {
       // A conversation that is no more (deleted since): nothing opens.
     }
@@ -313,32 +308,25 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
 
   /// A message that just came: whose it is and its newest line, as one thing to press.
   Widget _saidRow(Tokens t, IslandNotice said) {
-    const face = 28.0;
+    final app = AppState.of(context);
+    if (!app.flag('notif_island')) return const SizedBox.shrink();
+    final words = app.flag('notif_preview') ? said.said : 'New message'.t;
+    const face = 30.0;
     final people = _saidPeople;
     return GlacierPressable(
       key: const ValueKey('island-said'),
       onPressed: () => unawaited(_openSaid()),
-      semanticLabel: '${said.who}: ${said.said}. Open the conversation.',
+      semanticLabel: '${said.who}: $words. Open the conversation.',
       builder: (context, state) => GlacierFocusRing(
         visible: state.focused,
         child: Opacity(
-          opacity: state.pressed ? 0.7 : 1,
+          opacity: state.pressed ? 0.7 : state.hovered ? .92 : 1,
           child: Row(children: [
             // Their face as the list draws it; by their name alone until whoever is in the conversation is read.
             Avatar(people: people == null || people.isEmpty ? [Person(address: '', name: said.who)] : people, size: face, presence: false),
             SizedBox(width: t.space(2)),
             Expanded(
-              child: Text.rich(
-                TextSpan(children: [
-                  TextSpan(text: said.who, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
-                  const TextSpan(text: '  '),
-                  TextSpan(text: said.said.replaceAll('\n', ' ')),
-                ]),
-                key: const ValueKey('island-said-words'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')),
-              ),
+              child: NoticeWords(title: said.who, body: words, count: said.unread, compact: true),
             ),
           ]),
         ),
@@ -447,7 +435,6 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
                           child: ConstrainedBox(
                             constraints: BoxConstraints(maxHeight: math.max(t.lenOf('12rem'), screen.height - t.space(8))),
                             child: ClipRRect(
-                              // The popover's own corners (GlacierArrowGlass), so the banner meets its border all the way round.
                               borderRadius: BorderRadius.circular(t.radius('lg')),
                               child: SingleChildScrollView(
                                 child: _Peek(

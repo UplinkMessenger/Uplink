@@ -403,8 +403,7 @@ class AutomodHeldBar extends StatelessWidget {
           child: GlacierPressable(
             key: const ValueKey('automod-held-bar'),
             onPressed: () => push<void>(context, (_) => SpaceAutomodScreen(room: room)),
-            builder: (context, _) => Padding(
-              padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
+            builder: (context, state) => insetRow(t, state, vertical: t.space(2),
               child: Row(children: [
                 AppIcon(Lucide.circleAlert, size: 16, color: t.color('app-warn')),
                 SizedBox(width: t.space(2)),

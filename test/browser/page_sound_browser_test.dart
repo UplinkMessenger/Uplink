@@ -1,5 +1,5 @@
 // The app's sounds in a browser (lib/web/page_sound_web.dart, GMFB-168). Run in one:
-//   flutter test --platform chrome test/page_sound_browser_test.dart
+//   flutter test --platform chrome test/browser/page_sound_browser_test.dart
 // (on a computer it is passed over: it needs a page's Web Audio).
 @TestOn('browser')
 library;
@@ -68,6 +68,19 @@ void main() {
     await p.play(wav, loop: false);
     await _rest(900);
     expect(p.running, isFalse, reason: 'nothing plays, so no speaker is held');
+  });
+
+  test('previews play once and can be stopped early', () async {
+    if (!await _lets()) return markTestSkipped('this browser wants a press first');
+    final p = PageSound();
+    await p.play(_wav(100), loop: false, preview: true);
+    await _rest(500);
+    expect(p.running, isFalse);
+    await p.play(_wav(3000), loop: false, preview: true);
+    expect(p.running, isTrue);
+    p.stop();
+    await _rest(300);
+    expect(p.running, isFalse);
   });
 
   test('a ring goes on until it is stopped, and one stopped before it began never begins', () async {

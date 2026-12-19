@@ -3,7 +3,7 @@
 ///
 /// Most installs never see it: a new phone, a computer on its own and the app in a browser all start by choosing a
 /// username (lib/standalone/welcome.dart). It is for whoever reaches the app without one: a phone set up before
-/// usernames were asked for, or one that gave its username up. A drawer comes up from the foot of the window with what
+/// usernames were asked for, or one that gave its username up. The prompt explains what
 /// a username is for, a field, Save and Not now.
 ///
 /// - **When** ([maybePromptUsername], from the shell's first frame): no username, the account is this install's own
@@ -56,7 +56,7 @@ void maybePromptUsername(BuildContext context) {
   unawaited(showUsernamePrompt(context));
 }
 
-/// The drawer, from the foot of the window. However it is closed without a username, the app waits
+/// The username prompt. However it is closed without a username, the app waits
 /// [usernamePromptRest] before asking again.
 Future<void> showUsernamePrompt(BuildContext context, {Me? me}) async {
   final app = AppState.of(context);
@@ -250,7 +250,7 @@ class _Button extends StatelessWidget {
         final ground = filled ? t.color('app-ink') : t.color('app-paper-3');
         final ink = filled ? t.color('app-paper') : t.color('app-ink');
         return Opacity(
-          opacity: off ? 0.5 : (state.pressed ? 0.8 : 1),
+          opacity: off ? 0.5 : state.buttonOpacity(),
           child: Container(
             height: t.lenOf('2.75rem'),
             decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(t.lenOf('2.75rem'))),

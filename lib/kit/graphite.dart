@@ -29,6 +29,10 @@ extension GraphiteTokens on Tokens {
 
   double get treeRowHeight => touchLayout ? 44 : 32;
 
+  // Take the gap between adjacent fills from inside the existing hit box.
+  EdgeInsets get treeRowMargin => const EdgeInsets.symmetric(horizontal: 11, vertical: 1);
+  EdgeInsets get treeRowPadding => const EdgeInsets.symmetric(horizontal: 10, vertical: 5);
+
   TextStyle get sectionLabel => textAt(
     lenOf('0.6875rem'),
     color: color('app-ink-3'),
@@ -83,8 +87,9 @@ extension GraphiteTokens on Tokens {
 
 /// The title and menu affordance shared by circles and connected workspaces.
 class TreeTitle extends StatelessWidget {
-  const TreeTitle(this.name, this.detail, {this.pictured = false, super.key});
+  const TreeTitle(this.name, this.detail, {this.pictured = false, this.highlighted = false, super.key});
   final bool pictured;
+  final bool highlighted;
   final String name;
   final String detail;
 
@@ -122,12 +127,17 @@ class TreeTitle extends StatelessWidget {
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: highlighted ? (pictured ? const Color(0x33FFFFFF) : t.color('glacier-hover')) : null,
+            shape: BoxShape.circle,
+          ),
           child: AppIcon(
             Lucide.chevronDown,
             size: 17,
-            color: pictured ? const Color(0xFFFFFFFF) : t.color('app-ink-2'),
+            color: pictured ? const Color(0xFFFFFFFF) : t.color(highlighted ? 'app-ink' : 'app-ink-2'),
           ),
         ),
       ],

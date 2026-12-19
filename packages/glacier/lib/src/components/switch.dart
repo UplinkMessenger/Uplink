@@ -227,7 +227,17 @@ class _GlacierSwitchState extends State<GlacierSwitch> with SingleTickerProvider
           builder: (context, state) => Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              GlacierFocusRing(visible: state.focused, child: track),
+              GlacierFocusRing(
+                visible: state.focused,
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(full),
+                    border: state.hovered ? Border.all(color: t.color('glacier-text').withValues(alpha: .35)) : null,
+                  ),
+                  child: track,
+                ),
+              ),
               if (widget.label != null) ...[
                 SizedBox(width: t.space(2)),
                 Flexible(child: DefaultTextStyle(style: _labelStyle(t), child: widget.label!)),

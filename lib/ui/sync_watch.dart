@@ -5,7 +5,6 @@ import 'dart:ui' show FrameTiming;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../kit/settings_type.dart';
@@ -271,23 +270,7 @@ class _SyncWatchState extends State<_SyncWatch> {
                     ),
                   ),
                 ),
-                Semantics(
-                  button: true,
-                  label: 'Close sync monitor',
-                  child: GlacierPressable(
-                    onPressed: widget.close,
-                    builder: (_, _) => SizedBox.square(
-                      dimension: 44,
-                      child: Center(
-                        child: AppIcon(
-                          Lucide.x,
-                          size: 18,
-                          color: t.color('app-ink'),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                IconTap(icon: Lucide.x, label: 'Close sync monitor', size: 18, onPressed: widget.close),
               ],
             ),
           ),

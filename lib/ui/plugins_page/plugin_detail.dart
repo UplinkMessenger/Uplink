@@ -398,7 +398,7 @@ class PluginDetail extends StatelessWidget {
             key: ValueKey('plugins-detail-label-$l'),
             onPressed: pack?.onLabel == null ? null : () => pack!.onLabel!(packLabels[l] ?? l),
             semanticLabel: 'Find plugins for ${packLabels[l] ?? l}',
-            builder: (context, state) => MarketTag(label: packLabels[l] ?? l, ground: ground, ink: ink, ring: ring),
+            builder: (context, state) => MarketTag(label: packLabels[l] ?? l, ground: ground, ink: ink, ring: state.hovered ? ink : ring),
           ),
       ];
 
@@ -468,7 +468,7 @@ class PluginDetail extends StatelessWidget {
                             child: Container(
                               width: t.space(8),
                               height: t.space(8),
-                              decoration: BoxDecoration(color: c.tag, borderRadius: BorderRadius.circular(pluginCorner(t, t.space(4)))),
+                              decoration: BoxDecoration(color: state.hovered || state.pressed ? Color.alphaBlend(c.on.withValues(alpha: .12), c.tag) : c.tag, borderRadius: BorderRadius.circular(pluginCorner(t, t.space(4)))),
                               alignment: Alignment.center,
                               child: AppIcon(Lucide.x, size: 16, strokeWidth: 2.4, color: c.on, wash: false),
                             ),

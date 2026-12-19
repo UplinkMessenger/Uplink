@@ -1115,7 +1115,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                 onPressed: () => setState(() => _section = null),
                 builder: (context, state) => Padding(
                   padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
-                  child: Text('Show all', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(state.pressed ? 'app-ink-3' : 'app-ink'))),
+                  child: Text('Show all', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(state.pressed ? 'app-ink-3' : 'app-ink'))
+                      .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
                 ),
               ),
             ]),
@@ -1713,8 +1714,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                     Choice('Mark all as read', Lucide.checkCheck, () => unawaited(shell.markArchiveRead())),
                     Choice('Select all', Lucide.listChecks, () => shell.go('archive', selectAll: true)),
                   ]),
-          builder: (context, state) => Padding(
-            padding: graphite ? const EdgeInsets.symmetric(horizontal: 10, vertical: 12) : EdgeInsets.symmetric(horizontal: gutter, vertical: t.space(4)),
+          builder: (context, state) => insetRow(t, state, vertical: graphite ? 12 : t.space(4),
             child: Row(mainAxisAlignment: graphite ? MainAxisAlignment.start : MainAxisAlignment.center, children: [
               AppIcon(Lucide.archive, size: 16, color: t.color(state.pressed ? 'app-ink-4' : 'app-ink-3')),
               SizedBox(width: t.space(2)),
@@ -2006,8 +2006,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             return GlacierPressable(
               onPressed: () => setState(() => _section = ListPlugins.hiddenView),
               semanticLabel: '$hiddenNow hidden by the filter. Show them.',
-              builder: (context, state) => Padding(
-                padding: EdgeInsets.symmetric(horizontal: gutter, vertical: t.space(4)),
+              builder: (context, state) => insetRow(t, state, vertical: t.space(4),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   AppIcon(LucideMore.funnel, size: 15, color: t.color(state.pressed ? 'app-ink-4' : 'app-ink-3')),
                   SizedBox(width: t.space(2)),
@@ -2498,7 +2497,7 @@ class ConversationRow extends StatelessWidget {
         builder: (context, state) {
           final ruled = t.raw('app-rows')?.trim() == 'rule';
           final fill = selected && (t.graphite || t.raw('app-selection-mark') != null) ? t.selection : !ruled
-              ? t.color(state.pressed ? 'app-paper-3' : 'app-paper-2')
+              ? t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2')
               : (selected || state.pressed ? t.color('app-paper-2') : (state.hovered ? t.color('glacier-hover') : null));
           final inset = t.lenOf(t.graphite ? '0.5625rem' : '0.375rem');
           final row = Container(
@@ -2692,7 +2691,7 @@ class ConversationRow extends StatelessWidget {
                       : TextSpan(text: (reactionSnippet(c.snippet) ?? MessageFormat.plain(FileCard.preview(walletPreview(SoulsCard.preview(c.snippet))))).replaceAll('\n', ' '));
           return DecoratedBox(
             decoration: BoxDecoration(
-              color: selected ? d.highlight : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
+              color: selected ? d.highlight : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
               border: Border(bottom: BorderSide(color: t.color('app-rule'), width: 1)),
             ),
             child: Padding(

@@ -353,13 +353,14 @@ class LinkCalls implements SmsCalls, CapableCalls {
     if (c['unread'] != true || c['muted'] == true || c['archived'] == true) return;
     if (date <= (_soundedUpTo[thread] ?? _since)) return;
     _soundedUpTo[thread] = date;
-    Sounds.instance.play(UiSound.messageIn);
     // And said by the Mac's own notifications, where the app is not in front (lib/desktop/notices.dart): who wrote,
     // and the conversation's newest line. Until 2026-12-07 the sound and the dock's number were all there was.
     try {
-      DeskNotices.instance?.text(Conversation.from(c));
+      final notices = DeskNotices.instance;
+      if (notices == null) return Sounds.instance.play(UiSound.messageIn);
+      notices.text(Conversation.from(c));
     } catch (_) {
-      // A line of the list that can't be read as a conversation: the sound alone, as before.
+      Sounds.instance.play(UiSound.messageIn);
     }
   }
 

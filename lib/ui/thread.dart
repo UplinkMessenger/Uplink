@@ -1864,8 +1864,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         builder: (context, state) => Row(children: [
           // The face opens who it is (GMFB-170); the name beside it, the conversation's settings.
           face,
-          SizedBox(width: t.space(2)),
-          Expanded(child: label),
+          Expanded(child: chatTitleSurface(t, state, label)),
         ]),
       ),
       actions: [
@@ -2547,7 +2546,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                               builder: (context, state) => Container(
                                 width: 22,
                                 height: 22,
-                                decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xB3000000)),
+                                decoration: BoxDecoration(shape: BoxShape.circle, color: Color(state.hovered || state.pressed ? 0xE6000000 : 0xB3000000)),
                                 alignment: Alignment.center,
                                 child: const AppIcon(Lucide.x, size: 14, color: Color(0xFFFFFFFF), wash: false),
                               ),
@@ -2755,7 +2754,7 @@ class _E2eBar extends StatelessWidget {
         onPressed: onPress,
         builder: (context, state) => Container(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(2), t.space(2)),
-          decoration: BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg'))),
+          decoration: BoxDecoration(color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg'))),
           child: Row(children: [
             if (warning) AppIcon(Lucide.triangleAlert, size: 16, color: t.warn, wash: false) else AppIcon(icon ?? Lucide.lock, size: 16, color: t.color('app-ink-2')),
             SizedBox(width: t.space(2)),
@@ -2767,7 +2766,7 @@ class _E2eBar extends StatelessWidget {
                 semanticLabel: action,
                 builder: (context, s) => Container(
                   padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                  decoration: BoxDecoration(color: t.color(s.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
+                  decoration: BoxDecoration(color: t.color(s.pressed || s.hovered ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
                   child: Text(action!, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-paper'))),
                 ),
               ),
@@ -3233,7 +3232,7 @@ class _Undelivered extends StatelessWidget {
               semanticLabel: 'Try again',
               builder: (context, state) => Container(
                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                decoration: BoxDecoration(color: ink.withValues(alpha: state.pressed ? 0.24 : 0.14), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
+                decoration: BoxDecoration(color: ink.withValues(alpha: state.pressed ? 0.24 : state.hovered ? .19 : 0.14), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   AppIcon(Lucide.rotateCcw, size: 15, color: ink, wash: false),
                   SizedBox(width: t.space(2)),

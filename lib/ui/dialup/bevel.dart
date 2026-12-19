@@ -107,7 +107,8 @@ enum BevelKind { panel, button }
 /// because one logical pixel there is three device pixels and two rings of it read heavy on every field and button
 /// (the design's critique, 2026-11-16). Square, no shadow. The child sits inside the rings, then [padding].
 class Bevel extends StatelessWidget {
-  const Bevel({super.key, this.style = BevelStyle.raised, this.color, this.rings = 2, this.padding = EdgeInsets.zero, this.child, this.kind = BevelKind.panel, this.small = false, this.ground = false});
+  const Bevel({super.key, this.style = BevelStyle.raised, this.color, this.rings = 2, this.padding = EdgeInsets.zero, this.child, this.kind = BevelKind.panel, this.small = false, this.ground = false, this.hovered = false});
+  final bool hovered;
 
   final BevelStyle style;
 
@@ -141,9 +142,9 @@ class Bevel extends StatelessWidget {
     final t = context.tokens;
     final c = DialupColors.of(t);
     final ring = ringOf(context);
-    final sprite = PackBevel.of(t, style: style, kind: kind, small: small, ground: ground || color == null, toggled: color != null);
+    final sprite = PackBevel.of(t, style: style, kind: kind, small: small, ground: ground || color == null, toggled: color != null, hovered: hovered);
     return CustomPaint(
-      painter: BevelPainter(colors: c, style: style, face: color ?? c.chrome, ring: ring, rings: rings, sprite: sprite),
+      painter: BevelPainter(colors: c, style: style, face: color ?? (hovered ? c.lo : c.chrome), ring: ring, rings: rings, sprite: sprite),
       child: Padding(
         padding: EdgeInsets.all(sprite == null || sprite.edge < 0 ? ring * rings : sprite.edge),
         child: Padding(padding: padding, child: child),
@@ -171,7 +172,7 @@ class PackBevel {
   /// The least a side may be for the frame to be drawn: smaller than this the flat rings are.
   final double least;
 
-  static PackBevel? of(Tokens t, {required BevelStyle style, required BevelKind kind, required bool small, required bool ground, required bool toggled}) {
+  static PackBevel? of(Tokens t, {required BevelStyle style, required BevelKind kind, required bool small, required bool ground, required bool toggled, bool hovered = false}) {
     final pack = packOf(t);
     if (pack == null) return null;
     final scale = packScale(t);
@@ -189,7 +190,7 @@ class PackBevel {
     }
     if (kind == BevelKind.button) {
       final held = style == BevelStyle.pressed || toggled;
-      final image = (held ? pack['chatbox/button_selected'] : null) ?? pack['chatbox/button'];
+      final image = (held ? pack['chatbox/button_selected'] : hovered ? pack['chatbox/button_hovered'] : null) ?? pack['chatbox/button'];
       return image == null ? null : PackBevel._(image: image, inset: 6, scale: scale, edge: -1, least: 16);
     }
     final frame = pack['button/frame'];

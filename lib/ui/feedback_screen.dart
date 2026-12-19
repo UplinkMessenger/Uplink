@@ -105,7 +105,7 @@ class FeedbackButton extends StatelessWidget {
           child: Container(
             height: side,
             padding: EdgeInsets.symmetric(horizontal: t.space(3)),
-            decoration: BoxDecoration(color: t.color('app-accent'), borderRadius: BorderRadius.circular(side / 2)),
+            decoration: BoxDecoration(color: t.color('app-accent').withValues(alpha: state.hovered ? .9 : 1), borderRadius: BorderRadius.circular(side / 2)),
             alignment: Alignment.center,
             child: ExcludeSemantics(
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -325,7 +325,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               Container(key: ValueKey('feedback-rule-$i'), height: t.len('glacier-hairline'), color: t.color('app-rule')),
               SizedBox(height: gap / 2),
             ],
-            Padding(padding: EdgeInsets.only(left: padding.left, right: padding.right), child: part),
+            Padding(padding: EdgeInsets.symmetric(horizontal: settingsInset(t, gutter: padding.horizontal / 2)), child: part),
           ],
         ];
     final ink = pageText(t, t.fontSize('md'), color: t.color('app-ink'), height: 1.4);

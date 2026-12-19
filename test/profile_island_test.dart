@@ -96,8 +96,10 @@ void main() {
     await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     Circles.instance.join(_circle);
+    // Pin the light island and the dark compact rail independently of the host theme.
+    state.set('look', dark ? 'orbit' : 'ghost');
     state.set(NavStyle.pref, NavStyle.rail.name);
-    if (dark) state.setTheme('dark');
+    state.setTheme(dark ? 'dark' : 'light');
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), state, size: size, platform: platform, direction: direction);
   }

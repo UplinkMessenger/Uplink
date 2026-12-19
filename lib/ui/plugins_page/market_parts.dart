@@ -251,7 +251,7 @@ class MarketButton extends StatelessWidget {
               height: height,
               padding: EdgeInsets.symmetric(horizontal: large ? t.space(5) : t.space(3)),
               decoration: BoxDecoration(
-                color: ground,
+                color: state.hovered && !state.pressed ? Color.alphaBlend(ink.withValues(alpha: .09), ground) : ground,
                 borderRadius: BorderRadius.circular(radius),
                 border: ring == null ? null : Border.all(color: ring, width: t.len('glacier-hairline')),
               ),
@@ -329,7 +329,7 @@ class MarketChip extends StatelessWidget {
           constraints: BoxConstraints(minHeight: t.space(8)),
           padding: EdgeInsets.symmetric(horizontal: t.space(3)),
           decoration: BoxDecoration(
-            color: chosen ? strong : (state.pressed ? t.color('app-paper-3') : t.color('app-paper').withValues(alpha: 0)),
+            color: chosen ? strong : (state.pressed || state.hovered ? t.color('app-paper-3') : t.color('app-paper').withValues(alpha: 0)),
             border: Border.all(color: chosen ? strong : t.color('app-rule'), width: t.len('glacier-hairline')),
             borderRadius: BorderRadius.circular(t.radius('full')),
           ),

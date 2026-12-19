@@ -87,7 +87,15 @@ void main() {
     expect(top(tester, 'Lounge'), lessThan(top(tester, 'Ann Lee')));
     expect(top(tester, 'Ann Lee'), lessThan(top(tester, 'Duo')));
     expect(tester.getTopLeft(find.text('GAMES').last).dy, lessThan(top(tester, 'Lounge')));
-    final labelStart = tester.getTopLeft(find.text('GAMES')).dx;
+    final labelBounds = tester.getRect(find.text('GAMES'));
+    final labelStart = labelBounds.left;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: labelBounds.center);
+    await tester.pump();
+    expect(tester.getRect(find.text('GAMES')), labelBounds);
+    await mouse.removePointer();
+    await tester.pump();
+    expect(tester.getRect(find.text('GAMES')), labelBounds);
     await tester.tap(find.text('GAMES'));
     await tester.pump();
     final heading = find.ancestor(of: find.text('GAMES'), matching: find.byType(Row)).first;

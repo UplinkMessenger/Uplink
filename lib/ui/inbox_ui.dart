@@ -2111,7 +2111,8 @@ class InboxMediaView extends StatelessWidget {
       ),
       child: GlacierPressable(
         onPressed: () => _open(context),
-        semanticLabel: 'Open ${media.name ?? media.kind}', builder: (context, _) => body,
+        semanticLabel: 'Open ${media.name ?? media.kind}',
+        builder: (context, state) => Opacity(opacity: state.buttonOpacity(), child: body),
       ),
     );
   }

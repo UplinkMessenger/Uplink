@@ -87,7 +87,7 @@ class _NewGroupState extends State<NewGroupScreen> {
             semanticLabel: 'Create group',
             builder: (context, state) => Container(
               padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-              decoration: BoxDecoration(color: t.color(ready ? 'app-ink' : 'app-paper-3'), borderRadius: BorderRadius.circular(t.lenOf('1.2rem'))),
+              decoration: BoxDecoration(color: t.color(ready ? (state.hovered || state.pressed ? 'app-ink-2' : 'app-ink') : 'app-paper-3'), borderRadius: BorderRadius.circular(t.lenOf('1.2rem'))),
               child: Text('Create', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(ready ? 'app-paper' : 'app-ink-3'))),
             ),
           ),
@@ -136,32 +136,28 @@ class _FriendRow extends StatelessWidget {
     return GlacierPressable(
       onPressed: onPressed,
       semanticLabel: '${person.label}, ${chosen ? 'chosen' : 'not chosen'}',
-      builder: (context, state) => ColoredBox(
-        color: state.pressed || state.hovered ? t.color('app-paper-2') : const Color(0x00000000),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
-          child: Row(children: [
-            Avatar(people: [person], size: t.lenOf('2.5rem')),
-            SizedBox(width: t.space(3)),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(person.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
-                if (person.name != null) Text(person.address, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-              ]),
+      builder: (context, state) => insetRow(t, state, vertical: t.space(2) + 2,
+        child: Row(children: [
+          Avatar(people: [person], size: t.lenOf('2.5rem')),
+          SizedBox(width: t.space(3)),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(person.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
+              if (person.name != null) Text(person.address, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+            ]),
+          ),
+          // A ring, filled with a tick once chosen.
+          Container(
+            width: t.lenOf('1.5rem'),
+            height: t.lenOf('1.5rem'),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: chosen ? t.color('app-ink') : const Color(0x00000000),
+              border: Border.all(color: t.color(chosen ? 'app-ink' : 'app-ink-4'), width: 1.5),
             ),
-            // A ring, filled with a tick once chosen.
-            Container(
-              width: t.lenOf('1.5rem'),
-              height: t.lenOf('1.5rem'),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: chosen ? t.color('app-ink') : const Color(0x00000000),
-                border: Border.all(color: t.color(chosen ? 'app-ink' : 'app-ink-4'), width: 1.5),
-              ),
-              child: chosen ? Center(child: AppIcon(Lucide.check, size: 14, strokeWidth: 3, wash: false, color: t.color('app-paper'))) : null,
-            ),
-          ]),
-        ),
+            child: chosen ? Center(child: AppIcon(Lucide.check, size: 14, strokeWidth: 3, wash: false, color: t.color('app-paper'))) : null,
+          ),
+        ]),
       ),
     );
   }

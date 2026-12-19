@@ -84,6 +84,7 @@ import '../account/account.dart' show Account;
 import '../files/drive.dart' show Drive;
 import 'profile.dart' show openProfileEditor;
 import 'profile_bubble.dart' show ProfilePanel;
+import 'message_banner.dart';
 import 'nav_style.dart';
 import 'settings.dart';
 import 'settings_shortcuts.dart' show KeyRecorder;
@@ -2469,6 +2470,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                 ),
               if (barOver) ...cardBar,
               if (wide) ...cardCorner,
+              PositionedDirectional(
+                start: 0, end: 0, top: 0,
+                child: MessageBanner(hasIsland: panel && !dialup && !covered),
+              ),
               // The call's picture while its page is not on the screen (GMFB-64, lib/ui/call_float.dart): over the list
               // and the pane, under a call ringing.
               Positioned.fill(child: CallFloatLayer(onOpen: openCall)),

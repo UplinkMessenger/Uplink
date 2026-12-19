@@ -253,7 +253,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
       builder: (context, state) => Container(
         padding: EdgeInsets.symmetric(vertical: t.space(3)),
         decoration: BoxDecoration(
-          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
+          color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
           borderRadius: BorderRadius.circular(t.radius('lg')),
           border: Border.all(color: t.color('app-rule')),
         ),
@@ -365,7 +365,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
             decoration: BoxDecoration(
-              color: _ActionColors.send.withValues(alpha: state.pressed ? 0.8 : 1),
+              color: _ActionColors.send.withValues(alpha: state.buttonOpacity()),
               borderRadius: BorderRadius.circular(999),
             ),
             child: Text(
@@ -476,8 +476,9 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
             key: const ValueKey('wallet-panel-manage'),
             onPressed: () => _go((_) => WalletScreen(wallet: widget.wallet)),
             semanticLabel: 'Wallet settings',
-            builder: (context, state) => Padding(
-              padding: EdgeInsets.symmetric(horizontal: t.space(1), vertical: t.space(2)),
+            builder: (context, state) => Container(
+              decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('sm'))),
+              padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -523,7 +524,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
             builder: (context, state) => Container(
               padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
               decoration: BoxDecoration(
-                color: _ActionColors.wallet.withValues(alpha: state.pressed ? 0.8 : 1),
+                color: _ActionColors.wallet.withValues(alpha: state.buttonOpacity()),
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Text(

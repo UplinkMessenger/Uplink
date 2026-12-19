@@ -186,7 +186,7 @@ class SendOnBar extends StatelessWidget {
           builder: (context, state) => Container(
             padding: EdgeInsetsDirectional.fromSTEB(t.space(2), 3, t.space(1) + 2, 3),
             decoration: BoxDecoration(
-              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
               borderRadius: BorderRadius.circular(999),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [

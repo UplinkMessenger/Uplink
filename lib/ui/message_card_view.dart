@@ -111,7 +111,7 @@ class MessageCardView extends StatelessWidget {
               label: host == null ? c.head : '${c.head}, $host',
               child: GlacierPressable(
                 onPressed: () => _open(link),
-                builder: (context, state) => AnimatedOpacity(duration: const Duration(milliseconds: 90), opacity: state.pressed ? 0.85 : 1, child: box),
+                builder: (context, state) => AnimatedOpacity(duration: const Duration(milliseconds: 90), opacity: state.pressed ? 0.85 : state.hovered ? .92 : 1, child: box),
               ),
             ),
     );

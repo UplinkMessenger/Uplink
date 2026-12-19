@@ -91,10 +91,10 @@ class DialupTool extends StatelessWidget {
           color: ink,
           child: SizedBox.square(
             dimension: box,
-            child: held
+            child: held || state.hovered
                 ? CustomPaint(
-                    painter: BevelPainter(colors: c, style: BevelStyle.pressed, face: const Color(0x00000000), ring: Bevel.ringOf(context)),
-                    child: Center(child: Transform.translate(offset: const Offset(1, 1), child: mark)),
+                    painter: BevelPainter(colors: c, style: held ? BevelStyle.pressed : BevelStyle.raised, face: const Color(0x00000000), ring: Bevel.ringOf(context)),
+                    child: Center(child: Transform.translate(offset: held ? const Offset(1, 1) : Offset.zero, child: mark)),
                   )
                 : Center(child: mark),
           ),

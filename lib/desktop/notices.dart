@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import '../analytics/analytics.dart';
 import '../app_lock/app_lock.dart';
+import '../app_seen.dart';
 import '../app_state.dart';
+import '../inbox/alerts.dart';
+import '../inbox/inbox.dart';
 import '../island_notice.dart';
 import '../l10n/words.dart';
 import '../message_format.dart';
@@ -10,36 +14,20 @@ import '../platform_info.dart';
 import '../sms.dart';
 import '../sounds.dart';
 import '../standalone/chat_notice.dart';
+import '../ui/inbox_ui.dart' show InboxChatScreen;
 import '../ui/shell.dart' show AppShellState;
+import '../voice/channels.dart' show Voice;
+import '../voice/mention_alerts.dart';
 import 'platform.dart';
 
-/// A Mac's own notifications (Matt, 2026-12-07: "I don't see stuff like "new message from tintin" with a message
-/// preview or anything I'd like to have better notifications in the app they're all hid behind "someone has sent you a
-/// message""). The Mac app said a message had come with its sound and the number on its dock icon, and nothing more:
-/// who wrote and what was only in the window, and with the window behind another, or put away, in nobody's sight.
-///
-/// Now Notification Center says it (macos/Runner/DeskChannels.swift `DeskNotices`): the name of whoever wrote over
-/// their words, one notification per conversation, a newer message taking the older one's place.
-///
-/// - **A friend by username** ([friend]), where their conversations are this Mac's own: a Mac of its own
-///   (lib/standalone/standalone.dart) and one paired with a phone that has handed over (lib/desktop/own_calls.dart).
-///   What it says is what an Android phone's notification says ([ChatNotice]): every line still unread, the newest
-///   [mostLines]. And the app's own message sound, which a friend's message never played on a computer.
-/// - **A text on the paired phone** ([text]), as the phone tells of it (lib/desktop/remote.dart): the conversation's
-///   name over its newest line. Its sound is played there already.
-///
-/// Never while the app is in front (macOS's side sees to that: the message is on the screen), never for a
-/// conversation that is muted or already read (its callers see to that), and "New message" in place of the words
-/// where previews are off (Settings › Notifications) or the app's own lock is over it (GMFB-46). Pressed, the app
-/// comes forward and the conversation opens. Read, here or on another of the account's devices, it is taken away.
-///
-/// Windows and Linux show none yet: there a friend's message plays the app's sound, as a text's does, and that is
-/// all. Nor do the networks (Signal, Telegram and the rest) or mentions in spaces say anything on a computer yet
-/// (lib/inbox/alerts.dart is the phone's).
+/// Direct messages, paired texts, network chats and mentions. In front,
+/// use one banner or the profile island. On a background Mac, Notification
+/// Center holds one notification per destination. Both use the same preview
+/// policy. Android posts its own notifications through Notifier.kt.
 class DeskNotices {
-  DeskNotices({required this.show, required this.clear, required this.words, this.sound, this.open, DateTime Function()? now}) : _clock = now ?? DateTime.now;
+  DeskNotices({required this.show, required this.clear, required this.words, this.sound, this.activity, this.banners, this.open, this.openOther, DateTime Function()? now}) : _clock = now ?? DateTime.now;
 
-  /// This Mac's, once started ([start]); null on a computer that shows none.
+  /// The running app's notification handler.
   static DeskNotices? instance;
 
   /// Shows [title] over [body] under [key], in place of what was shown under it; and takes it away.
@@ -51,12 +39,16 @@ class DeskNotices {
 
   /// The app's own message sound.
   final void Function()? sound;
+  final void Function()? activity;
+  final bool Function()? banners;
+  final void Function(String key)? openOther;
 
   /// The least between two of them: friends who wrote while the app was closed are all told of as it opens, and each
   /// conversation's sound over the last one's was a clatter.
   static const soundEvery = Duration(seconds: 2);
   final DateTime Function() _clock;
-  DateTime? _sounded;
+  DateTime? _lastMessage;
+  DateTime? _lastActivity;
 
   /// Opens a conversation by its thread: a notification of it was pressed.
   final void Function(int thread)? open;
@@ -69,7 +61,7 @@ class DeskNotices {
 
   /// Starts this computer's notifications: friends' are told here from now on ([ChatNotice.onComputer]). On a Mac,
   /// macOS is asked (the first time) whether the app may show any, and one pressed opens its conversation, the one
-  /// the app was opened by pressing included. On Windows and Linux nothing is shown: the sound alone.
+  /// the app was opened by pressing included.
   static void start(AppState app) {
     final mac = PlatformInfo.isMacOS;
     final notices = DeskNotices(
@@ -77,9 +69,18 @@ class DeskNotices {
       clear: mac ? MacPlatform.noticeClear : (key) async {},
       words: () => app.flag('notif_preview') && !AppLock.instance.locked,
       sound: () => Sounds.instance.play(UiSound.messageIn),
+      activity: () => Sounds.instance.play(UiSound.notification),
+      banners: () => app.flag('notif_island') && AppSeen.inFront && !AppLock.instance.locked,
       open: openInShell,
+      openOther: (key) => unawaited(_openOther(key)),
     );
     use(notices);
+    MentionAlerts.instance ??= MentionAlerts(
+      notify: notices.mention,
+      cancel: notices.dismiss,
+      inFront: () => AppSeen.inFront,
+      on: () => app.flag('notif_mentions'),
+    );
     if (!mac) return;
     unawaited(MacPlatform.noticesReady(notices.pressed).then((key) {
       if (key != null) notices.pressed(key);
@@ -99,33 +100,67 @@ class DeskNotices {
   static String keyOf(int thread) => 'chat:$thread';
   static int? threadOf(String key) => key.startsWith('chat:') ? int.tryParse(key.substring('chat:'.length)) : null;
 
-  /// A friend by username wrote ([ChatNotice.of]'s map): the app's own sound, and their name over their unread lines.
+  void watchInbox() {
+    InboxAlerts.instance ??= InboxAlerts(
+      notify: inbox,
+      cancel: (key) => dismiss('inbox:$key'),
+      keepAlive: (_) {},
+      inFront: () => AppSeen.inFront,
+    )..watch(Inbox.instance);
+  }
+
+  void _chime({bool mention = false}) {
+    final at = _clock();
+    // A muted mention must never consume a message's chime.
+    final previous = mention ? _lastActivity : _lastMessage;
+    if (previous != null && at.difference(previous).abs() < soundEvery) return;
+    if (mention) {
+      _lastActivity = at;
+      activity?.call();
+    } else {
+      _lastMessage = at;
+      sound?.call();
+    }
+  }
+
   void friend(Map<String, Object?> notice) {
     final thread = (notice['thread'] as num?)?.toInt();
     if (thread == null) return;
-    final at = _clock();
-    if (_sounded == null || at.difference(_sounded!).abs() >= soundEvery) {
-      _sounded = at;
-      sound?.call();
-    }
+    _chime();
     final said = [for (final l in (notice['lines'] as List?) ?? const []) if (l is Map) '${l['body'] ?? ''}'];
     if (said.isEmpty) said.add('${notice['body'] ?? ''}');
-    _show(keyOf(thread), '${notice['who'] ?? ''}', bodyOf(said));
+    _show(keyOf(thread), '${notice['who'] ?? ''}', bodyOf(said),
+        picture: notice['picture'] as Uint8List?, unread: (notice['unread'] as num?)?.toInt() ?? said.length);
   }
 
-  /// A text came in on the paired phone, in the conversation [c]: its name over its newest line.
-  void text(Conversation c) => _show(keyOf(c.id), c.title, bodyOf([c.snippet]), people: c.people);
+  void text(Conversation c) {
+    _chime();
+    _show(keyOf(c.id), c.title, bodyOf([c.snippet]), people: c.people);
+  }
 
-  /// The conversation was read: its notification goes.
-  void read(int thread) => unawaited(clear(keyOf(thread)).catchError((_) {}));
+  void inbox(InboxAlert alert) {
+    _chime();
+    _show('inbox:${alert.key}', '${alert.title} · ${alert.network}', bodyOf([alert.body]), unread: alert.count);
+  }
 
-  /// Nothing of the computer's own that fails here reaches the message that came. With the app in front, where the
-  /// computer shows no notification, the island at the sidebar's foot says it (lib/ui/profile_island.dart): who wrote
-  /// and the newest of those lines, with the face of whoever is in the conversation ([people], where it is known
-  /// here).
-  void _show(String key, String title, String body, {List<Person>? people}) {
-    final thread = threadOf(key);
-    if (thread != null) IslandNotices.say(thread, title, body.split('\n').last, people: people);
+  void mention(MentionAlert alert) {
+    _chime(mention: true);
+    _show(alert.key, '${alert.title} · ${alert.where}', bodyOf([alert.body]));
+  }
+
+  void read(int thread) => dismiss(keyOf(thread));
+
+  void dismiss(String key) {
+    IslandNotices.clear(key);
+    unawaited(clear(key).catchError((_) {}));
+  }
+
+  void _show(String key, String title, String body, {List<Person>? people, Uint8List? picture, int unread = 1}) {
+    if (banners?.call() ?? true) {
+      IslandNotices.latest.value = IslandNotice(
+        key: key, thread: threadOf(key), who: title, said: body.split('\n').last, people: people, picture: picture, unread: unread,
+      );
+    }
     unawaited(show(key, title: title, body: body).then((_) {}).catchError((_) {}));
   }
 
@@ -134,23 +169,48 @@ class DeskNotices {
   String bodyOf(List<String> lines) {
     if (!words()) return hidden;
     final shown = lines.length > mostLines ? lines.sublist(lines.length - mostLines) : lines;
-    final said = [for (final l in shown) MessageFormat.plain(l).trim()].where((l) => l.isNotEmpty).join('\n');
-    return said.isEmpty ? hidden : said;
+    final said = [for (final l in shown) MessageFormat.plain(l).replaceAll(RegExp(r'\s+'), ' ').trim()];
+    return said.isEmpty ? hidden : [for (final line in said) line.isEmpty ? hidden : line].join('\n');
   }
 
   /// A notification was pressed: its conversation is opened.
   void pressed(String key) {
     final thread = threadOf(key);
-    if (thread != null) open?.call(thread);
+    if (thread != null) {
+      open?.call(thread);
+    } else if (key.startsWith('space:') || key.startsWith('inbox:')) {
+      openOther?.call(key);
+    }
   }
 
-  /// Opens [thread] in the app's frame (lib/ui/shell.dart), as soon as there is one: pressed as the app opens, the
-  /// frame is a moment away, behind the splash.
-  static Future<void> openInShell(int thread) async {
+  static Future<AppShellState?> _shell() async {
     for (var tries = 0; AppShellState.live == null && tries < 150; tries++) {
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
-    final shell = AppShellState.live;
+    return AppShellState.live;
+  }
+
+  static Future<void> _openOther(String key) async {
+    final shell = await _shell();
+    if (shell == null || !shell.mounted) return;
+    if (key.startsWith('space:')) {
+      final room = key.substring('space:'.length);
+      final channel = Voice.instance.channels.where((c) => c.room == room).firstOrNull;
+      if (channel != null) shell.openSpace(channel);
+      return;
+    }
+    final split = key.indexOf(':', 'inbox:'.length);
+    if (split < 0) return;
+    final network = Inbox.instance.named(key.substring('inbox:'.length, split));
+    if (network == null) return;
+    final id = key.substring(split + 1);
+    final chat = network.chats.where((c) => c.id == id).firstOrNull;
+    shell.home();
+    shell.show(InboxChatScreen(network: network, chatId: id, fallback: chat), showing: key);
+  }
+
+  static Future<void> openInShell(int thread) async {
+    final shell = await _shell();
     if (shell == null || !shell.mounted) return;
     Analytics.instance.capture(UsageEvent.notificationOpened, {'kind': 'thread'});
     try {

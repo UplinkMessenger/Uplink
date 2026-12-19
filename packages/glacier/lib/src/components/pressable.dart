@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
+import 'package:flutter/rendering.dart' show BoxHitTestEntry, BoxHitTestResult, RenderMouseRegion;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -154,11 +155,11 @@ class _GlacierPressableState extends State<GlacierPressable> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = GlacierTheme.of(context);
     final state = PressState(hovered: _hovered && !_disabled, pressed: _pressed && !_disabled, focused: _focusVisible && !_disabled, disabled: _disabled);
     Widget child = widget.builder(context, state);
     final dip = widget.pressScale;
     if (dip != null) {
+      final tokens = GlacierTheme.of(context);
       child = AnimatedScale(
         scale: state.pressed && !tokens.reducedMotion ? dip.scale : 1,
         duration: tokens.duration('glacier-duration-fast'),
@@ -212,9 +213,8 @@ class _GlacierPressableState extends State<GlacierPressable> {
     // keyboard-and-mouse highlight mode, which a phone is not in until a key has been pressed: a mouse on a folding
     // phone's desktop mode, or a trackpad on a tablet, lit nothing. A mouse region hears every pointer that hovers
     // (a finger never does), in either mode.
-    child = MouseRegion(
-      hitTestBehavior: HitTestBehavior.deferToChild,
-      onEnter: (_) => _hover(true),
+    child = _PressRegion(
+      onEnter: _disabled ? null : (_) => _hover(true),
       onExit: (_) => _hover(false),
       child: child,
     );
@@ -228,6 +228,30 @@ class _GlacierPressableState extends State<GlacierPressable> {
       onTap: _disabled ? null : _activate,
       child: child,
     );
+  }
+}
+
+// A button inside another target (e.g. Join inside a channel row) owns the
+// hover until the pointer returns to the row. Keep every gesture detector
+// in the path so taps, holds and the surrounding menus work as before.
+class _PressRegion extends MouseRegion {
+  const _PressRegion({required super.onEnter, required super.onExit, required super.child})
+      : super(hitTestBehavior: HitTestBehavior.deferToChild);
+
+  @override
+  RenderMouseRegion createRenderObject(BuildContext context) => _RenderPressRegion(onEnter: onEnter, onExit: onExit);
+}
+
+class _RenderPressRegion extends RenderMouseRegion {
+  _RenderPressRegion({super.onEnter, super.onExit}) : super(hitTestBehavior: HitTestBehavior.deferToChild);
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!size.contains(position) || !hitTestChildren(result, position: position)) return false;
+    if (onEnter != null && !result.path.any((entry) => entry.target is _RenderPressRegion)) {
+      result.add(BoxHitTestEntry(this, position));
+    }
+    return true;
   }
 }
 

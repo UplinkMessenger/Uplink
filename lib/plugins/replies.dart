@@ -234,7 +234,7 @@ Widget replyChip(BuildContext context, String label, VoidCallback? onPressed, {L
     builder: (context, state) => Container(
       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 3),
       decoration: BoxDecoration(
-        color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
+        color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
         borderRadius: BorderRadius.circular(t.radius('full')),
         border: Border.all(color: t.color('app-rule')),
       ),
@@ -392,7 +392,7 @@ class _PromiseChip extends StatelessWidget {
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 3),
             decoration: BoxDecoration(
-              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
               borderRadius: BorderRadius.circular(t.radius('full')),
               border: Border.all(color: t.color('app-rule')),
             ),

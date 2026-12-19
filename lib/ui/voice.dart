@@ -341,7 +341,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
               width: disc,
               height: disc,
               alignment: Alignment.center,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: ink.withValues(alpha: state.pressed ? 0.26 : 0.14)),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: ink.withValues(alpha: state.pressed ? 0.26 : state.hovered ? .20 : 0.14)),
               child: AppIcon(_playing ? Lucide.pause : Lucide.play, size: 16, color: ink),
             ),
           )

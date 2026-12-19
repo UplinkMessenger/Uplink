@@ -48,7 +48,7 @@ const _mixKey = '*mix';
 
 /// The recording's mixer as a drawer over the whole app, opened from the recording's banner over the call (Matt,
 /// 2026-11-20: "make the recording plugin banner have a button for "mixer" and have it open a drawer full screen with
-/// the audio tracks and whatnot instead of the floating pill"). It slides up over everything and fills the window; its
+/// the audio tracks and whatnot instead of the floating pill"). It fills the window; its
 /// own button closes it, and it closes by itself a moment after the recording ends (long enough for the toast that the
 /// recording was saved to show over the app).
 Future<void> showRecordingMixer(BuildContext context, {CallRecorder? recorder}) {
@@ -58,10 +58,7 @@ Future<void> showRecordingMixer(BuildContext context, {CallRecorder? recorder}) 
     transitionDuration: const Duration(milliseconds: 260),
     reverseTransitionDuration: const Duration(milliseconds: 200),
     pageBuilder: (context, _, _) => RecordingMixerDrawer(recorder: recorder ?? CallRecorder.instance, navigator: nav),
-    transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
-      child: child,
-    ),
+    transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a, child: child),
   ));
 }
 
@@ -81,10 +78,7 @@ Future<void> showRecordingPlayback(BuildContext context, Recording recording, {V
     transitionDuration: const Duration(milliseconds: 260),
     reverseTransitionDuration: const Duration(milliseconds: 200),
     pageBuilder: (context, _, _) => RecordingPlaybackDrawer(recording: recording, plain: plain, passing: passing, start: start),
-    transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
-      child: child,
-    ),
+    transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a, child: child),
   ));
 }
 
@@ -509,7 +503,7 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                     semanticLabel: 'Save this mix as a new recording',
                     builder: (context, state) => Container(
                       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
-                      decoration: BoxDecoration(color: state.pressed ? const Color(0xFF5BC283) : _Studio.wave, borderRadius: BorderRadius.circular(999)),
+                      decoration: BoxDecoration(color: state.pressed || state.hovered ? const Color(0xFF5BC283) : _Studio.wave, borderRadius: BorderRadius.circular(999)),
                       child: Text(_saving ? 'Saving…' : (narrow ? 'Save' : 'Save mix'), style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: _Studio.panel)),
                     ),
                   )
@@ -520,7 +514,7 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                   semanticLabel: 'Stop recording',
                   builder: (context, state) => Container(
                     padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
-                    decoration: BoxDecoration(color: state.pressed ? const Color(0xFFB3261E) : _Studio.rec, borderRadius: BorderRadius.circular(999)),
+                    decoration: BoxDecoration(color: state.pressed || state.hovered ? const Color(0xFFB3261E) : _Studio.rec, borderRadius: BorderRadius.circular(999)),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Container(width: 9, height: 9, decoration: BoxDecoration(color: const Color(0xFFFFFFFF), borderRadius: BorderRadius.circular(2))),
                       SizedBox(width: t.space(2)),

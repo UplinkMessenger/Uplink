@@ -214,12 +214,13 @@ class CircleInviteBannerCard extends StatelessWidget {
         key: const ValueKey('circle-invite-banner-open'),
         onPressed: onOpen,
         semanticLabel: '$title. $line. Show it in Circles',
-        builder: (context, _) => Row(children: [
+        builder: (context, state) => Row(children: [
           CircleRowFace(circle: c, size: 40),
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'bold', color: ink)),
+              Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'bold', color: ink)
+                  .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
               Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: soft)),
             ]),
           ),
@@ -417,12 +418,13 @@ class BlendOfferBannerCard extends StatelessWidget {
         key: const ValueKey('blend-offer-banner-open'),
         onPressed: onOpen,
         semanticLabel: '$title. $line',
-        builder: (context, _) => Row(children: [
+        builder: (context, state) => Row(children: [
           const BlendBadge(size: 40),
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'bold', color: ink)),
+              Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'bold', color: ink)
+                  .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
               Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: soft)),
             ]),
           ),

@@ -86,7 +86,8 @@ class CircleRelayOfferCard extends StatelessWidget {
           semanticLabel: words,
           builder: (context, state) => Padding(
             padding: EdgeInsetsDirectional.fromSTEB(0, t.space(1), t.space(4), t.space(1)),
-            child: Text(words, style: pageText(t, t.fontSize('sm'), weight: strong ? 'bold' : 'regular', color: t.color(state.pressed ? 'app-ink-3' : (strong ? 'app-ink' : 'app-ink-2')))),
+            child: Text(words, style: pageText(t, t.fontSize('sm'), weight: strong ? 'bold' : 'regular', color: t.color(state.pressed ? 'app-ink-3' : (strong ? 'app-ink' : 'app-ink-2')))
+                .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
           ),
         );
     final line = '{host} offered a circle relay: {limits}'.tf({'host': _hostName(circle, offer.by), 'limits': relayLimitsLine(offer.disk, offer.up, offer.down)});

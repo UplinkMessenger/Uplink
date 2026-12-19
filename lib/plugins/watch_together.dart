@@ -14,6 +14,7 @@ import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart';
 import '../kit/settings_type.dart';
+import '../ui/common.dart' show ButtonFeedback;
 import '../ui/video_screen.dart';
 import '../voice/channels.dart';
 import '../voice/voice.dart';
@@ -109,7 +110,7 @@ class WatchingLine extends StatelessWidget {
                 semanticLabel: label,
                 builder: (context, state) => Container(
                   padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-                  decoration: BoxDecoration(color: const Color(0xFFFFFFFF), borderRadius: BorderRadius.circular(999)),
+                  decoration: BoxDecoration(color: state.bannerButton(), borderRadius: BorderRadius.circular(999)),
                   child: Text(label, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: const Color(0xFF5B3FD6))),
                 ),
               ),

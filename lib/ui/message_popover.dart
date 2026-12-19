@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import '../kit/context_menu.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
@@ -76,7 +77,7 @@ class _Popover extends StatelessWidget implements UsagePage {
     final pad = MediaQuery.paddingOf(context);
     final screen = MediaQuery.sizeOf(context);
     final side = t.lenOf('2.5rem');
-    final surface = BoxDecoration(color: t.color('app-paper-2'), border: Border.all(color: t.color('app-rule')), boxShadow: t.shadowOf('0 8px 28px rgba(0,0,0,0.22)'));
+    final surface = menuSurface(t);
     void close() => Navigator.of(context).pop();
 
     Widget pill(List<Widget> children, {Widget? lead}) => DecoratedBox(
@@ -106,7 +107,7 @@ class _Popover extends StatelessWidget implements UsagePage {
               margin: EdgeInsets.symmetric(horizontal: t.lenOf('0.1rem')),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: chosen ? t.chosenWash : const Color(0x00000000),
+                color: chosen ? t.chosenWash : state.hovered ? t.color('app-paper-3') : null,
                 border: chosen ? Border.all(color: t.chosen, width: 2) : null,
               ),
               alignment: Alignment.center,
@@ -134,7 +135,7 @@ class _Popover extends StatelessWidget implements UsagePage {
                   width: side,
                   height: side,
                   margin: EdgeInsets.symmetric(horizontal: t.lenOf('0.1rem')),
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
                   alignment: Alignment.center,
                   child: AppIcon(Lucide.plus, size: 22, wash: false, color: t.color('app-ink-2')),
                 ),
@@ -246,49 +247,31 @@ class _MenuState extends State<_Menu> {
   Widget build(BuildContext context) {
     final t = context.tokens;
 
-    Widget row(String label, {Widget? lead, Widget? trail, required VoidCallback onPress, bool danger = false, String? says}) => GlacierPressable(
-          onPressed: onPress,
-          semanticLabel: says,
-          builder: (context, state) {
-            final ink = danger ? t.danger : t.color('app-ink');
-            return ColoredBox(
-              color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.lenOf('0.7rem')),
-                child: Row(children: [
-                  if (lead != null) ...[lead, SizedBox(width: t.space(3))],
-                  Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium', color: ink))),
-                  if (trail != null) ...[SizedBox(width: t.space(3)), trail],
-                ]),
-              ),
-            );
-          },
-        );
+    Widget row(String label, {Widget? lead, Widget? trail, required VoidCallback onPress, String? says}) => GlacierPressable(
+      onPressed: onPress,
+      semanticLabel: says ?? label,
+      builder: (_, state) => menuRow(t, state, label, leading: lead, trailing: trail),
+    );
 
-    Widget choice(Choice c) => row(
-          c.label,
-          trail: AppIcon(c.icon, size: 18, color: c.danger ? t.danger : t.color('app-ink')),
-          danger: c.danger,
-          onPress: () {
-            widget.close();
-            c.onPress();
-          },
-        );
+    Widget choice(Choice c) => GlacierPressable(
+      onPressed: () {
+        widget.close();
+        c.onPress();
+      },
+      semanticLabel: c.label.t,
+      builder: (_, state) => menuRow(t, state, c.label.t, icon: c.icon, leading: c.mark, hint: c.hint?.t, danger: c.danger),
+    );
 
     final Widget page;
     if (!_effects) {
-      page = SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      page = SingleChildScrollView(padding: EdgeInsets.symmetric(vertical: t.space(1)), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         ...choiceRows(widget.choices.where((c) => !c.danger), widget.close, (_, c) => choice(c)),
         // Above what deletes, under what does not.
         if (widget.effects.isNotEmpty)
           row(
             'Effects',
             says: 'Effects: react with one over the whole screen',
-            trail: Row(mainAxisSize: MainAxisSize.min, children: [
-              AppIcon(Lucide.sparkles, size: 18, color: t.color('app-ink')),
-              SizedBox(width: t.space(1)),
-              AppIcon(Lucide.chevronRight, size: 16, color: t.color('app-ink-3')),
-            ]),
+            lead: AppIcon(Lucide.sparkles, size: 16, color: t.color('app-ink')),
             onPress: () => setState(() => _effects = true),
           ),
         for (final c in widget.choices.where((c) => c.danger)) choice(c),
@@ -298,7 +281,7 @@ class _MenuState extends State<_Menu> {
         row(
           'Effects',
           says: 'Back to the menu',
-          lead: AppIcon(Lucide.chevronLeft, size: 18, color: t.color('app-ink-3')),
+          lead: AppIcon(Lucide.x, size: 16, color: t.color('app-ink-3')),
           onPress: () => setState(() => _effects = false),
         ),
         Container(height: 1, color: t.color('app-rule')),
@@ -326,7 +309,7 @@ class _MenuState extends State<_Menu> {
       ]);
     }
     return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: widget.choices.any((c) => c.reminderAt != null) ? t.lenOf('18rem') : 260),
+      constraints: BoxConstraints(maxWidth: widget.choices.any((c) => c.reminderAt != null) ? t.lenOf('18rem') : t.lenOf('15rem')),
       child: DecoratedBox(
         decoration: widget.surface.copyWith(borderRadius: BorderRadius.circular(t.radius('lg'))),
         child: ClipRRect(

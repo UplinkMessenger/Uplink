@@ -279,6 +279,12 @@ class _DriveRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final badge = Text(
+      '$count',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
+    );
     return GlacierPressable(
       onPressed: onPressed,
       onLongPress: onMenu,
@@ -312,15 +318,10 @@ class _DriveRow extends StatelessWidget {
             if (count != null)
               SizedBox(
                 width: 38,
-                child: Center(
-                  child: onMenu != null && state.hovered
-                      ? IconTap(icon: Lucide.ellipsis, label: 'More for $label', box: 30, size: 16, onPressed: onMenu)
-                      : Text(
-                          '$count',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
-                        ),
+                child: onMenu == null ? Center(child: badge) : _FileRowAction(
+                  visible: state.hovered || state.focused,
+                  button: IconTap(icon: Lucide.ellipsis, label: 'More for $label', box: 30, size: 16, onPressed: onMenu),
+                  rest: badge,
                 ),
               ),
           ],

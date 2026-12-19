@@ -299,6 +299,7 @@ class FeaturedPluginCard extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   hueGlow(c, radius: radius),
+                  IgnorePointer(child: ColoredBox(color: c.on.withValues(alpha: state.hovered ? .08 : 0))),
                   // Faint, in the empty middle of the card's end and half past it: under the shelf's tag it made the
                   // tag hard to read, and low down it ran under Add.
                   PositionedDirectional(end: -t.space(8), top: t.space(12), child: AppIcon(plugin.icon, size: t.lenOf('6rem'), strokeWidth: 1.5, color: c.faint, wash: false)),
@@ -343,6 +344,7 @@ class FeaturedPluginCard extends StatelessWidget {
         visible: state.focused,
         radius: 0,
         child: Bevel(
+          hovered: state.hovered,
           padding: const EdgeInsets.all(2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/notices.dart';
+import 'package:ghost_messaging/inbox/alerts.dart';
+import 'package:ghost_messaging/island_notice.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
+import 'package:ghost_messaging/voice/mention_alerts.dart';
 
 /// A Mac's own notifications (lib/desktop/notices.dart; Matt, 2026-12-07: "I don't see stuff like "new message from
 /// tintin" with a message preview or anything"): who wrote over what they wrote, one per conversation, the words kept
@@ -11,6 +14,8 @@ void main() {
   late List<String> cleared;
   late List<int> opened;
   late int sounds;
+  late int activity;
+  late List<String> destinations;
   late bool words;
   late DateTime clock;
 
@@ -22,6 +27,8 @@ void main() {
         clear: (key) async => cleared.add(key),
         words: () => words,
         sound: () => sounds++,
+        activity: () => activity++,
+        openOther: destinations.add,
         open: opened.add,
         now: () => clock,
       );
@@ -31,10 +38,35 @@ void main() {
     cleared = [];
     opened = [];
     sounds = 0;
+    activity = 0;
+    destinations = [];
     words = true;
     clock = DateTime(2026, 12, 7, 9);
   });
-  tearDown(() => DeskNotices.use(null));
+  tearDown(() {
+    DeskNotices.use(null);
+    IslandNotices.latest.value = null;
+  });
+
+  test('network chats and mentions have independent chimes, counts and destinations', () {
+    final n = notices();
+    const mention = MentionAlert(key: 'space:123', where: 'Field notes', title: 'Sam in #plans', body: '**Meet** at 6');
+    n.mention(mention);
+    n.mention(mention);
+    expect(shown.last, ('space:123', 'Sam in #plans · Field notes', 'Meet at 6'));
+    n.pressed(shown.last.$1);
+    n.inbox(const InboxAlert(key: 'signal:group:17', network: 'Signal', title: 'Family', body: 'Food\n is here', count: 4));
+    expect(shown.last, ('inbox:signal:group:17', 'Family · Signal', 'Food is here'));
+    n.pressed(shown.last.$1);
+    expect(IslandNotices.latest.value?.unread, 4);
+    expect(destinations, ['space:123', 'inbox:signal:group:17']);
+    expect(sounds, 1);
+    expect(activity, 1);
+    words = false;
+    n.mention(mention);
+    expect(shown.last.$3, 'New message');
+    expect(IslandNotices.latest.value?.said, 'New message');
+  });
 
   Map<String, Object?> from(String who, List<String> lines, {int thread = 9000001}) => {
         'thread': thread,
@@ -74,7 +106,7 @@ void main() {
     n.text(Conversation.from({'id': 7, 'date': 5, 'people': [{'address': '+15550001', 'name': 'Mom'}], 'snippet': 'Call me when you land', 'unread': true}));
     n.text(Conversation.from({'id': 8, 'date': 6, 'name': 'Family', 'people': [{'address': '+15550001', 'name': 'Mom'}, {'address': '+15550002', 'name': 'Dad'}], 'snippet': '', 'unread': true}));
     expect(shown, [('chat:7', 'Mom', 'Call me when you land'), ('chat:8', 'Family', 'New message')]);
-    expect(sounds, 0, reason: 'a text\'s sound is played where the phone tells of it (lib/desktop/remote.dart)');
+    expect(sounds, 1, reason: 'paired texts share the two-second notification cooldown');
   });
 
   test('friends who all wrote while the app was closed ring once as it opens, and again later', () {

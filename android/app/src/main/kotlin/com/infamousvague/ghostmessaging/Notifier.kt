@@ -29,58 +29,58 @@ import java.io.File
 
 /** Notifications: one per conversation, its newest messages in it, with Reply and Mark as read. */
 object Notifier {
-    private const val CHANNEL = "messages"
-    private const val CHANNEL_ALERTS = "alerts"
-
-    /** The new message sound's name: res/raw/notify_message_<it>.ogg, and its channel's ending. */
-    private const val SOUND = "hud"
     const val EXTRA_THREAD = "thread"
     const val KEY_REPLY = "reply"
 
-    /**
-     * The messages' channel, with the app's new message sound (lib/sounds.dart, the Satellite HUD set). A channel's
-     * sound cannot change once it is made, so each sound has a channel of its own ("messages-sound-<name>": the earlier
-     * sets were "messages-sound-1" to "-4"), the others are taken away as this one is made, and the first channel
-     * ("messages", the phone's own sound) goes as well.
-     */
-    fun channel(context: Context): String {
-        val ui = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
-        val silent = ui.getString("sounds", "on") == "off"
-        return if (silent) "$CHANNEL-sound-off" else "$CHANNEL-sound-$SOUND"
+    // Android remembers each channel's user settings. Keep the existing message
+    // resource and channel id, including when switching sounds off and back on.
+    enum class Tone(val file: String, val id: String, val title: String, val raw: Int) {
+        MESSAGE("new-message", "messages-sound-hud", "Messages", R.raw.notify_message_hud),
+        ACTIVITY("notification", "activity", "Activity", R.raw.notify_social),
+        PROBLEM("error", "alerts", "Problems", R.raw.notify_problem);
+
+        fun channelId(audible: Boolean) = when {
+            audible -> id
+            this == MESSAGE -> "messages-sound-off"
+            else -> "$id-sound-off"
+        }
     }
 
-    /** Android's notification manager, with the app's channels made (and message channels of other sounds removed). */
-    private fun manager(context: Context): NotificationManager {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        val id = channel(context)
-        if (nm.getNotificationChannel(id) == null) {
-            for (old in nm.notificationChannels) {
-                if (old.id == CHANNEL || (old.id.startsWith("$CHANNEL-sound-") && old.id != id)) try { nm.deleteNotificationChannel(old.id) } catch (_: Exception) {}
+    fun inboxTone(key: String) = when (key.substringBefore(':')) {
+        "space", "circle", "snooze" -> Tone.ACTIVITY
+        "account" -> Tone.PROBLEM
+        else -> Tone.MESSAGE
+    }
+
+    private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
+
+    /** Resolve and create together. Even the screenless relay check can be the first notification. */
+    fun channel(context: Context, tone: Tone = Tone.MESSAGE): String {
+        val audible = Sounds.enabled(context, tone)
+        val id = tone.channelId(audible)
+        val nm = manager(context)
+        if (nm.getNotificationChannel(id) != null) return id
+        val importance = if (tone == Tone.PROBLEM) NotificationManager.IMPORTANCE_DEFAULT else NotificationManager.IMPORTANCE_HIGH
+        val title = if (audible) tone.title else "${tone.title} (silent)"
+        nm.createNotificationChannel(NotificationChannel(id, title, importance).apply {
+            description = when (tone) {
+                Tone.MESSAGE -> "New messages in conversations and connected chat apps"
+                Tone.ACTIVITY -> "Mentions, circle joins and snoozed reminders"
+                Tone.PROBLEM -> "Delivery issues and account alerts"
             }
-            nm.createNotificationChannel(NotificationChannel(id, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "New text messages"
-                enableVibration(true)
-                // A conversation's notification may sit on the side of the screen as a bubble (Bubbles.kt), where
-                // Android's own setting for the app and the conversation lets it.
-                setAllowBubbles(true)
-                val take = id.substringAfterLast('-')
-                if (take == "off") {
-                    setSound(null, null)
-                } else {
-                    val raw = context.resources.getIdentifier("notify_message_$take", "raw", context.packageName)
-                    if (raw != 0) setSound(Uri.parse("android.resource://${context.packageName}/$raw"), AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build())
-                }
-            })
-        }
-        if (nm.getNotificationChannel(CHANNEL_ALERTS) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_ALERTS, "Problems", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "A message that could not be sent or downloaded"
-            })
-        }
-        return nm
+            enableVibration(tone != Tone.PROBLEM)
+            setAllowBubbles(tone == Tone.MESSAGE)
+            if (audible) {
+                val resource = context.resources.getResourceEntryName(tone.raw)
+                setSound(Uri.parse("android.resource://${context.packageName}/raw/$resource"), AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build())
+            } else {
+                setSound(null, null)
+            }
+        })
+        return id
     }
 
     /** Texts keep to a group of their own, apart from the paired-computer notification's ("desk"). */
@@ -225,7 +225,7 @@ object Notifier {
         val senders = LinkedHashMap<String, Person>()
         val style = Notification.MessagingStyle(me).setGroupConversation(group)
         if (group) style.conversationTitle = title
-        for (m in unread) {
+        for (m in if (previews) unread else unread.takeLast(1)) {
             val addr = (m["address"] as String).ifEmpty { (people.firstOrNull()?.get("address") as String?) ?: "" }
             val c = store.contact(addr)
             val sender = Person.Builder().setName(Store.shown(c).ifEmpty { addr }).setKey(addr).build()
@@ -238,7 +238,7 @@ object Notifier {
             }
             // Formatting markers are drawn in the app, not said here (GMFB-35).
             if (m["notice"] == null) body = MarkdownPlain.strip(body)
-            if (!previews && m["notice"] == null) body = "New message"
+            if (!previews) body = "New message"
             @Suppress("UNCHECKED_CAST") val parts = m["parts"] as List<Map<String, Any?>>? ?: emptyList()
             if (body.isBlank()) body = if (parts.any { (it["type"] as String).startsWith("image/") }) "📷 Picture" else "Attachment"
             style.addMessage(Notification.MessagingStyle.Message(body, m["date"] as Long, sender))
@@ -352,7 +352,7 @@ object Notifier {
         val n = Notification.Builder(context, channel(context))
             .setSmallIcon(R.drawable.ic_stat_ghost)
             .setContentTitle(who)
-            .setContentText("New message. Open Uplink to read it.")
+            .setContentText("New message")
             .setContentIntent(open(context, thread))
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
@@ -446,7 +446,7 @@ object Notifier {
      * words, with the network's name under them; a press opens the chat. [key] is `network:chat`. Dart decides
      * whether to notify (not muted, not spam, not on the screen); "New message" where previews are off.
      */
-    fun inbox(context: Context, key: String, network: String, title: String, body: String, group: Boolean) {
+    fun inbox(context: Context, key: String, network: String, title: String, body: String, group: Boolean, count: Int = 1) {
         val previews = wordsShown(context)
         val who = Person.Builder().setName(title).setKey(key).build()
         val style = Notification.MessagingStyle(Person.Builder().setName("You").build())
@@ -457,10 +457,11 @@ object Notifier {
             putExtra(EXTRA_INBOX, key)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = Notification.Builder(context, channel(context))
+        val n = Notification.Builder(context, channel(context, inboxTone(key)))
             .setSmallIcon(R.drawable.ic_stat_ghost)
             .setStyle(style)
             .setSubText(network)
+            .setNumber(count.coerceAtLeast(1))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
@@ -501,11 +502,11 @@ object Notifier {
         if (MainActivity.openThread == thread && MainActivity.inFront) return
         val people = Store(context).threadPeople(thread)
         val who = people.joinToString(", ") { Store.shown(it) }.ifEmpty { "Someone" }
-        val n = Notification.Builder(context, CHANNEL_ALERTS)
+        val n = Notification.Builder(context, channel(context, Tone.PROBLEM))
             .setSmallIcon(R.drawable.ic_stat_ghost)
             .setContentTitle("$who sent a text that isn't encrypted")
-            .setContentText("Encryption is on with them. They may not be able to read what you send. Tap to decide.")
-            .setStyle(Notification.BigTextStyle().bigText("Encryption is on with them, and their text came without it. They may have turned it off or changed phones, and then can't read what you send encrypted. Tap to open the conversation and decide."))
+            .setContentText("They may be unable to read your encrypted replies. Open the chat to review.")
+            .setStyle(Notification.BigTextStyle().bigText("They may have changed phones or turned off encryption. Open the chat to review encryption before replying."))
             .setContentIntent(open(context, thread))
             .setAutoCancel(true)
             .build()
@@ -517,10 +518,10 @@ object Notifier {
         if (thread < 0) return
         val people = Store(context).threadPeople(thread)
         val who = people.joinToString(", ") { Store.shown(it) }
-        val n = Notification.Builder(context, CHANNEL_ALERTS)
+        val n = Notification.Builder(context, channel(context, Tone.PROBLEM))
             .setSmallIcon(R.drawable.ic_stat_ghost)
             .setContentTitle("Message not sent")
-            .setContentText(if (who.isEmpty()) "Tap to try again" else "To $who. Tap to try again.")
+            .setContentText(if (who.isEmpty()) "Open the chat to retry." else "Open your chat with $who to retry.")
             .setContentIntent(open(context, thread))
             .setAutoCancel(true)
             .build()
@@ -533,10 +534,10 @@ object Notifier {
      * to the associated chat and show the failed image with a retry if needed").
      */
     fun downloadFailed(context: Context, thread: Long? = null) {
-        val n = Notification.Builder(context, CHANNEL_ALERTS)
+        val n = Notification.Builder(context, channel(context, Tone.PROBLEM))
             .setSmallIcon(R.drawable.ic_stat_ghost)
-            .setContentTitle("A picture couldn't be downloaded")
-            .setContentText(if (thread != null) "Tap to open the conversation and try again. Check mobile data is on." else "Check mobile data is on. Your carrier will usually send it again.")
+            .setContentTitle("Picture download failed")
+            .setContentText(if (thread != null) "Check mobile data, then open the chat to retry." else "Check mobile data is on. Your carrier will usually send it again.")
             .setAutoCancel(true)
             .apply { if (thread != null) setContentIntent(open(context, thread)) }
             .build()

@@ -69,8 +69,8 @@ class PageSound {
 
   /// Plays [wav], once or over and over ([loop], in place of the ring before it), through the speaker [output] where
   /// the browser lets a page choose one (empty: the computer's own).
-  Future<void> play(Uint8List wav, {required bool loop, String output = ''}) async {
-    if (loop) stop();
+  Future<void> play(Uint8List wav, {required bool loop, bool preview = false, String output = ''}) async {
+    if (loop || preview) stop();
     final ring = _ring;
     // Held from here, so a sound ending meanwhile doesn't put the player to sleep under this one.
     _playing++;
@@ -80,15 +80,18 @@ class PageSound {
       await _sinkTo(output);
       // A copy: the browser takes the bytes it is given for its own, and the caller keeps these for the next time.
       final sound = await _context.decodeAudioData(Uint8List.fromList(wav).buffer.toJS).toDart;
-      if (loop && ring != _ring) return;
+      if ((loop || preview) && ring != _ring) return;
       final source = _context.createBufferSource()
         ..buffer = sound
         ..loop = loop;
       source.connect(_context.destination);
-      source.onended = ((web.Event _) => _ended()).toJS;
+      source.onended = ((web.Event _) {
+        if (identical(_looping, source)) _looping = null;
+        _ended();
+      }).toJS;
       source.start();
       started = true;
-      if (loop) _looping = source;
+      if (loop || preview) _looping = source;
     } finally {
       if (!started) _ended();
     }

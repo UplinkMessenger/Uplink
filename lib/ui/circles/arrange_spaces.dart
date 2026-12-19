@@ -92,9 +92,7 @@ class _ArrangeRow extends StatelessWidget {
       onPressed: edit ? () => showArrangeSpaceMenu(context, circle, space) : null,
       onLongPress: edit ? () => showArrangeSpaceMenu(context, circle, space) : null,
       semanticLabel: '${space.name}, $line',
-      builder: (context, state) => Container(
-        color: state.pressed ? t.color('app-paper-2') : const Color(0x00000000),
-        padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
+      builder: (context, state) => insetRow(t, state, vertical: t.space(2),
         child: Row(children: [
           if (space.isBlended) const BlendBadge(size: 32) else SpaceKindBadge(kind: space.kind, size: 32),
           SizedBox(width: t.space(3)),

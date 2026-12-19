@@ -164,6 +164,7 @@ class TitleBarButton extends StatelessWidget {
               width: face + (desk ? 2 : 4),
               height: face,
               child: Bevel(
+                hovered: state.hovered && !held,
                 style: held ? BevelStyle.pressed : BevelStyle.raised,
                 child: Transform.translate(
                   offset: held ? const Offset(1, 1) : Offset.zero,

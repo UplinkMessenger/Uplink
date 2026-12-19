@@ -92,6 +92,7 @@ class RetroButton extends StatelessWidget {
               ],
             );
         Widget drawn = Bevel(
+          hovered: state.hovered && !held,
           style: held ? BevelStyle.pressed : BevelStyle.raised,
           kind: BevelKind.button,
           color: face,
@@ -150,6 +151,7 @@ class RetroSegment extends StatelessWidget {
         width: 1,
         color: c.onChrome,
         child: Bevel(
+          hovered: look.hovered && !held,
           style: held ? BevelStyle.pressed : BevelStyle.raised,
           kind: BevelKind.button,
           // The chosen one on the bevel's inner light, as the taskbar draws the page shown (nav_bar.dart): a shade

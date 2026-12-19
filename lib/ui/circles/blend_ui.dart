@@ -353,6 +353,7 @@ class BlendMoreCircles extends StatelessWidget {
     final t = context.tokens;
     final words = '{n} more'.tf({'n': '${circles.length}'});
     return GlacierPopover(
+      showArrow: false,
       placement: Placement.bottomStart,
       ariaLabel: 'The other circles in this blend'.t,
       padding: EdgeInsets.all(t.space(2)),
@@ -585,7 +586,7 @@ class BlendWritingAs extends StatelessWidget {
                 SizedBox(width: t.space(1) + 2),
                 CircleTagChip(tag: tag, small: true),
                 SizedBox(width: t.space(1)),
-                AppIcon(Lucide.chevronDown, size: 12, color: t.color('app-ink-3')),
+                AppIcon(Lucide.chevronDown, size: 12, color: t.color(state.hovered || state.pressed ? 'app-ink' : 'app-ink-3')),
               ]),
             ),
           ),

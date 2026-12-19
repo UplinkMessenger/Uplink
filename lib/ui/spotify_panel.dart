@@ -505,7 +505,7 @@ class MusicLine extends StatelessWidget {
               semanticLabel: 'Queue',
               builder: (context, state) => Container(
                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-                decoration: BoxDecoration(color: _white.withValues(alpha: state.pressed ? 0.8 : 1), borderRadius: BorderRadius.circular(999)),
+                decoration: BoxDecoration(color: _white.withValues(alpha: state.buttonOpacity()), borderRadius: BorderRadius.circular(999)),
                 child: Text('Queue', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: ground)),
               ),
             ),

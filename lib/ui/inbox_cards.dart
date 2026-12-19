@@ -9,7 +9,7 @@ import '../claude/claude_network.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'boned.dart';
-import 'common.dart' show MenuTarget, linkMenu, messageWhen;
+import 'common.dart' show ButtonFeedback, MenuTarget, linkMenu, messageWhen;
 import 'skeleton.dart' show SkeletonPicture;
 import 'thread.dart' show LinkedText;
 
@@ -173,13 +173,16 @@ class _CardImage extends StatelessWidget {
       child: GlacierPressable(
         onPressed: () => Sms.instance.openLink(link ?? url),
         semanticLabel: label,
-        builder: (context, _) => preview == null ? fallback() : ClipRRect(
-          borderRadius: BorderRadius.circular(t.radius('sm')),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 260),
-            child: Image.network(preview, fit: BoxFit.contain, cacheWidth: 880, excludeFromSemantics: true,
-              frameBuilder: SkeletonPicture.sized(240, 160),
-              errorBuilder: (_, _, _) => fallback()),
+        builder: (context, state) => Opacity(
+          opacity: state.buttonOpacity(),
+          child: preview == null ? fallback() : ClipRRect(
+            borderRadius: BorderRadius.circular(t.radius('sm')),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 260),
+              child: Image.network(preview, fit: BoxFit.contain, cacheWidth: 880, excludeFromSemantics: true,
+                frameBuilder: SkeletonPicture.sized(240, 160),
+                errorBuilder: (_, _, _) => fallback()),
+            ),
           ),
         ),
       ),

@@ -132,7 +132,7 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(color: widget.ground, borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
         child: Opacity(
-          opacity: state.pressed ? 0.7 : 1,
+          opacity: state.buttonOpacity(.7),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             SizedBox.square(dimension: 22, child: Center(child: _busy ? const GhostSpinner(size: 16) : AppIcon(kind.ending == 'vcf' ? Lucide.contactRound : Lucide.file, size: 20, color: ink, wash: false))),
             SizedBox(width: t.space(2)),

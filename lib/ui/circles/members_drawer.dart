@@ -1,11 +1,5 @@
-/// Who is in a space or a circle, in a drawer that slides up as the Add people drawer does (Matt, 2026-11-17: "the
-/// member list should show up as a drawer like the add user, it should include a button to switch to add user at the
-/// top"). It had been a list put in the chat's place by a button in the space's header.
-///
-/// The drawer is the invite drawer's own presentation (lib/ui/space_invite.dart `showSpaceInvite`,
-/// lib/ui/circles/circle_invite.dart `showCircleInvite`): raised over everything on the outermost navigator, the
-/// page dimmed behind it, sliding up from the foot, a round-cornered card no wider than 30rem (Dial-Up's square raised
-/// window). Add people at its top closes it and opens that drawer in its place.
+/// Circle and space members share the invitation panel's layout. Add people
+/// closes the members panel before opening the invite form.
 library;
 
 import 'dart:async';
@@ -154,7 +148,7 @@ class _AddPeopleButton extends StatelessWidget {
         if (bevel) return Bevel(style: state.pressed && !off ? BevelStyle.sunken : BevelStyle.raised, padding: EdgeInsets.symmetric(vertical: t.space(3) - 2), child: words);
         return Container(
           padding: EdgeInsets.symmetric(vertical: t.space(3) - 2),
-          decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : (state.pressed ? 'app-ink-2' : 'app-ink')), borderRadius: BorderRadius.circular(t.radius('full'))),
+          decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : (state.pressed || state.hovered ? 'app-ink-2' : 'app-ink')), borderRadius: BorderRadius.circular(t.radius('full'))),
           child: words,
         );
       },
@@ -438,7 +432,8 @@ class _MemberHeading extends StatelessWidget {
       child: GlacierPressable(
         onPressed: onToggle,
         builder: (context, state) => Container(
-          constraints: BoxConstraints(minHeight: t.attrs['platform'] == 'desktop' ? 30 : 44),
+          margin: const EdgeInsets.symmetric(vertical: 1),
+          constraints: BoxConstraints(minHeight: t.attrs['platform'] == 'desktop' ? 28 : 42),
           padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
             color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
@@ -477,7 +472,8 @@ class _AdminAsk extends StatelessWidget {
           semanticLabel: words,
           builder: (context, state) => Padding(
             padding: EdgeInsetsDirectional.fromSTEB(0, t.space(1), t.space(4), t.space(1)),
-            child: Text(words, style: pageText(t, t.fontSize('sm'), weight: strong ? 'bold' : 'regular', color: t.color(state.pressed ? 'app-ink-3' : (strong ? 'app-ink' : 'app-ink-2')))),
+            child: Text(words, style: pageText(t, t.fontSize('sm'), weight: strong ? 'bold' : 'regular', color: t.color(state.pressed ? 'app-ink-3' : (strong ? 'app-ink' : 'app-ink-2')))
+                .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
           ),
         );
     return Padding(
@@ -531,10 +527,10 @@ class _VoiceMark extends StatelessWidget {
 
 class CircleMemberRow extends StatelessWidget {
   const CircleMemberRow({super.key, required this.person, required this.onPress, this.background, this.onMenu});
-  final Color? background;
   final VoidCallback? onMenu;
   final CirclePerson person;
   final VoidCallback onPress;
+  final Color? background;
 
   /// How tall a nameplate is drawn in a row, the room round it for its wings and the like included (GMFB-107).
   static const plateLine = 34.0;
@@ -559,8 +555,9 @@ class CircleMemberRow extends StatelessWidget {
       builder: (context, state) {
         final highlight = state.hovered || state.pressed ? t.color('app-paper-3') : null;
         return Container(
-          constraints: BoxConstraints(minHeight: p.here ? math.max(44, t.lenOf('3.125rem')) : 44),
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          margin: const EdgeInsets.symmetric(vertical: 1),
+          constraints: BoxConstraints(minHeight: p.here ? math.max(44, t.lenOf('3.125rem')) - 2 : 42),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
           decoration: BoxDecoration(color: highlight, borderRadius: BorderRadius.circular(t.radius('md'))),
           child: Row(children: [
             SizedBox.square(

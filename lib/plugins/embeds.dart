@@ -485,7 +485,7 @@ class EmbedView extends StatelessWidget {
             onPressed: () => Sms.instance.openLink(e.url),
             builder: (context, state) => AnimatedOpacity(
               duration: const Duration(milliseconds: 90),
-              opacity: state.pressed ? 0.8 : 1,
+              opacity: state.pressed ? 0.8 : state.hovered ? .92 : 1,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                ConstrainedBox(
                 key: const ValueKey('embed-picture'),
@@ -544,7 +544,7 @@ class EmbedView extends StatelessWidget {
           onPressed: () => Sms.instance.openLink(e.url),
           builder: (context, state) => AnimatedOpacity(
             duration: const Duration(milliseconds: 90),
-            opacity: state.pressed ? 0.8 : 1,
+            opacity: state.pressed ? 0.8 : state.hovered ? .92 : 1,
             child: ClipRRect(
               borderRadius: radius,
               child: Container(

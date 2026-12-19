@@ -1,8 +1,11 @@
 import AVFoundation
-import Cocoa
+#if os(macOS)
 import FlutterMacOS
+#else
+import Flutter
+#endif
 
-/// The app's interface sounds on the Mac (lib/sounds.dart): a sound's WAV, already at the loudness wanted, played
+/// The app's interface sounds on Mac and iPhone (lib/sounds.dart): a sound's WAV, already at the loudness wanted, played
 /// once or over and over (ringing).
 final class Sounds: NSObject, AVAudioPlayerDelegate {
   static let shared = Sounds()
@@ -20,7 +23,7 @@ final class Sounds: NSObject, AVAudioPlayerDelegate {
       case "play":
         let args = call.arguments as? [String: Any] ?? [:]
         if let data = (args["bytes"] as? FlutterStandardTypedData)?.data {
-          self.play(data, loop: args["loop"] as? Bool ?? false, output: args["output"] as? String ?? "")
+          self.play(data, loop: args["loop"] as? Bool ?? false, preview: args["preview"] as? Bool ?? false, output: args["output"] as? String ?? "")
         }
         result(nil)
       case "stop":
@@ -35,23 +38,29 @@ final class Sounds: NSObject, AVAudioPlayerDelegate {
   /// Plays the WAV in [data] through [output] (a CoreAudio device UID: the speaker chosen for calls, lib/sounds.dart;
   /// empty or "default" for the system's own); a looped one takes the place of the ring before it. One that can't be
   /// read is not heard. A chosen speaker that is not connected: the system's own.
-  private func play(_ data: Data, loop: Bool, output: String) {
+  private func play(_ data: Data, loop: Bool, preview: Bool, output: String) {
     guard let player = try? AVAudioPlayer(data: data) else { return }
+    #if os(macOS)
     if !output.isEmpty && output != "default" { player.currentDevice = output }
-    if loop {
+    #endif
+    player.delegate = self
+    if loop || preview {
       stop()
-      player.numberOfLoops = -1
+      player.numberOfLoops = loop ? -1 : 0
       looping = player
     } else {
-      player.delegate = self
       playing.append(player)
     }
     player.prepareToPlay()
-    if !player.play() && player.currentDevice != nil {
+    if player.play() { return }
+    #if os(macOS)
+    if player.currentDevice != nil {
       player.currentDevice = nil
       player.prepareToPlay()
-      player.play()
+      if player.play() { return }
     }
+    #endif
+    audioPlayerDidFinishPlaying(player, successfully: false)
   }
 
   /// Ends the ring; sounds played once run to their end.
@@ -61,6 +70,7 @@ final class Sounds: NSObject, AVAudioPlayerDelegate {
   }
 
   func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    if looping === player { looping = nil }
     playing.removeAll { $0 === player }
   }
 }

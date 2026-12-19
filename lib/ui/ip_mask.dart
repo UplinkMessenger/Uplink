@@ -98,7 +98,7 @@ class IpMaskChip extends StatelessWidget {
                 height: side,
                 padding: EdgeInsets.symmetric(horizontal: t.space(3)),
                 decoration: BoxDecoration(
-                  color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                  color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
                   borderRadius: BorderRadius.circular(side / 2),
                   border: Border.all(color: masked ? t.color('app-rule') : hue.withValues(alpha: 0.6)),
                 ),

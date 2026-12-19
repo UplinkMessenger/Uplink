@@ -1037,9 +1037,9 @@ class SettingsSectionRow extends StatelessWidget {
       child: GlacierPressable(
         onPressed: onPress,
         semanticLabel: label,
-        builder: (context, state) => DecoratedBox(
-          decoration: BoxDecoration(color: selected || state.pressed ? t.color('app-paper-3') : null),
-          child: ConstrainedBox(
+        builder: (context, state) => settingsRowSurface(
+          context, state,
+          ConstrainedBox(
             constraints: BoxConstraints(minHeight: t.lenOf('3.5rem')),
             child: Padding(
               padding: EdgeInsets.all(gap),
@@ -1082,6 +1082,7 @@ class SettingsSectionRow extends StatelessWidget {
               ),
             ),
           ),
+          selected: selected,
         ),
       ),
     );

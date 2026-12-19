@@ -542,7 +542,7 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
       behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.of(context).pop(),
       child: Align(
-        alignment: Alignment.bottomCenter,
+        alignment: Alignment.center,
         child: GestureDetector(
           onTap: () {},
           child: Padding(
@@ -989,7 +989,7 @@ class _Primary extends StatelessWidget {
         ]);
         final inner = EdgeInsets.symmetric(vertical: t.desktopMenus ? t.space(1) + 2 : t.space(3), horizontal: t.space(3));
         if (bevel) return Bevel(style: state.pressed && !off ? BevelStyle.sunken : BevelStyle.raised, kind: BevelKind.button, padding: inner, child: words);
-        final fill = off ? 'app-paper-3' : quiet ? (state.pressed ? 'app-paper-3' : 'app-paper') : (state.pressed ? 'app-ink-2' : 'app-ink');
+        final fill = off ? 'app-paper-3' : quiet ? (state.pressed || state.hovered ? 'app-paper-3' : 'app-paper') : (state.pressed || state.hovered ? 'app-ink-2' : 'app-ink');
         return Container(
           padding: inner,
           decoration: BoxDecoration(

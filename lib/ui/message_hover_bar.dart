@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, BoxHitTestResult, PaintingContext, PipelineOwner, RenderBox, RenderLeaderLayer, RenderProxyBox;
@@ -6,11 +7,12 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
 
-import '../art/app_icon.dart' show LucideIcon;
+import '../art/app_icon.dart' show AppIcon, LucideIcon;
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../kit/settings_type.dart' show pageText;
-import 'common.dart' show MessageMenuScope, MenuTarget, IconTap;
+import 'common.dart' show MessageMenuScope, MenuTarget;
+import '../l10n/words.dart';
 
 /// A small bar at a message's top corner while the mouse is over it (GMFB-127, tintin, Windows 0.13.7: "mby add
 /// actions on the right top corner of the message instead of only being at right click (same actions as when you right
@@ -128,34 +130,48 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
     return render is RenderBox && render.attached && render.hasSize ? render : null;
   }
 
-  /// Where the bar goes by the bubble: beside its top corner away from the page's middle (its end for one received,
-  /// its start for one sent), the bar reaching out from it; turned back over the bubble where that would run past the
-  /// row's edge. Null where there is no bubble to go by.
-  ({Alignment target, Alignment follower, Offset offset})? _byBubble(BuildContext context, Tokens t) {
-    final bubble = _box(_bubble);
-    if (bubble == null) return null;
-    final dir = Directionality.of(context);
-    final over = _box(Overlay.maybeOf(context)?.context);
-    final inset = t.space(3);
-    // About as wide as the bar is drawn: its buttons, and the room round them.
-    final buttons = (widget.onReact == null ? 0 : widget.quick.length) + (widget.onReply == null ? 0 : 1) + (widget.onThread == null ? 0 : 1) + (widget.onEdit == null ? 0 : 1) + 1;
-    final barWidth = buttons * t.lenOf('1.75rem') + t.space(1) + 2;
-    // Out beyond the bubble's end for one received, beyond its start for one sent (in a right-to-left page, mirrored).
-    final outward = _mine ? AxisDirection.left : AxisDirection.right;
-    final toRight = (outward == AxisDirection.right) == (dir == TextDirection.ltr);
-    // Kept within the message's own row (the chat's width, not over a thread open beside it) and the overlay.
-    var fits = true;
+  /// Prefer the outside corner of the bubble, then turn inward. If neither
+  /// side fits, slide the bar inside the row and let its actions wrap.
+  ({bool bubble, Alignment target, Alignment follower, Offset offset, double width}) _placement(BuildContext context, Tokens t) {
     final row = _box(this.context);
+    final bubble = _box(_bubble);
+    final over = _box(Overlay.maybeOf(context)?.context);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final right = (bubble == null || !_mine) != rtl;
+    final inset = t.space(3);
+    final buttons = 1 + (widget.onReact == null ? 0 : widget.quick.length + (widget.onMoreReactions == null ? 0 : 1))
+        + (widget.onReply == null ? 0 : 1) + (widget.onThread == null ? 0 : 1) + (widget.onEdit == null ? 0 : 1);
+    final side = t.lenOf('1.75rem');
+    final surround = t.space(1) + 2;
+    var width = buttons * side + surround;
+    var dx = right ? -inset : inset;
+    var alignLeft = !right;
     if (over != null && row != null) {
-      final at = bubble.localToGlobal(Offset.zero, ancestor: over) & bubble.size;
-      final within = (row.localToGlobal(Offset.zero, ancestor: over) & row.size).intersect(Offset.zero & over.size);
+      final bounds = Offset.zero & over.size;
+      final visible = (row.localToGlobal(Offset.zero, ancestor: over) & row.size).intersect(bounds);
       final margin = t.space(2);
-      fits = toRight ? at.right - inset + barWidth <= within.right - margin : at.left + inset - barWidth >= within.left + margin;
+      final within = (visible.width >= side + surround + 2 * margin ? visible : bounds).deflate(margin);
+      // Balance wrapped lines so the last action doesn't sit alone. For
+      // eight buttons this gives four reactions above four message tools.
+      final capacity = math.max(1, ((within.width - surround) / side).floor());
+      final lines = (buttons / capacity).ceil();
+      width = (buttons / lines).ceil() * side + surround;
+      final anchor = bubble ?? row;
+      final at = anchor.localToGlobal(Offset.zero, ancestor: over) & anchor.size;
+      final edge = right ? at.right : at.left;
+      if (bubble != null && (right ? edge + dx + width <= within.right : edge + dx - width >= within.left)) {
+        alignLeft = right;
+      }
+      final left = edge + dx - (alignLeft ? 0 : width);
+      dx += left.clamp(within.left, math.max(within.left, within.right - width)) - left;
     }
-    final target = toRight ? Alignment.topRight : Alignment.topLeft;
-    // Fitting, the bar starts a little in from the corner and reaches out; not, it ends there and reaches back in.
-    final follower = (toRight == fits) ? Alignment.centerLeft : Alignment.centerRight;
-    return (target: target, follower: follower, offset: Offset(toRight ? -inset : inset, 0));
+    return (
+      bubble: bubble != null,
+      target: right ? Alignment.topRight : Alignment.topLeft,
+      follower: alignLeft ? Alignment.centerLeft : Alignment.centerRight,
+      offset: Offset(dx, 0),
+      width: width,
+    );
   }
 
   /// The list the message scrolls in, up and down; found without depending on it, as it is asked for while painting.
@@ -190,21 +206,20 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: (context) {
-        final rtl = Directionality.of(context) == TextDirection.rtl;
-        final by = _byBubble(context, t);
+        final by = _placement(context, t);
         final statusBar = MediaQuery.maybeViewPaddingOf(context)?.top ?? 0;
         return Positioned(
         left: 0,
         top: 0,
         child: CompositedTransformFollower(
-          link: by == null ? _link : _bubbleLink,
+          link: by.bubble ? _bubbleLink : _link,
           showWhenUnlinked: false,
-          targetAnchor: by?.target ?? (rtl ? Alignment.topLeft : Alignment.topRight),
-          followerAnchor: by?.follower ?? (rtl ? Alignment.centerLeft : Alignment.centerRight),
-          offset: by?.offset ?? Offset(rtl ? t.space(3) : -t.space(3), 0),
+          targetAnchor: by.target,
+          followerAnchor: by.follower,
+          offset: by.offset,
           child: _KeepInView(
             area: () {
-              final on = _box(by == null ? this.context : _bubble);
+              final on = _box(by.bubble ? _bubble : this.context);
               return on == null ? null : _area(on, statusBar);
             },
             position: _list()?.position,
@@ -220,8 +235,9 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
               },
               child: MotionCue(
                 ms: 150,
-                origin: by?.follower ?? (rtl ? Alignment.centerLeft : Alignment.centerRight),
+                origin: by.follower,
                 child: _Bar(
+                  width: by.width,
                   quick: widget.onReact == null ? const [] : widget.quick,
                   onMoreReactions: widget.onReact == null || widget.onMoreReactions == null
                       ? null
@@ -434,7 +450,8 @@ class _RenderLeader extends RenderLeaderLayer {
 }
 
 class _Bar extends StatelessWidget {
-  const _Bar({required this.quick, required this.onReact, this.onMoreReactions, required this.onReply, required this.onThread, required this.onEdit, required this.onMore});
+  final double width;
+  const _Bar({required this.width, required this.quick, required this.onReact, this.onMoreReactions, required this.onReply, required this.onThread, required this.onEdit, required this.onMore});
   final List<String> quick;
   final ValueChanged<String> onReact;
   final VoidCallback? onMoreReactions;
@@ -447,21 +464,33 @@ class _Bar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final side = t.lenOf('1.75rem');
-    Widget emojiButton(String emoji) => GlacierPressable(
-          key: ValueKey('hover-react-$emoji'),
-          onPressed: () => onReact(emoji),
-          semanticLabel: 'React $emoji',
-          builder: (context, state) => Container(
-            width: side,
-            height: side,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.lenOf('0.375rem'))),
-            child: Text(emoji, style: pageText(t, t.lenOf('1rem'), height: 1.15)),
+    final radius = t.lenOf('0.375rem');
+    Widget action(Key key, String label, VoidCallback onPressed, Widget child) => GlacierPressable(
+          key: key,
+          onPressed: onPressed,
+          semanticLabel: label,
+          builder: (context, state) => SizedBox.square(
+            dimension: side,
+            child: Padding(
+              padding: const EdgeInsets.all(1),
+              child: GlacierFocusRing(
+                visible: state.focused, radius: radius, offset: -2,
+                child: Container(
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(radius)),
+                  child: child,
+                ),
+              ),
+            ),
           ),
         );
-    Widget iconButton(Key key, LucideIcon icon, String label, VoidCallback onPressed) => IconTap(key: key, icon: icon, label: label, size: 16, box: side, onPressed: onPressed);
+    Widget emojiButton(String emoji) => action(ValueKey('hover-react-$emoji'), 'React $emoji', () => onReact(emoji),
+        Text(emoji, style: pageText(t, t.lenOf('1rem'), height: 1.15), textScaler: TextScaler.noScaling));
+    Widget iconButton(Key key, LucideIcon icon, String label, VoidCallback onPressed) =>
+        action(key, label.t, onPressed, AppIcon(icon, size: t.lenOf('1rem'), color: t.color('app-ink')));
     return Container(
       key: const ValueKey('message-hover-bar'),
+      width: width,
       padding: EdgeInsets.all(t.space(1) / 2),
       decoration: BoxDecoration(
         color: t.color('app-paper-2'),
@@ -469,7 +498,7 @@ class _Bar extends StatelessWidget {
         border: Border.all(color: t.color('app-rule')),
         boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 2))],
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
+      child: Wrap(alignment: WrapAlignment.center, children: [
         for (final emoji in quick) emojiButton(emoji),
         if (onMoreReactions != null) iconButton(const ValueKey('hover-react-more'), Lucide.plus, 'More reactions', onMoreReactions!),
         if (onReply != null) iconButton(const ValueKey('hover-reply'), LucideMore.reply, 'Reply', onReply!),

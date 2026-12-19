@@ -247,7 +247,7 @@ open class MainActivity : FlutterActivity() {
         // A call's captions: this phone's own voice written out as it is said (LiveCaptions.kt, lib/voice/captions.dart).
         LiveCaptions.register(applicationContext, messenger)
         // The interface sounds (Sounds.kt, lib/sounds.dart).
-        Sounds.register(this, messenger)
+        Sounds.register(messenger)
         // The direct network's core is handed the app's context when Dart starts its first node, and not before
         // (P2pCore.kt): registering the channel it asks through loads nothing.
         P2pCore.register(applicationContext, messenger)
@@ -288,7 +288,7 @@ open class MainActivity : FlutterActivity() {
             override fun onCancel(arguments: Any?) { events = null; dropBubbleEars() }
         })
         // The interface sounds (Sounds.kt, lib/sounds.dart): a message sent from the bubble sounds as it does in the app.
-        Sounds.register(this, messenger)
+        Sounds.register(messenger)
         P2pCore.register(applicationContext, messenger)
         handleCalls(MethodChannel(messenger, "ghost_messaging/sms"))
     }
@@ -630,7 +630,7 @@ open class MainActivity : FlutterActivity() {
                 // the service that keeps them connected while there are any signed in.
                 "notifyInbox" -> bg {
                     Notifier.inbox(applicationContext, call.argument<String>("key")!!, call.argument<String>("network") ?: "", call.argument<String>("title") ?: "",
-                        call.argument<String>("body") ?: "", call.argument<Boolean>("group") ?: false)
+                        call.argument<String>("body") ?: "", call.argument<Boolean>("group") ?: false, call.argument<Int>("count") ?: 1)
                     null
                 }
                 "cancelInbox" -> bg { Notifier.cancelInbox(applicationContext, call.argument<String>("key")!!); null }

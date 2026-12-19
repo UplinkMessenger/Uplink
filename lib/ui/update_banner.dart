@@ -164,7 +164,7 @@ class _UpdateCardState extends State<UpdateCard> {
                               builder: (context, state) => Container(
                                 margin: EdgeInsetsDirectional.only(start: t.space(2)),
                                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                                decoration: BoxDecoration(color: white.withValues(alpha: state.pressed ? 0.8 : 1), borderRadius: BorderRadius.circular(t.lenOf('1rem'))),
+                                decoration: BoxDecoration(color: white.withValues(alpha: state.buttonOpacity()), borderRadius: BorderRadius.circular(t.lenOf('1rem'))),
                                 child: Text(_update.phase == 'ready' ? 'Relaunch now'.t : 'Update now'.t, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: const Color(0xFF4F3FC4))),
                               ),
                             ),

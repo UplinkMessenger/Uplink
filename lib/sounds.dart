@@ -4,24 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'app_state.dart';
+import 'desktop/linux_sounds.dart';
+import 'platform_info.dart';
 import 'web/page_sound.dart';
 
-/// The app's interface sounds: the Satellite HUD set (Matt, 2026-11-30: "I'd like you to generate sounds with
-/// elevenlabs ... I want the sounds to have a similar prompt so they all maintain the same kind of themes and general
-/// vibe"), one sound for each thing he listed and nothing else ("remove sounds that we don't have listed"). Made with
-/// ElevenLabs' sound effects (v3), every prompt starting "Minimal UI sound for a futuristic messaging app called
-/// Uplink. Sleek sci-fi interface, a spacecraft heads-up display...", and picked by him take by take. Some were then cut
-/// from his picks: unmute is mute's two notes the other way round at twice the speed, undeafen and stream ended are
-/// deafen and stream started turned around, push to talk on and off are the two tones of one take, and a notification
-/// is one of the new-message takes.
-///
-/// Everything but ringing and a new message plays at a third of its loudness unless changed ("for most UI sounds
-/// (outside of calling and new messages) play them at 33% volume by default"): Settings › Sounds.
-///
-/// The files are WAV in assets/sounds/, scaled here to the loudness wanted and handed to the device's own player on
-/// "ghost/sound" (android Sounds.kt, macos Sounds.swift, windows sounds.cpp), so the phone, the Mac and Windows play
-/// them alike. In a browser the page plays them itself (lib/web/page_sound.dart). On Android a notification's sound is its channel's (Notifier.kt, notify_message_hud.ogg, the new
-/// message sound).
+/// The 17 interface sounds, rendered by tool/render_ui_sounds.py. File names
+/// are also preference keys, shared with Android's system notifications.
 enum UiSound {
   // Calls
   ringIn('incoming-call'),
@@ -48,7 +36,9 @@ enum UiSound {
   /// Its file's name in assets/sounds/, without the ending.
   final String file;
 
-  /// Ringing and a new message: at their full loudness.
+  String get preference => 'sound_$file';
+
+  /// Incoming calls and messages play at full volume. Ringback is quieter.
   bool get loud => this == messageIn || this == ringIn;
 }
 
@@ -65,13 +55,22 @@ class Sounds {
   AppState? _app;
 
   /// The sound files read so far, by name, as they are in the app's assets.
-  final Map<String, Uint8List> _files = {};
+  final Map<UiSound, Uint8List> _files = {};
+  final Map<UiSound, List<double>> _peaks = {};
+
+  /// An audition occupies the ring player's slot, but plays just once. A real
+  /// ring always takes precedence, even while an asset is still loading.
+  final previewing = ValueNotifier<UiSound?>(null);
+  Timer? _previewEnd;
+  int _generation = 0;
 
   /// The sound playing over and over now, where one is.
   UiSound? _looping;
 
   /// Given the app's choices, once they are read. Until then every sound is on, at its defaults.
   void start(AppState app) {
+    stopPreview();
+    stopLoop();
     _app = app;
     _page?.ready();
   }
@@ -79,33 +78,81 @@ class Sounds {
   /// The page's own player, in a browser (GMFB-168), which has nothing behind the sounds' channel; null elsewhere.
   final PageSound? _page = kIsWeb ? PageSound() : null;
 
-  bool get on => _app?.flag('sounds', fallback: true) ?? true;
-  void setOn(bool v) => _app?.setFlag('sounds', v);
+  LinuxSounds? _linux;
 
-  /// The loudness of the quieter sounds, 0 to 100.
-  int get quiet => int.tryParse(_app?.choice('sound_quiet', '$quietDefault') ?? '') ?? quietDefault;
-
-  void setQuiet(int v) => _app?.set('sound_quiet', '${v.clamp(0, 100)}');
-
-  /// Played once, at its loudness.
-  void play(UiSound s) {
-    if (!on) return;
-    unawaited(_play(s.file, s.loud ? 1 : quiet / 100, loop: false));
+  bool get on => _app?.flag('sounds') ?? true;
+  void setOn(bool v) {
+    if (!v) {
+      stopPreview();
+      stopLoop();
+    }
+    _app?.setFlag('sounds', v);
   }
 
-  /// Played over and over until [stopLoop] (ringing, in and out).
-  void loop(UiSound s) {
-    if (!on || _looping == s) return;
-    _looping = s;
-    unawaited(_play(s.file, s.loud ? 1 : quiet / 100, loop: true));
+  bool enabled(UiSound sound) => _app?.flag(sound.preference) ?? true;
+
+  void setEnabled(UiSound sound, bool value) {
+    if (!value) {
+      if (previewing.value == sound) stopPreview();
+      stopLoop(sound);
+    }
+    _app?.setFlag(sound.preference, value);
   }
 
-  /// Stops what is playing over and over; with [only], just where it is that sound.
+  int get quiet => (int.tryParse(_app?.choice('sound_quiet', '') ?? '') ?? quietDefault).clamp(0, 100);
+
+  void setQuiet(int v) {
+    if (v <= 0) {
+      if (previewing.value?.loud == false) stopPreview();
+      if (_looping?.loud == false) stopLoop();
+    }
+    _app?.set('sound_quiet', '${v.clamp(0, 100)}');
+  }
+
+  double _volume(UiSound sound) => sound.loud ? 1 : quiet / 100;
+
+  void play(UiSound sound) {
+    if (on && enabled(sound) && _volume(sound) > 0) unawaited(_play(sound));
+  }
+
+  /// An explicit audition works even for a disabled event, without enabling
+  /// it or changing the mix. Turning off all sounds silences previews too.
+  void preview(UiSound sound) {
+    if (_looping != null || !on || _volume(sound) == 0) return;
+    final playing = previewing.value;
+    stopPreview();
+    if (playing == sound) return;
+    previewing.value = sound;
+    unawaited(_play(sound, preview: true));
+  }
+
+  void stopPreview() {
+    if (previewing.value == null) return;
+    _previewEnd?.cancel();
+    previewing.value = null;
+    _stop();
+  }
+
+  void loop(UiSound sound) {
+    if (_looping == sound) return;
+    stopPreview();
+    stopLoop();
+    if (!on || !enabled(sound) || _volume(sound) == 0) return;
+    _looping = sound;
+    unawaited(_play(sound, loop: true));
+  }
+
   void stopLoop([UiSound? only]) {
     if (_looping == null || (only != null && _looping != only)) return;
     _looping = null;
+    _stop();
+  }
+
+  void _stop() {
+    _generation++;
     final page = _page;
     if (page != null) return page.stop();
+    if (_linux != null) return _linux!.stop();
     unawaited(_channel.invokeMethod<void>('stop').catchError((_) {}));
   }
 
@@ -114,18 +161,57 @@ class Sounds {
   /// the system's own.
   String get output => _app?.choice('voice_output', '') ?? '';
 
-  /// Reads the file (once), scales it to [volume] (0 to 1) and hands it to the device's player.
-  Future<void> _play(String name, double volume, {required bool loop}) async {
-    if (volume <= 0) return;
+  Future<Uint8List> _load(UiSound sound) async =>
+      _files[sound] ??= Uint8List.sublistView(await rootBundle.load('assets/sounds/${sound.file}.wav'));
+
+  /// The same 44.1 kHz mono PCM as playback, reduced to 36 peak values for
+  /// the preview rows. The renderer writes a canonical 44-byte WAV header.
+  Future<List<double>> waveform(UiSound sound) async {
+    if (_peaks.containsKey(sound)) return _peaks[sound]!;
+    final data = ByteData.sublistView(await _load(sound), 44);
+    final frames = data.lengthInBytes ~/ 2;
+    const count = 36;
+    final peaks = List.filled(count, 0);
+    var max = 1;
+    for (var i = 0; i < frames; i++) {
+      final sample = data.getInt16(i * 2, Endian.little).abs();
+      final bar = i * count ~/ frames;
+      if (sample > peaks[bar]) peaks[bar] = sample;
+      if (sample > max) max = sample;
+    }
+    return _peaks[sound] = [for (final p in peaks) p / max];
+  }
+
+  Future<void> _play(UiSound sound, {bool loop = false, bool preview = false}) async {
+    final generation = _generation;
     try {
-      final wav = _files[name] ??= (await rootBundle.load('assets/sounds/$name.wav')).buffer.asUint8List();
-      // A ring stopped while its file was being read (in a browser, fetched): not started after all.
-      if (loop && _looping?.file != name) return;
-      final bytes = scaled(wav, volume), page = _page;
-      if (page != null) return await page.play(bytes, loop: loop, output: output);
-      await _channel.invokeMethod<void>('play', {'name': name, 'bytes': bytes, 'loop': loop, 'output': output});
+      final wav = await _load(sound);
+      if ((loop || preview) && generation != _generation) return;
+      if (!on || (!preview && !enabled(sound)) || _volume(sound) == 0) return;
+      final linux = _linux, page = _page;
+      if (linux != null) {
+        await linux.play(sound.file, _volume(sound), loop: loop, preview: preview);
+      } else if (page != null) {
+        await page.play(scaled(wav, _volume(sound)), loop: loop, preview: preview, output: output);
+      } else {
+        try {
+          await _channel.invokeMethod<void>('play', {
+            'name': sound.file, 'bytes': scaled(wav, _volume(sound)), 'loop': loop, 'preview': preview, 'output': output,
+          });
+        } on MissingPluginException {
+          if (!PlatformInfo.isLinux || generation != _generation) rethrow;
+          await (_linux ??= LinuxSounds()).play(sound.file, _volume(sound), loop: loop, preview: preview);
+        }
+      }
+      if (preview && generation == _generation) {
+        _previewEnd = Timer(Duration(microseconds: (wav.length - 44) * 1000000 ~/ 88200), () => previewing.value = null);
+      }
     } catch (_) {
       // No player on this device, or no file: the app goes on quietly.
+      if (generation == _generation) {
+        if (preview) previewing.value = null;
+        if (loop) _looping = null;
+      }
     }
   }
 

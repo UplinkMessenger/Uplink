@@ -80,7 +80,7 @@ void main() {
     // The app's sounds (the ring) through the chosen speaker, and through the system's own where it is not connected.
     const sound = MethodChannel('ghost/sound');
     // Played very quietly: this is someone's Mac.
-    final wav = Sounds.scaled((await rootBundle.load('assets/sounds/ring-in-1.wav')).buffer.asUint8List(), 0.03);
+    final wav = Sounds.scaled((await rootBundle.load('assets/sounds/incoming-call.wav')).buffer.asUint8List(), 0.03);
     for (final out in [speaker.deviceId, 'no-such-speaker']) {
       await sound.invokeMethod<void>('play', {'name': 'ring', 'bytes': wav, 'loop': true, 'output': out});
       var playing = false;

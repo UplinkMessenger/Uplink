@@ -74,10 +74,7 @@ Future<void> openProfileEditor(BuildContext context) async {
         transitionDuration: still ? Duration.zero : const Duration(milliseconds: 260),
         reverseTransitionDuration: still ? Duration.zero : const Duration(milliseconds: 220),
         pageBuilder: (context, _, _) => ProfileScreen(onClose: () => Navigator.of(context).maybePop()),
-        transitionsBuilder: (context, a, _, child) => SlideTransition(
-          position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
-          child: child,
-        ),
+        transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a, child: child),
       ));
     }
   } finally {
@@ -685,7 +682,8 @@ class PastPictures extends StatelessWidget {
                 onLongPress: () => _forget(context, kept),
                 semanticLabel: 'Earlier picture ${i + 1}. Use it again',
                 builder: (context, state) => GlacierFocusRing(
-                  visible: state.focused,
+                  visible: state.focused || state.hovered,
+                  color: state.focused ? null : t.color('app-ink-3'),
                   offset: 2,
                   child: AnimatedScale(
                     scale: state.pressed ? 0.94 : 1,

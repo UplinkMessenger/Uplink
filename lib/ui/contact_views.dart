@@ -275,10 +275,10 @@ class _ContactResults extends StatelessWidget {
       final name = id == 'friends' ? 'On Uplink' : grouping ? _sourceName(id)
           : !browsing ? 'Matches' : friends ? 'Your friends' : sections.containsKey('friends') ? 'Other contacts' : 'Everyone';
       final canFilter = grouping && search.filter == 'all' && sections.length > 1;
-      final heading = Container(
+      Widget heading(bool highlight) => Container(
         margin: EdgeInsetsDirectional.fromSTEB(pad, gap, pad, cards || grouping ? gap : 4),
         padding: grouping ? EdgeInsets.symmetric(horizontal: gap, vertical: 10) : EdgeInsets.zero,
-        decoration: grouping ? BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(12)) : null,
+        decoration: grouping ? BoxDecoration(color: t.color(highlight ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(12)) : null,
         child: Row(spacing: t.space(2), children: [
           if (grouping) _sourceMark(t, id, 22),
           ConstrainedBox(
@@ -290,11 +290,11 @@ class _ContactResults extends StatelessWidget {
           if (canFilter) AppIcon(Lucide.listFilter, wash: false, size: 17, color: t.color('app-ink-2')),
         ]),
       );
-      if (!canFilter) return heading;
+      if (!canFilter) return heading(false);
       return GlacierPressable(
         onPressed: () => search.select(id),
         semanticLabel: 'Search only ${_sourceName(id)}',
-        builder: (_, state) => GlacierFocusRing(visible: state.focused, radius: 12, child: heading),
+        builder: (_, state) => GlacierFocusRing(visible: state.focused, radius: 12, child: heading(state.hovered || state.pressed)),
       );
     }
 
@@ -321,7 +321,7 @@ class _ContactResults extends StatelessWidget {
               child: Row(spacing: gap, children: [
                 AppIcon(Lucide.circleAlert, size: 16, color: t.color('app-ink-2')),
                 Expanded(child: Text('Couldn’t search ${search.failed.map(_sourceName).join(', ')}.', style: pageText(t, t.fontSize('sm')))),
-                GlacierPressable(onPressed: search.retry, builder: (_, state) => Text('Try again'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold'))),
+                GlacierPressable(onPressed: search.retry, builder: (_, state) => Text('Try again'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold').copyWith(decoration: state.hovered ? TextDecoration.underline : null))),
               ]),
             )),
           if (busy && people.isNotEmpty)

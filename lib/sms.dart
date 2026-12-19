@@ -956,10 +956,10 @@ class Sms {
       _calls.invokeMethod('callNote', {'address': address, 'body': words, 'at': at, 'out': out});
 
   /// A new message on Signal or Telegram (lib/inbox/alerts.dart): a notification that opens the chat.
-  Future<void> notifyInbox(String key, {required String network, required String title, required String body, bool group = false}) async {
+  Future<void> notifyInbox(String key, {required String network, required String title, required String body, bool group = false, int count = 1}) async {
     if (remote || !PlatformInfo.isAndroid) return;
     try {
-      await _calls.invokeMethod('notifyInbox', {'key': key, 'network': network, 'title': title, 'body': body, 'group': group});
+      await _calls.invokeMethod('notifyInbox', {'key': key, 'network': network, 'title': title, 'body': body, 'group': group, 'count': count});
     } catch (_) {}
   }
 

@@ -168,7 +168,7 @@ class SpaceFilesNotHere extends StatelessWidget {
             builder: (context, state) => ConstrainedBox(
               constraints: BoxConstraints(maxWidth: width),
               child: Container(
-                decoration: BoxDecoration(color: ground, border: rim, borderRadius: round),
+                decoration: BoxDecoration(color: state.hovered ? Color.lerp(ground, ink, .08) : ground, border: rim, borderRadius: round),
                 clipBehavior: Clip.antiAlias,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
                   if (f.kind == FileKind.video && f.thumb != null)
@@ -349,7 +349,7 @@ class _FileChip extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: maxWidth),
           child: Container(
             padding: EdgeInsets.all(t.space(2)),
-            decoration: BoxDecoration(color: ground, border: rim, borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
+            decoration: BoxDecoration(color: state.hovered ? Color.lerp(ground, ink, .08) : ground, border: rim, borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               if (voice)
                 Container(
@@ -519,7 +519,8 @@ class _Link extends StatelessWidget {
       semanticLabel: label,
       builder: (context, state) => Padding(
         padding: EdgeInsets.symmetric(vertical: t.space(1)),
-        child: Text(label, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-accent'))),
+        child: Text(label, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-accent'))
+            .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
       ),
     );
   }

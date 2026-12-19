@@ -624,6 +624,51 @@ class GhostLogo extends StatelessWidget {
   }
 }
 
+Widget chatTitleSurface(Tokens t, PressState state, Widget child) => GlacierFocusRing(
+  visible: state.focused, radius: 8, offset: -2,
+  child: Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(8),
+      color: state.hovered || state.pressed ? t.color('app-paper-2') : null,
+    ),
+    child: child,
+  ),
+);
+
+/// Solid buttons keep their shape, with a lighter response while pointing
+/// than while held. Disabled controls never receive either state.
+extension ButtonFeedback on PressState {
+  double buttonOpacity([double held = .8]) => pressed ? held : hovered ? .92 : 1;
+
+  Color bannerButton({bool solid = true}) => const Color(0xFFFFFFFF).withValues(
+    alpha: solid ? buttonOpacity() : pressed ? .4 : hovered ? .3 : .2,
+  );
+}
+
+/// Keep the full row clickable. Split the existing page gutter between the
+/// highlight and its contents so headings, avatars and labels stay aligned.
+Widget insetRow(Tokens t, PressState state, {required double vertical, bool raised = false, required Widget child}) {
+  final side = t.space(4);
+  final inset = math.min(6.0, side / 2);
+  final gap = math.min(2.0, vertical / 2);
+  final radius = t.radius('md');
+  return Padding(
+    padding: EdgeInsets.symmetric(horizontal: inset, vertical: gap),
+    child: GlacierFocusRing(
+      visible: state.focused, radius: radius, offset: -2,
+      child: Container(
+        decoration: BoxDecoration(
+          color: state.pressed ? t.color('app-paper-3') : state.hovered ? t.color(raised ? 'app-paper-3' : 'glacier-hover') : null,
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        padding: EdgeInsets.symmetric(horizontal: side - inset, vertical: vertical - gap),
+        child: child,
+      ),
+    ),
+  );
+}
+
 /// A round icon button with the kit's press and focus ring; [label] is what a screen reader says. Under Dial-Up it
 /// is that look's own button instead.
 class IconTap extends StatelessWidget implements UsageLabeled {
@@ -655,10 +700,13 @@ class IconTap extends StatelessWidget implements UsageLabeled {
     if (isBevelChrome(t)) {
       if (filled) return DialupSendButton(onPressed: onPressed, label: DialupSendButton.wordFor(label), semanticLabel: label);
       if (RetroIcons.of(context)) return RetroButton(onPressed: onPressed, icon: icon, semanticLabel: label, padding: EdgeInsets.zero);
-      return DialupTool(icon: icon, label: label, onPressed: onPressed, size: size, color: color, box: t.lenOf('2.75rem'));
+      return DialupTool(icon: icon, label: label, onPressed: onPressed, size: size, color: color, box: box);
     }
     final motion = UiMotion.of(context);
-    final square = filled && t.graphite && icon != Lucide.send;
+    // A generous tap target can surround a smaller tool. Keep the wash inside
+    // that target even in a tight header or at the edge of a banner.
+    final side = filled ? box : math.min(box, size + 12);
+    final corner = filled && t.graphite && icon != Lucide.send ? 7.0 : null;
     return GlacierPressable(
       onPressed: onPressed,
       semanticLabel: label,
@@ -668,32 +716,40 @@ class IconTap extends StatelessWidget implements UsageLabeled {
         // Off, it is grey with a grey icon, no colour at all until there is something to send (Matt, 2026-11-15: "on the
         // send button it should be gray with no colored icon until the message has text").
         final ink = filled ? (off ? t.color('app-ink-3') : t.color('app-on-accent')) : (color ?? t.color(state.pressed ? 'app-ink-3' : 'app-ink'));
-        return GlacierFocusRing(
-          visible: state.focused,
-          radius: box,
-          child: AnimatedScale(
-            scale: motion == UiMotion.off ? 1 : (state.pressed ? .92 : (!t.graphite && state.hovered ? (motion == UiMotion.playful ? 1.065 : 1.035) : 1)),
-            duration: motion.time(state.pressed ? 90 : 155),
-            curve: motion.curve,
-            child: Container(
-              width: box,
-              height: box,
-              decoration: BoxDecoration(
-                shape: square ? BoxShape.rectangle : BoxShape.circle,
-                borderRadius: square ? BorderRadius.circular(7) : null,
-                color: filled
-                    ? (off ? t.color('app-paper-3') : t.color('app-accent'))
-                    : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
-              ),
-              alignment: Alignment.center,
-              child: Opacity(
-                opacity: off && !filled ? 0.4 : 1,
-                child: icon == Lucide.mic || icon == LucideMore.micOff
-                    ? MotionCue(cue: Cue.swap, value: icon, ms: 180, child: AppIcon(icon, size: size, color: ink))
-                    : AppIcon(icon, size: size, color: ink),
+        final Color? ground;
+        if (filled) {
+          final accent = t.color('app-accent');
+          ground = off ? t.color('app-paper-3') : state.hovered && !state.pressed ? Color.lerp(accent, ink, .1) : accent;
+        } else {
+          ground = state.pressed ? t.color('app-paper-3') : state.hovered ? ink.withValues(alpha: .10) : null;
+        }
+        return SizedBox.square(
+          dimension: box,
+          child: Center(child: GlacierFocusRing(
+            visible: state.focused,
+            radius: corner,
+            child: AnimatedScale(
+              scale: motion != UiMotion.off && state.pressed ? .92 : 1,
+              duration: motion.time(state.pressed ? 90 : 155),
+              curve: motion.curve,
+              child: Container(
+                width: side,
+                height: side,
+                decoration: BoxDecoration(
+                  shape: corner == null ? BoxShape.circle : BoxShape.rectangle,
+                  borderRadius: corner == null ? null : BorderRadius.circular(corner),
+                  color: ground,
+                ),
+                alignment: Alignment.center,
+                child: Opacity(
+                  opacity: off && !filled ? 0.4 : 1,
+                  child: icon == Lucide.mic || icon == LucideMore.micOff
+                      ? MotionCue(cue: Cue.swap, value: icon, ms: 180, child: AppIcon(icon, size: size, color: ink))
+                      : AppIcon(icon, size: size, color: ink),
+                ),
               ),
             ),
-          ),
+          )),
         );
       },
     );

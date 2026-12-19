@@ -312,13 +312,13 @@ class _CopyButton extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => GlacierPressable(
+  Widget build(BuildContext context) => IconTap(
+        icon: Lucide.copy, size: 18, box: 18 + context.tokens.space(2) * 2,
         onPressed: () {
           Clipboard.setData(ClipboardData(text: text));
           toast(context, 'Address copied');
         },
-        semanticLabel: 'Copy address',
-        builder: (context, state) => Padding(padding: EdgeInsets.all(context.tokens.space(2)), child: _icon(Lucide.copy)),
+        label: 'Copy address',
       );
 }
 
@@ -441,7 +441,7 @@ class _WordChip extends StatelessWidget {
         opacity: used ? 0.3 : 1,
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-          decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('full')), border: Border.all(color: t.color('app-rule'))),
+          decoration: BoxDecoration(color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('full')), border: Border.all(color: t.color('app-rule'))),
           child: Text(word, style: pageText(t, t.fontSize('md'), color: t.color('app-ink'), mono: true)),
         ),
       ),

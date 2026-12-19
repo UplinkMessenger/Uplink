@@ -167,7 +167,7 @@ class _CircleInviteSheetState extends State<CircleInviteSheet> {
                                 if (bevel) return Bevel(style: state.pressed && !off ? BevelStyle.sunken : BevelStyle.raised, padding: EdgeInsets.symmetric(vertical: t.space(3)), child: words);
                                 return Container(
                                   padding: EdgeInsets.symmetric(vertical: t.space(3)),
-                                  decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : (state.pressed ? 'app-ink-2' : 'app-ink')), borderRadius: BorderRadius.circular(t.radius('full'))),
+                                  decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : (state.pressed || state.hovered ? 'app-ink-2' : 'app-ink')), borderRadius: BorderRadius.circular(t.radius('full'))),
                                   child: words,
                                 );
                               },
@@ -280,33 +280,29 @@ class CircleFriendRow extends StatelessWidget {
     return GlacierPressable(
       onPressed: onPress,
       semanticLabel: '${friend.shown}${chosen ? ', chosen' : ''}',
-      builder: (context, state) => ColoredBox(
-        color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-          child: Row(children: [
-            RippleAvatar(name: friend.shown, level: 0, size: 40),
-            SizedBox(width: t.space(3)),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(friend.shown, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
-                if (friend.name.isNotEmpty) Text('@${friend.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-              ]),
+      builder: (context, state) => insetRow(t, state, raised: true, vertical: t.space(2),
+        child: Row(children: [
+          RippleAvatar(name: friend.shown, level: 0, size: 40),
+          SizedBox(width: t.space(3)),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(friend.shown, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
+              if (friend.name.isNotEmpty) Text('@${friend.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+            ]),
+          ),
+          SizedBox(width: t.space(2)),
+          Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: chosen ? t.color('app-ink') : const Color(0x00000000),
+              border: Border.all(color: t.color(chosen ? 'app-ink' : 'app-ink-3'), width: 2),
             ),
-            SizedBox(width: t.space(2)),
-            Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: chosen ? t.color('app-ink') : const Color(0x00000000),
-                border: Border.all(color: t.color(chosen ? 'app-ink' : 'app-ink-3'), width: 2),
-              ),
-              alignment: Alignment.center,
-              child: chosen ? AppIcon(Lucide.check, size: 14, strokeWidth: 3, wash: false, color: t.color('app-paper')) : null,
-            ),
-          ]),
-        ),
+            alignment: Alignment.center,
+            child: chosen ? AppIcon(Lucide.check, size: 14, strokeWidth: 3, wash: false, color: t.color('app-paper')) : null,
+          ),
+        ]),
       ),
     );
   }
@@ -326,21 +322,17 @@ class _Row extends StatelessWidget {
     return GlacierPressable(
       onPressed: onPress,
       semanticLabel: label,
-      builder: (context, state) => ColoredBox(
-        color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(3)),
-          child: Row(children: [
-            AppIcon(icon, size: 20, color: t.color('app-ink')),
-            SizedBox(width: t.space(3)),
-            Flexible(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(label, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
-                if (hint != null) Text(hint!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-              ]),
-            ),
-          ]),
-        ),
+      builder: (context, state) => insetRow(t, state, raised: true, vertical: t.space(3),
+        child: Row(children: [
+          AppIcon(icon, size: 20, color: t.color('app-ink')),
+          SizedBox(width: t.space(3)),
+          Flexible(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(label, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
+              if (hint != null) Text(hint!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+            ]),
+          ),
+        ]),
       ),
     );
   }

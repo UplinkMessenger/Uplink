@@ -573,16 +573,17 @@ class _ScreenStageState extends State<ScreenStage> {
   Widget _loudness(Tokens t, ({int volume, bool hearing, ValueChanged<int> onVolume}) sound) => Container(
         key: const ValueKey('stage-sound-strip'),
         constraints: const BoxConstraints(maxWidth: 340),
-        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+        padding: EdgeInsetsDirectional.fromSTEB((t.space(3) - 6).clamp(0.0, double.infinity), t.space(1), t.space(3), t.space(1)),
         decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(999)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          GlacierPressable(
+          IconTap(
             key: const ValueKey('stage-sound-mute'),
+            icon: sound.volume == 0 ? LucideMore.volumeX : Lucide.volume2,
+            box: 28, size: 16, color: const Color(0xFFFFFFFF),
             onPressed: () => sound.onVolume(sound.volume == 0 ? 100 : 0),
-            semanticLabel: sound.volume == 0 ? 'Hear this screen\'s sound' : 'Silence this screen\'s sound',
-            builder: (context, state) => AppIcon(sound.volume == 0 ? LucideMore.volumeX : Lucide.volume2, size: 16, wash: false, color: const Color(0xFFFFFFFF)),
+            label: sound.volume == 0 ? 'Hear this screen\'s sound' : 'Silence this screen\'s sound',
           ),
-          SizedBox(width: t.space(2)),
+          SizedBox(width: (t.space(2) - 6).clamp(0.0, double.infinity)),
           Expanded(child: _StageSlider(key: const ValueKey('stage-sound-volume'), value: sound.volume / 100, label: 'Loudness of this screen\'s sound', onChanged: (x) => sound.onVolume((x * 100).round()))),
           SizedBox(width: t.space(2)),
           SizedBox(width: t.lenOf('2.6rem'), child: Text('${sound.volume}%', textAlign: TextAlign.end, style: pageText(t, t.fontSize('xs'), color: const Color(0xFFFFFFFF)))),
@@ -678,7 +679,7 @@ class _ScreenStageState extends State<ScreenStage> {
                     semanticLabel: 'Back to the call',
                     builder: (context, state) => Container(
                       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                      decoration: BoxDecoration(color: Color(state.pressed ? 0xFFDDDDDD : 0xFFFFFFFF), borderRadius: BorderRadius.circular(999)),
+                      decoration: BoxDecoration(color: Color(state.pressed || state.hovered ? 0xFFDDDDDD : 0xFFFFFFFF), borderRadius: BorderRadius.circular(999)),
                       child: Text('Back to call', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: const Color(0xFF000000))),
                     ),
                   ),
@@ -836,7 +837,7 @@ class ScreenShareBanner extends StatelessWidget {
           semanticLabel: mine ? 'Stop sharing' : 'View their screen',
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-            decoration: BoxDecoration(color: const Color(0xFFFFFFFF), borderRadius: BorderRadius.circular(999)),
+            decoration: BoxDecoration(color: state.bannerButton(), borderRadius: BorderRadius.circular(999)),
             child: Text(mine ? 'Stop' : 'View', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: blue)),
           ),
         ),

@@ -10,6 +10,7 @@ import '../accent.dart';
 import '../account/account.dart';
 import '../app_seen.dart';
 import '../app_state.dart';
+import '../desktop/notices.dart';
 import '../emoji_sets.dart';
 import '../files/files_store.dart' show FilesStore;
 import '../keys.dart';
@@ -222,6 +223,7 @@ Future<void> _start(Browser b) async {
   state.addListener(() => loadEmojiFont(family()!));
   // The app's sounds, the page's own to play (GMFB-168), from its first press on.
   Sounds.instance.start(state);
+  DeskNotices.start(state);
   // The keyboard's commands (lib/keys.dart), and the app's own network: the routes, friends, groups, spaces and
   // circles, as a computer of its own runs them (lib/people.dart).
   Keys.instance.start(state);

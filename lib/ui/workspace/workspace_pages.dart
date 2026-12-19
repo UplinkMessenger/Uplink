@@ -242,9 +242,7 @@ class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
       key: ValueKey('channels-row-${c.chatId}'),
       onPressed: () => openWorkspaceChat(context, widget.network, c.chatId, title: '#${c.name}'),
       semanticLabel: '#${c.name}, ${c.members} members${c.member ? ', joined' : ''}',
-      builder: (context, state) => Container(
-        color: state.hovered || state.pressed ? t.color('app-paper-2') : null,
-        padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
+      builder: (context, state) => insetRow(t, state, vertical: t.space(2) + 2,
         child: Row(children: [
           AppIcon(c.private ? Lucide.lock : (c.archived ? Lucide.archive : Lucide.hash), size: 18, color: workspaceInk(t, widget.network.id)),
           SizedBox(width: t.space(3)),
@@ -510,9 +508,7 @@ class WorkspacePersonRow extends StatelessWidget {
       onPressed: onPress,
       onLongPress: onMenu,
       semanticLabel: [p.name, if (on) 'active', if (under.isNotEmpty) under].join(', '),
-      builder: (context, state) => Container(
-        color: state.hovered || state.pressed ? t.color('app-paper-2') : null,
-        padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
+      builder: (context, state) => insetRow(t, state, vertical: t.space(2),
         child: Row(children: [
           WorkspacePersonFace(network: network, member: p, size: t.graphite ? 28 : 36, active: on),
           SizedBox(width: t.space(3)),
@@ -630,9 +626,7 @@ class _WorkspaceProfilePageState extends State<WorkspaceProfilePage> {
     Widget fact(LucideIcon icon, String label, String value, {VoidCallback? onPress}) => GlacierPressable(
           onPressed: onPress,
           semanticLabel: '$label, $value',
-          builder: (context, state) => Container(
-            color: onPress != null && (state.hovered || state.pressed) ? t.color('app-paper-2') : null,
-            padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
+          builder: (context, state) => insetRow(t, state, vertical: t.space(2) + 2,
             child: Row(children: [
               AppIcon(icon, size: 18, color: t.color('app-ink-3')),
               SizedBox(width: t.space(3)),
@@ -1108,10 +1102,10 @@ class WorkspaceChatBar extends StatelessWidget {
       key: const ValueKey('workspace-chat-topic'),
       onPressed: () => showWorkspaceChannelMenu(context, network, chatId),
       semanticLabel: 'Topic: $about',
-      builder: (context, _) => Container(
+      builder: (context, state) => Container(
         width: double.infinity,
         padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(1) + 2),
-        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.color('app-rule'), width: t.len('app-line')))),
+        decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('glacier-hover') : null, border: Border(bottom: BorderSide(color: t.color('app-rule'), width: t.len('app-line')))),
         child: Text(about, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
       ),
     );
@@ -1363,7 +1357,7 @@ class WorkspaceButton extends StatelessWidget {
       builder: (context, state) => Container(
         padding: EdgeInsets.symmetric(horizontal: t.space(small ? 3 : 4), vertical: small ? t.space(1) + 1 : t.space(2)),
         decoration: BoxDecoration(
-          color: filled ? t.color('app-ink').withValues(alpha: onPressed == null ? 0.4 : (state.pressed ? 0.85 : 1)) : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
+          color: filled ? t.color('app-ink').withValues(alpha: onPressed == null ? 0.4 : state.buttonOpacity(.85)) : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
           borderRadius: BorderRadius.circular(t.radius('full')),
           border: filled ? null : Border.all(color: t.color('app-ink-3')),
         ),

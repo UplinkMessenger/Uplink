@@ -238,7 +238,7 @@ class _FittingRoom extends StatelessWidget {
         semanticLabel: label,
         builder: (context, state) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(9), color: active ? t.color('app-paper') : null),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(9), color: active ? t.color('app-paper') : state.hovered ? t.color('app-paper-3') : null),
           child: Text(
             label,
             maxLines: 1,
@@ -480,7 +480,7 @@ class _BackToLook extends StatelessWidget {
         builder: (context, state) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13),
           decoration: BoxDecoration(
-            color: t.color('app-ink'),
+            color: t.color(state.hovered || state.pressed ? 'app-ink-2' : 'app-ink'),
             borderRadius: BorderRadius.circular(32),
             boxShadow: const [BoxShadow(color: Color(0x42000000), blurRadius: 14)],
           ),

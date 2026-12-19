@@ -69,7 +69,15 @@ Color? settingsAccent(Tokens t, [String? destination]) {
 Color settingsIconInk(Tokens t, Color hue) => Color.lerp(hue, t.color('app-ink'), t.isDark ? .29 : .24)!;
 
 double settingsSectionGap(Tokens t) => settingsDesktop(t) ? 26 : t.space(4);
-double settingsInset(Tokens t) => settingsDesktop(t) ? 26 : t.space(4);
+const _rowInset = 10.0;
+
+/// The leading and trailing content already have this much room inside a
+/// plain row. Take it out of the page gutter to preserve the text width.
+double settingsInset(Tokens t, {double? gutter}) {
+  final side = gutter ?? (settingsDesktop(t) ? 26 : t.space(4));
+  final plain = settingsStandard(t) && !_bevel(t) && t.raw('app-settings-group') != 'panel';
+  return plain ? math.max(0, side - _rowInset) : side;
+}
 
 /// Standard desktop track, retaining the switch's focus node and semantics.
 GlacierSwitch _compactSwitch(GlacierSwitch toggle) => GlacierSwitch(
@@ -506,7 +514,8 @@ class PaneSection extends StatelessWidget {
     final compact = SettingsPaneScope.maybeOf(context) != null && !_bevel(t);
     final gap = t.space(2);
     final small = pageText(t, t.fontSize('sm'), height: t.len('glacier-leading-sm'), color: t.color('app-ink-2'));
-    final side = EdgeInsets.symmetric(horizontal: compact ? 0 : t.space(2));
+    final panel = compact && t.raw('app-settings-group') == 'panel';
+    final side = EdgeInsets.symmetric(horizontal: compact ? (panel ? 14 : _rowInset) : t.space(2));
 
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
@@ -528,11 +537,11 @@ class PaneSection extends StatelessWidget {
         // Each line as tall as the page's, to the fraction (the kit's ExactLines): a page of whole-pixel lines ended
         // fifty device pixels short of the page's.
         if (description != null) ...[Padding(padding: side, child: DefaultTextStyle(style: small, child: ExactLines(lineHeight: small.fontSize! * small.height!, child: description!))), SizedBox(height: gap)],
-        if (compact && t.raw('app-settings-group') == 'panel')
+        if (panel)
           GlacierScope(
             classes: const {'setk__card'},
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 14 - _rowInset),
               decoration: BoxDecoration(
                 color: t.color('app-paper-2'),
                 border: Border.all(color: t.color('app-card-rule')),
@@ -665,6 +674,28 @@ class SettingRowBox extends StatelessWidget implements PaneRow {
   Widget build(BuildContext context) => Padding(padding: EdgeInsets.all(context.tokens.space(3)), child: child);
 }
 
+/// A row can contain a separate control. Paint behind both inside the
+/// pointer target, leaving a gap either side of the divider.
+Widget settingsRowSurface(BuildContext context, PressState state, Widget child, {bool selected = false}) {
+  final t = context.tokens;
+  final compact = SettingsPaneScope.maybeOf(context) != null && !_bevel(t);
+  final plain = compact && settingsStandard(t) && t.raw('app-settings-group') != 'panel';
+  final fill = selected || state.pressed ? t.color('app-paper-3')
+      : state.hovered ? (plain ? t.color('app-paper-2') : t.color('app-ink').withValues(alpha: .08))
+      : const Color(0x00000000);
+  final radius = compact && settingsDesktop(t) ? 8.0 : t.radius('sm');
+  return Stack(fit: StackFit.passthrough, children: [
+    Positioned.fill(
+      top: 2, bottom: 2,
+      child: GlacierFocusRing(
+        visible: state.focused, radius: radius, offset: -2,
+        child: DecoratedBox(decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(radius))),
+      ),
+    ),
+    child,
+  ]);
+}
+
 /// Port of `SettingRow` (settingsKit.tsx; `.setk-row` and its parts): a label over its caption, with a control or a
 /// value at its end, or the whole row a button with a chevron.
 ///
@@ -747,7 +778,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
     final gap = graphite ? 13.0 : t.space(3);
     final desktop = compact && t.attrs['platform'] == 'desktop';
     final padding = compact
-        ? EdgeInsets.symmetric(horizontal: !settingsStandard(t) ? 10 : 0, vertical: graphite ? 10 : 8)
+        ? EdgeInsets.symmetric(horizontal: _rowInset, vertical: graphite ? 10 : 8)
         : EdgeInsets.all(gap);
     final sm = desktop ? t.lenOf('0.8125rem') : t.fontSize('sm');
     final labelSize = desktop ? t.lenOf('0.875rem') : t.fontSize('md');
@@ -843,27 +874,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
         child: GlacierPressable(
           onPressed: _off ? null : onPress,
           onLongPress: onMenu ?? (pressIsMenu ? onPress : null),
-          builder: (context, state) {
-            final fill = state.pressed ? t.color('app-paper-3') : state.hovered && compact ? t.color('app-paper-2') : const Color(0x00000000);
-            if (!graphite) {
-              return GlacierFocusRing(
-                visible: state.focused, radius: t.radius('sm'), offset: -3,
-                child: ColoredBox(color: fill, child: content()),
-              );
-            }
-            // Paint into the pane gutters without shifting the icon, label or
-            // chevron relative to the heading and non-interactive rows.
-            return Stack(clipBehavior: Clip.none, fit: StackFit.passthrough, children: [
-              Positioned.fill(
-                left: -10, right: -10, top: 2, bottom: 2,
-                child: GlacierFocusRing(
-                  visible: state.focused, radius: 8, offset: -2,
-                  child: DecoratedBox(decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(8))),
-                ),
-              ),
-              content(),
-            ]);
-          },
+          builder: (context, state) => settingsRowSurface(context, state, content()),
         ),
       );
     } else {
@@ -981,7 +992,13 @@ class PaneHero extends StatelessWidget {
               visible: state.focused,
               radius: t.radius('sm'),
               offset: -3,
-              child: ColoredBox(color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000), child: inner),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: state.pressed ? t.color('app-paper-3') : state.hovered ? t.color('app-ink').withValues(alpha: .08) : null,
+                  borderRadius: BorderRadius.circular(t.radius('sm')),
+                ),
+                child: inner,
+              ),
             ),
           );
     return SettingsFindableMark(name: title, child: DefaultTextStyle(style: pageText(t, _rem(t)), child: hero));
@@ -1215,9 +1232,9 @@ class SettingsWord extends StatelessWidget {
       builder: (context, state) {
         final ink = state.disabled
             ? t.color('glacier-text-subtle')
-            : color ?? (state.pressed ? t.color('glacier-text') : t.color('glacier-text-muted'));
+            : color ?? (state.pressed || state.hovered ? t.color('glacier-text') : t.color('glacier-text-muted'));
         Widget word = DefaultTextStyle(
-          style: _weighted(t, base, weight).copyWith(color: ink),
+          style: _weighted(t, base, weight).copyWith(color: ink, decoration: state.hovered && color != null ? TextDecoration.underline : null),
           child: IconTheme.merge(data: IconThemeData(color: ink), child: child),
         );
         if (semanticLabel != null) word = ExcludeSemantics(child: word);
@@ -1304,7 +1321,7 @@ class GoWord extends StatelessWidget implements UsageLabeled {
             color: ink,
             decoration: TextDecoration.underline,
             decorationColor: ink,
-            decorationThickness: t.len('glacier-hairline'),
+            decorationThickness: t.len('glacier-hairline') * (state.hovered ? 2 : 1),
           ),
         ),
       ),
@@ -1372,7 +1389,7 @@ class Pick extends StatelessWidget implements UsageLabeled {
                     builder: (context, on, _) => CustomPaint(
                       size: Size.square(dot),
                       // `border: 2px solid`, then `box-shadow: inset 0 0 0 0.3rem` growing in from it.
-                      painter: _PickPainter(ring: Color.lerp(t.color('app-ink-3'), ink, on)!, fill: ink, inset: 2 + t.lenOf('0.3rem') * on, border: 2),
+                      painter: _PickPainter(ring: state.hovered ? ink : Color.lerp(t.color('app-ink-3'), ink, on)!, fill: ink, inset: 2 + t.lenOf('0.3rem') * on, border: 2),
                     ),
                   ),
                 ),

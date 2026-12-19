@@ -247,12 +247,7 @@ class _BarRow extends StatelessWidget implements PaneRow {
     if (onPress == null) return Padding(padding: EdgeInsets.all(gap), child: body);
     return GlacierPressable(
       onPressed: () => onPress!(context),
-      builder: (context, state) => GlacierFocusRing(
-        visible: state.focused,
-        radius: t.radius('sm'),
-        offset: -3,
-        child: ColoredBox(color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000), child: Padding(padding: EdgeInsets.all(gap), child: body)),
-      ),
+      builder: (context, state) => settingsRowSurface(context, state, Padding(padding: EdgeInsets.all(gap), child: body)),
     );
   }
 }

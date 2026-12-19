@@ -371,7 +371,7 @@ class LiveChangerLine extends StatelessWidget {
               builder: (context, state) => Container(
                 key: const ValueKey('live-changer-own'),
                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-                decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(999)),
+                decoration: BoxDecoration(color: state.bannerButton(solid: false), borderRadius: BorderRadius.circular(999)),
                 child: Text('My own voice', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: const Color(0xFFFFFFFF))),
               ),
             ),

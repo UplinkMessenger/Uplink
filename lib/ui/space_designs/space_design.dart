@@ -813,7 +813,7 @@ class _CallBannersState extends State<CallBanners> {
                 semanticLabel: 'Show the lines over this call',
                 builder: (context, state) => Container(
                   padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                  decoration: BoxDecoration(color: RecordingBanner.red.withValues(alpha: state.pressed ? 0.8 : 1), borderRadius: BorderRadius.circular(999), boxShadow: t.shadowOf('0 4px 14px rgba(0,0,0,0.25)')),
+                  decoration: BoxDecoration(color: RecordingBanner.red.withValues(alpha: state.buttonOpacity()), borderRadius: BorderRadius.circular(999), boxShadow: t.shadowOf('0 4px 14px rgba(0,0,0,0.25)')),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     const AppIcon(Lucide.circleDot, size: 14, strokeWidth: 2.4, color: Color(0xFFFFFFFF)),
                     SizedBox(width: t.space(1)),

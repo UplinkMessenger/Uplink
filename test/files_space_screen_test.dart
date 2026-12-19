@@ -89,7 +89,13 @@ void main() {
       for (final target in rows) {
         await mouse.moveTo(tester.getCenter(target));
         await settle(tester);
-        expect(find.descendant(of: target, matching: find.byType(IconTap)), findsOneWidget);
+        final action = find.descendant(of: target, matching: find.byType(IconTap));
+        expect(action, findsOneWidget);
+        final slot = tester.getRect(action);
+        await mouse.moveTo(slot.center);
+        await settle(tester);
+        expect(tester.getRect(action), slot);
+        expect(action.hitTestable(), findsOneWidget);
         expect(rows.map(tester.getRect).toList(), bounds);
       }
       await mouse.moveTo(Offset.zero);

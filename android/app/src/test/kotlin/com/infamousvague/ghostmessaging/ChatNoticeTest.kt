@@ -9,6 +9,15 @@ import org.junit.Test
  * from tintin" with a message preview or anything"): every unread line, not the newest alone.
  */
 class ChatNoticeTest {
+    @Test fun separateTonesForMessagesActivityAndProblems() {
+        for (key in listOf("telegram:1", "signal:2", "slack:3")) assertEquals(Notifier.Tone.MESSAGE, Notifier.inboxTone(key))
+        for (key in listOf("circle:a", "space:b", "snooze:space:c")) assertEquals(Notifier.Tone.ACTIVITY, Notifier.inboxTone(key))
+        assertEquals(Notifier.Tone.PROBLEM, Notifier.inboxTone("account:devices"))
+        assertEquals("messages-sound-hud", Notifier.Tone.MESSAGE.channelId(true))
+        assertEquals("messages-sound-off", Notifier.Tone.MESSAGE.channelId(false))
+        assertEquals(6, Notifier.Tone.values().flatMap { listOf(it.channelId(true), it.channelId(false)) }.distinct().size)
+    }
+
     @Test fun everyUnreadLineIsListedOldestFirstWithWhenItWasWritten() {
         val lines = listOf("are you around?" to 1000L, "**call me**" to 2000L)
         assertEquals(listOf("are you around?" to 1000L, "call me" to 2000L), Notifier.chatLines("**call me**", lines, previews = true, now = 9000L))

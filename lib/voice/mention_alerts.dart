@@ -9,7 +9,7 @@ import 'voice.dart';
 class MentionAlert {
   const MentionAlert({required this.key, required this.where, required this.title, required this.body});
 
-  /// `space:<seed>`: the notification's own name, and what a press on it opens (lib/main.dart).
+  /// Only the public room ID is passed to the system notification service.
   final String key;
 
   /// The circle's name, or "Spaces" for a space of one's own: shown under the title.
@@ -26,7 +26,7 @@ class MentionAlert {
 /// Told of each message a space's chat takes in (HangoutRoom.onFresh, set by Voice): one from someone else that
 /// mentions this device, newer than it last read that space, is notified, unless the space is the one on the screen
 /// while the app is in front, or Settings › Notifications › Mentions in spaces is off. The space read takes it away.
-/// A notification is the phone's (Sms.notifyInbox does nothing on a computer).
+/// Android posts it natively. Other clients route it through DeskNotices.
 class MentionAlerts {
   MentionAlerts({required this.notify, required this.cancel, required this.inFront, required this.on});
 
@@ -47,7 +47,7 @@ class MentionAlerts {
   static MentionAlerts? instance;
 
   /// The notification's name for [c].
-  static String keyOf(VoiceChannel c) => 'space:${c.seed}';
+  static String keyOf(VoiceChannel c) => 'space:${c.room}';
 
   /// [fresh] came into [room]'s chat; [readAt] is when its space was last read (ms).
   void heard(HangoutRoom room, List<HangoutMessage> fresh, {required int readAt, String Function(String id)? nameOf}) {

@@ -484,7 +484,7 @@ class _Tile extends StatelessWidget {
       builder: (context, state) => Container(
         padding: EdgeInsets.all(t.space(2)),
         decoration: BoxDecoration(
-          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
+          color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
           borderRadius: BorderRadius.circular(t.radius('lg')),
           border: Border.all(color: worn ? t.color('app-ink') : t.color('app-rule'), width: worn ? 2 : 1),
         ),
@@ -560,10 +560,10 @@ class LevelPanel extends StatelessWidget {
                 ),
               ),
           ]),
-          SizedBox(height: t.space(2)),
-          if (price == null)
+          if (level == p.topLevel || price != null) SizedBox(height: t.space(2)),
+          if (level == p.topLevel)
             Text('Every level is yours.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2')))
-          else
+          else if (price != null)
             Row(children: [
               Expanded(
                 child: Text(adds == null ? 'Level {n} is next.'.tf({'n': '${level + 1}'}) : '{level}: {adds}'.tf({'level': 'Level {n}'.tf({'n': '${level + 1}'}), 'adds': adds}),
@@ -578,7 +578,7 @@ class LevelPanel extends StatelessWidget {
                 semanticLabel: 'Level up to {n} for {price} Stardust'.tf({'n': '${level + 1}', 'price': soulsCount(price)}),
                 builder: (context, state) => Container(
                   padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-                  decoration: BoxDecoration(color: t.color(state.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
+                  decoration: BoxDecoration(color: t.color(state.pressed || state.hovered ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     const SoulFlame(size: 12),
                     const SizedBox(width: 3),

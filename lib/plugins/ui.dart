@@ -7,6 +7,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import '../kit/context_menu.dart';
 
 import '../kit/graphite.dart';
 import '../art/app_icon.dart';
@@ -157,7 +158,7 @@ class MarkAllRead extends StatelessWidget {
             width: size(t),
             height: size(t),
             decoration: BoxDecoration(
-              color: t.color(state.pressed && any ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
               shape: BoxShape.circle,
               border: Border.all(color: t.color('app-rule')),
             ),
@@ -241,6 +242,7 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
       placement: room?.place(Placement.bottomEnd) ?? Placement.bottomEnd,
       ariaLabel: 'Filter',
       style: GlacierMenuStyle(
+        item: menuItemStyle(t),
         minWidth: math.min(t.lenOf('16rem'), widest),
         maxWidth: math.min(t.lenOf('19rem'), widest),
         maxHeight: room == null ? tallest : math.min(tallest, room.height),
@@ -269,13 +271,13 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
               semanticLabel: widget.hidden == 0 ? 'Filter' : 'Filter, ${widget.hidden} hidden',
               builder: (context, state) => GlacierFocusRing(
                 visible: state.focused,
-                radius: t.radius('full'),
+                radius: t.graphite ? 8 : t.radius('full'),
                 child: Stack(clipBehavior: Clip.none, children: [
                   Container(
                     width: size,
                     height: size,
                     decoration: BoxDecoration(
-                      color: widget.only ? t.color('app-accent') : t.color(state.pressed || _open ? 'app-paper-3' : t.graphite ? 'glacier-segment-track' : 'app-paper-2'),
+                      color: widget.only ? t.color('app-accent') : t.color(state.pressed || state.hovered || _open ? 'app-paper-3' : t.graphite ? 'glacier-segment-track' : 'app-paper-2'),
                       shape: t.graphite ? BoxShape.rectangle : BoxShape.circle,
                       borderRadius: t.graphite ? BorderRadius.circular(8) : null,
                       border: Border.all(color: widget.only ? t.color('app-accent') : t.color('app-rule')),
@@ -350,7 +352,7 @@ class PluginRow extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
           child: Container(
             decoration: BoxDecoration(
-              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
               borderRadius: BorderRadius.circular(t.lenOf('1rem')),
               border: Border.all(color: selected ? t.color('app-ink') : const Color(0x00000000), width: 2),
             ),

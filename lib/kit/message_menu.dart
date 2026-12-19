@@ -4,6 +4,7 @@ import 'package:glacier/glacier.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../l10n/words.dart';
+import 'context_menu.dart';
 import 'semantic_colors.dart';
 import 'settings_type.dart';
 
@@ -91,9 +92,7 @@ class MessageActionList extends StatelessWidget {
     final ink = t.color('app-ink');
     final line = t.len('glacier-hairline');
     // Some Graphite themes intentionally make the page's rules transparent.
-    final surface = BoxDecoration(
-      color: t.color('app-paper-2'),
-      boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 18, offset: Offset(0, 6))],
+    final surface = menuSurface(t).copyWith(
       borderRadius: BorderRadius.circular(t.lenOf('0.6875rem')),
       border: Border.all(color: ink.withValues(alpha: .12), width: line),
     );

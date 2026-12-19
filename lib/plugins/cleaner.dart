@@ -162,10 +162,10 @@ class CleanerSheetState extends State<CleanerSheet> {
               color: onPress == null
                   ? t.color('app-paper-3')
                   : quiet
-                      ? t.color(state.pressed ? 'app-paper-3' : 'app-paper')
+                      ? t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper')
                       : danger
-                          ? red.withValues(alpha: state.pressed ? 0.85 : 1)
-                          : t.color('app-accent'),
+                          ? red.withValues(alpha: state.pressed ? 0.85 : state.hovered ? .92 : 1)
+                          : t.color('app-accent').withValues(alpha: state.hovered ? .92 : 1),
               borderRadius: BorderRadius.circular(t.radius('full')),
               border: quiet ? Border.all(color: t.color('app-rule')) : null,
             ),
@@ -194,7 +194,7 @@ class CleanerSheetState extends State<CleanerSheet> {
               semanticLabel: '${g.label}, ${_count(g.threads.length)}, ${_ticked.contains(g.id) ? 'ticked' : 'not ticked'}',
               builder: (context, state) => Container(
                 padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(3)),
-                decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+                decoration: BoxDecoration(color: state.pressed || state.hovered ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
                 child: Row(children: [
                   AppIcon(g.icon, size: 18, color: t.color('app-ink')),
                   SizedBox(width: t.space(3)),

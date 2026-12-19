@@ -16,6 +16,8 @@ namespace {
 std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> g_channel;
 // PlaySound reads the sound from this memory while it plays: kept until the next one.
 std::vector<uint8_t> g_playing;
+bool g_ringing = false;
+bool g_preview = false;
 
 }  // namespace
 
@@ -24,7 +26,7 @@ void RegisterSounds(flutter::BinaryMessenger* messenger) {
   g_channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(messenger, "ghost/sound", &flutter::StandardMethodCodec::GetInstance());
   g_channel->SetMethodCallHandler([](const flutter::MethodCall<flutter::EncodableValue>& call, std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
     if (call.method_name() == "play") {
-      bool loop = false;
+      bool loop = false, preview = false;
       const std::vector<uint8_t>* bytes = nullptr;
       if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
         auto b = args->find(flutter::EncodableValue("bytes"));
@@ -33,18 +35,26 @@ void RegisterSounds(flutter::BinaryMessenger* messenger) {
         if (l != args->end()) {
           if (const auto* v = std::get_if<bool>(&l->second)) loop = *v;
         }
+        auto p = args->find(flutter::EncodableValue("preview"));
+        if (p != args->end()) {
+          if (const auto* v = std::get_if<bool>(&p->second)) preview = *v;
+        }
       }
-      if (bytes && !bytes->empty()) {
+      // A short alert must not silence a ringing call on the single player.
+      if (bytes && !bytes->empty() && (!g_ringing || loop)) {
         // The one playing is stopped before its memory is written over.
         PlaySoundW(nullptr, nullptr, 0);
         g_playing = *bytes;
-        PlaySoundW(reinterpret_cast<LPCWSTR>(g_playing.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT | (loop ? SND_LOOP : 0));
+        const auto started = PlaySoundW(reinterpret_cast<LPCWSTR>(g_playing.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT | (loop ? SND_LOOP : 0));
+        g_ringing = started && loop;
+        g_preview = started && preview;
       }
       result->Success();
       return;
     }
     if (call.method_name() == "stop") {
-      PlaySoundW(nullptr, nullptr, 0);
+      if (g_ringing || g_preview) PlaySoundW(nullptr, nullptr, 0);
+      g_ringing = g_preview = false;
       result->Success();
       return;
     }

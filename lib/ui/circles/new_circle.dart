@@ -76,7 +76,7 @@ class CircleHuePicker extends StatelessWidget {
           key: ValueKey('circle-hue-$h'),
           onPressed: () => onChanged(h),
           semanticLabel: '$h${h == value ? ', chosen' : ''}',
-          builder: (context, _) {
+          builder: (context, state) {
             final chosen = h == value;
             final fill = t.hueSwatch(h);
             return Container(
@@ -85,7 +85,7 @@ class CircleHuePicker extends StatelessWidget {
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
                 shape: bevel || circleFaceSquare(t) ? BoxShape.rectangle : BoxShape.circle,
-                border: Border.all(color: chosen ? t.color('app-ink') : const Color(0x00000000), width: 2),
+                border: Border.all(color: chosen ? t.color('app-ink') : state.hovered ? t.color('app-ink-3') : const Color(0x00000000), width: 2),
               ),
               child: Container(
                 alignment: Alignment.center,
@@ -133,7 +133,14 @@ class CircleIconPicker extends StatelessWidget {
                 key: ValueKey('circle-icon-$name'),
                 onPressed: () => onChanged(name),
                 semanticLabel: '${name.replaceAll('-', ' ')}${name == value ? ', chosen' : ''}',
-                builder: (context, _) => CircleFace(hue: hue, icon: name, size: cell.clamp(32.0, 44.0), selected: name == value),
+                builder: (context, state) => DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    shape: circleFaceSquare(t) ? BoxShape.rectangle : BoxShape.circle,
+                    border: state.hovered && name != value ? Border.all(color: t.color('app-ink-3')) : null,
+                  ),
+                  child: CircleFace(hue: hue, icon: name, size: cell.clamp(32.0, 44.0), selected: name == value),
+                ),
               ),
             ),
           ),
@@ -238,7 +245,7 @@ class _KindCard extends StatelessWidget {
               duration: const Duration(milliseconds: 160),
               padding: pad,
               decoration: BoxDecoration(
-                color: chosen ? settingsHueWash(t) : t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                color: chosen ? settingsHueWash(t) : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
                 borderRadius: BorderRadius.circular(t.radius('lg')),
                 border: Border.all(color: chosen ? hue : t.color('app-rule'), width: chosen ? 2 : 1),
               ),
@@ -589,7 +596,7 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
                           builder: (context, state) => Container(
                             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
                             decoration: BoxDecoration(
-                              color: typed == h ? t.color('app-ink') : t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
+                              color: typed == h ? t.color('app-ink') : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
                               borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('full')),
                               border: Border.all(color: t.color('app-rule')),
                             ),

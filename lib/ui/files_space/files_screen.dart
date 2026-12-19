@@ -829,6 +829,34 @@ class FolderTile extends StatelessWidget {
   );
 }
 
+/// Keep the revealed action mounted when it takes hover from its row.
+/// The slot also catches a pointer entering from the trailing edge.
+class _FileRowAction extends StatefulWidget {
+  const _FileRowAction({required this.visible, required this.button, this.rest});
+  final bool visible;
+  final Widget button;
+  final Widget? rest;
+
+  @override
+  State<_FileRowAction> createState() => _FileRowActionState();
+}
+
+class _FileRowActionState extends State<_FileRowAction> {
+  bool _over = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => _over = true),
+    onExit: (_) => setState(() => _over = false),
+    child: Focus(
+      canRequestFocus: false,
+      onFocusChange: (focused) => setState(() => _focused = focused),
+      child: Center(child: widget.visible || _over || _focused ? widget.button : widget.rest),
+    ),
+  );
+}
+
 class _BrowserEntry extends StatelessWidget {
   const _BrowserEntry({
     required this.name, required this.label, required this.face, required this.detail,
@@ -872,14 +900,20 @@ class _BrowserEntry extends StatelessWidget {
             else if (detail != null)
               Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
           ])),
-          if (cached) AppIcon(Lucide.circleCheck, size: 15, color: t.color('app-ink-3'), semanticLabel: 'On this device'),
+          if (cached) ...[
+            const SizedBox(width: 4),
+            AppIcon(Lucide.circleCheck, size: 15, color: t.color('app-ink-3'), semanticLabel: 'On this device'),
+          ],
+          const SizedBox(width: 4),
           // Reserve the same slot for the resting chevron, the menu and an empty file end.
           // Inserting a 30px button on hover used to grow both the row and its text inset.
           SizedBox.square(
             dimension: card ? 30 : 24,
-            child: card || state.hovered || state.focused
-                ? IconTap(icon: Lucide.ellipsis, label: 'More for $name', box: card ? 30 : 24, size: 17, onPressed: onMenu)
-                : folder ? Center(child: AppIcon(Lucide.chevronRight, size: 14, color: t.color('app-ink-3'), wash: false)) : null,
+            child: _FileRowAction(
+              visible: card || state.hovered || state.focused,
+              button: IconTap(icon: Lucide.ellipsis, label: 'More for $name', box: card ? 30 : 24, size: 17, onPressed: onMenu),
+              rest: folder ? AppIcon(Lucide.chevronRight, size: 14, color: t.color('app-ink-3'), wash: false) : null,
+            ),
           ),
         ]),
       ),
@@ -1181,7 +1215,7 @@ class _UploadButton extends StatelessWidget {
         child: Container(
           height: t.lenOf('2.25rem'),
           padding: EdgeInsets.symmetric(horizontal: t.space(3) + 2),
-          decoration: BoxDecoration(color: fill.withValues(alpha: state.pressed ? 0.85 : 1), borderRadius: BorderRadius.circular(t.radius('full'))),
+          decoration: BoxDecoration(color: fill.withValues(alpha: state.buttonOpacity(.85)), borderRadius: BorderRadius.circular(t.radius('full'))),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             AppIcon(Lucide.hardDriveUpload, size: 16, color: words, wash: false),
             SizedBox(width: t.space(2)),

@@ -48,7 +48,7 @@ class AddFriendButton extends StatelessWidget {
       builder: (context, state) => Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2')),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2')),
         alignment: Alignment.center,
         child: AppIcon(Lucide.userPlus, size: 18, color: t.color('app-ink')),
       ),
@@ -387,7 +387,7 @@ class _Button extends StatelessWidget {
         final ground = filled ? t.color('app-ink') : t.color('app-paper-3');
         final ink = filled ? t.color('app-paper') : t.color('app-ink');
         return Opacity(
-          opacity: off ? 0.5 : (state.pressed ? 0.8 : 1),
+          opacity: off ? 0.5 : state.buttonOpacity(),
           child: Container(
             height: t.lenOf('2.5rem'),
             padding: EdgeInsets.symmetric(horizontal: t.space(4)),

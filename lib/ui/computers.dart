@@ -534,7 +534,7 @@ class PairButton extends StatelessWidget {
             constraints: BoxConstraints(minHeight: t.lenOf('3rem')),
             padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
             decoration: BoxDecoration(
-              color: quiet ? (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)) : fill,
+              color: quiet ? (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)) : fill,
               borderRadius: BorderRadius.circular(t.radius('lg')),
               border: quiet ? Border.all(color: t.color('app-ink-4')) : null,
             ),

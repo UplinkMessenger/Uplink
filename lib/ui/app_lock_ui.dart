@@ -232,7 +232,7 @@ class _PinPadState extends State<PinPad> {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: face != null ? const Color(0x00000000) : (state.pressed ? t.color('app-paper-3') : t.color('app-paper-2')),
+          color: state.pressed || state.hovered ? t.color('app-paper-3') : face == null ? t.color('app-paper-2') : null,
           border: face != null ? null : Border.all(color: t.color('app-rule')),
         ),
         child: face ?? Text(label, style: pageText(t, t.fontSize('xl'), weight: 'medium', color: t.color('app-ink'))),
@@ -510,7 +510,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
                 builder: (context, state) => SizedBox(
                   width: t.lenOf('4rem'),
                   height: t.lenOf('4rem'),
-                  child: Center(child: AppIcon(Lucide.shieldCheck, size: 24, wash: false, color: t.color('app-ink-2'))),
+                  child: Center(child: AppIcon(Lucide.shieldCheck, size: 24, wash: false, color: t.color(state.hovered ? 'app-ink' : 'app-ink-2'))),
                 ),
               )
             : null,
@@ -527,7 +527,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
         canRequestFocus: false,
         builder: (context, state) => Padding(
           padding: EdgeInsets.all(t.space(2)),
-          child: Text('Forgot your PIN?', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')).copyWith(decoration: TextDecoration.underline)),
+          child: Text('Forgot your PIN?', style: pageText(t, t.fontSize('sm'), color: t.color(state.hovered ? 'app-ink' : 'app-ink-2')).copyWith(decoration: TextDecoration.underline)),
         ),
       );
 
@@ -667,7 +667,7 @@ class _CallStrip extends StatelessWidget {
               canRequestFocus: false,
               builder: (context, state) => Container(
                 padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(t.radius('full'))),
+                decoration: BoxDecoration(color: color.withValues(alpha: state.buttonOpacity()), borderRadius: BorderRadius.circular(t.radius('full'))),
                 child: Text(label, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: const Color(0xFFFFFFFF))),
               ),
             );

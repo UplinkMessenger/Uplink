@@ -1088,14 +1088,16 @@ class _PressToggle extends StatelessWidget implements PaneRow {
   final ValueChanged<bool> onChanged;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: disabled ? null : () => onChanged(!checked),
-        child: SettingRow(
+  Widget build(BuildContext context) => GlacierPressable(
+        // The switch already supplies keyboard focus and the accessible label.
+        canRequestFocus: false,
+        excludeSemantics: true,
+        onPressed: disabled ? null : () => onChanged(!checked),
+        builder: (context, state) => settingsRowSurface(context, state, SettingRow(
           icon: const AppIcon(Lucide.circleCheck, size: 18),
           label: label,
           control: GlacierSwitch(checked: checked, disabled: disabled, onCheckedChange: onChanged, ariaLabel: label),
-        ),
+        )),
       );
 }
 

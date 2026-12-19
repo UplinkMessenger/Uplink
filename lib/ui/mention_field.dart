@@ -166,10 +166,10 @@ class MentionSuggestions extends StatelessWidget {
       onPressed: () => onPick(p),
       semanticLabel: 'Mention ${p.name}',
       builder: (context, state) => Container(
-        margin: EdgeInsets.symmetric(horizontal: t.space(1)),
-        padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 2),
+        margin: EdgeInsets.symmetric(horizontal: t.space(1), vertical: 1),
+        padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 1),
         decoration: BoxDecoration(
-          color: chosen || state.hovered || state.pressed ? t.color('app-paper-2') : null,
+          color: chosen || state.pressed ? t.color('app-paper-2') : state.hovered ? t.color('glacier-hover') : null,
           borderRadius: BorderRadius.circular(radius == 0 ? 0 : t.lenOf('0.75rem')),
         ),
         child: Row(children: [

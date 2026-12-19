@@ -207,7 +207,7 @@ class _Pad extends StatelessWidget {
         child: Container(
           padding: EdgeInsets.all(t.space(2)),
           decoration: BoxDecoration(
-            color: state.pressed ? t.color('app-paper-3') : t.color('app-paper-2'),
+            color: state.pressed || state.hovered ? t.color('app-paper-3') : t.color('app-paper-2'),
             borderRadius: BorderRadius.circular(t.radius('lg')),
             border: Border.all(color: state.pressed ? t.color('app-ink-3') : t.color('app-rule')),
           ),
@@ -319,7 +319,7 @@ class _SoundNameScreenState extends State<SoundNameScreen> {
                         height: 44,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: e == _emoji ? t.color('app-paper-3') : const Color(0x00000000),
+                          color: e == _emoji || state.hovered || state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
                           borderRadius: BorderRadius.circular(t.radius('md')),
                           border: Border.all(color: e == _emoji ? t.color('app-ink') : t.color('app-rule'), width: e == _emoji ? 1.5 : 1),
                         ),

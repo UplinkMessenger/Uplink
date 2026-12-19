@@ -7,8 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sounds.dart';
 
-/// The interface sounds (lib/sounds.dart): the Satellite HUD set Matt picked (2026-11-30), one for each thing, a new
-/// message and ringing at full loudness and everything else at a third unless changed.
+/// An uncompressed mono WAV in the same format as the interface sounds.
 Uint8List _wav(List<int> samples) {
   final data = ByteData(44 + samples.length * 2);
   void text(int at, String s) {
@@ -99,8 +98,83 @@ void main() {
     s.setOn(true);
   });
 
-  test('a notification on Android sounds as a new message does', () {
-    expect(File('android/app/src/main/res/raw/notify_message_hud.ogg').lengthSync(), greaterThan(1000));
+  test('the actual cues are click-free mono PCM with headroom and space between rings', () async {
+    final s = Sounds.instance;
+    for (final sound in UiSound.values) {
+      final wav = await rootBundle.load('assets/sounds/${sound.file}.wav');
+      int word(int offset) => wav.getUint16(offset, Endian.little);
+      expect([word(20), word(22), word(34)], [1, 1, 16], reason: sound.file);
+      expect(wav.getUint32(24, Endian.little), 44100);
+      expect(wav.getUint32(40, Endian.little), wav.lengthInBytes - 44);
+      final samples = Int16List.sublistView(wav, 44);
+      expect(samples.first, 0);
+      expect(samples.last, 0);
+      expect(samples.map((v) => v.abs()).reduce((a, b) => a > b ? a : b), inInclusiveRange(9000, 18000), reason: sound.file);
+      final ring = sound == UiSound.ringIn || sound == UiSound.ringOut;
+      if (ring) {
+        expect(samples.skip(samples.length - 44100).every((v) => v == 0), isTrue);
+      } else {
+        expect(samples.length, lessThan(44100 * .65));
+      }
+      final bars = await s.waveform(sound);
+      expect(bars, hasLength(36));
+      expect(bars, contains(1.0));
+    }
+  });
+
+  test('an event can be silenced and auditioned without changing its setting or interrupting a call', () async {
+    final app = AppState();
+    final s = Sounds.instance..start(app);
+    s.setEnabled(UiSound.ringIn, false);
+    s.loop(UiSound.ringIn);
+    s.setEnabled(UiSound.messageIn, false);
+    s.play(UiSound.messageIn);
+    expect(app.flag('sound_new-message'), isFalse);
+    expect(s.enabled(UiSound.notification), isTrue);
+    s.preview(UiSound.messageIn);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(played.single.arguments['preview'], isTrue);
+    expect(played.single.arguments['loop'], isFalse);
+    expect(s.enabled(UiSound.messageIn), isFalse);
+    s.loop(UiSound.ringOut);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(s.previewing.value, isNull);
+    expect(played.last.arguments['name'], 'outgoing-call');
+    s.preview(UiSound.mute);
+    expect(s.previewing.value, isNull);
+    s.setQuiet(0);
+    s.play(UiSound.mute);
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(played.map((e) => e.method), ['play', 'stop', 'play', 'stop']);
+    s.setEnabled(UiSound.ringIn, true);
+    s.loop(UiSound.ringIn);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(played.last.arguments['name'], 'incoming-call');
+    s.setOn(false);
+    s.preview(UiSound.messageIn);
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(played.last.method, 'stop');
+    expect(s.previewing.value, isNull);
+  });
+
+  test('preview replacement and immediate cancellation cannot revive a stale ring', () async {
+    final s = Sounds.instance..start(AppState());
+    s.preview(UiSound.ringOut);
+    s.preview(UiSound.ringIn);
+    s.preview(UiSound.ringIn);
+    s.loop(UiSound.ringIn);
+    s.setEnabled(UiSound.ringIn, false);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(s.previewing.value, isNull);
+    expect(played.where((e) => e.method == 'play'), isEmpty);
+  });
+
+  test('Android bundles a single message sound plus activity and problem tones', () {
+    for (final tone in ['notify_message_hud', 'notify_problem', 'notify_social']) {
+      final ogg = File('android/app/src/main/res/raw/$tone.ogg').readAsBytesSync();
+      expect(ogg.length, greaterThan(1000));
+      expect(String.fromCharCodes(ogg.take(4)), 'OggS');
+    }
     expect(Directory('android/app/src/main/res/raw').listSync().map((f) => f.uri.pathSegments.last).where((n) => n.startsWith('notify_message')), ['notify_message_hud.ogg']);
   });
 }

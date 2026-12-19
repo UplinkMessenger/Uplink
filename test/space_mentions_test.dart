@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -252,6 +251,7 @@ void main() {
     expect(alerts.single.title, 'Maya Chen in #general');
     expect(alerts.single.body, '@X hi');
     expect(alerts.single.key, MentionAlerts.keyOf(room.channel));
+    expect(alerts.single.key, 'space:${room.channel.room}');
     on = false;
     a.heard(room, [m('5', 40, me)], readAt: 20);
     expect(alerts, hasLength(1), reason: 'switched off in Settings');

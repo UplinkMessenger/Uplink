@@ -82,19 +82,18 @@ class _DiscordArchiveBarState extends State<DiscordArchiveBar> {
       key: const ValueKey('discord-archive-bar'),
       onPressed: () => push<void>(context, (_) => DiscordArchiveView(reader: r, seed: widget.channel.seed, name: widget.channel.name, rules: _rules())),
       builder: (context, state) => Container(
-        padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: state.hovered ? t.color('app-ink').withValues(alpha: 0.05) : null,
           border: Border(bottom: BorderSide(color: t.color('app-rule'), width: t.len('glacier-hairline'))),
         ),
-        child: Row(children: [
+        child: insetRow(t, state, vertical: t.space(2), child: Row(children: [
           NetworkMark(networks.first, size: 16),
           SizedBox(width: t.space(2)),
           Expanded(child: Text('Earlier, from Discord'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink')))),
+          SizedBox(width: t.space(2)),
           Text('{n} messages'.tf({'n': _count ?? 100}), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
           SizedBox(width: t.space(1)),
           AppIcon(Lucide.chevronRight, size: 16),
-        ]),
+        ])),
       ),
     ));
   }
@@ -237,7 +236,11 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
       child: GlacierPressable(
         key: const ValueKey('discord-archive-more'),
         onPressed: () => unawaited(_more()),
-        builder: (context, _) => Padding(padding: EdgeInsets.all(t.space(4)), child: Text('Show earlier messages'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-accent')))),
+        builder: (context, state) => Padding(
+          padding: EdgeInsets.all(t.space(4)),
+          child: Text('Show earlier messages'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-accent'))
+              .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+        ),
       ),
     );
   }

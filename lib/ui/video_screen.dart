@@ -1075,7 +1075,7 @@ class _Problem extends StatelessWidget {
             excludeSemantics: true,
             builder: (context, state) => Container(
               padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
-              decoration: BoxDecoration(color: look.strong.withValues(alpha: state.pressed ? 0.85 : 1), borderRadius: BorderRadius.circular(t.radius('full'))),
+              decoration: BoxDecoration(color: look.strong.withValues(alpha: state.buttonOpacity(.85)), borderRadius: BorderRadius.circular(t.radius('full'))),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 AppIcon(Lucide.externalLink, size: 16, color: look.onStrong, wash: false),
                 SizedBox(width: t.space(2)),

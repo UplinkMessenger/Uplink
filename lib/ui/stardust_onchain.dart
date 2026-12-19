@@ -122,11 +122,11 @@ class _ChainStardustCardState extends State<ChainStardustCard> {
             onPressed: _busy || _v2.linking ? null : () => unawaited(_link()),
             semanticLabel: other ? 'Link this wallet instead'.t : 'Link your Uplink wallet'.t,
             builder: (context, state) => Row(mainAxisSize: MainAxisSize.min, children: [
-              AppIcon(Lucide.link, size: 14, color: t.color(state.pressed ? 'app-ink-2' : 'app-ink')),
+              AppIcon(Lucide.link, size: 14, color: t.color(state.pressed || state.hovered ? 'app-ink-2' : 'app-ink')),
               SizedBox(width: t.space(1)),
               Text(
                 _busy || _v2.linking ? 'Working…'.t : (other ? 'Link this wallet instead'.t : 'Link your Uplink wallet'.t),
-                style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color(state.pressed ? 'app-ink-2' : 'app-ink')),
+                style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color(state.pressed || state.hovered ? 'app-ink-2' : 'app-ink')),
               ),
             ]),
           ),

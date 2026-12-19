@@ -597,7 +597,7 @@ class _Arrow extends StatelessWidget {
                 // A step up from the page, as the quick-reply chips are: on a black page the page's own black left only
                 // the hairline to tell it from the chat behind it, and on Uplink's light page white vanished over your
                 // own white, outlined bubbles.
-                color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
                 border: Border.all(color: t.color('app-rule')),
                 boxShadow: t.shadow('glacier-shadow-2'),
               ),

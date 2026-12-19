@@ -169,7 +169,7 @@ class _Card extends StatelessWidget {
               semanticLabel: use,
               builder: (context, state) => Container(
                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
-                decoration: BoxDecoration(color: fill.withValues(alpha: state.pressed || busy ? 0.85 : 1), borderRadius: BorderRadius.circular(t.radius('full'))),
+                decoration: BoxDecoration(color: fill.withValues(alpha: busy ? 0.85 : state.buttonOpacity(.85)), borderRadius: BorderRadius.circular(t.radius('full'))),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (busy) const SizedBox.square(dimension: 14, child: GhostSpinner(size: 12)) else AppIcon(Lucide.mic, size: 14, wash: false, color: words),
                   SizedBox(width: t.space(2)),

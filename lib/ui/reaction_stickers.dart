@@ -163,6 +163,8 @@ class ReactionPickRow extends MessageReactions {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final side = t.lenOf('2.75rem');
+    final rest = t.color('app-paper-3');
+    final hover = Color.lerp(rest, t.color('app-ink'), .1);
     return Padding(
       key: const ValueKey('reaction-pick-row'),
       padding: EdgeInsets.only(top: t.space(3), bottom: t.space(1)),
@@ -186,7 +188,7 @@ class ReactionPickRow extends MessageReactions {
                     margin: EdgeInsetsDirectional.only(end: t.space(1)),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: mine.contains(emoji) ? t.chosenWash : t.color('app-paper-3'),
+                      color: mine.contains(emoji) ? t.chosenWash : state.hovered ? hover : rest,
                       border: mine.contains(emoji) ? Border.all(color: t.chosen, width: 2) : null,
                     ),
                     alignment: Alignment.center,
@@ -202,7 +204,7 @@ class ReactionPickRow extends MessageReactions {
                 builder: (context, state) => Container(
                   width: side,
                   height: side,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(state.pressed ? 'app-paper-2' : 'app-paper-3')),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: state.pressed ? t.color('app-paper-2') : state.hovered ? hover : rest),
                   alignment: Alignment.center,
                   child: AppIcon(Lucide.plus, size: 22, wash: false, color: t.color('app-ink-2')),
                 ),

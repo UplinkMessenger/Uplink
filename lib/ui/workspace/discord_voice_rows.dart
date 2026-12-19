@@ -109,9 +109,9 @@ class DiscordVoiceTile extends StatelessWidget {
       onPressed: onPress,
       semanticLabel: [channel.name, channel.stage ? 'Stage channel'.t : 'Voice channel'.t, if (count > 0) '$count in it', if (here) 'You are in this call'.t].join(', '),
       builder: (context, state) => Container(
-        constraints: t.spaceTree ? BoxConstraints(minHeight: t.treeRowHeight) : null,
-        margin: t.spaceTree ? const EdgeInsets.symmetric(horizontal: 11) : bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
-        padding: t.spaceTree ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6) : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
+        constraints: t.spaceTree ? BoxConstraints(minHeight: t.treeRowHeight - t.treeRowMargin.vertical) : null,
+        margin: t.spaceTree ? t.treeRowMargin : bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
+        padding: t.spaceTree ? t.treeRowPadding : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
           color: here ? (t.spaceTree ? t.selection : t.color('app-paper-3')) : (state.pressed || state.hovered ? t.color('app-paper-2') : null),
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
@@ -224,9 +224,12 @@ class DiscordVoicePeople extends StatelessWidget {
       key: ValueKey('workspace-voice-people-${channel.id}'),
       onPressed: onPress,
       semanticLabel: 'In ${channel.name}: ${channel.people.map((p) => p.name).join(', ')}',
-      builder: (context, _) => route is DiscordVoiceRoute
-          ? ValueListenableBuilder<Set<String>>(valueListenable: route.speaking, builder: (context, ids, _) => rows(ids))
-          : rows(null),
+      builder: (context, state) => SidebarVoicePeople.surface(
+        context.tokens, state,
+        route is DiscordVoiceRoute
+            ? ValueListenableBuilder<Set<String>>(valueListenable: route.speaking, builder: (context, ids, _) => rows(ids))
+            : rows(null),
+      ),
     );
   }
 }

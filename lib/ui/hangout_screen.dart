@@ -737,7 +737,7 @@ class _WhoIsTalking extends StatelessWidget {
             Text('Joining…', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
           ])
         else
-          Text('Tap to join', style: pageText(t, t.fontSize('sm'), color: t.color(state.pressed ? 'app-ink-2' : 'app-ink-3'))),
+          Text('Tap to join', style: pageText(t, t.fontSize('sm'), color: t.color(state.pressed || state.hovered ? 'app-ink-2' : 'app-ink-3'))),
       ],
       ),
     );
@@ -765,7 +765,7 @@ class _JoinButton extends StatelessWidget {
       semanticLabel: label,
       builder: (context, state) => Container(
         padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-        decoration: BoxDecoration(color: fill.withValues(alpha: state.pressed || busy ? 0.85 : 1), borderRadius: BorderRadius.circular(t.radius('full'))),
+        decoration: BoxDecoration(color: fill.withValues(alpha: busy ? 0.85 : state.buttonOpacity(.85)), borderRadius: BorderRadius.circular(t.radius('full'))),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (busy) const SizedBox.square(dimension: 16, child: GhostSpinner(size: 14)) else AppIcon(LucideMore.headphones, size: 16, wash: false, color: words),
           SizedBox(width: t.space(2)),
@@ -1677,8 +1677,10 @@ class _DialupPeopleStrip extends StatelessWidget {
       semanticLabel: 'People Here: ${people.length}. ${open ? 'Hide' : 'Show'} who is here',
       builder: (context, state) => ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Container(
+          margin: const EdgeInsets.all(2),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          color: state.hovered || state.pressed ? c.highlight.withValues(alpha: .12) : null,
           child: Row(children: [
             CustomPaint(size: const Size(10, 10), painter: _Triangle(color: c.onChrome, open: open)),
             const SizedBox(width: 8),
@@ -1726,11 +1728,13 @@ class _DialupPeople extends StatelessWidget {
                   onPressed: onPerson == null ? null : () => onPerson!(p),
                   onLongPress: onPerson == null ? null : () => onPerson!(p),
                   semanticLabel: '${p.name}${p.voice ? ', in voice' : ''}',
-                  builder: (context, _) => ExcludeSemantics(
+                  builder: (context, state) => ExcludeSemantics(
                     child: SizedBox(
                       height: 44,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        color: state.hovered || state.pressed ? c.highlight.withValues(alpha: .12) : null,
                         child: Row(children: [
                           SizedBox(
                             width: 18,
@@ -2389,8 +2393,12 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
           key: const ValueKey('space-members'),
           semanticLabel: 'Members'.t,
           onPressed: () => showSpaceMembers(context, room),
-          builder: (_, _) => SizedBox(
+          builder: (_, state) => Container(
             key: const ValueKey('space-members-loading'),
+            decoration: BoxDecoration(
+              color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+              borderRadius: BorderRadius.circular(8),
+            ),
             width: (narrow ? 12 : 22) + 24 + 2 * stride + 22,
             height: t.touchLayout ? 44 : 36,
             child: Center(child: Boned(

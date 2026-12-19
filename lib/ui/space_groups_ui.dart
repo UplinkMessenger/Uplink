@@ -57,8 +57,13 @@ class SpaceGroupRow extends StatelessWidget {
       // Its menu from the heading itself, held or pressed with a mouse's other button, as well as from its dots.
       onLongPress: menu,
       semanticLabel: '${heading.name}, ${heading.count} ${heading.count == 1 ? 'space' : 'spaces'}, ${folded ? 'folded' : 'open'}',
-      builder: (context, state) => Padding(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(4), t.space(2), t.space(1)),
+      builder: (context, state) => Container(
+        margin: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(4), t.space(2), t.space(1)),
+        padding: EdgeInsetsDirectional.only(start: t.space(2)),
+        decoration: BoxDecoration(
+          color: state.hovered || state.pressed ? t.color('glacier-hover') : null,
+          borderRadius: BorderRadius.circular(t.radius('md')),
+        ),
         child: Row(children: [
           Expanded(
             child: Text(

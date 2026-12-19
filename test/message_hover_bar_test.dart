@@ -60,6 +60,7 @@ void main() {
     expect(find.byKey(const ValueKey('message-hover-bar')), findsNothing, reason: 'not before the mouse has rested half a second');
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const ValueKey('message-hover-bar')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 150)); // Let the bar finish sliding into place.
     final bar = tester.getRect(find.byKey(const ValueKey('message-hover-bar')));
     final message = tester.getRect(find.byKey(const ValueKey('message')));
     expect(bar.right, lessThan(message.right), reason: 'at the top right corner, in from the edge');
@@ -72,6 +73,21 @@ void main() {
 
     // The + after the quick reactions, for the emoji picker (GMFB-175).
     expect(tester.getCenter(find.byKey(const ValueKey('hover-react-more'))).dx, greaterThan(tester.getCenter(find.byKey(const ValueKey('hover-react-😂'))).dx));
+    final actions = find.descendant(of: find.byKey(const ValueKey('message-hover-bar')), matching: find.byType(GlacierPressable));
+    final targets = [for (var i = 0; i < actions.evaluate().length; i++) tester.getRect(actions.at(i))];
+    for (final rect in targets) {
+      await mouse.moveTo(rect.center);
+      await tester.pump();
+      final highlight = find.descendant(of: actions, matching: find.byWidgetPredicate(
+        (w) => w is DecoratedBox && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color != null,
+      ));
+      expect(tester.getRect(highlight), rect.deflate(1));
+      expect(rect.size, targets.first.size);
+      expect(rect.center.dy, bar.center.dy);
+      expect(tester.getRect(find.byKey(const ValueKey('message-hover-bar'))), bar);
+    }
+    expect(targets.first.left - bar.left, closeTo(bar.right - targets.last.right, .01));
+    expect(targets.first.left - bar.left, closeTo(targets.first.top - bar.top, .01));
     for (final (key, said) in [('hover-react-❤️', 'react ❤️'), ('hover-react-more', 'more reactions'), ('hover-reply', 'reply'), ('hover-thread', 'thread'), ('hover-edit', 'edit'), ('hover-more', 'more')]) {
       await mouse.moveTo(tester.getCenter(find.byKey(const ValueKey('message'))));
       await tester.pump(MessageHoverBar.showAfter);
@@ -89,6 +105,64 @@ void main() {
     expect(find.byKey(const ValueKey('message-hover-bar')), findsNothing);
     await mouse.removePointer();
   });
+
+  for (final direction in TextDirection.values) {
+    testWidgets('the full toolbar stays usable in a narrow thread ($direction)', (tester) async {
+      final accents = (await tester.runAsync(AccentSheets.load))!;
+      final app = AppState()..setLook(Look.orbit);
+      var picked = false;
+      const thread = ValueKey('narrow-thread');
+      const bubble = ValueKey('short-bubble');
+      await tester.pumpWidget(Directionality(
+        textDirection: direction,
+        child: GlacierTheme(
+          sheet: accents.of(app),
+          attrs: ghostAttrs(app, 'desktop'),
+          child: Overlay(initialEntries: [
+            OverlayEntry(builder: (_) => Center(child: SizedBox(
+              key: thread, width: 172,
+              child: MessageHoverBar(
+                quick: const ['👍', '❤️', '😂'],
+                onReact: (_) {}, onMoreReactions: () {}, onReply: () {}, onEdit: () {}, onThread: () {},
+                onMore: () => picked = true,
+                child: const Row(children: [
+                  MessageHoverAnchor(mine: false, child: SizedBox(
+                    key: bubble, width: 90, height: 32, child: ColoredBox(color: Color(0xff888888)),
+                  )),
+                ]),
+              ),
+            ))),
+          ]),
+        ),
+      ));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(find.byKey(bubble)));
+      addTearDown(mouse.removePointer);
+      await tester.pump(MessageHoverBar.showAfter);
+      await tester.pump(const Duration(milliseconds: 200));
+      final toolbar = find.byKey(const ValueKey('message-hover-bar'));
+      final bounds = tester.getRect(toolbar);
+      final area = tester.getRect(find.byKey(thread));
+      expect(bounds.left, greaterThan(area.left));
+      expect(bounds.right, lessThan(area.right));
+      final items = find.descendant(of: toolbar, matching: find.byType(GlacierPressable));
+      expect(items, findsNWidgets(8));
+      expect(tester.getRect(items.at(3)).top, tester.getRect(items.first).top);
+      expect(tester.getRect(items.at(4)).top, greaterThan(tester.getRect(items.first).top));
+      expect(tester.getRect(items.at(4)).top, tester.getRect(items.last).top);
+      for (var i = 0; i < 8; i++) {
+        final item = tester.getRect(items.at(i));
+        expect(bounds.contains(item.topLeft), isTrue);
+        expect(bounds.contains(item.bottomRight), isTrue);
+        await mouse.moveTo(item.center);
+        await tester.pump();
+        expect(tester.getRect(toolbar), bounds);
+      }
+      await tester.tap(items.last, kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect(picked, isTrue);
+    });
+  }
 
   // Matt, 2026-12-05: "make it so you have to hover a message for a half second before the reaction and actions bar
   // shows up": a mouse passing over messages on its way elsewhere brings none up.
