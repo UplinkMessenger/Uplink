@@ -841,17 +841,17 @@ class _CallPeopleState extends State<CallPeople> {
 
 /// How loud one person is, for what is drawn of them: built again when their own level changes, not at every reading
 /// of the call's (GMFB-6: a panel of fifty was otherwise built again several times a second while anyone spoke).
-class _LevelOf extends StatefulWidget {
-  const _LevelOf({required this.levels, required this.id, required this.builder});
+class VoiceLevelBuilder extends StatefulWidget {
+  const VoiceLevelBuilder({super.key, required this.levels, required this.id, required this.builder});
   final ValueListenable<Map<String, double>> levels;
   final String id;
   final Widget Function(BuildContext context, double level) builder;
 
   @override
-  State<_LevelOf> createState() => _LevelOfState();
+  State<VoiceLevelBuilder> createState() => _VoiceLevelBuilderState();
 }
 
-class _LevelOfState extends State<_LevelOf> {
+class _VoiceLevelBuilderState extends State<VoiceLevelBuilder> {
   late double _level = widget.levels.value[widget.id] ?? 0;
 
   @override
@@ -861,7 +861,7 @@ class _LevelOfState extends State<_LevelOf> {
   }
 
   @override
-  void didUpdateWidget(_LevelOf old) {
+  void didUpdateWidget(VoiceLevelBuilder old) {
     super.didUpdateWidget(old);
     if (old.levels != widget.levels) {
       old.levels.removeListener(_read);
@@ -898,7 +898,7 @@ class _Face extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = person;
     final name = p.me && p.name.isEmpty ? 'You' : p.name;
-    return _LevelOf(
+    return VoiceLevelBuilder(
       levels: call.levels,
       id: p.id,
       builder: (context, level) {
@@ -968,7 +968,7 @@ class _PersonTile extends StatelessWidget {
           // where the words are drawn larger.
           final above = math.max(0.0, box.maxHeight - 26 - _grown(context, t.fontSize('xs')));
           final face = (math.min(box.maxWidth, above) * 0.6).clamp(24.0, faceMost);
-          return _LevelOf(
+          return VoiceLevelBuilder(
             levels: call.levels,
             id: p.id,
             builder: (context, level) {
@@ -1067,7 +1067,7 @@ class _FaceCell extends StatelessWidget {
           child: Stack(clipBehavior: Clip.none, children: [
             if (pictured)
               // Their picture in the face's place, ringed as a face is.
-              _LevelOf(
+              VoiceLevelBuilder(
                 levels: call.levels,
                 id: p.id,
                 builder: (context, level) {

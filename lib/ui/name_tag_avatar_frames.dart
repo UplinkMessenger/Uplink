@@ -2205,7 +2205,7 @@ class _LotusDecorationState extends State<LotusDecoration> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _moving = NameTag.debugTime == null && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) && !context.tokens.reducedMotion;
+    _moving = NameTag.debugTime == null && IonClock.canMove(context);
     if (_moving && !_attached) {
       IonClock.instance.attach();
       _attached = true;

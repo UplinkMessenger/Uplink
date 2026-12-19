@@ -11,6 +11,7 @@ import '../desktop/mini_window.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../voice/channels.dart' show Voice;
+import 'call_layouts.dart' show VoiceLevelBuilder;
 import 'common.dart' show toast;
 import 'ripple_avatar.dart' show RippleAvatar;
 import 'voice_screen.dart' show deviceMenu, sayMicLocked;
@@ -97,15 +98,14 @@ class CallMiniView extends StatelessWidget {
     return ColoredBox(
       color: t.color('glacier-bg'),
       child: ListenableBuilder(
-        listenable: v,
+        listenable: v.shape,
         builder: (context, _) {
           final s = v.session;
           if (s == null) return const SizedBox.shrink();
           final levels = v.media?.levels ?? s.media.levels;
           return ListenableBuilder(
-            listenable: Listenable.merge([s, levels]),
+            listenable: s,
             builder: (context, _) {
-              final loud = levels.value;
               final people = [
                 (id: 'me', name: s.name.isEmpty ? 'You' : s.name, muted: s.muted || s.deafened),
                 for (final m in s.members.values) (id: m.id, name: v.nameOf(m.id), muted: m.muted || v.silenced(m.id)),
@@ -133,7 +133,14 @@ class CallMiniView extends StatelessWidget {
                           key: ValueKey('call-mini-face-${p.id}'),
                           width: 52,
                           child: Column(mainAxisSize: MainAxisSize.min, children: [
-                            RippleAvatar(name: p.name, level: p.muted ? 0 : (loud[p.id] ?? 0), muted: p.muted, size: 40),
+                            if (p.muted)
+                              RippleAvatar(name: p.name, level: 0, muted: true, size: 40)
+                            else
+                              VoiceLevelBuilder(
+                                levels: levels,
+                                id: p.id,
+                                builder: (context, level) => RippleAvatar(name: p.name, level: level, size: 40),
+                              ),
                             SizedBox(height: t.space(1)),
                             Text(p.id == 'me' ? 'You' : p.name, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
                           ]),

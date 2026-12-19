@@ -37,6 +37,13 @@ class IonClock extends ChangeNotifier {
 
   static const fps = 30;
 
+  /// The shared ticker has no widget owner. Respect the local ticker mode
+  /// so a covered route or the app behind the mini window can't keep it alive.
+  static bool canMove(BuildContext context) =>
+      TickerMode.valuesOf(context).enabled &&
+      !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) &&
+      !context.tokens.reducedMotion;
+
   Ticker? _ticker;
   int _users = 0;
   double _offset = 0, _seconds = 0;
@@ -243,7 +250,7 @@ class _IonNameTextState extends State<IonNameText> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _moving = !(MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion);
+    _moving = IonClock.canMove(context);
     if (_moving && !_attached) {
       IonClock.instance.attach();
       _attached = true;

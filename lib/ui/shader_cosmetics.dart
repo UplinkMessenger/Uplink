@@ -20,7 +20,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/widgets.dart';
-import 'package:glacier/glacier.dart';
 
 import '../me/cosmetics.dart';
 import 'fx_cache.dart';
@@ -126,7 +125,7 @@ class _ShaderCosmeticState extends State<ShaderCosmetic> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _moving = !(MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion);
+    _moving = IonClock.canMove(context);
     if (_moving && !_attached) {
       IonClock.instance.attach();
       _attached = true;

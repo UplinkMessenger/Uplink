@@ -986,7 +986,7 @@ class _CodedCardFrameState extends State<CodedCardFrame> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _moving = NameTag.debugTime == null && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) && !context.tokens.reducedMotion;
+    _moving = NameTag.debugTime == null && IonClock.canMove(context);
     if (_moving && !_attached) {
       IonClock.instance.attach();
       _attached = true;
@@ -1265,7 +1265,7 @@ class _OrbitTagState extends State<OrbitTag> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _moving = NameTag.debugTime == null && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) && !context.tokens.reducedMotion;
+    _moving = NameTag.debugTime == null && IonClock.canMove(context);
     if (_moving && !_attached) {
       IonClock.instance.attach();
       _attached = true;

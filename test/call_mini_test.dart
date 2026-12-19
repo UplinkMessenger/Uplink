@@ -253,8 +253,12 @@ void main() {
       }
       RippleAvatar face(String id) => tester.widget<RippleAvatar>(find.descendant(of: find.byKey(ValueKey('call-mini-face-$id')), matching: find.byType(RippleAvatar)));
       expect(face('a').level, 0);
+      final title = tester.widget<Text>(find.text('Raid night'));
+      final quiet = face('me');
       media.levels.value = {'a': 0.4, 'b': 0.5};
       await tester.pump();
+      expect(tester.widget<Text>(find.text('Raid night')), same(title));
+      expect(face('me'), same(quiet));
       expect(face('a').level, 0.4, reason: 'Maya talking: her rings');
       expect(face('b').level, 0, reason: 'Sam muted: no rings, whatever is heard');
       expect(face('b').muted, isTrue);

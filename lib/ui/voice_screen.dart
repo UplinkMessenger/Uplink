@@ -316,9 +316,10 @@ class CallPanel extends StatelessWidget {
                         final face = LinkBadge(
                           id: p.id,
                           size: Sms.computer ? 52 : 40,
-                          child: ValueListenableBuilder<Map<String, double>>(
-                            valueListenable: levels,
-                            builder: (context, loud, _) => callFace(context, session.channel, p.id, name: p.me ? (session.name.isEmpty ? 'You' : session.name) : p.name, username: session.members[p.id]?.username, level: loud[p.id] ?? 0, muted: p.muted, size: Sms.computer ? 52 : 40),
+                          child: VoiceLevelBuilder(
+                            levels: levels,
+                            id: p.id,
+                            builder: (context, level) => callFace(context, session.channel, p.id, name: p.me ? (session.name.isEmpty ? 'You' : session.name) : p.name, username: session.members[p.id]?.username, level: level, muted: p.muted, size: Sms.computer ? 52 : 40),
                           ),
                         );
                         return p.me ? face : WhisperTarget(whispers: session.whispers, id: p.id, name: p.name, child: face);
@@ -1221,6 +1222,7 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
   /// them that the beat is let run on, so it does not stop between words.
   ValueListenable<Map<String, double>>? _levels;
   Timer? _hush;
+  final _speaking = <String>{};
 
   /// The call's clock runs only while there is a call, and the beat (the island's bars, the banner's dot) only while
   /// someone in it is heard. The banner stays in the sidebar for the app's whole life, and a beat started at the first
@@ -1242,6 +1244,7 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
       });
       _heard();
     } else {
+      _speaking.clear();
       _rest();
       _tick?.cancel();
       _tick = null;
@@ -1250,8 +1253,17 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
 
   /// A voice's level came: the beat runs while any is above talking, and for a moment after the last.
   void _heard() {
-    final talking = _levels?.value.values.any((l) => l > RippleAvatar.talking) ?? false;
-    if (!talking) return;
+    // The label only needs crossings of the speaking threshold. The pulse
+    // animates independently, even when every sample has a different volume.
+    final levels = _levels!.value;
+    final before = _speaking.length;
+    _speaking.removeWhere((id) => (levels[id] ?? 0) <= RippleAvatar.talking);
+    var changed = before != _speaking.length;
+    levels.forEach((id, level) {
+      if (level > RippleAvatar.talking && _speaking.add(id)) changed = true;
+    });
+    if (changed) setState(() {});
+    if (_speaking.isEmpty) return;
     _hush?.cancel();
     _hush = Timer(const Duration(milliseconds: 900), _rest);
     if (!_beat.isAnimating || _beat.status == AnimationStatus.completed || _resting) {
@@ -1306,16 +1318,14 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
       builder: (context, _) {
         final s = v.session;
         if (s == null || CallFloat.instance.shown) return const SizedBox.shrink();
-        final levels = v.media?.levels ?? s.media.levels;
         final red = t.danger;
         return ListenableBuilder(
-          listenable: Listenable.merge([s, levels, ?v.media?.links, ?v.media?.micLive]),
+          listenable: Listenable.merge([s, ?v.media?.links, ?v.media?.micLive]),
           builder: (context, _) {
-            final loud = levels.value;
             final talking = [
-              if ((loud['me'] ?? 0) > RippleAvatar.talking && !s.muted) ('me', s.name.isEmpty ? 'You' : s.name),
+              if (_speaking.contains('me') && !s.muted) ('me', s.name.isEmpty ? 'You' : s.name),
               for (final m in s.members.values)
-                if ((loud[m.id] ?? 0) > RippleAvatar.talking && !m.muted) (m.id, v.nameOf(m.id)),
+                if (_speaking.contains(m.id) && !m.muted) (m.id, v.nameOf(m.id)),
             ];
             final people = s.members.length + 1;
             final radius = BorderRadius.circular(t.radius('full'));
@@ -1411,7 +1421,15 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
                         ]),
                       ),
                       for (final (id, name) in talking.take(3))
-                        Padding(key: ValueKey('call-banner-face-$id'), padding: EdgeInsetsDirectional.only(start: t.space(1)), child: callFace(context, s.channel, id, name: name, username: s.members[id]?.username, level: loud[id] ?? 0, size: 26)),
+                        Padding(
+                          key: ValueKey('call-banner-face-$id'),
+                          padding: EdgeInsetsDirectional.only(start: t.space(1)),
+                          child: VoiceLevelBuilder(
+                            levels: v.media?.levels ?? s.media.levels,
+                            id: id,
+                            builder: (context, level) => callFace(context, s.channel, id, name: name, username: s.members[id]?.username, level: level, size: 26),
+                          ),
+                        ),
                       SizedBox(width: t.space(2)),
                       // The picture closed for this call: brought back over the app from here (GMFB-64).
                       if (CallFloat.instance.canPopOut) ...[

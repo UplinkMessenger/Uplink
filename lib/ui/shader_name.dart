@@ -143,7 +143,7 @@ class _ShaderNameTextState extends State<ShaderNameText> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _moving = !(MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion);
+    _moving = IonClock.canMove(context);
     if (_moving && !_attached) {
       IonClock.instance.attach();
       _attached = true;

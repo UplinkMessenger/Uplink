@@ -10,6 +10,7 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/main.dart' show ghostTypography;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
+import 'package:ghost_messaging/ui/ion_name.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart' show CallBanner;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/voice.dart';
@@ -179,6 +180,36 @@ void main() {
     }, skip: Platform.isWindows ? 'no file modes on Windows' : false);
   });
 
+  testWidgets('covered pages release their effect clock and resume when shown', (tester) async {
+    ListPhone(const []).install();
+    final sheet = await loadSheet(tester);
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    addTearDown(ionRastersClear);
+    final clock = IonClock.instance;
+    await pumpScreen(tester, sheet, ValueListenableBuilder(
+      valueListenable: visible,
+      builder: (context, enabled, child) => TickerMode(enabled: enabled, child: child!),
+      child: const IonNameText('Morgan', style: TextStyle(fontSize: 18)),
+    ), AppState());
+    expect(clock.users, 1);
+    visible.value = false;
+    await tester.pump();
+    expect(clock.users, 0);
+    expect(clock.running, isFalse);
+    final paused = clock.seconds;
+    await tester.pump(const Duration(seconds: 2));
+    expect(clock.seconds, paused);
+    visible.value = true;
+    await tester.pump();
+    expect(clock.users, 1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(clock.seconds, greaterThan(paused));
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(clock.users, 0);
+  });
+
   group('the call banner', () {
     final channel = Circle(
       seed: '8' * 64,
@@ -193,6 +224,37 @@ void main() {
     tearDown(() {
       Voice.instance.session = null;
       Voice.instance.putLook(channel.room, const []);
+    });
+
+    testWidgets('volume changes leave the call controls alone until the speaker changes', (tester) async {
+      final sheet = await loadSheet(tester);
+      final media = _NoMedia();
+      Voice.instance.session = VoiceSession(channel: channel, route: _NoRoute(), media: media, name: 'Me');
+      await pumpScreen(tester, sheet, CallBanner(onOpen: () {}), AppState());
+      // pumpScreen advances 600 ms. Finish the clock's first second before
+      // measuring samples, then verify the next second still refreshes it.
+      await tester.pump(const Duration(milliseconds: 400));
+      Text title() => tester.widget<Text>(find.text('Lounge'));
+      var replaced = 0;
+      for (final volume in [0.0, 0.3]) {
+        media.levels.value = {'me': volume};
+        await tester.pump();
+        expect(find.textContaining('Me talking'), volume == 0 ? findsNothing : findsOneWidget);
+        for (int i = 0; i < 15; i++) {
+          final previous = title();
+          media.levels.value = {'me': volume + i * .002};
+          await tester.pump(const Duration(milliseconds: 12));
+          if (!identical(previous, title())) replaced++;
+        }
+      }
+      media.levels.value = const {};
+      await tester.pump();
+      expect(find.textContaining('Me talking'), findsNothing);
+      final previous = title();
+      await tester.pump(const Duration(seconds: 1));
+      expect(title(), isNot(same(previous)));
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(replaced, 0);
     });
 
     testWidgets('asks for no frames with no call or a silent one, beats while a voice is heard, and is still again after', (tester) async {

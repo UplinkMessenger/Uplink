@@ -252,7 +252,7 @@ class _InlineTagState extends State<_InlineTag> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Moving only where motion is welcome; still otherwise, and while a picture is made of it (NameTag.debugTime).
-    _moving = widget.s.moves && NameTag.debugTime == null && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) && !context.tokens.reducedMotion;
+    _moving = widget.s.moves && NameTag.debugTime == null && IonClock.canMove(context);
     if (_moving && !_attached) {
       IonClock.instance.attach();
       _attached = true;
