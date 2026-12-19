@@ -4,10 +4,10 @@ library;
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 
+import '../aside.dart';
 import '../platform_info.dart';
 import '../claude/local_models.dart' show Ollama;
 
@@ -97,7 +97,7 @@ Future<void> fetchInto(String url, String path, {int? most, required void Functi
 
 /// The SHA-256 of [path]`.part`, in lower-case hex.
 // Even the streamed digest of the 16.7 GB weights would keep the UI isolate busy.
-Future<String> partSha256(String path) => Isolate.run(() async => (await sha256.bind(File('$path.part').openRead()).first).toString());
+Future<String> partSha256(String path) => runAside(() async => (await sha256.bind(File('$path.part').openRead()).first).toString());
 
 /// Puts [path]`.part` in place as [path].
 Future<void> keepPart(String path) async => File('$path.part').rename(path);
