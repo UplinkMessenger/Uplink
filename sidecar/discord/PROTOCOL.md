@@ -220,7 +220,8 @@ All are Discord's own ids (numbers, as strings), passed back unchanged:
 - `message`: `media[].pointer` is `{"url", "chat", "message", "attachment"}`. Discord signs attachment addresses and
   they run out after about a day; `download` then asks Discord for the message again and fetches the fresh address.
   Mentions are written `@name`, a server's own emoji `:name:`. A forwarded message's words follow its own, quoted
-  with `> `. `quote` is `{"id", "text", "from", "name"}` for a reply (`mime` in place of `text` where the message answered is a file with no words; the id alone where Discord sent nothing of it). `reactions` (in `history`) are the person's own only.
+  with `> `. `quote` is `{"id", "text", "from", "name"}` for a reply (`mime` in place of `text` where the message answered is a file with no words; the id alone where Discord sent nothing of it). `reactions` include `count`, `key` (Unicode or `name:id`) and `from` (own ID if selected, otherwise empty).
+- `reactors`: `to`, `target`, `emoji` (the reaction key) returns up to 100 people as `[{"id", "name"}]` on hover.
 - `edited`: said when a message's words change (not when Discord adds a link's preview). `deleted`: a message was
   deleted. `reaction`: anyone's, with a server's own emoji as `:name:`. `receipt`: only from the person themselves
   (they read the chat in Discord's own app), `kind` `read`.
@@ -233,3 +234,17 @@ All are Discord's own ids (numbers, as strings), passed back unchanged:
 
 Nothing in the shared protocol is refused outright. What is partial is listed in README.md under "Not yet"; an op
 the helper does not know is answered with an error.
+
+## Conversation controls
+
+A linked status with `conversation_v2` supports `history.around`, strict reply
+references and `entities`. Each entity has a UTF-16 `start` and `length` in
+the displayed text, including the prefix. The `user` is a member ID,
+`channel:<id>` or `role:<id>`. Only selected recipients can notify. A reply
+can also set `notify_author`, which defaults to false. `mention_roles`
+returns a map of mentionable role IDs to names for a team.
+
+`thread_directory` returns visible threads and forums from the server state.
+Archived and locked threads open in Discord. The `thread_sync` event lists
+active child chats and the parent IDs covered by a sync. A missing or empty
+parent list covers the server. `left` invalidates an individual child.

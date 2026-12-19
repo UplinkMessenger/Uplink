@@ -144,8 +144,13 @@ func (n names) one() string {
 
 // account is one signed-in session: the library's client, its live stream, and who it is.
 type account struct {
-	s   session
-	cli *slack.Client
+	groupLock   sync.Mutex
+	groups      map[string]string
+	groupsUntil time.Time
+	pageLock    sync.Mutex
+	retryPage   map[string]time.Time
+	s           session
+	cli         *slack.Client
 
 	// Set once the stream is opened; guarded by mu.
 	rtm  *slack.RTM
@@ -882,7 +887,42 @@ func (a *account) channelOf(id string) (string, error) {
 }
 
 // do answers the ops that need a session, each on the Slack channel its chat id names.
-func (a *account) do(ctx context.Context, r request) (any, error) {
+func (a *account) do(ctx context.Context, r request) (result any, failure error) {
+	if r.Op == "mention_roles" {
+		if r.Team == "" || r.Team != a.s.Team {
+			return nil, errors.New("select a workspace")
+		}
+		return a.mentionGroups(ctx)
+	}
+	if r.Op == "send" || r.Op == "send_media" || r.Op == "edit" {
+		for _, e := range r.Entities {
+			if group, ok := strings.CutPrefix(e.User, "role:"); ok {
+				groups, err := a.mentionGroups(ctx)
+				if err != nil || groups[group] == "" {
+					return nil, errors.New("group unavailable")
+				}
+			}
+		}
+	}
+	if r.Op == "history" || r.Op == "thread" {
+		a.pageLock.Lock()
+		until := a.retryPage[r.Op]
+		a.pageLock.Unlock()
+		if time.Now().Before(until) {
+			return nil, errors.New("Slack says there were too many requests. Try again later.")
+		}
+		defer func() {
+			var limited *slack.RateLimitedError
+			if errors.As(failure, &limited) {
+				a.pageLock.Lock()
+				if a.retryPage == nil {
+					a.retryPage = map[string]time.Time{}
+				}
+				a.retryPage[r.Op] = time.Now().Add(max(limited.RetryAfter, time.Second))
+				a.pageLock.Unlock()
+			}
+		}()
+	}
 	var ch string
 	if chatOps[r.Op] {
 		var err error
@@ -2180,3 +2220,26 @@ func (a *account) onMarked(ch, ts string) {
 }
 
 // --- the log file ---------------------------------------------------------------------------------------------------
+
+// The user explicitly opened the group picker. An unavailable directory
+// does not affect member mentions or normal conversation loading.
+func (a *account) mentionGroups(ctx context.Context) (map[string]string, error) {
+	a.groupLock.Lock()
+	defer a.groupLock.Unlock()
+	if time.Now().Before(a.groupsUntil) {
+		return a.groups, nil
+	}
+	list, err := a.cli.GetUserGroupsContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	groups := map[string]string{}
+	for _, g := range list {
+		if g.TeamID == a.s.Team && g.DateDelete == 0 && !g.IsExternal && g.IsUserGroup && g.Handle != "" && strings.HasPrefix(g.ID, "S") {
+			groups[g.ID] = g.Handle
+		}
+	}
+	a.groups = groups
+	a.groupsUntil = time.Now().Add(time.Minute)
+	return groups, nil
+}

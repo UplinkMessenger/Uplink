@@ -117,7 +117,9 @@ func display(s string, user, channel func(string) string) (string, []entity) {
 		tag := s[m[2]:m[3]]
 		label := tagText(tag, user, channel)
 		target, _, _ := strings.Cut(tag, "|")
-		if len(target) > 1 && (target[0] == '@' || target[0] == '#') && validMentionID(target[1:]) {
+		if group, ok := strings.CutPrefix(target, "!subteam^"); ok && validMentionID(group) && strings.HasPrefix(label, "@") {
+			spans = append(spans, entity{utfLength(b.String()), utfLength(label), "role:" + group})
+		} else if len(target) > 1 && (target[0] == '@' || target[0] == '#') && validMentionID(target[1:]) {
 			id := target[1:]
 			if target[0] == '#' {
 				id = "channel:" + id

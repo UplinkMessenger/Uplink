@@ -18,6 +18,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -694,6 +695,10 @@ func (a *account) serverChat(c chatOut, ch *discordgo.Channel) map[string]any {
 	f["category"], f["category_id"], f["category_position"], f["position"] = info.Category, info.CategoryID, info.CategoryPosition, info.Position
 	f["can_send"], f["slowmode"], f["nsfw"], f["announce"], f["muted"], f["muted_until"] = info.CanSend, info.Slowmode, info.NSFW, info.Announce, info.Muted, info.MutedUntil
 	f["mentions"] = info.Mentions
+	if textChannel(ch) {
+		p, ok := a.cli.Permissions(ch.ID)
+		f["can_start_thread"] = ok && p&(discordgo.PermissionAdministrator|discordgo.PermissionCreatePublicThreads) != 0 && a.canSend(ch)
+	}
 	if info.Thread {
 		f["thread"], f["parent"], f["parent_name"] = true, info.Parent, info.ParentName
 	}
@@ -783,9 +788,68 @@ func (a *account) prepare(r request) (string, *discordgo.MessageAllowedMentions,
 	}
 	allowed := &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}, RepliedUser: r.Notify && r.Quote != nil}
 	for _, e := range r.Entities {
-		if snowflake(e.User) {
+		if role, ok := strings.CutPrefix(e.User, "role:"); ok {
+			if _, ok := a.mentionRoles(c.Guild)[role]; !ok {
+				return "", nil, errors.New("the role cannot be mentioned here")
+			}
+			allowed.Roles = append(allowed.Roles, role)
+		} else if snowflake(e.User) {
 			allowed.Users = append(allowed.Users, e.User)
 		}
 	}
 	return text, allowed, nil
+}
+
+// Only expose names already present in the gateway's state. A handoff to
+// Discord lets the member review any action that would reopen a thread.
+func (a *account) threadDirectory(team string) ([]map[string]any, error) {
+	g, err := a.server(team)
+	if err != nil {
+		return nil, err
+	}
+	if a.leftOut(g.ID) {
+		return nil, errors.New("server unavailable")
+	}
+	result := []map[string]any{}
+	allowed := map[string]int64{}
+	for _, ch := range g.Channels {
+		if ch == nil || !(textChannel(ch) || ch.Type == discordgo.ChannelTypeGuildForum) {
+			continue
+		}
+		p, ok := a.cli.Permissions(ch.ID)
+		if !ok || p&(discordgo.PermissionAdministrator|discordgo.PermissionViewChannel) == 0 {
+			continue
+		}
+		allowed[ch.ID] = p
+		if ch.Type == discordgo.ChannelTypeGuildForum {
+			result = append(result, map[string]any{"kind": "forum", "id": ch.ID, "name": ch.Name,
+				"can_post": p&(discordgo.PermissionAdministrator|discordgo.PermissionSendMessages) != 0})
+		}
+	}
+	for _, ch := range g.Threads {
+		if !thread(ch) || allowed[ch.ParentID] == 0 || ch.Type == discordgo.ChannelTypeGuildPrivateThread && ch.Member == nil {
+			continue
+		}
+		archived := ch.ThreadMetadata != nil && ch.ThreadMetadata.Archived
+		locked := ch.ThreadMetadata != nil && ch.ThreadMetadata.Locked
+		result = append(result, map[string]any{"kind": "thread", "id": ch.ID, "name": ch.Name, "parent": ch.ParentID, "archived": archived, "locked": locked})
+	}
+	return result, nil
+}
+
+// Offer only roles explicitly marked mentionable in this server. The
+// server-wide role is never an eligible recipient.
+func (a *account) mentionRoles(team string) map[string]string {
+	roles := map[string]string{}
+	if team == "" || a.leftOut(team) {
+		return roles
+	}
+	if g := a.cli.Guild(team); g != nil {
+		for _, role := range g.Roles {
+			if role != nil && role.ID != team && role.Mentionable && role.Name != "" {
+				roles[role.ID] = role.Name
+			}
+		}
+	}
+	return roles
 }

@@ -29,11 +29,14 @@ func renderText(text string, entities []entity) (string, error) {
 		}
 		prefix := "@"
 		id := e.User
-		if strings.HasPrefix(id, "channel:") {
+		if strings.HasPrefix(id, "role:") {
+			prefix = "!subteam^"
+			id = strings.TrimPrefix(id, "role:")
+		} else if strings.HasPrefix(id, "channel:") {
 			prefix = "#"
 			id = strings.TrimPrefix(id, "channel:")
 		}
-		if !validMentionID(id) || u[e.Start] != uint16(prefix[0]) {
+		if !validMentionID(id) || (prefix == "#") != (u[e.Start] == '#') {
 			return "", errors.New("invalid mention target")
 		}
 		out.WriteString(literal(string(utf16.Decode(u[start:e.Start]))))

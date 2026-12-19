@@ -29,7 +29,10 @@ func renderText(text string, entities []entity) (string, error) {
 		}
 		prefix := "@"
 		id := e.User
-		if strings.HasPrefix(id, "channel:") {
+		if strings.HasPrefix(id, "role:") {
+			prefix = "@&"
+			id = strings.TrimPrefix(id, "role:")
+		} else if strings.HasPrefix(id, "channel:") {
 			prefix = "#"
 			id = strings.TrimPrefix(id, "channel:")
 		}

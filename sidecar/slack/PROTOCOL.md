@@ -156,3 +156,17 @@ purpose changed, or unarchived.
 
 Nothing in the shared protocol is refused outright. What is partial is listed in README.md under "Not yet"; an op the
 helper does not know is answered with an error.
+
+## Conversation controls
+
+A linked status with `conversation_v2` supports `paged:true`. In history,
+this returns channel rows and thread summaries. For `thread`, supply the
+parent timestamp as `target` and resume with the returned `next` as
+`cursor`. Use `thread_read` with `target` and `upto` for that thread alone.
+A paged `read` updates only the channel. For a paged send or upload, the
+quoted ID is already the root. Text replies may opt into `broadcast`.
+
+`entities` gives each selection a UTF-16 `start` and `length` in the
+displayed text, including its prefix. The `user` is a member ID,
+`channel:<id>` or `role:<user group id>`. An explicit group lookup uses
+`mention_roles` with the selected team. Ordinary text is escaped separately.

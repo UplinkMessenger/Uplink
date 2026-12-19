@@ -96,8 +96,6 @@ unread counts, and whether Discord asks for a captcha when sending to someone ne
 - A whole server's member list (only those met or searched for), and role colours.
 - Hiding a server from the app's rail, and joining one from an invite.
 - Archived threads; creating threads or forum posts; voting in a poll.
-- Reactions by others already on the messages of `history`: Discord says only how many there are, so only the
-  person's own are given. Reactions made while connected are said (`reaction`), others' included.
 - `receipt` from others: Discord does not tell anyone when others have read a message. Only the person's own reads
   in Discord's own app are said.
 - A server's own emoji as a reaction is sent only given as `name:id` or `<:name:id>`; `:name:` alone is refused.

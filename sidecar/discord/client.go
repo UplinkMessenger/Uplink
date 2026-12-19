@@ -68,6 +68,7 @@ type client interface {
 	Send(ctx context.Context, c chatRef, m *discordgo.MessageSend) (*discordgo.Message, error)
 	// Upload puts a file where a message can attach it, and gives the name Discord filed it under.
 	Upload(ctx context.Context, c chatRef, name, mime string, size int64, r io.Reader) (string, error)
+	Reactors(ctx context.Context, c chatRef, message, emoji string) ([]*discordgo.User, error)
 	React(ctx context.Context, c chatRef, message, emoji string, remove bool) error
 	Delete(ctx context.Context, c chatRef, message string) error
 	Edit(ctx context.Context, c chatRef, message, text string, allowed *discordgo.MessageAllowedMentions) (*discordgo.Message, error)
@@ -353,6 +354,11 @@ func (c *discordClient) Upload(ctx context.Context, ch chatRef, name, mime strin
 		return "", &statusError{Code: resp.StatusCode}
 	}
 	return prep.Attachments[0].UploadFilename, nil
+}
+
+// Fetch only on hover, never once per emoji during history sync.
+func (c *discordClient) Reactors(ctx context.Context, ch chatRef, message, emoji string) ([]*discordgo.User, error) {
+	return c.s.MessageReactions(ch.Channel, message, emoji, 100, "", "", discordgo.WithContext(ctx))
 }
 
 // React adds the person's own reaction to a message, or takes it off.

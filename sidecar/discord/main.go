@@ -577,13 +577,29 @@ func (a *account) do(ctx context.Context, r request) (any, error) {
 		return a.send(ctx, r, att)
 	case "read":
 		return nil, a.read(ctx, r.To, r.Upto)
-	case "react":
+	case "react", "reactors":
 		c, err := parseChat(r.To)
 		if err != nil {
 			return nil, err
 		}
 		if !snowflake(r.Target) || strings.TrimSpace(r.Emoji) == "" {
 			return nil, errors.New("a reaction needs a message and an emoji")
+		}
+		if r.Op == "reactors" {
+			if strings.ContainsAny(r.Emoji, "/?%\\") {
+				return nil, errors.New("invalid reaction")
+			}
+			users, err := a.cli.Reactors(ctx, c, r.Target, r.Emoji)
+			if err != nil {
+				return nil, err
+			}
+			people := make([]map[string]string, 0, len(users))
+			for _, u := range users {
+				if u != nil {
+					people = append(people, map[string]string{"id": u.ID, "name": u.DisplayName()})
+				}
+			}
+			return people, nil
 		}
 		return nil, a.cli.React(ctx, c, r.Target, reactionEmoji(r.Emoji), r.Remove)
 	case "delete":
@@ -601,6 +617,10 @@ func (a *account) do(ctx context.Context, r request) (any, error) {
 		return a.who(ctx, r.Who.id)
 	case "workspaces":
 		return a.workspaces(), nil
+	case "mention_roles":
+		return a.mentionRoles(r.Team), nil
+	case "thread_directory":
+		return a.threadDirectory(r.Team)
 	case "channels":
 		return a.channels(r.Team)
 	case "servers_off":
@@ -1454,7 +1474,7 @@ func (a *account) onReaction(r *discordgo.MessageReaction, remove bool) {
 	if r.MessageID == "" || r.UserID == "" || emoji == "" || !snowflake(c.Channel) || !a.passed(c) {
 		return
 	}
-	event("reaction", map[string]any{"chat": c.id(), "from": r.UserID, "target": r.MessageID, "emoji": emoji, "remove": remove})
+	event("reaction", map[string]any{"chat": c.id(), "from": r.UserID, "target": r.MessageID, "emoji": emoji, "key": r.Emoji.APIName(), "remove": remove})
 }
 
 // onAck is the person reading a chat in Discord's own app (or this helper's own read mark coming back).
