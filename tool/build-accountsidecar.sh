@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds an account helper (sidecar/messenger, sidecar/instagram or sidecar/linkedin; sidecar/ACCOUNT_HELPERS.md):
 #   build/<name>-sidecar/mac/<name>-sidecar                Apple silicon
+#   build/<name>-sidecar/mac-x64/<name>-sidecar            Intel Mac
 #   build/<name>-sidecar/linux/<name>-sidecar              x86-64
 #   build/<name>-sidecar/windows/<name>-sidecar.exe        x86-64
 #   build/<name>-sidecar/android/lib<name>sidecar.so       the phone's (an executable named as a library, as
@@ -10,10 +11,10 @@
 # by /etc/resolv.conf, which Android does not have, and nothing would connect.
 #
 # `android --ship` puts the phone's into android/.../jniLibs, which packs it into the APK; without it, build/.
-# Usage: tool/build-accountsidecar.sh <messenger|instagram|linkedin|discord|twitter|slack> [mac|linux|windows|android] [--ship]
+# Usage: tool/build-accountsidecar.sh <messenger|instagram|linkedin|discord|twitter|slack> [mac|mac-x64|linux|windows|android] [--ship]
 set -e
 name=${1:-}
-case "$name" in messenger|instagram|linkedin|discord|twitter|slack) ;; *) echo "usage: tool/build-accountsidecar.sh <messenger|instagram|linkedin|discord|twitter|slack> [mac|linux|windows|android] [--ship]" >&2; exit 2 ;; esac
+case "$name" in messenger|instagram|linkedin|discord|twitter|slack) ;; *) echo "usage: tool/build-accountsidecar.sh <messenger|instagram|linkedin|discord|twitter|slack> [mac|mac-x64|linux|windows|android] [--ship]" >&2; exit 2 ;; esac
 want=${2:-mac}
 root=$(cd "$(dirname "$0")/.." && pwd)
 src="$root/sidecar/$name"
@@ -21,10 +22,12 @@ out="$root/build/$name-sidecar"
 flags="-trimpath -ldflags=-s"
 [ -d "$src" ] || { echo "x no $src"; exit 1; }
 case "$want" in
-  mac)
-    mkdir -p "$out/mac"
-    (cd "$src" && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $flags -o "$out/mac/$name-sidecar" .)
-    echo "ok $out/mac/$name-sidecar"
+  mac|mac-x64)
+    arch=arm64
+    if [ "$want" = mac-x64 ]; then arch=amd64; fi
+    mkdir -p "$out/$want"
+    (cd "$src" && CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build $flags -o "$out/$want/$name-sidecar" .)
+    echo "ok $out/$want/$name-sidecar"
     ;;
   linux)
     mkdir -p "$out/linux"

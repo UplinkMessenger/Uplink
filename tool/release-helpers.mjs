@@ -85,10 +85,14 @@ const read = (cmd, cmdArgs, options = {}) => {
 // --- the helpers ----------------------------------------------------------------------------------------------------
 
 /** An account helper (sidecar/<name>; tool/build-accountsidecar.sh): Go alone, so built here for Linux as well. */
+// Keep Intel builds current for the account helpers already available there.
 const account = (name) => ({
   source: `sidecar/${name}`,
   builds: {
     'mac-arm64': { file: `${name}-sidecar`, make: ['sh', ['tool/build-accountsidecar.sh', name, 'mac']], built: `build/${name}-sidecar/mac/${name}-sidecar` },
+    ...(['discord', 'slack'].includes(name) ? {
+      'mac-x64': { file: `${name}-sidecar`, make: ['sh', ['tool/build-accountsidecar.sh', name, 'mac-x64']], built: `build/${name}-sidecar/mac-x64/${name}-sidecar` },
+    } : {}),
     'linux-x64': { file: `${name}-sidecar`, make: ['sh', ['tool/build-accountsidecar.sh', name, 'linux']], built: `build/${name}-sidecar/linux/${name}-sidecar` },
   },
 });
@@ -178,7 +182,13 @@ function papers(name) {
   const source = join(ROOT, helper.source, 'SOURCE_URL');
   // As in the app: a helper goes out only once its source is public and says where.
   if (!existsSync(licence) || !existsSync(source)) fail(`${helper.source} has no LICENSE or no SOURCE_URL: a helper is given out only with both.`);
-  return { licence: readFileSync(licence), source: `${readFileSync(source, 'utf8').trim()}\n(this file was built from commit ${commitOf(name)})\n` };
+  // With vendored bridges the commit belongs to Uplink, while SOURCE_URL points
+  // to the standalone mirror. Include the exact source used for this build.
+  const prefix = read('git', ['-C', join(ROOT, helper.source), 'rev-parse', '--show-prefix']).trim();
+  const revision = prefix === helper.source + '/'
+    ? `https://github.com/UplinkMessenger/Uplink/tree/${read('git', ['rev-parse', 'HEAD'], { cwd: ROOT }).trim()}/${helper.source}`
+    : `(this file was built from commit ${commitOf(name)})`;
+  return { licence: readFileSync(licence), source: `${readFileSync(source, 'utf8').trim()}\n${revision}\n` };
 }
 
 const sha256 = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
