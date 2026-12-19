@@ -1321,15 +1321,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final visible = m.notice == 'undecryptable' ? '' : FileCard.preview(dmReplyOf(text)?.text ?? text);
     // Local echo has no stable id for commands on the phone.
     if (m.kind == 'pending') {
-      if (visible.isNotEmpty) showChoices(context, choices: [copyChoice('Copy text', visible)]);
+      if (visible.isNotEmpty) showMessageChoices(context, sections: [[copyChoice('Copy text', visible)]]);
       return;
     }
     final mine = {for (final r in _folded.reactions[m.key] ?? const <Reaction>[]) if (r.by.isEmpty) r.emoji};
-    final choices = [
+    final pointer = RightClick.pending;
+    final tip = canReact && _canTip(m) ? StardustTipChoice(() => _tip(m)) : null;
+    final primary = [
       // Answer it, as in circles (GMFB-93): its start quoted over what is written next.
       if (canReact && _people.isNotEmpty) Choice('Reply', LucideMore.reply, () => _startReply(m)),
-      // Beside the reactions, a Stardust tip (GMFB-161).
-      if (canReact && _canTip(m)) Choice('Tip stardust', Lucide.sparkles, () => _tip(m), hint: 'A tip for this message'),
+      if (!pointer) ?tip,
       if (visible.isNotEmpty)
         Choice('Copy text', Lucide.copy, () {
           Clipboard.setData(ClipboardData(text: visible));
@@ -1338,12 +1339,17 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (_canEdit(m) && Sms.can('editMessage')) Choice(m.state == 'failed' ? 'Edit and send again' : 'Edit', Lucide.pencil, () => _startEdit(m)),
       if (m.edited && m.original != null) Choice('Show original', Lucide.clock, () => _showOriginal(m)),
       if (m.state == 'failed' && _canRetry(m)) Choice('Send again', Lucide.rotateCcw, () => _retry(m)),
+    ];
+    final tools = [
+      if (pointer) ?tip,
       if (effectFor(m.body) != null) Choice('Play effect', Lucide.sparkles, () => _effects.currentState?.play(effectFor(m.body)!, text: sentWith(m.body).text)),
       // The plugins' own lines (remind me about this, and the like).
       if (m.notice == null) ..._plugins.message(context, m),
       // Snooze this one message (GMFB-36): back pinned at the top of this conversation at its time.
       if (m.notice == null) snoozeMessageChoice(context, chat: Snoozed.text(widget.thread), id: m.key, title: _titleNow, words: m.body.isEmpty ? 'A picture or a file' : FileCard.preview(m.body)),
       ?followTextChoice(context, widget.thread, m),
+    ];
+    final moderation = [
       // Report (GMFB-40): someone else's message, in a chat by username or a group of friends.
       if (_reportable && !m.outgoing && m.notice == null) Choice('Report', Lucide.flag, () => _report(m)),
       if (Sms.can('deleteMessage'))
@@ -1354,11 +1360,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           setState(() => _poofing.add(m.key));
         }, danger: true),
     ];
-    if (at == null || RightClick.pending) {
+    if (at == null || pointer) {
       final origin = RightClick.inOverlay(context, RightClick.point);
       if (canReact && AppState.of(context).effects) {
-        final before = choices.indexWhere((c) => c.danger);
-        choices.insert(before < 0 ? choices.length : before, Choice('Effects', Lucide.sparkles, () {
+        tools.add(Choice('Effects', Lucide.sparkles, () {
           showChoices(context, anchor: origin, title: 'Effects', choices: [
             for (final effect in ScreenEffect.values)
               Choice(effectLabel(effect), Lucide.sparkles, () => _reactWith(m, effect),
@@ -1366,7 +1371,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           ]);
         }));
       }
-      showChoices(
+      showMessageChoices(
         context,
         title: origin != null || visible.isEmpty ? null : (visible.length > 80 ? '${visible.substring(0, 80)}…' : visible),
         header: canReact
@@ -1383,7 +1388,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                 },
               )
             : null,
-        choices: choices,
+        sections: [primary, tools, moderation],
       );
       return;
     }
@@ -1399,7 +1404,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       // The screen effects, where they are switched on (Settings › Effects).
       effects: canReact && AppState.of(context).effects ? ScreenEffect.values : const [],
       onEffect: (effect) => _reactWith(m, effect),
-      choices: choices,
+      choices: [...primary, ...tools, ...moderation],
     );
   }
 

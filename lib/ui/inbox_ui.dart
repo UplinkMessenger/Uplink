@@ -97,6 +97,7 @@ import 'shell.dart';
 import 'workspace/workspace_screen.dart' show WorkspaceFace;
 import 'workspace/workspace_pages.dart' show workspaceMessageChoices, workspaceChatActions, WorkspaceChatBar, workspaceCanWrite, showWorkspaceChannelMenu;
 import '../kit/semantic_colors.dart';
+import '../kit/message_menu.dart';
 import 'dialup/bevel.dart' show DialupColors, isDialup;
 import 'message_line.dart';
 import 'translated_card.dart';
@@ -907,7 +908,7 @@ void showInboxMessageMenu(
   final mine = {for (final r in m.reactions) if (r.mine) r.emoji};
   final sent = inboxMessageSent(m);
   final writable = workspaceCanWrite(network, chatId);
-  showChoices(context, header: network.canReact && sent
+  showMessageChoices(context, header: network.canReact && sent
       ? InboxReactionRow(
           choices: ReactionUsage.ordered(AppState.of(context), network.reactionChoices, any: network.anyReaction),
           mine: mine,
@@ -922,20 +923,25 @@ void showInboxMessageMenu(
                 }
               : null,
         )
-      : null, choices: [
-    // A reply and a thread are one thing on some networks (Slack), which then offer the thread alone.
-    if (writable && network.canReply && sent && onReply != null && (onThread == null || !network.replyIsThread)) Choice('Reply', LucideMore.reply, onReply),
-    if (writable && onThread != null && sent) Choice('Reply in thread', Lucide.messageSquare, onThread),
-    if (m.shownText.isNotEmpty) copyChoice('Copy', m.shownText),
-    if (sent) ?followInboxChoice(context, network, chatId, m),
-    if (writable && onEdit != null && sent && m.mine && network.canEdit(chatId, m)) Choice('Edit', Lucide.penLine, onEdit),
-    // A workspace's own lines (lib/ui/workspace/workspace_pages.dart): pin, and plugins' (Slots.workspaceMessage).
-    if (sent) ...workspaceMessageChoices(context, network, chatId, m),
-    if (m.edited) Choice('Show original', Lucide.clock, () => showInboxOriginal(context, network, m)),
-    // The Translate plugin's lines, while it is on (lib/ui/translated_card.dart).
-    ...translateChoices(context, inboxFacts(network, chatId, m)),
-    if (sent && network.canDeleteForEveryone(chatId, m)) Choice('Delete for everyone', Lucide.trash2, () => onDelete(true), danger: true),
-    Choice(sent && m.mine && network.canDeleteForEveryone(chatId, m) ? 'Delete for me' : 'Delete', Lucide.trash2, () => onDelete(false), danger: true),
+      : null, sections: [
+    [
+      // A reply and a thread are one thing on some networks (Slack), which then offer the thread alone.
+      if (writable && network.canReply && sent && onReply != null && (onThread == null || !network.replyIsThread)) Choice('Reply', LucideMore.reply, onReply),
+      if (writable && onThread != null && sent) Choice('Reply in thread', Lucide.messageSquare, onThread),
+      if (m.shownText.isNotEmpty) copyChoice('Copy', m.shownText),
+      if (sent) ?followInboxChoice(context, network, chatId, m),
+      if (writable && onEdit != null && sent && m.mine && network.canEdit(chatId, m)) Choice('Edit', Lucide.penLine, onEdit),
+    ],
+    [
+      // A workspace's own lines (lib/ui/workspace/workspace_pages.dart): pin, and plugins' (Slots.workspaceMessage).
+      if (sent) ...workspaceMessageChoices(context, network, chatId, m),
+      if (m.edited) Choice('Show original', Lucide.clock, () => showInboxOriginal(context, network, m)),
+    ],
+    translateChoices(context, inboxFacts(network, chatId, m)),
+    [
+      if (sent && network.canDeleteForEveryone(chatId, m)) Choice('Delete for everyone', Lucide.trash2, () => onDelete(true), danger: true),
+      Choice(sent && m.mine && network.canDeleteForEveryone(chatId, m) ? 'Delete for me' : 'Delete', Lucide.trash2, () => onDelete(false), danger: true),
+    ],
   ]);
 }
 
@@ -2157,14 +2163,13 @@ Widget _withReactions(BuildContext context, InboxMessage m, VoidCallback? onTap,
     : ReactionStickers(bubble: bubble, loadWho: _reactionLoaders(m), seed: '${m.date.millisecondsSinceEpoch}:${m.id}', kinds: [for (final r in m.reactions) (emoji: r.emoji, count: r.count)], onTap: inboxMessageSent(m) ? onTap : null);
 
 /// The reactions offered over a network message's menu; yours ringed, and a press on one takes it off.
-class InboxReactionRow extends StatelessWidget {
-  const InboxReactionRow({super.key, required this.choices, required this.mine, required this.onPick, this.onMore});
-  final List<String> choices;
-  final Set<String> mine;
-  final ValueChanged<String> onPick;
+class InboxReactionRow extends MessageReactions {
+  const InboxReactionRow({super.key, required List<String> choices, required super.mine, required super.onPick, super.onMore})
+      : super(emojis: choices);
 
-  /// The + at the row's end: the emoji picker, where the network takes any reaction (GMFB-175).
-  final VoidCallback? onMore;
+  List<String> get choices => emojis;
+  @override
+  Key get moreKey => const ValueKey('inbox-react-more');
 
   @override
   Widget build(BuildContext context) {
@@ -2197,7 +2202,7 @@ class InboxReactionRow extends StatelessWidget {
                 ),
               if (onMore != null)
                 GlacierPressable(
-                  key: const ValueKey('inbox-react-more'),
+                  key: moreKey,
                   onPressed: onMore,
                   semanticLabel: 'More reactions'.t,
                   builder: (context, state) => Container(

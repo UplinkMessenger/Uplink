@@ -11,6 +11,7 @@ import 'interaction_motion.dart';
 import 'boned.dart';
 import 'skeleton.dart' show SkeletonPicture;
 import '../kit/graphite.dart';
+import '../kit/message_menu.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -1125,6 +1126,22 @@ Future<void> showChoices(BuildContext context, {List<Choice> selectionExtras = c
   ));
 }
 
+/// Only a secondary click or menu key uses the full list. Keep the touch
+/// layout and selection-specific commands on the ordinary choices path.
+Future<void> showMessageChoices(BuildContext context, {
+  String? title,
+  MessageReactions? header,
+  required List<List<Choice>> sections,
+}) {
+  final groups = sections.where((section) => section.isNotEmpty).toList();
+  final choices = groups.expand((group) => group).toList();
+  if (!RightClick.pending || RightClick.selected != null || (!context.tokens.desktopMenus && isBevelChrome(context.tokens))) {
+    return showChoices(context, title: title, header: header, choices: choices);
+  }
+  final origin = _MenuOrigin.capture(context, point: RightClick.inOverlay(context, RightClick.take()));
+  return _pushMenu<void>(context, origin, (_) => _ChoiceMenu(header: header, choices: choices, messageGroups: groups));
+}
+
 /// Forms need room for editing. Pickers and call controls belong beside their
 /// trigger instead. Both use the original bottom sheet on touch layouts.
 Future<T?> showPanel<T>(
@@ -1451,7 +1468,8 @@ class _EditorMenuState extends State<_EditorMenu> {
 
 /// Scrollable rows shared by the action menu and the text editor.
 class _ChoiceMenu extends StatelessWidget implements UsagePage {
-  const _ChoiceMenu({this.title, this.header, required this.choices, this.close, this.active = -1, this.choose});
+  const _ChoiceMenu({this.title, this.header, required this.choices, this.close, this.active = -1, this.choose, this.messageGroups});
+  final List<List<Choice>>? messageGroups;
   final ValueChanged<Choice>? choose;
   final int active;
   final VoidCallback? close;
@@ -1470,7 +1488,51 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
     // room than a list of commands. The overlay still bounds narrow windows.
     final width = t.lenOf(header != null && t.desktopMenus ? '25rem' : '18rem');
     final initial = choices.where((c) => c.selected == true).firstOrNull ?? choices.firstOrNull;
-    final menu = ConstrainedBox(
+    final groups = messageGroups;
+    // An edited message may already use "Show original" for its edit history.
+    final hasHistory = groups != null && choices.any((c) => c.label == 'Show original');
+    Widget row(int _, Choice c) {
+      final label = groups != null && !hasHistory && c.label == 'Show untranslated' ? 'Show original'.t : c.label.t;
+      return UsageName(c.label, child: GlacierPressable(
+        key: ValueKey('choice-${c.label}'),
+        selected: c.selected,
+        autofocus: close == null && identical(c, initial),
+        onPressed: () {
+          if (choose != null) return choose!(c);
+          dismiss();
+          c.onPress();
+        },
+        semanticLabel: label,
+        builder: (context, state) {
+          if (groups != null) {
+            return messageActionRow(t, state, label, icon: c.icon, mark: c.mark, hint: c.hint?.t,
+              danger: c.danger, tip: c is StardustTipChoice);
+          }
+          final ink = c.danger ? t.danger : t.color('app-ink');
+          return Container(
+            margin: EdgeInsets.symmetric(horizontal: t.space(1)),
+            padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 2),
+            decoration: BoxDecoration(color: state.focused || state.hovered || state.pressed || (active >= 0 && active < choices.length && identical(c, choices[active])) ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+            child: Row(children: [
+              c.mark ?? AppIcon(c.icon, size: 16, color: ink),
+              SizedBox(width: t.space(2)),
+              Flexible(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(label, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
+                  if (c.hint != null) Text(c.hint!.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                ]),
+              ),
+            ]),
+          );
+        },
+      ));
+    }
+
+    final menu = groups != null ? MessageActionList(
+      reactions: header as MessageReactions?,
+      hasReminders: choices.any((c) => c.reminderAt != null),
+      sections: [for (final group in groups) choiceRows(group, dismiss, row).toList()],
+    ) : ConstrainedBox(
       constraints: BoxConstraints(minWidth: t.lenOf('12rem'), maxWidth: width),
       child: Container(
         key: const ValueKey('choice-menu'),
@@ -1494,36 +1556,7 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
                 // Reaction rows may contain a horizontal viewport. Give it
                 // a width before IntrinsicWidth measures the other choices.
                 if (header != null) SizedBox(width: width, child: header),
-                ...choiceRows(choices, dismiss, (_, c) =>
-                  UsageName(c.label, child: GlacierPressable(
-                    key: ValueKey('choice-${c.label}'),
-                    selected: c.selected,
-                    autofocus: close == null && identical(c, initial),
-                    onPressed: () {
-                      if (choose != null) return choose!(c);
-                      dismiss();
-                      c.onPress();
-                    },
-                    semanticLabel: c.label.t,
-                    builder: (context, state) {
-                      final ink = c.danger ? t.danger : t.color('app-ink');
-                      return Container(
-                        margin: EdgeInsets.symmetric(horizontal: t.space(1)),
-                        padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 2),
-                        decoration: BoxDecoration(color: state.focused || state.hovered || state.pressed || (active >= 0 && active < choices.length && identical(c, choices[active])) ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
-                        child: Row(children: [
-                          c.mark ?? AppIcon(c.icon, size: 16, color: ink),
-                          SizedBox(width: t.space(2)),
-                          Flexible(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                              Text(c.label.t, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
-                              if (c.hint != null) Text(c.hint!.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                            ]),
-                          ),
-                        ]),
-                      );
-                    },
-                  ))),
+                ...choiceRows(choices, dismiss, row),
               ]),
             ),
           ),
@@ -1664,6 +1697,11 @@ class Choice {
 
   /// Present only for a follow-up time offered by a message plugin.
   final DateTime? reminderAt;
+}
+
+class StardustTipChoice extends Choice {
+  const StardustTipChoice(VoidCallback onPress)
+      : super('Tip stardust', Lucide.sparkles, onPress, hint: 'A tip for this message');
 }
 
 /// Keep consecutive reminder choices together wherever a message menu opens.

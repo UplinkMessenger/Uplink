@@ -1114,19 +1114,25 @@ class _HangoutChatState extends State<HangoutChat> {
   /// Pressed and held under Dial-Up: what a bubble's press offers ([_Message]), copy, or delete at once with a puff.
   void _menu(HangoutMessage m) {
     HapticFeedback.mediumImpact();
-    showChoices(context, choices: [
-      if (widget.room.mayWrite) Choice('Reply', LucideMore.reply, () => _startReply(m)),
-      if (m.thread == null && widget.room.mayWriteIn(m.id)) Choice('Reply in thread', Lucide.messageSquare, () => _openThread(m, write: true)),
-      if (widget.room.canEdit(m)) Choice('Edit', Lucide.penLine, () => _startEdit(m)),
-      if (m.text.isNotEmpty) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
-      ...pinChoice(widget.room, m),
-      // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
-      snoozeMessageChoice(context, chat: _snoozeKey, id: m.id, title: widget.room.channel.name, words: m.text.isEmpty ? m.what : m.text),
-      ?followSpaceChoice(context, widget.room.channel, m),
-      ...translateChoices(context, spaceFacts(m, mine: m.from == widget.room.me)),
-      // Report (GMFB-40): someone else's message.
-      if (m.from != widget.room.me) Choice('Report', Lucide.flag, () => reportSpaceMessage(context, widget.room, m)),
-      if (widget.room.canDelete(m)) Choice('Delete for everyone', Lucide.trash2, () => setState(() => _poofing.add(m.id)), danger: true),
+    showMessageChoices(context, sections: [
+      [
+        if (widget.room.mayWrite) Choice('Reply', LucideMore.reply, () => _startReply(m)),
+        if (m.thread == null && widget.room.mayWriteIn(m.id)) Choice('Reply in thread', Lucide.messageSquare, () => _openThread(m, write: true)),
+        if (widget.room.canEdit(m)) Choice('Edit', Lucide.penLine, () => _startEdit(m)),
+        if (m.text.isNotEmpty) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
+      ],
+      [
+        ...pinChoice(widget.room, m),
+        // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
+        snoozeMessageChoice(context, chat: _snoozeKey, id: m.id, title: widget.room.channel.name, words: m.text.isEmpty ? m.what : m.text),
+        ?followSpaceChoice(context, widget.room.channel, m),
+      ],
+      translateChoices(context, spaceFacts(m, mine: m.from == widget.room.me)),
+      [
+        // Report (GMFB-40): someone else's message.
+        if (m.from != widget.room.me) Choice('Report', Lucide.flag, () => reportSpaceMessage(context, widget.room, m)),
+        if (widget.room.canDelete(m)) Choice('Delete for everyone', Lucide.trash2, () => setState(() => _poofing.add(m.id)), danger: true),
+      ],
     ]);
   }
 
@@ -2025,29 +2031,35 @@ class _Message extends StatelessWidget {
     void menu() {
       HapticFeedback.mediumImpact();
       final mineSet = {for (final r in reacted) if (r.mine) r.emoji};
-      showChoices(context, header: room.mayReact ? ReactionPickRow(emojis: ReactionUsage.ordered(AppState.of(context), reactionChoices), mine: mineSet, onPick: (emoji) {
+      showMessageChoices(context, header: room.mayReact ? ReactionPickRow(emojis: ReactionUsage.ordered(AppState.of(context), reactionChoices), mine: mineSet, onPick: (emoji) {
         Navigator.of(context, rootNavigator: true).pop();
         react(emoji);
       }, onMore: () {
         Navigator.of(context, rootNavigator: true).pop();
         more();
-      }) : null, choices: [
-        if (room.mayWrite && onReply != null) Choice('Reply', LucideMore.reply, () => onReply!.call()),
-        // Not in the thread's own view, where the message it hangs from is at the top and the box below is the reply.
-        if (m.thread == null && !inThread && room.mayWriteIn(m.id)) Choice('Reply in thread', Lucide.messageSquare, () => onThread != null ? onThread!() : openThread(context, room, m)),
-        if (room.canEdit(m) && onEdit != null) Choice('Edit', Lucide.penLine, () => onEdit!.call()),
-        if (m.text.isNotEmpty) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
-        // Beside the reactions, a Stardust tip (GMFB-161).
-        if (_canTip(m)) Choice('Tip stardust', Lucide.sparkles, () => _tip(context, m, name), hint: 'A tip for this message'),
-        if (!inThread) ...pinChoice(room, m),
-        // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
-        snoozeMessageChoice(context, chat: Snoozed.space(room.channel.room), id: m.id, title: room.channel.name, words: m.text.isEmpty ? m.what : m.text),
-        ?followSpaceChoice(context, room.channel, m),
-        ...translateChoices(context, spaceFacts(m, mine: mine)),
-        // Report (GMFB-40): someone else's message.
-        if (!mine) Choice('Report', Lucide.flag, () => reportSpaceMessage(context, room, m)),
-        // In a thread's view only where the view deletes it: not the message the thread hangs from.
-        if (room.canDelete(m) && !(inThread && onDelete == null)) Choice('Delete for everyone', Lucide.trash2, () => onDelete?.call(), danger: true),
+      }) : null, sections: [
+        [
+          if (room.mayWrite && onReply != null) Choice('Reply', LucideMore.reply, () => onReply!.call()),
+          // Not in the thread's own view, where the message it hangs from is at the top and the box below is the reply.
+          if (m.thread == null && !inThread && room.mayWriteIn(m.id)) Choice('Reply in thread', Lucide.messageSquare, () => onThread != null ? onThread!() : openThread(context, room, m)),
+          if (room.canEdit(m) && onEdit != null) Choice('Edit', Lucide.penLine, () => onEdit!.call()),
+          if (m.text.isNotEmpty) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
+        ],
+        [
+          // Beside the reactions, a Stardust tip (GMFB-161).
+          if (_canTip(m)) StardustTipChoice(() => _tip(context, m, name)),
+          if (!inThread) ...pinChoice(room, m),
+          // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
+          snoozeMessageChoice(context, chat: Snoozed.space(room.channel.room), id: m.id, title: room.channel.name, words: m.text.isEmpty ? m.what : m.text),
+          ?followSpaceChoice(context, room.channel, m),
+        ],
+        translateChoices(context, spaceFacts(m, mine: mine)),
+        [
+          // Report (GMFB-40): someone else's message.
+          if (!mine) Choice('Report', Lucide.flag, () => reportSpaceMessage(context, room, m)),
+          // In a thread's view only where the view deletes it: not the message the thread hangs from.
+          if (room.canDelete(m) && !(inThread && onDelete == null)) Choice('Delete for everyone', Lucide.trash2, () => onDelete?.call(), danger: true),
+        ],
       ]);
     }
 
