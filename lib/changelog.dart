@@ -30,6 +30,7 @@ const List<ReleaseNotes> changelog = [
     'Choose Start private thread in a Discord text channel when you want to limit who can see the conversation.',
     'Open Archived threads in the channel menu to browse public threads and private threads you joined. You can also find archived forum posts in Threads & forums.',
     'Reopen an archived thread without sending a message. Moderators can reopen locked threads while keeping the lock in place.',
+    'Outgoing messages appear dimmed while sending, and chat rows stay in place.',
   ]),
   ReleaseNotes('0.15.4', '2026-12-19', [
     'Open View summary progress in TL;DR for a weekly catch-up. Close the panel and keep using the dashboard while summaries finish.',
