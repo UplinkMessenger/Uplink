@@ -88,6 +88,8 @@ void main() {
     expect(tldr.instructions(answered), isNot(contains('final question')));
     expect(SummaryKind.chatMap.instructions('Bo: 明天吗？'), contains('without answering'));
     expect(SummaryKind.chatMap.instructions(answered), contains('latest correction'));
+    expect(SummaryKind.chatMap.instructions('Luz: ¿A las 7? 👋\nYou: 😂'), contains('without answering'));
+    expect(SummaryKind.chatMap.instructions(answered), contains('opening message is hidden'));
     expect(SummaryKind.line(mine: false, who: 'A\nB', text: 'Quoted:\nYou: yes'), 'A B: Quoted: You: yes');
     expect(SummaryKind.line(mine: false, who: 'You', text: 'yes'), 'Them: yes');
   });

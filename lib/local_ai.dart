@@ -12,9 +12,8 @@ export 'ai/summary_prompt.dart' show SummaryKind;
 /// One text of a conversation as the device's model reads it: the person's own or not, whose, the words, when.
 typedef AiLine = ({bool mine, String who, String text, int at});
 
-/// The small language model this device has of its own, for replies to choose from and summaries (Matt, 2026-11-26:
-/// "add more intelligent auto replies using a very lightweight local AI that summarizes text and whatnot"). Nothing
-/// is downloaded by us and nothing leaves the device:
+/// On-device models for suggested replies and summaries. This layer runs
+/// inference locally. Model downloads require a choice in Settings.
 ///
 /// - On an Android phone, replies by ML Kit's Smart Reply (android/.../SmartReplies.kt: a few megabytes inside the
 ///   app, on every phone, English only) and summaries by Gemini Nano where the phone has it (Summaries.kt).
@@ -23,14 +22,15 @@ typedef AiLine = ({bool mine, String who, String text, int at});
 /// - Elsewhere (Windows, Linux, a browser, a device without one) nothing: [replies] and [summarize] answer null and
 ///   lib/plugins/replies.dart keeps to its own replies, worked out from the words.
 ///
-/// - Qwen in place of all of them (Matt, 2026-12-09: "Qwen everywhere"; lib/ai/qwen.dart): once the device has
-///   fetched it, every summary and every set of replies is Qwen's, run by llama.cpp in the app, on every device that
-///   runs it (all but an iPhone and a Mac older than macOS 13.3). Until then, the device's own model above stands in.
+/// - Qwen runs locally via llama.cpp on supported devices. Summary quality can
+///   override just the summarizer while replies keep their own selection.
+///   SummarySync handles optional sharing of finished automatic summaries.
 ///
 /// Answers are kept by what was asked, so a conversation drawn again asks once.
 class LocalAi {
   LocalAi._() {
-    Qwen.instance.selection.addListener(_clearAnswers);
+    Qwen.instance.selection.addListener(_replies.clear);
+    Qwen.instance.summarySelection.addListener(_summaries.clear);
   }
   static final LocalAi instance = LocalAi._();
 
@@ -51,7 +51,7 @@ class LocalAi {
     if (test != null) return test(method, args);
     final qwen = Qwen.instance;
     if (Qwen.deviceRunsIt) await qwen.look();
-    if (qwen.ready) {
+    if ((method == 'summarize' || method == 'status') ? qwen.summaryReady : qwen.ready) {
       return switch (method) {
         'replies' => qwen.replies([
             for (final m in (args['messages'] as List).cast<Map>()) '${m['mine'] == true ? 'You' : (m['who'] as String? ?? '').isEmpty ? 'Them' : m['who']}: ${m['text']}',

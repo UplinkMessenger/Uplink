@@ -7,6 +7,7 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import 'interaction_motion.dart';
 import '../ai/qwen.dart';
+import '../ai/summary_sync.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -300,7 +301,8 @@ class _TldrDashboardState extends State<TldrDashboard> {
             child: Row(children: [
               AppIcon(Lucide.shieldCheck, size: 14, wash: false, color: t.color('app-ink-3')),
               SizedBox(width: t.space(1)),
-              Flexible(child: Text(visible.any((c) => day.summaryOf(c) != null) ? 'Summaries stay on this device'.t : 'Showing the latest messages'.t,
+              Flexible(child: Text(!visible.any((c) => day.summaryOf(c) != null) ? 'Showing the latest messages'.t
+                  : SummarySync.instance.sending || SummarySync.instance.hasReceived ? 'Summaries from your devices'.t : 'Summaries stay on this device'.t,
                   style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
             ]),
           ),
@@ -1104,7 +1106,7 @@ class TldrAiBar extends StatelessWidget {
           padding: EdgeInsetsDirectional.fromSTEB(pad, top + t.space(3), pad, 0),
           child: TldrSummingCard(
             key: const ValueKey('tldr-ai-thinking'),
-            words: thinking.done == 0 && q.state == QwenState.ready
+            words: thinking.done == 0 && q.summaryReady
                 ? 'Starting the on-device model…'.t
                 : 'Summarizing on this device · {done} of {of}'.tf({
                     'done': thinking.done + 1 > thinking.of ? thinking.of : thinking.done + 1,

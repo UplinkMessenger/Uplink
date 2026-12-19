@@ -8,9 +8,9 @@ String? defaultFolder() => null;
 
 Future<int?> sizeOf(String path) async => null;
 
-Future<String?> selectedFile(String directory) async => null;
+Future<String?> selectedFile(String directory, {bool summaries = false}) async => null;
 
-Future<void> selectFile(String directory, String name) async {}
+Future<void> selectFile(String directory, String name, {bool summaries = false}) async {}
 
 Future<void> fetchInto(String url, String path, {int? most, required void Function(int got, int? whole) got, required bool Function() stop}) =>
     throw UnsupportedError('No model in a browser');

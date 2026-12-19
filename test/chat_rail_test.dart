@@ -768,6 +768,55 @@ void main() {
       Finder toggle(String id) => find.byKey(ValueKey('chat-topic-toggle-$id'));
       Finder folded(String id) => find.byKey(ValueKey('chat-fold-$id'));
 
+      testWidgets('a rejected recap leaves attributed quotes in the fold and outline', (tester) async {
+        LocalAi.debugCalls = (method, args) async => 'Meet at 8:00.';
+        final marks = [
+          for (final (i, text) in ['Thanks!', '5:30 at the cafe', 'Where?', 'Meet today?', 'Hey'].indexed)
+            RailMark(id: 'c$i', at: _now - i * 1000, who: i.isEven ? 'sam' : 'lee', mine: false, name: i.isEven ? 'Sam' : 'Lee', text: text),
+          ..._chat(each: 5).skip(5),
+        ];
+        await openOn(tester, ValueNotifier(marks), size: const Size(360, 480));
+        await settle(tester);
+        await tester.tap(outline);
+        await settle(tester);
+        expect(find.text('Lee: Meet today?'), findsOneWidget);
+        expect(find.text('Lee: 5:30 at the cafe'), findsOneWidget);
+        await tester.tap(toggle('c4'));
+        await settle(tester);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settle(tester);
+        for (final quote in ['Lee: Meet today?', 'Lee: 5:30 at the cafe']) {
+          expect(find.descendant(of: folded('c4'), matching: find.text(quote)), findsOneWidget);
+        }
+        expect(find.text('Meet at 8:00.'), findsNothing);
+        if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/quotes.png'));
+      });
+
+      testWidgets('the first paint, partial recaps and older pages keep the same section colours', (tester) async {
+        final answers = List.generate(4, (_) => Completer<String?>());
+        var next = 0;
+        LocalAi.debugCalls = (method, args) async => answers[next++].future;
+        final marks = ValueNotifier(topicMarks(_now));
+        await openOn(tester, marks);
+        final initial = painter(tester).colors;
+        expect(initial.values.toSet(), hasLength(3));
+        expect(initial[39], initial[7], reason: 'both game sections match before a model answers');
+        expect(painter(tester).topics, isEmpty);
+        await tester.pump(ChatTopics.settle);
+        for (var i = 0; i < answers.length; i++) {
+          answers[i].complete(i == 2 ? null : 'The same vague wording');
+          await tester.pump();
+          await tester.pump();
+          expect(painter(tester).colors, initial, reason: 'after answer $i');
+        }
+        expect(painter(tester).topics, hasLength(3));
+        marks.value = [...marks.value, RailMark(id: 'earlier', at: _now - 86400000, who: 'lee', mine: false, text: 'Pizza?')];
+        await tester.pump();
+        for (final e in initial.entries) {
+          expect(painter(tester).colors[e.key], e.value);
+        }
+      });
+
       testWidgets('moving inside a section keeps preview text still on the pixel grid without rebuilding or repainting it', (tester) async {
         await openNamed(tester);
         final mouse = await hover(tester);

@@ -13,7 +13,7 @@ abstract final class ChatMapStore {
   // Hash the exact input instead of keeping a second copy of the transcript.
   // A new prompt or summarization format can invalidate this version.
   static String _key(String chat, String lines) => sha256.convert(utf8.encode(jsonEncode([
-    'chatMap-v2', Qwen.instance.active?.name ?? 'system', chat, lines,
+    'chatMap-v3', Qwen.instance.summaryModel?.name ?? 'system', chat, lines,
   ]))).toString();
 
   // Keep at most 512 answers across 16 small preference values. Writing one

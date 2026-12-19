@@ -2413,7 +2413,7 @@ String notePreviewWords(String note, {int most = 200}) {
 }
 
 class ConversationRow extends StatelessWidget {
-  const ConversationRow({super.key, required this.conversation, required this.onPress, required this.onLongPress, this.onSecondary, this.selecting = false, this.selected = false, this.summary, this.badge, this.unreadCount, this.live, this.face, this.timed = true, this.mentioned = false, this.notes, this.typing, this.loadingPreview = false});
+  const ConversationRow({super.key, required this.conversation, required this.onPress, required this.onLongPress, this.onSecondary, this.selecting = false, this.selected = false, this.summary, this.badge, this.nameBadge, this.unreadCount, this.live, this.face, this.timed = true, this.mentioned = false, this.notes, this.typing, this.loadingPreview = false});
   final Conversation conversation;
   final Widget? typing;
   final bool loadingPreview;
@@ -2454,6 +2454,9 @@ class ConversationRow extends StatelessWidget {
 
   /// A mark on the face's corner: the network a chat from Telegram or Bluesky is on (lib/ui/inbox_ui.dart).
   final Widget? badge;
+
+  /// The outgoing service beside a linked contact's name.
+  final Widget? nameBadge;
 
   /// What its unread texts come to, in a line, by the phone's own model (lib/summaries.dart): shown in place of the
   /// last words, marked as a summary.
@@ -2543,6 +2546,7 @@ class ConversationRow extends StatelessWidget {
                         Expanded(
                           child: Row(children: [
                             Flexible(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), weight: unread ? 'bold' : 'semibold', color: t.color('app-ink')))),
+                            ?nameBadge,
                             ?typing,
                             // Texts with this person go sealed (Uplink's own encryption).
                             if (c.encrypted) ...[
@@ -2715,6 +2719,7 @@ class ConversationRow extends StatelessWidget {
                               style: pageText(t, 16, weight: unread ? 'bold' : 'regular', color: ink),
                             ),
                           ),
+                          ?nameBadge,
                           ?typing,
                           if (badge != null) ...[const SizedBox(width: 4), SizedBox.square(dimension: 14, child: FittedBox(child: badge))],
                           if (c.encrypted) ...[const SizedBox(width: 4), Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: soft))],

@@ -24,15 +24,16 @@ Future<int?> sizeOf(String path) async {
 
 /// Keep the choice beside the downloads. A paired device may have a different
 /// model, and a model can be used before the rest of the app has started.
-Future<String?> selectedFile(String directory) async {
-  final choice = File('$directory/selected');
+Future<String?> selectedFile(String directory, {bool summaries = false}) async {
+  final choice = File('$directory/${summaries ? 'summaries' : 'selected'}');
   return await choice.exists() ? (await choice.readAsString()).trim() : null;
 }
 
-Future<void> selectFile(String directory, String name) async {
-  final temp = File('$directory/selected.tmp');
+Future<void> selectFile(String directory, String name, {bool summaries = false}) async {
+  final path = '$directory/${summaries ? 'summaries' : 'selected'}';
+  final temp = File('$path.tmp');
   await temp.writeAsString(name, flush: true);
-  await temp.rename('$directory/selected');
+  await temp.rename(path);
 }
 
 /// Fetches [url] into [path], going on from the [path]`.part` an earlier try left; [got] is told the bytes in hand as

@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import 'ai/qwen.dart';
+import 'ai/summary_sync.dart';
 import 'app_state.dart';
 import 'friends/buddies.dart' show Buddies;
 import 'local_ai.dart';
@@ -31,6 +32,9 @@ class Summaries extends ChangeNotifier {
   /// Each conversation's summary and the time of the newest text it was made for (milliseconds); a null text is
   /// one tried and not worth making, so it is not tried again for the same texts.
   final Map<int, ({int at, String? text})> _made = {};
+  // The desktop may use a different thread ID. Match the actual unread
+  // run once per change and keep imported answers out of the local cache.
+  final _inputs = <int, ({int at, String? key})>{};
 
   /// The conversations waiting for a summary, and their ids, so none waits twice. One is made at a time.
   final Queue<Conversation> _queue = Queue();
@@ -54,22 +58,28 @@ class Summaries extends ChangeNotifier {
 
   /// Check the local model on startup and prepare Android's model if needed.
   Future<void> start(AppState app) async {
+    if (_app != app) {
+      _inputs.clear();
+      _made.clear();
+    }
     _app = app;
     if (!_heard) {
       _heard = true;
-      Qwen.instance.selection.addListener(() {
+      SummarySync.instance.addListener(notifyListeners);
+      Qwen.instance.summarySelection.addListener(() {
         _made.clear();
+        _inputs.clear();
         _queue.clear();
         _queued.clear();
-        status = Qwen.instance.ready ? 'available' : 'unknown';
+        status = Qwen.instance.summaryReady ? 'available' : 'unknown';
         notifyListeners();
-        if (!Qwen.instance.ready) unawaited(start(_app!));
+        if (!Qwen.instance.summaryReady) unawaited(start(_app!));
       });
     }
     // The phone's model, or a Mac's or an iPhone's own (lib/local_ai.dart).
     var next = await LocalAi.instance.status();
     if (next == 'downloadable' && chosen(app) && !Sms.remote) next = await Sms.instance.summaryPrepare();
-    status = Qwen.instance.ready ? 'available' : next;
+    status = Qwen.instance.summaryReady ? 'available' : next;
     notifyListeners();
   }
 
@@ -79,6 +89,8 @@ class Summaries extends ChangeNotifier {
     final app = _app;
     if (app == null || !c.unread || ignored(c) || !chosen(app)) return null;
     final at = c.date.millisecondsSinceEpoch;
+    final remote = _desktop(c.id, at);
+    if (remote != null) return remote;
     final made = _made[c.id] ?? _kept(app, c.id);
     return made != null && made.at == at ? made.text : null;
   }
@@ -89,9 +101,15 @@ class Summaries extends ChangeNotifier {
 
   static bool mapChosen(AppState app) => app.flag('chat_map_summaries', fallback: true);
 
+  String? _desktop(int thread, int at) {
+    final input = _inputs[thread];
+    if (input == null || input.at != at || input.key == null) return null;
+    return SummarySync.instance.byKey(SummaryKind.conversation, input.key!);
+  }
+
   /// Keep one answer per conversation. Only reuse it with the same model.
   /// The system model retains the original timestamp-only format.
-  String get _prefix => Qwen.instance.active == null ? '' : '${Qwen.instance.active!.name}@';
+  String get _prefix => Qwen.instance.summaryModel == null ? '' : '${Qwen.instance.summaryModel!.name}@';
 
   ({int at, String? text})? _kept(AppState app, int thread) {
     final raw = app.choice('summary_$thread', '');
@@ -107,10 +125,14 @@ class Summaries extends ChangeNotifier {
   /// [c] is on the screen: its summary is made, in turn, where it has none for its newest text.
   void want(Conversation c) {
     final app = _app;
-    if (app == null || status != 'available' || !c.unread || ignored(c) || !chosen(app)) return;
+    if (app == null || !c.unread || ignored(c) || !chosen(app)) return;
+    final sync = SummarySync.instance;
+    final local = status == 'available';
+    if (!local && !sync.hasReceived) return;
     final at = c.date.millisecondsSinceEpoch;
     final made = _made[c.id] ?? _kept(app, c.id);
-    if (made != null && made.at == at) return;
+    final needsInput = (sync.hasReceived || sync.sending) && _inputs[c.id]?.at != at;
+    if (!needsInput && (!local || made?.at == at || _desktop(c.id, at) != null)) return;
     if (!_queued.add(c.id)) return;
     _queue.add(c);
     unawaited(_work());
@@ -123,13 +145,26 @@ class Summaries extends ChangeNotifier {
     try {
       while (_queue.isNotEmpty) {
         final c = _queue.removeFirst();
-        _queued.remove(c.id);
+        final app = _app;
         final prefix = _prefix;
-        final text = await _make(c);
-        if (prefix != _prefix) continue;
         final at = c.date.millisecondsSinceEpoch;
+        final lines = await _read(c);
+        _queued.remove(c.id);
+        if (app == null || app != _app || prefix != _prefix || ignored(c) || !chosen(app)) continue;
+        final sync = SummarySync.instance;
+        if (sync.hasReceived || sync.sending) {
+          _inputs[c.id] = (at: at, key: lines == null ? null : SummarySync.key(SummaryKind.conversation, lines));
+          if (_desktop(c.id, at) != null) {
+            notifyListeners();
+            continue;
+          }
+        }
+        if (status != 'available') continue;
+        final text = lines == null ? null : await LocalAi.instance.summarize(lines);
+        if (app != _app || prefix != _prefix || ignored(c) || !chosen(app)) continue;
         _made[c.id] = (at: at, text: text);
-        _app?.keep('summary_${c.id}', '$prefix$at\t${text ?? ''}');
+        app.keep('summary_${c.id}', '$prefix$at\t${text ?? ''}');
+        if (lines != null) sync.publish(SummaryKind.conversation, lines, text);
         if (text != null) notifyListeners();
       }
     } finally {
@@ -137,17 +172,14 @@ class Summaries extends ChangeNotifier {
     }
   }
 
-  /// Reads [c]'s newest [most] messages and has the phone's model sum up the unread run among them; null where there
-  /// is too little, or it cannot be done.
-  Future<String?> _make(Conversation c) async {
+  Future<String?> _read(Conversation c) async {
     final List<Message> recent;
     try {
       recent = await Sms.instance.messages(c.id, limit: most);
     } catch (_) {
       return null;
     }
-    final lines = conversationFor(recent, c.people);
-    return lines == null ? null : LocalAi.instance.summarize(lines);
+    return conversationFor(recent, c.people);
   }
 
   /// The unread run of [recent] (newest first, as the phone gives them: the texts since the person last wrote, among

@@ -7,6 +7,7 @@ import '../art/lucide.g.dart';
 import '../inbox/chat_links.dart';
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart';
+import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/me.dart' as me;
@@ -23,27 +24,47 @@ import 'shell.dart';
 /// for choosing which platform the next message goes out on"): linking a chat to another from either's menu, the
 /// dropdown over the composer, the mark of where each message came, and the merged chat's own menu.
 
-/// Where a message came or went, drawn small: the network's mark, Uplink's friend mark, or a text's.
-Widget viaMark(BuildContext context, String via, {double size = 14}) {
+/// Inline service badge. Keep the glyph opaque against the translucent disc.
+Widget viaMark(BuildContext context, String via, {double size = 18, double gap = 4, String? label}) {
   final t = context.tokens;
-  if (via == 'uplink' || via == 'sms') {
-    return Semantics(
-      label: via == 'uplink' ? 'Uplink'.t : 'Text message'.t,
-      child: AppIcon(via == 'uplink' ? Lucide.userCheck : Lucide.messageSquare, size: size, wash: false, color: t.color('app-ink-3')),
-    );
-  }
-  final n = Inbox.instance.named(via);
-  return NetworkMark(me.networks.where((x) => x.id == via).firstOrNull ?? me.Network(via, n?.name ?? via, 'blue', (n?.name ?? via)[0].toUpperCase(), signIn: false), size: size);
+  final native = via == 'uplink' || via == 'sms';
+  final known = me.networks.where((n) => n.id == via).firstOrNull;
+  final name = switch (via) {
+    'uplink' => 'Uplink'.t,
+    'sms' => 'Text message'.t,
+    _ => known?.name ?? Inbox.instance.named(via)?.name ?? via,
+  };
+  final hue = switch (via) {
+    'uplink' => t.color('app-accent'),
+    'sms' => t.hueSwatch('green'),
+    _ => NetworkMark.brandColor(via) ?? t.hueSwatch(known?.hue ?? 'blue'),
+  };
+  final ink = t.color('app-ink');
+  final glyph = size * .56;
+  return Padding(
+    padding: EdgeInsets.symmetric(horizontal: gap),
+    child: Semantics(
+      label: label ?? name,
+      excludeSemantics: true,
+      child: Container(
+        width: size, height: size,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: hue.withValues(alpha: .5)),
+        alignment: Alignment.center,
+        child: native
+            ? AppIcon(via == 'uplink' ? Lucide.userCheck : Lucide.messageSquare, size: glyph, wash: false, color: ink)
+            : FittedBox(fit: BoxFit.scaleDown, child: NetworkMark(
+                known ?? me.Network(via, name, 'blue', name.characters.firstOrNull?.toUpperCase() ?? '?', signIn: false),
+                size: glyph, tint: ink,
+              )),
+      ),
+    ),
+  );
 }
 
-/// The mark on the corner of a merged chat's face in the list: the network its next message goes on, where that is
-/// a network; none for Uplink or texts, whose conversations wear none either.
-Widget? mergedBadge(String person) {
+/// The active send destination beside a linked person's name.
+Widget? mergedBadge(BuildContext context, String person) {
   final target = MergedChats.instance.target(person);
-  final via = target == null ? null : MergedChats.viaOf(target);
-  final n = via == null ? null : Inbox.instance.named(via);
-  if (n == null) return null;
-  return inboxMark(n, size: 20, badge: true);
+  return target == null ? null : viaMark(context, MergedChats.viaOf(target), label: 'Send on {place}'.tf({'place': MergedChats.placeName(target)}));
 }
 
 /// The address of [chat] for linking: a chat with one person on a network.
@@ -150,7 +171,7 @@ class _CombinePickerState extends State<CombinePicker> {
                     return ConversationRow(
                       key: ValueKey('combine-${c.address}'),
                       conversation: c.text!,
-                      badge: viaMark(context, MergedChats.viaOf(c.address), size: 20),
+                      badge: viaMark(context, MergedChats.viaOf(c.address), size: 16, gap: 0),
                       onPress: () => _pick(c),
                       onLongPress: () => _preview(c),
                     );
@@ -190,8 +211,8 @@ class SendOnBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(999),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              viaMark(context, MergedChats.viaOf(target), size: 14),
-              SizedBox(width: t.space(1) + 2),
+              viaMark(context, MergedChats.viaOf(target)),
+              const SizedBox(width: 2),
               Text(MergedChats.placeName(target).t, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: ink)),
               SizedBox(width: t.space(1)),
               AppIcon(Lucide.chevronDown, size: 12, wash: false, color: ink),
@@ -213,7 +234,7 @@ Future<void> showSendOn(BuildContext context, String person) {
         MergedChats.placeName(m.address),
         Lucide.messageSquare,
         () => merged.choose(person, m.address),
-        mark: viaMark(context, MergedChats.viaOf(m.address), size: 20),
+        mark: viaMark(context, MergedChats.viaOf(m.address), size: 20, gap: 0),
         hint: m.address == target ? '${m.text?.title ?? m.chat!.title} · ${'Now'.t}' : (m.text?.title ?? m.chat!.title),
       ),
   ]);
@@ -238,7 +259,7 @@ Future<void> showMergedMenu(BuildContext context, String person, {String? title}
   return showChoices(context, title: name, choices: [
     for (final m in members)
       Choice('Open on {place}'.tf({'place': MergedChats.placeName(m.address)}), Lucide.messageSquare, () => openMember(context, m.address),
-          mark: viaMark(context, MergedChats.viaOf(m.address), size: 20), hint: m.text?.title ?? m.chat!.title),
+          mark: viaMark(context, MergedChats.viaOf(m.address), size: 20, gap: 0), hint: m.text?.title ?? m.chat!.title),
     if (members.isNotEmpty) combineChoice(context, members.first.address, name),
     for (final m in members)
       Choice('Separate {place}'.tf({'place': MergedChats.placeName(m.address)}), Lucide.unlink, () {

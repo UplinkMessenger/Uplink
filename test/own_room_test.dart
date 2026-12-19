@@ -14,6 +14,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ai/summary_prompt.dart';
+import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart' show Buddies;
 import 'package:ghost_messaging/me/me.dart' show Me;
@@ -839,6 +841,39 @@ void main() {
       }
       relays.clear();
       HubCarrier.device = '';
+    });
+
+    test('desktop sends one sealed summary batch to a phone that reconnects later', () async {
+      final r = await relay();
+      final app = AppState()..setFlag(SummarySync.sendKey, true);
+      final sender = SummarySync.instance;
+      if (!sender.desktop) return;
+      sender.start(app);
+      addTearDown(sender.stop);
+      await startOn(r.url, app);
+      await _until(() => Net.instance.own?.joined ?? false, 'the computer did not join');
+      final other = await computer(r.url, device: 'other', roomOnly: true);
+      await other.board.send(other.me, Envelope(kind: OwnRoom.helloKind, body: const {'d': 'other'}, ack: false), only: const {OwnRoom.liveId});
+      await _until(() => Net.instance.own!.siblings, 'no other device known');
+      const lines = 'Sam: Are you free at 6?\nYou: Yes';
+      sender.publish(SummaryKind.chatMap, lines, 'Meeting at 6.');
+      sender.publish(SummaryKind.tldr, lines, 'Sam confirmed plans.');
+      await sender.flush();
+      expect(r.hub.heldFor(keys.id), 0);
+      final later = await computer(r.url, device: 'phone', roomOnly: true);
+      final phone = SummarySync(desktop: false, account: () => keys.id, send: (_) async => fail('phone sent a summary'))..start(AppState());
+      addTearDown(phone.dispose);
+      await _until(() => later.got.any((p) => p.envelope.kind == 'summary-batch'), 'the phone did not catch up');
+      final received = later.got.singleWhere((p) => p.envelope.kind == 'summary-batch');
+      expect(received.sealed, isTrue);
+      expect(received.envelope.body['rows'], hasLength(2));
+      expect(jsonEncode(received.envelope.body), isNot(contains('Are you free')));
+      phone.heard(received);
+      expect(phone.lookup(SummaryKind.chatMap, lines), 'Meeting at 6.');
+      expect(phone.lookup(SummaryKind.tldr, lines), 'Sam confirmed plans.');
+      expect(phone.lookup(SummaryKind.chatMap, '$lines!'), isNull);
+      Net.instance.forgetMine();
+      expect(sender.sending, isFalse);
     });
 
     group('out of the account (removed from another device, or signed out: Net.forgetMine)', () {

@@ -55,15 +55,19 @@ abstract final class ChatMapData {
 
   static bool isNotice(Message m) => const {'key', 'background', 'group', 'call', 'device', 'moved', 'contested'}.contains(m.notice);
 
-  static RailMark text(Message m, String sender) => RailMark(
-    id: m.key,
-    at: m.date.millisecondsSinceEpoch,
-    who: m.outgoing ? 'me' : m.address,
-    mine: m.outgoing,
-    name: m.outgoing ? 'You' : sender,
-    text: isNotice(m) ? '' : FileCard.preview(m.body),
-    attachment: m.attachments.firstOrNull?.name ?? '',
-    quiet: isNotice(m),
-    summarize: m.notice == null && (m.outgoing || !Buddies.instance.isBlockedAddress(m.address)),
-  );
+  static RailMark text(Message m, String sender) {
+    final preview = FileCard.preview(m.body);
+    final file = preview != m.body;
+    return RailMark(
+      id: m.key,
+      at: m.date.millisecondsSinceEpoch,
+      who: m.outgoing ? 'me' : m.address,
+      mine: m.outgoing,
+      name: m.outgoing ? 'You' : sender,
+      text: isNotice(m) || file ? '' : m.body,
+      attachment: file ? preview : m.attachments.firstOrNull?.name ?? '',
+      quiet: isNotice(m),
+      summarize: m.notice == null && (m.outgoing || !Buddies.instance.isBlockedAddress(m.address)),
+    );
+  }
 }

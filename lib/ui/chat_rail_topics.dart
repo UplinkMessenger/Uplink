@@ -167,7 +167,8 @@ class _TopicListState extends State<_TopicList> {
             final first = widget.marks[s.oldest];
             final summary = widget.summaries[s.oldest];
             final folded = widget.collapsed.containsKey(first.identity);
-            final title = summary?.label ?? '${first.author}: ${first.excerpt}';
+            final quotes = summary == null ? s.excerpts(widget.marks) : null;
+            final title = summary?.label ?? quotes?.first?.quote ?? 'A message'.t;
             final when = messageWhen(DateTime.fromMillisecondsSinceEpoch(first.at));
             final details = '${_messageCount(s.count)}  ·  $when';
             final color = widget.colors[s.oldest]!;
@@ -199,7 +200,9 @@ class _TopicListState extends State<_TopicList> {
                       ),
                       const SizedBox(width: 10),
                       Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Flexible(child: Text(title, maxLines: lines, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, height: 1.25, color: folded ? secondary : ink, weight: 'semibold'))),
+                        Flexible(child: Text(title, maxLines: quotes?.last == null ? lines : 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, height: 1.25, color: folded ? secondary : ink, weight: 'semibold'))),
+                        if (quotes?.last case final last?)
+                          Flexible(child: Text(last.quote, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13, height: 1.25, color: secondary))),
                         const SizedBox(height: 4),
                         Row(children: [
                           if (widget.saved.contains(s.oldest)) ...[
@@ -229,11 +232,12 @@ class _TopicListState extends State<_TopicList> {
 
 /// The whole row reopens the exchange, including the count and the excerpt.
 class _FoldedExchange extends StatelessWidget {
-  const _FoldedExchange({super.key, required this.opening, required this.count, required this.summary, required this.onExpand});
+  const _FoldedExchange({super.key, required this.marks, required this.section, required this.summary, required this.color, required this.onExpand});
 
-  final RailMark opening;
-  final int count;
+  final List<RailMark> marks;
+  final ChatSection section;
   final String? summary;
+  final Color color;
   final VoidCallback onExpand;
 
   @override
@@ -241,8 +245,9 @@ class _FoldedExchange extends StatelessWidget {
     final t = context.tokens;
     final ink = t.color('app-ink');
     final secondary = t.color('app-ink-2');
-    final title = summary ?? '${opening.author}: ${opening.excerpt}';
-    final when = messageWhen(DateTime.fromMillisecondsSinceEpoch(opening.at));
+    final quotes = summary == null ? section.excerpts(marks) : null;
+    final title = summary ?? quotes?.first?.quote ?? 'A message'.t;
+    final when = messageWhen(DateTime.fromMillisecondsSinceEpoch(marks[section.oldest].at));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: GlacierPressable(
@@ -257,12 +262,20 @@ class _FoldedExchange extends StatelessWidget {
           ),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           child: Row(children: [
-            AppIcon(Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight, size: 18, color: ink, wash: false),
+            AppIcon(Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight, size: 18, color: color, wash: false),
             const SizedBox(width: 8),
             Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, maxLines: summary == null ? 2 : 6, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, weight: 'semibold', color: ink, height: 1.25)),
+              Text(title, maxLines: summary != null ? 6 : quotes?.last == null ? 3 : 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, weight: 'semibold', color: ink, height: 1.25)),
+              if (quotes?.last case final last?)
+                Text(last.quote, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 13, height: 1.3, color: secondary)),
               const SizedBox(height: 3),
-              Text('${_messageCount(count)}  ·  $when', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, color: secondary)),
+              Row(children: [
+                if (summary != null) ...[
+                  AppIcon(Lucide.sparkles, size: 12, wash: false, color: secondary, semanticLabel: 'On-device summary'.t),
+                  const SizedBox(width: 4),
+                ],
+                Expanded(child: Text('${_messageCount(section.count)}  ·  $when', maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, color: secondary))),
+              ]),
             ])),
             const SizedBox(width: 8),
             ConstrainedBox(

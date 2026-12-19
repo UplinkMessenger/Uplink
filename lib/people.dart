@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'claude/claude_network.dart';
 import 'account/account.dart';
 import 'account/strangers.dart';
+import 'ai/summary_sync.dart';
 import 'net/moves.dart';
 import 'app_state.dart';
 import 'platform_info.dart';
@@ -43,6 +44,7 @@ import 'voice/channels.dart';
 /// directory and friends by username run here, beside the phone, under the same identity; texts stay the phone's, and
 /// voice and circles are started as a paired computer's (lib/desktop/main.dart).
 Future<void> startOwnFriends(AppState app) {
+  SummarySync.instance.start(app);
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
   // The rail's order and folders, the same on every device too (lib/ui/rail_sync.dart).
@@ -132,6 +134,7 @@ Future<void> _hearBuddies() {
 /// routes, then friends, groups, voice and circles in that order, each built on the one before; and beside them
 /// who this is, the account, scheduled messages and friends by username.
 Future<void> startPeople(AppState app) {
+  SummarySync.instance.start(app);
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
   // The rail's order and folders, the same on every device too (lib/ui/rail_sync.dart).

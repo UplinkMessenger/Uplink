@@ -169,11 +169,12 @@ class InboxChatRow extends StatelessWidget {
     // Its network's mark on the corner of the face, so a Telegram or Bluesky chat among the texts says what it is. One
     // person's chats put together wear the mark of where their next message goes (lib/inbox/merged_chats.dart).
     // The Claude chat's face is Claude's own mark already: no mark on its corner.
-    final Widget? badge = network is MergedChats ? mergedBadge(chat.id) : network == null || network is ClaudeNetwork ? null : inboxMark(network, size: 20, badge: true);
+    final Widget? badge = network == null || network is MergedChats || network is ClaudeNetwork ? null : inboxMark(network, size: 20, badge: true);
     // A touch hold may open the chat. Never inherit that primary action for
     // the secondary button, especially in pickers that mutate the account.
     return ConversationRow(
       conversation: c, selected: selected, badge: badge,
+      nameBadge: network is MergedChats ? mergedBadge(context, chat.id) : null,
       typing: network == null ? null : SidebarTyping.workspace(network, chat.id),
       onPress: onPress, onLongPress: onLongPress ?? onPress,
       onSecondary: onMenu ?? onLongPress ?? () {},
@@ -623,8 +624,12 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
             Flexible(
               fit: menuTitle ? FlexFit.loose : FlexFit.tight,
               child: Builder(builder: (context) {
+                final title = Text(chat?.title ?? _n.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold'));
                 final label = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(chat?.title ?? _n.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
+                if (merged)
+                  Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: title), ?mergedBadge(context, widget.chatId)])
+                else
+                  title,
                 // One to one: whether they are on now, or when they were, where the network says (Telegram does).
                 ListenableBuilder(
                   listenable: _n.presenceChanges,
@@ -1097,8 +1102,8 @@ class InboxLine extends StatelessWidget {
       at: m.date,
       first: first,
       face: (size) => InboxFace(network: network, chat: chatId, id: m.mine ? myId : m.senderId, name: name, mine: m.mine, size: size),
-      badge: m.via == null ? null : (size) => KeyedSubtree(
-        key: ValueKey('via-${m.id}'), child: viaMark(context, m.via!, size: size)),
+      badge: m.via == null ? null : (_) => KeyedSubtree(
+        key: ValueKey('via-${m.id}'), child: viaMark(context, m.via!, size: 16)),
       mentionsMe: _mentionsMe,
       onMenu: onMenu,
       onPerson: who == null ? null : () => showProfile(context, who),
@@ -1247,7 +1252,7 @@ class _InboxBubble extends StatelessWidget {
             padding: EdgeInsetsDirectional.only(top: 2, start: t.space(2), end: t.space(2)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               // In a merged chat, where it came or went (lib/inbox/merged_chats.dart).
-              if (m.via != null) ...[KeyedSubtree(key: ValueKey('via-${m.id}'), child: viaMark(context, m.via!, size: 12)), const SizedBox(width: 4)],
+              if (m.via != null) KeyedSubtree(key: ValueKey('via-${m.id}'), child: viaMark(context, m.via!, size: 16)),
               Text(
                 failed ? 'Not sent' : (m.state == 'sending' ? 'Sending…' : messageWhen(m.date)),
                 style: pageText(t, t.fontSize('xs'), color: failed ? t.danger : t.color('app-ink-3')),

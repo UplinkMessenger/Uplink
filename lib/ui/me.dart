@@ -59,7 +59,7 @@ class NetworkMark extends StatelessWidget {
     final logo = networkMarks[network.id] ?? inboxOnlyMarks[network.id] ?? companyMarks[_companyOf[network.id]];
     // In the network's own colour (Simple Icons' for each), where it has one that is not black: X and GitHub are
     // the page's ink, so they read on the dark page too. Dimmed with the row where it is not to be pressed.
-    final brand = _brand[network.id];
+    final brand = brandColor(network.id);
     final color = tint ?? (brand ?? t.color('app-ink')).withValues(alpha: ink.a);
     if (logo == null) return Text(network.mark, style: pageText(t, size, weight: 'bold', color: tint ?? ink, height: 1.1));
     if (badge) {
@@ -88,6 +88,8 @@ class NetworkMark extends StatelessWidget {
   static const _discs = {'telegram'};
 
   static const _companyOf = {'messenger': 'messenger.com', 'instagram': 'instagram.com', 'linkedin': 'linkedin.com', 'discord': 'discord.com', 'twitter': 'x.com', 'slack': 'slack.com'};
+
+  static Color? brandColor(String id) => _brand[id];
 
   static const _brand = {
     'messenger': Color(0xFF0866FF),

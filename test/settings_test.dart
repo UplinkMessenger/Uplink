@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
+import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/backgrounds.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
@@ -48,6 +49,28 @@ void main() {
     expect(find.text('Download'), findsOneWidget);
     expect(find.text('Use'), findsOneWidget);
     expect(q.active, QwenModel.qwen25);
+    final quality = find.byKey(const ValueKey('summary-quality'));
+    expect(find.descendant(of: quality, matching: find.text('Standard')), findsOneWidget);
+    if (SummarySync.instance.desktop) {
+      final send = find.byKey(const ValueKey('summary-send'));
+      final toggle = find.descendant(of: send, matching: find.byType(GlacierSwitch));
+      expect(tester.widget<GlacierSwitch>(toggle).checked, isFalse);
+      await tester.tap(toggle);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.widget<GlacierSwitch>(toggle).checked, isTrue);
+    }
+    await tester.tap(quality);
+    await h.again(tester, 'summary-choices', dir: '../build/settings');
+    expect(find.textContaining('Download 1.3 GB'), findsOneWidget);
+    await tester.tap(find.text('High').last);
+    for (var i = 0; i < 50 && q.summaryOverride == null; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    }
+    await h.again(tester, 'summary-high', dir: '../build/settings');
+    expect(q.active, QwenModel.qwen25);
+    expect(q.summaryModel, QwenModel.qwen35Four);
+    expect(find.descendant(of: quality, matching: find.text('High')), findsOneWidget);
     await tester.ensureVisible(find.text('Use'));
     await tester.tap(find.text('Use'));
     for (var i = 0; i < 50 && q.active != QwenModel.qwen35Four; i++) {

@@ -1,9 +1,12 @@
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat_map_data.dart';
 import 'package:ghost_messaging/chat_map_store.dart';
 import 'package:ghost_messaging/chat_topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/sms.dart' show Message;
 import 'package:ghost_messaging/ui/chat_rail.dart';
 
 import 'support/list_harness.dart';
@@ -14,6 +17,17 @@ import 'support/topic_chat.dart';
 // short name, a return to an earlier topic linked to it. lib/chat_topics.dart.
 
 final _now = DateTime(2026, 12, 13, 20).millisecondsSinceEpoch;
+
+class _CountedMark extends RailMark {
+  _CountedMark(RailMark m, this.read) : super(at: m.at, who: m.who, mine: m.mine, name: m.name, text: m.text);
+  final void Function() read;
+
+  @override
+  String get excerpt {
+    read();
+    return super.excerpt;
+  }
+}
 
 /// Names every piece of [marks] as the test's model would, at once.
 String? Function(TopicChunk) _named(List<RailMark> marks) {
@@ -74,6 +88,95 @@ void main() {
     final sections = ChatTopics.sectionsOf(marks);
     expect(sections.map((s) => s.count), [4, 2]);
     expect(sections.last.reply(marks)?.text, 'Sent it');
+  });
+
+  test('a short delay after a question keeps the answer in the fold', () {
+    final lines = ['Are we meeting?', 'Yes', 'I can bring snacks', 'What time? 👋', '5:30'];
+    final marks = [
+      for (var i = lines.length - 1; i >= 0; i--)
+        RailMark(at: _now + (i == 4 ? 10 : i) * 60000, who: i.isEven ? 'Lee' : 'Sam', mine: false, text: lines[i]),
+    ];
+    expect(ChatTopics.sectionsOf(marks).single.count, 5);
+    expect(ChatTopics.sectionsOf(marks).single.excerpts(marks).last?.text, '5:30');
+  });
+
+  test('the fallback skips blocked messages, small talk and events but keeps the correction', () {
+    final marks = [
+      for (final (i, text) in ['Thanks!', 'ok', 'Actually 5:30 at the cafe', 'The library?', 'hey', 'hidden', 'joined'].indexed)
+        RailMark(at: _now - i * 1000, who: 'sam', mine: false, text: text, quiet: i == 6, summarize: i != 5),
+    ];
+    final quotes = ChatTopics.sectionsOf(marks).single.excerpts(marks);
+    expect(quotes.first?.text, 'The library?');
+    expect(quotes.last?.text, 'Actually 5:30 at the cafe');
+    expect(ChatTopics.chunksOf(marks).single.lines, isNot(contains('hidden')));
+  });
+
+  test('long responses keep both ends and file cards never count as speech', () {
+    final file = ChatMapData.text(Message(
+      id: 1, kind: 'sms', address: 'sam', body: '📎 photo.jpg (1 MB)\nGhost file: {}',
+      date: DateTime.fromMillisecondsSinceEpoch(_now), outgoing: true, state: 'sent',
+    ), 'Sam');
+    expect(file.excerpt, '📎 photo.jpg (1 MB)');
+    TopicChunk chunk(String time) => ChatTopics.chunksOf([
+      file,
+      RailMark(at: _now - 1000, who: 'sam', mine: false, name: 'Sam', text: 'The train ${'🚄 goes ' * 300}Actually, it leaves at $time.'),
+      RailMark(at: _now - 2000, who: 'me', mine: true, text: 'Which train?'),
+    ]).single;
+    final c = chunk('5:30');
+    expect(c.size, 2);
+    expect(c.worthSummarizing, isTrue);
+    expect(c.lines, startsWith('You: Which train?\nSam: The train'));
+    expect(c.lines, endsWith('Actually, it leaves at 5:30.'));
+    expect(c.lines, isNot(contains('photo.jpg')));
+    expect(c.lines.characters.length, lessThan(1000));
+    expect(c.key, isNot(chunk('6:30').key));
+  });
+
+  test('a recap with an invented time, wrong asker or model preamble falls back to quotes', () {
+    const transcript = 'You: Meet at 5?\nSam: Give me 30 minutes\nSam: Is the library open?\nYou: 👀';
+    expect(ChatTopics.recap('Sam asks if the library is open.', transcript), 'Sam asks if the library is open.');
+    expect(ChatTopics.recap('You asked if the library was open.', transcript), isNull);
+    expect(ChatTopics.recap('Meet at the library at 5:30.', transcript), isNull);
+    expect(ChatTopics.recap('Sam: Meet at the library.', transcript), isNull);
+    expect(ChatTopics.recap('There are 15 guests.', 'Lee15: Guests are here!'), isNull);
+    expect(ChatTopics.recap('As an AI I cannot help.', transcript), isNull);
+    expect(ChatTopics.recap('👍', transcript), isNull);
+    expect(ChatTopics.recap('Sam wants another 30 minutes.', transcript), isNotNull);
+  });
+
+  test('the first answer survives closing reactions until there is a correction', () {
+    ({RailMark? first, RailMark? last}) quotes(List<String> lines) {
+      final marks = [
+        for (final (i, text) in lines.indexed)
+          RailMark(at: _now + i * 1000, who: i.isEven ? 'Luz' : 'Sol', mine: false, text: text),
+      ].reversed.toList();
+      return ChatTopics.sectionsOf(marks).single.excerpts(marks);
+    }
+    const dinner = ['¿Cenamos a las siete?', 'A las ocho mejor.', 'Vale, en la terraza.', '¡Perfecto!'];
+    expect(quotes(dinner).last?.text, 'A las ocho mejor.');
+    expect(quotes([...dinner, 'A las 8:30']).last?.text, 'A las 8:30');
+  });
+
+  test('do not infer a day or change the time of day from an ambiguous plan', () {
+    const plan = 'Lee: Meet at 5:30?\nSam: The cafe works';
+    expect(ChatTopics.recap('Meet today at 5:30.', plan), isNull);
+    expect(ChatTopics.recap('Meet at 5:30 PM.', plan), isNull);
+    expect(ChatTopics.recap('Meet at 5:30.', plan), isNotNull);
+    const confirmed = 'Lee: Monday at 5:30pm?\nSam: Yes';
+    expect(ChatTopics.recap('Meet Monday at 5:30 p.m.', confirmed), isNotNull);
+    expect(ChatTopics.recap('Meet Monday at 5:30 am.', confirmed), isNull);
+  });
+
+  test('keep the final condition on a decision, including in the fallback', () {
+    const lines = ['Ready for version 3?', 'Yes, the certificate is renewed.', 'Don’t deploy until QA signs off.', 'ok'];
+    final marks = [
+      for (final (i, text) in lines.indexed)
+        RailMark(at: _now + i * 1000, who: i.isEven ? 'Raj' : 'Sam', mine: false, text: text),
+    ].reversed.toList();
+    final chunk = ChatTopics.chunksOf(marks).single;
+    expect(ChatTopics.recap('The certificate is renewed for version 3.', chunk.lines), isNull);
+    expect(ChatTopics.recap('Deployment requires QA sign-off.', chunk.lines), isNotNull);
+    expect(chunk.section.excerpts(marks).last?.text, lines[2]);
   });
 
   group('names', () {
@@ -241,6 +344,24 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(asked.length, lessThanOrEqualTo(1));
       expect(ChatTopics.instance.topicsFor('group', marks), hasLength(4));
+    });
+
+    testWidgets('successive answers use the groups already on the map without rereading excerpts', (tester) async {
+      final model = ChatTopics.instance;
+      var reads = 0;
+      final marks = [for (final m in topicMarks(_now)) _CountedMark(m, () => reads++)];
+      final chunks = ChatTopics.chunksOf(marks);
+      final updates = <List<int>>[];
+      void regroup() => updates.add(model.topicsFor('group', marks, chunks: chunks).map((t) => t.group).toList());
+      model.addListener(regroup);
+      addTearDown(() => model.removeListener(regroup));
+      model.ask('group', marks, chunks: chunks);
+      reads = 0;
+      await tester.pump(const Duration(seconds: 2));
+      expect(updates, [[0], [2, 0], [1, 2, 0], [0, 1, 2, 0]]);
+      expect(reads, 0);
+      expect(model.topicsFor('group', marks, chunks: chunks).map((t) => t.group), [0, 1, 2, 0]);
+      expect(reads, 0);
     });
 
     testWidgets('a reader takes priority and background summaries cover only whole recent sections', (tester) async {

@@ -1,0 +1,198 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ai/summary_sync.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat_topics.dart';
+import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/net/carrier.dart';
+import 'package:ghost_messaging/net/packet.dart';
+import 'package:ghost_messaging/net/switchboard.dart';
+import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/summaries.dart';
+import 'package:ghost_messaging/tldr.dart';
+import 'package:ghost_messaging/ui/chat_rail.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const lines = 'Maya: Can we meet?\nYou: Yes\nMaya: How about 5?\nYou: See you then';
+  const text = 'Meeting at 5.';
+  const map = SummaryKind.chatMap;
+  late AppState desk, mobile;
+  late SummarySync sender, phone;
+  late List<Envelope> packets;
+  late bool online;
+  late String owner;
+  Received from(Envelope packet, {String id = 'account', bool sealed = true}) => Received(Peer(id: id), packet, 'own-live', sealed: sealed);
+
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (
+      call,
+    ) async {
+      if (call.method == 'messages') {
+        return [
+          for (final (i, words) in ['Bring the cable', 'Movie at 7?'].indexed)
+            {'id': 2 - i, 'kind': 'sms', 'address': '123', 'body': words, 'date': 2000 - i * 1000, 'outgoing': false},
+        ];
+      }
+      return null;
+    });
+    packets = [];
+    online = true;
+    owner = 'account';
+    desk = AppState();
+    mobile = AppState();
+    sender = SummarySync(
+      desktop: true,
+      account: () => owner,
+      send: (p) async {
+        if (online) packets.add(p);
+        return online;
+      },
+    )..start(desk);
+    phone = SummarySync(desktop: false, account: () => owner, send: (_) async => fail('phone must never push back'))..start(mobile);
+  });
+
+  tearDown(() {
+    phone.dispose();
+    sender.dispose();
+    SummarySync.debugInstance = null;
+    LocalAi.debugCalls = null;
+  });
+
+  test('opt-in, retries across restart, deduplication, account checks and receiver controls', () async {
+    sender.publish(map, lines, text);
+    await sender.flush();
+    expect(packets, isEmpty);
+    desk.setFlag(SummarySync.sendKey, true);
+    online = false;
+    sender.publish(map, lines, text);
+    sender.publish(SummaryKind.message, 'private', 'Manual result');
+    await sender.flush();
+    expect(packets, isEmpty);
+    sender.stop();
+    online = true;
+    sender.start(desk);
+    await sender.flush();
+    sender.stop();
+    sender.start(desk);
+    sender.publish(map, lines, text);
+    await sender.flush();
+    final packet = packets.single;
+    expect(packet.body['rows'], hasLength(1));
+    expect(jsonEncode(packet.body), isNot(contains('See you then')));
+    phone.heard(from(packet, sealed: false));
+    phone.heard(from(packet, id: 'other'));
+    expect(phone.lookup(map, lines), isNull);
+    phone.heard(from(packet));
+    phone.stop();
+    phone.start(mobile);
+    expect(phone.lookup(map, lines), text);
+    expect(phone.lookup(SummaryKind.tldr, lines), isNull);
+    expect(phone.lookup(map, lines.replaceFirst('Maya', 'Lee')), isNull);
+    owner = 'another';
+    expect(phone.lookup(map, lines), isNull);
+    owner = 'account';
+    mobile.setFlag('chat_map_summaries', false);
+    phone.heard(from(packet));
+    expect(phone.lookup(map, lines), isNull);
+    mobile.setFlag('chat_map_summaries', true);
+    expect(phone.lookup(map, lines), isNull);
+    mobile.setFlag(SummarySync.receiveKey, false);
+    phone.heard(from(packet));
+    expect(phone.hasReceived, isFalse);
+    sender.publish(map, 'another', 'pending');
+    desk.setFlag(SummarySync.sendKey, false);
+    await sender.flush();
+    expect(packets, hasLength(1));
+  });
+
+  test('oversized, malformed, old and out-of-order answers cannot replace a newer one', () async {
+    desk.setFlag(SummarySync.sendKey, true);
+    sender.publish(map, lines, text);
+    await sender.flush();
+    final packet = packets.single;
+    final fields = (packet.body['rows'] as List).single as List;
+    void spoof(List row, {int count = 1}) {
+      phone.heard(from(Envelope(kind: packet.kind, body: {'v': 1, 'rows': List.filled(count, row)})));
+    }
+
+    spoof([null, [], false]);
+    spoof(fields, count: 40);
+    spoof([...fields.take(4), 0]);
+    spoof([...fields.take(2), 'x' * 601, ...fields.skip(3)]);
+    expect(phone.hasReceived, isFalse);
+    phone.heard(from(packet));
+    spoof([...fields.take(2), 'older', fields[3], (fields.last as int) - 5000]);
+    expect(phone.lookup(map, lines), text);
+    mobile.setFlag('summaries', false);
+    expect(phone.lookup(map, lines), isNull);
+  });
+
+  test('a model-free phone uses the matching map, unread and TL;DR summaries and keeps edits safe', () async {
+    SummarySync.debugInstance = phone;
+    LocalAi.debugCalls = (method, args) async {
+      expect(method, 'status');
+      return 'unavailable';
+    };
+    final summaries = Summaries.instance;
+    await summaries.start(mobile);
+    expect(ChatTopics.on, isFalse);
+    desk.setFlag(SummarySync.sendKey, true);
+    const unread = 'Maya: Movie at 7?\nMaya: Bring the cable';
+    sender.publish(map, lines, text);
+    sender.publish(SummaryKind.tldr, unread, 'Plans for a movie.');
+    sender.publish(SummaryKind.conversation, unread, 'Bring the cable at 7.');
+    await sender.flush();
+    phone.heard(from(packets.single));
+    final marks = [
+      for (final (i, line) in lines.split('\n').indexed)
+        RailMark(
+          id: 'phone-$i',
+          at: 1000 + i,
+          who: line.split(': ').first,
+          name: line.split(': ').first,
+          mine: line.startsWith('You:'),
+          text: SummaryKind.bodyOf(line),
+        ),
+    ].reversed.toList();
+    final topics = ChatTopics.instance;
+    expect(ChatTopics.on, isTrue);
+    topics.ask('phone', marks, app: mobile);
+    expect(topics.topicsFor('phone', marks).single.label, text);
+    final edited = [const RailMark(id: 'phone-3', at: 1003, who: 'You', mine: true, text: 'Cancelled'), ...marks.skip(1)];
+    topics.ask('phone', edited, app: mobile);
+    expect(topics.topicsFor('phone', edited), isEmpty);
+    expect(mobile.withPrefix('map_summaries_'), isEmpty);
+    final c = Conversation.from({
+      'id': 95,
+      'date': 2000,
+      'people': [
+        {'address': '123', 'name': 'Maya'},
+      ],
+      'snippet': 'Bring the cable',
+      'unread': true,
+    });
+    summaries.want(c);
+    await pumpEventQueue();
+    expect(summaries.of(c), 'Bring the cable at 7.');
+    expect(mobile.choice('summary_95', ''), isEmpty);
+    final day = TldrDay(app: mobile);
+    final card = TldrCard(
+      key: 'other-thread-id',
+      title: 'Maya',
+      kind: TldrKind.dm,
+      count: 2,
+      last: c.date,
+      opens: c,
+      lines: [for (final line in unread.split('\n')) (who: 'Maya', mine: false, text: SummaryKind.bodyOf(line), at: c.date)],
+    );
+    expect(day.summaryOf(card), 'Plans for a movie.');
+    mobile.setFlag(SummarySync.receiveKey, false);
+    expect(day.summaryOf(card), isNull);
+    expect(summaries.of(c), isNull);
+    expect(ChatTopics.on, isFalse);
+    day.dispose();
+  });
+}

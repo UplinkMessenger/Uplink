@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/qwen_files_io.dart' as files;
+import 'package:ghost_messaging/local_ai.dart';
 
 /// Fetching and keeping the device's own Qwen (lib/ai/qwen.dart, lib/ai/qwen_files_io.dart): Settings › Messages ›
 /// Summaries and TL;DR's bar read [Qwen.state], [Qwen.got] and [Qwen.error] to say where the model stands, and a fetch
@@ -122,6 +123,58 @@ void main() {
   });
 
   group('Qwen as Settings sees it', () {
+    test('summary quality survives restart without switching replies or reusing the previous result', () async {
+      for (final model in QwenModel.values) {
+        installed(model);
+      }
+      final q = Qwen.instance..debugReset();
+      await q.look();
+      expect(q.summaryOverride, isNull);
+      expect(q.summaryModel, QwenModel.qwen25);
+      var replies = 0;
+      Qwen.debugAsk = (_, _, {json = false}) async {
+        if (!json) return q.summaryModel?.label;
+        replies++;
+        return '{"replies":["Ready"]}';
+      };
+      addTearDown(() => Qwen.debugAsk = null);
+      final ai = LocalAi.instance;
+      final lines = [(mine: false, who: 'Sam', text: 'Ready?', at: 1)];
+      expect(await ai.summarize('Sam: Ready?'), QwenModel.qwen25.label);
+      expect(await ai.replies(lines), ['Ready']);
+      await q.useForSummaries(QwenModel.qwen35Four);
+      expect(await ai.summarize('Sam: Ready?'), QwenModel.qwen35Four.label);
+      expect(await ai.replies(lines), ['Ready']);
+      expect(replies, 1);
+      expect(q.active, QwenModel.qwen25);
+      q.debugReset();
+      await q.look();
+      expect(q.summaryOverride, QwenModel.qwen35Four);
+      expect(q.active, QwenModel.qwen25);
+      await q.use(QwenModel.qwen35Two);
+      expect(q.summaryModel, QwenModel.qwen35Four);
+      await q.useForSummaries(null);
+      expect(q.summaryModel, QwenModel.qwen35Two);
+      await q.useForSummaries(QwenModel.qwen35Four);
+      await q.delete(QwenModel.qwen35Four);
+      expect(q.summaryOverride, isNull);
+      expect(q.summaryModel, QwenModel.qwen35Two);
+    });
+
+    test('a failed quality download preserves the previous summary and general selections', () async {
+      installed(QwenModel.qwen25);
+      installed(QwenModel.qwen35Two);
+      final q = Qwen.instance..debugReset();
+      await q.look();
+      await q.useForSummaries(QwenModel.qwen35Two);
+      hub.body = _bytes(2048);
+      await _here(hub, () => q.useForSummaries(QwenModel.qwen35Four));
+      expect(q.errorFor(QwenModel.qwen35Four), Qwen.wrongFile);
+      expect(q.forSummaries(QwenModel.qwen35Four), isTrue);
+      expect(q.active, QwenModel.qwen25);
+      expect(q.summaryModel, QwenModel.qwen35Two);
+    });
+
     test('existing installs keep 1.5B, selection survives restart and deletes are per model', () async {
       final q = Qwen.instance;
       for (final model in QwenModel.values) {

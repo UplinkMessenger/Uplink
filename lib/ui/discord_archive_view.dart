@@ -28,6 +28,7 @@ import 'boned.dart';
 import 'common.dart';
 import 'flat_line.dart';
 import 'me.dart' show NetworkMark;
+import 'merged_chat_ui.dart' show viaMark;
 import 'skeleton.dart';
 import 'thread.dart' show LinkedText;
 
@@ -261,7 +262,7 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
       at: DateTime.fromMillisecondsSinceEpoch(m.at),
       first: first,
       face: (size) => _Face(person: who, name: name, size: size, get: _get),
-      badge: (size) => Padding(padding: EdgeInsetsDirectional.only(start: t.space(1)), child: Semantics(label: 'From Discord'.t, child: NetworkMark(networks.first, size: size * 0.8))),
+      badge: (_) => viaMark(context, 'discord', label: 'From Discord'.t),
       reactions: [for (final r in m.reactions) (emoji: r.emoji, count: r.count, mine: false)],
       body: (context, maxWidth) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (m.thread != null)

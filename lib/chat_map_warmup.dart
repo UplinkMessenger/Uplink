@@ -60,7 +60,7 @@ class ChatMapWarmup {
     Buddies.instance.addListener(_friendsChanged);
     app.addListener(_settings);
     Summaries.instance.addListener(_settings);
-    Qwen.instance.selection.addListener(_resetModel);
+    Qwen.instance.summarySelection.addListener(_resetModel);
     _settings();
   }
 
@@ -69,7 +69,7 @@ class ChatMapWarmup {
     Buddies.instance.removeListener(_friendsChanged);
     _app?.removeListener(_settings);
     Summaries.instance.removeListener(_settings);
-    Qwen.instance.selection.removeListener(_resetModel);
+    Qwen.instance.summarySelection.removeListener(_resetModel);
     _enabled = false;
     _app = null;
     _texts = const [];
@@ -108,7 +108,7 @@ class ChatMapWarmup {
 
   void _settings() {
     final app = _app;
-    final enabled = app != null && ChatTopics.on && Summaries.chosen(app) && Summaries.mapChosen(app);
+    final enabled = app != null && ChatTopics.canGenerate && Summaries.chosen(app) && Summaries.mapChosen(app);
     if (enabled == _enabled) return;
     _enabled = enabled;
     _cancel();

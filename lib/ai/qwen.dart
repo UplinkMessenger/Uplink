@@ -84,10 +84,26 @@ class Qwen extends ChangeNotifier {
   QwenModel? get active => _selection.value;
   bool get ready => debugAsk != null || active != null;
 
+  // A null override follows the general model, including the native fallback.
+  // Only changes to the effective producer invalidate stored summaries.
+  QwenModel? _summaryOverride;
+  QwenModel? get summaryOverride => _summaryOverride;
+  final _summarySelection = ValueNotifier<QwenModel?>(null);
+  ValueListenable<QwenModel?> get summarySelection => _summarySelection;
+  QwenModel? get summaryModel => _summarySelection.value;
+  bool get summaryReady => debugAsk != null || summaryModel != null;
+
+  void _selected(QwenModel? general, QwenModel? summaries) {
+    _summaryOverride = summaries;
+    _selection.value = general;
+    _summarySelection.value = summaries ?? general;
+  }
+
   final _installed = <QwenModel>{};
   final _partial = <QwenModel, int>{};
   int partialBytes(QwenModel model) => _partial[model] ?? 0;
-  QwenModel? _downloading, _failed;
+  QwenModel? _downloading, _failed, _summaryDownload;
+  bool forSummaries(QwenModel model) => _summaryDownload == model;
   bool _busy = false;
   bool get busy => _busy;
   bool _supported = false;
@@ -124,6 +140,7 @@ class Qwen extends ChangeNotifier {
   Future<void>? _scan;
   bool _stop = false;
   LlamaEngine? _engine;
+  QwenModel? _loadedModel;
   Future<LlamaEngine>? _loading;
   Timer? _letGo;
   Future<void> _turn = Future.value();
@@ -151,7 +168,7 @@ class Qwen extends ChangeNotifier {
   Future<void> _discover() async {
     final directory = _directory;
     if (directory == null || !files.filesHere || !deviceRunsIt) return;
-    String? selected;
+    String? selected, summaries;
     try {
       selected = await files.selectedFile(directory);
       for (final model in QwenModel.values) {
@@ -162,11 +179,13 @@ class Qwen extends ChangeNotifier {
           _partial[model] = await files.sizeOf('$path.part') ?? 0;
         }
       }
+      summaries = await files.selectedFile(directory, summaries: true);
     } catch (_) {
       // An inaccessible file must not prevent startup or the system fallback.
     }
     _supported = true;
-    _selection.value = _installed.where((m) => m.file == (selected ?? QwenModel.qwen25.file)).firstOrNull;
+    QwenModel? installed(String? name) => _installed.where((m) => m.file == name).firstOrNull;
+    _selected(installed(selected ?? QwenModel.qwen25.file), installed(summaries));
     notifyListeners();
   }
 
@@ -191,8 +210,27 @@ class Qwen extends ChangeNotifier {
 
   /// Download and select only after verification. An interrupted download is
   /// kept under this model's own filename, even when another is tried next.
-  Future<void> download([QwenModel model = QwenModel.qwen25]) => _manage(model, () async {
-    if (_installed.contains(model)) return;
+  Future<void> download([QwenModel model = QwenModel.qwen25]) => _download(model, summaries: false);
+
+  /// Only an explicit choice in Settings can start this download.
+  Future<void> useForSummaries(QwenModel? model) {
+    if (model != null) return _download(model, summaries: true);
+    return _manage(_summaryOverride ?? QwenModel.qwen25, () async {
+      if (_summaryOverride != null) await _setSummaryModel(null);
+    }, 'Couldn\'t switch models');
+  }
+
+  Future<void> _setSummaryModel(QwenModel? model) async {
+    await files.selectFile(_directory!, model?.file ?? '', summaries: true);
+    await _switchTo(active, summaries: model);
+  }
+
+  Future<void> _download(QwenModel model, {required bool summaries}) => _manage(model, () async {
+    if (_installed.contains(model)) {
+      if (summaries && model != _summaryOverride) await _setSummaryModel(model);
+      return;
+    }
+    _summaryDownload = summaries ? model : null;
     final path = _path(model);
     _stop = false;
     _got = partialBytes(model);
@@ -218,7 +256,12 @@ class Qwen extends ChangeNotifier {
     await files.keepPart(path);
     _partial.remove(model);
     _installed.add(model);
-    await _activate(model);
+    _summaryDownload = null;
+    if (summaries) {
+      await _setSummaryModel(model);
+    } else {
+      await _activate(model);
+    }
   }, 'Couldn\'t download the model');
 
   void stop() => _stop = true;
@@ -231,15 +274,15 @@ class Qwen extends ChangeNotifier {
 
   Future<void> _activate(QwenModel model) async {
     await files.selectFile(_directory!, model.file);
-    await _switchTo(model);
+    await _switchTo(model, summaries: _summaryOverride);
   }
 
   /// An in-flight generation may still own the engine. Queue its disposal
   /// before the next generation can load the replacement.
-  Future<void> _switchTo(QwenModel? next) {
+  Future<void> _switchTo(QwenModel? next, {required QwenModel? summaries}) {
     final change = _turn.then((_) async {
       await _unload();
-      _selection.value = next;
+      _selected(next, summaries);
     });
     _turn = change.catchError((Object _) {});
     return change;
@@ -247,8 +290,12 @@ class Qwen extends ChangeNotifier {
 
   Future<void> delete([QwenModel model = QwenModel.qwen25]) => _manage(model, () async {
     notifyListeners();
-    if (active == model) await _switchTo(null);
+    if (model == _summaryOverride) await files.selectFile(_directory!, '', summaries: true);
+    if (active == model || _summaryOverride == model) {
+      await _switchTo(active == model ? null : active, summaries: _summaryOverride == model ? null : _summaryOverride);
+    }
     await files.deleteModel(_path(model));
+    if (_summaryDownload == model) _summaryDownload = null;
     _installed.remove(model);
     _partial.remove(model);
     _got = 0;
@@ -263,6 +310,7 @@ class Qwen extends ChangeNotifier {
           : 'Summarize the chat below for me in one sentence of at most 25 words. Each line is "name: message". Lines starting "You:" are mine; everyone else is someone else. Say who said what by name, and say plainly if anyone asked me for something. Only use facts from the chat. No preamble.'),
       '${message ? 'Message' : 'Chat'}:\n$transcript',
       recap: kind.isRecap,
+      summary: true,
     );
     final s = said?.trim().replaceAll(RegExp(r'^summary:\s*', caseSensitive: false), '');
     return s == null || s.isEmpty ? null : s;
@@ -320,15 +368,16 @@ class Qwen extends ChangeNotifier {
   };
 
   /// Asks the model, one question at a time, loading it where it isn't; null where it isn't here or fails.
-  Future<String?> _ask(String system, String user, {bool json = false, bool recap = false}) {
+  Future<String?> _ask(String system, String user, {bool json = false, bool recap = false, bool summary = false}) {
     final test = debugAsk;
     if (test != null) return test(system, user, json: json);
     final asked = _turn.then((_) async {
       await look();
-      final model = active;
+      final model = summary ? summaryModel : active;
       if (model == null) return null;
       _letGo?.cancel();
       try {
+        if (_loadedModel != null && _loadedModel != model) await _unload();
         final engine = await (_loading ??= _load(model));
         return await engine
             .create(
@@ -358,6 +407,7 @@ class Qwen extends ChangeNotifier {
     try {
       final engine = await LlamaEngine.load(LlamaModel(ModelSource.parse(_path(model))), params: const ModelParams(contextSize: 2048));
       _engine = engine;
+      _loadedModel = model;
       return engine;
     } catch (_) {
       _loading = null;
@@ -369,6 +419,7 @@ class Qwen extends ChangeNotifier {
     _letGo?.cancel();
     final engine = _engine;
     _engine = null;
+    _loadedModel = null;
     _loading = null;
     if (engine != null) await engine.dispose();
   }
@@ -383,10 +434,11 @@ class Qwen extends ChangeNotifier {
     if (state == QwenState.ready) _installed.add(model);
     _downloading = state == QwenState.downloading ? model : null;
     _failed = state == QwenState.failed ? model : null;
+    _summaryDownload = null;
     _busy = _downloading != null;
     _got = got;
     _error = null;
     _stop = false;
-    _selection.value = state == QwenState.ready ? model : null;
+    _selected(state == QwenState.ready ? model : null, null);
   }
 }

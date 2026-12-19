@@ -86,6 +86,7 @@ class RailMark {
   /// Their name as the chat shows it.
   final String name;
   String get author => mine ? 'You' : (name.trim().isEmpty ? 'Them' : name.trim());
+  String get quote => '$author: $excerpt';
 
   /// Only actual message text is sent to the on-device summarizer.
   final String text;
@@ -365,6 +366,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     }
     if (old.chat != widget.chat) {
       _collapsed.clear();
+      _slots = const {};
+      _nextSlot = 0;
       _foldRaw = null;
       _remembered.clear();
       _linked.value = null;
@@ -487,7 +490,17 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       _collapsed.removeWhere((id, _) => !valid.contains(id));
     }
     _savedMarks = {for (final s in _sections) if (_bookmarks.contains(m[s.oldest].id)) s.oldest};
-    _ordinal = {for (final (i, s) in _sections.indexed) s.oldest: i};
+    // Reserve known colours first so paging in older messages cannot
+    // renumber visible sections. Discard openings that have left the map.
+    final groups = <int, int>{};
+    for (final s in _sections) {
+      final slot = _slots[m[s.oldest].identity];
+      if (slot != null) groups[s.group] ??= slot;
+    }
+    _slots = {
+      for (final s in _sections)
+        m[s.oldest].identity: groups.putIfAbsent(s.group, () => _nextSlot++ % _topicHues.length),
+    };
     _sectionAt = List.filled(m.length, null);
     for (final section in _sections) {
       _sectionAt.fillRange(section.newest, section.oldest + 1, section);
@@ -547,7 +560,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   bool _outline = false;
   bool _mapOpen = false;
   final _linked = ValueNotifier<ChatSection?>(null);
-  Map<int, int> _ordinal = const {};
+  Map<Object, int> _slots = const {};
+  int _nextSlot = 0;
 
   List<Object> _ids(ChatSection s) => [
     for (var i = s.oldest; i >= s.newest; i--)
@@ -591,7 +605,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     _measureSoon();
   }
 
-  Map<int, Widget> _foldedRows() {
+  Map<int, Widget> _foldedRows(Map<int, Color> colors) {
     if (_collapsed.isEmpty) return const {};
     final folded = <int, Widget>{};
     for (final s in _sections) {
@@ -599,8 +613,9 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       final first = widget.marks[s.oldest];
       folded[widget.lead + s.oldest] = _FoldedExchange(
         key: first.id.isEmpty ? ObjectKey(first) : ValueKey('chat-fold-${first.id}'),
-        opening: first,
-        count: s.count,
+        marks: widget.marks,
+        section: s,
+        color: colors[s.oldest]!,
         summary: _topicAt[s.oldest]?.label,
         onExpand: () => _toggle(s),
       );
@@ -736,6 +751,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
           if (content == null) return const SizedBox.shrink();
           final section = content.section;
           final first = widget.marks[section.oldest];
+          final quotes = section.excerpts(widget.marks);
           final summary = _topicAt[section.oldest]?.label;
           final canSave = app != null && widget.chat.isNotEmpty && first.id.isNotEmpty;
           // Move the small opacity layer with the card. Its display list can
@@ -755,9 +771,10 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                       child: _SectionPreview(
                         key: ValueKey('topic-${section.oldest}'),
                         opening: first,
+                        title: quotes.first?.quote ?? 'A message'.t,
                         count: section.count,
                         summary: summary,
-                        reply: summary == null ? section.reply(widget.marks) : null,
+                        reply: summary != null ? null : first == quotes.first ? section.reply(widget.marks) : quotes.last,
                         collapsed: _closed(section),
                         onToggle: section.count > 1 ? () => _toggle(section) : null,
                         saved: _bookmarks.contains(first.id),
@@ -779,7 +796,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     );
   }
 
-  /// A topic's colour, by the order the chat first came to it.
+  /// All surfaces use the same palette, even when summaries are off.
   static const _topicHues = ['#5b8def', '#e0a526', '#4cb782', '#d9658b', '#8a6fdf', '#3fb1c6', '#c97a3a', '#7d9c3c'];
 
   /// Looks again, once this frame is laid out, at whether there is a map ([_measure]): once a frame however often it
@@ -1446,6 +1463,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       if (shown) _topicLines(app);
     }
     final hasTopics = shown && _sections.isNotEmpty;
+    final hues = [if (hasTopics) for (final h in _topicHues) t.colorOf(h)];
+    final colors = {if (hasTopics) for (final s in _sections) s.oldest: hues[_slots[_ticksOf![s.oldest].identity]!]};
     final expanded = _mapOpen && hasTopics;
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (_) {
@@ -1455,14 +1474,12 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       child: Stack(children: [
         Padding(
           padding: EdgeInsets.only(right: expanded ? ChatRail.bracketWidth : 0),
-          child: ChatRowOverrides(rows: shown ? _foldedRows() : const {}, child: widget.child),
+          child: ChatRowOverrides(rows: shown ? _foldedRows(colors) : const {}, child: widget.child),
         ),
         if (shown)
           Positioned.fill(
             child: LayoutBuilder(builder: (context, box) {
               final ticks = _ticks, others = _others;
-              final hues = [for (final h in _topicHues) t.colorOf(h)];
-              final colors = {for (final s in _sections) s.oldest: hues[(_topicAt[s.oldest]?.group ?? _ordinal[s.oldest]!) % hues.length]};
               final folded = {for (final s in _sections) if (_closed(s)) s.oldest};
               final senders = others.length < 2 ? const <String, Color>{} : {for (var i = 0; i < others.length; i++) others[i]: t.colorOf(_hues[i % _hues.length])};
               final brackets = Listenable.merge([_c, _linked, if (rows != null) rows.laid, _cardContent]);
@@ -1631,10 +1648,11 @@ class _PreviewPosition extends SingleChildLayoutDelegate {
 }
 
 class _SectionPreview extends StatelessWidget {
-  const _SectionPreview({super.key, required this.opening, required this.count, required this.summary, required this.reply, required this.saved, required this.onSave, required this.onJump, required this.collapsed, required this.onToggle, required this.follow});
+  const _SectionPreview({super.key, required this.opening, required this.title, required this.count, required this.summary, required this.reply, required this.saved, required this.onSave, required this.onJump, required this.collapsed, required this.onToggle, required this.follow});
   final Choice? Function() follow;
 
   final RailMark opening;
+  final String title;
   final int count;
   final String? summary;
   final RailMark? reply;
@@ -1647,8 +1665,7 @@ class _SectionPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final title = '${opening.author}: ${opening.excerpt}';
-    final body = summary ?? (reply == null ? null : '${reply!.author}: ${reply!.excerpt}');
+    final body = summary ?? reply?.quote;
     final when = messageWhen(DateTime.fromMillisecondsSinceEpoch(opening.at));
     final details = '$when  ·  $count ${count == 1 ? 'message' : 'messages'}';
     final ink = t.color('app-ink');

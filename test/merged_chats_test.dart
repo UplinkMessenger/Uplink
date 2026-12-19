@@ -425,8 +425,18 @@ void main() {
         expect(find.text('kevo'), findsNothing, reason: 'Discord\'s chat is in Kevin\'s row');
         expect(find.text('Jo Park'), findsOneWidget);
         // The row wears the mark of where the next message goes: Discord, with the newest.
-        final row = find.ancestor(of: find.text('Kevin Ortiz'), matching: find.byType(InboxChatRow));
-        expect(tester.widget<NetworkMark>(find.descendant(of: row, matching: find.byType(NetworkMark))).network.id, 'discord');
+        void expectService(String service, Finder scope) {
+          final name = find.descendant(of: scope, matching: find.text('Kevin Ortiz'));
+          final row = find.ancestor(of: name, matching: find.byType(Row)).first;
+          final mark = find.descendant(of: row, matching: find.byType(NetworkMark));
+          final glyph = tester.widget<NetworkMark>(mark);
+          expect(glyph.network.id, service);
+          expect(glyph.size, lessThan(12));
+          final bounds = tester.getRect(name), icon = tester.getRect(mark);
+          final gap = direction == TextDirection.rtl ? bounds.left - icon.right : icon.left - bounds.right;
+          expect(gap, inInclusiveRange(6, 10));
+        }
+        expectService('discord', find.byType(InboxChatRow));
 
         await tester.tap(find.text('Kevin Ortiz'));
         await settle(tester);
@@ -437,9 +447,24 @@ void main() {
         expect(telegram.read, contains('t-kev'));
         expect(discord.read, contains('d-kev'));
         expect(find.text('Telegram · Discord'), findsOneWidget, reason: 'the header says where the chat is');
-        // Each run says where: the last of each has its network's mark by its time.
-        expect(find.byKey(ValueKey('via-discord:d-kev\u001e2')), findsOneWidget);
-        expect(find.byKey(ValueKey('via-telegram:t-kev\u001e2')), findsOneWidget);
+        final header = find.ancestor(of: find.text('Telegram · Discord'), matching: find.byType(Column)).first;
+        expectService('discord', header);
+        // Each run retains its original service.
+        for (final (id, hue) in [
+          ('discord:d-kev', const Color(0xff5865f2)),
+          ('telegram:t-kev', const Color(0xff26a5e4)),
+        ]) {
+          final badge = find.byKey(ValueKey('via-$id\u001e2'));
+          final disc = find.descendant(of: badge, matching: find.byType(Container));
+          final decoration = tester.widget<Container>(disc).decoration! as BoxDecoration;
+          expect(decoration.shape, BoxShape.circle);
+          expect(decoration.color, hue.withValues(alpha: .5));
+          expect(tester.getSize(disc), const Size.square(16));
+          expect(tester.getSize(badge).width, 24);
+          final mark = find.descendant(of: badge, matching: find.byType(NetworkMark));
+          expect(tester.widget<NetworkMark>(mark).size, lessThan(12));
+          expect(tester.getCenter(mark), tester.getCenter(disc));
+        }
 
         // Where the next goes: Discord, with the newest message; the same box as every chat's.
         final sendOn = find.byKey(const ValueKey('send-on'));
@@ -455,6 +480,7 @@ void main() {
         await tester.tap(find.text('Telegram').last);
         await settle(tester);
         expect(ChatLinks.instance.chosen(p)!.address, 'telegram:t-kev');
+        expectService('telegram', header);
         expect(find.text('Message on Telegram'), findsOneWidget);
         await tester.enterText(find.byType(EditableText).last, 'over here');
         await tester.testTextInput.receiveAction(TextInputAction.done);

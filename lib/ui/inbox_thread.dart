@@ -177,7 +177,7 @@ class _InboxThreadViewState extends State<InboxThreadView> {
                 ThreadCount(replies.length),
                 for (final (i, m) in replies.indexed)
                   // A run from one person within five minutes is under one face and name, as in the chat.
-                  line(m, first: i == 0 || who(replies[i - 1]) != who(m) || m.date.difference(replies[i - 1].date).inMinutes >= 5),
+                  line(m, first: i == 0 || replies[i - 1].via != m.via || who(replies[i - 1]) != who(m) || m.date.difference(replies[i - 1].date).inMinutes >= 5),
               ],
             ),
           ),

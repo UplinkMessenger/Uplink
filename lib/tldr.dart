@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'ai/qwen.dart';
+import 'ai/summary_sync.dart';
 import 'app_state.dart';
 import 'circles/circle.dart' show Circle;
 import 'circles/circles.dart' show Circles;
@@ -184,7 +185,15 @@ class TldrDay extends ChangeNotifier {
   bool _textsRead = false;
 
   /// [c]'s sentence by the device's model, for its messages as they stand; null where there is none (yet).
-  String? summaryOf(TldrCard c) => _summaries[_summaryKey(c)];
+  // A refresh can edit a line without changing the date or line count.
+  // Hash once per immutable card, including during progress repaints.
+  static final _inputs = Expando<String>();
+  static String _input(TldrCard c) => _inputs[c] ??= SummarySync.key(SummaryKind.tldr, c.transcript());
+
+  String? _desktopAnswer(TldrCard c) => SummarySync.instance.hasReceived && _worthSumming(c)
+      ? SummarySync.instance.byKey(SummaryKind.tldr, _input(c)) : null;
+
+  String? summaryOf(TldrCard c) => Summaries.chosen(app) ? _desktopAnswer(c) ?? _summaries[_summaryKey(c)] : null;
 
   /// Up to three replies the device's model suggests for [c] where someone else wrote last; null where there are none
   /// (yet).
@@ -196,7 +205,7 @@ class TldrDay extends ChangeNotifier {
   ({int done, int of})? get thinking {
     if (_making == null || _model != true) return null;
     final work = [for (final c in _cards) if (_worthSumming(c)) _summaryKey(c)];
-    final done = work.where(_summaries.containsKey).length;
+    final done = _cards.where((c) => _worthSumming(c) && !_needsSentence(c)).length;
     return done >= work.length ? null : (done: done, of: work.length);
   }
 
@@ -237,6 +246,8 @@ class TldrDay extends ChangeNotifier {
     _blocked = _blockedNow();
     _tick = Timer.periodic(every, (_) => _count());
     Qwen.instance.selection.addListener(_modelChanged);
+    Qwen.instance.summarySelection.addListener(_summaryChanged);
+    SummarySync.instance.addListener(_syncChanged);
     _count();
     _queue(_readTexts);
   }
@@ -248,6 +259,8 @@ class TldrDay extends ChangeNotifier {
     _reads?.cancel();
     if (_started) {
       Qwen.instance.selection.removeListener(_modelChanged);
+      Qwen.instance.summarySelection.removeListener(_summaryChanged);
+      SummarySync.instance.removeListener(_syncChanged);
       Voice.instance.removeListener(_soon);
       Circles.instance.removeListener(_soon);
     }
@@ -612,16 +625,33 @@ class TldrDay extends ChangeNotifier {
   }
 
   /// A card's sentence is for its messages as they stood: a new one, or one read, and it is made again.
-  static String _summaryKey(TldrCard c) => '${c.key}@${c.last.millisecondsSinceEpoch}@${c.lines.length}';
+  static String _summaryKey(TldrCard c) => '${c.key}@${c.last.millisecondsSinceEpoch}@${_input(c)}';
 
   static String _replyKey(TldrCard c) => '${c.replyKey}@${c.replyLines.lastOrNull?.at.millisecondsSinceEpoch}@${c.replyLines.length}';
 
-  /// A model switch changes both the catch-up and reply suggestions. A result
-  /// already in flight belongs to the previous selection.
+  void _syncChanged() {
+    if (_gone) return;
+    if (SummarySync.instance.sending) {
+      for (final c in _cards) {
+        final text = _summaries[_summaryKey(c)];
+        if (text != null) SummarySync.instance.publish(SummaryKind.tldr, c.transcript(), text);
+      }
+    }
+    notifyListeners();
+    unawaited(_sum());
+  }
+
+  /// Only discard results made with a model that changed.
   void _modelChanged() {
     _generation++;
-    _summaries.clear();
     _replies.clear();
+    notifyListeners();
+    unawaited(_sum());
+  }
+
+  void _summaryChanged() {
+    _generation++;
+    _summaries.clear();
     _making = null;
     _model = null;
     notifyListeners();
@@ -657,8 +687,9 @@ class TldrDay extends ChangeNotifier {
             said = null;
           }
           if (_gone) return;
-          if (generation != _generation) continue;
+          if (generation != _generation || !_cards.any((c) => _summaryKey(c) == key)) continue;
           _summaries[key] = said;
+          SummarySync.instance.publish(SummaryKind.tldr, sentence.transcript(), said);
           // Still [_making] while another card waits for its sentence, so the card at the top doesn't blink.
           if (!_cards.any(_needsSentence)) _making = null;
           notifyListeners();
@@ -687,7 +718,7 @@ class TldrDay extends ChangeNotifier {
   }
 
   /// [c] is worth a sentence and has none for its messages as they stand.
-  bool _needsSentence(TldrCard c) => _worthSumming(c) && !_summaries.containsKey(_summaryKey(c));
+  bool _needsSentence(TldrCard c) => _worthSumming(c) && !_summaries.containsKey(_summaryKey(c)) && _desktopAnswer(c) == null;
 
   /// [c] wants replies and has none for its messages as they stand.
   bool _needsReplies(TldrCard c) => _wantsReplies(c) && !_replies.containsKey(_replyKey(c));
