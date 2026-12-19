@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render Uplink's 17 interface sounds and Android notification tones.
+"""Render experimental sounds under build/ without replacing the Satellite HUD recordings.
 
 Run python3 tool/render_ui_sounds.py from anywhere. Requires ffmpeg with libopus.
 Pass --reel path.wav for a listening copy, with every cue at its authored level.
@@ -13,8 +13,9 @@ import sys
 import wave
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = ROOT / 'assets/sounds'
-RAW = ROOT / 'android/app/src/main/res/raw'
+OUTPUT = ROOT / 'build/experimental-sounds'
+ASSETS = OUTPUT / 'sounds'
+RAW = OUTPUT / 'raw'
 RATE = 44100
 TAU = 2 * math.pi
 # D major pentatonic, expressed in semitones from concert A.
@@ -166,6 +167,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--reel', type=Path)
     args = parser.parse_args()
+    ASSETS.mkdir(parents=True, exist_ok=True)
+    RAW.mkdir(parents=True, exist_ok=True)
     cues = {name: cue.pcm() for name, cue in score()}
     for name, samples in cues.items():
         write(ASSETS / (name + '.wav'), samples)

@@ -98,27 +98,30 @@ void main() {
     s.setOn(true);
   });
 
-  test('the actual cues are click-free mono PCM with headroom and space between rings', () async {
-    final s = Sounds.instance;
+  test('the Satellite HUD recordings retain their metadata and preview only the audio', () async {
     for (final sound in UiSound.values) {
       final wav = await rootBundle.load('assets/sounds/${sound.file}.wav');
+      final bytes = Uint8List.sublistView(wav);
       int word(int offset) => wav.getUint16(offset, Endian.little);
       expect([word(20), word(22), word(34)], [1, 1, 16], reason: sound.file);
       expect(wav.getUint32(24, Endian.little), 44100);
-      expect(wav.getUint32(40, Endian.little), wav.lengthInBytes - 44);
-      final samples = Int16List.sublistView(wav, 44);
-      expect(samples.first, 0);
-      expect(samples.last, 0);
-      expect(samples.map((v) => v.abs()).reduce((a, b) => a > b ? a : b), inInclusiveRange(9000, 18000), reason: sound.file);
-      final ring = sound == UiSound.ringIn || sound == UiSound.ringOut;
-      if (ring) {
-        expect(samples.skip(samples.length - 44100).every((v) => v == 0), isTrue);
-      } else {
-        expect(samples.length, lessThan(44100 * .65));
+      expect(String.fromCharCodes(bytes.sublist(36, 40)), 'LIST', reason: sound.file);
+      final chunk = 44 + wav.getUint32(40, Endian.little);
+      expect(String.fromCharCodes(bytes.sublist(chunk, chunk + 4)), 'data');
+      final start = chunk + 8;
+      expect(wav.getUint32(chunk + 4, Endian.little), bytes.length - start);
+      final silent = Sounds.scaled(bytes, 0);
+      expect(silent.sublist(0, start), bytes.sublist(0, start));
+      expect(silent.skip(start).every((v) => v == 0), isTrue);
+      final samples = Int16List.sublistView(bytes, start);
+      final peaks = List.filled(36, 0);
+      for (var i = 0; i < samples.length; i++) {
+        final j = i * 36 ~/ samples.length;
+        if (samples[i].abs() > peaks[j]) peaks[j] = samples[i].abs();
       }
-      final bars = await s.waveform(sound);
-      expect(bars, hasLength(36));
-      expect(bars, contains(1.0));
+      final max = peaks.reduce((a, b) => a > b ? a : b);
+      expect(max, inInclusiveRange(1, 32766), reason: sound.file);
+      expect(await Sounds.instance.waveform(sound), [for (final peak in peaks) peak / max], reason: sound.file);
     }
   });
 

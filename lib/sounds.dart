@@ -8,7 +8,7 @@ import 'desktop/linux_sounds.dart';
 import 'platform_info.dart';
 import 'web/page_sound.dart';
 
-/// The 17 interface sounds, rendered by tool/render_ui_sounds.py. File names
+/// The 17 Satellite HUD interface sounds in assets/sounds/. File names
 /// are also preference keys, shared with Android's system notifications.
 enum UiSound {
   // Calls
@@ -164,11 +164,27 @@ class Sounds {
   Future<Uint8List> _load(UiSound sound) async =>
       _files[sound] ??= Uint8List.sublistView(await rootBundle.load('assets/sounds/${sound.file}.wav'));
 
-  /// The same 44.1 kHz mono PCM as playback, reduced to 36 peak values for
-  /// the preview rows. The renderer writes a canonical 44-byte WAV header.
+  /// The HUD recordings include a LIST chunk before the PCM samples. Only
+  /// the data chunk contributes to volume, waveform and preview duration.
+  static ByteData _pcm(Uint8List wav) {
+    final data = ByteData.sublistView(wav);
+    var at = 12;
+    while (at + 8 <= wav.length) {
+      final size = data.getUint32(at + 4, Endian.little);
+      final start = at + 8;
+      if (size > wav.length - start) break;
+      if (data.getUint32(at, Endian.big) == 0x64617461) { // "data"
+        return ByteData.sublistView(wav, start, start + size);
+      }
+      at = start + size + (size & 1);
+    }
+    throw const FormatException('Missing or truncated WAV data chunk');
+  }
+
+  /// 44.1 kHz mono PCM reduced to 36 peak values for the preview rows.
   Future<List<double>> waveform(UiSound sound) async {
     if (_peaks.containsKey(sound)) return _peaks[sound]!;
-    final data = ByteData.sublistView(await _load(sound), 44);
+    final data = _pcm(await _load(sound));
     final frames = data.lengthInBytes ~/ 2;
     const count = 36;
     final peaks = List.filled(count, 0);
@@ -204,7 +220,7 @@ class Sounds {
         }
       }
       if (preview && generation == _generation) {
-        _previewEnd = Timer(Duration(microseconds: (wav.length - 44) * 1000000 ~/ 88200), () => previewing.value = null);
+        _previewEnd = Timer(Duration(microseconds: _pcm(wav).lengthInBytes * 1000000 ~/ 88200), () => previewing.value = null);
       }
     } catch (_) {
       // No player on this device, or no file: the app goes on quietly.
@@ -220,21 +236,9 @@ class Sounds {
   static Uint8List scaled(Uint8List wav, double volume) {
     if (volume >= 0.999) return wav;
     final out = Uint8List.fromList(wav);
-    final data = ByteData.sublistView(out);
-    // The chunks after the header: scale only what is in "data".
-    var at = 12;
-    while (at + 8 <= out.length) {
-      final id = String.fromCharCodes(out.sublist(at, at + 4));
-      final size = data.getUint32(at + 4, Endian.little);
-      if (id == 'data') {
-        final end = (at + 8 + size).clamp(0, out.length);
-        for (var i = at + 8; i + 1 < end; i += 2) {
-          data.setInt16(i, (data.getInt16(i, Endian.little) * volume).round().clamp(-32768, 32767), Endian.little);
-        }
-        break;
-      }
-      // A chunk of odd length has a byte of padding after it.
-      at += 8 + size + (size & 1);
+    final data = _pcm(out);
+    for (var i = 0; i + 1 < data.lengthInBytes; i += 2) {
+      data.setInt16(i, (data.getInt16(i, Endian.little) * volume).round().clamp(-32768, 32767), Endian.little);
     }
     return out;
   }
