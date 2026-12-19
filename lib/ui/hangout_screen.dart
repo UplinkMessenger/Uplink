@@ -60,7 +60,8 @@ import '../reaction_usage.dart';
 import '../reactions.dart' show reactionChoices;
 import 'reaction_stickers.dart' show ReactionChips, ReactionPickRow;
 import 'circles/circle_welcome.dart' show CircleGreetLine, CircleSystemLine, CircleWelcomeCard, greetWords, waveWords, ReadOnlyAdminLine, ReadOnlyFoot;
-import 'circles/new_circle.dart' show circleNameInk, circlePeople;
+import 'circles/new_circle.dart' show circleNameInk, circlePeople, circleMemberActions;
+import 'circles/access_commands.dart';
 import 'circles/members_drawer.dart' show CircleMemberFace, showMembersDrawer;
 import 'circles/circle_paid.dart' show PaidCircleCard;
 import '../wallet/wallet.dart' show Wallet;
@@ -1985,12 +1986,27 @@ class _Message extends StatelessWidget {
   final ValueChanged<String>? onPerson;
 
   /// [child], pressed for [message]'s writer's profile card, with a hand over it on a computer.
-  Widget _toPerson(Widget child) {
+  void _personMenu(BuildContext context) {
+    final circles = Circles.instance;
+    final circle = circles.circleOf(room.channel);
+    if (circle != null && !room.channel.blend) {
+      final who = circles.sameAs(message.from);
+      final person = circlePeople(circle).where((p) => p.id == who).firstOrNull;
+      if (person != null) return circleMemberActions(context, circle, person);
+    }
+    onPerson?.call(message.from);
+  }
+
+  Widget _toPerson(BuildContext context, Widget child) {
     final on = onPerson;
     if (on == null || _assistant) return child;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => on(message.from), onSecondaryTap: () => on(message.from), child: Semantics(button: true, child: child)),
+    final menu = room.channel.circle == null ? null : () => _personMenu(context);
+    return MenuTarget(
+      open: menu, focusable: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => on(message.from), onSecondaryTap: menu == null ? () => on(message.from) : null, onLongPress: menu, child: Semantics(button: true, child: child)),
+      ),
     );
   }
 
@@ -2136,7 +2152,7 @@ class _Message extends StatelessWidget {
         first: first,
         last: last,
         at: DateTime.fromMillisecondsSinceEpoch(m.at),
-        face: (size) => _assistant ? ClaudeFace(size: size, assistant: _author!) : _toPerson(ChatFace(room: room, id: m.from, name: name, size: size)),
+        face: (size) => _assistant ? ClaudeFace(size: size, assistant: _author!) : _toPerson(context, ChatFace(room: room, id: m.from, name: name, size: size)),
         head: [
           // The name over a run's first bubble in its role's colour (the app's primary colour where the role has none),
           // by their role's colour alone (Matt, 2026-11-18: "Remove the crown icon just use role colors").
@@ -2150,7 +2166,7 @@ class _Message extends StatelessWidget {
                 // On their nameplate where they wear one, as in the members list (Matt, 2026-12-02: "The plate should
                 // also show in spaces chats").
                 Flexible(
-                  child: _toPerson(switch (_assistant ? '' : (room.wornBy(m.from).nameplate)) {
+                  child: _toPerson(context, switch (_assistant ? '' : (room.wornBy(m.from).nameplate)) {
                     final plate when plate.isNotEmpty && nameplateStyle(plate) != null =>
                       FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: NameTag(name, key: ValueKey('space-plate-${m.id}'), id: plate, style: pageText(t, t.fontSize('sm'), weight: 'semibold'))),
                     _ => Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: _assistant ? assistantColor(_author!) : (spaceNameInk(t, room, m.from) ?? t.color('app-accent')))),
@@ -2254,6 +2270,7 @@ extension on _Message {
       mentionsMe: mentionsMe,
       onMenu: menu,
       onPerson: onPerson == null || _assistant ? null : () => onPerson!(m.from),
+      onPersonMenu: onPerson == null || _assistant || room.channel.circle == null ? null : () => _personMenu(context),
       reactions: [for (final r in reacted) (emoji: r.emoji, count: r.count, mine: r.mine)],
       reactionsKey: ValueKey('reactions-${m.id}'),
       reactionWho: _whoReacted(reacted),
@@ -3436,6 +3453,50 @@ class SpaceComposerState extends State<SpaceComposer> {
   MentionQuery? _closedOn;
 
   bool _typing = false;
+  int _commandIndex = 0;
+  final _commandScroll = ScrollController();
+  bool get _circleInput => _editing == null && widget.room.channel.circle != null && !widget.room.channel.blend;
+  bool get _command => _circleInput && _text.text.startsWith('/') && !_text.text.startsWith('//');
+  String? _lastCommand;
+
+  List<CommandItem> get _commands {
+    final circles = widget.circles ?? Circles.instance;
+    final input = _text.text;
+    return accessCommands(context, circles, circles.circleOf(widget.room.channel), input, (next) {
+      _text.load(next, const []);
+      _focus.requestFocus();
+    }, () { if (mounted && input == _text.text) _text.clear(); });
+  }
+
+  void _pickCommand() {
+    if (_text.value.composing.isValid) return;
+    final items = _commands;
+    if (_commandIndex < items.length) items[_commandIndex].choose();
+  }
+
+  KeyEventResult _commandKey(KeyEvent event) {
+    if (event is! KeyDownEvent || _text.value.composing.isValid) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _text.clear();
+    } else if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
+      final count = _commands.length;
+      if (count > 0) {
+        setState(() => _commandIndex = (_commandIndex + (key == LogicalKeyboardKey.arrowUp ? -1 : 1)) % count);
+        if (_commandScroll.hasClients) {
+          final p = _commandScroll.position;
+          final top = _commandIndex * AccessSuggestions.extent;
+          final bottom = top + AccessSuggestions.extent - p.viewportDimension;
+          _commandScroll.jumpTo(p.pixels.clamp(bottom, top).clamp(0.0, p.maxScrollExtent));
+        }
+      }
+    } else if (key == LogicalKeyboardKey.tab || key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) {
+      _pickCommand();
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
 
   @override
   void initState() {
@@ -3454,9 +3515,18 @@ class SpaceComposerState extends State<SpaceComposer> {
     _text.addListener(() {
       final typing = _text.text.isNotEmpty;
       if (typing != _typing && mounted) setState(() => _typing = typing);
-      _findMentions();
+      final command = _command ? _text.text : null;
+      if (mounted && command != _lastCommand) {
+        if (_commandScroll.hasClients) _commandScroll.jumpTo(0);
+        setState(() {
+          _lastCommand = command;
+          _commandIndex = 0;
+          _query = null;
+        });
+      }
+      if (!_command) _findMentions();
       // Told to the room as typing (lib/typing.dart), but not while a message already sent is being changed.
-      if (!_restoringDraft) _typingOut.changed(_editing == null ? _text.text : '');
+      if (!_restoringDraft) _typingOut.changed(_editing == null && !_command ? _text.text : '');
     });
     if (widget.write) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3470,6 +3540,7 @@ class SpaceComposerState extends State<SpaceComposer> {
 
   @override
   void dispose() {
+    _commandScroll.dispose();
     _typingOut.dispose();
     _slowTimer?.cancel();
     _shortcodes.dispose();
@@ -3559,11 +3630,15 @@ class SpaceComposerState extends State<SpaceComposer> {
   /// Send: saves the message being edited, else sends the files picked with the words, else the words alone. Nothing
   /// goes while slow mode's wait is still running; the box is cleared only once the room has taken it.
   void _send() {
+    if (_command) return _pickCommand();
     _shortcodes.finishFaces();
+    final escaped = _circleInput && _text.text.startsWith('//');
+    final words = escaped ? _text.text.substring(1) : _text.text;
+    final mentions = escaped ? [for (final m in _text.mentions) m.moved(-1)] : _text.mentions;
     final room = widget.room;
     final editing = _editing;
     // What the automod would block here isn't sent or saved: said why, and the words kept to change.
-    final refused = _text.text.trim().isEmpty ? null : room.automodRefuses(_text.text);
+    final refused = _text.text.trim().isEmpty ? null : room.automodRefuses(words);
     if (refused != null) {
       toast(context, automodRefusalWords(refused), tone: GlacierToastTone.danger);
       return;
@@ -3580,7 +3655,7 @@ class SpaceComposerState extends State<SpaceComposer> {
         toast(context, 'Your role here can\'t send files.', tone: GlacierToastTone.danger);
         return;
       }
-      if (_queueMessage(() => room.sendFiles(List.of(_picked), _uploads, text: _text.text, mentions: _text.mentions, reply: _replying, thread: widget.thread) != null, files: _picked.length)) {
+      if (_queueMessage(() => room.sendFiles(List.of(_picked), _uploads, text: words, mentions: mentions, reply: _replying, thread: widget.thread) != null, files: _picked.length)) {
         setState(() {
           _picked.clear();
           _replying = null;
@@ -3590,7 +3665,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       return;
     }
     if (_text.text.trim().isEmpty) return;
-    if (_queueMessage(() => room.send(_text.text, mentions: _text.mentions, reply: _replying, thread: widget.thread))) {
+    if (_queueMessage(() => room.send(words, mentions: mentions, reply: _replying, thread: widget.thread))) {
       if (room.heldOwn.isNotEmpty && room.messages.isNotEmpty && room.heldOwn.contains(room.messages.last.id)) toast(context, 'Sent, and held for a moderator: others see it once they let it through.'.t);
       _text.clear();
       if (_replying != null) setState(() => _replying = null);
@@ -3683,6 +3758,7 @@ class SpaceComposerState extends State<SpaceComposer> {
 
   /// The box's keys: Escape out of editing, the mention list's own keys while it is open, and Enter otherwise.
   KeyEventResult _mentionKeys(FocusNode node, KeyEvent e) {
+    if (_command) return _commandKey(e);
     // Escape stops editing a message, its words given back.
     if (_editing != null && _query == null && !_shortcodes.open && e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
       _stopEditing();
@@ -3877,14 +3953,14 @@ class SpaceComposerState extends State<SpaceComposer> {
           // An edit is saved whenever, slow mode or not: it is no new message.
           onSend: _editing != null
               ? (_text.text.trim().isEmpty && _editing!.files.isEmpty ? null : _send)
-              : (_text.text.trim().isEmpty && _picked.isEmpty) || waiting
+              : (_text.text.trim().isEmpty && _picked.isEmpty) || (waiting && !_command)
                   ? null
                   : _send,
           emoji: Sms.remote,
           onEmoji: _emoji,
           // Send later (lib/ui/schedule_ui.dart): words alone; mentions go as plain words then. To the space's own
           // chat only: a message kept for later is sent as one of the space's, in no thread.
-          onSendMenu: _editing != null || widget.thread != null || _replying != null || _picked.isNotEmpty || !room.mayWrite || _text.text.trim().isEmpty
+          onSendMenu: _command || _editing != null || widget.thread != null || _replying != null || _picked.isNotEmpty || !room.mayWrite || _text.text.trim().isEmpty
               ? null
               : () {
                   openSendMenu(context, to: schedule, text: _text.text, onScheduled: _text.clear);
@@ -3906,11 +3982,13 @@ class SpaceComposerState extends State<SpaceComposer> {
         return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // Who an "@…" being written finds, over the box (Matt, 2026-11-19: "Add mentions support to spaces
           // and circles with the @user prefix").
-          if (_query != null && _found.isNotEmpty)
+          if (_command)
+            AccessSuggestions(items: _commands, index: _commandIndex, close: _text.clear, controller: _commandScroll)
+          else if (_query != null && _found.isNotEmpty)
             MentionSuggestions(people: _found, chosen: _chosen, onPick: _pickMention, inkOf: (p) => spaceNameInk(t, widget.room, p.id)),
-          EmojiSuggestions(suggester: _shortcodes),
+          if (!_command) EmojiSuggestions(suggester: _shortcodes),
           SyncedDraft(chat: 'space:${widget.room.channel.chatRoom}:${widget.thread ?? ''}', controller: _text,
-            editing: () => _editing != null, restore: (text) {
+            editing: () => _editing != null || _command, restore: (text) {
               _restoringDraft = true;
               try {
                 _text.load(text, const []);

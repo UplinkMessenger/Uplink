@@ -31,7 +31,7 @@ import '../../voice/channels.dart' show Voice;
 import '../boned.dart';
 import '../command_palette.dart' show ChatSearch;
 import '../shell.dart' show AppShell;
-import '../common.dart' show Avatar, GhostPage, panelAlignment, showPanel;
+import '../common.dart' show Avatar, GhostPage, IconTap, MenuTarget, panelAlignment, showPanel;
 import '../dialup/bevel.dart';
 import '../verified_badge.dart';
 import '../drawer_head.dart';
@@ -340,11 +340,14 @@ class _RosterState extends State<_Roster> {
         for (final p in people) {
           void open() => circlePersonMenu(context, c, p);
           openFirst ??= open;
-          children.add(CircleMemberRow(
+          void actions() => circleMemberActions(context, c, p);
+          children.add(MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
             key: ValueKey('circle-member-${p.id}'),
             person: p,
+            background: close == null ? null : _asideColor(t),
             onPress: open,
-          ));
+            onMenu: actions,
+          )));
         }
       }
     }
@@ -527,7 +530,9 @@ class _VoiceMark extends StatelessWidget {
 }
 
 class CircleMemberRow extends StatelessWidget {
-  const CircleMemberRow({super.key, required this.person, required this.onPress});
+  const CircleMemberRow({super.key, required this.person, required this.onPress, this.background, this.onMenu});
+  final Color? background;
+  final VoidCallback? onMenu;
   final CirclePerson person;
   final VoidCallback onPress;
 
@@ -540,7 +545,7 @@ class CircleMemberRow extends StatelessWidget {
     final p = person;
     final face = t.lenOf('2.1875rem');
     final dot = Avatar.dotInListOn(face), dotAt = Avatar.dotAt(face, dot);
-    final ground = t.color(t.graphite ? 'app-graphite-aside' : 'app-paper-2');
+    final ground = background ?? t.color('app-paper-2');
     final bevel = isBevelChrome(t);
     final quiet = bevel ? DialupColors.of(t).inkSoft : t.color('app-ink-3');
     final roleInk = circleRoleInk(t, p);
@@ -549,7 +554,7 @@ class CircleMemberRow extends StatelessWidget {
     final statusIcon = p.voice != null ? LucideMore.headphones : p.here && p.status.isNotEmpty ? Lucide.messageSquare : null;
     return GlacierPressable(
       onPressed: onPress,
-      onLongPress: onPress,
+      onLongPress: onMenu ?? onPress,
       semanticLabel: [p.name, if (p.owner) 'Owner'.t, if (p.here && (p.voice != null || p.status.isNotEmpty)) 'Online'.t, status].join(', '),
       builder: (context, state) {
         final highlight = state.hovered || state.pressed ? t.color('app-paper-3') : null;
@@ -635,8 +640,15 @@ class CircleMemberRow extends StatelessWidget {
             ),
             if (p.voice != null)
               Padding(padding: const EdgeInsetsDirectional.only(start: 6), child: _VoiceMark(p))
-            else if (state.hovered)
-              AppIcon(Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight, size: 15, color: quiet, wash: false),
+            else
+              SizedBox.square(
+                dimension: onMenu != null ? 28 : 15,
+                child: state.hovered || state.focused
+                    ? onMenu != null
+                        ? IconTap(icon: Lucide.ellipsis, size: 16, box: 28, label: 'Actions for ${p.name}', onPressed: onMenu)
+                        : AppIcon(Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight, size: 15, color: quiet, wash: false)
+                    : null,
+              ),
           ]),
         );
       },
@@ -666,7 +678,7 @@ class CircleMembersAside extends StatelessWidget {
       label: 'Members'.t,
       child: isBevelChrome(t)
           ? Bevel(child: body)
-          : ColoredBox(key: const ValueKey('circle-members-aside'), color: t.color(t.graphite ? 'app-graphite-aside' : t.isDark ? 'glacier-bg' : 'app-paper-2'), child: body),
+          : ColoredBox(key: const ValueKey('circle-members-aside'), color: _asideColor(t), child: body),
     );
   }
 }
@@ -745,3 +757,5 @@ class CircleMemberFace extends StatelessWidget {
     );
   }
 }
+
+Color _asideColor(Tokens t) => t.color(t.graphite ? 'app-graphite-aside' : t.isDark ? 'glacier-bg' : 'app-paper-2');

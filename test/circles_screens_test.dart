@@ -293,6 +293,10 @@ void main() {
     await settle(tester);
     await tester.ensureVisible(find.byKey(const ValueKey('role-perm-s')));
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('role-perm-s')), matching: find.byType(GlacierSwitch)));
+    await settle(tester);
+    expect(Circles.instance.bySeed(c.seed)!.manifest.roles.single.perms, isEmpty, reason: 'Admin permissions require owner review');
+    await tester.tap(find.text('Apply changes'));
+    await settle(tester);
     await _until(tester, () => Circles.instance.bySeed(c.seed)!.manifest.roles.single.perms.contains(CirclePerm.spaces));
     expect(Circles.instance.bySeed(c.seed)!.manifest.roles.single.perms, {CirclePerm.spaces});
     await tester.tap(find.byKey(const ValueKey('circle-settings-tab-members')));

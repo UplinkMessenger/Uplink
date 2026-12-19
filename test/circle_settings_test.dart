@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -194,6 +195,49 @@ void main() {
     await tester.pump();
     expect(value, PermOverride.deny, reason: 'it stops at the end');
     semantics.dispose();
+  });
+
+  testWidgets('permission matrix reviews and applies a cell, with paged columns on a phone', (tester) async {
+    final cast = _Cast();
+    final c = await join(tester, cast);
+    final page = CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.roles);
+    await pump(tester, page, size: const Size(390, 850));
+    final cell = find.byKey(ValueKey('grant-circle-role-${cast.mods.id}-f'));
+    await tap(tester, cell);
+    bool granted() => Circles.instance.bySeed(c.seed)!.manifest.roles.firstWhere((r) => r.id == cast.mods.id).perms.contains(CirclePerm.files);
+    expect(granted(), isFalse);
+    await tap(tester, find.text('Cancel').first);
+    expect(granted(), isFalse);
+    await tap(tester, cell);
+    await tap(tester, find.text('Apply changes'));
+    await _until(tester, granted);
+    expect(granted(), isTrue);
+    await pump(tester, page, size: const Size(320, 710));
+    await tap(tester, find.text('Admin').first);
+    expect(find.byKey(ValueKey('grant-circle-role-${cast.mods.id}-r')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('member actions and bulk role changes share the review flow', (tester) async {
+    final cast = _Cast();
+    final c = await join(tester, cast);
+    await pump(tester, CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.members), size: const Size(1180, 1050));
+    expect(find.byKey(ValueKey('member-menu-${cast.sam}')), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('circle-person-${cast.sam}')), buttons: kSecondaryButton);
+    await settle(tester);
+    await tap(tester, find.text('Promote'));
+    await tap(tester, find.text('Moderators').last);
+    await tap(tester, find.text('Apply changes'));
+    await _until(tester, () => Circles.instance.bySeed(c.seed)!.manifest.rolesOf(cast.sam).first.id == cast.mods.id);
+    await settle(tester);
+    for (final id in [cast.sam, cast.theo]) {
+      await tap(tester, find.byKey(ValueKey('select-member-$id')));
+    }
+    await tap(tester, find.text('Add role'));
+    await tap(tester, find.text('Guests').last);
+    await tap(tester, find.text('Apply changes'));
+    await _until(tester, () => Circles.instance.bySeed(c.seed)!.manifest.holdersOf(cast.guests.id) == 3);
+    expect(Circles.instance.bySeed(c.seed)!.manifest.holdersOf(cast.guests.id), 3);
   });
 
   testWidgets('roles in their order: one dragged by its handle, one moved down from its menu; everyone stays last', (tester) async {

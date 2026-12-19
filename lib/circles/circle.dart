@@ -596,7 +596,7 @@ class CircleManifest {
   /// Whether [by] may put [id] out: the owner anyone but themselves; an admin anyone neither the owner nor an admin.
   bool mayRemove(String by, String id) {
     if (id.isEmpty || by == id || id == ownerId || !canSign(by)) return false;
-    return by == ownerId || !granted(id);
+    return by == ownerId || (!granted(id) && rankOf(by) < rankOf(id));
   }
 
   /// The newest epoch of the circle's key its owner or an admin has made (`ke`; GMFB-26, lib/circles/circle_keys.dart):
@@ -616,14 +616,50 @@ class CircleManifest {
   /// The next version's fields with [id] kicked at [at].
   Map<String, Object?> withKicked(String id, int at) {
     final now = {...kicked, id: at};
-    return {...extra, 'kk': Map.fromEntries(now.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))};
+    return {...withoutDirectAccess(member: id), 'kk': Map.fromEntries(now.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))};
   }
 
   /// The next version's fields with [id] put out ([removed]), or let back ([back]).
   Map<String, Object?> withRemoved(String id, {bool back = false}) {
     final now = {...removed};
     back ? now.remove(id) : now.add(id);
-    return {...extra, 'rm': [...now]..sort()};
+    return {...(back ? extra : withoutDirectAccess(member: id)), 'rm': [...now]..sort()};
+  }
+
+  /// Positive grants scoped to a single space. Older readers preserve this
+  /// extension but ignore its grants. Never interpret a signing permission here.
+  Set<CirclePerm> directAccess(String member, CircleSpace space) {
+    final all = extra['mg1'];
+    final per = all is Map ? all[space.seed] : null;
+    final letters = per is Map ? per[member] : null;
+    if (letters is! String || space.isBlend) return const {};
+    return {for (final p in CirclePerm.inSpace(space.kind)) if (!p.signs && letters.contains(p.wire)) p};
+  }
+
+  Map<String, Object?> withDirectAccess(String member, CircleSpace space, CirclePerm perm, bool give) {
+    if (perm.signs || space.isBlend || !CirclePerm.inSpace(space.kind).contains(perm)) return extra;
+    final all = extra['mg1'];
+    final per = all is Map ? all[space.seed] : null;
+    final old = per is Map ? per[member] : null;
+    final letters = (old is String ? old : '').replaceAll(perm.wire, '') + (give ? perm.wire : '');
+    final next = {if (per is Map) ...per}..remove(member);
+    if (letters.isNotEmpty) next[member] = letters;
+    final updated = {if (all is Map) ...all}..remove(space.seed);
+    if (next.isNotEmpty) updated[space.seed] = next;
+    return {...extra}..remove('mg1')..addAll({if (updated.isNotEmpty) 'mg1': updated});
+  }
+
+  Map<String, Object?> withoutDirectAccess({String? member, String? space, Map<String, Object?>? from}) {
+    final fields = from ?? extra;
+    final all = fields['mg1'];
+    if (all is! Map) return fields;
+    final updated = <String, Object?>{};
+    for (final e in all.entries) {
+      if (e.key == space || e.value is! Map) continue;
+      final per = {...e.value as Map}..remove(member);
+      if (per.isNotEmpty) updated['${e.key}'] = per;
+    }
+    return {...fields}..remove('mg1')..addAll({if (updated.isNotEmpty) 'mg1': updated});
   }
 
   /// The next version's fields of roles: [roles], [assignments] and [everyone] in place of these.
@@ -765,9 +801,9 @@ class CircleManifest {
   /// the circle, its spaces or roles), is never held back by a space: they could take the override away themselves.
   Set<CirclePerm> permsIn(String id, String spaceSeed) {
     final base = permsOf(id);
-    if (id.isEmpty || canSign(id)) return base;
+    if (id.isEmpty || removed.contains(id) || canSign(id)) return base;
     final space = spaces.where((s) => s.seed == spaceSeed).firstOrNull;
-    final out = _overridden(id, space, base);
+    final out = {..._overridden(id, space, base), if (space != null) ...directAccess(id, space)};
     // An admins-only space's call is for those who may sign the manifest, whatever a role or override says of it.
     return space != null && space.adminsOnly ? ({...out}..remove(CirclePerm.voice)) : out;
   }

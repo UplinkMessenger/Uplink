@@ -114,6 +114,74 @@ Future<void> _fonts() async {
 }
 
 void main() {
+  group('Circle access changes', () {
+    final owner = NetKeys.generate(), first = NetKeys.generate(), second = NetKeys.generate();
+    late Circles circles;
+    late String seed;
+    Circle current() => circles.bySeed(seed)!;
+    final high = CircleRole.make('Hosts', perms: {CirclePerm.write});
+    final low = CircleRole.make('Members');
+    final badge = CircleRole.make('Founders');
+    final admin = CircleRole.make('Admin', perms: {CirclePerm.roles});
+
+    setUp(() async {
+      circles = Circles.forTest(signer: KeysSigner(owner), route: _Route(_Hub(), owner.id));
+      seed = (await circles.make(name: 'Circle'))!.seed;
+      circles.noteSeen(current(), {first.id: 'Sam', second.id: 'Lee'});
+      for (final role in [admin, high, low, badge]) {
+        expect(await circles.saveRole(current(), role), isTrue);
+      }
+    });
+    tearDown(() => circles.clear());
+
+    test('batch changes are atomic, rank moves keep badges, stale and elevated actions are refused', () async {
+      final old = current();
+      final both = {first.id, second.id};
+      expect(await circles.changeMemberRoles(old, both, RoleAction.add, low.id), isTrue);
+      expect(await circles.changeMemberRoles(old, both, RoleAction.remove, low.id), isFalse);
+      expect(await circles.changeMemberRoles(current(), both, RoleAction.add, badge.id), isTrue);
+      expect(await circles.changeMemberRoles(current(), both, RoleAction.promote, admin.id), isFalse);
+      expect(await circles.changeMemberRoles(current(), {first.id, owner.id}, RoleAction.promote, high.id), isFalse);
+      expect(current().manifest.roleAssignments[first.id], [low.id, badge.id]);
+      expect(await circles.changeMemberRoles(current(), both, RoleAction.promote, high.id), isTrue);
+      expect(current().manifest.roleAssignments[second.id], [high.id, badge.id]);
+      expect(await circles.changeMemberRoles(current(), both, RoleAction.demote, low.id), isTrue);
+      expect(current().manifest.roleAssignments[first.id], [low.id, badge.id]);
+      expect(await circles.changeMemberRoles(current(), both, RoleAction.demote, CircleManifest.everyoneId), isFalse);
+      expect(await circles.changeMemberRoles(current(), both, RoleAction.remove, low.id), isTrue);
+      expect(await circles.changeMemberRoles(current(), both, RoleAction.demote, CircleManifest.everyoneId), isTrue);
+      expect(current().manifest.roleAssignments, isEmpty);
+    });
+
+    test('direct nodes are signed, space-local, reversible and subordinate to hard gates', () async {
+      final chat = current().spaces.firstWhere((s) => s.kind == SpaceKind.text);
+      final voice = current().spaces.firstWhere((s) => s.kind == SpaceKind.voice);
+      const write = CirclePerm.write;
+      expect(await circles.setEveryone(current(), {}), isTrue);
+      expect(await circles.changeNode(current(), first.id, chat.seed, CirclePerm.roles, give: true), isFalse);
+      expect(await circles.changeNode(current(), first.id, chat.seed, CirclePerm.voice, give: true), isFalse);
+      expect(await circles.changeNode(current(), owner.id, chat.seed, write, give: true), isFalse);
+      expect(await circles.changeNode(current(), 'unknown', chat.seed, write, give: true), isFalse);
+      expect(await circles.setOverride(current(), chat.seed, CircleManifest.everyoneId, write, PermOverride.deny), isTrue);
+      expect(await circles.changeNode(current(), first.id, chat.seed, write, give: true), isTrue);
+      final m = CircleManifest.fromJson(current().manifest.toJson())!;
+      expect(m.isSigned, isTrue);
+      expect(m.permsIn(first.id, chat.seed), contains(write));
+      expect(m.permsIn(first.id, voice.seed), isNot(contains(write)));
+      expect(m.permsIn(second.id, chat.seed), isNot(contains(write)));
+      expect(m.next(extra: m.withKicked(first.id, 1)).directAccess(first.id, chat), isEmpty);
+      expect(m.next(extra: m.withRemoved(first.id)).directAccess(first.id, chat), isEmpty);
+      final locked = voice.copyWith(extra: {'adm': true});
+      final forged = m.next(spaces: [locked], extra: {...m.extra, 'mg1': {voice.seed: {first.id: 'vrcs'}}});
+      expect(forged.permsIn(first.id, voice.seed), isEmpty);
+      expect(await circles.changeNode(current(), first.id, chat.seed, write, give: false), isTrue);
+      expect(current().manifest.permsIn(first.id, chat.seed), isNot(contains(write)));
+      expect(await circles.changeNode(current(), first.id, chat.seed, write, give: true), isTrue);
+      expect(await circles.removeSpace(current(), chat.seed), isTrue);
+      expect(current().manifest.extra.containsKey('mg1'), isFalse);
+    });
+  });
+
   group('space kinds', () {
     test('a space from before kinds is a voice space; kinds go round its JSON and its link', () {
       final old = VoiceChannel.fromJson({'s': 'a' * 64, 'n': 'Old'})!;

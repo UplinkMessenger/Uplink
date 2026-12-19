@@ -18,7 +18,7 @@ import 'package:glacier/glacier.dart';
 import '../kit/graphite.dart';
 import '../kit/picture_decode.dart';
 import '../kit/settings_type.dart';
-import 'common.dart' show messageWhen;
+import 'common.dart' show MenuTarget, messageWhen;
 import 'skeleton.dart' show SkeletonPicture;
 import 'cosmetics_ui.dart' show NameEffectText;
 import 'dialup/bevel.dart' show isBevelChrome;
@@ -47,6 +47,7 @@ class FlatLine extends StatelessWidget {
     this.mentionsMe = false,
     this.onMenu,
     this.onPerson,
+    this.onPersonMenu,
     this.reactions = const [],
     this.reactionsKey,
     this.reactionWho = const {},
@@ -92,6 +93,7 @@ class FlatLine extends StatelessWidget {
 
   /// Their face or name pressed: their profile card.
   final VoidCallback? onPerson;
+  final VoidCallback? onPersonMenu;
 
   /// Its reactions, as pills under what was said, as Discord and Slack show them ([ReactionChips]): pressed, yours goes
   /// on or off ([onReact], else the message's menu, [onMenu]); [onAddReaction] the pill with a plus. They were stickers
@@ -125,9 +127,12 @@ class FlatLine extends StatelessWidget {
   Widget _toPerson(Widget child) {
     final on = onPerson;
     if (on == null) return child;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: on, onSecondaryTap: on, child: Semantics(button: true, child: child)),
+    return MenuTarget(
+      open: onPersonMenu, focusable: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: on, onSecondaryTap: onPersonMenu == null ? on : null, onLongPress: onPersonMenu, child: Semantics(button: true, child: child)),
+      ),
     );
   }
 

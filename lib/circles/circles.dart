@@ -59,6 +59,7 @@ export 'circle.dart';
 export 'circle_keys.dart';
 
 part 'blends.dart';
+part 'access.dart';
 part 'circle_relays.dart';
 
 /// Someone who has come into a circle (Circles.joined): its id, and the name they gave ('' where none).
@@ -978,7 +979,8 @@ class Circles extends ChangeNotifier {
     if (space.blendHost != null && !await blends.disable(c, seed)) return false;
     return _publish(bySeed(c.seed) ?? c, (m) {
       final left = [for (final s in m.spaces) if (s.seed != seed) s];
-      return m.next(spaces: left, extra: m.overrides.containsKey(seed) ? m.withOverrides(m.overrides, spaces: left) : null);
+      final extra = m.withOverrides(m.overrides, spaces: left);
+      return m.next(spaces: left, extra: m.withoutDirectAccess(space: seed, from: extra));
     });
   }
 
@@ -1057,7 +1059,7 @@ class Circles extends ChangeNotifier {
   /// (Voice.carryOver).
   Future<bool> grantAdmin(Circle c, String id, {bool on = true, NetSigner? as}) async {
     final s = as ?? signer;
-    if (s == null || s.id != c.manifest.ownerId) return false;
+    if (s == null || s.id != c.manifest.ownerId || (on && isOut(c, id))) return false;
     final have = bySeed(c.seed) ?? c;
     final grants = {...have.manifest.adminGrants};
     if (on) {
@@ -1069,7 +1071,8 @@ class Circles extends ChangeNotifier {
     // list, so a removed admin's manifests (however high they numbered them) lose to this one, for new joiners too.
     final gv = have.manifest.grantsVersion + 1;
     final gs = NetCrypto.hex(await s.sign(CircleManifest.grantsMessage(c.owner, gv, grants)));
-    final ok = await _publish(c, (m) => m.next(adminGrants: grants, grantsVersion: gv, grantsSig: gs, restart: true), as: as);
+    if (!currentAccess(have)) return false;
+    final ok = await _publish(have, (m) => m.next(adminGrants: grants, grantsVersion: gv, grantsSig: gs, restart: true), as: as);
     // An admin made not one who made the circle's newest key: a member who comes later won't take their header (it is
     // judged as it is taken), so the owner makes a new key, which everyone takes (B1).
     if (ok && !on && keys?.newest(c.seed)?.by == id) await rotateKey(bySeed(c.seed) ?? c);
@@ -1113,45 +1116,43 @@ class Circles extends ChangeNotifier {
     if (!can(have, CirclePerm.roles) || role.name.trim().isEmpty || !mayManageRole(have, role.id)) return false;
     final before = have.manifest.roles.where((r) => r.id == role.id).firstOrNull;
     final isOwner = signer?.id == have.manifest.ownerId;
-    if (!isOwner && role.signs && !(before?.signs ?? false)) return false;
+    if (!isOwner && (role.signs || (before?.signs ?? false) || !myPerms(have).containsAll(role.perms.difference(before?.perms ?? const {})))) return false;
     final roles = before == null ? [...have.manifest.roles, role] : [for (final r in have.manifest.roles) r.id == role.id ? role : r];
     if (roles.length > circleRolesMax) return false;
     final holders = [for (final e in have.manifest.roleAssignments.entries) if (e.value.contains(role.id)) e.key];
-    final ok = await _publish(have, (m) => m.next(extra: m.withRoles(roles: roles)));
-    if (ok) await _grantsFor(have, holders);
-    return ok;
+    return _publishRoles(have, holders, (m) => m.next(extra: m.withRoles(roles: roles)));
   }
 
   /// Takes [roleId] out of [c], and from everyone who had it.
   Future<bool> deleteRole(Circle c, String roleId) async {
     final have = bySeed(c.seed) ?? c;
     if (!can(have, CirclePerm.roles) || !mayManageRole(have, roleId)) return false;
+    if (signer?.id != have.manifest.ownerId && have.manifest.roles.any((r) => r.id == roleId && r.signs)) return false;
     final holders = [for (final e in have.manifest.roleAssignments.entries) if (e.value.contains(roleId)) e.key];
-    final ok = await _publish(have, (m) {
+    return _publishRoles(have, holders, (m) {
       final left = [for (final r in m.roles) if (r.id != roleId) r];
       final roles = m.withRoles(roles: left, assignments: {for (final e in m.roleAssignments.entries) e.key: [for (final id in e.value) if (id != roleId) id]});
       // What each space said of it goes with it.
       final spoke = m.overrides.values.any((per) => per.containsKey(roleId));
       return m.next(extra: spoke ? CircleManifest(owner: m.owner, name: m.name, spaces: m.spaces, extra: roles).withOverrides(m.overrides, roles: left) : roles);
     });
-    if (ok) await _grantsFor(have, holders);
-    return ok;
   }
 
   /// Gives [member] exactly [roleIds] in [c] (none takes every role away). Each role given or taken away must be under
   /// this install's own highest (the owner's: any).
   Future<bool> setRolesOf(Circle c, String member, List<String> roleIds) async {
     final have = bySeed(c.seed) ?? c;
-    if (!can(have, CirclePerm.roles) || member == have.manifest.ownerId) return false;
+    if (!canEditMember(have, member) || roleIds.any((id) => !have.manifest.roles.any((r) => r.id == id))) return false;
     final isOwner = signer?.id == have.manifest.ownerId;
     final giving = [for (final r in have.manifest.roles) if (roleIds.contains(r.id)) r];
     final had = have.manifest.rolesOf(member);
     final changed = {...giving.map((r) => r.id)}.difference({...had.map((r) => r.id)}).union({...had.map((r) => r.id)}.difference({...giving.map((r) => r.id)}));
     if (changed.any((id) => !mayManageRole(have, id))) return false;
-    if (!isOwner && giving.any((r) => r.signs) != had.any((r) => r.signs)) return false;
-    final ok = await _publish(have, (m) => m.next(extra: m.withRoles(assignments: {...m.roleAssignments, member: [for (final r in giving) r.id]})));
-    if (ok) await _grantsFor(have, [member]);
-    return ok;
+    if (!isOwner && (have.manifest.granted(member) || had.any((r) => r.signs) ||
+        giving.any((r) => r.signs || (changed.contains(r.id) && !myPerms(have).containsAll(r.perms))))) {
+      return false;
+    }
+    return _publishRoles(have, [member], (m) => m.next(extra: m.withRoles(assignments: {...m.roleAssignments, member: [for (final r in giving) r.id]})));
   }
 
   /// Puts [c]'s roles in the [order] given (their ids, highest first; Matt, 2026-11-18: "permission hierarchy"). Only
@@ -1218,26 +1219,40 @@ class Circles extends ChangeNotifier {
   /// whoever may manage roles.
   Future<bool> setEveryone(Circle c, Set<CirclePerm> perms) {
     final have = bySeed(c.seed) ?? c;
-    if (!can(have, CirclePerm.roles)) return Future.value(false);
+    if (!can(have, CirclePerm.roles) || !myPerms(have).containsAll(perms.difference(have.manifest.everyone))) return Future.value(false);
     return _publish(have, (m) => m.next(extra: m.withRoles(everyone: {for (final p in perms) if (!p.signs) p})));
   }
 
-  /// The owner's admin grant for each of [ids], whose roles just changed, as their roles now ask: given where a role can
-  /// change things, taken back where none does. Someone given roles is governed by them from then on; an admin made by
-  /// hand and never given a role is not among [ids], and is left as they are.
-  Future<void> _grantsFor(Circle c, List<String> ids) async {
-    if (signer?.id != (bySeed(c.seed) ?? c).manifest.ownerId) return;
+  /// A signing role and its owner's grant must arrive together. Publishing
+  /// them separately could leave a demoted member with full admin access
+  /// if the second publication failed or another edit intervened.
+  Future<bool> _publishRoles(Circle c, List<String> ids, CircleManifest Function(CircleManifest) change) async {
+    final s = signer;
+    final m = c.manifest;
+    if (s == null || s.id != m.ownerId || ids.isEmpty) return _publish(c, change);
+    final next = change(m);
+    final grants = {...m.adminGrants};
+    var changed = false;
+    var rotate = false;
     for (final id in ids) {
-      final m = (bySeed(c.seed) ?? c).manifest;
-      final mine = m.rolesOf(id);
-      final needs = mine.any((r) => r.signs);
-      final has = m.granted(id);
-      if (needs && !has) {
-        await grantAdmin(c, id);
-      } else if (!needs && has) {
-        await grantAdmin(c, id, on: false);
+      final needs = next.rolesOf(id).any((r) => r.signs);
+      if (needs == m.granted(id)) continue;
+      changed = true;
+      if (needs) {
+        if (isOut(c, id)) return false;
+        grants[id] = NetCrypto.hex(await s.sign(CircleManifest.grantMessage(c.owner, id)));
+      } else {
+        grants.remove(id);
+        if (keys?.newest(c.seed)?.by == id) rotate = true;
       }
     }
+    if (!changed) return _publish(c, (_) => next);
+    final gv = m.grantsVersion + 1;
+    final gs = NetCrypto.hex(await s.sign(CircleManifest.grantsMessage(c.owner, gv, grants)));
+    if (!currentAccess(c) || signer?.id != s.id) return false;
+    final ok = await _publish(c, (_) => next.next(adminGrants: grants, grantsVersion: gv, grantsSig: gs, restart: true));
+    if (ok && rotate) await rotateKey(bySeed(c.seed) ?? c);
+    return ok;
   }
 
   /// [c]'s next manifest, made by [change], signed here, taken, and said to the circle and the phone. Refused (false)
@@ -1258,7 +1273,7 @@ class Circles extends ChangeNotifier {
       draft = draft.next(grantsVersion: gv, grantsSig: gs, restart: true);
     }
     final signed = await draft.signedBy(s.id, s.publicKey, s.sign);
-    if (!signed.fitsAPacket) return false;
+    if (!signed.fitsAPacket || bySeed(have.seed)?.manifest.raw != have.manifest.raw) return false;
     final next = _merge(have, signed);
     if (next == null) return false;
     _put(next);

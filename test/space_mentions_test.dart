@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/mentions.dart';
+import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage, UnreadBadge;
@@ -78,6 +79,71 @@ Future<void> _type(WidgetTester tester, String words) async {
 }
 
 void main() {
+  testWidgets('Circle commands stay private, complete by keyboard and require review', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (:room, :route) = _room();
+    final keys = NetKeys.generate();
+    final circles = Circles.instance;
+    circles.signerOverride = KeysSigner(keys);
+    addTearDown(() async {
+      circles.signerOverride = null;
+      await circles.clear();
+    });
+    final space = CircleSpace(seed: room.channel.seed, name: 'General', kind: SpaceKind.text);
+    final owner = NetCrypto.hex(keys.public);
+    final base = CircleManifest(owner: owner, version: 1, name: 'Test', spaces: [space]);
+    final m = await tester.runAsync(() => base.next(extra: base.withRoles(
+      roles: [CircleRole.make('Hosts'), CircleRole.make('Guests')], everyone: {CirclePerm.write},
+    )).signedBy(keys.id, keys.public, KeysSigner(keys).sign));
+    final c = Circle(seed: room.channel.circle!, owner: owner, manifest: m!, mine: true);
+    circles.join(c);
+    circles.noteSeen(c, {_maya: 'Maya', _kevin: 'Kevin'});
+    await room.open();
+    await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'space-commands');
+    Future<void> enter() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+    await _type(tester, '/');
+    expect(find.byKey(const ValueKey('circle-commands')), findsOneWidget);
+    await enter();
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, '/promote ');
+    await _type(tester, '/unknown');
+    await enter();
+    await _type(tester, '/grant @maya files.share');
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await tester.pump();
+    expect(circles.bySeed(c.seed)!.manifest.directAccess(_maya, space), isEmpty);
+    await _type(tester, '/grant @maya files.share #general');
+    await enter();
+    expect(circles.bySeed(c.seed)!.manifest.directAccess(_maya, space), isEmpty);
+    await tester.tap(find.text('Grant permission'));
+    await tester.pumpAndSettle();
+    expect(circles.bySeed(c.seed)!.manifest.directAccess(_maya, space), contains(CirclePerm.files));
+    for (final command in ['/promote @maya hosts', '/demote @maya guests']) {
+      await _type(tester, command);
+      await enter();
+      await tester.tap(find.text('Apply changes'));
+      await tester.pumpAndSettle();
+      expect(circles.bySeed(c.seed)!.manifest.rolesOf(_maya).single.name.toLowerCase(), command.split(' ').last);
+    }
+    await _type(tester, '/revoke @maya files.share #general');
+    await enter();
+    await tester.tap(find.text('Revoke direct grant'));
+    await tester.pumpAndSettle();
+    expect(circles.bySeed(c.seed)!.manifest.directAccess(_maya, space), isEmpty);
+    circles.noteSeen(c, {'other': 'Maya'});
+    await _type(tester, '/promote @maya hosts');
+    await enter();
+    expect(find.text('Apply changes'), findsNothing, reason: 'ambiguous name');
+    expect(route.said.where((e) => e['t'] == 'msg'), isEmpty);
+    await _type(tester, '//hello');
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await tester.pump();
+    expect(route.said.lastWhere((e) => e['t'] == 'msg')['x'], '/hello');
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   for (final circle in [true, false]) {
     testWidgets('"@" offers the people who wrote, the one picked goes in as @Name and is sent with who it means (${circle ? 'a circle\'s channel' : 'bubbles'})', (tester) async {
       final h = await SpaceHarness.load(tester);
