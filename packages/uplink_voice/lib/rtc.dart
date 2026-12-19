@@ -1002,9 +1002,10 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     // And again with the microphone open: the native hook is there only once WebRTC is (android VoiceFx.kt).
     unawaited(VoiceFx.apply(settings));
     if (!_sourceIds) await _useOutput();
-    // The screens and windows listed as the call begins on Windows and Linux (GMFB-103), so Share your screen opens
-    // with them there; not on a Mac, where listing them asks for Screen Recording, which only sharing should.
-    if (!light && !kIsWeb && (PlatformInfo.isWindows || PlatformInfo.isLinux) && _listed.isEmpty) unawaited(screenSources());
+    // Warm the picker on Windows and X11 (GMFB-103). On Wayland and macOS leave capture to an explicit share.
+    if (!light && !kIsWeb && (PlatformInfo.isWindows || (PlatformInfo.isLinux && !_wayland)) && _listed.isEmpty) {
+      unawaited(screenSources());
+    }
     // A light test: the microphone by itself, measured by the native half ([light]).
     if (light && _peers.isEmpty && VoiceFx.levelSupported) {
       try {
@@ -1232,6 +1233,12 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   @override
   bool get screenSupported => !kIsWeb && (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux);
 
+  static bool get _wayland {
+    if (!PlatformInfo.isLinux) return false;
+    final env = PlatformInfo.environment;
+    return env['XDG_SESSION_TYPE']?.startsWith('wayland') ?? env['WAYLAND_DISPLAY']?.isNotEmpty == true;
+  }
+
   /// What the system's capturer has listed, by id, kept between askings: flutter_webrtc's first answer has the
   /// names only, and each picture, and any screen or window found later, comes afterwards as an event that changes
   /// these same objects (its lib/src/native/desktop_capturer_impl.dart). The capturer is one for the whole app, so
@@ -1270,7 +1277,9 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     // The Mac asks for Screen Recording once (System Settings › Privacy); without it every picture is blank.
     if (PlatformInfo.isMacOS) await Helper.requestCapturePermission().catchError((_) => false);
     try {
-      const types = [SourceType.Screen, SourceType.Window];
+      // flutter_webrtc 1.6.3 dereferences a null window capturer on Wayland (RTCDesktopMediaListImpl).
+      // Ask only for the screen source on both the initial lookup and subsequent refreshes.
+      final types = _wayland ? const [SourceType.Screen] : const [SourceType.Screen, SourceType.Window];
       // Matt, 2026-11-23: "screen sharing on mac and pc doesn't show anything to select". What arrives after the
       // first answer is kept, so the picker's next asking has it.
       _listedMore ??= desktopCapturer.onAdded.stream.listen((s) {
