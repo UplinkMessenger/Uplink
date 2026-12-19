@@ -45,7 +45,7 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  Future<(AccountHelper, FakeHelper)> start(HelperService service) async {
+  Future<(AccountHelper, FakeHelper)> start(HelperService service, {bool threadActions = false}) async {
     final wire = FakeHelper()..linked = true;
     wire.answer = (request) => switch (request['op']) {
       'workspaces' =>
@@ -66,12 +66,254 @@ void main() {
     final network = AccountHelper(service, link: () async => wire, folder: '${dir.path}/${service.id}');
     await network.start(app);
     expect(network.state, InboxState.ready);
-    wire.event({'ev': 'linked', 'linked': true, 'conversation_v2': true, 'connected': true, 'me': 'me-1', 'name': 'Matt', 'handle': 'matt'});
+    wire.event({
+      'ev': 'linked',
+      'linked': true,
+      'conversation_v2': true,
+      'thread_actions': threadActions,
+      'connected': true,
+      'me': 'me-1',
+      'name': 'Matt',
+      'handle': 'matt',
+    });
     for (var i = 0; i < 8; i++) {
       await Future<void>.value();
     }
     return (network, wire);
   }
+
+  const parent = 'guild:10:100';
+  const thread = 'guild:10:201';
+  const textChannel = {
+    'ev': 'chat',
+    'id': parent,
+    'team': '10',
+    'kind': 'channel',
+    'title': '#work',
+    'name': 'work',
+    'member': true,
+    'group': true,
+    'can_send': true,
+    'can_start_thread': true,
+    'can_browse_threads': true,
+  };
+  const childChat = {
+    'id': thread,
+    'team': '10',
+    'title': 'Project',
+    'name': 'Project',
+    'kind': 'channel',
+    'group': true,
+    'member': true,
+    'can_send': true,
+    'thread': true,
+    'parent': parent,
+    'parent_name': 'work',
+  };
+  const archived = {'kind': 'thread', 'id': '201', 'name': 'Project', 'parent': '100', 'archived': true, 'can_reopen': true};
+
+  test('Discord thread actions require the negotiated helper, original workspace and exact child', () async {
+    final (old, legacy) = await start(discordService);
+    legacy.event(textChannel);
+    await settle();
+    await expectLater(old.startDiscordThread(parent, 'Project', epoch: old.accessEpoch), throwsStateError);
+    expect(legacy.ops, isNot(contains('start_thread')));
+    old.dispose();
+    final (n, w) = await start(discordService, threadActions: true);
+    addTearDown(n.dispose);
+    w.event(textChannel);
+    w.event({...msg(parent, '201', 'Original'), 'group': true});
+    await settle();
+    final epoch = n.accessEpoch;
+    for (final title in ['  ', 'a' * 101, 'line\nbreak']) {
+      await expectLater(n.startDiscordThread(parent, title, epoch: epoch), throwsStateError);
+    }
+    await expectLater(n.startDiscordThread('100', 'Project', epoch: epoch), throwsStateError);
+    await expectLater(n.startDiscordThread(parent, 'Project', message: '404', epoch: epoch), throwsStateError);
+    expect(w.ops, isNot(contains('start_thread')));
+    expect(w.ops, isNot(contains('start_message_thread')));
+    w.answer = (r) => {...childChat, 'team': '11', 'id': 'guild:11:201'};
+    await expectLater(n.reopenDiscordThread(parent, '201', epoch: epoch), throwsStateError);
+    expect(n.chatById('guild:11:201'), isNull);
+    w.answer = (r) => childChat;
+    final created = n.startDiscordThread(parent, '  Project  ', epoch: epoch);
+    await expectLater(n.startDiscordThread(parent, 'Project', epoch: epoch), throwsStateError);
+    expect(await created, thread);
+    final request = w.asked.singleWhere((r) => r['op'] == 'start_thread');
+    expect(request['target'], isNull);
+    expect(request['name'], 'Project');
+    expect(request['actor'], 'me-1');
+    expect(request['to'], parent);
+    w.event({'ev': 'left', 'chat': thread});
+    await settle();
+    await expectLater(n.reopenDiscordThread(parent, '201', epoch: epoch), throwsStateError);
+    expect(n.chatById(thread), isNull);
+    expect(w.ops.where((op) => op == 'reopen_thread'), hasLength(1));
+    expect(await n.reopenDiscordThread(parent, '201', epoch: n.accessEpoch), thread);
+    expect(n.accessRevoked(thread), isFalse);
+  });
+
+  test('Discord ignores a late child after the server is turned off', () async {
+    final (n, w) = await start(discordService, threadActions: true);
+    addTearDown(n.dispose);
+    w.event(textChannel);
+    await settle();
+    final epoch = n.accessEpoch;
+    w.answer = (r) {
+      if (r['op'] == 'reopen_thread') {
+        n.setSynced('10', false);
+        return childChat;
+      }
+      return null;
+    };
+    await expectLater(n.reopenDiscordThread(parent, '201', epoch: epoch), throwsStateError);
+    expect(n.chatById(thread), isNull);
+    expect(n.discordThreadWorkspace(parent, epoch), isNull);
+    expect(w.ops.where((op) => op == 'reopen_thread'), hasLength(1));
+  });
+
+  testWidgets('Discord Start thread keeps the name on refusal, then opens the confirmed child', (tester) async {
+    final (n, w) = await start(discordService, threadActions: true);
+    Inbox.instance = Inbox.of([n]);
+    w.event(textChannel);
+    w.event({...msg(parent, '201', 'Original question'), 'group': true});
+    await tester.pump();
+    var denied = true;
+    w.answer = (r) => switch (r['op']) {
+      'start_message_thread' => denied ? throw StateError('Permission denied') : childChat,
+      'history' => {'messages': []},
+      _ => null,
+    };
+    final sheet = await ui.loadSheet(tester);
+    await ui.pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: parent), app);
+    await ui.settle(tester);
+    await tester.longPress(find.text('Original question').last);
+    await ui.settle(tester);
+    await tester.tap(find.text('Start thread'));
+    await ui.settle(tester);
+    final input = find.descendant(of: find.byKey(const ValueKey('discord-thread-name')), matching: find.byType(EditableText));
+    final submit = find.byKey(const ValueKey('discord-thread-submit'));
+    await tester.enterText(input, 'Project');
+    await ui.settle(tester);
+    expect(w.ops, isNot(contains('start_message_thread')));
+    await tester.tap(submit);
+    await ui.settle(tester);
+    expect(find.text('Permission denied'), findsOneWidget);
+    expect(tester.widget<EditableText>(input).controller.text, 'Project');
+    denied = false;
+    await tester.tap(submit);
+    await ui.settle(tester);
+    expect(tester.widget<InboxChatScreen>(find.byType(InboxChatScreen).last).chatId, thread);
+    expect(n.childThread(parent, '201'), thread);
+    expect(n.threadOrigin(thread), (parent, '201'));
+    final request = w.asked.lastWhere((r) => r['op'] == 'start_message_thread');
+    expect((request['to'], request['team'], request['target'], request['name']), (parent, '10', '201', 'Project'));
+    expect(w.ops, isNot(contains('send')));
+    await tester.pumpWidget(const SizedBox.shrink());
+    n.dispose();
+    await ui.settle(tester);
+  });
+
+  testWidgets('Discord private threads use a separate action in the channel menu', (tester) async {
+    final (n, w) = await start(discordService, threadActions: true);
+    Inbox.instance = Inbox.of([n]);
+    w.event({...textChannel, 'can_start_thread': false, 'can_start_private_thread': true});
+    await tester.pump();
+    w.answer = (r) => switch (r['op']) {
+      'start_private_thread' => {...childChat, 'kind': 'private'},
+      'history' => {'messages': []},
+      _ => null,
+    };
+    final sheet = await ui.loadSheet(tester);
+    await ui.pumpScreen(tester, sheet, const Text('Room'), app);
+    showWorkspaceChannelMenu(tester.element(find.text('Room')), n, parent);
+    await ui.settle(tester);
+    expect(find.text('Start thread'), findsNothing);
+    await tester.tap(find.text('Start private thread'));
+    await ui.settle(tester);
+    expect(find.textContaining('Only invited members'), findsOneWidget);
+    await tester.enterText(
+      find.descendant(of: find.byKey(const ValueKey('discord-thread-name')), matching: find.byType(EditableText)),
+      'Project',
+    );
+    await ui.settle(tester);
+    await tester.tap(find.byKey(const ValueKey('discord-thread-submit')));
+    await ui.settle(tester);
+    expect(w.ops, isNot(contains('start_thread')));
+    expect(w.ops, contains('start_private_thread'));
+    expect(n.channelOf(thread)?.private, isTrue);
+    expect(tester.widget<InboxChatScreen>(find.byType(InboxChatScreen).last).chatId, thread);
+    await tester.pumpWidget(const SizedBox.shrink());
+    n.dispose();
+    await ui.settle(tester);
+  });
+
+  testWidgets('Discord archives are paged and a reopen requires confirmation without sending text', (tester) async {
+    final (n, w) = await start(discordService, threadActions: true);
+    Inbox.instance = Inbox.of([n]);
+    w.event(textChannel);
+    await tester.pump();
+    w.answer = (r) => switch (r['op']) {
+      'archived_threads' when r['private'] == true => {
+        'threads': [
+          archived,
+          {...archived, 'id': '203', 'name': 'By invitation', 'private': true},
+        ],
+      },
+      'archived_threads' =>
+        r['cursor'] == null
+            ? {
+                'threads': [
+                  {...archived, 'id': '200', 'name': 'Closed', 'can_reopen': false, 'locked': true},
+                  {...archived, 'id': '202', 'parent': '101', 'name': 'Other channel'},
+                ],
+                'next': 'next-page',
+              }
+            : {
+                'threads': [archived],
+              },
+      'reopen_thread' => childChat,
+      'history' => {'messages': []},
+      _ => null,
+    };
+    final sheet = await ui.loadSheet(tester);
+    await ui.pumpScreen(tester, sheet, const Text('Room'), app);
+    showWorkspaceChannelMenu(tester.element(find.text('Room')), n, parent);
+    await ui.settle(tester);
+    expect(find.text('Start thread'), findsOneWidget);
+    expect(find.text('Start private thread'), findsNothing);
+    await tester.tap(find.text('Archived threads'));
+    await ui.settle(tester);
+    await tester.tap(find.text('Joined private'));
+    await ui.settle(tester);
+    expect(find.text('By invitation'), findsOneWidget);
+    expect(find.text('Project'), findsNothing);
+    await tester.tap(find.text('Public'));
+    await ui.settle(tester);
+    expect(find.text('By invitation'), findsNothing);
+    expect(find.text('Other channel'), findsNothing);
+    expect(find.text('Locked'), findsOneWidget);
+    expect(find.text('Reopen'), findsNothing);
+    await tester.tap(find.text('Load more'));
+    await ui.settle(tester);
+    expect(w.asked.lastWhere((r) => r['op'] == 'archived_threads')['cursor'], 'next-page');
+    await tester.tap(find.text('Reopen'));
+    await ui.settle(tester);
+    await tester.tap(find.text('Cancel'));
+    await ui.settle(tester);
+    expect(w.ops, isNot(contains('reopen_thread')));
+    await tester.tap(find.text('Reopen'));
+    await ui.settle(tester);
+    await tester.tap(find.byKey(const ValueKey('discord-thread-submit')));
+    await ui.settle(tester);
+    final operation = w.asked.singleWhere((r) => r['op'] == 'reopen_thread');
+    expect((operation['target'], operation['to'], operation['team']), ('201', parent, '10'));
+    expect(w.ops, isNot(contains('send')));
+    expect(tester.widget<InboxChatScreen>(find.byType(InboxChatScreen).last).chatId, thread);
+    await tester.pumpWidget(const SizedBox.shrink());
+    n.dispose();
+    await ui.settle(tester);
+  });
 
   test('Slack thread, mention, alert and read targets', () async {
     final (n, wire) = await start(slackService);

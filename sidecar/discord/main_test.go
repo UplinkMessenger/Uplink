@@ -59,6 +59,7 @@ var (
 
 // fake stands in for Discord: what the gateway described, and a note of every request.
 type fake struct {
+	threadClient
 	mu       sync.Mutex
 	token    string
 	openErr  error
@@ -446,7 +447,7 @@ func (h *harness) signIn() {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	if got := encode(h.t, res); got != `{"handle":"mo","me":"`+meID+`","name":"Mo Example"}` {
+	if got := encode(h.t, res); got != `{"conversation_v2":true,"handle":"mo","me":"`+meID+`","name":"Mo Example","thread_actions":true}` {
 		h.t.Fatalf("sign in: %s", got)
 	}
 	h.waitFor("chat", nil)
@@ -728,7 +729,7 @@ func TestSignInAndChats(t *testing.T) {
 		}
 	}
 	st, _ := do(request{ID: 2, Op: "status"})
-	if got := encode(t, st); !strings.HasPrefix(got, `{"connected":true,"conversation_v2":true,"handle":"mo","linked":true,"me":"`+meID+`","name":"Mo Example","workspaces":[{"id":"`+server2ID+`"`) {
+	if got := encode(t, st); !strings.HasPrefix(got, `{"connected":true,"conversation_v2":true,"handle":"mo","linked":true,"me":"`+meID+`","name":"Mo Example","thread_actions":true,"workspaces":[{"id":"`+server2ID+`"`) {
 		t.Fatalf("status: %s", got)
 	}
 

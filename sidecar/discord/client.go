@@ -25,6 +25,7 @@ import (
 
 // client is what the helper asks of Discord.
 type client interface {
+	threadClient
 	// Open connects the live gateway and returns once Discord has said READY (which also reaches the event
 	// handler). errBadToken where Discord refuses the token.
 	Open() error

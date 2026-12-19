@@ -19,13 +19,14 @@ The [catalog test](../test/plugin_release_test.dart) compares the registry with 
 
 ## Slack and Discord
 
-### Conversations in 0.15.3
+### Conversations
 
 - Slack direct messages and group DMs appear in **Messages** and in their workspace. Public and private channels stay in the workspace. Linked conversations keep one row in Messages.
 - Replying in a linked chat keeps the selected message's account, conversation and reply target for text, captions and files. If a send fails, check the draft and any remaining files. Cancel the reply before choosing another network.
 - In a workspace, type `@` to choose a person or `#` to choose a channel. Use **Find roles** in Discord or **Find user groups** in Slack and review the group before sending. Pasted names and broad mentions such as `@everyone` stay plain text. **Notify author** is a separate choice for Discord replies.
 - **Reply in thread** in Slack opens cached replies and fetches more on demand. Reading the channel leaves unread replies in other threads alone. Use **Also send to** to share a text reply with the channel.
-- In Discord, **Open thread** and **Back to original** connect a public thread to its known starter. **Threads & forums** lists entries the helper knows about. Discord handles creating threads and posts and reopening archived conversations.
+- In Discord, **Open thread** and **Back to original** connect a public thread to its known starter. Choose **Start thread** on a message or in a text channel’s menu, enter a name and confirm. The new thread is visible to people who can see the channel. Use **Start private thread** in a text channel to restrict access to invitees and moderators. In announcement channels, start from a message.
+- Choose **Archived threads** in the channel menu to browse public threads or private threads you’ve joined. Select **Reopen** and confirm. Uplink opens the thread without sending a message. Reopening a locked thread requires Manage Threads and keeps the lock in place. **Threads & forums** also lists known threads and links to archived forum posts. Creating forum posts still opens Discord. Older helpers keep their existing Discord links until updated.
 - **Mentions & replies** uses loaded messages in the selected workspace. Its filters show direct mentions, replies to you and followed conversations. Muted conversations are excluded. Search, pins and notifications can open a specific message. A missing message may still be unavailable after a bounded history request.
 
 These changes use existing connections and grant plugins no additional access. The [integration tests](../test/discord_slack_test.dart) use synthetic accounts and helper responses.

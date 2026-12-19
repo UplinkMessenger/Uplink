@@ -213,6 +213,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
     for (final ch in _joined) {
       if (channelIds.contains(ch.chatId) || ch.archived) continue;
+      if (_n case final AccountHelper helper when helper.accessRevoked(ch.chatId)) continue;
       // Whether it is muted as the network last listed it: muted or unmuted in the service since this list was taken,
       // it is listed again there (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
       final muted = (_w.channelOf(ch.chatId) ?? ch).muted || ws.mutedNow;

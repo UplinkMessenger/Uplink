@@ -105,6 +105,9 @@ class WorkspaceChannel {
     this.categoryPosition = -1,
     this.position = 0,
     this.canSend = true,
+    this.canStartThread = false,
+    this.canStartPrivateThread = false,
+    this.canBrowseThreads = false,
     this.slowmode = 0,
     this.nsfw = false,
     this.announce = false,
@@ -143,6 +146,7 @@ class WorkspaceChannel {
   /// Whether this account may write in it (a Discord channel may be read-only to some), and how many seconds one
   /// person waits between messages there (Discord's slowmode; 0 for none).
   final bool canSend;
+  final bool canStartThread, canStartPrivateThread, canBrowseThreads;
   final int slowmode;
 
   /// Discord's: marked for adults; an announcement channel; muted in the service now (the channel, its category or
@@ -176,6 +180,9 @@ class WorkspaceChannel {
       categoryPosition: (m['category_position'] as num?)?.toInt() ?? -1,
       position: (m['position'] as num?)?.toInt() ?? 0,
       canSend: m['can_send'] != false,
+      canStartThread: m['can_start_thread'] == true,
+      canStartPrivateThread: m['can_start_private_thread'] == true,
+      canBrowseThreads: m['can_browse_threads'] == true,
       slowmode: (m['slowmode'] as num?)?.toInt() ?? 0,
       nsfw: m['nsfw'] == true,
       announce: m['announce'] == true,

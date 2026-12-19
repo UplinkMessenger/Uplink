@@ -265,6 +265,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   // A grant belongs to one uninterrupted local session. Saved references
   // are independent of this counter and must resolve again after restart.
   bool _conversationV2 = false;
+  bool _threadActions = false;
+  bool get discordThreadActions => id == 'discord' && _threadActions;
   bool get conversationV2 => _conversationV2;
   String? originalUrl(String chat, String target) {
     if (!workspaceMessaging || _state != InboxState.ready || accessRevoked(chat) || _deleted.contains((chat, target))) return null;
@@ -638,6 +640,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final name = (s['name'] as String?)?.trim() ?? '';
     _account = handle.isNotEmpty ? '@$handle' : (name.isNotEmpty ? name : null);
     _conversationV2 = s['conversation_v2'] == true;
+    _threadActions = s['thread_actions'] == true;
     _me = (s['me'] as String?)?.trim();
     _state = InboxState.ready;
     _error = null;
@@ -717,6 +720,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _messages.clear();
     _deleted.clear();
     _revokedThreads.clear();
+    _threadActions = false;
     _removedTeams.clear();
     _news.clear();
     _pages.clear();
@@ -955,7 +959,6 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     }
   }
 
-  /// A chat as the service describes it: its title, who is in it, its picture, what is unread.
   void _forgetThread(String chat) {
     _revokedThreads.add(chat);
     _accessEpoch++;
@@ -966,14 +969,153 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     sources.purge(chat: chat);
   }
 
-  bool canStartThread(String chat) => id == 'discord' && _chats[chat]?['can_start_thread'] == true;
+  bool canStartThread(String chat, {bool private = false}) {
+    if (id != 'discord') return false;
+    final ch = channelOf(chat);
+    if (ch == null || !ch.member || !ch.canSend || ch.thread || ch.archived) return false;
+    return private ? ch.canStartPrivateThread && !ch.announce : ch.canStartThread;
+  }
+
+  // A new thread lives under a server channel. Its ID, even for a thread
+  // started on a message, is never a DM address or a Slack thread timestamp.
+  static final _discordParent = RegExp(r'^guild:(\d+):(\d+)$');
+  static final _discordId = RegExp(r'^\d{1,20}$');
+  final _changingThreads = <(int, String, String?)>{};
+
+  InboxWorkspace? discordThreadWorkspace(String parent, int epoch) {
+    final ws = workspaceOf(parent);
+    final match = _discordParent.firstMatch(parent);
+    if (!discordThreadActions ||
+        _disposed ||
+        state != InboxState.ready ||
+        epoch != accessEpoch ||
+        ws == null ||
+        match == null ||
+        match[1] != ws.id ||
+        ws.me.isEmpty ||
+        ws.me != _me ||
+        !ws.connected ||
+        !synced(ws.id) ||
+        hidden(ws.id) ||
+        accessRevoked(parent) ||
+        channelOf(parent)?.member == false) {
+      return null;
+    }
+    return ws;
+  }
+
+  InboxWorkspace _threadWorkspace(String parent, int epoch) =>
+      discordThreadWorkspace(parent, epoch) ?? (throw StateError('This server or channel is no longer available.'));
+
+  Future<({List<Map<String, Object?>> threads, String next})> archivedThreads(
+    String parent, {
+    required int epoch,
+    String cursor = '',
+    bool private = false,
+  }) async {
+    final ws = _threadWorkspace(parent, epoch);
+    final page = await _ask('archived_threads', {
+      'team': ws.id,
+      'actor': ws.me,
+      'to': parent,
+      'private': private,
+      if (cursor.isNotEmpty) 'cursor': cursor,
+    });
+    _threadWorkspace(parent, epoch);
+    if (page is! Map || page['threads'] is! List) throw StateError('Discord did not return the archive.');
+    final entries = [
+      for (final e in (page['threads'] as List).whereType<Map>())
+        if (e['kind'] == 'thread' &&
+            e['archived'] == true &&
+            (e['private'] == true) == private &&
+            e['id'] is String &&
+            _discordId.hasMatch(e['id'] as String) &&
+            'guild:${ws.id}:${e['parent']}' == parent)
+          e.cast<String, Object?>(),
+    ];
+    final next = '${page['next'] ?? ''}';
+    if (next.isNotEmpty && next == cursor) throw StateError('Discord returned the same archive page.');
+    return (threads: entries, next: next);
+  }
+
+  Future<String> startDiscordThread(String parent, String name, {required int epoch, String? message, bool private = false}) async {
+    _threadWorkspace(parent, epoch);
+    final title = name.trim();
+    if (title.isEmpty || title.runes.length > 100 || title.contains(RegExp(r'[\x00-\x1f\x7f-\x9f]'))) {
+      throw StateError('Choose a name with 1 to 100 characters on one line.');
+    }
+    if (!canStartThread(parent, private: private) || (message != null && private) || (message == null && channelOf(parent)?.announce == true)) {
+      throw StateError('You cannot start a thread here.');
+    }
+    checkDestination(parent, message);
+    if (message != null && (!_discordId.hasMatch(message) || _find(parent, message) == null)) {
+      throw StateError('The original message is unavailable.');
+    }
+    if (message != null && childThread(parent, message) != null) throw StateError('This message already has a thread.');
+    return _changeDiscordThread(parent, epoch, target: message, title: title, private: private);
+  }
+
+  Future<String> reopenDiscordThread(String parent, String thread, {required int epoch}) async {
+    if (!_discordId.hasMatch(thread)) throw StateError('Invalid thread.');
+    return _changeDiscordThread(parent, epoch, target: thread);
+  }
+
+  Future<String> _changeDiscordThread(String parent, int epoch, {String? target, String? title, bool private = false}) async {
+    final team = _threadWorkspace(parent, epoch);
+    final key = (epoch, parent, target);
+    if (!_changingThreads.add(key)) throw StateError('A thread request is already in progress.');
+    try {
+      final op = switch ((title, target)) {
+        (null, _) => 'reopen_thread',
+        (_, null) => private ? 'start_private_thread' : 'start_thread',
+        _ => 'start_message_thread',
+      };
+      final reply = await _ask(op, {'team': team.id, 'actor': team.me, 'to': parent, 'name': ?title, 'target': ?target});
+      _threadWorkspace(parent, epoch);
+      final chat = reply is Map && reply['id'] is String ? reply['id'] as String : '';
+      final match = _discordParent.firstMatch(chat);
+      if (reply is! Map ||
+          match == null ||
+          match[1] != team.id ||
+          (target != null && match[2] != target) ||
+          chat == parent ||
+          reply['team'] != team.id ||
+          reply['parent'] != parent ||
+          reply['thread'] != true ||
+          reply['archived'] == true ||
+          reply['member'] != true ||
+          (reply['kind'] != 'channel' && reply['kind'] != 'private') ||
+          (title != null && (reply['kind'] == 'private') != private)) {
+        throw StateError('Discord did not confirm the thread. Check Threads & forums before trying again.');
+      }
+      _takeChat(reply.cast<String, Object?>());
+      // Keep the parent and other channel-only rows usable until the next refresh.
+      final had = _channelList[team.id];
+      if (had != null) {
+        _channelList[team.id] = (
+          list: [
+            for (final c in had.list)
+              if (c.chatId != chat) c,
+            channelOf(chat)!,
+          ],
+          all: had.all,
+          at: DateTime.fromMillisecondsSinceEpoch(0),
+        );
+      }
+      _save();
+      notifyListeners();
+      return chat;
+    } finally {
+      _changingThreads.remove(key);
+    }
+  }
 
   Future<List<Map<String, Object?>>> threadDirectory(String team) async {
     if (id != 'discord' || !conversationV2 || !synced(team) || hidden(team)) return const [];
     final epoch = accessEpoch;
     final r = await _ask('thread_directory', {'team': team});
     if (_disposed || epoch != accessEpoch || r is! List) return const [];
-    return r.whereType<Map>().map((e) => e.cast<String, Object?>()).toList();
+    return r.whereType<Map>().where((e) => e['id'] is String).map((e) => e.cast<String, Object?>()).toList();
   }
 
   Future<Map<String, String>> mentionGroups(String team) async {
@@ -1003,6 +1145,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return threadOrigin(child) == (chat, message) ? child : null;
   }
 
+  /// A chat as the service describes it: its title, who is in it, its picture, what is unread.
   void _takeChat(Map<String, Object?> m) {
     final chat = (m['id'] as String?) ?? '';
     if (chat.isEmpty) return;
@@ -1052,7 +1195,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       if (m[k] is String) c[k] = m[k];
     }
     if (m['member'] == false) sources.purge(chat: chat);
-    for (final k in const ['archived', 'member', 'can_send', 'nsfw', 'announce', 'thread', 'bot','can_start_thread']) {
+    for (final k in const [
+      'archived', 'member', 'can_send', 'nsfw', 'announce', 'thread', 'bot',
+      'can_start_thread', 'can_start_private_thread', 'can_browse_threads',
+    ]) {
       if (m[k] is bool) c[k] = m[k];
     }
     if (service.workspaces && m['muted'] is bool) {
@@ -2218,6 +2364,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       categoryId: '${c['category_id'] ?? listed?.categoryId ?? ''}',
       categoryPosition: number('category_position') ?? listed?.categoryPosition ?? -1,
       position: number('position') ?? listed?.position ?? 0,
+      canStartThread: (c['can_start_thread'] ?? listed?.canStartThread) == true,
+      canStartPrivateThread: (c['can_start_private_thread'] ?? listed?.canStartPrivateThread) == true,
+      canBrowseThreads: (c['can_browse_threads'] ?? listed?.canBrowseThreads) == true,
       canSend: c['can_send'] is bool ? c['can_send'] == true : (listed?.canSend ?? true),
       slowmode: number('slowmode') ?? listed?.slowmode ?? 0,
       nsfw: c['nsfw'] is bool ? c['nsfw'] == true : (listed?.nsfw ?? false),

@@ -7,8 +7,8 @@ package main
 // and written as any chat. PROTOCOL.md, Servers, says what the app is given.
 //
 // One token is every server the person is in, so a server is not signed in to on its own: `workspaces` lists the
-// servers READY named, `channels` a server's text channels the person may see. Voice and stage channels are left out,
-// as are forums and threads for now.
+// servers READY named, and channels lists visible text channels, active threads and forum posts.
+// Archive pages are fetched separately for the chosen parent (threads.go).
 
 import (
 	"cmp"
@@ -369,9 +369,12 @@ type channelOut struct {
 	MutedUntil       int64  `json:"muted_until"`
 	// A thread (people.go): the chat id of the channel or forum it is in, and that one's name. A thread is listed right
 	// under its channel; a forum's posts under the forum's name (the forum itself holds no messages and is not listed).
-	Thread     bool   `json:"thread"`
-	Parent     string `json:"parent,omitempty"`
-	ParentName string `json:"parent_name,omitempty"`
+	CanStartPrivateThread bool   `json:"can_start_private_thread,omitempty"`
+	CanStartThread        bool   `json:"can_start_thread,omitempty"`
+	CanBrowseThreads      bool   `json:"can_browse_threads,omitempty"`
+	Thread                bool   `json:"thread"`
+	Parent                string `json:"parent,omitempty"`
+	ParentName            string `json:"parent_name,omitempty"`
 	// What the list is ordered by: the channel itself, or a thread's channel.
 	base string
 }
@@ -403,6 +406,12 @@ func (a *account) canSee(ch *discordgo.Channel) bool {
 func (a *account) canSend(ch *discordgo.Channel) bool {
 	if thread(ch) {
 		if parent := a.cli.Channel(ch.ParentID); parent != nil {
+			if ch.ThreadMetadata != nil && ch.ThreadMetadata.Locked {
+				p, ok := a.cli.Permissions(parent.ID)
+				if !ok || !permits(p, discordgo.PermissionManageThreads) {
+					return false
+				}
+			}
 			return a.canSendInThread(parent)
 		}
 	}
@@ -451,6 +460,13 @@ func (a *account) channelInfo(g *discordgo.Guild, ch *discordgo.Channel, cats ma
 	}
 	muted, until := a.muteOfChat(g.ID, ch)
 	c.Muted, c.MutedUntil = muted, untilMS(until)
+	if textChannel(ch) {
+		if p, known := a.cli.Permissions(ch.ID); known {
+			c.CanStartThread = mayStartThread(p, false)
+			c.CanStartPrivateThread = !c.Announce && mayStartThread(p, true)
+			c.CanBrowseThreads = permits(p, discordgo.PermissionViewChannel|discordgo.PermissionReadMessageHistory)
+		}
+	}
 	c.base = ch.ID
 	placed := ch
 	if thread(ch) {
@@ -696,11 +712,11 @@ func (a *account) serverChat(c chatOut, ch *discordgo.Channel) map[string]any {
 	f["can_send"], f["slowmode"], f["nsfw"], f["announce"], f["muted"], f["muted_until"] = info.CanSend, info.Slowmode, info.NSFW, info.Announce, info.Muted, info.MutedUntil
 	f["mentions"] = info.Mentions
 	if textChannel(ch) {
-		p, ok := a.cli.Permissions(ch.ID)
-		f["can_start_thread"] = ok && p&(discordgo.PermissionAdministrator|discordgo.PermissionCreatePublicThreads) != 0 && a.canSend(ch)
+		f["can_start_private_thread"] = info.CanStartPrivateThread
+		f["can_start_thread"], f["can_browse_threads"] = info.CanStartThread, info.CanBrowseThreads
 	}
 	if info.Thread {
-		f["thread"], f["parent"], f["parent_name"] = true, info.Parent, info.ParentName
+		f["thread"], f["parent"], f["parent_name"], f["member"] = true, info.Parent, info.ParentName, info.Member
 	}
 	return f
 }
@@ -800,8 +816,7 @@ func (a *account) prepare(r request) (string, *discordgo.MessageAllowedMentions,
 	return text, allowed, nil
 }
 
-// Only expose names already present in the gateway's state. A handoff to
-// Discord lets the member review any action that would reopen a thread.
+// The server-wide overview uses gateway state. Each archive is loaded only on demand.
 func (a *account) threadDirectory(team string) ([]map[string]any, error) {
 	g, err := a.server(team)
 	if err != nil {
@@ -822,7 +837,7 @@ func (a *account) threadDirectory(team string) ([]map[string]any, error) {
 		}
 		allowed[ch.ID] = p
 		if ch.Type == discordgo.ChannelTypeGuildForum {
-			result = append(result, map[string]any{"kind": "forum", "id": ch.ID, "name": ch.Name,
+			result = append(result, map[string]any{"kind": "forum", "id": ch.ID, "name": ch.Name, "can_browse_threads": permits(p, discordgo.PermissionReadMessageHistory),
 				"can_post": p&(discordgo.PermissionAdministrator|discordgo.PermissionSendMessages) != 0})
 		}
 	}
@@ -830,9 +845,7 @@ func (a *account) threadDirectory(team string) ([]map[string]any, error) {
 		if !thread(ch) || allowed[ch.ParentID] == 0 || ch.Type == discordgo.ChannelTypeGuildPrivateThread && ch.Member == nil {
 			continue
 		}
-		archived := ch.ThreadMetadata != nil && ch.ThreadMetadata.Archived
-		locked := ch.ThreadMetadata != nil && ch.ThreadMetadata.Locked
-		result = append(result, map[string]any{"kind": "thread", "id": ch.ID, "name": ch.Name, "parent": ch.ParentID, "archived": archived, "locked": locked})
+		result = append(result, threadEntry(ch, allowed[ch.ParentID]))
 	}
 	return result, nil
 }

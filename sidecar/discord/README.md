@@ -45,7 +45,9 @@ server's text and announcement channels the person may see, in Discord's order u
 channel's `chat` carries what the layout needs (its server, category, topic, whether the person may write in it, its
 slowmode, whether it is muted). What is muted in Discord (a server, a category, a channel, direct messages, for good
 or for a while) is said with each, kept up as it changes there and as a mute runs out. Voice and stage channels are listed apart (`voice_channels`, below). Open threads are listed under their channels,
-and a forum's posts in the forum's place.
+and a forum's posts in the forum's place. A person can start a public thread from a message or directly in a
+text channel, or start a private thread in a text channel. Public and joined private archives load on request. Reopening a thread checks the latest
+permissions and leaves its lock untouched.
 
 The rest of what the app offers a Slack workspace is there too: a server's people (those met, and those Discord's
 member search finds by name), profiles and presence, a direct message opened from a profile, typing marks both ways,
@@ -95,7 +97,7 @@ unread counts, and whether Discord asks for a captcha when sending to someone ne
 
 - A whole server's member list (only those met or searched for), and role colours.
 - Hiding a server from the app's rail, and joining one from an invite.
-- Archived threads; creating threads or forum posts; voting in a poll.
+- Creating forum posts and voting in polls.
 - `receipt` from others: Discord does not tell anyone when others have read a message. Only the person's own reads
   in Discord's own app are said.
 - A server's own emoji as a reaction is sent only given as `name:id` or `<:name:id>`; `:name:` alone is refused.

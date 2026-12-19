@@ -56,10 +56,10 @@ both out alike. One token is every server: there is no signing in to one.
   sign-in starts with every server in.
 - `workspaces` (event): the servers changed (one joined, left or renamed, or icons fetched): ask `workspaces` again.
 - `edit` with `to`, `target` and `text`: the person's own message's words, 2000 characters at most, not none.
-- Threads: `channels` lists a server's open threads (not archived or locked) the person may see, each right after its
+- Threads: `channels` lists a server's active threads (including locked ones) the person may see, each right after its
   channel, with `thread` true, `parent` (its channel's chat id) and `parent_name`; a forum's posts are threads, listed
   in the forum's place (the forum itself holds no messages and is left out). A thread's `chat` event carries the same
-  three. `can_send` is Discord's "send messages in threads" in its channel.
+  three. Writing requires Send Messages in Threads. For locked threads Uplink also checks Manage Threads.
 - `channel_members` with `to` and `cursor` → `{"members": [person], "next"}`: the people this run has met in the
   server who may see the channel, by name, 100 a page (`next` the cursor of the next page, "" at the end). A person is
   `{"id", "name", "handle", "avatar", "title", "status_text", "status_emoji", "tz", "presence", "bot", "admin",
@@ -245,6 +245,31 @@ can also set `notify_author`, which defaults to false. `mention_roles`
 returns a map of mentionable role IDs to names for a team.
 
 `thread_directory` returns visible threads and forums from the server state.
-Archived and locked threads open in Discord. The `thread_sync` event lists
+The `thread_sync` event lists
 active child chats and the parent IDs covered by a sync. A missing or empty
 parent list covers the server. `left` invalidates an individual child.
+
+### In-app Discord threads
+
+When sign-in, `linked` or `status` reports `thread_actions: true`, text and
+announcement channels can advertise `can_start_thread`, `can_start_private_thread` and `can_browse_threads`.
+Each request includes `actor` (signed-in user ID), `team` (guild ID) and `to`
+(the parent chat ID, `guild:<guild>:<channel>`). IDs are strings.
+
+- `start_message_thread` takes `target` (starter message ID) and `name`.
+  `start_thread` takes just `name` in a text channel. Both create channel-visible
+  threads. A separate `start_private_thread` takes `name` and requires Create
+  Private Threads in a text channel. Names must be a single line of 1–100
+  characters after trimming.
+- `archived_threads` requests a page of public threads or, with `private: true`,
+  private threads the user has joined. Pass the returned `next` as `cursor`
+  until empty. Each `threads` entry includes `id`, `parent` (raw channel ID),
+  `kind`, `name`, `private`, `archived`, `locked` and `can_reopen`. Reading a page
+  does not join threads or update the channel list.
+- `reopen_thread` takes `target` (thread ID). It verifies the current parent,
+  membership for private threads, and permissions before setting only
+  `archived: false`. A locked thread requires Manage Threads and stays locked.
+  An already active thread is returned without writing.
+
+Creating or reopening returns the confirmed active child chat with `thread`,
+`parent` and `member` set. Neither action sends a message.

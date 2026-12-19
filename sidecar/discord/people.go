@@ -554,9 +554,9 @@ func (a *account) nameChannels() {
 // thread is whether [ch] is a thread: a public or private one, or one of an announcement channel.
 func thread(ch *discordgo.Channel) bool { return ch != nil && ch.IsThread() }
 
-// threadOpen is a thread not archived or locked: one the website lists under its channel.
+// A moderator can reopen a locked thread without unlocking it. Writing is checked separately.
 func threadOpen(ch *discordgo.Channel) bool {
-	return thread(ch) && (ch.ThreadMetadata == nil || (!ch.ThreadMetadata.Archived && !ch.ThreadMetadata.Locked))
+	return thread(ch) && (ch.ThreadMetadata == nil || !ch.ThreadMetadata.Archived)
 }
 
 // canSendInThread is whether the person may write in a thread: its own permission, Discord's "send messages in threads".

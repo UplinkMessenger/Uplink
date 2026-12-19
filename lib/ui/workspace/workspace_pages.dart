@@ -39,6 +39,8 @@ import 'workspace_tools.dart' show sourceChoices;
 import '../../plugins/workspace_access.dart';
 import '../inbox_ui.dart' show InboxChatScreen;
 
+part 'discord_thread_actions.dart';
+
 /// Copies [text] and says [said].
 void copyText(BuildContext context, String text, String said) {
   Clipboard.setData(ClipboardData(text: text));
@@ -87,6 +89,15 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
   if (w == null || ch == null) return;
   final ws = w.workspaceOf(chatId);
   showChoices(context, anchor: anchor, title: '#${ch.name}', choices: [
+    if (n is AccountHelper && n.discordThreadActions && !ch.thread && ch.member && !ch.archived) ...[
+      if (n.canStartThread(chatId) && !ch.announce)
+        Choice('Start thread', Lucide.messageSquare, () => _askDiscordThread(context, n, chatId)),
+      if (n.canStartThread(chatId, private: true))
+        Choice('Start private thread', Lucide.lock, () => _askDiscordThread(context, n, chatId, private: true)),
+      if (ch.canBrowseThreads)
+        Choice('Archived threads', Lucide.archive, () => openWorkspacePage(context,
+          DiscordArchivePage(network: n, parent: chatId, title: ch.name, includePrivate: !ch.announce), 'archives:$chatId')),
+    ],
     if (w.offers(WorkspaceFeature.people)) Choice('Members', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws?.id ?? '', channel: chatId), 'members:$chatId')),
     if (w.offers(WorkspaceFeature.pins)) Choice('Pinned messages', Lucide.pin, () => openWorkspacePage(context, WorkspacePinsPage(network: n, chatId: chatId), 'pins:$chatId')),
     if (w.offers(WorkspaceFeature.topic) && !ch.thread) Choice('Change the topic', Lucide.pencil, () => askCircleWords(context, title: 'Topic of #${ch.name}', initial: ch.topic, hint: 'No topic', then: (topic) => w.setTopic(chatId, topic).catchError((Object e) {
@@ -715,7 +726,7 @@ class DiscordThreadDirectory extends StatefulWidget {
 
 class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
   late final epoch = widget.network.accessEpoch;
-  late final data = widget.network.threadDirectory(widget.team.id);
+  late var data = widget.network.threadDirectory(widget.team.id);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -747,34 +758,60 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
               final archived = e['archived'] == true;
               final locked = e['locked'] == true;
               final title = '${e['name']}';
-              final label = forum
-                  ? (e['can_post'] == true ? 'New post in Discord' : 'Forum in Discord')
-                  : locked
-                  ? 'Locked'
-                  : archived
-                  ? 'Archived'
-                  : 'Thread';
+              final parent = 'guild:${team.id}:${e['parent']}';
+              final reopen = n.discordThreadActions && archived && e['can_reopen'] == true;
+              final label = switch (e['kind']) {
+                'forum' => e['can_post'] == true ? 'New post in Discord' : 'Forum in Discord',
+                _ when reopen => locked ? 'Reopen locked thread' : 'Reopen',
+                _ when locked => 'Locked',
+                _ when archived => 'Archived',
+                _ => 'Thread',
+              };
               rows.add(
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: WorkspaceButton(
-                    child: Text('$title · $label', overflow: TextOverflow.ellipsis),
-                    onPressed: () {
-                      if (!current()) return;
-                      if (!forum && !archived && !locked && n.channelOf(chat)?.member == true) {
-                        openWorkspaceChat(context, n, chat, title: title);
-                        return;
-                      }
-                      Sms.instance.openLink('https://discord.com/channels/${team.id}/$id');
-                    },
+                    onPressed: n.discordThreadActions && archived && !reopen
+                        ? null
+                        : () async {
+                            if (!current()) return;
+                            if (reopen) {
+                              final opened = await _askDiscordThread(context, n, parent, archived: e);
+                              if (mounted && opened != null && current()) setState(() => data = n.threadDirectory(team.id));
+                              return;
+                            }
+                            if (!forum && !archived && (!locked || n.discordThreadActions) && n.channelOf(chat)?.member == true) {
+                              openWorkspaceChat(context, n, chat, title: title);
+                              return;
+                            }
+                            Sms.instance.openLink('https://discord.com/channels/${team.id}/$id');
+                          },
+                    child: Flexible(child: Text('$title · $label', overflow: TextOverflow.ellipsis)),
                   ),
                 ),
               );
+              if (forum && n.discordThreadActions && e['can_browse_threads'] == true) {
+                rows.add(
+                  WorkspaceButton(
+                    small: true,
+                    onPressed: () => openWorkspacePage(
+                      context,
+                      DiscordArchivePage(network: n, parent: chat, title: title, includePrivate: false),
+                      'archives:$chat',
+                    ),
+                    child: Flexible(child: Text('Archived posts in $title', overflow: TextOverflow.ellipsis)),
+                  ),
+                );
+              }
             }
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                const Text('Known threads and forums in this server. Replying in Discord can reopen an archived thread.'),
+                Text(
+                  n.discordThreadActions
+                      ? 'For older threads, choose Archived threads in the channel menu.'
+                      : 'Known threads and forums in this server. Replying in Discord can reopen an archived thread.',
+                ),
                 const SizedBox(height: 12),
                 if (rows.isEmpty) const Text('No threads or forums available.'),
                 ...rows,
@@ -1368,9 +1405,12 @@ List<Choice> workspaceMessageChoices(BuildContext context, InboxNetwork n, Strin
   final place = WorkspaceMessagePlace(network: n.id, workspace: ws.id, chat: chatId, message: m.id, text: m.text, from: m.senderId, mine: m.mine, thread: m.thread);
   final reg = PluginRegistry.instance;
   return [
-    if (n is AccountHelper && n.canStartThread(chatId) && url!=null && n.childThread(chatId,m.id)==null)
-      Choice('Start thread in Discord',Lucide.messageSquare,()=>Sms.instance.openLink(url),hint:'Opens this message to finish in Discord.')
-    else ?original,
+    if (n is AccountHelper && n.canStartThread(chatId) && url != null && n.childThread(chatId, m.id) == null)
+      if (n.discordThreadActions)
+        Choice('Start thread', Lucide.messageSquare, () => _askDiscordThread(context, n, chatId, message: m))
+      else
+        Choice('Start thread in Discord', Lucide.messageSquare, () => Sms.instance.openLink(url), hint: 'Opens this message to finish in Discord.'),
+    ?original,
     ...sourceChoices(context, n, chatId, m),
     if (w.offers(WorkspaceFeature.pins))
     Choice('Pin to the channel', Lucide.pin, () async {

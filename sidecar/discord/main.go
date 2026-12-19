@@ -97,6 +97,7 @@ type request struct {
 	Pointer  json.RawMessage `json:"pointer"`
 	Who      whoArg          `json:"who"`
 	// A server, for the ops that name one (servers.go), and what people.go's ops take.
+	Actor   string `json:"actor"`
 	Team    string `json:"team"`
 	All     bool   `json:"all"`
 	Cursor  string `json:"cursor"`
@@ -436,7 +437,7 @@ func (a *account) session() session {
 
 // identity is who the account is, as sign_in's answer and the `linked` event give it.
 func (a *account) identity() map[string]any {
-	return map[string]any{"me": a.me, "name": a.name, "handle": a.handle}
+	return map[string]any{"conversation_v2": true, "thread_actions": true, "me": a.me, "name": a.name, "handle": a.handle}
 }
 
 // status answers `status`: whether a session is held, whether its connection is up, and whose it is.
@@ -448,7 +449,7 @@ func status() map[string]any {
 		return map[string]any{"linked": false, "connected": false, "me": "", "name": "", "handle": ""}
 	}
 	// The servers, as Slack's helper gives its workspaces here (servers.go).
-	return map[string]any{"conversation_v2": true, "linked": true, "connected": up, "me": a.me, "name": a.name, "handle": a.handle, "workspaces": a.workspaces()}
+	return map[string]any{"conversation_v2": true, "thread_actions": true, "linked": true, "connected": up, "me": a.me, "name": a.name, "handle": a.handle, "workspaces": a.workspaces()}
 }
 
 // signIn takes the browser's token and connects with it: Discord's READY says whose it is, which is also the check
@@ -630,6 +631,8 @@ func (a *account) do(ctx context.Context, r request) (any, error) {
 		return a.workspaces(), nil
 	case "mention_roles":
 		return a.mentionRoles(r.Team), nil
+	case "start_message_thread", "start_thread", "start_private_thread", "reopen_thread", "archived_threads":
+		return a.threadAction(ctx, r)
 	case "thread_directory":
 		return a.threadDirectory(r.Team)
 	case "channels":
