@@ -327,14 +327,39 @@ void main() {
     }
   });
 
-  testWidgets('a message that failed says so, one on its way is fainter and says so; neither takes a reaction', (tester) async {
+  testWidgets('sending fades the message without moving it or its neighbours in groups and direct chats', (tester) async {
+    await load(tester);
+    for (final (network, group) in [('slack', true), ('slack', false), ('sms', false)]) {
+      final said = _mixed().sublist(11);
+      final net = _Net(network, network, [
+        InboxChat(network: network, id: 'c', title: group ? '#general' : 'Maya Chen', date: said.last.date, group: group),
+      ], {'c': said});
+      await _show(tester, InboxChatScreen(network: net, chatId: 'c'));
+      final pending = find.text('Trying that again');
+      final previous = find.text('Shipping it now');
+      final faint = find.ancestor(of: pending, matching: find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0.6));
+      final announcement = find.ancestor(of: pending, matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Sending…'));
+      expect(faint, findsOneWidget);
+      expect(announcement, findsOneWidget);
+      expect(find.text('Sending…'), findsNothing);
+      if (network == 'sms') expect(find.text(messageWhen(said.last.date)), findsOneWidget);
+      final before = [tester.getRect(previous), tester.getRect(pending)];
+
+      final m = said.last;
+      said.last = InboxMessage(id: m.id, text: m.text, date: m.date, mine: true);
+      net.notifyChat('c');
+      await _settle(tester);
+      expect(faint, findsNothing);
+      expect(announcement, findsNothing);
+      expect([tester.getRect(previous), tester.getRect(pending)], before);
+    }
+  });
+
+  testWidgets('a message that failed keeps its warning and reactions', (tester) async {
     await load(tester);
     await _show(tester, InboxChatScreen(network: _slack(said: _mixed().sublist(11)), chatId: 'c'));
     expect(find.text('Not sent'), findsOneWidget);
-    expect(find.text('Sending…'), findsOneWidget);
     expect(tester.getRect(find.text('Not sent')).left, tester.getRect(find.text('Shipping it now')).left);
-    final faint = find.ancestor(of: find.text('Trying that again'), matching: find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0.6));
-    expect(faint, findsOneWidget);
     await _show(tester, InboxChatScreen(network: _slack(said: [InboxMessage(id: 'x', text: 'no', date: _at(0), mine: true, state: 'failed', reactions: const [InboxReaction(emoji: '👍')])]), chatId: 'c'));
     expect(find.byKey(const ValueKey('reactions-x')), findsOneWidget, reason: 'its reactions still drawn');
   });

@@ -907,7 +907,7 @@ extension on _InboxChatScreenState {
                 media: _inboxMedia(_n, m, c.ink),
                 // An app's cards (Slack's alerts), then a card for each link.
                 under: [...inboxCards(context, m), ..._linkCards(context, m)],
-                status: failed ? 'Not sent' : (m.state == 'sending' ? 'Sending…' : (lastOfRun ? messageWhen(m.date) : null)),
+                status: failed ? 'Not sent' : (lastOfRun ? messageWhen(m.date) : null),
                 failed: failed,
                 faded: m.state == 'sending',
                 onLongPress: (_) => _messageMenu(m),
@@ -1206,13 +1206,13 @@ class InboxLine extends StatelessWidget {
       loadReactionWho: _reactionLoaders(m),
       onReact: react ? onReact : null,
       onAddReaction: react ? onMenu : null,
-      body: (context, maxWidth) => Opacity(opacity: going ? 0.6 : 1, child: _body(context, shown)),
-      foot: !going && !failed
-          ? null
-          : Padding(
+      body: (context, maxWidth) => messageOpacity(sending: going, child: _body(context, shown)),
+      foot: failed
+          ? Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text(failed ? 'Not sent' : 'Sending…', style: pageText(t, t.fontSize('xs'), color: failed ? t.danger : t.color('app-ink-3'))),
-            ),
+              child: Text('Not sent', style: pageText(t, t.fontSize('xs'), color: t.danger)),
+            )
+          : null,
     );
   }
 
@@ -1279,21 +1279,15 @@ class _InboxBubble extends StatelessWidget {
     final round = Radius.circular(lookCorner(t, '1.125rem', most: 1));
     final tight = Radius.circular(lookCorner(t, '0.375rem', most: 1));
     final failed = m.state == 'failed';
-    return Padding(
-      padding: EdgeInsets.only(top: first ? t.space(2) : 2),
-      child: Column(crossAxisAlignment: m.mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-        // Its reactions over the bubble's lower edge, as under a text (lib/ui/thread.dart); the bar a computer's mouse
-        // brings up by its top corner (lib/ui/message_hover_bar.dart).
-        MessageHoverAnchor(mine: m.mine, child: _withReactions(context, m, onReactionsTap,
-        // A sticker alone, no words and nothing quoted, is drawn on its own: no bubble behind its see-through parts.
-        text.isEmpty && m.media.isEmpty && m.replyTo == null && m.cards.isNotEmpty
-            ? ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: inboxCards(context, m))) :
-        isStickerAlone(m) || (photos && media.length == 1 && text.isEmpty && m.replyTo == null)
-            ? Opacity(opacity: m.state == 'sending' ? 0.6 : 1, child: media.single) :
-        ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: photos ? PhotoStack.maxAcross(context) : maxWidth),
-          child: Opacity(
-            opacity: m.state == 'sending' ? 0.6 : 1,
+    final cardsOnly = text.isEmpty && m.media.isEmpty && m.replyTo == null && m.cards.isNotEmpty;
+    // A sticker or photo alone has no bubble behind it.
+    final mediaOnly = isStickerAlone(m) || (photos && media.length == 1 && text.isEmpty && m.replyTo == null);
+    final bubble = cardsOnly
+        ? ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: inboxCards(context, m)))
+        : mediaOnly
+          ? media.single
+          : ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: photos ? PhotoStack.maxAcross(context) : maxWidth),
             child: BoneWhole(child: Container(
               padding: t.chatBubblePadding,
               decoration: BoxDecoration(
@@ -1325,10 +1319,18 @@ class _InboxBubble extends StatelessWidget {
                   ),
               ]),
             )),
-          ),
-        ))),
+          );
+    return Padding(
+      padding: EdgeInsets.only(top: first ? t.space(2) : 2),
+      child: Column(crossAxisAlignment: m.mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+        // Its reactions over the bubble's lower edge, as under a text (lib/ui/thread.dart); the bar a computer's mouse
+        // brings up by its top corner (lib/ui/message_hover_bar.dart).
+        MessageHoverAnchor(
+          mine: m.mine,
+          child: _withReactions(context, m, onReactionsTap, messageOpacity(sending: m.state == 'sending', child: bubble)),
+        ),
         // An app's cards (Slack's alerts: lib/ui/inbox_cards.dart), under the bubble.
-        if (text.isNotEmpty || m.media.isNotEmpty || m.replyTo != null) ...inboxCards(context, m),
+        if (!cardsOnly) ...inboxCards(context, m),
         // And a card for each, while Link previews is on: the plugin's own, as under a text.
         ..._linkCards(context, m),
         // Changed since it was sent, said under it as under a text (lib/ui/thread.dart); a press shows the original.
@@ -1348,7 +1350,7 @@ class _InboxBubble extends StatelessWidget {
               // In a merged chat, where it came or went (lib/inbox/merged_chats.dart).
               if (m.via != null) KeyedSubtree(key: ValueKey('via-${m.id}'), child: viaMark(context, m.via!, size: 16)),
               Text(
-                failed ? 'Not sent' : (m.state == 'sending' ? 'Sending…' : messageWhen(m.date)),
+                failed ? 'Not sent' : messageWhen(m.date),
                 style: pageText(t, t.fontSize('xs'), color: failed ? t.danger : t.color('app-ink-3')),
               ),
             ]),

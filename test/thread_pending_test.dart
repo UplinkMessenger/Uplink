@@ -2,7 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/sms.dart' show Person;
+import 'package:ghost_messaging/sms.dart' show Person, Sms;
+import 'package:ghost_messaging/ui/common.dart' show messageWhen;
 import 'package:ghost_messaging/ui/thread.dart';
 
 import 'support/list_harness.dart';
@@ -94,6 +95,37 @@ void main() {
     expect(photos, isEmpty);
     expect(tester.takeException(), isNull);
   });
+
+  for (final kind in ['sms', 'net']) {
+    testWidgets('consecutive outgoing $kind messages keep their positions as sending finishes', (tester) async {
+      final at = DateTime(2026, 11, 24, 9);
+      var state = 'sending';
+      _phone(madeThread: 9, messages: (t) => [
+            for (final id in [2, 1])
+              {'id': id, 'kind': kind, 'address': maya.address, 'body': 'text $id', 'date': at.millisecondsSinceEpoch + id, 'outgoing': true, 'state': state, 'read': true, 'thread': t},
+          ]);
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, const ThreadScreen(thread: 9, people: [maya]), AppState());
+      final faint = find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0.6);
+      final texts = [find.text('text 1'), find.text('text 2')];
+      for (final text in texts) {
+        expect(find.ancestor(of: text, matching: faint), findsOneWidget);
+      }
+      expect(find.text('Sending…'), findsNothing);
+      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'sending'), findsOneWidget);
+      if (kind == 'sms') expect(find.text(messageWhen(at)), findsOneWidget);
+      final before = texts.map(tester.getRect).toList();
+
+      state = 'sent';
+      Sms.instance.changes.add(9);
+      await settle(tester);
+      expect(find.text('Sent · ${messageWhen(at)}'), findsOneWidget);
+      for (final text in texts) {
+        expect(find.ancestor(of: text, matching: faint), findsNothing);
+      }
+      expect(texts.map(tester.getRect).toList(), before);
+    });
+  }
 
   testWidgets('the first text from a stand-in conversation moves the page to the conversation it made', (tester) async {
     final sent = _phone(madeThread: 412);

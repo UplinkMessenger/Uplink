@@ -1031,6 +1031,12 @@ String clock(DateTime d) {
   return '$h:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'AM' : 'PM'}';
 }
 
+/// Keep the message in place and announce its progress without adding a visible status line.
+Widget messageOpacity({required bool sending, required Widget child, bool announce = true}) => Semantics(
+      label: sending && announce ? 'Sending…'.t : null,
+      child: Opacity(opacity: sending ? 0.6 : 1, child: child),
+    );
+
 /// A message's time (GMFB-96): the time alone today; from before today, its date beside it, "Dec 2 · 3:59 AM", with the
 /// year when it is not this year's.
 String messageWhen(DateTime d, [DateTime? now]) {

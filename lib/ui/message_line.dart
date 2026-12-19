@@ -10,7 +10,7 @@ import '../mentions.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart' show Sms;
-import 'common.dart' show dayHeading;
+import 'common.dart' show dayHeading, messageOpacity;
 import 'dialup/bevel.dart';
 import 'photo_stack.dart';
 import 'translated_card.dart' show ShownView, translationMark;
@@ -144,7 +144,7 @@ class MessageLine extends StatefulWidget {
   final List<Widget> media;
   final List<Widget> under;
 
-  /// A time ("4:51 PM"), or what became of your message ("Delivered · 4:51 PM", "Sending…", why it didn't go).
+  /// A time ("4:51 PM"), or what became of your message ("Delivered · 4:51 PM", why it didn't go).
   final String? status;
   final bool failed;
   final VoidCallback? onTapFailed;
@@ -293,14 +293,13 @@ class _MessageLineState extends State<MessageLine> {
       padding: EdgeInsetsDirectional.fromSTEB(w.mine ? 5 : 8, 2, 8, 2),
       child: line,
     );
-    if (w.faded) line = Opacity(opacity: 0.6, child: line);
     return Builder(
       builder: (at) => GestureDetector(
         behavior: HitTestBehavior.opaque,
         onLongPress: w.onLongPress == null ? null : () => _held(at),
         onSecondaryTap: w.onLongPress == null ? null : () => _held(at),
         onTap: w.concealed ? w.onReveal : (w.failed ? w.onTapFailed : null),
-        child: line,
+        child: messageOpacity(sending: w.faded, child: line),
       ),
     );
   }

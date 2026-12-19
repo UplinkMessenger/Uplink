@@ -2134,7 +2134,6 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final firstOfRun = !joins(older, m) || !_sameDay(older!.date, m.date);
       final lastOfRun = !joins(newer, m) || !_sameDay(newer!.date, m.date);
       final failed = m.state == 'failed';
-      final showStatus = m.outgoing && (m.key == lastOutgoingKey || failed || m.state == 'sending' || m.state == 'waiting');
       // Under the bubble (drawn first: the list is drawn bottom up), what the plugins put there: a link's card, things
       // to do with what it says.
       final badge = _tipBadge(m);
@@ -2168,7 +2167,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         group: _group,
         top: firstOfRun,
         bottom: lastOfRun,
-        status: showStatus ? _statusText(m) : (!flat && lastOfRun ? messageWhen(m.date) : null),
+        status: _statusText(m, lastOutgoingKey, !flat && lastOfRun),
         onLongPress: (at) => _messageMenu(m, at),
         // A picture that could not be brought down: asked for again from here (the phone's to do, not a computer's).
         onRetryDownload: m.state == 'pending_download' && Sms.can('retryDownload')
@@ -2279,7 +2278,6 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         continue;
       }
       final failed = m.state == 'failed';
-      final showStatus = m.outgoing && (m.key == lastOutgoingKey || failed || m.state == 'sending' || m.state == 'waiting');
       // A time only where a run from one person ends, as under bubbles; most of the era's rooms showed none at all.
       final lastOfRun = newer == null || _isLine(newer) || newer.outgoing != m.outgoing || newer.address != m.address || newer.date.difference(m.date).inMinutes.abs() >= 3 || !_sameDay(newer.date, m.date);
       final sent = sentWith(m.body);
@@ -2338,7 +2336,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           onReveal: () => setState(() => _revealed.add(m.key)),
           media: media,
           under: m.state == 'sending' || m.state == 'waiting' ? const <Widget>[] : [?_tipBadge(m), ..._plugins.under(context, m)],
-          status: showStatus ? _statusText(m) : (lastOfRun ? messageWhen(m.date) : null),
+          status: _statusText(m, lastOutgoingKey, lastOfRun),
+          faded: m.state == 'sending',
           failed: failed,
           onTapFailed: failed && _canRetry(m) ? () => _retry(m) : null,
           reactions: [for (final r in reactions) r.emoji],
@@ -2399,16 +2398,23 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// it is paired with does that for one (a picture message goes again whole, a text is deleted and sent anew).
   static bool _canRetry(Message m) => Sms.can(m.kind == 'mms' ? 'resendMms' : 'deleteMessage');
 
-  /// The line under your own message: where it stands, with the time once it has gone.
-  String _statusText(Message m) => switch (m.state) {
-        'sending' => 'Sending…',
-        // Typed on a computer while the phone could not be reached: it goes when the phone is back (lib/desktop).
-        'waiting' => 'Waiting for your phone',
-        'failed' => _notSent(m),
-        'read' => 'Read · ${messageWhen(m.date)}',
-        'delivered' => 'Delivered · ${messageWhen(m.date)}',
-        _ => 'Sent · ${messageWhen(m.date)}',
-      };
+  /// Sending uses the usual end-of-run timestamp so consecutive sends keep their height.
+  String? _statusText(Message m, String? lastOutgoingKey, bool showTime) {
+    if (m.outgoing) {
+      if (m.state == 'waiting') return 'Waiting for your phone';
+      if (m.state == 'failed') return _notSent(m);
+      if (m.key == lastOutgoingKey) {
+        if (m.state == 'sending') return messageWhen(m.date);
+        final label = switch (m.state) {
+          'read' => 'Read',
+          'delivered' => 'Delivered',
+          _ => 'Sent',
+        };
+        return '$label · ${messageWhen(m.date)}';
+      }
+    }
+    return showTime ? messageWhen(m.date) : null;
+  }
 
   bool _restoringDraft = false;
 
@@ -3075,6 +3081,8 @@ class _Bubble extends StatelessWidget {
         child: bubble,
       );
     }
+    // When the clock is shown, it already announces the sending state.
+    if (out) bubble = messageOpacity(sending: m.state == 'sending', announce: status == null, child: bubble);
     // What a computer's mouse brings up goes by the bubble: its top right where received, its top left where sent.
     bubble = MessageHoverAnchor(mine: out && !flat, child: bubble);
     final counts = <String, int>{};
