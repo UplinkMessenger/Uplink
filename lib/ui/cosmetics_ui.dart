@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../kit/picture_decode.dart';
 import '../me/cosmetics.dart';
+import 'crystal_valley.dart';
 import 'ion_name.dart';
 import 'name_tags.dart' show CodedCardFrame, LotusDecoration, ProfileFramePainter;
 import 'shader_cosmetics.dart';
@@ -391,14 +392,17 @@ class _MotesPainter extends CustomPainter {
 }
 
 /// A frame round a profile card ([child]) (Matt, 2026-11-30: "the profile popup decoration"): the art
-/// (assets/cosmetics/frames/<id>.png) drawn over the card's edges and out past them, its rails along the card's
+/// (`assets/cosmetics/frames/<id>.png` or an animated WebP) drawn over the card's edges and out past them, its rails along the card's
 /// edges. The art keeps its width's scale and its header, footer and fittings (a dish, a solar panel, frayed ends) are
 /// drawn as they are: only the runs of bare rail between them grow or shrink to the card's height. Draws nothing over a card where
 /// there is no piece, or no art yet.
 class CardFrame extends StatefulWidget {
-  const CardFrame({super.key, required this.id, required this.child});
+  const CardFrame({super.key, required this.id, required this.child, this.profileGround});
   final String id;
   final Widget child;
+  /// Background for the space below the last control on a live profile.
+  /// Null on a shop thumbnail or decorative card.
+  final Color? profileGround;
 
   // The art's own measures, in its 1024×1536 (the Space Station frame, profile_popup_frame.png): the card's inside
   // (where no rail is), each rail's thickness, how far the fittings reach, and the runs of rows where both sides are
@@ -413,7 +417,10 @@ class CardFrame extends StatefulWidget {
 
   /// How far frame [id] reaches past the card on each side, for a card [width] wide: a coded frame's
   /// ([NameStyle.frame]) as far all round, the art's [reach] otherwise.
-  static EdgeInsets reachOf(String id, double width) => CosmeticCatalog.find(CosmeticKind.frame, id)?.style == NameStyle.frame ? EdgeInsets.all(width * ProfileFramePainter.reach) : reach(width);
+  static EdgeInsets reachOf(String id, double width) {
+    if (id == CosmeticCatalog.crystalValley) return CrystalValleyFrame.reach(width);
+    return CosmeticCatalog.find(CosmeticKind.frame, id)?.style == NameStyle.frame ? EdgeInsets.all(width * ProfileFramePainter.reach) : reach(width);
+  }
 
   /// How far the frame reaches past the card on each side, for a card [width] wide: left, top, right, bottom.
   static EdgeInsets reach(double width) {
@@ -441,6 +448,9 @@ class _CardFrameState extends State<CardFrame> {
   Widget build(BuildContext context) {
     final piece = CosmeticCatalog.find(CosmeticKind.frame, widget.id);
     if (piece == null) return widget.child;
+    if (piece.id == CosmeticCatalog.crystalValley) {
+      return CrystalValleyFrame(piece: piece, profileGround: widget.profileGround, child: widget.child);
+    }
     if (piece.style == NameStyle.frame) {
       // Drawn from code round the card (lib/ui/name_tag_profile_frames.dart), its wings and galaxy partly behind it.
       return Stack(clipBehavior: Clip.none, children: [

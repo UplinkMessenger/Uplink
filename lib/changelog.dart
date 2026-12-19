@@ -25,6 +25,11 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.14', '2026-12-18', [
+    'Try on Crystal Valley in the Stardust Shop. The animated profile frame, picture border and nameplate are 1,000 Stardust each.',
+    'Wear the pieces together or mix them with your favorites in Profile › Look. Reduce Motion keeps the artwork still.',
+    'On Mac, the launch animation now plays through before the app opens.',
+  ]),
   ReleaseNotes('0.14.13', '2026-12-18', [
     'On desktop, the update banner now runs across the whole top of the window, on every page.',
     'Invite people opens beside its button on desktop, at the same size as other menus.',

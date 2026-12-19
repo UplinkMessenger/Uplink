@@ -55,6 +55,21 @@ void main() {
     await pumpScreen(tester, sheet, const AppShell(), state, size: size, platform: platform, direction: direction);
   }
 
+  testWidgets('Crystal Valley fits the personal popup and sidebar', (tester) async {
+    const look = Cosmetics(decoration: 'crystal-valley', frame: 'crystal-valley', nameplate: 'crystal-valley');
+    await frame(tester, more: {'me_cosmetics': jsonEncode(look.toJson())});
+    await tester.tap(_key('rail-profile'));
+    await settle(tester);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 160)));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_key('decoration-crystal-valley'), findsWidgets);
+    expect(_key('frame-crystal-valley'), findsOneWidget);
+    expect(_key('np-art-crystal-valley'), findsWidgets);
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/profile-plate/valley-popup.png'));
+    await tester.tap(_key('rail-profile'));
+    await settle(tester);
+  });
+
   // Matt, 2026-11-30: the Space Station set: "the profile frame", then "the profile popup decoration".
   testWidgets('wearing the Space Station set: the frame round your face and the frame round the card', (tester) async {
     const station = Cosmetics(decoration: 'space-station', frame: 'space-station');

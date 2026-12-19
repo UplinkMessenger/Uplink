@@ -138,7 +138,9 @@ class _Look extends StatelessWidget {
       final side = math.min(box.maxWidth, box.maxHeight);
       switch (c.kind) {
         case CosmeticKind.decoration:
-          final face = side * 0.56;
+          // The Valley flowers sit close to the face, inside the clear
+          // margin other decorations use for wings and shader effects.
+          final face = side * (c.id == CosmeticCatalog.crystalValley ? .73 : .56);
           return Center(child: DressedFace(size: face, cosmetics: Cosmetics.none.withKind(c.kind, idOf(c)), face: ProfileFace(name: me.shownName, picture: me.pictureSharp, size: face)));
         case CosmeticKind.effect:
           // A small profile card: a face and lines for its words, the effect over all of it.
@@ -166,7 +168,7 @@ class _Look extends StatelessWidget {
           );
         case CosmeticKind.frame:
           // A small card in the frame, with room round it for all of the frame.
-          final w = side * 0.5, h = w * 1.3;
+          final w = side * (c.id == CosmeticCatalog.crystalValley ? .65 : .5), h = w * 1.3;
           return Center(
             child: Padding(
               padding: CardFrame.reachOf(c.id, w),

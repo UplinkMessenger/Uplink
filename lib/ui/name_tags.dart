@@ -3,7 +3,7 @@
 /// signatures: "make nameplates like these examples"): a sculpted plate behind someone's name, with a medallion fused to
 /// its left end and an effect round it.
 ///
-/// Every part is drawn from code, so a plate fits any name at any size and nothing is a picture that could blur:
+/// Crystal Valley uses an animated, stretchable background. Other plates are drawn from code:
 /// - the plate's body ([PlateBody]): a metal frame, a coloured panel inside it with a gloss and a bevel, and a pattern on
 ///   the panel ([PanelPattern]); its ends keep their look and its middle is as long as the name;
 /// - the medallion ([PlateCap]) over its left end: a metal rim and a face, and on the face the plate's emblem, layers
@@ -21,6 +21,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../me/cosmetics.dart' show CosmeticCatalog;
+import 'crystal_valley.dart';
 import 'fx_cache.dart';
 import 'ion_name.dart' show IonClock;
 
@@ -415,6 +417,12 @@ const nameplateStyles = <NameplateStyle>[
 
 /// The nameplate [id]; null for none this build has.
 NameplateStyle? nameplateStyle(String id) {
+  if (id == CosmeticCatalog.crystalValley) {
+    return const NameplateStyle(
+      id: CosmeticCatalog.crystalValley, body: PlateBody.facet, cap: PlateCap.none,
+      panel: [Color(0xFF040821)], accent: Color(0xFFC2A3FF),
+    );
+  }
   for (final s in nameplateStyles) {
     if (s.id == id) return s;
   }
@@ -508,6 +516,7 @@ class NameTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = plate ?? nameplateStyle(id);
     if (s == null) return Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.copyWith(color: textColor));
+    if (s.id == CosmeticCatalog.crystalValley) return CrystalValleyPlate(name, style, textColor);
     if (isOrbitPlate(s.id)) return OrbitTag(name, s.id, style, textColor: textColor);
     if (s.inline) return _InlineTag(name, s, style, textColor: textColor);
     final size = style.fontSize ?? 14;

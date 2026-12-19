@@ -182,7 +182,9 @@ Future<void> showProfile(BuildContext context, ProfileSubject who, {List<Choice>
     var s = sheet;
     // As the sheet's own (showChoices): a popover's beside what was pressed, a sheet's at a phone's foot.
     final corners = BorderRadius.circular(t.radius(t.desktopMenus ? 'lg' : 'xl'));
-    if (graphite) {
+    // Crystal Valley extends the card beneath the flowers. Its own shadow
+    // belongs on that outer edge, clear of the last row of actions.
+    if (graphite && dress.frame != CosmeticCatalog.crystalValley) {
       s = Container(
         decoration: BoxDecoration(borderRadius: corners, boxShadow: const [
           BoxShadow(color: Color(0x77000000), blurRadius: 32, offset: Offset(0, 12)),
@@ -198,7 +200,7 @@ Future<void> showProfile(BuildContext context, ProfileSubject who, {List<Choice>
         Positioned.fill(child: IgnorePointer(child: isBevelChrome(t) ? Padding(padding: const EdgeInsets.all(2), child: effect) : ClipRRect(borderRadius: corners, child: effect))),
       ]);
     }
-    return dress.frame.isEmpty ? s : CardFrame(id: dress.frame, child: s);
+    return dress.frame.isEmpty ? s : CardFrame(id: dress.frame, profileGround: graphite ? ProfilePanorama.paper : t.color('app-paper-2'), child: s);
   }
 
   return showChoices(

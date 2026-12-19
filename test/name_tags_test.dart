@@ -91,22 +91,22 @@ void main() {
         );
       }
       expect(
-        [for (final c in CosmeticCatalog.of(CosmeticKind.nameplate)) if (c.id != 'galaxy' && c.id != 'orbit') c.id],
+        [for (final c in CosmeticCatalog.of(CosmeticKind.nameplate)) if (c.coded && c.id != 'galaxy' && c.id != 'orbit') c.id],
         unorderedEquals([for (final s in nameplateStyles) s.id]),
-        reason: 'the catalog has each, and only these, the Galaxy plate and the Orbit plate',
+        reason: 'each drawn, single-level plate has a style',
       );
     },
   );
 
   // Matt, 2026-12-02: "we should only have the bracket squiggle and this new nameplate not 60 of them".
-  test('only Galaxy, Orbit, Brackets and Squiggle are sold; the sixty sold before stay with whoever bought one', () {
-    expect([for (final c in CosmeticCatalog.forSale) if (c.kind == CosmeticKind.nameplate) c.id], ['galaxy', 'orbit', 'brackets', 'squiggle']);
-    expect([for (final c in CosmeticCatalog.listed(CosmeticKind.nameplate, const [])) c.id], ['galaxy', 'orbit', 'brackets', 'squiggle'], reason: 'nothing retired is listed to someone without it');
+  test('Crystal Valley joins Galaxy, Orbit, Brackets and Squiggle and previous purchases stay wearable', () {
+    expect([for (final c in CosmeticCatalog.forSale) if (c.kind == CosmeticKind.nameplate) c.id], ['galaxy', 'orbit', 'crystal-valley', 'brackets', 'squiggle']);
+    expect([for (final c in CosmeticCatalog.listed(CosmeticKind.nameplate, const [])) c.id], ['galaxy', 'orbit', 'crystal-valley', 'brackets', 'squiggle'], reason: 'nothing retired is listed to someone without it');
     expect(CosmeticCatalog.of(CosmeticKind.nameplate).where((c) => c.retired), hasLength(60));
     final bolt = CosmeticCatalog.find(CosmeticKind.nameplate, 'bolt')!;
     expect(bolt.retired, isTrue);
     expect(CosmeticCatalog.offered(CosmeticKind.nameplate, const ['np:bolt']).map((c) => c.id), ['bolt'], reason: 'bought in 0.13.0: still theirs to wear');
-    expect(CosmeticCatalog.listed(CosmeticKind.nameplate, const ['np:bolt']).map((c) => c.id), ['bolt', 'galaxy', 'orbit', 'brackets', 'squiggle']);
+    expect(CosmeticCatalog.listed(CosmeticKind.nameplate, const ['np:bolt']).map((c) => c.id), ['bolt', 'galaxy', 'orbit', 'crystal-valley', 'brackets', 'squiggle']);
     expect(nameplateStyle('bolt'), isNotNull, reason: 'still drawn on whoever wears it');
   });
 

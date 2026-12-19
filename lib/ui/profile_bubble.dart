@@ -208,7 +208,7 @@ class _ProfileBubbleState extends State<ProfileBubble> {
                 ),
           child: _open
               // Your frame round the card (lib/ui/cosmetics_ui.dart), where you wear one: out past it, never cut.
-              ? CardFrame(id: me.cosmetics.frame, child: ConstrainedBox(
+              ? CardFrame(id: me.cosmetics.frame, profileGround: t.graphite ? ProfilePanorama.paper : t.color('app-paper-2'), child: ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: math.max(t.lenOf('12rem'), screen.height - t.space(8))),
                   child: ClipRRect(
                     // The popover's own corners (GlacierArrowGlass), so the banner meets its border all the way round.

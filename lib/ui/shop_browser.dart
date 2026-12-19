@@ -6,6 +6,7 @@ const _collections = <_Collection>[
   (label: 'Orbit', scene: 'orbit', ids: ['d:orbit', 'np:orbit']),
   (label: 'Sakura', scene: 'sakura', ids: ['d:lotus', 'ne:sakura']),
   (label: 'Aurora', scene: 'aurora', ids: ['d:aurora-ring', 'pe:aurora']),
+  (label: 'Crystal Valley', scene: 'crystal-valley', ids: ['d:crystal-valley', 'np:crystal-valley', 'fr:crystal-valley']),
 ];
 
 List<Cosmetic> _sold() {
@@ -520,7 +521,8 @@ class _Spotlight extends StatelessWidget {
                 Image.asset(
                   'assets/art/shop-${set.scene}.webp',
                   fit: BoxFit.cover,
-                  alignment: const Alignment(.57, -.12),
+                  // Keep the lake and flower beds in view on wide banners.
+                  alignment: set.scene == CosmeticCatalog.crystalValley ? const Alignment(.57, .82) : const Alignment(.57, -.12),
                   matchTextDirection: true,
                   excludeFromSemantics: true,
                 ),

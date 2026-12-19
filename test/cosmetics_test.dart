@@ -98,13 +98,16 @@ void main() {
     });
 
     test('the catalog has the Space Station set, the pieces asked of Lovart, each with its file name, and the app\'s own name effects', () {
-      expect(CosmeticCatalog.all.where((c) => !c.coded), hasLength(26));
+      expect(CosmeticCatalog.all.where((c) => !c.coded), hasLength(29));
       expect({for (final k in CosmeticKind.values) k: CosmeticCatalog.of(k).where((c) => !c.coded).length},
-          {CosmeticKind.decoration: 1, CosmeticKind.border: 8, CosmeticKind.banner: 10, CosmeticKind.name: 6, CosmeticKind.effect: 0, CosmeticKind.frame: 1, CosmeticKind.nameplate: 0});
-      for (final k in [CosmeticKind.decoration, CosmeticKind.frame]) {
-        final art = CosmeticCatalog.of(k).where((c) => !c.coded).single;
-        expect(art.id, 'space-station');
-        expect(File(art.asset).existsSync(), isTrue, reason: '$k\'s art is in the build');
+          {CosmeticKind.decoration: 2, CosmeticKind.border: 8, CosmeticKind.banner: 10, CosmeticKind.name: 6, CosmeticKind.effect: 0, CosmeticKind.frame: 2, CosmeticKind.nameplate: 1});
+      for (final k in [CosmeticKind.decoration, CosmeticKind.frame, CosmeticKind.nameplate]) {
+        final pieces = CosmeticCatalog.of(k).where((c) => !c.coded);
+        expect(pieces.map((c) => c.id), unorderedEquals([if (k != CosmeticKind.nameplate) 'space-station', 'crystal-valley']));
+        for (final art in pieces) {
+          expect(File(art.asset).existsSync(), isTrue, reason: art.asset);
+          if (art.id == 'crystal-valley') expect(File(art.animated).existsSync(), isTrue, reason: art.animated);
+        }
       }
       // The shader decorations and profile effects (lib/ui/shader_cosmetics.dart): each its own shader, in the build and
       // listed for it, sold in the shop.
@@ -152,6 +155,42 @@ void main() {
       CosmeticArt.instance.reset();
     });
     tearDown(() => Buddies.instance = null);
+
+    testWidgets('Crystal Valley purchases can be worn separately from Your look and shared with friends', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final me = Me.instance;
+      final store = MemoryMeStore()..set('me_username', 'echo')..set('me_owned', 'np:crystal-valley');
+      await tester.runAsync(() => me.start(store, ValueNotifier(0), () => null));
+      addTearDown(() => tester.runAsync(() => me.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+      addTearDown(me.forgetOwned);
+      await h.shoot(tester, const LookAside(), 'valley-wardrobe', dir: '../build/profile-plate');
+      Finder tile(String slot, [String piece = 'crystal-valley']) => find.byKey(ValueKey('look-$slot-$piece'));
+      expect(tile('nameplate'), findsOneWidget);
+      expect(tile('decoration'), findsNothing);
+      expect(tile('frame'), findsNothing);
+      await tester.tap(tile('nameplate'));
+      await tester.pump();
+      expect(me.cosmetics, const Cosmetics(nameplate: 'crystal-valley'));
+      me.hear({'dir': 'souls', 'n': 0, 'owned': ['np:crystal-valley', 'd:crystal-valley', 'fr:crystal-valley']});
+      await tester.pump();
+      for (final slot in ['decoration', 'frame']) {
+        await tester.ensureVisible(tile(slot));
+        await tester.pump();
+        await tester.tap(tile(slot));
+        await tester.pump();
+      }
+      const full = Cosmetics(nameplate: 'crystal-valley', decoration: 'crystal-valley', frame: 'crystal-valley');
+      expect(me.cosmetics, full);
+      expect(jsonDecode(store.kept['me_cosmetics']!), full.toJson());
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      expect(friends.sent.map((e) => e.body['cx']), contains(equals(full.toJson())));
+      await tester.ensureVisible(tile('nameplate', 'none'));
+      await tester.pump();
+      await tester.tap(tile('nameplate', 'none'));
+      await tester.pump();
+      expect(me.cosmetics, const Cosmetics(decoration: 'crystal-valley', frame: 'crystal-valley'));
+      await tester.pumpWidget(const SizedBox());
+    });
 
     for (final dark in [false, true]) {
       testWidgets('a friend\'s card wears their banner and name effect, and no decoration, border or profile effect (${dark ? 'dark' : 'light'})', (tester) async {

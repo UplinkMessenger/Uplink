@@ -73,6 +73,9 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['try on crystal valley'], Lucide.store),
+  (['wear the pieces together'], Lucide.palette),
+  (['the launch animation'], Lucide.laptop),
   (['the update banner now runs'], Lucide.laptop),
   (['invite people opens'], Lucide.userPlus),
   (['pictures in a files grid'], Lucide.folderOpen),

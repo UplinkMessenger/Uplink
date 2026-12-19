@@ -148,6 +148,68 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Crystal Valley can be tried together, bought separately and worn together', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final me = Me.instance;
+    final store = MemoryMeStore()..set('me_username', 'echo')..set('me_display', 'Echo');
+    await tester.runAsync(() => me.start(store, ValueNotifier(0), () => null));
+    addTearDown(() => tester.runAsync(() => me.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+    final before = me.cosmetics;
+    me.seedSouls(3000);
+    final bought = <String>[];
+    me.asking = (what) async {
+      expect(what['dir'], 'shop-buy');
+      bought.add(what['item'] as String);
+      return {
+        'dir': 'shop-buy',
+        'ok': true,
+        'item': bought.last,
+        'n': 3000 - bought.length * 1000,
+        'owned': [...bought],
+      };
+    };
+    await h.shoot(tester, const ShopPage(), 'crystal-valley', size: const Size(1120, 800), dark: true, dir: out);
+    await press(tester, 'shop-previous');
+    await press(tester, 'shop-try-set');
+    expect(key('shop-profile-preview'), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250)));
+    await h.again(tester, 'crystal-valley-try', dark: true, dir: out);
+    for (final keyName in ['decoration-crystal-valley', 'np-art-crystal-valley', 'fr-art-crystal-valley']) {
+      expect(find.descendant(of: key('shop-fitting-room'), matching: key(keyName)), findsOneWidget);
+    }
+    tester.view.physicalSize = const Size(780, 1688);
+    await settle(tester);
+    await h.again(tester, 'crystal-valley-phone', dark: true, dir: out);
+    expect(tester.widget<Text>(key('shop-total')).data, '3,000');
+    tester.view.physicalSize = const Size(2240, 1600);
+    await settle(tester);
+    expect(me.cosmetics, before);
+    expect(bought, isEmpty);
+    for (final (kind, label, total) in [
+      ('d', 'border', '3,000'),
+      ('np', 'nameplate', '2,000'),
+      ('fr', '· Profile frame', '1,000'),
+    ]) {
+      expect(key('shop-remove-$kind-crystal-valley'), findsOneWidget);
+      expect(tester.widget<Text>(key('shop-total')).data, total);
+      await press(tester, 'shop-review');
+      await tester.tap(find.text('Buy Crystal Valley $label'));
+      await settle(tester);
+      expect(bought.last, '$kind:crystal-valley');
+      await tester.pump(const Duration(seconds: 4));
+    }
+    expect(key('shop-total'), findsNothing);
+    expect(me.souls, 0);
+    await press(tester, 'shop-review');
+    expect(me.cosmetics.toJson(), containsPair('d', 'crystal-valley'));
+    expect(me.cosmetics.toJson(), containsPair('np', 'crystal-valley'));
+    expect(me.cosmetics.toJson(), containsPair('fr', 'crystal-valley'));
+    await press(tester, 'shop-review');
+    expect(me.cosmetics, before);
+    expect(bought, ['d:crystal-valley', 'np:crystal-valley', 'fr:crystal-valley']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('review spends only the chosen ID and excludes owned items from the total', (tester) async {
     final h = await SpaceHarness.load(tester);
     final me = Me.instance;

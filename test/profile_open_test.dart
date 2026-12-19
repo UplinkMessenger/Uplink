@@ -194,6 +194,32 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('Crystal Valley on a message opens a framed profile with accessible actions', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (:room, route: _) = _room();
+    const worn = Cosmetics(nameplate: 'crystal-valley', decoration: 'crystal-valley', frame: 'crystal-valley');
+    room.present[_maya] = const HangoutPerson(_maya, name: 'Maya Chen', cosmetics: worn);
+    await room.open();
+    const out = '../build/profile-plate';
+    await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'valley-chat', dark: true, dir: out);
+    await tester.tap(find.byKey(const ValueKey('flat-line-plate')).first);
+    for (var i = 0; i < 4; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await tester.pump(const Duration(milliseconds: 120));
+    }
+    await h.again(tester, 'valley-card', dark: true, dir: out);
+    for (final key in ['decoration-crystal-valley', 'fr-art-crystal-valley', 'np-art-crystal-valley']) {
+      expect(find.byKey(ValueKey(key)), findsWidgets, reason: key);
+    }
+    final frame = tester.getRect(find.byKey(const ValueKey('frame-crystal-valley')));
+    final content = tester.getRect(find.byKey(const ValueKey('profile-content')));
+    expect(frame.bottom, greaterThan(content.bottom));
+    await tester.tap(find.byKey(const ValueKey('profile-more')));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.textContaining('Report'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   // Shaped as Discord's (Matt, 2026-11-20: "display badges on the users profile popup and redesign the profile popup to
   // be more like discords"): a banner, the face over its edge, the badges' marks in a tray and by name in the panel.
 

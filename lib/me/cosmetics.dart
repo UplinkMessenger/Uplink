@@ -207,7 +207,7 @@ class Cosmetic {
   String get animated => 'assets/cosmetics/${kind.folder}/$id.webp';
 
   /// Whether it is drawn from code alone, needing no art.
-  bool get coded => style == NameStyle.shader || style == NameStyle.frame || kind == CosmeticKind.nameplate || (kind == CosmeticKind.name && style != NameStyle.texture);
+  bool get coded => style == NameStyle.shader || style == NameStyle.frame || (kind == CosmeticKind.nameplate && id != CosmeticCatalog.crystalValley) || (kind == CosmeticKind.name && style != NameStyle.texture);
 }
 
 /// One thing a piece's wearer chooses about it: its [key], what it is called, and its options (each an id and a name),
@@ -252,6 +252,9 @@ enum CosmeticPack {
 /// itself.
 class CosmeticCatalog {
   CosmeticCatalog._();
+
+  static const crystalValley = 'crystal-valley';
+  static const valleyPlate = Cosmetic(CosmeticKind.nameplate, crystalValley, 'Crystal Valley', Color(0xFFC2A3FF), second: Color(0xFF75F2FF), price: 1000);
 
   static const _ice = Color(0xFF7FD3FF), _pink = Color(0xFFFF8FC8), _gold = Color(0xFFF2C94C);
   static const _cyan = Color(0xFF4FE3F0), _silver = Color(0xFFD9DEE6);
@@ -345,6 +348,10 @@ class CosmeticCatalog {
     Cosmetic(CosmeticKind.frame, 'star-spine', 'Star Spine', Color(0xFF3A4A80), second: Color(0xFFB8C6FF), style: NameStyle.frame, price: 5000, levels: [1000, 2000, 3000, 5000], choices: [
       PieceChoice('wings', 'Wings', [('prismatic', 'Prismatic'), ('moonfae', 'Moonfae')], from: 3),
     ]),
+    // Crystal Valley shares one look, with independent ownership for each slot.
+    Cosmetic(CosmeticKind.decoration, crystalValley, 'Crystal Valley', Color(0xFFC2A3FF), second: Color(0xFFFFB4DC), price: 1000),
+    valleyPlate,
+    Cosmetic(CosmeticKind.frame, crystalValley, 'Crystal Valley', Color(0xFFC2A3FF), second: Color(0xFF75F2FF), price: 1000),
     // The nameplates (Matt, 2026-12-02: "create 20 name tags we can use ... make nameplates like these examples"): a
     // sculpted plate behind the name, a medallion at its left, an effect round it, all drawn from code
     // (lib/ui/name_tags.dart), sold in the shop for 500 Stardust in 0.13.0; retired the same week, when only Brackets,
@@ -508,7 +515,9 @@ class CosmeticArt extends ChangeNotifier {
     if (known != null) return known.contains(c.asset) || known.contains(c.animated);
     if (!_asked) {
       _asked = true;
-      AssetManifest.loadFromAssetBundle(rootBundle).then((m) {
+      // A cached manifest can complete synchronously while a shop tile is
+      // building. Defer it so we never notify other widgets mid-build.
+      Future.microtask(() => AssetManifest.loadFromAssetBundle(rootBundle)).then((m) {
         _assets = {for (final a in m.listAssets()) if (a.startsWith('assets/cosmetics/')) a};
         if (_assets!.isNotEmpty) notifyListeners();
       }, onError: (Object _) {
@@ -521,6 +530,9 @@ class CosmeticArt extends ChangeNotifier {
   /// The file to draw for [c]: its animation where there is one and [moving] (motion not switched off), else its still,
   /// else the animation's first frame (Flutter draws a WebP still where it may not move). Null where neither is here.
   String? artOf(Cosmetic c, {required bool moving}) {
+    // The first request may come from a chat avatar, before any banners
+    // or other still art have asked for the asset manifest.
+    if (!has(c)) return null;
     final known = _assets ?? const <String>{};
     final still = known.contains(c.asset), anim = known.contains(c.animated);
     if (anim && (moving || !still)) return c.animated;
