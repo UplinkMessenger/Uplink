@@ -96,6 +96,7 @@ import 'flat_line.dart';
 import 'voice_screen.dart';
 import 'jump_to_latest.dart';
 import 'space_chat_files.dart';
+import 'photo_stack.dart';
 import 'sticker_picker.dart';
 import 'voice.dart' show VoiceRecorder, micRefusedWords, voiceProblem;
 import '../files/file_platform.dart';
@@ -1200,7 +1201,7 @@ class _HangoutChatState extends State<HangoutChat> {
               padding: const EdgeInsetsDirectional.fromSTEB(8, 4, 8, 4),
               child: Align(
                 alignment: AlignmentDirectional.centerEnd,
-                child: SpaceOutgoing(message: o, maxWidth: 280, ground: c.paper, ink: c.ink, rim: Border.all(color: c.shadow), onRetry: () => room.retry(o, _uploads), onDiscard: () => room.discard(o, _uploads)),
+                child: SpaceOutgoing(message: o, maxWidth: PhotoStack.maxAcross(context), ground: c.paper, ink: c.ink, rim: Border.all(color: c.shadow), onRetry: () => room.retry(o, _uploads), onDiscard: () => room.discard(o, _uploads)),
               ),
             );
           }
@@ -1256,7 +1257,7 @@ class _HangoutChatState extends State<HangoutChat> {
                   if (pluginCardOf(m, mine: mine) case final pc?) PluginChatCardView(card: pc.card, plugin: pc.plugin, maxWidth: 320, ground: c.paper, ink: c.ink),
                   if (m.poll != null) PollCard(room: room, message: m, maxWidth: 320),
                   if (m.sticker != null) SpaceSticker(name: m.sticker!, side: 120),
-                  if (m.files.isNotEmpty) SpaceChatFiles(channel: room.channel, message: m, maxWidth: 280, ground: c.paper, ink: c.ink, rim: Border.all(color: c.shadow)),
+                  if (m.files.isNotEmpty) SpaceChatFiles(channel: room.channel, message: m, maxWidth: PhotoStack.maxAcross(context), ground: c.paper, ink: c.ink, rim: Border.all(color: c.shadow)),
                   // An app's cards (lib/ui/message_card_view.dart).
                   ...messageCardsUnder(context, m, maxWidth: 320, ground: c.paper, ink: c.ink),
                 ],
@@ -2086,7 +2087,7 @@ class _Message extends StatelessWidget {
           channel: room.channel,
           message: m,
           mine: mine,
-          maxWidth: maxWidth,
+          maxWidth: PhotoStack.maxAcross(context),
           ground: mine ? mineBg : theirBubble(t, onBackground: false),
           ink: mine ? mineInk : t.color('app-ink'),
           rim: chatBubbleRim(t, mine, mineBg),
@@ -2228,6 +2229,7 @@ extension on _Message {
     final name = mine ? (own.isEmpty ? 'You' : own) : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name);
     return FlatLine(
       name: name,
+      hasPhotos: m.files.any(drawsPicture),
       nameEffect: mine ? Me.instance.cosmetics.name : room.wornBy(m.from).name,
       nameplate: _assistant ? '' : (mine ? Me.instance.cosmetics.nameplate : (room.wornBy(m.from).nameplate)),
       at: DateTime.fromMillisecondsSinceEpoch(m.at),
@@ -3986,7 +3988,7 @@ class SpaceGoing extends StatelessWidget {
           // No wider than there is room for: beside a chat a thread's column is a narrow one.
           builder: (context, box) => SpaceOutgoing(
             message: message,
-            maxWidth: math.min(MediaQuery.sizeOf(context).width * 0.72, box.maxWidth),
+            maxWidth: math.min(PhotoStack.maxAcross(context), box.maxWidth),
             ground: flat ? theirBubble(t, onBackground: false) : mineBg,
             ink: flat ? t.color('app-ink') : mineInk,
             rim: chatBubbleRim(t, !flat, mineBg),

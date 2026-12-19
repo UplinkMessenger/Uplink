@@ -25,6 +25,7 @@ import 'dialup/bevel.dart' show isBevelChrome;
 import 'dialup/parts.dart' show DialupFace;
 import 'name_tags.dart' show NameTag, nameplateStyle;
 import 'plugin_note_card.dart' show NoteWords;
+import 'photo_stack.dart';
 import 'reaction_stickers.dart' show ReactionChips, ReactionLoaders;
 import '../l10n/words.dart';
 
@@ -38,6 +39,7 @@ class FlatLine extends StatelessWidget {
     required this.first,
     required this.face,
     required this.body,
+    this.hasPhotos = false,
     this.nameInk,
     this.nameEffect = '',
     this.nameplate = '',
@@ -66,6 +68,7 @@ class FlatLine extends StatelessWidget {
 
   /// What was said, in at most the width it is given.
   final Widget Function(BuildContext context, double maxWidth) body;
+  final bool hasPhotos;
 
   /// The name's colour (a role's in a circle); the page's own ink where null.
   final Color? nameInk;
@@ -133,7 +136,7 @@ class FlatLine extends StatelessWidget {
     final t = context.tokens;
     final size = faceSize(t);
     final gutter = size + t.space(3);
-    final maxWidth = math.min(MediaQuery.sizeOf(context).width - gutter - t.space(6), t.lenOf('34rem'));
+    final maxWidth = math.min(MediaQuery.sizeOf(context).width - gutter - t.space(6), hasPhotos ? PhotoStack.maxAcross(context) : t.lenOf('34rem'));
     // A nameplate a little smaller than the name would be, with room round it for what it draws above and below its
     // box, and its wings out in the gap by the face, short of the face itself (Matt, 2026-12-03: "shrink the nameplate
     // just a bit and also add a bit more padding justify it to the left more so the wings can almost cut into the

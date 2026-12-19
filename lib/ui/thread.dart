@@ -60,6 +60,7 @@ import '../friends/friend_files.dart';
 import '../files/file_platform.dart';
 import '../files/files_store.dart';
 import 'space_chat_files.dart';
+import 'photo_stack.dart';
 import 'files_space/file_badge.dart' show FileBadge;
 import 'text_attachment.dart';
 import 'boned.dart';
@@ -2046,7 +2047,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
           child: Align(
             alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-            child: _fileCard(t, filed, m, maxWidth: MediaQuery.sizeOf(context).width * (AppShell.wideOf(context) ? 0.45 : 0.72), ground: m.outgoing && !flat ? mineBg : theirBubble(t, onBackground: !background.isNone), ink: m.outgoing && !flat ? mineInk : t.color('app-ink')),
+            child: _fileCard(t, filed, m, maxWidth: PhotoStack.maxAcross(context), ground: m.outgoing && !flat ? mineBg : theirBubble(t, onBackground: !background.isNone), ink: m.outgoing && !flat ? mineInk : t.color('app-ink')),
           ),
         ));
         if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
@@ -2212,7 +2213,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           padding: const EdgeInsetsDirectional.fromSTEB(8, 4, 8, 4),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text('${nameOf(m)}:', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: m.outgoing ? c.nameMine : c.nameTheirs)),
-            _fileCard(t, filed, m, maxWidth: 280, ground: c.chrome, ink: c.onChrome),
+            _fileCard(t, filed, m, maxWidth: PhotoStack.maxAcross(context), ground: c.chrome, ink: c.onChrome),
           ]),
         ));
         if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
@@ -2247,13 +2248,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final lastOfRun = newer == null || _isLine(newer) || newer.outgoing != m.outgoing || newer.address != m.address || newer.date.difference(m.date).inMinutes.abs() >= 3 || !_sameDay(newer.date, m.date);
       final sent = sentWith(m.body);
       final unopened = m.notice == 'undecryptable';
+      final photos = _phonePhotos(m);
       final media = <Widget>[
         for (final a in m.attachments)
           if (a.isSticker)
             // At most 96px in a transcript (the design), on the page with nothing round it.
             _Sticker(id: a.id, side: math.min(96, mediaWidth))
-          else if (a.isImage)
-            _Picture(id: a.id, radius: BorderRadius.zero, maxWidth: mediaWidth, onTap: failed && _canRetry(m) ? () => _retry(m) : null, otherwise: TextAttachmentPill(attachment: a, ground: c.chrome, ink: c.onChrome))
+          else if (a.isImage) ...[
+            if (a == photos.first)
+              _phoneStack(m, photos, ground: c.chrome, ink: c.onChrome, title: nameOf(m), onRetry: failed && _canRetry(m) ? () => _retry(m) : null),
+          ]
           else if (a.isVideo)
             VideoBubble(video: a, radius: BorderRadius.zero, maxWidth: mediaWidth, ground: c.chrome, ink: c.onChrome, received: !m.outgoing, title: nameOf(m))
           else if (a.isAudio)
@@ -2911,22 +2915,20 @@ class _Bubble extends StatelessWidget {
     final faceSize = t.lenOf('1.75rem');
     final emojis = m.attachments.isEmpty && !unopened && app.bigEmoji ? emojiOnly(body) : 0;
     final jumbo = emojis >= 1 && emojis <= 3;
+    final photos = _phonePhotos(m);
 
     final content = <Widget>[
       for (final a in m.attachments)
         if (a.isSticker)
           // One of the app's stickers: small, on the page, with no bubble and no corners cut.
           _Sticker(id: a.id, side: math.min(t.lenOf('9.5rem'), maxWidth))
-        else if (a.isImage)
-          Padding(
-            padding: EdgeInsets.only(bottom: body.isEmpty ? 0 : t.space(1)),
-            // A picture that did not go: a tap sends it again, where it would have opened the picture. Its own tap
-            // used to win, so "Tap to try again" did nothing on a message that was a picture and no words.
-            // One this device can't read (a HEIC on Windows or Linux, an SVG) is its file's row, to open elsewhere.
-            // The picture itself, large, in plain round corners and no bubble's shape (GMFB-92, Matt: "load them quite
-            // large not inside any frame with the same shape as a bubble but just the image").
-            child: _Picture(id: a.id, radius: BorderRadius.circular(lookCorner(t, '0.9rem', most: 1)), maxWidth: math.max(maxWidth, math.min(MediaQuery.sizeOf(context).width * 0.8, t.lenOf('26rem'))), onTap: failed ? onTapFailed : null, otherwise: TextAttachmentPill(attachment: a, ground: ground, ink: ink), name: a.name, title: out ? 'You' : sender),
-          )
+        else if (a.isImage) ...[
+          if (a == photos.first)
+            Padding(
+              padding: EdgeInsets.only(bottom: body.isEmpty ? 0 : t.space(1)),
+              child: _phoneStack(m, photos, ground: ground, ink: ink, title: out ? 'You' : sender, onRetry: failed ? onTapFailed : null),
+            ),
+        ]
         else if (a.isVideo)
           // A video: a picture of where it starts, and a button that plays it (it was drawn as its file's name).
           Padding(
@@ -3127,6 +3129,7 @@ class _Bubble extends StatelessWidget {
     final person = senderPerson ?? const Person(address: '', name: 'You');
     return FlatLine(
       first: top,
+      hasPhotos: photos.isNotEmpty,
       at: m.date,
       name: out ? 'You' : person.label,
       face: (size) {
@@ -3249,6 +3252,25 @@ class _Pill extends StatelessWidget {
   }
 }
 
+List<Attachment> _phonePhotos(Message m) => [for (final a in m.attachments) if (a.isImage && !a.isSticker) a];
+
+/// Keep retry on a failed send and the file action for formats the phone can't draw.
+Widget _phoneStack(Message m, List<Attachment> photos, {required Color ground, required Color ink, String? title, VoidCallback? onRetry}) =>
+    PhotoStack(
+      key: ValueKey(m.key),
+      naturalSingle: true,
+      photos: [
+        for (final a in photos)
+          ChatPhoto(
+            name: a.name,
+            build: (size, fit) => _Picture(
+              id: a.id, radius: BorderRadius.zero, maxWidth: size.width, fixed: photos.length > 1 ? size : null, fit: fit,
+              onTap: onRetry, name: a.name, title: title, otherwise: TextAttachmentPill(attachment: a, ground: ground, ink: ink),
+            ),
+          ),
+      ],
+    );
+
 /// A message's picture, read from the phone by its part's [id]; a tap opens it over the whole screen, with Copy and
 /// Save ([showPictureOverlay], the overlay a circle's pictures open in: GMFB-92).
 ///
@@ -3259,7 +3281,9 @@ class _Pill extends StatelessWidget {
 /// above it jumped each time. Now the square is the picture's own shape from the first frame, and stays until the
 /// picture is drawn.
 class _Picture extends StatelessWidget {
-  const _Picture({required this.id, required this.radius, required this.maxWidth, this.onTap, this.otherwise, this.name, this.title});
+  const _Picture({required this.id, required this.radius, required this.maxWidth, this.fixed, this.fit = BoxFit.contain, this.onTap, this.otherwise, this.name, this.title});
+  final Size? fixed;
+  final BoxFit fit;
   final int id;
 
   /// The file's name, which Save keeps, and the overlay's title (who sent it).
@@ -3291,6 +3315,7 @@ class _Picture extends StatelessWidget {
 
   /// The room a picture takes before it is drawn: its own, where it was drawn before; else a square.
   Size get _room {
+    if (fixed != null) return fixed!;
     final shape = _shapes[id];
     return shape == null ? Size(maxWidth * 0.7, maxWidth * 0.7) : Size(maxWidth * shape.across, maxWidth * shape.tall);
   }
@@ -3313,6 +3338,7 @@ class _Picture extends StatelessWidget {
         final bytes = snap.data;
         if (bytes == null) return snap.connectionState == ConnectionState.done ? gone() : waiting();
         return GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: onTap ?? () => unawaited(showPictureOverlay(context, bytes: bytes, title: title, name: name)),
           onSecondaryTap: () => mediaMenu(context,
             name: name ?? 'Picture.${pictureEnding(bytes)}', picture: true,
@@ -3328,12 +3354,13 @@ class _Picture extends StatelessWidget {
               // nothing at all, and a picture message showed only its "Delivered".
               child: Image.memory(
                 bytes,
-                fit: BoxFit.cover,
-                cacheWidth: (maxWidth * MediaQuery.devicePixelRatioOf(context)).round(),
+                width: fixed?.width, height: fixed?.height, fit: fit,
+                cacheWidth: (maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048),
                 gaplessPlayback: true,
                 // Until its first frame is made an image has no size at all: the room it will take stands for it.
                 frameBuilder: (context, child, frame, _) {
                   if (frame == null) return waiting();
+                  if (fixed != null) return child;
                   return _Sized(onSize: (size) => _keepShape(id, size, maxWidth), child: child);
                 },
                 errorBuilder: (context, _, _) => otherwise ?? Container(width: maxWidth * 0.7, height: maxWidth * 0.7, decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: radius)),

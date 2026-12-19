@@ -11,6 +11,7 @@ import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/kit/graphite.dart' show GraphiteTokens;
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/plugins/embeds.dart' show EmbedCard;
+import 'package:ghost_messaging/ui/chat_rows.dart' show ChatListView;
 import 'package:ghost_messaging/ui/thread.dart' show LinkedText;
 import 'package:ghost_messaging/ui/common.dart' show IconTap, clock;
 import 'package:ghost_messaging/ui/composer_box.dart';
@@ -174,6 +175,10 @@ void main() {
     await pumpScreen(tester, sheet, InboxChatScreen(network: telegram, chatId: '10'), AppState(),
         size: const Size(1200, 820), platform: 'desktop', theme: 'dark');
     final draft = tester.widget<EditableText>(find.byType(EditableText).last);
+    // The large photo near the bottom can put the opening exchange above the viewport.
+    final scroll = tester.widget<ChatListView>(find.byType(ChatListView)).controller!;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await settle(tester);
     for (final words in ['hey! long time', 'I know, how have you been?']) {
       final body = find.byWidgetPredicate((w) => w is LinkedText && w.text == words);
       final size = tester.element(body).tokens.lenOf('0.875rem');

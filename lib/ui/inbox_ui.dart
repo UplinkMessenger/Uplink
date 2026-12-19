@@ -63,6 +63,7 @@ import 'followed_topics.dart';
 import 'skeleton.dart';
 import 'window_title.dart';
 import 'picture_overlay.dart';
+import 'photo_stack.dart';
 import 'emoji_picker.dart';
 import 'emoji_suggestions.dart';
 import 'message_hover_bar.dart';
@@ -838,7 +839,7 @@ extension on _InboxChatScreenState {
                 edited: group && m.edited ? 'Edited' : null,
                 onEditedTap: () => _showOriginal(m),
                 translation: shown,
-                media: [for (final x in m.media) InboxMediaView(network: _n, media: x, mine: m.mine, ink: c.ink)],
+                media: _inboxMedia(_n, m, c.ink),
                 // An app's cards (Slack's alerts), then a card for each link.
                 under: [...inboxCards(context, m), ..._linkCards(context, m)],
                 status: failed ? 'Not sent' : (m.state == 'sending' ? 'Sending…' : (lastOfRun ? messageWhen(m.date) : null)),
@@ -1074,6 +1075,7 @@ class InboxLine extends StatelessWidget {
     final who = m.mine || m.senderId.isEmpty || !network.hasProfiles ? null : ProfileSubject.on(network, id: m.senderId, name: name);
     return FlatLine(
       name: name,
+      hasPhotos: m.media.any((x) => x.kind == 'photo'),
       at: m.date,
       first: first,
       face: (size) => InboxFace(network: network, chat: chatId, id: m.mine ? myId : m.senderId, name: name, mine: m.mine, size: size),
@@ -1106,16 +1108,17 @@ class InboxLine extends StatelessWidget {
     final style = pageText(t, t.chatTextSize, color: ink, height: 1.4);
     final edited = m.edited ? editedMark(style, ink, key: ValueKey('edited-${m.id}'), onTap: onEditedTap) : null;
     final quoted = (m.replyText ?? '').trim();
+    final media = _inboxMedia(network, m, ink, card: true);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       if (m.replyTo != null && !(inThread && m.replyTo == m.thread))
         Padding(
           padding: EdgeInsets.only(bottom: t.space(1)),
           child: FlatQuote(key: ValueKey('inbox-quote-${m.id}'), who: m.replySender ?? '', text: quoted.isEmpty ? 'A message' : quoted, ink: ink),
         ),
-      for (final (i, x) in m.media.indexed)
+      for (final (i, item) in media.indexed)
         Padding(
-          padding: EdgeInsets.only(bottom: i + 1 < m.media.length || text.isNotEmpty ? t.space(1) : 0),
-          child: InboxMediaView(network: network, media: x, mine: m.mine, ink: ink, card: true),
+          padding: EdgeInsets.only(bottom: i + 1 < media.length || text.isNotEmpty ? t.space(1) : 0),
+          child: item,
         ),
       if (text.isNotEmpty)
         _InboxWords(network: network, message: m, text: text, ink: ink, style: style, after: [?edited, if (shown != null) translationMark(shown, ink)])
@@ -1154,6 +1157,8 @@ class _InboxBubble extends StatelessWidget {
     final m = message;
     final text = shown?.bubble ?? m.shownText;
     final maxWidth = t.chatBubbleWidth(MediaQuery.sizeOf(context).width, 0.75);
+    final media = _inboxMedia(network, m, m.mine ? mineInk : t.color('app-ink'));
+    final photos = media.any((item) => item is PhotoStack);
     final round = Radius.circular(lookCorner(t, '1.125rem', most: 1));
     final tight = Radius.circular(lookCorner(t, '0.375rem', most: 1));
     final failed = m.state == 'failed';
@@ -1166,9 +1171,10 @@ class _InboxBubble extends StatelessWidget {
         // A sticker alone, no words and nothing quoted, is drawn on its own: no bubble behind its see-through parts.
         text.isEmpty && m.media.isEmpty && m.replyTo == null && m.cards.isNotEmpty
             ? ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: inboxCards(context, m))) :
-        isStickerAlone(m) ? Opacity(opacity: m.state == 'sending' ? 0.6 : 1, child: InboxMediaView(network: network, media: m.media.single, mine: m.mine, ink: m.mine ? mineInk : t.color('app-ink'))) :
+        isStickerAlone(m) || (photos && media.length == 1 && text.isEmpty && m.replyTo == null)
+            ? Opacity(opacity: m.state == 'sending' ? 0.6 : 1, child: media.single) :
         ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
+          constraints: BoxConstraints(maxWidth: photos ? PhotoStack.maxAcross(context) : maxWidth),
           child: Opacity(
             opacity: m.state == 'sending' ? 0.6 : 1,
             child: BoneWhole(child: Container(
@@ -1187,7 +1193,7 @@ class _InboxBubble extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 // The message it answers, quoted at its head.
                 if (m.replyTo != null) InboxQuote(sender: m.replySender, text: m.replyText, ink: m.mine ? mineInk : t.color('app-ink')),
-                for (final x in m.media) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : t.space(2)), child: InboxMediaView(network: network, media: x, mine: m.mine, ink: m.mine ? mineInk : t.color('app-ink'))),
+                for (final item in media) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : t.space(2)), child: item),
                 // Links underlined and opened by a press, as in a conversation of texts (Matt, 2026-11-16: "links are
                 // not expanding or clickable on telegram and signal chats").
                 if (text.isNotEmpty)
@@ -1980,11 +1986,36 @@ class _FilesStrip extends StatelessWidget {
   }
 }
 
+/// Keep the stack at the first photo's position. Stickers and playable media
+/// retain their own controls even when they arrive with a group of pictures.
+List<Widget> _inboxMedia(InboxNetwork network, InboxMessage m, Color ink, {bool card = false}) {
+  final photos = m.media.where((x) => x.kind == 'photo').toList();
+  return [
+    for (final item in m.media)
+      if (item.kind != 'photo')
+        InboxMediaView(network: network, media: item, mine: m.mine, ink: ink, card: card)
+      else if (item == photos.first)
+        PhotoStack(key: ValueKey(m.id), photos: [
+          for (final photo in photos)
+            ChatPhoto(
+              name: photo.name, width: photo.width, height: photo.height,
+              preview: switch (photo.thumbPath ?? photo.path) {
+                final path? => ResizeImage(FileImage(File(path)), width: 384),
+                null => null,
+              },
+              build: (size, fit) => InboxMediaView(network: network, media: photo, mine: m.mine, ink: ink, photoSize: size, fit: fit),
+            ),
+        ]),
+  ];
+}
+
 /// A picture, video, sound or file in a chat's bubble: a picture drawn (brought down as it is first drawn), a video's
 /// picture with Play, a sound or file as its name; a tap opens it full screen, in Uplink's player, or in the app that
 /// reads it.
 class InboxMediaView extends StatelessWidget {
-  const InboxMediaView({super.key, required this.network, required this.media, required this.ink, this.card = false, this.mine = false});
+  const InboxMediaView({super.key, required this.network, required this.media, required this.ink, this.card = false, this.mine = false, this.photoSize, this.fit = BoxFit.cover});
+  final Size? photoSize;
+  final BoxFit fit;
 
   /// The person sent it themselves: theirs to open, and not from the internet.
   final bool mine;
@@ -2018,14 +2049,15 @@ class InboxMediaView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final width = t.lenOf('15rem');
+    final width = photoSize?.width ?? t.lenOf('15rem');
     final ratio = media.width > 0 && media.height > 0 ? (media.width / media.height).clamp(0.5, 2.0) : 4 / 3;
     Widget picture(String? path, int? id) {
       if (path == null && id != null && !Boned.within(context)) network.wantFile(id);
       return SizedBox(
         width: width,
-        height: width / ratio,
-        child: path == null ? const SkeletonPicture() : Image.file(File(path), fit: BoxFit.cover, frameBuilder: SkeletonPicture.frame, cacheWidth: fillDecodeWidth(context, width * 2), errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image))),
+        height: photoSize?.height ?? width / ratio,
+        child: path == null ? const SkeletonPicture() : Image.file(File(path), fit: fit, frameBuilder: SkeletonPicture.frame,
+          cacheWidth: fillDecodeWidth(context, photoSize == null ? width * 2 : width).clamp(1, 2048), errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image))),
       );
     }
 

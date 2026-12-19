@@ -23,6 +23,7 @@ import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../ui/common.dart' show MenuTarget, linkMenu;
 import '../ui/boned.dart';
+import '../ui/photo_stack.dart';
 import '../ui/skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -467,9 +468,9 @@ class EmbedView extends StatelessWidget {
     final t = context.tokens;
     final e = embed;
     final s = e.service;
-    final width = (MediaQuery.sizeOf(context).width * 0.72).clamp(220.0, 320.0);
+    final width = e.picture ? PhotoStack.maxAcross(context) : (MediaQuery.sizeOf(context).width * 0.72).clamp(220.0, 320.0);
     final radius = BorderRadius.circular(t.radius('lg'));
-    // A picture or a GIF: itself, whole and moving, no wider or taller than a card's picture is wide. A press opens it.
+    // A direct picture or GIF can use the same room as an attached photo. A press opens its link.
     if (e.picture && waiting) {
       return SizedBox(width: width * 0.6, height: width * 0.45, child: ClipRRect(borderRadius: radius, child: const _PicturePlace()));
     }
@@ -488,14 +489,14 @@ class EmbedView extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                ConstrainedBox(
                 key: const ValueKey('embed-picture'),
-                constraints: BoxConstraints(maxWidth: width, maxHeight: width),
+                constraints: BoxConstraints(maxWidth: width, maxHeight: PhotoStack.maxHeight(context)),
                 child: ClipRRect(
                   borderRadius: radius,
                   child: Image.network(
                     Embeds.pictureAt(e.image!) ?? '',
                     fit: BoxFit.contain,
                     gaplessPlayback: true,
-                    cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round(),
+                    cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048),
                     // Its place while it comes, and nothing at all where it does not.
                     frameBuilder: SkeletonPicture.sized(width * 0.6, width * 0.45),
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),

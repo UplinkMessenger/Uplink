@@ -12,6 +12,7 @@ import '../kit/settings_type.dart';
 import '../sms.dart' show Sms;
 import 'common.dart' show dayHeading;
 import 'dialup/bevel.dart';
+import 'photo_stack.dart';
 import 'translated_card.dart' show ShownView, translationMark;
 import 'thread.dart' show LinkedText;
 
@@ -269,7 +270,7 @@ class _MessageLineState extends State<MessageLine> {
     final maxMedia = math.min(MediaQuery.sizeOf(context).width * 0.7, 320.0);
     Widget line = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       words,
-      for (final m in w.media) Padding(padding: const EdgeInsets.only(top: 4, bottom: 2), child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxMedia), child: m)),
+      for (final m in w.media) Padding(padding: const EdgeInsets.only(top: 4, bottom: 2), child: ConstrainedBox(constraints: BoxConstraints(maxWidth: PhotoStack.maxAcross(context)), child: m)),
       for (final u in w.under) Padding(padding: const EdgeInsets.only(top: 4), child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxMedia), child: u)),
       ?reactions,
       if (w.failed && w.status != null)

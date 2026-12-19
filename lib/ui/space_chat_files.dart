@@ -39,6 +39,7 @@ import 'common.dart';
 import 'boned.dart';
 import 'skeleton.dart' show SkeletonPicture;
 import 'picture_overlay.dart';
+import 'photo_stack.dart';
 import 'files_space/file_badge.dart';
 import 'files_space/file_preview.dart' show openSpaceFile;
 
@@ -58,8 +59,7 @@ const autoFetchMost = 12 << 20;
 /// "Open with" on its page, on the phones that took it (GMFB-60).
 bool drawsPicture(SpaceFile f) => FileKind.drawsAsPicture(f.name, f.mime);
 
-/// A message's files in its bubble's place: its pictures and videos as pictures (two across where there are several),
-/// then a chip for each other file.
+/// Pictures share a stack. Videos keep their play buttons and other files their chips.
 class SpaceChatFiles extends StatelessWidget {
   const SpaceChatFiles({super.key, required this.channel, required this.message, required this.maxWidth, required this.ground, required this.ink, this.mine = false, this.store, this.rim});
   final VoiceChannel channel;
@@ -81,32 +81,46 @@ class SpaceChatFiles extends StatelessWidget {
     if (Sms.browser) return SpaceFilesNotHere(message: message, mine: mine, maxWidth: maxWidth, ground: ground, ink: ink, rim: rim);
     final t = context.tokens;
     final s = store ?? FilesStore.instance;
-    final pictures = <SpaceFile>[], others = <SpaceFile>[];
+    final pictures = <SpaceFile>[], videos = <SpaceFile>[], others = <SpaceFile>[];
     for (final f in message.files) {
-      (drawsPicture(f) || f.kind == FileKind.video ? pictures : others).add(f);
+      (drawsPicture(f) ? pictures : f.kind == FileKind.video ? videos : others).add(f);
     }
     final gap = t.space(1);
     final round = BorderRadius.circular(lookCorner(t, '1rem', most: 1));
     final width = math.min(maxWidth, t.lenOf('17rem'));
     return Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      if (pictures.length == 1)
-        _Picture(channel: channel, file: pictures.first, store: s, width: width, height: _heightOf(pictures.first, width), radius: round)
-      else if (pictures.length > 1)
-        SizedBox(
-          width: width,
-          child: Wrap(spacing: gap, runSpacing: gap, children: [
-            for (final f in pictures) _Picture(channel: channel, file: f, store: s, width: (width - gap) / 2, height: (width - gap) / 2, radius: round),
-          ]),
+      if (pictures.isNotEmpty)
+        PhotoStack(
+          key: ValueKey(message.id),
+          maxWidth: maxWidth,
+          photos: [
+            for (final f in pictures)
+              ChatPhoto(
+                name: pictures.length > 1 || f.width > 0 ? f.name : null,
+                width: f.width, height: f.height,
+                preview: f.thumb == null ? null : MemoryImage(f.thumb!),
+                build: (size, fit) => _Picture(channel: channel, file: f, store: s, width: size.width, height: size.height, radius: BorderRadius.zero, fit: fit),
+              ),
+          ],
+        ),
+      if (videos.isNotEmpty)
+        Padding(
+          padding: EdgeInsets.only(top: pictures.isEmpty ? 0 : gap),
+          child: SizedBox(width: width, child: Wrap(spacing: gap, runSpacing: gap, children: [
+            for (final f in videos)
+              _Picture(channel: channel, file: f, store: s, width: videos.length == 1 ? width : (width - gap) / 2,
+                height: videos.length == 1 ? _heightOf(f, width) : (width - gap) / 2, radius: round),
+          ])),
         ),
       for (final f in others)
         Padding(
-          padding: EdgeInsets.only(top: pictures.isEmpty && f == others.first ? 0 : gap),
+          padding: EdgeInsets.only(top: pictures.isEmpty && videos.isEmpty && f == others.first ? 0 : gap),
           child: _FileChip(channel: channel, file: f, store: s, voice: message.voice, ground: ground, ink: ink, rim: rim, maxWidth: width),
         ),
     ]);
   }
 
-  /// A lone picture as tall as its shape says, kept between half and one and a third of its width.
+  /// A video's frame, kept between half and one and a third of its width.
   static double _heightOf(SpaceFile f, double width) => f.width > 0 && f.height > 0 ? (width * f.height / f.width).clamp(width * 0.5, width * 1.34) : width * 0.75;
 }
 
@@ -128,10 +142,25 @@ class SpaceFilesNotHere extends StatelessWidget {
     final t = context.tokens;
     final width = math.min(maxWidth, t.lenOf('17rem'));
     final round = BorderRadius.circular(lookCorner(t, '1rem', most: 1));
+    final pictures = message.files.where((f) => drawsPicture(f) && f.thumb != null).toList();
     return Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      if (pictures.isNotEmpty)
+        PhotoStack(key: ValueKey(message.id), maxWidth: maxWidth, photos: [
+          for (final f in pictures)
+            ChatPhoto(
+              name: pictures.length > 1 ? f.name : null,
+              width: f.width, height: f.height, preview: MemoryImage(f.thumb!),
+              build: (size, fit) => GlacierPressable(
+                semanticLabel: '${f.name}. Opens on a phone or a computer',
+                onPressed: () => toast(context, words),
+                builder: (context, state) => Image.memory(f.thumb!, width: size.width, height: size.height, fit: fit,
+                  frameBuilder: SkeletonPicture.sized(size.width, size.height), errorBuilder: (_, _, _) => FileBadge(kind: f.kind, size: 36)),
+              ),
+            ),
+        ]),
       for (final f in message.files)
         Padding(
-          padding: EdgeInsets.only(top: f == message.files.first ? 0 : t.space(1)),
+          padding: EdgeInsets.only(top: pictures.isEmpty && f == message.files.first ? 0 : t.space(1)),
           child: GlacierPressable(
             key: ValueKey('space-file-not-here-${f.id}'),
             onPressed: () => toast(context, words),
@@ -142,7 +171,7 @@ class SpaceFilesNotHere extends StatelessWidget {
                 decoration: BoxDecoration(color: ground, border: rim, borderRadius: round),
                 clipBehavior: Clip.antiAlias,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                  if ((drawsPicture(f) || f.kind == FileKind.video) && f.thumb != null)
+                  if (f.kind == FileKind.video && f.thumb != null)
                     Image.memory(f.thumb!, frameBuilder: SkeletonPicture.sized(width, SpaceChatFiles._heightOf(f, width)), width: width, height: SpaceChatFiles._heightOf(f, width), fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => const SizedBox.shrink()),
                   Padding(
                     padding: EdgeInsets.all(t.space(2)),
@@ -169,7 +198,8 @@ class SpaceFilesNotHere extends StatelessWidget {
 /// A picture, GIF or video in a message: its small picture at once, the file itself once it is here (a picture brought
 /// down as it is drawn, where small enough), and a tap that opens it.
 class _Picture extends StatefulWidget {
-  const _Picture({required this.channel, required this.file, required this.store, required this.width, required this.height, required this.radius});
+  const _Picture({required this.channel, required this.file, required this.store, required this.width, required this.height, required this.radius, this.fit = BoxFit.cover});
+  final BoxFit fit;
   final VoiceChannel channel;
   final SpaceFile file;
   final FilesStore store;
@@ -234,11 +264,11 @@ class _PictureState extends State<_Picture> {
         ? const SkeletonPicture()
         : thumb == null
         ? Container(color: t.color('app-paper-2'), alignment: Alignment.center, child: FileBadge(kind: f.kind, size: math.min(48, widget.width * 0.4)))
-        : Image.memory(thumb, frameBuilder: SkeletonPicture.frame, width: widget.width, height: widget.height, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium);
+        : Image.memory(thumb, frameBuilder: SkeletonPicture.frame, width: widget.width, height: widget.height, fit: widget.fit, gaplessPlayback: true, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => Center(child: FileBadge(kind: f.kind, size: 36)));
     final source = localPictureSource(_path);
     final picture = source == null ? small : Image(
       image: ResizeImage.resizeIfNeeded(px, null, source),
-      width: widget.width, height: widget.height, fit: BoxFit.cover,
+      width: widget.width, height: widget.height, fit: widget.fit,
       frameBuilder: (context, child, frame, _) => frame != null ? child : thumb != null ? small : const SkeletonPicture(),
       errorBuilder: (_, _, _) => small,
     );
@@ -395,9 +425,10 @@ class SpaceOutgoing extends StatelessWidget {
     final gap = t.space(1);
     final round = BorderRadius.circular(lookCorner(t, '1rem', most: 1));
     final width = math.min(maxWidth, t.lenOf('17rem'));
-    final pictures = [for (final f in o.files) if (f.kind == FileKind.image || f.kind == FileKind.video) f];
-    final others = [for (final f in o.files) if (!pictures.contains(f)) f];
-    final side = pictures.length == 1 ? width : (width - gap) / 2;
+    final pictures = o.files.where((f) => f.kind == FileKind.image).toList();
+    final videos = o.files.where((f) => f.kind == FileKind.video).toList();
+    final others = o.files.where((f) => f.kind != FileKind.image && f.kind != FileKind.video);
+    final videoWidth = videos.length == 1 ? width : (width - gap) / 2;
     final waiting = o.files.map((f) => f.waiting).whereType<String>().firstOrNull;
     final why = o.error ?? o.files.map((f) => f.error).whereType<String>().firstOrNull;
     final pct = (o.progress * 100).round();
@@ -409,24 +440,25 @@ class SpaceOutgoing extends StatelessWidget {
       opacity: o.failed ? 1 : 0.85,
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
         if (pictures.isNotEmpty)
-          SizedBox(
-            width: pictures.length == 1 ? width : width,
-            child: Wrap(alignment: WrapAlignment.end, spacing: gap, runSpacing: gap, children: [
-              for (final f in pictures)
-                ClipRRect(
-                  borderRadius: round,
-                  child: Container(
-                    width: side,
-                    height: pictures.length == 1 ? width * 0.75 : side,
-                    color: t.color('app-paper-2'),
-                    alignment: Alignment.center,
-                    child: f.kind == FileKind.image
-                        ? Image.file(File(f.path), frameBuilder: SkeletonPicture.sized(side, pictures.length == 1 ? width * 0.75 : side), width: side, height: pictures.length == 1 ? width * 0.75 : side, fit: BoxFit.cover, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 1024), errorBuilder: (_, _, _) => FileBadge(kind: f.kind, size: 40))
-                        : FileBadge(kind: f.kind, size: 40),
-                  ),
-                ),
-            ]),
-          ),
+          PhotoStack(key: ValueKey(o.id), maxWidth: maxWidth, photos: [
+            for (final f in pictures)
+              ChatPhoto(
+                name: f.name, width: f.file?.width ?? 0, height: f.file?.height ?? 0,
+                preview: ResizeImage(FileImage(File(f.path)), width: 384),
+                build: (size, fit) => Image.file(File(f.path), frameBuilder: SkeletonPicture.sized(size.width, size.height),
+                  width: size.width, height: size.height, fit: fit, cacheWidth: (size.width * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 2048),
+                  errorBuilder: (_, _, _) => Center(child: FileBadge(kind: f.kind, size: 40))),
+              ),
+          ]),
+        if (videos.isNotEmpty)
+          SizedBox(width: width, child: Wrap(alignment: WrapAlignment.end, spacing: gap, runSpacing: gap, children: [
+            for (final f in videos)
+              Container(
+                width: videoWidth, height: videos.length == 1 ? width * .75 : videoWidth,
+                alignment: Alignment.center, decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: round),
+                child: FileBadge(kind: f.kind, size: 40),
+              ),
+          ])),
         for (final f in others)
           Padding(
             padding: EdgeInsets.only(top: gap),
