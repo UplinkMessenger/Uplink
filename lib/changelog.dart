@@ -25,6 +25,14 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.4', '2026-12-19', [
+    'Open View summary progress in TL;DR for a weekly catch-up. Close the panel and keep using the dashboard while summaries finish.',
+    'Weekly catch-up checks read and unread messages in connected chats, including Slack channels, Discord servers, threads and DMs. Incomplete history is flagged.',
+    'See who said what and when beside each summary. Resummarize checks the past seven days again.',
+    'Choose Very high (9B) or Ultra (27B) under Settings › Messages › Summary quality on desktop. Ultra · Ollama uses your installed copy.',
+    'A brain icon identifies AI models and summaries. Stardust keeps its sparkle.',
+    'Voice calls redraw fewer controls as people speak. Animated names and frames pause when their page is hidden.',
+  ]),
   ReleaseNotes('0.15.3', '2026-12-19', [
     'Slack DMs are back in Messages. You can still find them in their workspace, including group DMs.',
     'Reply attachments and captions stay with the original Discord or Slack conversation, even when another linked chat gets a new message.',

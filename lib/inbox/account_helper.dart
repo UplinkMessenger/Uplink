@@ -21,6 +21,8 @@ import 'signal.dart' show signalReactions;
 import 'workspaces.dart';
 import '../plugins/workspace_access.dart';
 
+part 'recap_history.dart';
+
 /// What an account helper is to the app: lines out, lines in. A process in the app; a stand-in in a test.
 abstract class HelperLink {
   /// What the helper says: answers (with the `id` of what was asked) and events (`ev`), one JSON object each.

@@ -295,6 +295,67 @@ void main() {
     return state;
   }
 
+  for (final width in [1280.0, 340.0]) {
+    testWidgets('weekly inspector opens on request, keeps progress and retries on a $width screen', (tester) async {
+      Qwen.instance.debugReset();
+      final asked = <String>[];
+      _seedSpaces();
+      LocalAi.debugCalls = (method, args) async {
+        if (method == 'status') return 'available';
+        if (method != 'summarize') return null;
+        final input = args['text']! as String;
+        asked.add(input);
+        if (input.contains('meteor shower')) return 'Maya says the meteor shower will peak at 2 AM.';
+        if (input.contains('photos ready')) return 'Ana asks if the photos from yesterday are ready.';
+        if (input.contains('Still on for 7')) return 'Maya found a place by the station and asks if 7 still works.';
+        return 'The group discussed plans for this week.';
+      };
+      final app = AppState()..setTheme('dark');
+      await pumpScreen(tester, await loadSheet(tester), TldrDashboard(clock: () => _now), app,
+        size: Size(width, 840), platform: width > 400 ? 'desktop' : 'mobile', theme: 'dark');
+      await settle(tester);
+      final button = find.byKey(const ValueKey('tldr-week'));
+      final panel = find.byKey(const ValueKey('week-inspector'));
+      expect(panel, findsNothing);
+      expect(find.text('View summary progress'), findsOneWidget);
+      expect(asked.where((s) => s.contains('New playlist')), isEmpty);
+      await tester.tap(button);
+      await settle(tester);
+      expect(panel, findsOneWidget);
+      expect(find.text('Weekly catch-up'), findsOneWidget);
+      final badge = find.descendant(of: find.byKey(const ValueKey('week-model')), matching: find.byType(AppIcon));
+      expect(tester.widget<AppIcon>(badge).icon, Lucide.brain);
+      expect(asked.where((s) => s.contains('New playlist')), hasLength(1),reason: '$asked');
+      if (width > 400) {
+        (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/weekly-inspector.png');
+      } else {
+        await tester.tap(find.byKey(const ValueKey('week-row-text:1')));
+        await settle(tester);
+        (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/weekly-phone.png');
+      }
+      expect(find.textContaining('Source messages'), findsOneWidget);
+      final back = find.byKey(const ValueKey('week-back'));
+      if (width < 400) {
+        await tester.tap(back);
+        await settle(tester);
+      }
+      await tester.tap(back);
+      await settle(tester);
+      expect(panel, findsNothing);
+      expect(_card('text:1'), findsOneWidget);
+      final reads = phone.lots.length;
+      await tester.tap(button);
+      await settle(tester);
+      expect(phone.lots.length, reads);
+      await tester.tap(find.byKey(const ValueKey('week-retry')));
+      await settle(tester);
+      expect(asked.where((s) => s.contains('New playlist')), hasLength(2));
+      expect(telegram.reads, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('the dashboard starts on, and its switch persists both choices', (tester) async {
     final state = await open(tester);
     expect(_dashboard, findsOneWidget);
@@ -919,11 +980,11 @@ void main() {
       final words = tester.getRect(find.textContaining(RegExp(r'^Summarizing on this device')));
       expect(bar.top, greaterThanOrEqualTo(pane.top + status), reason: 'the card clear of the wifi and battery, the page\'s ground behind them');
       expect(words.top, greaterThanOrEqualTo(pane.top + status), reason: 'its words clear of the wifi and battery');
-      final sparkle = tester.getRect(find.descendant(of: barFinder, matching: find.byType(AppIcon)));
+      final brain = tester.getRect(find.descendant(of: barFinder, matching: find.byType(AppIcon)));
       if (direction == TextDirection.rtl) {
-        expect(sparkle.left, greaterThan(words.right), reason: 'the sparkle at its start, which is its right');
+        expect(brain.left, greaterThan(words.right), reason: 'the brain at its start, which is its right');
       } else {
-        expect(sparkle.right, lessThan(words.left));
+        expect(brain.right, lessThan(words.left));
       }
       expect(tester.getRect(find.byKey(const ValueKey('tldr-scroll'))).top, greaterThanOrEqualTo(bar.bottom));
       // The cards are not moved down a second time by the status bar.
@@ -1062,7 +1123,7 @@ void main() {
     await pumpScreen(tester, sheet, card(true), AppState(), size: const Size(520, 140));
     expect(tester.hasRunningAnimations, isFalse, reason: 'still where the system asks for less motion');
     await pumpScreen(tester, sheet, card(false), AppState(), size: const Size(520, 140));
-    expect(tester.hasRunningAnimations, isTrue, reason: 'the light sweeping, the sparkle breathing');
+    expect(tester.hasRunningAnimations, isTrue, reason: 'the light sweeping, the brain breathing');
     await tester.pump(const Duration(milliseconds: 500));
     if (autoUpdateGoldenFiles) await expectLater(find.byKey(const ValueKey('summing-card')), matchesGoldenFile('shots/tldr-summing-card-light.png'));
     await tester.pumpWidget(const SizedBox());

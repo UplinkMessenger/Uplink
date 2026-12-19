@@ -1703,7 +1703,7 @@ class _SectionPreview extends StatelessWidget {
             SizedBox(height: onToggle == null ? 8 : 3),
             Row(children: [
               if (summary != null) ...[
-                Semantics(label: 'On-device summary', child: AppIcon(Lucide.sparkles, size: 12, wash: false, color: secondary)),
+                Semantics(label: 'On-device summary', child: AppIcon(Lucide.brain, size: 12, wash: false, color: secondary)),
                 const SizedBox(width: 4),
               ],
               Expanded(child: Text(details, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 11, color: secondary, height: 1.25))),

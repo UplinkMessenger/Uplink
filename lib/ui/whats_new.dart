@@ -73,6 +73,11 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['open view summary progress'], Lucide.listTree),
+  (['weekly catch-up'], Lucide.calendarDays),
+  (['see who said what'], Lucide.refreshCw),
+  (['choose very high', 'a brain icon'], Lucide.brain),
+  (['voice calls redraw'], Lucide.mic),
   (['slack dms'], Lucide.messageSquare),
   (['reply attachments'], Lucide.link),
   (['pick people with'], Lucide.users),

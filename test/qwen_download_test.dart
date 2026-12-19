@@ -123,6 +123,24 @@ void main() {
   });
 
   group('Qwen as Settings sees it', () {
+    test('Ultra is an explicit summary selection, never the general model', () async {
+      const ultra = QwenModel.qwen35TwentySeven;
+      installed(QwenModel.qwen25);
+      installed(ultra);
+      final q = Qwen.instance..debugReset();
+      await q.look();
+      expect(q.summaryOverride, isNull);
+      await q.use(ultra);
+      expect(q.active, QwenModel.qwen25);
+      await q.useForSummaries(ultra);
+      q.debugReset();
+      await q.look();
+      expect(q.active, QwenModel.qwen25);
+      expect(q.summaryModel, ultra);
+      await q.delete(ultra);
+      expect(q.summaryModel, q.active);
+    });
+
     test('summary quality survives restart without switching replies or reusing the previous result', () async {
       for (final model in QwenModel.values) {
         installed(model);

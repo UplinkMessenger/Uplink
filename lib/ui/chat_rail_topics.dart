@@ -210,7 +210,7 @@ class _TopicListState extends State<_TopicList> {
                             const SizedBox(width: 4),
                           ],
                           if (summary != null) ...[
-                            AppIcon(Lucide.sparkles, size: 12, wash: false, color: secondary, semanticLabel: 'On-device summary'.t),
+                            AppIcon(Lucide.brain, size: 12, wash: false, color: secondary, semanticLabel: 'On-device summary'.t),
                             const SizedBox(width: 4),
                           ],
                           Expanded(child: Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, color: secondary))),
@@ -271,7 +271,7 @@ class _FoldedExchange extends StatelessWidget {
               const SizedBox(height: 3),
               Row(children: [
                 if (summary != null) ...[
-                  AppIcon(Lucide.sparkles, size: 12, wash: false, color: secondary, semanticLabel: 'On-device summary'.t),
+                  AppIcon(Lucide.brain, size: 12, wash: false, color: secondary, semanticLabel: 'On-device summary'.t),
                   const SizedBox(width: 4),
                 ],
                 Expanded(child: Text('${_messageCount(section.count)}  ·  $when', maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, color: secondary))),

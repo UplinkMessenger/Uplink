@@ -56,7 +56,7 @@ void main() {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
       final api = Ollama(port: server.port);
-      final tag = localModels.first.tag;
+      const tag = Ollama.summaryTag;
       var remote = false;
       var chats = 0;
       server.listen((r) async {
@@ -78,6 +78,12 @@ void main() {
             res.writeln('{"completed":1,"total":4}');
             res.writeln('{"status":"success"}');
           case '/api/chat':
+            if (chats == 1) {
+              final request = jsonDecode(body) as Map;
+              expect(request['think'], isFalse);
+              expect(request['options']['num_ctx'], 2048);
+              expect(request['messages'].last['content'], 'Sam: test');
+            }
             chats++;
             res.writeln('{"message":{"content":"a"}}');
             res.writeln('{"message":{"content":"b"},"done":true}');
@@ -90,10 +96,12 @@ void main() {
       await api.pull(tag, progress.add);
       expect(progress, ['25%']);
       expect(await api.chat(tag, []), 'ab');
+      expect(await api.summarize('Summarize', 'Sam: test'), 'ab');
       remote = true;
+      await expectLater(api.summarize('Summarize', 'Never sent'), throwsStateError);
       await expectLater(api.chat(tag, []), throwsStateError);
       await expectLater(api.chat('unknown:cloud', []), throwsStateError);
-      expect(chats, 1);
+      expect(chats, 2);
     }, _RealHttp()),
   );
   test('thread context is isolated and Stop suppresses late answers', () async {

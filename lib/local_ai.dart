@@ -51,6 +51,7 @@ class LocalAi {
     if (test != null) return test(method, args);
     final qwen = Qwen.instance;
     if (Qwen.deviceRunsIt) await qwen.look();
+    if (method == 'status' && qwen.usingOllama) return await Qwen.hasOllamaModel() ? 'available' : 'unavailable';
     if ((method == 'summarize' || method == 'status') ? qwen.summaryReady : qwen.ready) {
       return switch (method) {
         'replies' => qwen.replies([
@@ -112,9 +113,11 @@ class LocalAi {
   }
 
   /// Keep an independent answer for each use of the same transcript.
-  Future<String?> summarize(String text, {SummaryKind kind = SummaryKind.conversation}) {
+  Future<String?> summarize(String text, {SummaryKind kind = SummaryKind.conversation, bool refresh = false}) {
     if (text.trim().isEmpty || (kind.isRecap && !SummaryKind.hasContent(text))) return Future.value(null);
-    return _keep(_summaries, '${kind.name}:$text', () async {
+    final key = '${kind.name}:$text';
+    if (refresh) _summaries.remove(key);
+    return _keep(_summaries, key, () async {
       final r = await _call('summarize', {'text': text, 'kind': kind.name, if (kind.isRecap) 'instructions': kind.instructions(text)});
       if (kind.isRecap) return SummaryKind.clean(r as String?);
       final s = (r as String?)?.trim();
@@ -142,6 +145,11 @@ class LocalAi {
     if (had != null) return had;
     final f = make().catchError((Object _) => null);
     kept[key] = f;
+    // A failed request must not hide a later recovery. A refresh may already
+    // have replaced this request by the time the original failure arrives.
+    unawaited(f.then((answer) {
+      if (answer == null && identical(kept[key], f)) kept.remove(key);
+    }));
     while (kept.length > _kept) {
       kept.remove(kept.keys.first);
     }

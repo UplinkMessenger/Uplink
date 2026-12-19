@@ -2624,7 +2624,7 @@ class ConversationRow extends StatelessWidget {
                         alignment: PlaceholderAlignment.middle,
                         child: Padding(
                           padding: EdgeInsetsDirectional.only(end: t.space(1)),
-                          child: Semantics(label: 'Summary', child: AppIcon(Lucide.sparkles, size: 13, strokeWidth: 2.2, wash: false, color: t.color('app-ink-2'))),
+                          child: Semantics(label: 'Summary', child: AppIcon(Lucide.brain, size: 13, strokeWidth: 2.2, wash: false, color: t.color('app-ink-2'))),
                         ),
                       ),
                       TextSpan(text: summary),

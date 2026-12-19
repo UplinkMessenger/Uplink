@@ -24,10 +24,12 @@ import '../tldr.dart';
 import '../voice/voice.dart' show VoiceChannel;
 import 'circles/circle_face.dart' show spaceKindIcon;
 import 'circles/circle_screen.dart' show CircleRowFace;
-import 'common.dart' show MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, toast;
+import 'common.dart' show MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, messageWhen, toast;
 import 'inbox_ui.dart' show inboxMark, openInboxChat;
 import 'shell.dart' show AppShell;
 import 'followed_topics.dart';
+
+part 'tldr_week_view.dart';
 
 /// The idle conversation pane shows TL;DR until the person switches back to the logo.
 const tldrChoice = 'tldr_dashboard';
@@ -82,6 +84,41 @@ class TldrDashboard extends StatefulWidget {
 
 class _TldrDashboardState extends State<TldrDashboard> {
   TldrDay? _day;
+  TldrWeek? _week;
+
+  // Keep the scan with the dashboard. Closing its inspector leaves the day's
+  // filters, selection, drafts and scroll position in place.
+  Future<void> _showWeek() async {
+    final initial = _week == null;
+    final week = _week ??= TldrWeek(AppState.of(context), clock: widget.clock);
+    if (initial || (!week.running && week.until.isBefore((widget.clock ?? DateTime.now)().subtract(const Duration(days: 1))))) {
+      unawaited(week.scan());
+    }
+    final card = await showGeneralDialog<TldrCard>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close'.t,
+      barrierColor: context.tokens.sheetScrim,
+      transitionDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 150),
+      pageBuilder: (dialog, _, _) {
+        final t = dialog.tokens;
+        final size = MediaQuery.sizeOf(dialog);
+        return SafeArea(minimum: EdgeInsets.all(size.width < 600 ? 8 : 32), child: Center(
+          child: Container(
+            key: const ValueKey('week-inspector'),
+            clipBehavior: Clip.antiAlias,
+            constraints: BoxConstraints(maxWidth: 1080, maxHeight: math.min(780, size.height * .91)),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16), border: Border.all(color: t.color('app-rule')), color: t.color('glacier-bg'),
+            ),
+            child: _WeekView(week: week, back: () => Navigator.of(dialog).pop(), open: (card) => Navigator.of(dialog).pop(card)),
+          ),
+        ));
+      },
+    );
+    if (mounted && card != null) openTldrCard(context, card);
+  }
+
   TldrKind? _source;
   bool _unreadOnly = false;
   bool _marking = false;
@@ -99,6 +136,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
   @override
   void dispose() {
     _day?.dispose();
+    _week?.dispose();
     super.dispose();
   }
 
@@ -184,7 +222,8 @@ class _TldrDashboardState extends State<TldrDashboard> {
                           Tr('Reading the last day…', key: const ValueKey('tldr-reading'), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                       ]);
                       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        _Head(cards: day.cards, loading: loading),
+                        _Head(cards: day.cards, loading: loading, week: _showWeek,
+                          retry: day.thought && day.cards.isNotEmpty && Summaries.chosen(day.app) ? day.resummarize : null),
                         const FollowedTopicStrip(),
                         const SizedBox(height: 16),
                         if (loading)
@@ -330,7 +369,9 @@ int _missed(List<TldrCard> cards) => cards.fold(0, (n, c) => n + c.unread);
 String _messages(int n) => n == 1 ? '1 message'.t : '{n} messages'.tf({'n': n});
 
 class _Head extends StatelessWidget {
-  const _Head({required this.cards, required this.loading});
+  const _Head({required this.cards, required this.loading, required this.week, this.retry});
+  final VoidCallback week;
+  final VoidCallback? retry;
   final List<TldrCard> cards;
   final bool loading;
 
@@ -347,19 +388,25 @@ class _Head extends StatelessWidget {
       ],
     ]));
     return LayoutBuilder(builder: (context, box) {
-      final wide = box.maxWidth >= 560;
+      final wide = box.maxWidth >= 770;
+      final actions = Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+        _Action(key: const ValueKey('tldr-week'), icon: Lucide.brain, words: 'View summary progress'.t,
+          color: _accent(t, TldrKind.circle), onPressed: week),
+        if (retry != null) _Action(key: const ValueKey('tldr-retry'), icon: Lucide.refreshCw, words: 'Resummarize'.t,
+          iconOnly: true, onPressed: retry),
+      ]);
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           title,
           SizedBox(width: t.space(3)),
-          if (wide) Expanded(child: details) else const Spacer(),
+          if (wide) ...[Expanded(child: details), actions, SizedBox(width: t.space(2))] else const Spacer(),
           if (box.maxWidth >= 260) ...[
             ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .28), child: Tr('Dashboard', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2')))),
             SizedBox(width: t.space(2)),
           ],
           const TldrSwitch(compact: true),
         ]),
-        if (!wide) ...[SizedBox(height: t.space(2)), details],
+        if (!wide) ...[SizedBox(height: t.space(2)), details, actions],
       ]);
     });
   }
@@ -751,6 +798,10 @@ class _Feature extends StatelessWidget {
                 style: pageText(t, t.lenOf('1.625rem'), weight: 'semibold', color: ink, height: 1.18, tracking: -.85)),
             if (detail != null) ...[
               SizedBox(height: t.space(2)),
+              if (summary != null)
+                Text(['AI summary'.t, _messages(math.min(c.lines.length, Summaries.most)),
+                  if (c.lines.length > Summaries.most) 'most recent'.t].join(' · '),
+                  textAlign: align, style: pageText(t, t.fontSize('xs'), color: secondary, weight: 'semibold')),
               Text(ownWords(detail), textAlign: align, maxLines: summary == null ? 3 : 6, overflow: TextOverflow.ellipsis,
                   style: pageText(t, t.fontSize('sm'), color: secondary, height: 1.4)),
             ],
@@ -1140,8 +1191,8 @@ class TldrAiBar extends StatelessWidget {
   }
 }
 
-/// The summarizing card itself: [words] beside a breathing sparkle, a hairline filled to [share], and a light
-/// sweeping along its rim and over its words. One controller drives it all; the rim is painted and the sparkle moved
+/// The summarizing card itself: [words] beside a breathing brain icon, a hairline filled to [share], and a light
+/// sweeping along its rim and over its words. One controller drives it all; the rim is painted and the icon moved
 /// without building anything again, and only the words' shade is drawn anew each frame.
 class TldrSummingCard extends StatefulWidget {
   const TldrSummingCard({super.key, required this.words, required this.share});
@@ -1208,7 +1259,7 @@ class _TldrSummingCardState extends State<TldrSummingCard> with SingleTickerProv
                 opacity: _breath.drive(Tween(begin: 0.55, end: 1.0)),
                 child: ScaleTransition(
                   scale: _breath.drive(Tween(begin: 0.86, end: 1.08)),
-                  child: AppIcon(Lucide.sparkles, size: 15, strokeWidth: 2.2, wash: false, color: ink),
+                  child: AppIcon(Lucide.brain, size: 15, strokeWidth: 2.2, wash: false, color: ink),
                 ),
               ),
               SizedBox(width: t.space(2)),

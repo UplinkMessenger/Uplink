@@ -10,6 +10,34 @@ import 'package:ghost_messaging/local_ai.dart';
 ///
 /// Accepts any of the supported GGUFs. Checks the plumbing and shape of the answers.
 void main() {
+  test('Ollama summarizes a synthetic conversation using the installed local 27B without a second download', () async {
+    final dir = await Directory.systemTemp.createTemp('uplink-ollama-test');
+    final q = Qwen.instance;
+    addTearDown(() async {
+      Qwen.folder = null;
+      q.debugReset();
+      await dir.delete(recursive: true);
+    });
+    Qwen.folder = dir.path;
+    q.debugReset();
+    await q.useOllamaForSummaries();
+    expect(q.usingOllama, isTrue, reason: q.error);
+    q.debugReset();
+    await q.look();
+    expect(q.usingOllama, isTrue);
+    expect(q.active, isNull);
+    expect(q.stateOf(QwenModel.qwen35TwentySeven), QwenState.absent);
+    final watch = Stopwatch()..start();
+    final recap = await LocalAi.instance.summarize('Maya: The meeting was at 2 PM.\nSam: Correction, the meeting moved to 4 PM on Friday.\nMaya: See you Friday at 4 PM.', kind: SummaryKind.tldr, refresh: true);
+    // ignore: avoid_print
+    print('Ollama 27B in ${watch.elapsedMilliseconds} ms · $recap');
+    expect(recap, contains('4'), reason: q.summaryFailure);
+    expect(recap, contains('Friday'));
+    await q.useForSummaries(null);
+    expect(q.usingOllama, isFalse);
+  }, skip: Platform.environment['UPLINK_TEST_OLLAMA_27B'] != '1' ? 'Set UPLINK_TEST_OLLAMA_27B=1 with 27B installed' : false,
+    timeout: const Timeout(Duration(minutes: 4)));
+
   final gguf = Platform.environment['QWEN_GGUF'];
   test('Qwen sums up a chat and suggests three replies, on this machine', () async {
     final dir = await Directory.systemTemp.createTemp('qwen');
@@ -25,6 +53,12 @@ void main() {
     Qwen.folder = dir.path;
     Qwen.instance.debugReset();
     await Qwen.instance.look();
+    if (model.summaryOnly) {
+      await Qwen.instance.useForSummaries(model);
+      expect(Qwen.instance.summaryModel, model);
+      expect(await LocalAi.instance.summarize('Maya: Lunch at noon?\nSam: Meet you there.', kind: SummaryKind.tldr), isNotEmpty);
+      return;
+    }
     await Qwen.instance.use(model);
     expect(Qwen.instance.active, model);
     expect(Qwen.instance.state, QwenState.ready);

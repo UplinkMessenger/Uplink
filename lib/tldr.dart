@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -21,6 +22,8 @@ import 'standalone/chat_notice.dart' show ChatNotice;
 import 'summaries.dart';
 import 'voice/channels.dart' show Voice;
 import 'voice/voice.dart' show VoiceChannel;
+
+part 'tldr_week.dart';
 
 /// What a card of the TL;DR dashboard is of (lib/ui/tldr_dashboard.dart): a circle with all its spaces, a conversation
 /// with one other person, or one with several (a group, a space of one's own, another network's group).
@@ -229,6 +232,17 @@ class TldrDay extends ChangeNotifier {
   bool? _model;
   int _generation = 0;
   bool _summing = false;
+  final _refresh = <String>{};
+
+  /// A deliberate retry must also bypass LocalAi's per-transcript cache.
+  void resummarize() {
+    if (_gone || !Summaries.chosen(app)) return;
+    Qwen.instance.retrySummaries();
+    _refresh
+      ..clear()
+      ..addAll(_cards.where(_worthSumming).map(_summaryKey));
+    _summaryChanged();
+  }
 
   /// The card whose sentence the device's model is making right now; null while it isn't making one.
   String? _making;
@@ -715,12 +729,13 @@ class TldrDay extends ChangeNotifier {
           if (!shown) notifyListeners();
           String? said;
           try {
-            said = await LocalAi.instance.summarize(sentence.transcript(), kind: SummaryKind.tldr);
+            said = await LocalAi.instance.summarize(sentence.transcript(), kind: SummaryKind.tldr, refresh: _refresh.contains(key));
           } catch (_) {
             said = null;
           }
           if (_gone) return;
           if (generation != _generation || !_cards.any((c) => _summaryKey(c) == key)) continue;
+          _refresh.remove(key);
           _summaries[key] = said;
           SummarySync.instance.publish(SummaryKind.tldr, sentence.transcript(), said);
           // Still [_making] while another card waits for its sentence, so the card at the top doesn't blink.

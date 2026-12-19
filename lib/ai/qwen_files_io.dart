@@ -4,10 +4,12 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 
 import '../platform_info.dart';
+import '../claude/local_models.dart' show Ollama;
 
 /// Whether files can be kept here: yes, on a phone or a computer.
 const bool filesHere = true;
@@ -32,6 +34,7 @@ Future<String?> selectedFile(String directory, {bool summaries = false}) async {
 Future<void> selectFile(String directory, String name, {bool summaries = false}) async {
   final path = '$directory/${summaries ? 'summaries' : 'selected'}';
   final temp = File('$path.tmp');
+  await temp.parent.create(recursive: true);
   await temp.writeAsString(name, flush: true);
   await temp.rename(path);
 }
@@ -93,7 +96,8 @@ Future<void> fetchInto(String url, String path, {int? most, required void Functi
 }
 
 /// The SHA-256 of [path]`.part`, in lower-case hex.
-Future<String> partSha256(String path) async => (await sha256.bind(File('$path.part').openRead()).first).toString();
+// Even the streamed digest of the 16.7 GB weights would keep the UI isolate busy.
+Future<String> partSha256(String path) => Isolate.run(() async => (await sha256.bind(File('$path.part').openRead()).first).toString());
 
 /// Puts [path]`.part` in place as [path].
 Future<void> keepPart(String path) async => File('$path.part').rename(path);
@@ -104,3 +108,13 @@ Future<void> deleteModel(String path) async {
     if (await f.exists()) await f.delete();
   }
 }
+
+Future<bool> hasOllamaModel() async {
+  try {
+    return (await Ollama().installed()).contains(Ollama.summaryTag);
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<String> ollamaSummary(String system, String user) => Ollama().summarize(system, user);

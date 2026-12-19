@@ -49,13 +49,39 @@ enum QwenModel {
     'Qwen3.5 4B', 'Qwen3.5-4B-Q4_K_M.gguf', 2740937888,
     'unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523',
     '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4',
+  ),
+  qwen35Nine(
+    'Qwen3.5 9B', 'Qwen3.5-9B-Q4_K_M.gguf', 5680522464,
+    'unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5',
+    '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8',
+  ),
+  qwen35TwentySeven(
+    'Qwen3.5 27B', 'Qwen3.5-27B-Q4_K_M.gguf', 16740812704,
+    'unsloth/Qwen3.5-27B-GGUF/resolve/3221f178a6b842d04f1fb42f1c413534adcc0a6a',
+    '84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806',
   );
+
+  // Phones recognize the model on received summaries, but never download it.
+  bool get summaryOnly => this == qwen35Nine || this == qwen35TwentySeven;
+  bool get supportedHere => !summaryOnly || PlatformInfo.isMacOS || PlatformInfo.isLinux || PlatformInfo.isWindows;
 
   const QwenModel(this.label, this.file, this.bytes, this._source, this.sha256);
 
   final String label, file, _source, sha256;
   final int bytes;
   String get url => 'https://huggingface.co/$_source/$file';
+}
+
+// A different provider for the same model must also invalidate cached answers.
+class _SummarySelection extends ValueNotifier<QwenModel?> {
+  _SummarySelection() : super(null);
+  void select(QwenModel? model, bool providerChanged) {
+    if (value == model && providerChanged) {
+      notifyListeners();
+    } else {
+      value = model;
+    }
+  }
 }
 
 /// On-device summaries, replies and moderation reviews. Downloads are explicit
@@ -88,15 +114,40 @@ class Qwen extends ChangeNotifier {
   // Only changes to the effective producer invalidate stored summaries.
   QwenModel? _summaryOverride;
   QwenModel? get summaryOverride => _summaryOverride;
-  final _summarySelection = ValueNotifier<QwenModel?>(null);
+  final _summarySelection = _SummarySelection();
+  static const _ollamaChoice = 'ollama:qwen3.5:27b';
+  bool _usingOllama = false;
+  bool get usingOllama => _usingOllama;
+  String? _summaryFailure;
+  String? get summaryFailure => _summaryFailure;
+
+  void retrySummaries() {
+    if (_summaryFailure == null) return;
+    _summaryFailure = null;
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  static String failureMessage(Object error, {required bool ollama}) {
+    // Never display a local service's raw error (it may include prompt text).
+    final message = error.toString().toLowerCase();
+    if (message.contains('memory') || message.contains('model requires') || message.contains('allocate')) {
+      return 'Not enough memory. Choose a smaller model under Summary quality.';
+    }
+    return ollama ? 'Check that Ollama is running with Qwen 3.5 27B installed.' : 'Could not load the summary model. Choose a smaller model or retry.';
+  }
+  static Future<bool> hasOllamaModel() => files.hasOllamaModel();
   ValueListenable<QwenModel?> get summarySelection => _summarySelection;
   QwenModel? get summaryModel => _summarySelection.value;
   bool get summaryReady => debugAsk != null || summaryModel != null;
 
-  void _selected(QwenModel? general, QwenModel? summaries) {
+  void _selected(QwenModel? general, QwenModel? summaries, {bool ollama = false}) {
+    final changed = ollama != _usingOllama;
+    _usingOllama = ollama;
+    _summaryFailure = null;
     _summaryOverride = summaries;
     _selection.value = general;
-    _summarySelection.value = summaries ?? general;
+    _summarySelection.select(summaries ?? general, changed);
   }
 
   final _installed = <QwenModel>{};
@@ -109,7 +160,7 @@ class Qwen extends ChangeNotifier {
   bool _supported = false;
 
   QwenState stateOf(QwenModel model) {
-    if (!_supported) return QwenState.unsupported;
+    if (!_supported || !model.supportedHere) return QwenState.unsupported;
     if (_installed.contains(model)) return QwenState.ready;
     if (_downloading == model) return QwenState.downloading;
     if (_failed == model) return QwenState.failed;
@@ -172,6 +223,7 @@ class Qwen extends ChangeNotifier {
     try {
       selected = await files.selectedFile(directory);
       for (final model in QwenModel.values) {
+        if (!model.supportedHere) continue;
         final path = _path(model);
         if (await files.sizeOf(path) == model.bytes) {
           _installed.add(model);
@@ -185,7 +237,9 @@ class Qwen extends ChangeNotifier {
     }
     _supported = true;
     QwenModel? installed(String? name) => _installed.where((m) => m.file == name).firstOrNull;
-    _selected(installed(selected ?? QwenModel.qwen25.file), installed(summaries));
+    final general = installed(selected ?? QwenModel.qwen25.file);
+    final ollama = summaries == _ollamaChoice && QwenModel.qwen35TwentySeven.supportedHere;
+    _selected(general?.summaryOnly == true ? null : general, ollama ? QwenModel.qwen35TwentySeven : installed(summaries), ollama: ollama);
     notifyListeners();
   }
 
@@ -220,14 +274,23 @@ class Qwen extends ChangeNotifier {
     }, 'Couldn\'t switch models');
   }
 
+  /// An explicit choice to reuse the copy managed by Local AI. Never pull a
+  /// model automatically or remove Ollama files through the GGUF manager.
+  Future<void> useOllamaForSummaries() => _manage(QwenModel.qwen35TwentySeven, () async {
+    if (!QwenModel.qwen35TwentySeven.supportedHere || !await hasOllamaModel()) return;
+    await files.selectFile(_directory!, _ollamaChoice, summaries: true);
+    await _switchTo(active, summaries: QwenModel.qwen35TwentySeven, ollama: true);
+  }, 'Couldn’t select Ollama');
+
   Future<void> _setSummaryModel(QwenModel? model) async {
     await files.selectFile(_directory!, model?.file ?? '', summaries: true);
     await _switchTo(active, summaries: model);
   }
 
   Future<void> _download(QwenModel model, {required bool summaries}) => _manage(model, () async {
+    if (!model.supportedHere || (model.summaryOnly && !summaries)) return;
     if (_installed.contains(model)) {
-      if (summaries && model != _summaryOverride) await _setSummaryModel(model);
+      if (summaries && (model != _summaryOverride || usingOllama)) await _setSummaryModel(model);
       return;
     }
     _summaryDownload = summaries ? model : null;
@@ -267,22 +330,22 @@ class Qwen extends ChangeNotifier {
   void stop() => _stop = true;
 
   Future<void> use(QwenModel model) => _manage(model, () async {
-    if (!_installed.contains(model) || active == model) return;
+    if (model.summaryOnly || !_installed.contains(model) || active == model) return;
     notifyListeners();
     await _activate(model);
   }, 'Couldn\'t switch models');
 
   Future<void> _activate(QwenModel model) async {
     await files.selectFile(_directory!, model.file);
-    await _switchTo(model, summaries: _summaryOverride);
+    await _switchTo(model, summaries: _summaryOverride, ollama: usingOllama);
   }
 
   /// An in-flight generation may still own the engine. Queue its disposal
   /// before the next generation can load the replacement.
-  Future<void> _switchTo(QwenModel? next, {required QwenModel? summaries}) {
+  Future<void> _switchTo(QwenModel? next, {required QwenModel? summaries, bool ollama = false}) {
     final change = _turn.then((_) async {
       await _unload();
-      _selected(next, summaries);
+      _selected(next, summaries, ollama: ollama);
     });
     _turn = change.catchError((Object _) {});
     return change;
@@ -290,9 +353,10 @@ class Qwen extends ChangeNotifier {
 
   Future<void> delete([QwenModel model = QwenModel.qwen25]) => _manage(model, () async {
     notifyListeners();
-    if (model == _summaryOverride) await files.selectFile(_directory!, '', summaries: true);
-    if (active == model || _summaryOverride == model) {
-      await _switchTo(active == model ? null : active, summaries: _summaryOverride == model ? null : _summaryOverride);
+    final selected = model == _summaryOverride && !usingOllama;
+    if (selected) await files.selectFile(_directory!, '', summaries: true);
+    if (active == model || selected) {
+      await _switchTo(active == model ? null : active, summaries: selected ? null : _summaryOverride, ollama: usingOllama);
     }
     await files.deleteModel(_path(model));
     if (_summaryDownload == model) _summaryDownload = null;
@@ -374,10 +438,11 @@ class Qwen extends ChangeNotifier {
     final asked = _turn.then((_) async {
       await look();
       final model = summary ? summaryModel : active;
-      if (model == null) return null;
+      if (model == null || (summary && _summaryFailure != null)) return null;
       _letGo?.cancel();
       try {
         if (_loadedModel != null && _loadedModel != model) await _unload();
+        if (summary && usingOllama) return await files.ollamaSummary(system, user);
         final engine = await (_loading ??= _load(model));
         return await engine
             .create(
@@ -393,7 +458,12 @@ class Qwen extends ChangeNotifier {
               responseFormat: json ? _repliesFormat : null,
             )
             .text();
-      } catch (_) {
+      } catch (error) {
+        // A failed load should not be repeated for every message in the week.
+        if (summary && (usingOllama || _engine == null)) {
+          _summaryFailure = failureMessage(error, ollama: usingOllama);
+          notifyListeners();
+        }
         return null;
       } finally {
         _letGo = Timer(idle, () => unawaited(_unload()));

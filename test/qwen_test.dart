@@ -126,6 +126,25 @@ void main() {
     }
   });
 
+  test('a failed summary can be retried and resummarizing replaces a cached answer', () async {
+    var calls = 0;
+    Qwen.debugAsk = (system, user, {json = false}) async => ++calls == 1 ? null : 'Meeting on Friday at $calls.';
+    final ai = LocalAi.instance;
+    const text = 'Maya: When are we meeting on Friday?';
+    expect(await ai.summarize(text), isNull);
+    expect(await ai.summarize(text), 'Meeting on Friday at 2.');
+    expect(await ai.summarize(text), 'Meeting on Friday at 2.');
+    expect(await ai.summarize(text, refresh: true), 'Meeting on Friday at 3.');
+    expect(await ai.summarize(text), 'Meeting on Friday at 3.');
+    expect(calls, 3);
+  });
+
+  test('memory failures give actionable guidance without echoing chat text', () {
+    final error = StateError('model requires 18.4 GiB but only 17.3 GiB are available. Sensitive prompt');
+    expect(Qwen.failureMessage(error, ollama: true), contains('smaller model'));
+    expect(Qwen.failureMessage(error, ollama: true), isNot(contains('Sensitive')));
+  });
+
   test('a Mac older than macOS 13.3 is not offered it', () {
     expect(Qwen.macRunsIt('Version 12.7.6 (Build 21H1320)'), isFalse);
     expect(Qwen.macRunsIt('Version 13.2.1 (Build 22D68)'), isFalse);

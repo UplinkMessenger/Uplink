@@ -220,7 +220,7 @@ class _ClaudeCircleSectionState extends State<ClaudeCircleSection> {
                 ? null
                 : () => showChoices(context, title: assistant.isCodex ? 'Codex answers with'.t : 'Claude answers with'.t, choices: [
                       for (final m in AssistantCircle(assistant).models)
-                        Choice(m.name, m.id == model.id ? Lucide.check : Lucide.sparkles, () async {
+                        Choice(m.name, m.id == model.id ? Lucide.check : Lucide.brain, () async {
                           final ok = await ClaudeHost.of(assistant).setModel(c, m.id);
                           if (!ok && context.mounted) toast(context, 'Couldn\'t change the model');
                         }, hint: m.blurb, selected: m.id == model.id),

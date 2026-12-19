@@ -62,6 +62,13 @@ void main() {
     await tester.tap(quality);
     await h.again(tester, 'summary-choices', dir: '../build/settings');
     expect(find.textContaining('Download 1.3 GB'), findsOneWidget);
+    if (SummarySync.instance.desktop) {
+      expect(find.text('Very high'), findsOneWidget);
+      expect(find.textContaining('Download 5.7 GB'), findsOneWidget);
+      expect(find.text('Ultra'), findsOneWidget);
+      expect(find.text('Ultra · Ollama'), findsOneWidget);
+      expect(find.textContaining('Download 16.7 GB'), findsOneWidget);
+    }
     await tester.tap(find.text('High').last);
     for (var i = 0; i < 50 && q.summaryOverride == null; i++) {
       await tester.pump(const Duration(milliseconds: 40));
@@ -402,8 +409,8 @@ void main() {
       expect(bubbleNeedsRim(const Color(0xFFFFFFFF), const Color(0xFFFDFDFD)), isTrue);
       expect(bubbleNeedsRim(const Color(0xFF0A84FF), const Color(0xFFFDFDFD)), isFalse);
       final app = AppState();
-      // White where nothing has been chosen (Matt, 2026-11-14: "change the default chat bubble to be white").
-      expect(bubbleChoice(app, 4), 'white');
+      // Orbit starts with the theme bubble. An explicit choice still wins.
+      expect(bubbleChoice(app, 4), 'theme');
       app.setBubble('gray');
       expect(bubbleChoice(app, 4), 'gray');
       app.set('bubble_4', 'white');

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/summary_sync.dart';
+import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat_topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
@@ -59,6 +60,20 @@ void main() {
     sender.dispose();
     SummarySync.debugInstance = null;
     LocalAi.debugCalls = null;
+  });
+
+  test('a phone can use a matching 27B summary without installing 27B', () async {
+    final q = Qwen.instance;
+    addTearDown(q.debugReset);
+    q.debugReset(state: QwenState.ready, model: QwenModel.qwen35TwentySeven);
+    desk.setFlag(SummarySync.sendKey, true);
+    sender.publish(SummaryKind.tldr, lines, text);
+    await sender.flush();
+    expect(jsonEncode(packets.single.body), contains('qwen35TwentySeven'));
+    q.debugReset(state: QwenState.ready, model: QwenModel.qwen35Four);
+    phone.heard(from(packets.single));
+    expect(phone.lookup(SummaryKind.tldr, lines), text);
+    expect(phone.lookup(SummaryKind.tldr, '$lines edited'), isNull);
   });
 
   test('opt-in, retries across restart, deduplication, account checks and receiver controls', () async {

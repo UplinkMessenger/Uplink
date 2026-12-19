@@ -20,3 +20,6 @@ Future<String> partSha256(String path) => throw UnsupportedError('No model in a 
 Future<void> keepPart(String path) => throw UnsupportedError('No model in a browser');
 
 Future<void> deleteModel(String path) async {}
+
+Future<bool> hasOllamaModel() async => false;
+Future<String?> ollamaSummary(String system, String user) async => null;

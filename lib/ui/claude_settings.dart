@@ -183,7 +183,7 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
                 pressIsMenu: t.desktopMenus,
                 onPress: () => showChoices(context, title: 'Model'.t, choices: [
                   for (final m in Assistant.codexModels)
-                    Choice(m.name, m.id == s.model ? Lucide.check : Lucide.sparkles, () => set(n.setup.copyWith(model: m.id)), hint: m.blurb, selected: m.id == s.model),
+                    Choice(m.name, m.id == s.model ? Lucide.check : Lucide.brain, () => set(n.setup.copyWith(model: m.id)), hint: m.blurb, selected: m.id == s.model),
                 ]),
               )
             else

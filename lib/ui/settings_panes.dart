@@ -696,7 +696,7 @@ String sealedWords(String hubUrl) {
 /// The version this build is, where Android has not said (the screens drawn in tests). What's New is shown once this
 /// differs from the last version seen (lib/ui/whats_new.dart), so it goes with pubspec.yaml's version: a release
 /// refuses one where they differ (tool/lib/notes.mjs; 0.12.55 and 0.12.56 went out still saying 0.12.54).
-const appVersion = '0.15.3';
+const appVersion = '0.15.4';
 
 // --- Language ---------------------------------------------------------------------------------------------------------
 
@@ -1137,7 +1137,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
         'available' when send || receive => 'Summaries are generated on your devices.'.t,
         'downloading' || 'downloadable' when send || receive => 'This device is preparing its local model.'.t,
         // A Mac's or an iPhone's are Apple Intelligence's (lib/local_ai.dart, macos/Runner/LocalAi.swift).
-        'available' => 'Several unread texts in a row, or one long one, are summed up in a line in the list, marked with a sparkle. They are made on this ${Sms.remote ? 'device by Apple Intelligence' : 'phone by Android\'s own model'}; nothing is sent anywhere.',
+        'available' => 'Several unread texts in a row, or one long one, are summed up in a line in the list, marked with a brain icon. They are made on this ${Sms.remote ? 'device by Apple Intelligence' : 'phone by Android\'s own model'}; nothing is sent anywhere.',
         'downloading' || 'downloadable' => Sms.remote ? 'Apple Intelligence is still fetching its model. Summaries begin once it is here; nothing is sent anywhere.' : 'Android is fetching its on-phone model for this, over Wi-Fi. Summaries begin once it is here; nothing is sent anywhere.',
         'unknown' => 'Looking for this device\'s own model.',
         _ when receive => 'This phone can display matching desktop summaries without a local model.'.t,
@@ -1163,18 +1163,22 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
           SettingRow(
             key: const ValueKey('summary-quality'),
             label: 'Summary quality',
-            icon: _icon(Lucide.sparkles),
-            hint: Text(q.summaryOverride?.label ?? 'Uses the current on-device model.'.t),
+            icon: _icon(Lucide.brain),
+            hint: Text(q.summaryFailure?.t ?? (q.usingOllama ? 'Qwen 3.5 · 27B · Ollama' : q.summaryOverride?.label ?? 'Uses the current on-device model.'.t)),
             value: Text(_qualityName(q.summaryOverride)),
             disabled: q.busy || q.state == QwenState.unsupported,
             onPress: () => _chooseQuality(context),
           ),
+        if (desktop && Qwen.deviceRunsIt)
+          for (final model in QwenModel.values)
+            if (model.summaryOnly && (q.stateOf(model) != QwenState.absent || q.partialBytes(model) > 0))
+              _modelRow(context, model),
         if (desktop && Sms.ownNetwork)
           SettingRow(
             key: const ValueKey('summary-send'),
             label: 'Send summaries to phone',
             icon: _icon(Lucide.smartphone),
-            hint: const Tr('Send encrypted chat map, unread and TL;DR summaries to your Uplink account’s devices. Only matching chats use them.'),
+            hint: const Tr('Send encrypted summaries through Uplink relays. Your phone can be on another network. Only matching chats use them.'),
             disabledReason: Summaries.chosen(app) ? null : 'Needs summaries on',
             control: GlacierSwitch(checked: send && Summaries.chosen(app), onCheckedChange: (v) => app.setFlag(SummarySync.sendKey, v), ariaLabel: 'Send summaries to phone'),
           ),
@@ -1194,7 +1198,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
         title: 'On-device model',
         description: const Tr('Downloads here select the model for suggested replies and standard summaries. Choose a separate model under Summary quality.'),
         footer: const Tr('Models process messages on this device. Larger models use more memory and may take longer to respond.'),
-        children: [for (final model in QwenModel.values) _modelRow(context, model)],
+        children: [for (final model in QwenModel.values) if (!model.summaryOnly) _modelRow(context, model)],
       ),
     if (!Sms.remote && !StoreBuild.on)
       PaneSection(children: [
@@ -1204,6 +1208,8 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
 }
 
 String _qualityName(QwenModel? model) => switch (model) {
+  QwenModel.qwen35Nine => 'Very high'.t,
+  QwenModel.qwen35TwentySeven => 'Ultra'.t,
   QwenModel.qwen35Four => 'High'.t,
   QwenModel.qwen35Two => 'Balanced'.t,
   _ => 'Standard'.t,
@@ -1214,10 +1220,21 @@ void _chooseQuality(BuildContext context) {
   showChoices(context, title: 'Summary quality'.t, choices: [
     Choice('Standard'.t, q.summaryOverride == null ? Lucide.check : Lucide.brain, () => unawaited(q.useForSummaries(null)),
         hint: q.active?.label ?? 'Use the current on-device model.'.t),
-    for (final model in [QwenModel.qwen35Two, QwenModel.qwen35Four])
-      Choice(_qualityName(model), q.summaryOverride == model ? Lucide.check : q.stateOf(model) == QwenState.ready ? Lucide.brain : Lucide.download,
+    for (final model in QwenModel.values.where((m) => m != QwenModel.qwen25 && m.supportedHere))
+      Choice(_qualityName(model), !q.usingOllama && q.summaryOverride == model ? Lucide.check : q.stateOf(model) == QwenState.ready ? Lucide.brain : Lucide.download,
           () => unawaited(q.useForSummaries(model)),
-          hint: [model.label, if (q.stateOf(model) != QwenState.ready) 'Download {size}'.tf({'size': fileSize(model.bytes)})].join(' · ')),
+          hint: [
+            model.label,
+            if (q.stateOf(model) != QwenState.ready) 'Download {size}'.tf({'size': fileSize(model.bytes)}),
+            if (model == QwenModel.qwen35TwentySeven) 'High memory use'.t,
+          ].join(' · ')),
+    if (QwenModel.qwen35TwentySeven.supportedHere)
+      Choice('Ultra · Ollama'.t, q.usingOllama ? Lucide.check : Lucide.brain, () async {
+        await q.useOllamaForSummaries();
+        if (context.mounted && !q.usingOllama) {
+          toast(context, 'Start Ollama with Qwen 3.5 27B installed.'.t, tone: GlacierToastTone.danger);
+        }
+      }, hint: 'Use your installed Qwen 3.5 27B. High memory use.'.t),
   ]);
 }
 
@@ -1232,12 +1249,14 @@ SettingRow _modelRow(BuildContext context, QwenModel model) {
   final detail = switch (state) {
     QwenState.downloading when q.got >= model.bytes => 'Verifying download…'.t,
     QwenState.downloading => '{got} of {all}'.tf({'got': fileSize(q.got), 'all': size}),
-    QwenState.ready => active ? 'In use'.t : model == q.summaryOverride ? 'Used for summaries'.t : 'On this device'.t,
+    QwenState.ready => active ? 'In use'.t : model == q.summaryOverride && !q.usingOllama ? 'Used for summaries'.t : 'On this device'.t,
     _ when partial > 0 => '{got} of {all}'.tf({'got': fileSize(partial), 'all': size}),
     _ => switch (model) {
       QwenModel.qwen25 => 'Smallest download'.t,
       QwenModel.qwen35Two => 'Balanced'.t,
-      QwenModel.qwen35Four => 'Most capable'.t,
+      QwenModel.qwen35Four => 'High quality'.t,
+      QwenModel.qwen35Nine => 'Detailed summaries'.t,
+      QwenModel.qwen35TwentySeven => 'High memory use'.t,
     },
   };
   final action = switch (state) {
@@ -1253,10 +1272,10 @@ SettingRow _modelRow(BuildContext context, QwenModel model) {
     disabled: state == QwenState.unsupported || (q.busy && !downloading),
     hint: Text([if (!downloading && partial == 0) size, detail, ?q.errorFor(model)?.t].join(' · ')),
     value: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-      if (!active)
+      if (!active && !(model.summaryOnly && model == q.summaryOverride && !q.usingOllama))
         RowAction(
           key: ValueKey('qwen-action-${model.name}'),
-          onPress: downloading ? q.stop : () => unawaited(installed ? q.use(model) : q.forSummaries(model) ? q.useForSummaries(model) : q.download(model)),
+          onPress: downloading ? q.stop : () => unawaited(model.summaryOnly || q.forSummaries(model) ? q.useForSummaries(model) : installed ? q.use(model) : q.download(model)),
           child: Text(action),
         ),
       if (installed || (!downloading && partial > 0))
