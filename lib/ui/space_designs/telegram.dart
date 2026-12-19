@@ -728,7 +728,7 @@ class _PersonRow extends StatelessWidget {
             ),
             padding: EdgeInsetsDirectional.fromSTEB(_rowLeft, pad, 14, pad),
             child: Row(children: [
-              ExcludeSemantics(child: SpaceFace(key: ValueKey('tg-face-${p.id}'), call: call, person: p, size: _faceSize).onActivation(context, ControlEffect.speaker, level > SpaceCall.talking, onInsert: true)),
+              call.whisperTarget(p, ExcludeSemantics(child: SpaceFace(key: ValueKey('tg-face-${p.id}'), call: call, person: p, size: _faceSize).onActivation(context, ControlEffect.speaker, level > SpaceCall.talking, onInsert: true))),
               const SizedBox(width: _faceGap),
               Expanded(
                 child: ExcludeSemantics(
@@ -1052,14 +1052,15 @@ class _MicButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final locked = call.micLocked;
-    final live = !call.muted && !call.deafened && !locked;
+    final held = call.whispers?.blocked ?? false;
+    final live = !held && !call.muted && !call.deafened && !locked;
     // Deafened, the button undeafens: hearing comes back first (and your voice with it, unless you muted too).
     final deaf = call.deafened && !locked;
     final green = _green(t);
     // A lock is a moderator's mute, or a role that may not speak (a stage's listener): each says which (GMFB-49).
-    final title = locked ? (call.micLockedByRole ? 'Your role can\'t speak' : 'Muted by a moderator') : (deaf ? SpaceWords.deafen(call) : (live ? 'Mic on' : 'Muted'));
-    final hint = locked ? 'You can listen' : (deaf ? (call.muted ? 'Tap to listen' : 'Tap to listen and speak') : (live ? 'Tap to mute' : 'Tap to unmute'));
-    final icon = locked ? Lucide.lock : (deaf ? LucideMore.headphoneOff : (live ? Lucide.mic : LucideMore.micOff));
+    final title = held ? 'Room mic off' : locked ? (call.micLockedByRole ? 'Your role can\'t speak' : 'Muted by a moderator') : (deaf ? SpaceWords.deafen(call) : (live ? 'Mic on' : 'Muted'));
+    final hint = held ? (call.muted ? 'Muted' : 'Tap to mute') : locked ? 'You can listen' : (deaf ? (call.muted ? 'Tap to listen' : 'Tap to listen and speak') : (live ? 'Tap to mute' : 'Tap to unmute'));
+    final icon = locked || held ? Lucide.lock : (deaf ? LucideMore.headphoneOff : (live ? Lucide.mic : LucideMore.micOff));
     return GlacierPressable(
       onLongPress: () => showDeviceChoices(context, 'audioinput'),
       // Locked, a press says why and who can change it, where that is known.

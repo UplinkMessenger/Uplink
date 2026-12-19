@@ -42,6 +42,7 @@ import 'rtc.dart';
 import 'open_space.dart';
 import 'voice.dart';
 import 'voice_settings.dart';
+import 'whisper_audio.dart';
 import '../analytics/analytics.dart';
 
 /// Someone calling a group: its channel, and who. Or, with [invite], a friend who invited this phone into a space.
@@ -259,6 +260,7 @@ class Voice extends ChangeNotifier {
   void setVolume(String id, double v) {
     _volumes[id] = v.clamp(0.0, 2.0);
     media?.setPeerVolume(id, _volumes[id]!);
+    session?.whispers.check();
     _keepPeople();
   }
 
@@ -1179,6 +1181,7 @@ class Voice extends ChangeNotifier {
     for (final id in s.members.keys) {
       m.setPeerMuted(id, _silenced.contains(id) || (room != null && !room.heard(id)));
     }
+    s.whispers.check();
     if (room == null) return;
     if (room.putOut != null) {
       unawaited(leave());
@@ -1284,7 +1287,9 @@ class Voice extends ChangeNotifier {
     final m = media = RtcMedia(
       settings: settings,
       relay: route is HubVoiceRoute ? () => route.hub.callRelay : null,
-      keepsMicMuted: () => Keys.instance.pushToTalk,
+      // Releasing the headset while receiving an aside would prevent an
+      // immediate reply from proving the capture hook is still running.
+      keepsMicMuted: () => Keys.instance.pushToTalk || (session?.whispers.blocked ?? false),
     );
     // Sharing the screen on the phone: the call's service takes on the media projection kind between the person
     // agreeing and the capture starting, as Android 14 asks (android CallService.kt; GMFB-27).
@@ -1297,9 +1302,13 @@ class Voice extends ChangeNotifier {
     }
     final name = _deskName != null ? bareName(_deskName!) : Me.instance.shownName;
     final s = session = VoiceSession(channel: c, route: route, media: m, name: name, username: _deskName == null ? Me.instance.username : _deskUsername, kbps: settings.sendKbps, stereo: settings.sendStereo, adminsOnly: Circles.instance.adminsOnlyJoinFor(c),
+        whisperSigner: route is HubVoiceRoute ? route.hub.signer : null,
+        whisperAudio: NativeWhisperAudio.supported ? NativeWhisperAudio(() => m.settings.output) : null,
+        whisperVolume: (id) => silenced(id) || !(hangoutFor(c)?.heard(id) ?? true) ? 0 : volumeOf(id) * m.settings.outputVolume / 100,
         // Straight only to a friend's install while Direct is on; to anyone else through the relay alone (GMFB-123).
         // A call on a route of its own ([join]'s via) connects on this computer alone (its helper), never by a relay.
         directWith: own ? (_) => true : (id) => Net.instance.callDirectWith(id, isFriend: (id) => Friends.instance.isFriend(Friends.instance.addressOf(id) ?? '')));
+    m.links.addListener(s.whispers.check);
     if (route is SessionRoute) (route as SessionRoute).attach(s);
     // Put out by the relay: no longer one of the circle's admins.
     s.onPutOut = () {
@@ -1462,6 +1471,8 @@ class Voice extends ChangeNotifier {
       final since = s.since;
       Analytics.instance.capture(UsageEvent.callLeft, {if (since != null) 'seconds': DateTime.now().difference(since).inSeconds, 'screen': s.screen, 'video': s.video});
     }
+    if (s != null) media?.links.removeListener(s.whispers.check);
+    s?.whispers.interrupt();
     session = null;
     CallMediaRuntime.follow(null, null);
     CallCaptions.instance.follow();

@@ -180,7 +180,7 @@ final class MusicPlayer {
     }
   }
 
-  func close() {
+  func close(done: (() -> Void)? = nil) {
     ring.clear()
     work.async { [self] in
       on = false
@@ -194,6 +194,7 @@ final class MusicPlayer {
       following = nil
       #endif
       engine.stop()
+      if let done { DispatchQueue.main.async { done() } }
     }
   }
 }
@@ -315,11 +316,17 @@ enum MusicOut {
 #if canImport(FlutterMacOS) || canImport(Flutter)
 final class MusicSink: NSObject {
   static let shared = MusicSink()
+  private static let whisper = MusicSink()
   private var channel: FlutterMethodChannel?
   private var player: MusicPlayer?
 
   func register(messenger: FlutterBinaryMessenger) {
-    let channel = FlutterMethodChannel(name: "ghost/music", binaryMessenger: messenger)
+    registerPlayer("ghost/music", messenger)
+    Self.whisper.registerPlayer("ghost/whisper", messenger)
+  }
+
+  private func registerPlayer(_ name: String, _ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: name, binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in self?.handle(call, result) ?? result(nil) }
     self.channel = channel
   }
@@ -362,9 +369,14 @@ final class MusicSink: NSObject {
       player?.ring.clear()
       result(nil)
     case "close":
-      player?.close()
+      let old = player
       player = nil
-      result(nil)
+      if self === Self.whisper, let old {
+        old.close { result(nil) }
+      } else {
+        old?.close()
+        result(nil)
+      }
     default:
       result(FlutterMethodNotImplemented)
     }

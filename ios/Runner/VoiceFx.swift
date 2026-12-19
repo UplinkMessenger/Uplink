@@ -11,6 +11,7 @@ import flutter_webrtc
 final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
   static let shared = VoiceFx()
   private let fx = voicefx_create()
+  private let whisper = whisper_create()
   private var attached = false
   private var channel: FlutterMethodChannel?
 
@@ -27,6 +28,16 @@ final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { return result(nil) }
       switch call.method {
+      case "whisperGate":
+        guard let w = self.whisper, let mode = call.arguments as? Int, (0...2).contains(mode),
+              self.attach() else { return result(false) }
+        whisper_set(w, Int32(mode))
+        result(true)
+      case "whisperRead":
+        guard let w = self.whisper else { return result(nil) }
+        var buf = [Int16](repeating: 0, count: Int(whisper_capacity))
+        let n = Int(whisper_read(w, &buf))
+        result(FlutterStandardTypedData(bytes: buf.prefix(n).withUnsafeBufferPointer { Data(buffer: $0) }))
       case "modes":
         let bits = voicefx_modes(self.fx)
         var modes: [String] = []
@@ -68,6 +79,12 @@ final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
     guard frames > 0, audioBuffer.channels > 0 else { return }
     // The first channel is cleaned; any other is given the same, so a stereo microphone stays one voice.
     let first = audioBuffer.rawBuffer(forChannel: 0)
+    if whisper_filter(whisper, first, Int32(frames)) != 0 {
+      for c in 1..<audioBuffer.channels {
+        audioBuffer.rawBuffer(forChannel: c).update(repeating: 0, count: frames)
+      }
+      return
+    }
     voicefx_process(fx, first, Int32(frames), Int32(frames * 100))
     // The voice as it is sent, for a recording of the call being made here (CallRecorder.swift).
     CallRecorder.shared.mic(first, frames: frames, rate: frames * 100)

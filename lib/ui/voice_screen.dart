@@ -32,6 +32,7 @@ import 'circles/blend_ui.dart' show CircleTagChip, shownTag;
 import 'common.dart';
 import 'call_float.dart';
 import 'call_layouts.dart';
+import 'whispers.dart';
 import 'call_mini.dart' show MiniWords, toggleCallMini;
 import '../desktop/mini_window.dart' show CallMini;
 import 'connecting_banner.dart';
@@ -263,7 +264,7 @@ class CallPanel extends StatelessWidget {
         // everyone, read from the roster and the room and not from what their app says of itself; `mine` this
         // device's own of them (Mute for me). Either way they are not heard here, so they are drawn muted.
         final people = <({String id, String name, bool guest, bool muted, bool all, bool mine, MediaStream? video, bool me, bool screen})>[
-          (id: 'me', name: 'You', guest: false, muted: session.muted || session.deafened, all: room?.mutedForAll(room.me) ?? false, mine: false, video: media?.localScreen.value ?? media?.localVideo.value, me: true, screen: media?.localScreen.value != null),
+          (id: 'me', name: 'You', guest: false, muted: session.roomMicOff, all: room?.mutedForAll(room.me) ?? false, mine: false, video: media?.localScreen.value ?? media?.localVideo.value, me: true, screen: media?.localScreen.value != null),
           for (final m in session.members.values)
             (id: m.id, name: v.nameOf(m.id), guest: m.guest, muted: m.muted || v.silenced(m.id) || (room != null && !room.heard(m.id)), all: room?.mutedForAll(m.id) ?? false, mine: v.silenced(m.id), video: m.video ? media?.remote.value[m.id] : null, me: false, screen: m.screen),
         ];
@@ -303,20 +304,24 @@ class CallPanel extends StatelessWidget {
                   // Press and hold (or press with the other button) for what can be done about them here.
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
+                    onTap: () => showPerson(context, session, p.id, p.name),
                     onLongPress: () => showPerson(context, session, p.id, p.name),
                     onSecondaryTap: () => showPerson(context, session, p.id, p.name),
                     child: Padding(
                     padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(2), t.space(2)),
                     child: Row(children: [
                       // A little larger on a computer (Matt, 2026-11-15: "make the voice chat avatars a little larger on desktop").
-                      LinkBadge(
-                        id: p.id,
-                        size: Sms.computer ? 52 : 40,
-                        child: ValueListenableBuilder<Map<String, double>>(
-                          valueListenable: levels,
-                          builder: (context, loud, _) => callFace(context, session.channel, p.id, name: p.me ? (session.name.isEmpty ? 'You' : session.name) : p.name, username: session.members[p.id]?.username, level: loud[p.id] ?? 0, muted: p.muted, size: Sms.computer ? 52 : 40),
-                        ),
-                      ),
+                      Builder(builder: (_) {
+                        final face = LinkBadge(
+                          id: p.id,
+                          size: Sms.computer ? 52 : 40,
+                          child: ValueListenableBuilder<Map<String, double>>(
+                            valueListenable: levels,
+                            builder: (context, loud, _) => callFace(context, session.channel, p.id, name: p.me ? (session.name.isEmpty ? 'You' : session.name) : p.name, username: session.members[p.id]?.username, level: loud[p.id] ?? 0, muted: p.muted, size: Sms.computer ? 52 : 40),
+                          ),
+                        );
+                        return p.me ? face : WhisperTarget(whispers: session.whispers, id: p.id, name: p.name, child: face);
+                      }),
                       SizedBox(width: t.space(3)),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -393,7 +398,7 @@ class CallVideos extends StatelessWidget {
       builder: (context, _) {
         final mine = media?.localScreen.value ?? media?.localVideo.value;
         final all = <({String id, String name, MediaStream stream, bool muted, bool me, bool screen})>[
-          if (mine != null) (id: 'me', name: 'You', stream: mine, muted: session.muted || session.deafened, me: true, screen: media?.localScreen.value != null),
+          if (mine != null) (id: 'me', name: 'You', stream: mine, muted: session.roomMicOff, me: true, screen: media?.localScreen.value != null),
           for (final m in session.members.values)
             if (m.video && media?.remote.value[m.id] != null) (id: m.id, name: m.guest ? '${v.nameOf(m.id)} (guest)' : v.nameOf(m.id), stream: media!.remote.value[m.id]!, muted: m.muted, me: false, screen: m.screen),
         ];
@@ -469,7 +474,7 @@ class CallDock extends StatelessWidget {
       // The pictures too: Pop out comes with the first and goes with the last.
       listenable: Listenable.merge([session, ?media?.remote, ?media?.localVideo, ?media?.localScreen]),
       builder: (context, _) {
-        final micOff = session.muted || session.deafened;
+        final micOff = session.roomMicOff;
         final micLabel = session.deafened ? 'Mic off while deafened'.t : session.muted ? 'Unmute' : 'Mute';
         final controls = ClipRRect(
           borderRadius: radius,
@@ -484,7 +489,7 @@ class CallDock extends StatelessWidget {
                 // icon and the deafen icon make them pill shaped with a little chevron facing up that opens a popover to
                 // select input and output devices respectively").
                 DevicePill(
-                  icon: micOff ? LucideMore.micOff : Lucide.mic,
+                  icon: session.whispers.blocked ? Lucide.lock : micOff ? LucideMore.micOff : Lucide.mic,
                   label: micLabel,
                   on: micOff,
                   onPress: session.deafened ? null : () => session.locked ? sayMicLocked(context, session) : session.setMuted(!session.muted),
@@ -1565,6 +1570,16 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                           ),
                         ]),
                         SizedBox(height: t.space(3)),
+                        if (!me && !gone)
+                          SettingRow(
+                            icon: const AppIcon(Lucide.lock, size: 18),
+                            label: session.whispers.target == id && session.whispers.handsFree ? 'Stop whispering' : 'Whisper',
+                            hint: const Text('Tap to start or stop, or hold their avatar. Wait for the private mic cue.'),
+                            onPress: () {
+                              Navigator.of(context).pop();
+                              session.whispers.toggle(id);
+                            },
+                          ),
                         // Their picture kept large on this device until unpinned (GMFB-27: "can pin it"), while
                         // their camera or screen is on. Nobody else is told.
                         if (CallPin.canPin(session, id) || CallPin.inCall(session) == id)

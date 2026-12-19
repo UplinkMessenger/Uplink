@@ -832,7 +832,7 @@ class _CallPeopleState extends State<CallPeople> {
     return Center(
       key: const ValueKey('call-row'),
       child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-        for (final p in people) KeyedSubtree(key: ValueKey('call-face-${p.id}'), child: _Face(call: call, person: p, size: fit.face)),
+        for (final p in people) KeyedSubtree(key: ValueKey('call-face-${p.id}'), child: call.whisperTarget(p, _Face(call: call, person: p, size: fit.face))),
         if (fit.more > 0) SizedBox.square(dimension: fit.face, child: _more(fit.more, round: true, face: fit.face)),
       ]),
     );
@@ -956,7 +956,7 @@ class _PersonTile extends StatelessWidget {
         onPressed: open,
         onLongPress: open,
         semanticLabel: p.video ? '${p.shown}, video' : p.shown,
-        builder: (context, state) => LayoutBuilder(builder: (context, box) {
+        builder: (context, state) => call.whisperTarget(p, LayoutBuilder(builder: (context, box) {
           final small = box.maxWidth < 132 || box.maxHeight < 100;
           // What the list says after a name, where the tile has room for it: that they are a guest, and what they
           // are when not a person (the music's "Music").
@@ -1028,7 +1028,7 @@ class _PersonTile extends StatelessWidget {
               );
             },
           );
-        }),
+        })),
       ),
     );
     if (shape == null) return tile(whole: whole);
@@ -1061,7 +1061,7 @@ class _FaceCell extends StatelessWidget {
       onPressed: open,
       onLongPress: open,
       semanticLabel: p.video ? '${p.shown}, video' : p.shown,
-      builder: (context, state) => Column(children: [
+      builder: (context, state) => call.whisperTarget(p, Column(children: [
         SizedBox.square(
           dimension: face,
           child: Stack(clipBehavior: Clip.none, children: [
@@ -1103,7 +1103,7 @@ class _FaceCell extends StatelessWidget {
         const SizedBox(height: 4),
         // The name in what the cell leaves under the face, so a larger text size never pushes a row out of place.
         Expanded(child: Align(alignment: Alignment.topCenter, child: ExcludeSemantics(child: Text(p.shown, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: state.hovered || state.pressed ? t.color('app-ink') : _nameInk(t, call, p)))))),
-      ]),
+      ])),
     );
   }
 }

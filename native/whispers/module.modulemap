@@ -1,0 +1,4 @@
+module WhisperCapture {
+  header "whisper.h"
+  export *
+}

@@ -34,23 +34,30 @@ object MusicSink {
 
     /** Opening and closing a track waits on the system's sound: never on the main thread. */
     private val work = Executors.newSingleThreadExecutor { Thread(it, "ghost.music.sink") }
-    private var player: Player? = null
 
     fun register(context: Context, messenger: BinaryMessenger) {
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        MethodChannel(messenger, "ghost/music").setMethodCallHandler { call, result ->
+        registerPlayer(audio, messenger, "ghost/music", false)
+        registerPlayer(audio, messenger, "ghost/whisper", true)
+    }
+
+    private fun registerPlayer(audio: AudioManager, messenger: BinaryMessenger, channel: String, whisper: Boolean) {
+        var player: Player? = null
+        var generation = 0
+        MethodChannel(messenger, channel).setMethodCallHandler { call, result ->
             when (call.method) {
                 "way" -> result.success(runCatching { way(audio, call.argument<String>("device") ?: "") }.getOrDefault(mapOf("to" to "none", "rate" to 0)))
                 "open" -> {
-                    val device = runCatching { worn(audio) }.getOrNull()
+                    val device = if (whisper) null else runCatching { worn(audio) }.getOrNull()
+                    val opening = ++generation
                     val old = player
                     player = null
                     work.execute {
                         old?.close()
-                        val made = runCatching { Player(device) }.getOrNull()
+                        val made = runCatching { Player(device, whisper) }.getOrNull()
                         main.post {
-                            player = made
-                            result.success(made != null)
+                            if (opening == generation) player = made else work.execute { made?.close() }
+                            result.success(opening == generation && made != null)
                         }
                     }
                 }
@@ -71,10 +78,15 @@ object MusicSink {
                     result.success(null)
                 }
                 "close" -> {
+                    generation++
                     val old = player
                     player = null
-                    work.execute { old?.close() }
-                    result.success(null)
+                    old?.clear()
+                    work.execute {
+                        old?.close()
+                        if (whisper) main.post { result.success(null) }
+                    }
+                    if (!whisper) result.success(null)
                 }
                 else -> result.notImplemented()
             }
@@ -115,7 +127,7 @@ object MusicSink {
     }
 
     /** The track, what waits for it, and the thread that moves one to the other. */
-    private class Player(device: AudioDeviceInfo?) {
+    private class Player(device: AudioDeviceInfo?, whisper: Boolean) {
         private val ring = ShortArray(CAPACITY * 2)
         private var head = 0
         private var count = 0
@@ -132,7 +144,8 @@ object MusicSink {
         @Volatile
         private var on = true
         private val track: AudioTrack = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(if (whisper) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+                .setContentType(if (whisper) AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
             .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT), RATE / 10 * 4))
             .setTransferMode(AudioTrack.MODE_STREAM)

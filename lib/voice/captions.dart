@@ -8,7 +8,6 @@ library;
 
 import 'dart:async';
 import '../platform_info.dart';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -96,7 +95,7 @@ class CallCaptions extends ChangeNotifier {
         unawaited(_channel.invokeMethod('stop').catchError((_) => null));
       }
     }
-    if (want) unawaited(_channel.invokeMethod('muted', {'on': s.muted || s.deafened}).catchError((_) => null));
+    if (want) unawaited(_channel.invokeMethod('muted', {'on': s.roomMicOff}).catchError((_) => null));
     notifyListeners();
   }
 
@@ -104,7 +103,7 @@ class CallCaptions extends ChangeNotifier {
   /// muted or deafened.
   void _ownHeard(String words, bool done) {
     final s = _session;
-    if (s == null || words.trim().isEmpty || s.muted || s.deafened) return;
+    if (s == null || words.trim().isEmpty || s.roomMicOff) return;
     s.sayCaption(words, done: done);
     _put('me', words, done, mine: true);
   }

@@ -37,6 +37,7 @@ import '../spotify_panel.dart';
 import '../tile_grid.dart';
 import '../../voice/rtc.dart' show RtcMedia;
 import '../voice_screen.dart';
+import '../whispers.dart';
 import 'call_plugins.dart';
 import 'telegram.dart';
 
@@ -136,6 +137,7 @@ class SpaceCall {
   SpaceCall({
     required this.channel,
     required this.people,
+    this.whispers,
     required this.levels,
     required this.changes,
     this.room,
@@ -234,7 +236,7 @@ class SpaceCall {
         id: 'me',
         name: s.name.isEmpty ? 'You' : s.name,
         me: true,
-        muted: s.muted || s.deafened,
+        muted: s.roomMicOff,
         mutedForAll: room?.mutedForAll(meId) ?? false,
         video: s.video || s.screen,
         screen: media?.localScreen.value != null,
@@ -267,6 +269,7 @@ class SpaceCall {
     return SpaceCall(
       channel: s.channel,
       people: people,
+      whispers: s.whispers,
       levels: callLevels(s),
       // The ways through and the microphone too: what the call is waiting for follows them ([wait]).
       changes: Listenable.merge([v, s, ?room, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance, VideoShapes.changes, CallPin.who]),
@@ -331,6 +334,13 @@ class SpaceCall {
 
   /// This device first, then everyone else in the call.
   final List<SpacePerson> people;
+  final Whispers? whispers;
+
+  Widget whisperTarget(SpacePerson person, Widget child) {
+    final w = whispers;
+    if (w == null || person.me || person.music || person.tag != null) return child;
+    return WhisperTarget(whispers: w, id: person.id, name: person.shown, child: child);
+  }
 
   /// How loud each is now, 0 to 1, by [SpacePerson.id] (`me` for this device): the ripples, the green rings, the
   /// waves. Changes several times a second; listen to it where the picture should move.

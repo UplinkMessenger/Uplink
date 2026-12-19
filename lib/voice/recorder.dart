@@ -262,7 +262,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     final dir = Directory('${folder().path}/$id.parts');
     try {
       dir.createSync(recursive: true);
-      await _channel.invokeMethod('start', {'mic': '${dir.path}/me.pcm', 'muted': s.muted || s.deafened});
+      await _channel.invokeMethod('start', {'mic': '${dir.path}/me.pcm', 'muted': s.roomMicOff});
     } catch (e) {
       return 'The recording couldn\'t start: $e';
     }
@@ -332,7 +332,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
       unawaited(stop());
       return;
     }
-    unawaited(_channel.invokeMethod('muted', {'on': s.muted || s.deafened}).catchError((_) {}));
+    unawaited(_channel.invokeMethod('muted', {'on': s.roomMicOff}).catchError((_) {}));
     // Each one's sound as the call's media says it (GMFB-52: "After a user says include me I expect them to show up in
     // the mixer and their audio to be recorded"). It was looked for in the streams the tiles draw, which have held
     // pictures only since video was mended, so nobody who said yes was ever tapped.

@@ -37,6 +37,8 @@ object VoiceFx : AudioProcessingAdapter.ExternalAudioFrameProcessing {
         MethodChannel(messenger, "ghost/voicefx").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
+                    "whisperGate" -> result.success(handle != 0L && attach() && nativeWhisperGate(call.arguments as? Int ?: -1))
+                    "whisperRead" -> result.success(nativeWhisperRead())
                     "modes" -> {
                         val bits = nativeModes(handle)
                         result.success(listOfNotNull(if (bits and (1 shl 1) != 0) "rnnoise" else null, if (bits and (1 shl 2) != 0) "deepfilter" else null, "live", "effects", "levels"))
@@ -98,6 +100,7 @@ object VoiceFx : AudioProcessingAdapter.ExternalAudioFrameProcessing {
         // One block of 10 ms: its rate is its length (webrtc-sdk's ExternalAudioProcessor says the same).
         // What comes back is the block's loudest sample as it is sent, kept for when `levels` is next asked.
         val loudest = nativeProcess(handle, buffer, numFrames, numFrames * 100)
+        if (loudest < 0f) return
         if (loudest > micPeak) micPeak = loudest
         micHeard = true
         // The voice as it is sent, for a recording of the call being made here (CallRecorder.kt).
@@ -199,6 +202,8 @@ object VoiceFx : AudioProcessingAdapter.ExternalAudioFrameProcessing {
         return out
     }
 
+    private external fun nativeWhisperGate(mode: Int): Boolean
+    private external fun nativeWhisperRead(): ByteArray?
     private external fun nativeCreate(): Long
     private external fun nativeModes(fx: Long): Int
     private external fun nativeConfigure(fx: Long, mode: Int, gain: Float)

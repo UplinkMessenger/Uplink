@@ -5,6 +5,8 @@ import '../names.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
+
 import 'package:uplink_voice/media.dart';
 import 'package:uplink_voice/recording_video.dart' show RecordedMember;
 
@@ -15,10 +17,14 @@ import '../net/hub_carrier.dart';
 import '../sounds.dart';
 import '../invites/link_relay.dart';
 import '../site.dart';
+import 'whisper_audio.dart';
+import 'whisper_packets.dart';
 
 // What a call's media is to it (VoiceMedia, VoicePeer and the rest, highestOpus, videoFor): in the uplink_voice package
 // since 2026-12-10, and still answered here for the app's own imports.
 export 'package:uplink_voice/media.dart';
+
+part 'whispers.dart';
 
 /// What a space is for (Matt, 2026-11-17: "each space should be able to act as a chat and a voice chat, or just a
 /// texting space. Additionally add full functionality for filesharing in a space when the space is designated a Files
@@ -414,7 +420,19 @@ class MendTimes {
 /// - What one member says is acted on in the order it was said, so a way to connect never overtakes its offer.
 /// Nothing new is said on the wire: a fresh offer is marked `a`, which every build since the relay fallback takes.
 class VoiceSession extends ChangeNotifier {
-  VoiceSession({required this.channel, required this.route, required this.media, required this.name, this.username, this.kbps = 510, this.stereo = true, this.mend = const MendTimes(), this.adminsOnly, this.directWith});
+  VoiceSession({required this.channel, required this.route, required this.media, required this.name, this.username, this.kbps = 510, this.stereo = true, this.mend = const MendTimes(), this.adminsOnly, this.directWith, this.whisperSigner, this.whisperAudio, this.whisperVolume});
+
+  final NetSigner? whisperSigner;
+  final WhisperAudio? whisperAudio;
+  final double Function(String id)? whisperVolume;
+  late final whispers = Whispers._(this);
+  bool get roomMicOff => muted || deafened || locked || whispers.blocked;
+  bool _startingSound = false;
+
+  void _audienceChanged() {
+    _sayState();
+    notifyListeners();
+  }
 
   /// What an admins-only call is joined with ([VoiceChannel.adminsOnlyBy]): its base, the owner's key, `only` and the
   /// circle's signed admin list, for the relay to check this device is one of them. Null for any other call.
@@ -756,7 +774,9 @@ class VoiceSession extends ChangeNotifier {
   void sayPlace(Map<String, Object?> what) => _say(what);
 
   /// Says [words] of this device's voice to the call; [done]: the line is finished.
-  void sayCaption(String words, {required bool done}) => _say({'t': 'cap', 'x': words.length > 600 ? words.substring(words.length - 600) : words, 'f': done});
+  void sayCaption(String words, {required bool done}) {
+    if (!roomMicOff) _say({'t': 'cap', 'x': words.length > 600 ? words.substring(words.length - 600) : words, 'f': done});
+  }
 
   /// Answers whether this device's voice may be in the recording [id]; its picture too where the recording takes
   /// pictures, since that is what was then asked ("voice and video", lib/ui/recording_ui.dart).
@@ -809,6 +829,7 @@ class VoiceSession extends ChangeNotifier {
       return;
     }
     joined = true;
+    unawaited(whispers._join());
     step = JoinStep.done;
     since = DateTime.now();
     Sounds.instance.play(joinSound);
@@ -846,6 +867,7 @@ class VoiceSession extends ChangeNotifier {
   Future<void> leave() async {
     // Whatever of coming in is still under way stops where it is ([join]).
     _gone = true;
+    whispers._leave();
     if (joined && !quietLeave) _sayEnded();
     if (joined) route.leave(channel.room);
     joined = false;
@@ -878,6 +900,11 @@ class VoiceSession extends ChangeNotifier {
     sharingSound.clear();
     screenSound = false;
     await media.stop();
+    if (whispers.blocked) {
+      await whispers._closing;
+      await whispers._gate(MicRoute.room);
+      whispers._blocked = false;
+    }
     notifyListeners();
   }
 
@@ -886,7 +913,8 @@ class VoiceSession extends ChangeNotifier {
     if (!on && locked) return;
     if (on != muted && !quiet) Sounds.instance.play(on ? UiSound.mute : UiSound.unmute);
     muted = on;
-    media.muted = on || deafened;
+    if (on) whispers._lost();
+    if (on || !whispers.blocked) media.muted = roomMicOff;
     _sayState();
     notifyListeners();
   }
@@ -896,7 +924,8 @@ class VoiceSession extends ChangeNotifier {
     if (on != deafened) Sounds.instance.play(on ? UiSound.deafen : UiSound.undeafen);
     deafened = on;
     media.deafened = on;
-    media.muted = muted || on;
+    if (on) whispers._lost();
+    if (on || !whispers.blocked) media.muted = roomMicOff;
     _sayState();
     notifyListeners();
   }
@@ -944,6 +973,8 @@ class VoiceSession extends ChangeNotifier {
     if (on && videoLocked) return false;
     if (!on && !screen) return true;
     final withSound = media is ScreenSoundMedia ? media as ScreenSoundMedia : null;
+    if (on && sound && whispers.blocked) return false;
+    _startingSound = on && sound;
     withSound?.screenWithSound = on && sound;
     final started = await m.setScreen(on, source: source, onEnded: () {
       // Stopped from outside the app (the system's own Stop sharing, the window closed).
@@ -953,7 +984,7 @@ class VoiceSession extends ChangeNotifier {
       Sounds.instance.play(UiSound.streamEnded);
       _sayState();
       notifyListeners();
-    });
+    }).whenComplete(() => _startingSound = false);
     final was = screen;
     screen = on && started;
     screenSound = screen && withSound?.screenSound != null;
@@ -965,6 +996,7 @@ class VoiceSession extends ChangeNotifier {
   }
 
   void _event(RoomEvent e) {
+    if (e.closed || e.putOut) whispers._lost();
     // The relay was lost: nothing can be said or heard in the room until it is back, which the carrier sees to by
     // itself, joining the room again and saying who is in it then.
     if (e.putOut) {
@@ -1009,6 +1041,8 @@ class VoiceSession extends ChangeNotifier {
       if (!_links(e.came!)) _withheld.add(e.came!);
       _sayState();
     } else if (e.went != null) {
+      whispers._lost(e.went!);
+      whispers._advertised(e.went!, null);
       final was = members.remove(e.went) != null;
       _forget(e.went!);
       unawaited(_peers.remove(e.went)?.close());
@@ -1100,6 +1134,7 @@ class VoiceSession extends ChangeNotifier {
   /// told it went and let go of their connection to it, so each is made again, as on coming in; whoever left meanwhile
   /// is let go of. (After the relay itself restarts everyone comes back in turn, each offering to those back before.)
   void _back(List<String> there) {
+    whispers._lost();
     _lost = false;
     final now = {for (final id in there) if (id != route.me && !(refuse?.call(id) ?? false)) id};
     for (final id in members.keys.toList()) {
@@ -1189,6 +1224,7 @@ class VoiceSession extends ChangeNotifier {
   /// is: they show in the call without sound, as before.
   void _failed(String id, VoicePeer which) {
     if (!joined || !identical(_peers[id], which)) return;
+    whispers._lost(id);
     if (!_offered.contains(id) || _retried.contains(id) || !members.containsKey(id)) return;
     final m = media;
     if (m is! FallbackMedia) return;
@@ -1223,7 +1259,8 @@ class VoiceSession extends ChangeNotifier {
   void _sayState() => _say({
         't': 'me',
         'n': name,
-        'm': muted || deafened,
+        'm': roomMicOff,
+        'wh1': ?whispers._card,
         // Video is said while the screen is shared, so a build that knows nothing of sharing shows the picture.
         'v': video || screen,
         if (screen) 's': 1,
@@ -1276,6 +1313,7 @@ class VoiceSession extends ChangeNotifier {
     final to = m['to'];
     if (to != null && to != route.me) return;
     if (refuse?.call(from) ?? false) {
+      whispers._lost(from);
       members.remove(from);
       unawaited(_peers.remove(from)?.close());
       return;
@@ -1291,7 +1329,10 @@ class VoiceSession extends ChangeNotifier {
   Future<void> _act(String from, Map<String, dynamic> m) async {
     if (!joined || _moving) return;
     switch (m['t']) {
+      case 'wh':
+        if (m['to'] == route.me) whispers._receive(from, m['b']);
       case 'me':
+        whispers._advertised(from, m['wh1']);
         final had = members[from] ?? VoiceMember(from);
         // Someone else starting or stopping sharing their screen.
         final sharing = m['s'] == 1;
@@ -1358,6 +1399,8 @@ class VoiceSession extends ChangeNotifier {
         // Said again for the newcomer, who may have joined after it was said.
         _sayState();
       case 'moved':
+        whispers._lost(from);
+        whispers._advertised(from, null);
         // They came in on another of their devices: the connection to the one they left goes, and their offer makes a
         // new one.
         _awaiting.remove(from);
@@ -1393,6 +1436,7 @@ class VoiceSession extends ChangeNotifier {
   }
 
   Future<void> _movedAway() async {
+    whispers._lost();
     final told = onMovedAway;
     if (told != null) return told();
     await leave();

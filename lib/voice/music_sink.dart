@@ -81,11 +81,13 @@ abstract class MusicSink {
 
 /// The native one, by the `ghost/music` channel. One at a time: there is one music in one call.
 class ChannelSink implements MusicSink {
+  ChannelSink([this._channel = channel]);
+  final MethodChannel _channel;
   static const channel = MethodChannel('ghost/music');
 
   Future<T?> _ask<T>(String method, [Object? args]) async {
     try {
-      return await channel.invokeMethod<T>(method, args);
+      return await _channel.invokeMethod<T>(method, args);
     } on PlatformException {
       return null;
     } on MissingPluginException {

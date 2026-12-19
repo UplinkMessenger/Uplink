@@ -35,7 +35,7 @@ class LiveChanger extends ChangeNotifier {
         _shouldRun = shouldRun ?? _wanted,
         _way = way ?? (() => VoiceChanger.instance.way),
         _effectNow = effect ?? (() => VoiceChanger.instance.effect),
-        _muted = muted ?? (() => Voice.instance.session?.muted ?? true);
+        _muted = muted ?? (() => Voice.instance.session?.roomMicOff ?? true);
 
   /// The one for the app: it follows the settings too, so turning live off (or the plugin, or a pause) in a call
   /// gives the voice back at once.

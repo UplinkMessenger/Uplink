@@ -31,6 +31,7 @@ import '../summaries.dart';
 import '../ui/app_lock_ui.dart' show AppLockGate;
 import '../ui/call_mini.dart' show CallMiniFrame;
 import '../ui/call_moved_note.dart';
+import '../ui/whispers.dart';
 import '../ui/remote_call_ui.dart';
 import '../ui/files_space/share_in.dart';
 import '../ui/sign_in_asks.dart';
@@ -529,7 +530,7 @@ class _DesktopAppState extends State<DesktopApp> {
   /// screen (lib/ui/recording_float.dart); nothing floats over the pages but the note that a call moved to another
   /// of the person's devices (lib/ui/call_moved_note.dart, GMFB-50).
   Widget _recorded(Widget pages) {
-    final body = CallMovedNote(child: RemoteCallNote(navigator: _navigator, child: ComposerEffects(child: pages)));
+    final body = CallMovedNote(child: RemoteCallNote(navigator: _navigator, child: WhisperLayer(child: ComposerEffects(child: pages))));
     final review = widget.review;
     if (review == null) return body;
     return ColdSyncWatch(

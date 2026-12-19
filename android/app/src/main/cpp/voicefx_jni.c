@@ -5,10 +5,31 @@
 #include <stdlib.h>
 
 #include "voicefx.h"
+#include "../../../../../native/whispers/whisper.h"
+
+static WhisperCapture *whisper;
 
 #define FN(name) Java_com_infamousvague_ghostmessaging_VoiceFx_##name
 
-JNIEXPORT jlong JNICALL FN(nativeCreate)(JNIEnv *env, jobject self) { return (jlong)(intptr_t)voicefx_create(); }
+JNIEXPORT jlong JNICALL FN(nativeCreate)(JNIEnv *env, jobject self) {
+  whisper = whisper_create();
+  return (jlong)(intptr_t)voicefx_create();
+}
+
+JNIEXPORT jboolean JNICALL FN(nativeWhisperGate)(JNIEnv *env, jobject self, jint mode) {
+  if (!whisper || mode < 0 || mode > 2) return JNI_FALSE;
+  whisper_set(whisper, mode);
+  return JNI_TRUE;
+}
+
+JNIEXPORT jbyteArray JNICALL FN(nativeWhisperRead)(JNIEnv *env, jobject self) {
+  int16_t buf[whisper_capacity];
+  if (!whisper) return NULL;
+  int n = whisper_read(whisper, buf);
+  jbyteArray out = (*env)->NewByteArray(env, n * 2);
+  if (out && n) (*env)->SetByteArrayRegion(env, out, 0, n * 2, (const jbyte *)buf);
+  return out;
+}
 
 JNIEXPORT jint JNICALL FN(nativeModes)(JNIEnv *env, jobject self, jlong fx) { return voicefx_modes((VoiceFx *)(intptr_t)fx); }
 
@@ -22,6 +43,10 @@ JNIEXPORT jfloat JNICALL FN(nativeProcess)(JNIEnv *env, jobject self, jlong fx, 
   float *samples = (float *)(*env)->GetDirectBufferAddress(env, buffer);
   jlong bytes = (*env)->GetDirectBufferCapacity(env, buffer);
   if (!samples || bytes < (jlong)frames * (jlong)sizeof(float)) return 0;
+  if (whisper_filter(whisper, samples, frames)) {
+    memset(samples, 0, (size_t)bytes);
+    return -1; // Skip the recording and caption taps too.
+  }
   voicefx_process((VoiceFx *)(intptr_t)fx, samples, frames, rate);
   float loudest = 0;
   for (jint i = 0; i < frames; i++) {
