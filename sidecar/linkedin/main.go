@@ -152,7 +152,9 @@ func main() {
 	}
 	_ = os.MkdirAll(dir, 0o700)
 	// The log goes to standard error (Uplink's developer log) and linkedin.log beside the session; never stdout.
-	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, openLog("linkedin.log"))}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
+	logFile := openLog("linkedin.log")
+	defer logFile.Close()
+	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, logFile)}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
 	out.SetEscapeHTML(false)
 
 	scan := bufio.NewScanner(os.Stdin)

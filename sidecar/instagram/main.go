@@ -105,7 +105,9 @@ func main() {
 	_ = os.MkdirAll(dir, 0o700)
 	// The log goes to standard error (Uplink's developer log) and instagram.log beside the session; never stdout, and
 	// at info level, where neither the library nor this helper writes what a message says.
-	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, openLog("instagram.log"))}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
+	logFile := openLog("instagram.log")
+	defer logFile.Close()
+	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, logFile)}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
 	out.SetEscapeHTML(false)
 
 	// A request is one line, 8 MB at most.

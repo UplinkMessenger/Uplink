@@ -187,7 +187,9 @@ func main() {
 	// signalmeow's and libsignal's log to standard error, for Uplink's developer log; never standard output. And to
 	// signal.log in the store's folder, so a stuck send can be traced on the device afterwards (Matt, 2026-11-16:
 	// "Sending signal messages get stuck on sending"): started afresh once it passes a megabyte.
-	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, openLog("signal.log"))}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
+	logFile := openLog("signal.log")
+	defer logFile.Close()
+	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, logFile)}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
 	signalmeow.SetLogger(log)
 	// The QR address carries "&": kept as it is, not as \u0026.
 	out.SetEscapeHTML(false)

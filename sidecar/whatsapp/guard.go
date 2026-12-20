@@ -105,32 +105,58 @@ type keptLog struct {
 func (k *keptLog) Write(p []byte) (int, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.size+int64(len(p)) > mostLog {
-		if k.f.Truncate(0) == nil {
-			k.size = 0
-		}
+	// Standard error still receives the line. Never save part of a record
+	// that cannot fit even in an empty file.
+	if k.f == nil || len(p) > mostLog {
+		return len(p), nil
 	}
-	n, err := k.f.Write(p)
+	if k.size+int64(len(p)) > mostLog {
+		if err := k.f.Truncate(0); err != nil {
+			return 0, err
+		}
+		k.size = 0
+	}
+	// Truncating does not reset the file offset. The lock also covers
+	// choosing the append position so concurrent records cannot overlap.
+	n, err := k.f.WriteAt(p, k.size)
 	k.size += int64(n)
 	return n, err
 }
 
-// openLog is the log file [name] in the helper's folder, begun afresh where an earlier run left more than a megabyte.
-// Where it can't be opened the log goes to standard error alone, where the logger writes already.
-func openLog(name string) io.Writer {
-	path := filepath.Join(dir, name)
-	if st, err := os.Stat(path); err == nil && st.Size() > 1<<20 {
-		_ = os.Remove(path)
+// Close lets a late log line during shutdown go to standard error alone.
+func (k *keptLog) Close() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.f == nil {
+		return nil
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	err := k.f.Close()
+	k.f = nil
+	return err
+}
+
+// openLog keeps small logs between runs. If the file is unavailable the
+// zero value discards the file copy and the logger still uses stderr.
+func openLog(name string) *keptLog {
+	// Windows append-only handles do not have permission to truncate.
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return io.Discard
+		return &keptLog{}
 	}
-	k := &keptLog{f: f}
-	if st, err := f.Stat(); err == nil {
-		k.size = st.Size()
+	st, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return &keptLog{}
 	}
-	return k
+	size := st.Size()
+	if size > 1<<20 {
+		if err := f.Truncate(0); err != nil {
+			_ = f.Close()
+			return &keptLog{}
+		}
+		size = 0
+	}
+	return &keptLog{f: f, size: size}
 }
 
 // --- sizes ------------------------------------------------------------------------------------------------------------

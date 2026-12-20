@@ -152,7 +152,9 @@ func main() {
 	_ = os.MkdirAll(dir, 0o700)
 	// The log goes to standard error (Uplink's developer log) and messenger.log beside the session; never stdout.
 	// Info level: messagix says what a message holds only at trace level.
-	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, openLog("messenger.log"))}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
+	logFile := openLog("messenger.log")
+	defer logFile.Close()
+	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, logFile)}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
 	globallog.Logger = log
 	out.SetEscapeHTML(false)
 
