@@ -25,6 +25,16 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.13', '2026-12-20', [
+    'Circle invites show the pass price, duration and cost per post when the owner’s terms are available. Joining spends no Stardust.',
+    'Paid chats show your remaining time and posts beside the message box. Announcement replies are free.',
+    'Open My access from Circles or Wallet to find expiring passes, extend them, add posts or request a balance return.',
+    'Circle owners can preview prices, review changes and search for members to give free access.',
+    'Stardust for Two invite links now carry your code through signup.',
+    'Uplink uses less temporary graphics memory at startup on Mac.',
+    'Animated PNGs keep their animation when shared, and rapid replies stay in order.',
+    'Improved protection for saved credentials and local data, and clearer consent for call recording.',
+  ]),
   ReleaseNotes('0.15.12', '2026-12-20', [
     'Uplink spreads out connections at startup on Mac to reduce CPU spikes.',
     'Telegram updates the chat list in batches while loading your conversations on Mac.',

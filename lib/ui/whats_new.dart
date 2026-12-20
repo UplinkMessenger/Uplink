@@ -73,6 +73,13 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['circle invites show', 'open my access'], Lucide.ticket),
+  (['paid chats show'], Lucide.messageSquare),
+  (['circle owners can preview'], Lucide.settings),
+  (['stardust for two invite links'], Lucide.link),
+  (['temporary graphics memory'], Lucide.gauge),
+  (['animated pngs keep'], Lucide.image),
+  (['improved protection for saved credentials'], Lucide.shieldCheck),
   (['leave discord voice channels', 'joining discord'], Lucide.volume2),
   (['cpu spikes', 'uses less cpu'], Lucide.gauge),
   (['telegram updates the chat list'], Lucide.messageSquare),
