@@ -24,6 +24,16 @@ extension _WidgetLabels on TldrWidget {
     TldrWidget.chats => 'Group chats'.t,
     TldrWidget.missed => 'Unread threads'.t,
     TldrWidget.recent => 'Recent conversations'.t,
+    TldrWidget.needsReply => 'Needs a reply'.t,
+    TldrWidget.live => 'Live now'.t,
+    TldrWidget.favorites => 'Favorites'.t,
+    TldrWidget.trending => 'Trending topics'.t,
+    TldrWidget.media => 'Shared media'.t,
+    TldrWidget.followUps => 'Follow-ups'.t,
+    TldrWidget.activity => 'Activity pulse'.t,
+    TldrWidget.drafts => 'Drafts'.t,
+    TldrWidget.decisions => 'Decisions & action items'.t,
+    TldrWidget.feed => 'Custom feed'.t,
   };
 
   LucideIcon get icon => switch (this) {
@@ -36,6 +46,16 @@ extension _WidgetLabels on TldrWidget {
     TldrWidget.chats => Lucide.users,
     TldrWidget.missed => Lucide.mail,
     TldrWidget.recent => Lucide.clock,
+    TldrWidget.needsReply => Lucide.messageSquare,
+    TldrWidget.live => Lucide.mic,
+    TldrWidget.favorites => Lucide.pin,
+    TldrWidget.trending => Lucide.flame,
+    TldrWidget.media => Lucide.image,
+    TldrWidget.followUps => Lucide.bell,
+    TldrWidget.activity => Lucide.activity,
+    TldrWidget.drafts => Lucide.penLine,
+    TldrWidget.decisions => Lucide.listChecks,
+    TldrWidget.feed => Lucide.listFilter,
   };
 }
 
@@ -88,11 +108,12 @@ class _GridDrag {
 }
 
 class _TldrGrid extends StatefulWidget {
-  const _TldrGrid({required this.layout, required this.children, required this.onChanged, required this.reveal});
+  const _TldrGrid({required this.layout, required this.children, required this.onChanged, required this.configure, required this.reveal});
   final TldrLayout layout;
-  final Map<TldrWidget, Widget> children;
+  final Map<String, Widget> children;
+  final ValueChanged<TldrSlot> configure;
   final ValueChanged<TldrLayout>? onChanged;
-  final TldrWidget? reveal;
+  final String? reveal;
 
   @override
   State<_TldrGrid> createState() => _TldrGridState();
@@ -103,7 +124,7 @@ class _TldrGridState extends State<_TldrGrid> {
   static const row = 60.0;
   _GridDrag? _drag;
   EdgeDraggingAutoScroller? _auto;
-  final _keys = {for (final id in TldrWidget.values) id: GlobalKey()};
+  final _keys = <String, GlobalKey>{};
   double _pitch = 0;
   late bool _stacked, _rtl;
   late int _minWidth;
@@ -112,6 +133,7 @@ class _TldrGridState extends State<_TldrGrid> {
   void didUpdateWidget(_TldrGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.layout != widget.layout || widget.onChanged == null) _stop();
+    _keys.removeWhere((k, _) => !widget.children.containsKey(k));
     if (widget.reveal != null && widget.reveal != oldWidget.reveal) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -145,7 +167,7 @@ class _TldrGridState extends State<_TldrGrid> {
 
   int _steps(TldrSlot s, double distance) {
     final list = widget.layout.slots;
-    final start = list.indexWhere((b) => b.id == s.id);
+    final start = list.indexWhere((b) => b.key == s.key);
     final direction = distance.sign.toInt();
     var offset = distance.abs();
     var steps = 0;
@@ -209,7 +231,7 @@ class _TldrGridState extends State<_TldrGrid> {
     return MouseRegion(
       cursor: cursor,
       child: Listener(
-        key: ValueKey('tldr-${resize ? 'resize' : 'move'}-${s.id.name}'),
+        key: ValueKey('tldr-${resize ? 'resize' : 'move'}-${s.key}'),
         behavior: HitTestBehavior.opaque,
         onPointerDown: (e) => _start(e, s, resize),
         onPointerMove: _move,
@@ -234,7 +256,8 @@ class _TldrGridState extends State<_TldrGrid> {
     }
     void size(int dx, int dy) => apply(layout.resize(slot, dx, dy, minimumWidth: _minWidth));
     void move(int dx, int dy) => apply(layout.move(slot, dx, dy, stacked: _stacked));
-    showChoices(context, title: slot.id.label, choices: [
+    showChoices(context, title: slot.title, choices: [
+      Choice('Widget settings', Lucide.settings, () { if (mounted) widget.configure(slot); }),
       if (_stacked ? index > 0 : slot.y > 0) Choice('Move up', Lucide.arrowUp, () => move(0, -1)),
       if (!_stacked || index < layout.slots.length - 1) Choice('Move down', Lucide.arrowDown, () => move(0, 1)),
       if (!_stacked && (_rtl ? slot.end < 12 : slot.x > 0)) Choice('Move left', Lucide.arrowLeft, () => move(_rtl ? 1 : -1, 0)),
@@ -247,22 +270,24 @@ class _TldrGridState extends State<_TldrGrid> {
   }
 
   Widget _tile(TldrSlot slot, TldrSlot shown, bool held) {
-    final id = slot.id;
+    final id = slot.key;
     final editing = widget.onChanged != null;
     final t = context.tokens;
-    final accent = _accent(t, TldrKind.circle);
+    final accent = slot.options.ink(t);
     final corner = BorderRadius.circular(lookCorner(t, '1.1rem'));
+    final deck = slot.id == TldrWidget.brief && !editing;
     return RepaintBoundary(
-      key: _keys[id],
+      key: _keys.putIfAbsent(id, GlobalKey.new),
       child: Container(
-        key: ValueKey('tldr-widget-${id.name}'),
+        key: ValueKey('tldr-widget-$id'),
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: t.color('app-paper-2'), borderRadius: corner,
+          color: deck ? null : slot.options.tone == WidgetTone.auto ? t.color('app-paper-2')
+              : Color.alphaBlend(accent.withValues(alpha: .075), t.color('app-paper-2')), borderRadius: corner,
           boxShadow: held ? const [BoxShadow(color: Color(0x30000000), blurRadius: 18, offset: Offset(0, 5))] : null,
         ),
-        foregroundDecoration: BoxDecoration(
-          border: Border.all(color: editing ? accent.withValues(alpha: held ? 1 : .55) : t.color('app-rule'), width: held ? 2 : 1),
+        foregroundDecoration: deck ? null : BoxDecoration(
+          border: Border.all(color: editing ? accent.withValues(alpha: held ? 1 : .55) : slot.options.tone == WidgetTone.auto ? t.color('app-rule') : accent.withValues(alpha: .4), width: held ? 2 : 1),
           borderRadius: corner,
         ),
         child: Stack(fit: StackFit.expand, children: [
@@ -279,21 +304,21 @@ class _TldrGridState extends State<_TldrGrid> {
                     child: Row(children: [
                       AppIcon(Lucide.gripVertical, color: accent, size: 20, wash: false),
                       const SizedBox(width: 4),
-                      Expanded(child: Text(id.label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      Expanded(child: Text(slot.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink')))),
                     ]),
                   ))),
-                  IconTap(key: ValueKey('tldr-options-${id.name}'), box: 38, size: 16,
-                    icon: Lucide.slidersHorizontal, label: 'Move or resize {widget}'.tf({'widget': id.label}), onPressed: () => _options(slot)),
-                  IconTap(key: ValueKey('tldr-remove-${id.name}'), box: 38, size: 17,
-                    icon: Lucide.x, label: 'Remove {widget}'.tf({'widget': id.label}),
-                    onPressed: () => widget.onChanged?.call(widget.layout.remove(id))),
+                  IconTap(key: ValueKey('tldr-options-$id'), box: 38, size: 16,
+                    icon: Lucide.slidersHorizontal, label: "${'Widget settings'.t} · ${'Move or resize {widget}'.tf({'widget': slot.title})}", onPressed: () => _options(slot)),
+                  IconTap(key: ValueKey('tldr-remove-$id'), box: 38, size: 17,
+                    icon: Lucide.x, label: 'Remove {widget}'.tf({'widget': slot.title}),
+                    onPressed: () => widget.onChanged?.call(widget.layout.removeSlot(id))),
                 ]),
               ),
             ),
             PositionedDirectional(end: 0, bottom: 0, child: _handle(slot, true,
               SizedBox(height: 44, child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (_drag?.slot.id == id) Container(
+                if (_drag?.slot.key == id) Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(6)),
                   child: Text(_stacked ? '${shown.h}' : '${shown.w} × ${shown.h}', style: pageText(t, 12, color: accent, weight: 'semibold'))),
@@ -327,8 +352,8 @@ class _TldrGridState extends State<_TldrGrid> {
     var cursor = 0;
     Widget? front;
     for (final s in display.slots) {
-      final slot = widget.layout.slots.firstWhere((b) => b.id == s.id);
-      final held = drag?.slot.id == s.id && drag?.preview != null;
+      final slot = widget.layout.slots.firstWhere((b) => b.key == s.key);
+      final held = drag?.slot.key == s.key && drag?.preview != null;
       final w = _stacked ? width : s.w * _pitch - gap;
       final h = s.h * row - gap;
       final start = _stacked ? 0.0 : s.x * _pitch;
@@ -341,12 +366,12 @@ class _TldrGridState extends State<_TldrGrid> {
               color: _accent(t, TldrKind.circle).withValues(alpha: .14),
               borderRadius: BorderRadius.circular(lookCorner(t, '1.1rem')),
             ))));
-        final originalRow = _stacked ? widget.layout.slots.takeWhile((b) => b.id != s.id).fold(0, (n, b) => n + b.h) : slot.y;
+        final originalRow = _stacked ? widget.layout.slots.takeWhile((b) => b.key != s.key).fold(0, (n, b) => n + b.h) : slot.y;
         x = _stacked ? 0 : (slot.x * _pitch + drag.delta.dx * (_rtl ? -1 : 1)).clamp(0.0, math.max(0.0, width - w));
         y = math.max(0.0, originalRow * row + drag.delta.dy);
       }
       final tile = AnimatedPositionedDirectional(
-        key: ValueKey(s.id), start: x, top: y, width: w, height: h,
+        key: ValueKey(s.key), start: x, top: y, width: w, height: h,
         duration: drag == null || held ? Duration.zero : UiMotion.of(context).time(105),
         curve: Curves.easeOut, child: _tile(slot, s, held),
       );
