@@ -199,13 +199,15 @@ class Qwen extends ChangeNotifier {
   Timer? _letGo;
   Future<void> _turn = Future.value();
 
-  /// This device can run llama.cpp as the app carries it: not an iPhone (left out of its build, pubspec.yaml's hooks),
-  /// and not a Mac older than macOS 13.3, which the library is built for (the app itself starts on 12, and loads the
-  /// library only when the model is first asked).
-  static bool get deviceRunsIt {
-    if (PlatformInfo.isWeb || PlatformInfo.isIOS) return false;
-    return !PlatformInfo.isMacOS || macRunsIt(PlatformInfo.operatingSystemVersion);
-  }
+  /// Phones use the system provider even if an older version selected a GGUF.
+  static bool get deviceRunsIt => !PlatformInfo.isWeb && supportsInference(PlatformInfo.operatingSystem, PlatformInfo.operatingSystemVersion);
+
+  @visibleForTesting
+  static bool supportsInference(String os, String version) =>
+      os == 'windows' || os == 'linux' || (os == 'macos' && macRunsIt(version));
+
+  // Keep the delete controls for old Android downloads without selecting them.
+  static bool get canManageFiles => deviceRunsIt || PlatformInfo.isAndroid;
 
   /// A Mac saying [version] of itself ("Version 14.5 (Build 23F79)") is macOS 13.3 or newer.
   @visibleForTesting
@@ -221,10 +223,10 @@ class Qwen extends ChangeNotifier {
 
   Future<void> _discover() async {
     final directory = _directory;
-    if (directory == null || !files.filesHere || !deviceRunsIt) return;
+    if (directory == null || !files.filesHere || !canManageFiles) return;
     String? selected, summaries;
     try {
-      selected = await files.selectedFile(directory);
+      if (deviceRunsIt) selected = await files.selectedFile(directory);
       for (final model in QwenModel.values) {
         if (!model.supportedHere) continue;
         final path = _path(model);
@@ -234,11 +236,15 @@ class Qwen extends ChangeNotifier {
           _partial[model] = await files.sizeOf('$path.part') ?? 0;
         }
       }
-      summaries = await files.selectedFile(directory, summaries: true);
+      if (deviceRunsIt) summaries = await files.selectedFile(directory, summaries: true);
     } catch (_) {
       // An inaccessible file must not prevent startup or the system fallback.
     }
     _supported = true;
+    if (!deviceRunsIt) {
+      notifyListeners();
+      return;
+    }
     QwenModel? installed(String? name) => _installed.where((m) => m.file == name).firstOrNull;
     final general = installed(selected ?? QwenModel.qwen25.file);
     final ollama = summaries == _ollamaChoice && QwenModel.qwen35TwentySeven.supportedHere;
@@ -291,7 +297,7 @@ class Qwen extends ChangeNotifier {
   }
 
   Future<void> _download(QwenModel model, {required bool summaries}) => _manage(model, () async {
-    if (!model.supportedHere || (model.summaryOnly && !summaries)) return;
+    if (!deviceRunsIt || !model.supportedHere || (model.summaryOnly && !summaries)) return;
     if (_installed.contains(model)) {
       if (summaries && (model != _summaryOverride || usingOllama)) await _setSummaryModel(model);
       return;
@@ -333,7 +339,7 @@ class Qwen extends ChangeNotifier {
   void stop() => _stop = true;
 
   Future<void> use(QwenModel model) => _manage(model, () async {
-    if (model.summaryOnly || !_installed.contains(model) || active == model) return;
+    if (!deviceRunsIt || model.summaryOnly || !_installed.contains(model) || active == model) return;
     notifyListeners();
     await _activate(model);
   }, 'Couldn\'t switch models');
@@ -437,6 +443,7 @@ class Qwen extends ChangeNotifier {
 
   /// Asks the model, one question at a time, loading it where it isn't; null where it isn't here or fails.
   Future<String?> _ask(String system, String user, {bool json = false, bool recap = false, bool summary = false, bool Function()? wanted}) {
+    if (!deviceRunsIt) return Future.value(null);
     final test = debugAsk;
     if (test != null) return test(system, user, json: json);
     final waiting = ProfileSession.begin(ProfileTask.engineWait);

@@ -5,11 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/app_seen.dart';
 import 'package:ghost_messaging/chat_topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
+import 'package:ghost_messaging/perf/profile.dart';
+import 'package:ghost_messaging/perf/app_usage.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/summaries.dart';
 import 'package:ghost_messaging/tldr.dart';
@@ -60,6 +63,98 @@ void main() {
     sender.dispose();
     SummarySync.debugInstance = null;
     LocalAi.debugCalls = null;
+    LocalAi.instance.debugReset();
+  });
+
+  test('only supported desktops run downloaded models', () {
+    for (final os in ['android', 'ios', 'web']) {
+      expect(Qwen.supportsInference(os, 'Version 26.0'), isFalse);
+    }
+    for (final os in ['macos', 'linux', 'windows']) {
+      expect(Qwen.supportsInference(os, 'Version 26.0'), isTrue);
+    }
+    expect(Qwen.supportsInference('macos', 'Version 12.0'), isFalse);
+  });
+
+  testWidgets('a matching desktop result wins during the grace period and stays out of the local cache', (tester) async {
+    SummarySync.debugInstance = phone;
+    desk.setFlag(SummarySync.sendKey, true);
+    final calls = <String>[];
+    LocalAi.debugCalls = (method, args) async {
+      calls.add(method);
+      return 'Phone result.';
+    };
+    final pending = LocalAi.instance.summarize(lines, kind: SummaryKind.tldr, task: ProfileTask.dashboard);
+    await tester.pump(const Duration(seconds: 2));
+    expect(calls, isEmpty);
+    sender.publish(SummaryKind.tldr, lines, text);
+    await sender.flush();
+    phone.heard(from(packets.single));
+    await tester.pump();
+    expect(await pending, text);
+    expect(calls, isEmpty);
+    mobile.setFlag(SummarySync.receiveKey, false);
+    expect(await LocalAi.instance.summarize(lines, kind: SummaryKind.tldr, task: ProfileTask.dashboard), 'Phone result.');
+    expect(calls, ['summarize']);
+  });
+
+  testWidgets('one bounded wait for a burst, immediate manual work, no stale generation', (tester) async {
+    SummarySync.debugInstance = phone;
+    final calls = <String>[];
+    LocalAi.debugCalls = (method, args) async {
+      calls.add(args['text'] as String);
+      return 'Phone result.';
+    };
+    final ai = LocalAi.instance;
+    var wanted = true;
+    final pending = ai.summarize(lines, task: ProfileTask.unread);
+    await tester.pump(const Duration(seconds: 2));
+    final stale = ai.summarize('$lines cancelled', kind: map, task: ProfileTask.prefetch, wanted: () => wanted);
+    final joined = ai.summarize('$lines map', kind: map, task: ProfileTask.map);
+    wanted = false;
+    expect(await ai.summarize('Manual'), 'Phone result.');
+    await tester.pump(SummarySync.desktopGrace - const Duration(seconds: 2, milliseconds: 1));
+    expect(calls, ['Manual']);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(await pending, 'Phone result.');
+    expect(await joined, 'Phone result.');
+    expect(await stale, isNull);
+    expect(await ai.summarize('Next', task: ProfileTask.unread), 'Phone result.');
+    expect(calls, ['Manual', lines, '$lines map', 'Next']);
+    await tester.pump(const Duration(seconds: 31));
+    final later = ai.summarize('Later', task: ProfileTask.unread);
+    await tester.pump(const Duration(seconds: 1));
+    expect(calls, isNot(contains('Later')));
+    mobile.setFlag(SummarySync.receiveKey, false);
+    await tester.pump();
+    expect(await later, 'Phone result.');
+  });
+
+  testWidgets('a miss falls back through the Android system channel and the profile distinguishes the two stages', (tester) async {
+    SummarySync.debugInstance = phone;
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      calls.add(call.method);
+      return call.method == 'summarize' ? 'Built-in recap.' : null;
+    });
+    AppSeen.set(true);
+    final usage = AppUsage()..start();
+    try {
+      usage.record(benchmark: false, refreshHz: 60, screen: () => 'home');
+      final answer = LocalAi.instance.summarize(lines, kind: SummaryKind.tldr, task: ProfileTask.dashboard);
+      await tester.pump(SummarySync.desktopGrace);
+      expect(await answer, 'Built-in recap.');
+      expect(calls, ['summarize']);
+      usage.finishProfile();
+      final report = usage.profile!.report('test').text;
+      final work = jsonDecode(report)['work_count_totalMs_maxMs_empty'];
+      expect(work['desktopWait'][3], 1);
+      expect(work['systemSummary'][0], 1);
+      expect(work['load'], isNull);
+      expect(report, isNot(contains('Maya')));
+    } finally {
+      usage.stop();
+    }
   });
 
   test('a phone can use a matching 27B summary without installing 27B', () async {

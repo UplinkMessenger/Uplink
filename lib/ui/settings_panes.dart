@@ -1155,7 +1155,9 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
           key: const ValueKey('summary-pacing'),
           icon: _icon(Lucide.gauge),
           label: 'Pace summaries',
-          hint: const Tr('Pause between automatic summaries to keep the app responsive. Qwen uses smaller batches and up to two CPU threads, including for replies that share the model.'),
+          hint: desktop
+              ? const Tr('Pause between automatic summaries to keep the app responsive. Qwen uses smaller batches and up to two CPU threads, including for replies that share the model.')
+              : const Tr('Pause between automatic summaries to keep the app responsive.'),
           control: GlacierSwitch(checked: app.flag(SummaryPacer.key, fallback: true), onCheckedChange: (v) => app.setFlag(SummaryPacer.key, v), ariaLabel: 'Pace summaries'),
         ),
         // The map can show excerpts even when summaries are switched off.
@@ -1195,7 +1197,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
             key: const ValueKey('summary-receive'),
             label: 'Use desktop summaries',
             icon: _icon(Lucide.laptop),
-            hint: const Tr('Use matching summaries sent by a computer signed in to this Uplink account. Your phone handles the rest when a model is available.'),
+            hint: const Tr('Wait briefly for matching summaries from a computer on this account. Your phone uses its built-in AI for the rest when available.'),
             control: GlacierSwitch(checked: receive, onCheckedChange: (v) => app.setFlag(SummarySync.receiveKey, v), ariaLabel: 'Use desktop summaries'),
           ),
       ],
@@ -1207,6 +1209,12 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
         description: const Tr('Downloads here select the model for suggested replies and standard summaries. Choose a separate model under Summary quality.'),
         footer: const Tr('Models process messages on this device. Larger models use more memory and may take longer to respond.'),
         children: [for (final model in QwenModel.values) if (!model.summaryOnly) _modelRow(context, model)],
+      )
+    else if (PlatformInfo.isAndroid && QwenModel.values.any((m) => q.stateOf(m) == QwenState.ready || q.partialBytes(m) > 0))
+      PaneSection(
+        title: 'Previous downloads',
+        description: const Tr('This phone now uses built-in AI. You can remove these unused models to free space.'),
+        children: [for (final model in QwenModel.values) if (q.stateOf(model) == QwenState.ready || q.partialBytes(model) > 0) _modelRow(context, model)],
       ),
     if (!Sms.remote && !StoreBuild.on)
       PaneSection(children: [
@@ -1280,7 +1288,7 @@ SettingRow _modelRow(BuildContext context, QwenModel model) {
     disabled: state == QwenState.unsupported || (q.busy && !downloading),
     hint: Text([if (!downloading && partial == 0) size, detail, ?q.errorFor(model)?.t].join(' · ')),
     value: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-      if (!active && !(model.summaryOnly && model == q.summaryOverride && !q.usingOllama))
+      if (Qwen.deviceRunsIt && !active && !(model.summaryOnly && model == q.summaryOverride && !q.usingOllama))
         RowAction(
           key: ValueKey('qwen-action-${model.name}'),
           onPress: downloading ? q.stop : () => unawaited(model.summaryOnly || q.forSummaries(model) ? q.useForSummaries(model) : installed ? q.use(model) : q.download(model)),

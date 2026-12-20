@@ -12,7 +12,7 @@ import 'cpu_reading.dart';
 
 /// Only fixed categories and numbers enter the profile. In particular, never
 /// use a route name, message, cache key, exception or thread name as a label.
-enum ProfileTask { unread, dashboard, week, map, prefetch, manual, trial, summaryWait, replies, engineWait, load, generate, mapPrep, dashboardRefresh }
+enum ProfileTask { unread, dashboard, week, map, prefetch, manual, trial, summaryWait, replies, engineWait, load, generate, mapPrep, dashboardRefresh, desktopWait, systemSummary }
 
 enum ProfileEnd { completed, stopped, hidden, timeout, unavailable, failed, changedModel }
 
@@ -251,6 +251,10 @@ class ProfileSession {
     if (_tasks[ProfileTask.generate] case final runs?)
       'Qwen generation  ${runs.total} ms across ${runs.count} ${runs.count == 1 ? 'request' : 'requests'}',
     'Summary work  $_summaryMs ms · $_hits cache hits',
+    if (_tasks[ProfileTask.desktopWait] case final wait?)
+      'Desktop matches while waiting  ${wait.count - wait.empty} of ${wait.count} · ${wait.total} ms total',
+    if (_tasks[ProfileTask.systemSummary] case final native?)
+      'Built-in summaries  ${native.total} ms across ${native.count} requests · ${native.empty} empty',
     if (_withSummaries != null && _withoutSummaries != null)
       'App CPU averaged $_withSummaries% during summaries and $_withoutSummaries% otherwise. 100% represents one core.',
     if (_tasks[ProfileTask.summaryWait] case final wait?) 'Time waiting for summaries  ${wait.total} ms across ${wait.count} requests',

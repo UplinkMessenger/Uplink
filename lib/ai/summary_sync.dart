@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
@@ -56,6 +57,43 @@ class SummarySync extends ChangeNotifier {
   bool get hasReceived => receiving && _items.isNotEmpty;
   bool get hasMap => hasReceived && _map && _items.values.any((s) => s.kind == SummaryKind.chatMap);
 
+  // The desktop batches results for three seconds after generation. Give
+  // automatic work a head start together, never ten seconds per card.
+  static const desktopGrace = Duration(seconds: 10);
+  DateTime? _firstMiss, _lastMiss;
+
+  Future<String?> waitForDesktop(SummaryKind kind, String lines) async {
+    if (!receiving || (kind == SummaryKind.chatMap && !_map)) return null;
+    final id = key(kind, lines);
+    final known = byKey(kind, id);
+    if (known != null) return known;
+    final now = clock.now();
+    if (_lastMiss == null || now.isBefore(_lastMiss!) || now.difference(_lastMiss!) >= const Duration(seconds: 30)) {
+      _firstMiss = now;
+    }
+    _lastMiss = now;
+    final timeLeft = desktopGrace - now.difference(_firstMiss!);
+    if (timeLeft <= Duration.zero) return null;
+    final owner = _owner;
+    final result = Completer<String?>();
+    void check() {
+      if (result.isCompleted) return;
+      if (!receiving || owner != _owner || (kind == SummaryKind.chatMap && !_map)) {
+        result.complete(null);
+      } else if (byKey(kind, id) case final text?) {
+        result.complete(text);
+      }
+    }
+    addListener(check);
+    final timer = Timer(timeLeft, () => result.complete(null));
+    try {
+      return await result.future;
+    } finally {
+      timer.cancel();
+      removeListener(check);
+    }
+  }
+
   // Some devices use different local thread ids, even for the same texts.
   // The kind and exact speaker-labelled input must both agree.
   static String key(SummaryKind kind, String lines) => sha256.convert(utf8.encode(jsonEncode(['recap-v1', kind.name, lines]))).toString();
@@ -81,6 +119,7 @@ class SummarySync extends ChangeNotifier {
   }
 
   void _reset() {
+    _firstMiss = _lastMiss = null;
     _timer?.cancel();
     _timer = null;
     _failures = 0;

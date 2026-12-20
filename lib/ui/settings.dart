@@ -140,7 +140,7 @@ class SettingsModel extends ChangeNotifier {
     _market = MarketState.instance..addListener(_say);
     // And whatever the sections that come from outside are read from (a computer's link to its phone).
     _watching = [...SettingsSources.watched, Summaries.instance, Qwen.instance];
-    if (Qwen.deviceRunsIt) unawaited(Qwen.instance.look());
+    if (Qwen.canManageFiles) unawaited(Qwen.instance.look());
     for (final w in _watching) {
       w.addListener(_say);
     }

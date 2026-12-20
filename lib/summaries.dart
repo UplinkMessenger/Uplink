@@ -155,7 +155,8 @@ class Summaries extends ChangeNotifier {
         _queued.remove(c.id);
         if (app == null || app != _app || prefix != _prefix || ignored(c) || !chosen(app)) continue;
         final sync = SummarySync.instance;
-        if (sync.hasReceived || sync.sending) {
+        // The first desktop result can arrive while this very request waits.
+        if (sync.receiving || sync.sending) {
           _inputs[c.id] = (at: at, key: lines == null ? null : SummarySync.key(SummaryKind.conversation, lines));
           if (_desktop(c.id, at) != null) {
             notifyListeners();

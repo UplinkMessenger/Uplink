@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import 'ai/qwen.dart';
 import 'ai/summary_pacer.dart';
+import 'ai/summary_sync.dart';
 import 'ai/summary_prompt.dart';
 import 'chat_topics.dart' show topicFromSummary;
 import 'perf/profile.dart';
@@ -54,8 +55,8 @@ class LocalAi {
     final qwen = Qwen.instance;
     if (Qwen.deviceRunsIt) await qwen.look();
     if (wanted?.call() == false) return null;
-    if (method == 'status' && qwen.usingOllama) return await Qwen.hasOllamaModel() ? 'available' : 'unavailable';
-    if ((method == 'summarize' || method == 'status') ? qwen.summaryReady : qwen.ready) {
+    if (Qwen.deviceRunsIt && method == 'status' && qwen.usingOllama) return await Qwen.hasOllamaModel() ? 'available' : 'unavailable';
+    if (Qwen.deviceRunsIt && ((method == 'summarize' || method == 'status') ? qwen.summaryReady : qwen.ready)) {
       return switch (method) {
         'replies' => qwen.replies([
             for (final m in (args['messages'] as List).cast<Map>()) '${m['mine'] == true ? 'You' : (m['who'] as String? ?? '').isEmpty ? 'Them' : m['who']}: ${m['text']}',
@@ -68,6 +69,17 @@ class LocalAi {
     // A phone whose own model only sums up (Gemini Nano): the topic is drawn from its summary. (A Mac's or an iPhone's
     // Apple Intelligence is asked for it itself, below.)
     if (method == 'topic' && !Sms.remote) return _topicFromSummary(args);
+    final native = method == 'summarize' ? ProfileSession.begin(ProfileTask.systemSummary) : null;
+    Object? answer;
+    try {
+      answer = await _systemCall(method, args);
+      return answer;
+    } finally {
+      native?.end(empty: answer == null || answer == '');
+    }
+  }
+
+  Future<Object?> _systemCall(String method, Map<String, Object?> args) async {
     if (!Sms.remote) {
       // The Android phone's own channel.
       return switch (method) {
@@ -121,8 +133,24 @@ class LocalAi {
     if (text.trim().isEmpty || (kind.isRecap && !SummaryKind.hasContent(text))) return Future.value(null);
     final key = '${kind.name}:$text';
     if (refresh) _summaries.remove(key);
-    if (_summaries.containsKey(key)) ProfileSession.cacheHit();
-    return _keep(_summaries, key, () => _generate(text, kind, task, wanted));
+    Future<String?> local() {
+      if (_summaries.containsKey(key)) ProfileSession.cacheHit();
+      return _keep(_summaries, key, () => _generate(text, kind, task, wanted));
+    }
+    final automatic = task == ProfileTask.unread || task == ProfileTask.dashboard || task == ProfileTask.map || task == ProfileTask.prefetch;
+    if (refresh || !automatic || _summaries.containsKey(key) || !SummarySync.instance.receiving) return local();
+    // Keep network waiting out of the model queue. Manual work stays
+    // responsive, and a remote answer never enters the local answer cache.
+    return _waitForDesktop(kind, text, wanted, local);
+  }
+
+  Future<String?> _waitForDesktop(SummaryKind kind, String text, bool Function()? wanted, Future<String?> Function() local) async {
+    final span = ProfileSession.begin(ProfileTask.desktopWait);
+    final answer = await SummarySync.instance.waitForDesktop(kind, text);
+    span?.end(empty: answer == null);
+    if (answer != null) return answer;
+    if (wanted?.call() == false) return null;
+    return local();
   }
 
   Future<String?> _generate(String text, SummaryKind kind, ProfileTask task, bool Function()? wanted) =>

@@ -78,7 +78,10 @@ void main() {
     expect(q.active, QwenModel.qwen25);
     expect(q.summaryModel, QwenModel.qwen35Four);
     expect(find.descendant(of: quality, matching: find.text('High')), findsOneWidget);
-    await tester.ensureVisible(find.text('Use'));
+    final action = find.byKey(const ValueKey('qwen-action-qwen35Four'));
+    await Scrollable.ensureVisible(tester.element(action), alignment: .5);
+    await tester.pump();
+    expect(action.hitTestable(), findsOneWidget);
     await tester.tap(find.text('Use'));
     for (var i = 0; i < 50 && q.active != QwenModel.qwen35Four; i++) {
       await tester.pump(const Duration(milliseconds: 40));
