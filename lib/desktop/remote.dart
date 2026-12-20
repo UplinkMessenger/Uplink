@@ -850,8 +850,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
       case 'prefs':
         return Map<String, String>.of(_prefs);
       case 'setPref':
-        _prefs['${a['key']}'] = '${a['value']}';
-        await store.savePrefs(_prefs);
+        final key = '${a['key']}';
+        _prefs[key] = '${a['value']}';
+        await store.savePrefs(_prefs, changedKey: key);
         return null;
       case 'status':
         return {'isDefault': true, 'contacts': true, 'notifications': true, 'phone': true};

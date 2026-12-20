@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account_crypto.dart';
+import 'package:ghost_messaging/account/apple_seed.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/platform_info.dart';
@@ -56,6 +57,21 @@ void main() {
     expect(checks, 4);
     expect(downloads, 1);
     expect(await file.exists(), isFalse);
+  });
+
+  test('Mac account setup matches the portable reader and returns a fresh buffer', () {
+    for (final byte in [0, 1, 128, 255]) {
+      final words = AccountCrypto.wordsOf(List.filled(16, byte));
+      final first = macAccountSeed(words);
+      if (!PlatformInfo.isMacOS) {
+        expect(first, isNull);
+        continue;
+      }
+      final expected = AccountCrypto.seedOf(words);
+      expect(first, expected);
+      first!.fillRange(0, first.length, 0);
+      expect(macAccountSeed(words), expected);
+    }
   });
 
   test('concurrent account startup preserves outputs and rechecks the current account', () async {

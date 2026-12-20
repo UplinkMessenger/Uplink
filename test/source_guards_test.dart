@@ -63,6 +63,7 @@ void main() {
       'packages/uplink_crypto/lib/argon2_browser.dart',
       'lib/inbox/td_json.dart',
       'lib/files/apple_sha.dart',
+      'lib/account/apple_seed.dart',
       // The account's secrets in Windows' DPAPI and Linux's Secret Service (the audit of 2026-12-14).
       'lib/desktop/system_vault.dart',
       'lib/voice/mpv_property.dart',
@@ -101,7 +102,7 @@ void main() {
       // for many; the browser's own WebCrypto in a browser, where Dart's arithmetic takes hundreds of ms each.
       'lib/voice/seal_check.dart',
     });
-    expect(halves.keys, containsAll(['lib/platform_info_io.dart', 'lib/platform_info_web.dart', 'packages/uplink_crypto/lib/aside_io.dart', 'packages/uplink_crypto/lib/aside_web.dart', 'packages/uplink_crypto/lib/fast_gcm_64.dart', 'packages/uplink_crypto/lib/fast_gcm_web.dart', 'packages/uplink_crypto/lib/gzip_io.dart', 'packages/uplink_crypto/lib/gzip_web.dart', 'lib/inbox/td_json_io.dart', 'lib/inbox/td_json_web.dart', 'lib/files/apple_sha_io.dart', 'lib/files/apple_sha_web.dart', 'lib/net/hub_link_io.dart', 'lib/net/hub_link_web.dart', 'lib/voice/mpv_property_io.dart', 'lib/voice/mpv_property_web.dart', 'packages/uplink_voice/lib/call_sound_none.dart', 'packages/uplink_voice/lib/call_sound_web.dart', 'packages/uplink_crypto/lib/argon2_browser_none.dart', 'packages/uplink_crypto/lib/argon2_browser_web.dart', 'lib/web/browser_none.dart', 'lib/web/browser_web.dart', 'lib/web/http_none.dart', 'lib/web/http_web.dart', 'lib/net/p2p/node_ffi_io.dart', 'lib/net/p2p/node_ffi_web.dart', 'packages/uplink_crypto/lib/file_seal_async_io.dart', 'packages/uplink_crypto/lib/file_seal_async_web.dart', 'lib/files/files_http_io.dart', 'lib/files/files_http_web.dart', 'lib/files/file_sink_none.dart', 'lib/files/file_sink_web.dart', 'lib/files/browser_files_none.dart', 'lib/files/browser_files_web.dart', 'lib/relay_host/relay_host_io.dart', 'lib/relay_host/relay_host_web.dart']));
+    expect(halves.keys, containsAll(['lib/platform_info_io.dart', 'lib/platform_info_web.dart', 'packages/uplink_crypto/lib/aside_io.dart', 'packages/uplink_crypto/lib/aside_web.dart', 'packages/uplink_crypto/lib/fast_gcm_64.dart', 'packages/uplink_crypto/lib/fast_gcm_web.dart', 'packages/uplink_crypto/lib/gzip_io.dart', 'packages/uplink_crypto/lib/gzip_web.dart', 'lib/inbox/td_json_io.dart', 'lib/inbox/td_json_web.dart', 'lib/files/apple_sha_io.dart', 'lib/files/apple_sha_web.dart', 'lib/account/apple_seed_io.dart', 'lib/account/apple_seed_web.dart', 'lib/net/hub_link_io.dart', 'lib/net/hub_link_web.dart', 'lib/voice/mpv_property_io.dart', 'lib/voice/mpv_property_web.dart', 'packages/uplink_voice/lib/call_sound_none.dart', 'packages/uplink_voice/lib/call_sound_web.dart', 'packages/uplink_crypto/lib/argon2_browser_none.dart', 'packages/uplink_crypto/lib/argon2_browser_web.dart', 'lib/web/browser_none.dart', 'lib/web/browser_web.dart', 'lib/web/http_none.dart', 'lib/web/http_web.dart', 'lib/net/p2p/node_ffi_io.dart', 'lib/net/p2p/node_ffi_web.dart', 'packages/uplink_crypto/lib/file_seal_async_io.dart', 'packages/uplink_crypto/lib/file_seal_async_web.dart', 'lib/files/files_http_io.dart', 'lib/files/files_http_web.dart', 'lib/files/file_sink_none.dart', 'lib/files/file_sink_web.dart', 'lib/files/browser_files_none.dart', 'lib/files/browser_files_web.dart', 'lib/relay_host/relay_host_io.dart', 'lib/relay_host/relay_host_web.dart']));
 
     final found = <String>[];
     for (final path in files) {
@@ -131,6 +132,7 @@ void main() {
     const allowed = {
       'lib/inbox/td_json_io.dart': 'TDLib (lib/inbox/td_json.dart)',
       'lib/desktop/system_vault_io.dart': 'Windows\' DPAPI and Linux\'s Secret Service, for the account\'s secrets (lib/desktop/system_vault.dart)',
+      'lib/account/apple_seed_io.dart': 'CommonCrypto account seed reader (lib/account/apple_seed.dart)',
       'lib/files/apple_sha_io.dart': 'CommonCrypto\'s SHA-256 (lib/files/apple_sha.dart)',
       'lib/net/p2p/node_ffi_io.dart': 'the direct network\'s core (lib/net/p2p/node_ffi.dart)',
       'lib/perf/cpu_source_io.dart': 'the system\'s count of the processor time the app has used, for the Performance plugin (lib/perf/cpu_source.dart)',

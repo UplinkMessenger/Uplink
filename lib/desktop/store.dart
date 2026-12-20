@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -217,12 +218,17 @@ class DeskStore implements LinkStore {
     }
   }
 
-  /// The choices are written at most once in [_prefsEvery]: several changed together (a screen's worth, a store's
-  /// bookkeeping) are one write of the newest, where each was the whole file written and a program started
-  /// (docs/performance-audit.md). Every caller's future ends when a write holding its choices has.
+  // Room cursors often arrive in several waves at launch. Combine these
+  // small updates without changing the snapshot format that older releases
+  // read. The first update starts a fixed deadline, even under steady traffic.
   static const _prefsEvery = Duration(milliseconds: 200);
+  static const _bookkeepingEvery = Duration(milliseconds: 1500);
+  static bool _bookkeeping(String? key) =>
+      key == 'relay_host_activity' || key == 'analytics_queue' || (key?.startsWith('hub_room_at|') ?? false);
+
   Map<String, String>? _prefsNext;
-  Future<void>? _prefsGoing;
+  Completer<void>? _batch;
+  Timer? _ordinary, _bookkeepingDeadline;
 
   @override
   Future<PairedPhone?> load() {
@@ -400,20 +406,38 @@ class DeskStore implements LinkStore {
     return Map.of(merged);
   }
 
-  /// Wait for the pending batch and any atomic rename already in flight.
+  void _commitBatch() {
+    _ordinary?.cancel();
+    _bookkeepingDeadline?.cancel();
+    _ordinary = _bookkeepingDeadline = null;
+    final batch = _batch!;
+    final next = _prefsNext!;
+    _batch = null;
+    _prefsNext = null;
+    batch.complete(_writePrefs(next));
+  }
+
+  /// Normal Quit should not have to wait for a bookkeeping deadline.
   Future<void> flushPrefs() async {
-    await _prefsGoing;
+    final pending = _batch;
+    if (pending != null) {
+      _commitBatch();
+      await pending.future;
+    }
     await _prefsOp;
   }
 
-  /// Keeps the choices, all of them: the newest map given is what the next write holds.
-  Future<void> savePrefs(Map<String, String> prefs) {
+  /// Keep a snapshot at call time. An ordinary edit in a batch of cursors
+  /// still saves within its usual 200 ms, or sooner at the earlier deadline.
+  /// Every caller awaits the same atomic write, including any write error.
+  Future<void> savePrefs(Map<String, String> prefs, {String? changedKey}) {
     _prefsNext = Map.of(prefs);
-    return _prefsGoing ??= Future<void>.delayed(_prefsEvery).then((_) {
-      final next = _prefsNext!;
-      _prefsNext = null;
-      _prefsGoing = null;
-      return _writePrefs(next);
-    });
+    final batch = _batch ??= Completer<void>();
+    if (PlatformInfo.isMacOS && _bookkeeping(changedKey)) {
+      if (_ordinary == null) _bookkeepingDeadline ??= Timer(_bookkeepingEvery, _commitBatch);
+    } else {
+      _ordinary ??= Timer(_prefsEvery, _commitBatch);
+    }
+    return batch.future;
   }
 }

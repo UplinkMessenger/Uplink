@@ -13,15 +13,16 @@ class OrbitLaunch extends StatefulWidget {
 class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStateMixin {
   late final _clock = AnimationController(vsync: this, duration: const Duration(seconds: 24));
   bool _reduced = false;
+  late ImageConfiguration _config;
   final _sky = _LaunchAtlas('sky');
   final _islands = _LaunchAtlas('islands');
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final config = createLocalImageConfiguration(context);
-    _sky.resolve(config);
-    if (widget.inset > 0) _islands.resolve(config);
+    _config = createLocalImageConfiguration(context);
+    _sky.resolve(_config);
+    if (widget.inset > 0) _islands.resolve(_config);
     _reduced = MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion;
     if (_reduced) {
       _clock.reset();
@@ -34,12 +35,17 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
   void didUpdateWidget(OrbitLaunch oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.inset <= 0 && widget.inset > 0) {
-      _islands.resolve(createLocalImageConfiguration(context));
+      _islands.resolve(_config);
     }
   }
 
   @override
   void dispose() {
+    // Only the splash uses these sheets. They occupy 18 MiB decoded.
+    // Leave shared island art and all inbox images in the cache.
+    for (final name in ['sky', if (_islands.isResolved) 'islands', 'cloudbank']) {
+      unawaited(AssetImage('assets/art/orbit/launch-$name.webp').evict(configuration: _config));
+    }
     _sky.dispose();
     _islands.dispose();
     _clock.dispose();
@@ -164,6 +170,7 @@ class _LaunchAtlas extends ChangeNotifier {
   _LaunchAtlas(this.name);
   final String name;
   ImageStream? _stream;
+  bool get isResolved => _stream != null;
   ImageInfo? info;
   late final _listener = ImageStreamListener((frame, sync) {
     info?.dispose();
@@ -219,6 +226,16 @@ class _LaunchTile extends CustomPainter {
 class _NightSky extends CustomPainter {
   const _NightSky();
 
+  static final _stars = () {
+    final random = math.Random(41);
+    return List.generate(450, (i) => (
+      x: random.nextDouble(),
+      y: random.nextDouble(),
+      color: const Color(0xffcbdfff).withValues(alpha: .2 + .8 * random.nextDouble()),
+      radius: i % 19 == 0 ? 1.15 : .55,
+    ), growable: false);
+  }();
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
@@ -228,12 +245,9 @@ class _NightSky extends CustomPainter {
       colors: [Color(0xff090e45), Color(0xff142a87), Color(0xff546ffa), Color(0xffd48af3)],
       stops: [0, .49, .72, 1],
     ).createShader(rect));
-    final random = math.Random(41);
     final paint = Paint();
-    for (var i = 0; i < 450; i++) {
-      final point = Offset(random.nextDouble() * size.width, random.nextDouble() * size.height);
-      paint.color = const Color(0xffcbdfff).withValues(alpha: .2 + .8 * random.nextDouble());
-      canvas.drawCircle(point, i % 19 == 0 ? 1.15 : .55, paint);
+    for (final star in _stars) {
+      canvas.drawCircle(Offset(star.x * size.width, star.y * size.height), star.radius, paint..color = star.color);
     }
   }
 

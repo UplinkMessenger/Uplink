@@ -122,7 +122,7 @@ void main() {
     ), AppState(), size: const Size(1024, 640), platform: 'desktop');
     double sky() => tester.getRect(find.byKey(const ValueKey('launch-sky')).first).width;
     double shown() => tester.widget<FadeTransition>(find.ancestor(of: find.byKey(const ValueKey('desktop')), matching: find.byType(FadeTransition)).first).opacity.value;
-    // Loaded at once: the scene is still seen for its moment, the app painted under it but not to be seen.
+    // The desktop is laid out but does not paint underneath the compact panel.
     up.value = true;
     await tester.pump();
     final small = sky();
@@ -130,7 +130,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(sky(), small);
-    expect(shown(), closeTo(1 / 255, 1e-9));
+    expect(tester.getSize(find.byKey(const ValueKey('desktop'))), const Size(1024, 640));
+    expect(shown(), 0);
     // Frames the app's own work holds up for a second each move the scene on by one step and no more, so it is drawn
     // all the way through.
     var frames = 0;
@@ -163,6 +164,12 @@ void main() {
       ), AppState(), size: const Size(360, 340), platform: 'desktop');
       final splash = find.byType(LaunchSplash);
       final original = tester.element(splash);
+      final config = createLocalImageConfiguration(original);
+      final launchKeys = [
+        for (final name in ['sky', 'islands', 'cloudbank'])
+          await AssetImage('assets/art/orbit/launch-$name.webp').obtainKey(config),
+      ];
+      expect(launchKeys.every(imageCache.containsKey), isTrue);
       Rect sky() => tester.getRect(find.byKey(const ValueKey('launch-sky')).first);
       expect(sky().width, 300);
       tester.view.physicalSize = const Size(2048, 1280);
@@ -182,9 +189,13 @@ void main() {
         for (var at = 0; sky().width == 300 && at < 2000; at += 10) {
           await play(10);
         }
+        double opacity() => tester.widget<FadeTransition>(find.ancestor(
+          of: find.byKey(const ValueKey('desktop')), matching: find.byType(FadeTransition)).first).opacity.value;
         await play(200);
+        expect(opacity(), 0);
         expect(sky().width, inExclusiveRange(300, 1024));
         await play(420);
+        expect(opacity(), 1);
         expect(sky(), const Rect.fromLTWH(0, 0, 1024, 640));
         Finder tiles(String name) => find.byWidgetPredicate((widget) =>
             widget is CustomPaint && widget.key is ValueKey<(String, int)> &&
@@ -216,6 +227,7 @@ void main() {
         await play(80);
       }
       expect(splash, findsNothing);
+      expect(launchKeys.any(imageCache.containsKey), isFalse);
       expect(completed, 1);
       expect(tester.element(find.byKey(const ValueKey('desktop'))), same(app));
     });

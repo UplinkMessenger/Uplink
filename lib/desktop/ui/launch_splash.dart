@@ -116,9 +116,11 @@ class _LaunchHandoffState extends State<LaunchHandoff> with TickerProviderStateM
     textDirection: TextDirection.ltr,
     children: [
       if (widget.app != null)
-        // Not quite nothing before the sky covers the window: at nothing it isn't painted at all, and its first
-        // painting then fell just as the clouds were to clear.
-        FadeTransition(opacity: _exit.drive(Tween(begin: 1 / 255, end: 1.0).chain(CurveTween(curve: const Interval(.42, .44)))), child: widget.app),
+        // Mount and lay out the desktop immediately. Painting it at 1/255
+        // opacity also allocated a full-window layer behind the splash.
+        // Paint at full opacity once the sky covers the window (.42),
+        // several frames before the sky starts to dissolve (.59).
+        FadeTransition(opacity: _exit.drive(CurveTween(curve: const Threshold(.42))), child: widget.app),
       if (!_done)
         AbsorbPointer(key: const ValueKey('launch-overlay'), child: widget.splash(_exit)),
     ],

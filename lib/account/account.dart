@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'dart:io' show Directory;
 
 import '../analytics/analytics.dart';
+import '../aside.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart' show FilesStore;
 import '../files/folder_sync.dart' show FolderSync;
@@ -29,6 +30,7 @@ import '../net/p2p/p2p.dart';
 import '../sms.dart';
 import '../voice/channels.dart' show Voice;
 import 'account_crypto.dart';
+import 'apple_seed.dart';
 import 'recovery_world.dart';
 
 part 'recovery.dart';
@@ -228,7 +230,7 @@ class Account extends ChangeNotifier {
 
   /// What [words] make: the BIP-39 seed, the account's own key (secp256k1) and its address.
   static ({Uint8List seed, Uint8List key, String address}) _keysOf(List<String> words) {
-    final seed = AccountCrypto.seedOf(words);
+    final seed = macAccountSeed(words) ?? AccountCrypto.seedOf(words);
     final key = AccountCrypto.derive(seed, AccountCrypto.ethPath);
     return (seed: seed, key: key, address: AccountCrypto.addressOf(AccountCrypto.publicOf(key)));
   }
@@ -716,6 +718,10 @@ class Account extends ChangeNotifier {
   /// Review reports this distinction without exposing the relay response.
   AccountError? lastListError;
 
+  // Capture only the words in the worker, never the account or its stores.
+  static Future<({Uint8List seed, Uint8List key, String address})> _readSyncKeys(List<String> words) =>
+      runAside(() => _keysOf(words));
+
   /// Takes in the friends and circles the account's kept copy has and this device does not (Matt, 2026-11-25:
   /// "messages are still not kept in sync across all devices, all my devices have different sidebars"). The copy is put
   /// together from every device's as each seals it again ([_reseal]), but a device read it once, as it signed in:
@@ -731,8 +737,8 @@ class Account extends ChangeNotifier {
     if (!force && now - last < const Duration(minutes: 10).inMilliseconds) return false;
     final words = await _keptWords();
     if (words == null) return false;
-    final keys = _keysOf(words);
-    if (keys.address != address) return false;
+    final keys = PlatformInfo.isMacOS ? await _readSyncKeys(words) : _keysOf(words);
+    if (this.address != address || keys.address != address) return false;
     lastListError = null;
     final Map<String, dynamic> got;
     try {
@@ -741,6 +747,7 @@ class Account extends ChangeNotifier {
       if (this.address == address) lastListError = error;
       rethrow;
     }
+    if (this.address != address) return false;
     final blob = got['blob'];
     final kept = blob is String ? AccountCrypto.openWithSeed(blob, keys.seed, keys.address) : null;
     if (kept == null) return false;

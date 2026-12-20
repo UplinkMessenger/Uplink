@@ -14,6 +14,7 @@ import 'picture_make.dart';
 import 'pictures.dart';
 
 import '../account/account_crypto.dart' show AccountCrypto;
+import '../account/apple_seed.dart';
 import '../app_state.dart';
 import '../aside.dart';
 import '../invites/invite_seal.dart' show WaitingInvite;
@@ -869,7 +870,7 @@ class Me extends ChangeNotifier {
   ({List<String> words, Future<Uint8List> work})? _deriving;
 
   static Future<Uint8List> _readSeed(List<String> words) =>
-      runAside(() => AccountCrypto.seedOf(words));
+      runAside(() => macAccountSeed(words) ?? AccountCrypto.seedOf(words));
 
   Future<Uint8List> _accountSeed(List<String> words) {
     final pending = _deriving;

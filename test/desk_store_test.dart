@@ -80,6 +80,47 @@ void main() {
 
   Map<String, Object?> file() => jsonDecode(File('${dir.path}/pairing.json').readAsStringSync()) as Map<String, Object?>;
 
+  test('Mac room joins share a checkpoint and normal Quit drains the latest snapshot', () async {
+    if (!Platform.isMacOS) return;
+    final store = DeskStore(dir);
+    final file = File('${dir.path}/prefs.json');
+    final values = {'theme': 'dark', 'cold': 'q' * 200000};
+    await store.savePrefs(values);
+    final original = await file.readAsString();
+    Future<void> change(String key, String value) {
+      values[key] = value;
+      return store.savePrefs(values, changedKey: key);
+    }
+    final first = change('hub_room_at|a|one', '10');
+    await Future<void>.delayed(const Duration(milliseconds: 260));
+    expect(change('analytics_queue', '[]'), same(first));
+    expect(change('relay_host_activity', '[]'), same(first));
+    expect(change('hub_room_at|a|one', '11'), same(first));
+    expect(change('hub_room_at|b|two', '20'), same(first));
+    expect(await file.readAsString(), original);
+    expect(await store.prefs(), values);
+    final expected = Map.of(values);
+    values['theme'] = 'not saved';
+    await store.flushPrefs();
+    await first;
+    expect(await DeskStore(dir).prefs(), expected);
+    expect(jsonDecode(await file.readAsString()), expected);
+  });
+
+  test('ordinary edits take priority over buffered Mac bookkeeping', () async {
+    if (!Platform.isMacOS) return;
+    final store = DeskStore(dir);
+    const cursor = 'hub_room_at|relay|one';
+    final batch = store.savePrefs({cursor: '3'}, changedKey: cursor);
+    final next = {cursor: '4', 'friends_out': '[]'};
+    expect(store.savePrefs(next, changedKey: 'friends_out'), same(batch));
+    await batch.timeout(const Duration(seconds: 1));
+    expect(await DeskStore(dir).prefs(), next);
+    final last = {...next, cursor: '5'};
+    await store.savePrefs(last, changedKey: cursor);
+    expect(await DeskStore(dir).prefs(), last);
+  });
+
   test('frequent updates persist separately, restart and fold into the next ordinary save', () async {
     final store = DeskStore(dir);
     final prefs = File('${dir.path}/prefs.json');
