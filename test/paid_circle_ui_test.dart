@@ -19,11 +19,23 @@ import 'support/list_harness.dart';
 class _Wallet extends Wallet {
   final account = OwnWallet.fromSeed(List.filled(64, 7));
   bool connected = true;
+  bool ownSelected = false;
+  BigInt? available;
+  final reads = <(WalletChain, WalletAsset?)>[];
   String? refuse;
   final calls = <({String action, String contract, BigInt amount, String data})>[];
 
   @override
   OwnWallet? get own => connected ? account : null;
+
+  @override
+  bool get usingOwn => connected && ownSelected;
+
+  @override
+  Future<BigInt?> balance(WalletChain chain, {WalletAsset? asset}) async {
+    reads.add((chain, asset));
+    return available;
+  }
 
   @override
   Future<String> callOwn({
@@ -304,6 +316,22 @@ void main() {
     expect(key('paid-deposit-10'), findsOneWidget);
     expect(wallet.calls, isEmpty);
   });
+
+  for (final known in [true, false]) {
+    testWidgets('member pass shows the selected wallet with ${known ? 'a balance' : 'no estimate'} and never spends', (tester) async {
+      asMember();
+      wallet
+        ..ownSelected = true
+        ..available = known ? unit * BigInt.from(7) : null;
+      await pumpScreen(tester, await loadSheet(tester), MemberPassPage(seed: circle.seed), AppState(), size: const Size(390, 844));
+      await settle(tester);
+      expect(find.text('Uplink wallet'), findsOneWidget);
+      expect(find.textContaining('Stardust available'), known ? findsOneWidget : findsNothing);
+      if (known) expect(find.text('7 Stardust available'), findsOneWidget);
+      expect(wallet.reads, [(OwnChain.chain, WalletAsset.stardust)]);
+      expect(wallet.calls, isEmpty);
+    });
+  }
 
   testWidgets('an offline pass stays unknown and offers a retry rather than a second purchase', (tester) async {
     asMember();
