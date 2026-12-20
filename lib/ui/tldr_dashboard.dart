@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
+import 'skeleton.dart' show Bone, Skeleton;
 import 'interaction_motion.dart';
 import '../ai/qwen.dart';
 import '../ai/summary_pacer.dart';
@@ -122,6 +123,7 @@ class TldrDashboard extends StatefulWidget {
 
 class _TldrDashboardState extends State<TldrDashboard> {
   TldrDay? _day;
+  bool _showStandIns = false;
   TldrWeek? _week;
 
   // Keep the scan with the dashboard. Closing its inspector leaves the day's
@@ -265,7 +267,19 @@ class _TldrDashboardState extends State<TldrDashboard> {
       _layout = layout.slots.every((s) => _available(s.id)) ? layout : _defaultLayout;
       _saved = raw;
     }
-    _day ??= TldrDay(app: app, scope: widget.scope, clock: widget.clock)..start();
+    if (_day == null) {
+      final day = TldrDay(app: app, scope: widget.scope, clock: widget.clock);
+      _day = day..start();
+      // A local read can finish between the first two frames. Reserve each
+      // panel immediately, then build the full stand-in conversations only
+      // if the phone still hasn't answered on the next frame.
+      _showStandIns = day.cards.isNotEmpty;
+      if (day.reading && !_showStandIns) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && day.reading) setState(() => _showStandIns = true);
+        });
+      }
+    }
     if (Qwen.deviceRunsIt) unawaited(Qwen.instance.look());
   }
 
@@ -352,18 +366,33 @@ class _TldrDashboardState extends State<TldrDashboard> {
                     listenable: TickerMode.valuesOf(context).enabled ? day : Listenable.merge(const []),
                     builder: (context, _) {
                       final loading = day.reading && day.cards.isEmpty && !editing;
-                      final cards = loading ? [for (var i = 0; i < 6; i++) _standIn(i)] : day.cards;
-                      final body = _panels(context, cards, _editing ?? _layout);
+                      final layout = _editing ?? _layout;
                       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         if (!editing) ...[
                           _Head(day: day, loading: loading, edit: _edit, week: _week, showWeek: _progress),
                           if (widget.scope == null) ...[const FollowedTopicStrip(), const SearchDigestStrip()],
                           const SizedBox(height: 16),
                         ],
-                        if (loading)
-                          Boned(key: const ValueKey('tldr-reading'), label: 'Reading the last day…', child: body)
+                        if (loading && !_showStandIns)
+                          Skeleton(
+                            key: const ValueKey('tldr-reading'),
+                            label: 'Reading the last day…',
+                            child: _TldrGrid(
+                              layout: layout,
+                              children: {for (final slot in layout.slots) slot.key: const Bone(height: double.infinity)},
+                              configure: _configure,
+                              onChanged: null,
+                              reveal: null,
+                            ),
+                          )
+                        else if (loading)
+                          Boned(
+                            key: const ValueKey('tldr-reading'),
+                            label: 'Reading the last day…',
+                            child: _panels(context, [for (var i = 0; i < 6; i++) _standIn(i)], layout),
+                          )
                         else
-                          body,
+                          _panels(context, day.cards, layout),
                         if (!editing && day.reading && !loading)
                           Tr('Reading the last day…', key: const ValueKey('tldr-reading'), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                       ]);

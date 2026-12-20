@@ -57,6 +57,42 @@ ChainRpc _monad() => ChainRpc(OwnChain.chain, post: (url, body) async {
 void main() {
   setUpAll(_fonts);
 
+  for (final slow in [false, true]) {
+    testWidgets('Home reserves its grid before a ${slow ? 'delayed' : 'local'} message read', (tester) async {
+      final sheet = await loadSheet(tester);
+      final phone = ListPhone([ListPhone.conversation(1, '+15551230001', 'Hello', unread: true)]);
+      if (slow) phone.held.add('conversationsPage');
+      phone.install();
+      final open = ValueNotifier<bool>(false);
+      addTearDown(open.dispose);
+      await pumpScreen(tester, sheet, ValueListenableBuilder<bool>(
+        valueListenable: open,
+        builder: (_, visible, _) => visible ? const TldrDashboard() : const SizedBox(),
+      ), AppState());
+      final panel = find.byKey(const ValueKey('tldr-widget-mentions'));
+      final loading = find.byKey(const ValueKey('tldr-reading'));
+      final cards = find.byType(TldrCardView);
+      open.value = true;
+      await tester.pump();
+      expect(loading, findsOneWidget);
+      expect(cards, findsNothing);
+      final reserved = tester.getSize(panel);
+      expect(reserved.height, greaterThan(0));
+      await tester.pump();
+      if (slow) {
+        expect(find.descendant(of: loading, matching: cards), findsWidgets);
+        expect(tester.getSize(panel), reserved);
+        phone.release();
+        await settle(tester);
+      }
+      expect(loading, findsNothing);
+      expect(find.byKey(const ValueKey('tldr-card-text:1')), findsOneWidget);
+      expect(tester.getSize(panel), reserved);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 1));
+    });
+  }
+
   for (final (size, name) in [(const Size(1280, 800), 'desktop'), (const Size(412, 892), 'phone')]) {
     for (final way in [TextDirection.ltr, TextDirection.rtl]) {
       testWidgets('the wallet is laid out before it is read: every card where it will be ($name, ${way.name})', (tester) async {
