@@ -73,6 +73,13 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['cpu spikes', 'uses less cpu'], Lucide.gauge),
+  (['telegram updates the chat list'], Lucide.messageSquare),
+  (['quitting uplink'], Lucide.laptop),
+  (['saving large settings files'], Lucide.hardDrive),
+  (['background summaries', 'apple intelligence handles'], Lucide.brain),
+  (['phones reuse saved summaries'], Lucide.smartphone),
+  (['choose a language once', 'all 27 languages'], LucideMore.languages),
   (['customize your tl;dr dashboard'], Lucide.layoutGrid),
   (['automatic summaries use only'], Lucide.brain),
   (['tl;dr reuses'], Lucide.gauge),

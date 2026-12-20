@@ -25,6 +25,12 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.12', '2026-12-20', [
+    'Uplink spreads out connections at startup on Mac to reduce CPU spikes.',
+    'Telegram updates the chat list in batches while loading your conversations on Mac.',
+    'Fixed a crash that could happen when quitting Uplink or closing the last window on Mac with Telegram connected.',
+    'Uplink spends less time saving large settings files on desktop.',
+  ]),
   ReleaseNotes('0.15.11', '2026-12-20', [
     'Fixed a Windows issue that could leave Discord voice channels stuck on Connecting.',
     'Uplink now shows when it is joining Discord, setting up audio or retrying the audio connection.',
