@@ -49,12 +49,19 @@ void main() {
     }
   });
 
-  test('one-release settings move preserves the old keys in both directions', () {
+  test('settings keep existing switches except for the device-local profiler', () {
     final registry = PluginRegistry(shippedPlugins);
     for (final plugin in shippedPlugins.where((p) => p.home.inSettings)) {
-      final key = 'plugin_${plugin.id}';
+      final profiler = plugin.id == 'performance';
+      final key = profiler ? 'plugin_local_performance' : 'plugin_${plugin.id}';
       expect(PluginRegistry.switchKey(plugin), key);
       final store = MemoryStore({key: 'off', '${key}_choice': 'preserved'});
+      if (profiler) {
+        store.write('plugin_performance', 'on');
+        registry.setOn(plugin, store, true);
+        expect(store.read(key), 'off');
+        store.write('dev_mode', 'on');
+      }
       expect(registry.isOn(plugin, store), isFalse);
       registry.setOn(plugin, store, true);
       expect(store.read(key), 'on');

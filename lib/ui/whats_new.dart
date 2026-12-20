@@ -73,6 +73,7 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['the profiler'], Lucide.gauge),
   (['host a relay for several'], Lucide.laptop),
   (['personal tl;dr dashboard'], Lucide.layoutGrid),
   (['filter the weekly digest'], Lucide.listFilter),

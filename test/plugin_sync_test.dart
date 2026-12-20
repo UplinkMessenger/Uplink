@@ -208,6 +208,20 @@ void main() {
     late FakeRelay relay;
     setUp(() => relay = FakeRelay(Me.curlKeyOf(AccountCrypto.wordsOf(List.filled(16, 3)))));
 
+    test('the profiler ignores legacy remote switches and stays local on seed and toggle', () async {
+      relay.sealed = PluginSyncList.seal(relay.key, PluginSyncList.blobWith(null, {'performance': on(100)}));
+      final a = device(relay);
+      a.plugins.addAll({'performance': false, 'translate': false});
+      a.explicit.addAll(a.plugins.keys);
+      await a.sync!.sync();
+      expect(a.plugins['performance'], isFalse);
+      expect(a.sync!.list, isNot(contains('performance')));
+      a.press('performance', true);
+      await a.sync!.sync();
+      expect(a.sync!.list, isNot(contains('performance')));
+      expect(a.sync!.list, contains('translate'));
+    });
+
     test('on: built-ins switched on, a network started to offer its sign-in, a pack fetched from the Marketplace', () async {
       final a = device(relay);
       a.plugins.addAll({'translate': false, 'netwhatsapp': false});

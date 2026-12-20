@@ -13,6 +13,7 @@ import '../app_state.dart';
 import '../sms.dart';
 import '../store_build.dart';
 import 'bundled.dart';
+import 'catalog.dart' show FeaturePlacement;
 import 'pack/format.dart' show packMayAct;
 import 'pack/pack_plugin.dart' show PackPlugin;
 import 'plugin.dart';
@@ -362,11 +363,17 @@ class PluginRegistry with ChangeNotifier {
   // --- the switch ---------------------------------------------------------------------------------------------------
 
   /// The choice a plugin's switch is kept under.
-  static String switchKey(GhostPlugin plugin) => 'plugin_${plugin.id}';
+  // A legacy plugin_performance value may have come from another device.
+  // Require fresh local consent for developer tools after upgrading.
+  static String switchKey(GhostPlugin plugin) =>
+      plugin.home == FeatureHome.developer ? 'plugin_local_${plugin.id}' : 'plugin_${plugin.id}';
 
   /// Whether the person has [plugin] switched on; as the plugin starts ([GhostPlugin.onByDefault]) where they never
   /// chose.
   bool isOn(GhostPlugin plugin, PluginStore store) {
+    if (plugin.home == FeatureHome.developer) {
+      return !StoreBuild.on && store.read('dev_mode') == 'on' && store.read(switchKey(plugin)) == 'on';
+    }
     if (plugin is PackPlugin && plugin.pack.effects != null && !plugin.effectsGranted) return false;
     if (plugin is OwnSwitch) return (plugin as OwnSwitch).on;
     final value = store.read(switchKey(plugin));
@@ -394,6 +401,7 @@ class PluginRegistry with ChangeNotifier {
 
   /// Switches [plugin] on or off: its choice in [store], or its own switch where it keeps one ([OwnSwitch]).
   void setOn(GhostPlugin plugin, PluginStore store, bool on) {
+    if (on && plugin.home == FeatureHome.developer && (StoreBuild.on || store.read('dev_mode') != 'on')) return;
     if (!on) _invalidate(plugin.id);
     Analytics.instance.capture(UsageEvent.pluginToggled, {'plugin': plugin.id, 'on': on});
     try {

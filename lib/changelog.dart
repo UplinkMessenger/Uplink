@@ -25,6 +25,9 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.7', '2026-12-19', [
+    'The profiler now stays off until you enable Performance in Developer settings on this device. If you used it before, turn it back on here to resume profiling.',
+  ]),
   ReleaseNotes('0.15.6', '2026-12-19', [
     'Host a relay for several Circles from one desktop. Choose which Circles to help and see when a connection needs approval or is reconnecting.',
     'Create a personal TL;DR dashboard for a Slack workspace, Discord server or Circle. Pick sources and rearrange the widgets for each community.',

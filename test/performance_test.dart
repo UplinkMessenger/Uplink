@@ -167,7 +167,10 @@ void main() {
       addTearDown(tester.view.reset);
       final nav = GlobalKey<NavigatorState>();
       final state = AppState();
-      if (on) state.set(PluginRegistry.switchKey(const PerformancePlugin()), 'on');
+      if (on) {
+        state.setFlag('dev_mode', true);
+        state.set(PluginRegistry.switchKey(const PerformancePlugin()), 'on');
+      }
       await tester.pumpWidget(AppScope(
         state: state,
         child: WidgetsApp(
@@ -196,6 +199,32 @@ void main() {
       expect(find.byKey(const ValueKey('perf-row')), findsNothing);
       expect(find.text('the app'), findsOneWidget);
       expect(usage.running, isFalse);
+    });
+
+    testWidgets('only a local opt-in in developer mode starts the profiler', (tester) async {
+      final state = await draw(tester, on: false);
+      const plugin = PerformancePlugin();
+      final registry = PluginRegistry.instance;
+      final store = AppStore(state);
+      final bar = find.byKey(const ValueKey('perf-row'));
+      state.set('plugin_performance', 'on');
+      registry.setOn(plugin, store, true);
+      await tester.pump();
+      expect(bar, findsNothing);
+      expect(usage.running, isFalse);
+      state.setFlag('dev_mode', true);
+      await tester.pump();
+      expect(bar, findsNothing);
+      expect(usage.running, isFalse);
+      registry.setOn(plugin, store, true);
+      await tester.pump();
+      expect(bar, findsOneWidget);
+      expect(usage.running, isTrue);
+      state.setFlag('dev_mode', false);
+      await tester.pump();
+      expect(bar, findsNothing);
+      expect(usage.running, isFalse);
+      expect(registry.isOn(plugin, store), isFalse);
     });
 
     testWidgets('recording survives leaving the page and only a reviewed snapshot can be sent', (tester) async {

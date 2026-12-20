@@ -49,6 +49,7 @@ import '../inbox/inbox.dart';
 import '../market/market_state.dart';
 import '../me/me.dart';
 import '../net/crypto.dart';
+import 'catalog.dart' show featureHomes;
 import 'networks.dart';
 import 'pack/format.dart' show compareVersions, packIdOf;
 import 'pack/installed.dart';
@@ -86,6 +87,9 @@ class SyncedPlugin {
 
 /// The synced list's rules, apart from any device: read, written, joined.
 abstract final class PluginSyncList {
+  // Older clients synced the profiler switch. Ignore their entries too.
+  static bool syncable(String id) => featureHomes[id] != FeatureHome.developer;
+
   static const version = 1;
 
   /// Seeded lines' times (see the library's rule): before any real change, on after off.
@@ -101,7 +105,7 @@ abstract final class PluginSyncList {
     if (list is! Map) return {};
     return {
       for (final e in list.entries)
-        if (e.key is String && _id.hasMatch(e.key as String)) e.key as String: ?SyncedPlugin.fromJson(e.value),
+        if (e.key is String && _id.hasMatch(e.key as String) && syncable(e.key as String)) e.key as String: ?SyncedPlugin.fromJson(e.value),
     };
   }
 
@@ -324,7 +328,7 @@ class PluginSync {
   /// a line, kept for the other devices a few seconds later.
   void switched(String id, bool on, {String? version}) {
     final host = _host;
-    if (host == null || !enabled || _applying.contains(id)) return;
+    if (host == null || !enabled || _applying.contains(id) || !PluginSyncList.syncable(id)) return;
     _load();
     final had = _list[id];
     // Later than the line it replaces, whatever this device's clock says.
@@ -420,7 +424,7 @@ class PluginSync {
   /// list has no line for that plugin yet.
   void _seed(PluginSyncHost host) {
     for (final e in host.chosen().entries) {
-      if (_list.containsKey(e.key)) continue;
+      if (!PluginSyncList.syncable(e.key) || _list.containsKey(e.key)) continue;
       final line = SyncedPlugin(on: e.value.on, at: e.value.on ? PluginSyncList.seedOn : PluginSyncList.seedOff, version: e.value.version);
       _list[e.key] = line;
       _applied[e.key] = line.mark;

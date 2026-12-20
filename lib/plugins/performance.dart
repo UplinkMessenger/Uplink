@@ -25,7 +25,7 @@ class PerformancePlugin extends UplinkPlugin {
         );
 
   @override
-  String get description => 'Track CPU, memory and slow frames. Record a performance profile or benchmark the current summary model and review a report before sharing it.';
+  String get description => 'Track CPU, memory and slow frames on this device only. Record a performance profile or benchmark the current summary model and review a report before sharing it.';
 
   @override
   LucideIcon get icon => Lucide.gauge;

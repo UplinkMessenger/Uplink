@@ -63,7 +63,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   void set(String key, String value) {
     if (_prefs[key] == value) return;
     _prefs[key] = value;
-    if (key.startsWith('plugin')) pluginsStamp++;
+    if (key.startsWith('plugin') || key == 'dev_mode') pluginsStamp++;
     Sms.instance.setPref(key, value);
     if (key.startsWith('plugin') || key.startsWith('filter_')) choicesChanged?.call(this);
     notifyListeners();
