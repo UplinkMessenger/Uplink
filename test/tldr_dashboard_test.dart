@@ -320,12 +320,16 @@ void main() {
     testWidgets('weekly inspector opens on request, keeps progress and retries on a $width screen', (tester) async {
       Qwen.instance.debugReset();
       final asked = <String>[];
+      final retry = Completer<String?>();
       _seedSpaces();
       LocalAi.debugCalls = (method, args) async {
         if (method == 'status') return 'available';
         if (method != 'summarize') return null;
         final input = args['text']! as String;
         asked.add(input);
+        if (input.contains('New playlist') && asked.where((s) => s.contains('New playlist')).length == 2) {
+          return retry.future;
+        }
         if (input.contains('meteor shower')) return 'Maya says the meteor shower will peak at 2 AM.';
         if (input.contains('photos ready')) return 'Ana asks if the photos from yesterday are ready.';
         if (input.contains('Still on for 7')) return 'Maya found a place by the station and asks if 7 still works.';
@@ -340,6 +344,8 @@ void main() {
       expect(panel, findsNothing);
       expect(find.text('View summary progress'), findsOneWidget);
       expect(asked.where((s) => s.contains('New playlist')), isEmpty);
+      expect(width - tester.getRect(button).right, closeTo(width > 400 ? 40 : 16, .01));
+      (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/idle-$width.png');
       await tester.tap(button);
       await settle(tester);
       expect(panel, findsOneWidget);
@@ -371,6 +377,19 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('week-retry')));
       await settle(tester);
       expect(asked.where((s) => s.contains('New playlist')), hasLength(2));
+      await tester.tap(back);
+      await settle(tester);
+      expect(panel, findsNothing);
+      final progress = find.descendant(of: button, matching: find.byType(TldrSummingCard));
+      expect(tester.widget<TldrSummingCard>(progress).words, 'Weekly catch-up');
+      expect(tester.widget<TldrSummingCard>(progress).count, isNotNull);
+      expect(width - tester.getRect(button).right, closeTo(width > 400 ? 40 : 16, .01));
+      (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/progress-$width.png');
+      retry.complete('The group discussed plans for this week.');
+      await _advanceSummary(tester);
+      await settle(tester);
+      expect(progress, findsNothing);
+      expect(find.text('View summary progress'), findsOneWidget);
       expect(telegram.reads, isEmpty);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -1034,7 +1053,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a card over the cards says how far the device\'s model has got summing up, and goes when it is done', (tester) async {
+  testWidgets('the header button shows progress in place and opens the inspector while running', (tester) async {
     final hold = <Completer<String?>>[];
     LocalAi.debugCalls = (method, args) async {
       if (method == 'status') return 'available';
@@ -1047,25 +1066,37 @@ void main() {
     };
     await open(tester, choices: {tldrChoice: 'on'});
     await tester.pump();
-    expect(find.byKey(const ValueKey('tldr-ai-thinking')), findsOneWidget);
-    expect(find.textContaining(RegExp(r'^Summarizing on this device · 1 of \d+$')), findsOneWidget);
-    // Over the cards, not among them: it stays put as they scroll. A card of its own, within the page's margins.
-    final bar = tester.getRect(find.byKey(const ValueKey('tldr-ai-thinking')));
-    final pane = tester.getRect(_dashboard);
-    expect(bar.height, lessThan(80));
-    expect(bar.left, greaterThan(pane.left));
-    expect(bar.right, lessThan(pane.right));
-    expect(bar.bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey('tldr-scroll'))).top));
-    // Lively while it works: the light has moved on a few frames later.
-    final card = tester.state<State<TldrSummingCard>>(find.byType(TldrSummingCard));
+    final button = find.byKey(const ValueKey('tldr-week'));
+    final progress = find.byKey(const ValueKey('tldr-ai-thinking'));
+    final counter = find.descendant(of: button, matching: find.textContaining(RegExp(r'^1 of \d+$')));
+    expect(find.descendant(of: button, matching: progress), findsOneWidget);
+    expect(counter, findsOneWidget);
+    expect(find.text('View summary progress'), findsNothing);
+    expect(find.byType(TldrSummingCard), findsOneWidget);
+    final rect = tester.getRect(button);
+    expect(rect, tester.getRect(progress));
+    expect(rect.height, lessThanOrEqualTo(44));
+    expect(rect.right - tester.getRect(counter).right, inInclusiveRange(4, 16));
+    expect(tester.getRect(find.text('TL;DR')).top, lessThan(rect.bottom));
     expect(tester.hasRunningAnimations, isTrue);
-    expect(card.mounted, isTrue);
-    if (autoUpdateGoldenFiles) await expectLater(_dashboard, matchesGoldenFile('shots/tldr-ai-thinking-light.png'));
 
     hold.first.complete('A sentence.');
     await _advanceSummary(tester);
-    expect(find.textContaining(RegExp(r'^Summarizing on this device · 2 of \d+$')), findsOneWidget);
-    // The rest answered at once: the bar goes.
+    expect(find.descendant(of: button, matching: find.textContaining(RegExp(r'^2 of \d+$'))), findsOneWidget);
+    expect(tester.widget<TldrSummingCard>(progress).share, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 400));
+    if (autoUpdateGoldenFiles) await expectLater(_dashboard, matchesGoldenFile('shots/tldr-ai-thinking-light.png'));
+    await tester.tap(button);
+    await settle(tester);
+    expect(find.byKey(const ValueKey('week-inspector')), findsOneWidget);
+    // Stop the separate weekly scan. The daily job must keep running.
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('week-retry')), matching: find.text('Stop')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('week-back')));
+    await settle(tester);
+    expect(tester.widget<TldrSummingCard>(progress).words, 'Summarizing on this device');
+
+    // Let the remaining daily summaries finish.
     LocalAi.debugCalls = (method, args) async => method == 'status' ? 'available' : null;
     while (hold.any((c) => !c.isCompleted)) {
       for (final c in hold.where((c) => !c.isCompleted).toList()) {
@@ -1074,15 +1105,14 @@ void main() {
       await _advanceSummary(tester);
     }
     await settle(tester);
-    expect(find.byKey(const ValueKey('tldr-ai-thinking')), findsNothing);
+    expect(progress, findsNothing);
+    expect(find.descendant(of: button, matching: find.text('View summary progress')), findsOneWidget);
+    expect(tester.getRect(button).right, closeTo(rect.right, .01));
     expect(tester.takeException(), isNull);
   });
 
-  // Matt, 2026-12-09: "make sure the top titlebar on android is saved as a unified safe area the summaries and replies
-  // on this device banner goes behind the android wifi and battery". A tablet or an opened fold has the pane, under
-  // the phone's status bar: the bar's ground runs up behind it, its words and the page's head start below it.
   for (final direction in TextDirection.values) {
-    testWidgets('under a phone\'s status bar the summarizing card starts below it, the page\'s ground behind it ($direction)', (tester) async {
+    testWidgets('progress follows the reading direction in the header below the status bar ($direction)', (tester) async {
       final hold = <Completer<String?>>[];
       LocalAi.debugCalls = (method, args) async {
         if (method == 'status') return 'available';
@@ -1104,17 +1134,21 @@ void main() {
       final words = tester.getRect(find.textContaining(RegExp(r'^Summarizing on this device')));
       expect(bar.top, greaterThanOrEqualTo(pane.top + status), reason: 'the card clear of the wifi and battery, the page\'s ground behind them');
       expect(words.top, greaterThanOrEqualTo(pane.top + status), reason: 'its words clear of the wifi and battery');
-      final sparkle = tester.getRect(find.descendant(of: barFinder, matching: find.byType(AppIcon)));
+      final icon = tester.getRect(find.descendant(of: barFinder, matching: find.byType(AppIcon)));
+      final count = tester.getRect(find.descendant(of: barFinder, matching: find.textContaining(RegExp(r'^1 of \d+$'))));
       if (direction == TextDirection.rtl) {
-        expect(sparkle.left, greaterThan(words.right), reason: 'the sparkle at its start, which is its right');
+        expect(icon.left, greaterThan(words.right));
+        expect(count.right, lessThan(words.left));
+        expect(bar.left - pane.left, inInclusiveRange(15.99, 32.01));
       } else {
-        expect(sparkle.right, lessThan(words.left));
+        expect(icon.right, lessThan(words.left));
+        expect(count.left, greaterThan(words.right));
+        expect(pane.right - bar.right, inInclusiveRange(15.99, 32.01));
       }
-      expect(tester.getRect(find.byKey(const ValueKey('tldr-scroll'))).top, greaterThanOrEqualTo(bar.bottom));
-      // The cards are not moved down a second time by the status bar.
-      expect(tester.getRect(find.text('TL;DR')).top, lessThan(bar.bottom + status), reason: 'the inset taken once');
+      final title = tester.getRect(find.text('TL;DR'));
+      expect(title.top, inInclusiveRange(pane.top + status, pane.top + status + 32));
+      expect(tester.getRect(find.byKey(const ValueKey('tldr-scroll'))).top, pane.top + status);
 
-      // Done: the bar goes, and the page's head still starts below the status bar.
       LocalAi.debugCalls = (method, args) async => method == 'status' ? 'available' : null;
       while (hold.any((c) => !c.isCompleted)) {
         for (final c in hold.where((c) => !c.isCompleted).toList()) {
@@ -1191,7 +1225,7 @@ void main() {
     await tester.pump();
     expect(replies, isNotEmpty, reason: 'replies are being made now');
     expect(card, findsNothing, reason: 'making replies is not summing up');
-    // The bar is gone immediately. Its space closes over the next 180 ms.
+    expect(find.text('View summary progress'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 200));
     expect(tester.hasRunningAnimations, isFalse, reason: 'nothing left moving');
     for (final c in replies) {
@@ -1236,7 +1270,7 @@ void main() {
                 padding: EdgeInsets.all(24),
                 child: Align(
                   alignment: Alignment.topCenter,
-                  child: TldrSummingCard(key: ValueKey('summing-card'), words: 'Summarizing on this device · 3 of 8', share: 0.25),
+                  child: TldrSummingCard(key: ValueKey('summing-card'), words: 'Summarizing on this device', count: '3 of 8', share: 0.25),
                 ),
               ),
             ),
@@ -1245,7 +1279,7 @@ void main() {
     await pumpScreen(tester, sheet, card(true), AppState(), size: const Size(520, 140));
     expect(tester.hasRunningAnimations, isFalse, reason: 'still where the system asks for less motion');
     await pumpScreen(tester, sheet, card(false), AppState(), size: const Size(520, 140));
-    expect(tester.hasRunningAnimations, isTrue, reason: 'the light sweeping, the sparkle breathing');
+    expect(tester.hasRunningAnimations, isTrue, reason: 'the light sweeping, the brain pulsing');
     await tester.pump(const Duration(milliseconds: 500));
     if (autoUpdateGoldenFiles) await expectLater(find.byKey(const ValueKey('summing-card')), matchesGoldenFile('shots/tldr-summing-card-light.png'));
     await tester.pumpWidget(const SizedBox());

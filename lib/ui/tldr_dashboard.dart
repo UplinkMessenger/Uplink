@@ -108,7 +108,8 @@ class _TldrDashboardState extends State<TldrDashboard> {
   // filters, selection, drafts and scroll position in place.
   Future<void> _showWeek() async {
     final initial = _week == null;
-    final week = _week ??= TldrWeek(AppState.of(context), clock: widget.clock);
+    if (initial) setState(() => _week = TldrWeek(AppState.of(context), clock: widget.clock));
+    final week = _week!;
     if (initial || (!week.running && week.until.isBefore((widget.clock ?? DateTime.now)().subtract(const Duration(days: 1))))) {
       unawaited(week.scan());
     }
@@ -292,13 +293,6 @@ class _TldrDashboardState extends State<TldrDashboard> {
                   save: () => _finish(save: true),
                 ),
               )),
-            )
-          else
-            AnimatedSize(
-              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 180),
-              alignment: Alignment.topCenter,
-              curve: Curves.easeOut,
-              child: TldrAiBar(day: day, pad: pad),
             ),
           Expanded(
             child: MediaQuery.removePadding(
@@ -318,7 +312,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       final body = _panels(context, cards, _editing ?? _layout);
                       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         if (!editing) ...[
-                          _Head(day: day, loading: loading, edit: _edit, week: _showWeek),
+                          _Head(day: day, loading: loading, edit: _edit, week: _week, showWeek: _showWeek),
                           if (widget.scope == null) const FollowedTopicStrip(),
                           const SizedBox(height: 16),
                         ],
@@ -506,9 +500,10 @@ int _missed(List<TldrCard> cards) => cards.fold(0, (n, c) => n + c.unread);
 String _messages(int n) => n == 1 ? '1 message'.t : '{n} messages'.tf({'n': n});
 
 class _Head extends StatelessWidget {
-  const _Head({required this.day, required this.loading, required this.edit, required this.week});
+  const _Head({required this.day, required this.loading, required this.edit, required this.week, required this.showWeek});
   final TldrDay day;
-  final VoidCallback edit, week;
+  final TldrWeek? week;
+  final VoidCallback edit, showWeek;
   final bool loading;
 
   @override
@@ -527,14 +522,15 @@ class _Head extends StatelessWidget {
     ]));
     return LayoutBuilder(builder: (context, box) {
       final wide = box.maxWidth >= 920 && scope == null;
-      final actions = Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-        if (scope == null)
-          _Action(key: const ValueKey('tldr-week'), icon: Lucide.brain, words: 'View summary progress'.t,
-              color: _accent(t, TldrKind.circle), onPressed: week),
-        if (day.thought && cards.isNotEmpty && Summaries.chosen(day.app))
-          _Action(key: const ValueKey('tldr-retry'), icon: Lucide.refreshCw, words: 'Resummarize'.t,
-              iconOnly: true, onPressed: day.resummarize),
-      ]);
+      final actions = ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 308),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (day.thought && cards.isNotEmpty && Summaries.chosen(day.app))
+            _Action(key: const ValueKey('tldr-retry'), icon: Lucide.refreshCw, words: 'Resummarize'.t,
+                iconOnly: true, onPressed: day.resummarize),
+          Flexible(child: _SummaryProgress(day: day, week: week, onPressed: scope == null ? showWeek : null)),
+        ]),
+      );
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           if (scope != null && !AppShell.wideOf(context))
@@ -546,7 +542,6 @@ class _Head extends StatelessWidget {
             Expanded(child: Text(ownWords(scope.name ?? ''), maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink-2'))))
           else if (wide) Expanded(child: details) else const Spacer(),
-          if (wide) actions,
           if (scope != null && day.sources.isNotEmpty) ...[
             _Action(key: const ValueKey('tldr-sources'), icon: Lucide.listFilter, words: 'Sources'.t,
               iconOnly: box.maxWidth < 540,
@@ -563,8 +558,21 @@ class _Head extends StatelessWidget {
             SizedBox(width: t.space(2)),
           ],
           if (scope == null) const TldrSwitch(compact: true),
+          if (wide) ...[
+            SizedBox(width: t.space(3)),
+            actions,
+          ],
         ]),
-        if (!wide) ...[SizedBox(height: t.space(2)), details, actions],
+        if (!wide) ...[
+          SizedBox(height: t.space(2)),
+          if (box.maxWidth >= 620)
+            Row(children: [Expanded(child: details), actions])
+          else ...[
+            details,
+            if (scope == null) SizedBox(height: t.space(1)),
+            Align(alignment: AlignmentDirectional.centerEnd, child: actions),
+          ],
+        ],
       ]);
     });
   }
@@ -973,26 +981,28 @@ class _ActionState extends State<_Action> {
     return GlacierPressable(
       onPressed: onPressed,
       semanticLabel: words,
-      builder: (context, state) {
-        final glyph = AppIcon(icon, size: 16, color: ink, wash: false);
-        return Container(
-          constraints: const BoxConstraints(minHeight: 36),
-          padding: EdgeInsets.symmetric(horizontal: t.space(2)),
-          decoration: BoxDecoration(
-            color: state.hovered || state.pressed || state.focused ? ink.withValues(alpha: .10) : null,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            glyph,
-            Flexible(child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 5),
-              child: Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: ink)),
-            )),
-          ]),
-        );
-      },
+      builder: (context, state) => _actionLabel(context, state, icon, words, ink),
     );
   }
+}
+
+Widget _actionLabel(BuildContext context, PressState state, LucideIcon icon, String words, Color ink) {
+  final t = context.tokens;
+  return Container(
+    constraints: const BoxConstraints(minHeight: 36),
+    padding: EdgeInsets.symmetric(horizontal: t.space(2)),
+    decoration: BoxDecoration(
+      color: state.hovered || state.pressed || state.focused ? ink.withValues(alpha: .10) : null,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      AppIcon(icon, size: 16, color: ink, wash: false),
+      Flexible(child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 5),
+        child: Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: ink)),
+      )),
+    ]),
+  );
 }
 
 class _Pill extends StatelessWidget {
@@ -1091,61 +1101,82 @@ void openTldrCard(BuildContext context, TldrCard c, {String? write}) {
   }
 }
 
-/// The card over the dashboard while the device's model is summing up the cards (Matt, 2026-12-09: "show the AI's
-/// progress for summarizing on a small slim topbar on TL;DR"; Matt, 2026-12-10: "Only show the summarizing bar when the
-/// messages are actually being summarized … while it's summarizing show it in a card at the top with an animation like
-/// claude's ultracode"). It says how far the model has got, Summarizing on this device, 3 of 12 ([TldrDay.thinking]),
-/// with a hairline filled as far, a light sweeping along its rim and over its words in the reading direction, and its
-/// sparkle breathing; all still where the system asks for less motion.
-///
-/// Only while a sentence is being made: not while the model is idle, makes replies, is fetched (Settings › Messages has
-/// the model, its Download and its progress), or where the person turned summaries off.
-///
-/// [top]: the phone's status bar over it (MediaQuery's padding at the top). The card stands under it on the page's own
-/// ground, so there is no split under it; with nothing to say, an empty space as tall, so what is under it starts below
-/// it too. [pad]: the page's margin at its sides.
-class TldrAiBar extends StatelessWidget {
-  const TldrAiBar({super.key, required this.day, this.top = 0, this.pad = 16});
+/// The day counts conversations. A weekly scan can continue after the inspector
+/// closes, and counts messages instead. Community dashboards only show the day.
+class _SummaryProgress extends StatelessWidget {
+  const _SummaryProgress({required this.day, required this.week, required this.onPressed});
   final TldrDay day;
-  final double top;
-  final double pad;
+  final TldrWeek? week;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final app = AppState.maybeOf(context);
-    if (!TickerMode.valuesOf(context).enabled) return SizedBox(height: top);
+    final visible = TickerMode.valuesOf(context).enabled && Summaries.chosen(day.app);
     final q = Qwen.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([day, q]),
+      listenable: Listenable.merge(visible ? [q, week] : const []),
       builder: (context, _) {
-        final thinking = day.thinking;
-        if (app == null || !Summaries.chosen(app) || thinking == null) return SizedBox(height: top);
-        final t = context.tokens;
-        return Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(pad, top + t.space(3), pad, 0),
-          child: TldrSummingCard(
+        // The header already listens to the day. Keep the pressable mounted as
+        // its content changes so keyboard focus stays on the same control.
+        final thinking = visible ? day.thinking : null;
+        final scan = week;
+        final action = 'View summary progress'.t;
+        String? words, count;
+        double share = 0;
+        if (thinking != null) {
+          if (thinking.done == 0 && q.summaryReady) {
+            words = 'Starting the on-device model…'.t;
+          } else {
+            // Keep each locale's word order and numeral formatting for the count.
+            final parts = 'Summarizing on this device · {done} of {of}'.tf({
+              'done': thinking.done + 1, 'of': thinking.of,
+            }).split(' · ');
+            words = parts.first;
+            if (parts.length > 1) count = parts.last;
+            share = thinking.done / thinking.of;
+          }
+        } else if (visible && scan != null && scan.running) {
+          words = 'Weekly catch-up'.t;
+          final total = scan.collecting ? 0 : scan.total;
+          if (total > 0) {
+            final done = scan.summarized;
+            count = '{n} of {total}'.tf({'n': done, 'total': total});
+            share = done / total;
+          }
+        }
+
+        final label = words;
+        Widget face(BuildContext context, PressState state) {
+          final ink = _accent(context.tokens, TldrKind.circle);
+          if (label == null) return _actionLabel(context, state, Lucide.brain, action, ink);
+          return TldrSummingCard(
             key: const ValueKey('tldr-ai-thinking'),
-            words: thinking.done == 0 && q.summaryReady
-                ? 'Starting the on-device model…'.t
-                : 'Summarizing on this device · {done} of {of}'.tf({
-                    'done': thinking.done + 1 > thinking.of ? thinking.of : thinking.done + 1,
-                    'of': thinking.of,
-                  }),
-            share: thinking.of == 0 ? 0 : thinking.done / thinking.of,
-          ),
+            words: label, count: count, share: share,
+            highlighted: state.hovered || state.focused || state.pressed,
+          );
+        }
+
+        if (onPressed == null) {
+          return label == null ? const SizedBox.shrink() : face(context, const PressState());
+        }
+        return GlacierPressable(
+          key: const ValueKey('tldr-week'),
+          onPressed: onPressed,
+          semanticLabel: action,
+          builder: face,
         );
       },
     );
   }
 }
 
-/// The summarizing card itself: [words] beside a breathing sparkle, a hairline filled to [share], and a light
-/// sweeping along its rim and over its words. One controller drives it all; the rim is painted and the sparkle moved
-/// without building anything again, and only the words' shade is drawn anew each frame.
+/// A single sweep drives the button's rim, label and breathing brain icon.
 class TldrSummingCard extends StatefulWidget {
-  const TldrSummingCard({super.key, required this.words, required this.share});
+  const TldrSummingCard({super.key, required this.words, this.count, required this.share, this.highlighted = false});
   final String words;
+  final String? count;
   final double share;
+  final bool highlighted;
 
   /// How long the light takes to cross the card once.
   static const sweep = Duration(milliseconds: 2400);
@@ -1157,10 +1188,10 @@ class TldrSummingCard extends StatefulWidget {
 class _TldrSummingCardState extends State<TldrSummingCard> with SingleTickerProviderStateMixin {
   late final AnimationController _run = AnimationController(vsync: this, duration: TldrSummingCard.sweep);
 
-  /// The sparkle's breath, twice a sweep: 0 at rest, 1 at its fullest.
+  /// Two pulses per sweep.
   late final Animation<double> _breath = _run.drive(_Breath());
 
-  /// Still where the system asks for less motion: the light stands at the card's middle, the sparkle at rest.
+  /// Hold the light at the center when motion is disabled.
   bool _still = false;
 
   @override
@@ -1185,75 +1216,77 @@ class _TldrSummingCardState extends State<TldrSummingCard> with SingleTickerProv
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final ink = t.color('app-ink');
-    final soft = t.color('app-ink-2');
+    final ink = _accent(t, TldrKind.circle);
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final corner = lookCorner(t, '0.9rem');
-    final words = Text(
-      widget.words,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: const Color(0xFFFFFFFF)),
-    );
-    return RepaintBoundary(
-      child: CustomPaint(
-        foregroundPainter: _Rim(run: _run, ink: ink, rule: t.color('app-rule'), corner: corner, rtl: rtl),
-        child: Container(
-          decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(corner)),
-          padding: EdgeInsets.fromLTRB(t.space(3) + 2, t.space(3), t.space(3) + 2, t.space(3) - 2),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              FadeTransition(
-                opacity: _breath.drive(Tween(begin: 0.55, end: 1.0)),
-                child: ScaleTransition(
-                  scale: _breath.drive(Tween(begin: 0.86, end: 1.08)),
-                  child: AppIcon(Lucide.sparkles, size: 15, strokeWidth: 2.2, wash: false, color: ink),
+    const corner = 6.0;
+    final style = pageText(t, t.fontSize('xs'), weight: 'medium', color: ink);
+    final count = widget.count;
+    return Semantics(
+      liveRegion: true,
+      label: [widget.words, ?count].join(' · '),
+      excludeSemantics: true,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          foregroundPainter: _Rim(run: _run, ink: ink, rule: t.color('app-rule'), corner: corner, rtl: rtl),
+          child: Container(
+            width: 268,
+            constraints: const BoxConstraints(minHeight: 36),
+            decoration: BoxDecoration(
+              color: ink.withValues(alpha: widget.highlighted ? .16 : .08),
+              borderRadius: BorderRadius.circular(corner),
+            ),
+            padding: EdgeInsets.fromLTRB(t.space(2) + 2, 6, t.space(2) + 2, 4),
+            child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+              Row(children: [
+                FadeTransition(
+                  opacity: _breath.drive(Tween(begin: 0.65, end: 1.0)),
+                  child: ScaleTransition(
+                    scale: _breath.drive(Tween(begin: 0.9, end: 1.08)),
+                    child: AppIcon(Lucide.brain, size: 16, wash: false, color: ink),
+                  ),
                 ),
-              ),
-              SizedBox(width: t.space(2)),
-              Expanded(
-                child: Semantics(
-                  liveRegion: true,
-                  label: widget.words,
-                  child: ExcludeSemantics(
-                    // The light over the words: the ink, brighter where the light is (the page's paper mixed in).
-                    child: AnimatedBuilder(
-                      animation: _run,
-                      child: words,
-                      builder: (context, child) => ShaderMask(
-                        blendMode: BlendMode.srcIn,
-                        shaderCallback: (box) => _light(box, _run.value, rtl, [soft, ink, t.color('app-ink-4'), ink, soft]),
-                        child: child,
+                const SizedBox(width: 5),
+                Expanded(
+                  child: AnimatedBuilder(
+                    animation: _run,
+                    child: Text(widget.words, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+                    builder: (context, child) => ShaderMask(
+                      blendMode: BlendMode.srcIn,
+                      shaderCallback: (box) => _light(box, _run.value, rtl, [ink, ink, t.color('app-ink'), ink, ink]),
+                      child: child,
+                    ),
+                  ),
+                ),
+                if (count != null) ...[
+                  SizedBox(width: t.space(2)),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 132),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(count, maxLines: 1, style: style.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()], fontWeight: FontWeight.w600,
+                    ))),
+                  ),
+                ],
+              ]),
+              const SizedBox(height: 4),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(t.radius('full')),
+                child: ColoredBox(
+                  color: ink.withValues(alpha: .14),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: widget.share.clamp(0.0, 1.0)),
+                      duration: _still ? Duration.zero : const Duration(milliseconds: 300),
+                      builder: (context, v, _) => FractionallySizedBox(
+                        widthFactor: v,
+                        child: SizedBox(height: 2, child: ColoredBox(color: ink)),
                       ),
                     ),
                   ),
                 ),
               ),
             ]),
-            SizedBox(height: t.space(2) + 2),
-            // The hairline: the share done, in the page's ink, eased as it moves.
-            ClipRRect(
-              borderRadius: BorderRadius.circular(t.radius('full')),
-              child: SizedBox(
-                height: 2,
-                child: ColoredBox(
-                  color: t.color('app-rule'),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(end: widget.share.clamp(0.0, 1.0)),
-                      duration: const Duration(milliseconds: 300),
-                      builder: (context, v, _) => FractionallySizedBox(
-                        widthFactor: v,
-                        heightFactor: 1,
-                        child: ColoredBox(color: ink),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ]),
+          ),
         ),
       ),
     );
