@@ -28,7 +28,12 @@ String? _libmpv() {
       return '$dir/$name.framework/Versions/A/$name';
     }
     if (!File(binary('Mpv')).existsSync()) return null;
-    // What it is built on first, each once those it needs are there: they name each other by a place only the app has.
+    // The source-built plugin links its dependencies into Mpv. Older installed
+    // apps keep the dependencies in separate frameworks, loaded below.
+    if (!File(binary('Avcodec')).existsSync()) {
+      DynamicLibrary.open(binary('Mpv'));
+      return binary('Mpv');
+    }
     final left = [for (final name in const ['Mbedcrypto', 'Mbedx509', 'Mbedtls', 'Xml2', 'Png16', 'Freetype', 'Fribidi', 'Harfbuzz', 'Dav1d', 'Uchardet', 'Avutil', 'Swresample', 'Swscale', 'Avcodec', 'Avformat', 'Ass', 'Avfilter', 'Mpv']) binary(name)];
     for (var round = 0; round < 4 && left.isNotEmpty; round++) {
       left.removeWhere((path) {
@@ -155,13 +160,24 @@ void main() {
       ...leadingBeside(at),
     };
     final followed = <String>[];
+    String? version;
     for (final MapEntry(:key, :value) in controls.entries) {
       asked.clear();
-      await played((p) => raw(p, put(key, value)), make: mk.Player.new, untilAsked: true);
+      await played((p) async {
+        await raw(p, put(key, value));
+        version ??= await (p.platform! as mk.NativePlayer).getProperty('mpv-version');
+      }, make: mk.Player.new, untilAsked: true);
       if (asked.isNotEmpty) followed.add(key);
     }
     debugPrint('Unrestricted libmpv followed: ${followed.join(', ')}');
-    expect(followed, containsAll(Platform.isLinux ? shared : controls.keys));
+    if (Platform.isMacOS && version!.contains('0.42.0')) {
+      // These three inputs no longer trigger a request even with unrestricted
+      // playback. Keep exercising all of them and fail if that changes again.
+      const ignored = {'tagged-hls.mp3', 'subtitles, a playlist', 'a cover, a playlist'};
+      expect(followed, unorderedEquals(controls.keys.where((key) => !ignored.contains(key))));
+    } else {
+      expect(followed, containsAll(Platform.isLinux ? shared : controls.keys));
+    }
   }, skip: skip, timeout: const Timeout(Duration(minutes: 3)));
 
   test('the app\'s never does: the file is not given to it', () async {

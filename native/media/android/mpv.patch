@@ -1,0 +1,42 @@
+diff -ruN pa/include/mpv/client.h pb/include/mpv/client.h
+--- a/include/mpv/client.h	2026-11-03 00:59:49
++++ b/include/mpv/client.h	2026-11-03 00:59:49
+@@ -1731,6 +1731,14 @@
+ MPV_EXPORT void mpv_wakeup(mpv_handle *ctx);
+
+ /**
++ * Calls av_jni_set_java_vm() with the given JavaVM*.
++ *
++ * The av_jni_set_java_vm() symbol is not visible when statically linking with libavcodec.
++ * It is important to call this method so that libavcodec can access JNI environment & thus, mediacodec APIs.
++ */
++MPV_EXPORT int mpv_lavc_set_java_vm(void *vm);
++
++/**
+  * Set a custom function that should be called when there are new events. Use
+  * this if blocking in mpv_wait_event() to wait for new events is not feasible.
+  *
+diff -ruN pa/player/client.c pb/player/client.c
+--- a/player/client.c	2026-11-03 00:59:49
++++ b/player/client.c	2026-11-03 00:59:49
+@@ -17,6 +17,8 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <math.h>
++
++#include <libavcodec/jni.h>
+ #include <stdatomic.h>
+ #include <stddef.h>
+ #include <stdint.h>
+@@ -962,6 +964,11 @@
+     ctx->queued_wakeup = true;
+     wakeup_client(ctx);
+     mp_mutex_unlock(&ctx->lock);
++}
++
++int mpv_lavc_set_java_vm(void *vm)
++{
++    return av_jni_set_java_vm(vm, NULL);
+ }
+
+ // map client API types to internal types

@@ -12,24 +12,12 @@
   var ch = null, lines = [], mark = -1, lastUserScroll = 0, speeds = [1, 1.25, 1.5, 1.75, 2, 0.8], sp = speeds.indexOf(st.speed || 1);
   if (sp < 0) sp = 0;
 
-  var norm = function (t) { return (t || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); };
-  // Each line read, matched to the element of the page that holds it, in order.
+  // The page and the narration positions are generated together.
   function map(id) {
     var d = data[id]; var sec = $(id); lines = [];
     if (!d || !sec) return;
-    var els = Array.prototype.slice.call(sec.querySelectorAll('h1, h2, h3, p, li, tr')).filter(function (e) {
-      return !e.closest('pre, .meta, .crumb, .outline, .footnotes') && !(e.tagName === 'TR' && e.querySelector('th'));
-    });
-    var texts = els.map(function (e) { return norm(e.textContent); });
-    var j = 0;
-    for (var i = 0; i < d.t.length; i++) {
-      var k = d.k[i], found = -1;
-      for (var n = j; n < Math.min(els.length, j + 12) && found < 0; n++) {
-        if ((k[0] && texts[n].indexOf(k[0].slice(0, 24)) >= 0) || (k[1] && k[1].length > 3 && texts[n].indexOf(k[1].slice(0, 24)) >= 0)) found = n;
-      }
-      if (found >= 0) j = found;
-      lines.push({ t: d.t[i], el: els[found >= 0 ? found : Math.min(j, els.length - 1)] });
-    }
+    var els = sec.querySelectorAll('h1, h2, h3, p, li, tr');
+    lines = d.t.map(function (t, i) { return { t: t, el: els[d.positions[i]] }; });
   }
   function fmt(s) { s = Math.max(0, Math.floor(s || 0)); var m = Math.floor(s / 60); return m + ':' + ('0' + (s % 60)).slice(-2); }
   function ui() {

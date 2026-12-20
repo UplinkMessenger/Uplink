@@ -1,0 +1,45 @@
+--- a/meson.build
++++ b/meson.build
+@@ -417,8 +417,7 @@
+     path_source += files('osdep/path-mac.m')
+     sources += files('osdep/language-mac.c',
+                      'osdep/utils-mac.c',
+-                     'osdep/mac/app_bridge.m',
+-                     'player/clipboard/clipboard-mac.m')
++                     'osdep/mac/app_bridge.m')
+     main_fn_source = files('osdep/main-fn-mac.c')
+ endif
+
+@@ -1586,6 +1585,8 @@
+
+ swift_sources = []
+ if features['cocoa'] and features['swift']
++    # clipboard-mac.m includes the Swift-generated osdep/mac/swift.h
++    sources += files('player/clipboard/clipboard-mac.m')
+     swift_sources += files('osdep/mac/application.swift',
+                            'osdep/mac/app_hub.swift',
+                            'osdep/mac/clipboard.swift',
+--- a/player/clipboard/clipboard.c
++++ b/player/clipboard/clipboard.c
+@@ -39,7 +39,7 @@
+ #if HAVE_WIN32_DESKTOP
+     &clipboard_backend_win32,
+ #endif
+-#if HAVE_COCOA
++#if HAVE_COCOA && HAVE_SWIFT
+     &clipboard_backend_mac,
+ #endif
+ #if HAVE_WAYLAND && HAVE_WAYLAND_PROTOCOLS_1_39
+--- a/osdep/mac/app_bridge.m
++++ b/osdep/mac/app_bridge.m
+@@ -165,4 +165,10 @@
+ {
+     return [(Application *)[Application sharedApplication] main:argc :argv];
+ }
++#else
++// libmpv without the Swift build: media keys and the app hub are unavailable.
++void cocoa_init_media_keys(void) {}
++void cocoa_uninit_media_keys(void) {}
++void cocoa_set_input_context(struct input_ctx *input_context) {}
++void cocoa_set_mpv_handle(struct mpv_handle *ctx) {}
+ #endif

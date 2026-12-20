@@ -356,10 +356,33 @@ async function android(tree, files, findings, whose) {
   }
 }
 
-/** The libraries that come already built inside a package (native.json), by the commit each was released at. */
+/** Native libraries, including the ones built from source by local Flutter plugins. */
 async function native(tree, findings) {
-  const { repo, libraries } = readJson(join(HERE, 'security/native.json'));
-  const lock = existsSync(join(tree, 'pubspec.lock')) ? versionsIn(readFileSync(join(tree, 'pubspec.lock'), 'utf8')) : {};
+  const { repo, libraries, inputs } = readJson(join(HERE, 'security/native.json'));
+  const lockText = existsSync(join(tree, 'pubspec.lock')) ? readFileSync(join(tree, 'pubspec.lock'), 'utf8') : '';
+  const lock = versionsIn(lockText);
+  for (const [file, expected] of Object.entries(inputs)) {
+    const path = join(tree, file);
+    if (!existsSync(path) || sha256(readFileSync(path)) !== expected) {
+      findings.push({ repo, check: 'package', what: 'Native inputs changed', where: file, unit: file,
+        why: 'Verify the actual native revisions and update the inventory before releasing.',
+        key: ['native-input', file], severity: 'high' });
+    }
+  }
+  // Resolve only the checked-in plugins at their expected paths. Other path
+  // dependencies still stay out of pub.dev lookups in packages().
+  for (const [, name, body] of lockText.matchAll(/^ {2}(media_kit_libs_\w+_video):\n((?: {4}.*\n?)+)/gm)) {
+    const path = 'native/media/' + name;
+    const manifest = join(tree, path, 'pubspec.yaml');
+    const version = /^    version: "([^"]+)"$/m.exec(body)?.[1];
+    if (version && /^    source: path$/m.test(body) &&
+        /^      path: "([^"]+)"$/m.exec(body)?.[1] === path &&
+        existsSync(manifest) && readFileSync(manifest, 'utf8').split('\n').includes('version: ' + version)) {
+      lock[name] = version;
+    } else {
+      delete lock[name];
+    }
+  }
   const moved = new Set();
   await each(libraries, async (library) => {
     const within = library.in.filter((carrier) => {
@@ -372,7 +395,7 @@ async function native(tree, findings) {
     const { vulns = [] } = await askJson('https://api.osv.dev/v1/query', { commit: library.commit });
     for (const v of vulns) for (const carrier of within) {
       const score = v.severity?.map((s) => scoreOf(s.score)).sort().at(-1);
-      findings.push({ repo, check: 'package', what: `${library.name} ${library.version}`, where: `already built, in ${carrier}`, unit: carrier, why: `${v.id}: ${(v.summary ?? v.details ?? '').split('\n')[0].slice(0, 200)}`, key: [carrier, library.name, v.id], severity: levelOf(score) });
+      findings.push({ repo, check: 'package', what: `${library.name} ${library.version}`, where: `native library in ${carrier}`, unit: carrier, why: `${v.id}: ${(v.summary ?? v.details ?? '').split('\n')[0].slice(0, 200)}`, key: [carrier, library.name, v.id], severity: levelOf(score) });
     }
   });
   for (const carrier of moved) findings.push({ repo, check: 'package', what: carrier, where: 'tool/ci/security/native.json', unit: carrier.split(' ')[0], why: 'The package has moved on from the version its libraries were read from: read them again (native.json says how).', key: ['native', carrier], severity: 'medium' });
@@ -642,6 +665,8 @@ async function selfTest() {
       'a private key in hex': found('secret', 'lib/b.dart'),
       'a key file by its name': found('secret', 'ios/AuthKey.p8'),
       'a vulnerable package, in the part it is in': found('package', 'part/package-lock.json', 'uplink-part'),
+      'missing native input pins fail closed': found('package', 'native/media/sources.json'),
+      'unreviewed native carriers fail closed': found('package', 'tool/ci/security/native.json'),
       'a vulnerable Android library': found('package', 'android/app/build.gradle.kts'),
       'a copyleft package under MIT': found('licence', 'helper/go.mod'),
       'none where the folder is AGPL': !found('licence', 'agpl/go.mod'),

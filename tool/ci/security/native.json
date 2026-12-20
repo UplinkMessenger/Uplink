@@ -1,15 +1,27 @@
 {
-  "about": "Libraries that come into the app already built, inside a package from pub.dev, so no lock file names them: each by the commit of its release, which OSV can be asked about (tool/ci/security.mjs). `in` is the package and the version it was read from (the library's own version string, `strings -a <library> | grep -i version`). When pubspec.lock moves a package on, its libraries are read again and this is brought up to date: until then the check says so.",
+  "about": "Source revisions behind the local Flutter media plugins. Check the source manifest and Windows archive recipe against these records when either changes.",
   "repo": "Uplink",
+  "inputs": {
+    "native/media/sources.json": "514eb68ebd7c44fbe6b044407a4defd7b26c7a8db1f663aad90279e2d2eddc54",
+    "native/media/media_kit_libs_windows_video/windows/prepare.cmake": "7a7eb4185494ee34e446be949630fcfa300c96e68c73a98a91e76a205d8b1f55"
+  },
   "libraries": [
-    {"name": "FFmpeg", "version": "n6.0", "git": "https://github.com/FFmpeg/FFmpeg", "commit": "ea3d24bbe3c58b171e55fe2151fc7ffaca3ab3d2", "in": ["media_kit_libs_macos_video 1.1.4", "media_kit_libs_windows_video 1.0.11", "media_kit_libs_android_video 1.3.8"]},
-    {"name": "mpv", "version": "v0.36.0", "git": "https://github.com/mpv-player/mpv", "commit": "f4210f84906c3b00a65fba198c8127b6757b9350", "in": ["media_kit_libs_macos_video 1.1.4"]},
-    {"name": "libxml2", "version": "v2.11.5", "git": "https://github.com/GNOME/libxml2", "commit": "2b998a4ffbdfea04fc6a620721abc690a15743af", "in": ["media_kit_libs_macos_video 1.1.4"]},
-    {"name": "libpng", "version": "v1.6.40", "git": "https://github.com/pnggroup/libpng", "commit": "f135775ad4e5d4408d2e12ffcc71bb36e6b48551", "in": ["media_kit_libs_macos_video 1.1.4"]},
-    {"name": "FreeType", "version": "VER-2-13-2", "git": "https://github.com/freetype/freetype", "commit": "920c5502cc3ddda88f6c7d85ee834ac611bb11cc", "in": ["media_kit_libs_macos_video 1.1.4"]},
-    {"name": "HarfBuzz", "version": "8.1.1", "git": "https://github.com/harfbuzz/harfbuzz", "commit": "1d665c2b521512cdd56964138fc601debd1f1177", "in": ["media_kit_libs_macos_video 1.1.4"]},
-    {"name": "Mbed TLS", "version": "v3.4.1", "git": "https://github.com/Mbed-TLS/mbedtls", "commit": "72718dd87e087215ce9155a826ee5a66cfbe9631", "in": ["media_kit_libs_macos_video 1.1.4"]},
-    {"name": "dav1d", "version": "1.2.1", "git": "https://github.com/videolan/dav1d", "commit": "8a6f054ef1e0f7886bc6e53e6be97c427154fe85", "in": ["media_kit_libs_macos_video 1.1.4"]},
-    {"name": "FriBidi", "version": "v1.0.13", "git": "https://github.com/fribidi/fribidi", "commit": "b54871c339dabb7434718da3fed2fa63320997e5", "in": ["media_kit_libs_macos_video 1.1.4"]}
+    {"name": "FFmpeg", "version": "n9.1", "git": "https://github.com/FFmpeg/FFmpeg", "commit": "74e4393595cf2b5857f0da925c4e0dd74ea306e5", "in": ["media_kit_libs_macos_video 1.1.4+uplink.1", "media_kit_libs_android_video 1.3.8+uplink.1", "media_kit_libs_windows_video 1.0.11+uplink.1"]},
+    {"name": "mpv", "version": "v0.42.0", "git": "https://github.com/mpv-player/mpv", "commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3", "in": ["media_kit_libs_macos_video 1.1.4+uplink.1", "media_kit_libs_android_video 1.3.8+uplink.1", "media_kit_libs_windows_video 1.0.11+uplink.1"]},
+    {"name": "FreeType", "version": "VER-2-15-0", "git": "https://github.com/freetype/freetype", "commit": "37515cf56ba3349656049edbed89ffc6f6466f2d", "in": ["media_kit_libs_macos_video 1.1.4+uplink.1", "media_kit_libs_android_video 1.3.8+uplink.1"]},
+    {"name": "HarfBuzz", "version": "15.2.0", "git": "https://github.com/harfbuzz/harfbuzz", "commit": "ed51d202cfd0c29372d3ee056eb0dc715688a410", "in": ["media_kit_libs_macos_video 1.1.4+uplink.1", "media_kit_libs_android_video 1.3.8+uplink.1"]},
+    {"name": "libxml2", "version": "3acad2a5", "git": "https://github.com/GNOME/libxml2", "commit": "3acad2a5e40c0aad4ba66d5233424e0916d74460", "in": ["media_kit_libs_macos_video 1.1.4+uplink.1", "media_kit_libs_android_video 1.3.8+uplink.1"]},
+    {"name": "libpng", "version": "v1.6.59", "git": "https://github.com/pnggroup/libpng", "commit": "cd952f49f95bb27154ae77dbb103032d95f6e580", "in": ["media_kit_libs_macos_video 1.1.4+uplink.1"]},
+    {"name": "FriBidi", "version": "v1.0.18", "git": "https://github.com/fribidi/fribidi", "commit": "15393e4937aa95bcf865d92143735746aeb654fa", "in": ["media_kit_libs_macos_video 1.1.4+uplink.1", "media_kit_libs_android_video 1.3.8+uplink.1", "media_kit_libs_windows_video 1.0.11+uplink.1"]},
+    {"name": "Mbed TLS", "version": "mbedtls-3.6.8", "git": "https://github.com/Mbed-TLS/mbedtls", "commit": "82e69999f91126589a28b70dd75b69fbcabe2711", "in": ["media_kit_libs_android_video 1.3.8+uplink.1"]},
+    {"name": "dav1d", "version": "1.5.5", "git": "https://github.com/videolan/dav1d", "commit": "6c7bee685677fd997a431302be4fea8ea4017606", "in": ["media_kit_libs_macos_video 1.1.4+uplink.1", "media_kit_libs_android_video 1.3.8+uplink.1", "media_kit_libs_windows_video 1.0.11+uplink.1"]},
+    {"name": "libass", "version": "0.17.5", "git": "https://github.com/libass/libass", "commit": "4a05d8127f525943ebf45fdc6497c9e665947f0d", "in": ["media_kit_libs_macos_video 1.1.4+uplink.1", "media_kit_libs_android_video 1.3.8+uplink.1"]},
+    {"name": "libplacebo", "version": "v7.387.0", "git": "https://github.com/haasn/libplacebo", "commit": "275f7dea27924cdd34ab2e6c20e448b6bc4fab65", "in": ["media_kit_libs_macos_video 1.1.4+uplink.1", "media_kit_libs_android_video 1.3.8+uplink.1"]},
+    {"name": "FreeType", "version": "36db6edb", "git": "https://github.com/freetype/freetype", "commit": "36db6edb8415850f85690e28fb98b68d5f92440d", "in": ["media_kit_libs_windows_video 1.0.11+uplink.1"]},
+    {"name": "HarfBuzz", "version": "df9e6d15", "git": "https://github.com/harfbuzz/harfbuzz", "commit": "df9e6d15140d6bc5e983dcb5508ad254e76c8a0e", "in": ["media_kit_libs_windows_video 1.0.11+uplink.1"]},
+    {"name": "libxml2", "version": "2034036d", "git": "https://github.com/GNOME/libxml2", "commit": "2034036d2e8d5f1eac8302aa477ff563aa4670c6", "in": ["media_kit_libs_windows_video 1.0.11+uplink.1"]},
+    {"name": "libpng", "version": "a70313db", "git": "https://github.com/pnggroup/libpng", "commit": "a70313dbb68987be6834879f449d527687ec659a", "in": ["media_kit_libs_windows_video 1.0.11+uplink.1"]},
+    {"name": "libass", "version": "00fe2ec7", "git": "https://github.com/libass/libass", "commit": "00fe2ec7ae677b7568fbbcbcbcb67d34bb4292a3", "in": ["media_kit_libs_windows_video 1.0.11+uplink.1"]},
+    {"name": "libplacebo", "version": "a5cd2c04", "git": "https://github.com/haasn/libplacebo", "commit": "a5cd2c043d2a970ee3c558a51038053ad0b9eb1a", "in": ["media_kit_libs_windows_video 1.0.11+uplink.1"]}
   ]
 }

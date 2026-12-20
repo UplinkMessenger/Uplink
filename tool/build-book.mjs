@@ -25,6 +25,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
+import { indexNarration } from './lib/book_audio.mjs';
 import { decode } from './lib/html_md.mjs';
 import { ORIGIN } from './lib/site_facts.mjs';
 import { cardTags } from './lib/share_images.mjs';
@@ -220,7 +221,7 @@ const AUDIO_SRC = BOOK.audio && existsSync(BOOK.audio) ? BOOK.audio : null;
 const listen = {};
 if (AUDIO_SRC) {
   mkdirSync(join(OUT, 'audio'), { recursive: true });
-  // listen.js compares only the first 24 normalized characters of each line.
+  // The narration matcher compares only the first 24 normalized characters of each line.
   const norm = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24);
   for (const c of chapters) {
     const base = c.file.replace(/\.md$/, '');
@@ -283,6 +284,18 @@ ${body}
 }).join('\n');
 
 
+const PW = process.env.PLAYWRIGHT ?? `${process.env.HOME}/.npm/_npx/e41f203b7505f1fb/node_modules`;
+const loadBrowser = () => createRequire(join(PW, 'x.js'))('playwright').chromium.launch();
+let narration;
+if (listening) {
+  const browser = await loadBrowser();
+  try {
+    const page = await browser.newPage();
+    narration = await page.evaluate(indexNarration, { sections, chapters: listen });
+  } finally {
+    await browser.close();
+  }
+}
 const reader = `<!doctype html>
 <html lang="en">
 <head>
@@ -376,7 +389,7 @@ ${listening ? `<div class="player" id="player" hidden>
   <button type="button" class="pl-btn" id="pl-close" aria-label="Stop reading along">✕</button>
   <audio id="pl-audio" preload="none"></audio>
 </div>
-<script type="application/json" id="listen-data">${JSON.stringify(listen).replace(/</g, '\\u003c')}</script>
+<script type="application/json" id="listen-data">${JSON.stringify(narration).replace(/</g, '\\u003c')}</script>
 <script type="application/json" id="pic-data">${JSON.stringify(pics).replace(/</g, '\\u003c')}</script>
 <audio id="pic-audio" preload="none"></audio>` : ''}
 <script>${readerJs}</script>
@@ -455,9 +468,7 @@ if (process.argv.includes('--no-epub')) process.exit(0);
 
 // --- The pictures, for the EPUB ----------------------------------------------------------------------------------------
 
-const PW = process.env.PLAYWRIGHT ?? `${process.env.HOME}/.npm/_npx/e41f203b7505f1fb/node_modules`;
-const { chromium } = createRequire(join(PW, 'x.js'))('playwright');
-const browser = await chromium.launch();
+const browser = await loadBrowser();
 const pageP = await browser.newPage({ viewport: { width: 460, height: 900 }, deviceScaleFactor: 2 });
 const figPage = `<!doctype html><html data-theme="dark"><head><meta charset="utf-8"><style>${css('packages/glacier/assets/css/tokens.css')}</style><style>${css('docs-src/docs.css')}</style><style>${readerCss}</style>
 <style>html,body{background:transparent!important}body{margin:0;padding:12px}body::before{display:none!important}.fig{margin:0!important;width:max-content;max-width:436px}.fig figcaption{display:none}#wrap{display:inline-block}</style></head><body>${sprite}<div id="wrap"></div></body></html>`;
