@@ -21,7 +21,7 @@ const Map<String, HelperPin> helperPins = {
   'mac-arm64/slack': HelperPin(file: 'slack-sidecar', version: 'e8b7271e6ead', sha256: '6ce7e8a22de3445e00b73a308ccac8a35d4c03d2ce9c97959fd3b5682e2a62ac', bytes: 7660032),
   'mac-arm64/tdjson': HelperPin(file: 'libtdjson.dylib', version: 'e0afeefdfa05', sha256: '2f804a5169613bbe1025194a76ea06a58d88f82ac25ff6f96cc27262d07928f3', bytes: 29223440),
   'mac-arm64/twitter': HelperPin(file: 'twitter-sidecar', version: 'd27aecf21cd7', sha256: 'b4ce00669ec9e96b1d8e10129f8a055b8fddcb2e9f9bb994c244d05de0fc3784', bytes: 13655680),
-  'mac-arm64/whatsapp': HelperPin(file: 'whatsapp-sidecar', version: '2d9c23a435ec', sha256: '08b8788bfa22ca43069c34775c4c783e2bd2002c9224a833b1da9c15c3376aa9', bytes: 15300880),
+  'mac-arm64/whatsapp': HelperPin(file: 'whatsapp-sidecar', version: '6381cf8f1871', sha256: '544844f96abeba95bdeb0ee88fa7ab5b0ce94eb8ba6b4c88d5ea3811f062a16f', bytes: 15300880),
   'mac-x64/discord': HelperPin(file: 'discord-sidecar', version: 'ade9425976eb', sha256: '9e118f0aa68c35de3b0177ea0067088f964e6b3c6118d4ef4df881cfc08863ce', bytes: 19734240),
   'mac-x64/gm': HelperPin(file: 'gmsidecar', version: '441e300fdab6', sha256: 'c25cf889f19aef898f3c84bdb86fa67b1faf684ca56af2da3952eb4c2a5b0090', bytes: 9785296),
   'mac-x64/slack': HelperPin(file: 'slack-sidecar', version: 'e8b7271e6ead', sha256: 'c714d71bb765e2c2b3c8839cdd90e8d57b2a0e0d45b5ea06c003801d3206281b', bytes: 8361568),
