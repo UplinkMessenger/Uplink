@@ -52,7 +52,7 @@ import '../../store_build.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/payments.dart' show WalletBook;
 import '../../wallet/wallet.dart';
-import '../circles/circle_paid.dart' show PostBalancesSection;
+import '../circles/circle_paid.dart' show PostBalancesSection, MyAccessLink;
 import '../common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 import '../feedback_screen.dart' show FeedbackButton;
@@ -854,6 +854,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           _tile(t, key: const ValueKey('wallet-home-action-request'), icon: WalletIcons.arrowDownLeft, hue: WalletHues.balances, label: 'Request'.t, onPressed: () => choose(WalletPlace.send)),
           _tile(t, key: const ValueKey('wallet-home-action-activity'), icon: WalletIcons.history, hue: WalletHues.activity, label: 'Activity'.t, onPressed: () => choose(WalletPlace.activity)),
         ], least: 104, most: 5),
+        _gap,
+        const MyAccessLink(),
         _gap,
         _networks(t),
       ];

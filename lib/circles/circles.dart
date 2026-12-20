@@ -886,6 +886,12 @@ class Circles extends ChangeNotifier {
     return c.manifest.writesReadOnly(id) || c.manifest.writesReadOnly(who);
   }
 
+  /// The same exception applies to both the reading pass and post receipts.
+  bool paidExempt(CircleManifest m, String id) {
+    final who = sameAs(id);
+    return m.canSign(id) || m.canSign(who) || m.comped.contains(id) || m.comped.contains(who);
+  }
+
   /// The terms [space]'s posts are billed on, for [id], and the circle; null where [id]'s posts there cost nothing: a
   /// circle that bills no posts, a blend, a read-only (announcement) space, where replies aren't billed either (Matt,
   /// 2026-12-09: "for announcement based channels don't bill people for replies"), and its owner, admins and whoever
@@ -895,8 +901,7 @@ class Circles extends ChangeNotifier {
     final s = c?.space(space.seed);
     final pay = c?.manifest.pay;
     if (c == null || s == null || pay == null || !pay.billsPosts || space.blend || readOnlyOf(s)) return null;
-    final m = c.manifest, who = sameAs(id);
-    if (m.canSign(id) || m.canSign(who) || m.comped.contains(id) || m.comped.contains(who)) return null;
+    if (paidExempt(c.manifest, id)) return null;
     return pay;
   }
 
@@ -1963,7 +1968,7 @@ class Circles extends ChangeNotifier {
   bool paidMay(CircleManifest m, String id) {
     final pay = m.pay;
     final who = sameAs(id);
-    final free = m.canSign(id) || m.canSign(who) || m.comped.contains(id) || m.comped.contains(who);
+    final free = paidExempt(m, id);
     // Terms that aren't the owner's own (or not on the CirclePass here): paid, with no way to pay.
     if (m.payBroken) return free;
     if (pay == null || !pay.sellsAccess) return true;

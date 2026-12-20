@@ -19,6 +19,13 @@ His choices, the same day:
 **Where it stands:** reviewed (below) and deployed on Monad's testnet on 2026-12-09 at `0xA42dd249d9744c80C6354B27045BBae2b0662Cb5` (block 86751123, Sourcify Since Stardust v2 (the same day) it is 0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05, taking v2's token 0xaeeA…D7ab; the first, on v1's token, is left unused.
 exact match; admin and treasury the Stardust owner wallet, fee 5%), which `OwnChain.circlePass` names. Testnet only.
 
+## Managing access
+
+* An invite shows the owner's signed prices. A link containing only a name and seed shows that terms are pending. Joining never initiates a payment.
+* In chat, the line beside the message box shows pass time, post price and posts remaining. Tap it to view the pass. An expired pass leaves previous messages in place. A depleted post balance still allows replies in announcement spaces.
+* **My access** in Circles and Wallet groups passes and invites. **Needs attention** includes passes with a week or less remaining, fewer than three paid posts left and balances ready to reclaim. Open a Circle to extend a timed pass, put more Stardust aside or request a return. The wallet shows each approval separately.
+* Owners can open **Circle settings › Pricing** to preview terms, review the proposed change, discard a draft or manage free access. Prices apply across the Circle. Individual spaces show the existing announcement and blend exceptions.
+
 ## How it works
 
 | Part | Where |
@@ -28,8 +35,8 @@ exact match; admin and treasury the Stardust owner wallet, fee 5%), which `OwnCh
 | Who is handed the circle's key | `Circles.paidMay`, called from `Circles.mayHaveKey` (`lib/circles/circles.dart`) |
 | A new key when time runs out | `Circles.paidLapsed`, from `Circles.lookRenewKeys` |
 | Posts that cost | `Circles.billsIn`, `Circles.wirePaidPosts`; `HangoutRoom.stamp`, `.mayPay`, `.pays`; `HangoutMessage.paid` (`pr`) |
-| Screens | `lib/ui/circles/circle_paid.dart`: Circle settings › Paid, and the card over a paid space's chat |
-| Tests | `test/paid_circle_test.dart`, `test/paid_circle_gate_test.dart` |
+| Screens | `lib/ui/circles/circle_paid.dart` and `circle_pass_ui.dart` implement Pricing, invite terms, the chat indicator and My access |
+| Tests | `test/paid_circle_test.dart`, `test/paid_circle_gate_test.dart`, `test/paid_circle_ui_test.dart` |
 
 ### The contract
 
@@ -97,7 +104,7 @@ read through a relay, though, as the app reads every chain, and a relay that lie
   signed them** (`g`, over the terms; an admin can sign the manifest but not name where payments go) and they name the
   CirclePass this build knows (`OwnChain.circlePass`) on its chain. Terms that are neither leave the circle paid with
   no way to pay: only those who read it free do, until the owner sets them again. Only the owner's device offers
-  Circle settings › Paid's prices.
+  Circle settings › Pricing.
 
 ### Posts that cost
 
@@ -112,11 +119,11 @@ total less the price up to the total may not overlap another post's. Which total
 restarts (`circles_paid_seen`, the newest 300 an account). A post without a good receipt isn't shown.
 
 Never billed: the owner, admins, those let in free, and anything in a read-only space (announcements), replies there
-included. Where the balance doesn't hold one more post, the composer is shut and the card offers to put aside 10, 50
+included. Where the balance doesn't hold one more post, the chat indicator opens **My access** to put aside 10, 50
 or 200 posts' worth.
 
 Every device keeps the newest good receipt of each poster's account (`circles_paid_receipts`). On the owner's device
-Circle settings › Paid lists them under **Collect for posts**; each is brought to `collect` from the owner's wallet.
+Circle settings › Pricing lists them under **Collect for posts**. The owner's wallet submits each receipt to `collect`.
 
 A member takes back what is left on Settings › Wallet, under **Put aside for posts** (`PostBalancesSection`): Take back
 asks (`leave`, and their posting there stops at once), the row then says how many days are left, and after the week Take

@@ -30,6 +30,7 @@ import '../shell.dart';
 import '../../l10n/words.dart';
 import 'blend_invite.dart' show openBlendInvite, showBlendOffer;
 import 'blend_ui.dart' show BlendBadge;
+import 'circle_paid.dart' show CircleInviteTerms;
 import 'circle_list.dart' show CircleSectionHeading;
 import 'circle_screen.dart' show CircleRowFace, CircleScreen;
 
@@ -226,6 +227,7 @@ class CircleInviteBannerCard extends StatelessWidget {
           ),
         ]),
       ),
+      CircleInviteTerms(invite: invite, compact: true),
       SizedBox(height: t.space(2)),
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
         CircleInviteButton(key: const ValueKey('circle-invite-banner-later'), label: 'Not now', onPress: onLater),
@@ -484,6 +486,7 @@ class CircleInviteCard extends StatelessWidget {
           ]),
         ),
       ]),
+      CircleInviteTerms(invite: invite),
       SizedBox(height: t.space(3)),
       Row(children: [
         Expanded(child: CircleInviteButton(key: ValueKey('circle-invite-later-${invite.seed}'), label: 'Not now', onPress: onLater, wide: true)),
@@ -530,6 +533,7 @@ class CircleInviteRow extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
           Text(circleInviteLine(invite), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+          CircleInviteTerms(invite: invite, compact: true),
         ]),
       ),
       SizedBox(width: t.space(2)),

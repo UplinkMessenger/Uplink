@@ -57,6 +57,7 @@ import 'hangout_screen.dart';
 import '../circles/circles.dart';
 import 'circles/circle_face.dart';
 import 'circles/circle_invite_card.dart' show circleInviteRows;
+import 'circles/circle_paid.dart' show MyAccessLink, hasCirclePasses;
 import 'circles/circle_screen.dart';
 import 'circles/live_chat_card.dart';
 import 'circles/new_circle.dart';
@@ -536,7 +537,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// spaces of one's own are in Messages among the conversations, a group of friends' in its conversation.
   List<Object> _circlesTabRows() {
     final rest = <Object>[...Circles.instance.all];
-    return [if (_query.isEmpty) ...circleInviteRows(context, Circles.instance.invites, circlesFollow: rest.isNotEmpty), ...rest];
+    return [
+      if (_query.isEmpty && hasCirclePasses) const MyAccessLink(),
+      if (_query.isEmpty) ...circleInviteRows(context, Circles.instance.invites, circlesFollow: rest.isNotEmpty),
+      ...rest,
+    ];
   }
 
   /// A tab asked for from outside ([ConversationsScreen.wantTab]); not on the Archived page.

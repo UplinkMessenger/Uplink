@@ -5,7 +5,10 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/store_build.dart';
+import 'package:ghost_messaging/ui/circles/circle_invite_card.dart';
 import 'package:ghost_messaging/ui/circles/circle_paid.dart';
+import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
@@ -42,7 +45,7 @@ void main() {
   final owner = NetKeys.generate(), member = NetKeys.generate();
   final public = NetCrypto.hex(owner.public);
   final unit = BigInt.from(10).pow(18);
-  final priorWallet = Wallet.instance, priorAccess = PaidAccess.instance;
+  final priorWallet = Wallet.instance, priorAccess = PaidAccess.instance, priorPosts = PaidPosts.instance;
   final circles = Circles.instance;
   const now = 1800000000;
   late _Wallet wallet;
@@ -63,11 +66,39 @@ void main() {
     await settle(tester);
   }
 
+  void asMember({int until = now + 3 * 86400, int remaining = 2, BigInt? postPrice}) {
+    circles.signerOverride = KeysSigner(member);
+    circle = circle.copyWith(
+      manifest: circle.manifest.next(
+        spaces: [
+          CircleSpace.make('Showcase', kind: SpaceKind.text),
+          CircleSpace.make('News', kind: SpaceKind.text, order: 1, extra: const {'rdo': true}),
+        ],
+      ),
+    );
+    circles.all = [circle];
+    PaidAccess.instance.hold(
+      terms,
+      member.id,
+      until: until,
+      wallet: wallet.account.address,
+      account: PassAccount(deposited: terms.postPrice * BigInt.from(remaining), collected: BigInt.zero, leavingAt: 0, epoch: 1),
+      terms: PassTerms(payee: terms.owner, price: terms.price, periodDays: terms.periodDays, postPrice: postPrice ?? terms.postPrice),
+    );
+  }
+
+  Widget composer({bool news = false}) => CircleChatAccess(
+    circles: circles,
+    channel: circle.channelOf(news ? circle.spaces.last : circle.spaces.first),
+    composer: (_) => const Text('Write a reply'),
+  );
+
   setUp(() {
     ListPhone(const []).install();
     wallet = _Wallet();
     Wallet.instance = wallet;
-    PaidAccess.instance = PaidAccess(clock: () => now * 1000, call: (_, _, _) async => List.filled(128, 255));
+    PaidAccess.instance = PaidAccess(clock: () => now * 1000, call: (_, _, _) async => [...List.filled(32, 255), ...List.filled(96, 0)]);
+    PaidPosts.instance = PaidPosts();
     circles.signerOverride = KeysSigner(owner);
     final draft = CirclePay(
       owner: wallet.account.address,
@@ -88,10 +119,12 @@ void main() {
     circles.all = [circle];
   });
   tearDown(() async {
+    StoreBuild.testAs(null);
     circles.signerOverride = null;
     await circles.clear();
     PaidAccess.instance.dispose();
     PaidAccess.instance = priorAccess;
+    PaidPosts.instance = priorPosts;
     Wallet.instance = priorWallet;
     wallet.account.forget();
     wallet.dispose();
@@ -125,8 +158,13 @@ void main() {
     expect(wallet.calls, isEmpty);
     await enter(tester, 'post', '0.25');
     await tap(tester, 'circle-paid-save');
+    expect(wallet.calls, isEmpty);
+    await tester.tap(find.text('Save prices').last);
+    await settle(tester);
     expect(find.text('Approval cancelled'), findsOneWidget);
     await tap(tester, 'circle-paid-free');
+    await tester.tap(find.text('Make it free again').last);
+    await settle(tester);
     expect(wallet.calls.map((c) => c.action), ['terms', 'terms']);
     expect(wallet.calls.last.data, PassCalls.setTermsCall(terms, '0x${'0' * 40}'));
     expect(circles.bySeed(circle.seed)!.manifest.pay!.tag, terms.tag);
@@ -157,6 +195,7 @@ void main() {
   for (final reading in [false, true]) {
     testWidgets(reading ? 'post balance offers the displayed number of posts' : 'one, three and twelve periods cost the displayed amount', (tester) async {
       circles.signerOverride = KeysSigner(member);
+      PaidAccess.instance.hold(terms, member.id, until: 0, wallet: wallet.account.address, account: PassAccount.none);
       await show(tester, PaidCircleCard(circle: circle, reading: reading));
       final prefix = reading ? 'paid-deposit' : 'paid-buy';
       for (final n in reading ? [10, 50, 200] : [1, 3, 12]) {
@@ -176,11 +215,164 @@ void main() {
       expect(wallet.calls.map((c) => c.action), ['allow', 'allow', 'pay']);
       expect(wallet.calls.last.data, reading ? PassCalls.depositCall(terms, member.id, cost) : PassCalls.buyCall(terms, member.id, n, cost));
       expect(wallet.calls.last.contract, terms.contract);
-      expect(find.textContaining('Paid. The circle opens'), findsOneWidget);
+      expect(find.textContaining('Payment submitted.'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await settle(tester);
+      expect(find.text('Access updated.'), findsOneWidget);
     });
   }
+
+  testWidgets('invites distinguish signed prices, a link awaiting terms, free access and a store build', (tester) async {
+    circles.signerOverride = KeysSigner(member);
+    Widget invite(Circle c) => CircleInviteCard(invite: CircleInvite(c, 'Rae', DateTime.now()), onJoin: () {}, onLater: () {});
+    const cost = '30 days for 2 Stardust · 0.25 Stardust a post';
+    await show(tester, invite(circle));
+    expect(find.text(cost), findsOneWidget);
+    expect(find.textContaining('Joining does not spend Stardust.'), findsOneWidget);
+    expect(PaidAccess.instance.heldUntil(terms, member.id), isNull);
+    await show(tester, invite(Circle.fromLink(circle.link)!));
+    expect(find.text('Access terms will appear after you join.'), findsOneWidget);
+    circles.signerOverride = KeysSigner(owner);
+    await show(tester, invite(circle));
+    expect(find.text('You have free access'), findsOneWidget);
+    StoreBuild.testAs(true);
+    circles.signerOverride = KeysSigner(member);
+    await show(tester, invite(circle));
+    expect(find.textContaining('Stardust'), findsNothing);
+    expect(wallet.calls, isEmpty);
+  });
+
+  testWidgets('pending invites can be saved and dismissed from My access on a narrow phone', (tester) async {
+    circles.signerOverride = KeysSigner(member);
+    circles.all = [];
+    circles.invites = [CircleInvite(circle, 'Rae', DateTime.now())];
+    await pumpScreen(tester, await loadSheet(tester), const MyAccessPage(), AppState(), size: const Size(320, 640), direction: TextDirection.rtl);
+    expect(find.text('Invites · 1'), findsOneWidget);
+    await tap(tester, 'circle-invite-later-${circle.seed}');
+    expect(circles.invites.single.later, isTrue);
+    expect(find.textContaining('0.25 Stardust a post'), findsOneWidget);
+    await tap(tester, 'circle-invite-dismiss-${circle.seed}');
+    expect(circles.invites, isEmpty);
+    expect(circles.all, isEmpty);
+    expect(wallet.calls, isEmpty);
+  });
+
+  testWidgets('every paid receipt updates the composer, including the last post, while announcements stay free', (tester) async {
+    asMember();
+    await show(tester, composer());
+    expect(find.text('3 days left · 0.25 Stardust a post · 2 posts left'), findsOneWidget);
+    expect(find.text('Write a reply'), findsOneWidget);
+    for (final id in ['first', 'last']) {
+      expect(PaidPosts.instance.next(terms, member.id, id, wallet.account.address, wallet.account.signDigest), isNotNull);
+      await settle(tester);
+      expect(find.textContaining(id == 'first' ? '1 post left' : '0 posts left'), findsOneWidget);
+    }
+    expect(find.text('Write a reply'), findsNothing);
+    await show(tester, composer(news: true));
+    expect(find.textContaining('Announcement replies are free.'), findsOneWidget);
+    expect(find.text('Write a reply'), findsOneWidget);
+    expect(wallet.calls, isEmpty);
+  });
+
+  testWidgets('expired access, a lifetime pass and store restrictions change the composer without a payment', (tester) async {
+    asMember(until: now - 1);
+    await show(tester, composer());
+    expect(find.text('Pass expired'), findsOneWidget);
+    expect(find.text('Write a reply'), findsNothing);
+    StoreBuild.testAs(true);
+    await show(tester, composer());
+    expect(key('circle-access-indicator'), findsNothing);
+    expect(find.text('You do not have access to this circle.'), findsOneWidget);
+    StoreBuild.testAs(false);
+    PaidAccess.instance.hold(terms, member.id, until: -1);
+    await settle(tester);
+    expect(find.textContaining('Lifetime pass'), findsOneWidget);
+    expect(find.text('Write a reply'), findsOneWidget);
+    expect(wallet.calls, isEmpty);
+  });
+
+  testWidgets('My access filters expiring passes and opens extensions and top-ups together on a phone', (tester) async {
+    asMember();
+    await pumpScreen(tester, await loadSheet(tester), const MyAccessPage(), AppState(), size: const Size(390, 844));
+    expect(find.text('Needs attention · 1'), findsOneWidget);
+    await tap(tester, 'access-filter-invites');
+    expect(find.text('No pending invites.'), findsOneWidget);
+    await tap(tester, 'access-filter-attention');
+    await tap(tester, 'member-pass-${circle.seed}');
+    expect(find.text('Extend pass'), findsOneWidget);
+    expect(key('paid-buy-1'), findsOneWidget);
+    expect(key('paid-deposit-10'), findsOneWidget);
+    expect(wallet.calls, isEmpty);
+  });
+
+  testWidgets('an offline pass stays unknown and offers a retry rather than a second purchase', (tester) async {
+    asMember();
+    PaidAccess.instance.dispose();
+    PaidAccess.instance = PaidAccess(clock: () => now * 1000, call: (_, _, _) async => throw StateError('offline'));
+    PaidPosts.instance = PaidPosts();
+    await pumpScreen(tester, await loadSheet(tester), MemberPassPage(seed: circle.seed), AppState());
+    expect(find.text('Checking pass…'), findsWidgets);
+    expect(key('paid-buy-1'), findsNothing);
+    await tester.tap(find.text('Refresh access'));
+    await settle(tester);
+    expect(find.textContaining('Could not check access'), findsOneWidget);
+    expect(wallet.calls, isEmpty);
+  });
+
+  testWidgets('unverified terms never offer a purchase and a changed post price never offers a send', (tester) async {
+    asMember(postPrice: unit);
+    await show(tester, composer());
+    expect(find.textContaining('Price changed'), findsOneWidget);
+    expect(find.text('Write a reply'), findsNothing);
+    await tap(tester, 'circle-access-indicator');
+    expect(find.textContaining('Refresh access before paying'), findsOneWidget);
+    expect(key('paid-deposit-10'), findsNothing);
+    expect(key('paid-buy-1'), findsNothing);
+    circle = circle.copyWith(
+      manifest: circle.manifest.next(
+        extra: {
+          'pay': {...terms.toJson(), 'd': 2},
+        },
+      ),
+    );
+    circles.all = [circle];
+    await show(tester, CircleInviteTerms(invite: CircleInvite(circle, 'Rae', DateTime.now())));
+    expect(find.text('Access terms could not be verified.'), findsOneWidget);
+    expect(wallet.calls, isEmpty);
+  });
+
+  testWidgets('a free exception removes the cost and leaves the composer available with no wallet', (tester) async {
+    asMember(until: 0, remaining: 0);
+    circle = circle.copyWith(
+      manifest: circle.manifest.next(
+        extra: {
+          ...circle.manifest.extra,
+          'pc': [member.id],
+        },
+      ),
+    );
+    circles.all = [circle];
+    wallet.connected = false;
+    await show(tester, composer());
+    expect(find.text('Write a reply'), findsOneWidget);
+    expect(key('circle-access-indicator'), findsNothing);
+    expect(wallet.calls, isEmpty);
+  });
+
+  testWidgets('preview follows the draft, cancellation and discard leave saved prices alone', (tester) async {
+    await show(tester, CirclePaidSection(circle: circle));
+    await tap(tester, 'circle-paid-once');
+    await enter(tester, 'price', '4.5');
+    expect(find.textContaining('4.5 Stardust, for life'), findsOneWidget);
+    await tap(tester, 'circle-paid-save');
+    await tester.tap(find.text('Cancel').last);
+    await settle(tester);
+    await tap(tester, 'circle-paid-discard');
+    expect(find.textContaining('30 days for 2 Stardust'), findsOneWidget);
+    expect(key('circle-paid-days'), findsOneWidget);
+    expect(circles.bySeed(circle.seed)!.manifest.pay, terms);
+    expect(wallet.calls, isEmpty);
+  });
 
   testWidgets('a post balance distinguishes open, cooling down and claimable amounts', (tester) async {
     circles.signerOverride = KeysSigner(member);

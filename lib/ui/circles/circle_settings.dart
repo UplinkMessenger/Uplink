@@ -20,6 +20,7 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../platform_info.dart';
+import '../../store_build.dart';
 import '../../plugins/pack/pack_plugin.dart' show PackPlugin;
 import '../../plugins/plugin.dart' show GhostPlugin, PluginScope;
 import '../../plugins/soundboard.dart' show SoundboardPlugin;
@@ -109,7 +110,7 @@ List<CircleSettingsSection> circleSettingsShown(Circle c) => [
     CircleSettingsSection.invite, CircleSettingsSection.welcome,
     CircleSettingsSection.automod, CircleSettingsSection.plugins,
   ])
-    if ((s != CircleSettingsSection.paid || !PlatformInfo.isIOS) &&
+    if ((s != CircleSettingsSection.paid || (!PlatformInfo.isIOS && !StoreBuild.on)) &&
         (_isOwner(c) || Circles.instance.can(c, s.perm) ||
         (s == CircleSettingsSection.overview && Circles.instance.mayRenewKey(c)))) s,
 ];
@@ -499,7 +500,7 @@ class _SectionViews extends StatelessWidget {
             maintainState: true,
             child: GlacierScope(
               attrs: {'settings-section': s.home.name},
-              child: _SectionBody(circle: circle, section: s, qr: qr, onQr: onQr, onOpen: onOpen),
+              child: _SectionBody(circle: circle, section: s, qr: qr, onQr: onQr, onOpen: onOpen, onSelect: onSelect),
             ),
           ),
       ])),
@@ -509,7 +510,8 @@ class _SectionViews extends StatelessWidget {
 
 /// One section's settings.
 class _SectionBody extends StatelessWidget {
-  const _SectionBody({required this.circle, required this.section, required this.qr, required this.onQr, required this.onOpen});
+  const _SectionBody({required this.circle, required this.section, required this.qr, required this.onQr, required this.onOpen, required this.onSelect});
+  final ValueChanged<CircleSettingsSection> onSelect;
   final Circle circle;
   final CircleSettingsSection section;
   final bool qr;
@@ -540,6 +542,7 @@ class _SectionBody extends StatelessWidget {
     final t = context.tokens;
     final circles = Circles.instance;
     final edit = circles.can(c, CirclePerm.circle);
+    final pay = c.manifest.pay;
     final people = circlePeople(c);
     final owner = people.where((p) => p.owner).firstOrNull;
     final gap = SizedBox(height: t.space(4));
@@ -574,6 +577,17 @@ class _SectionBody extends StatelessWidget {
         ]),
       ),
       SizedBox(height: t.space(3)),
+      if (paidCirclesHere && edit && c.manifest.ownerId == circles.signer?.id) ...[
+        SettingRow(
+          key: const ValueKey('overview-manage-pricing'),
+          label: 'Manage pricing',
+          icon: AppIcon(Lucide.ticket, size: 18),
+          hint: Text(pay != null ? payWords(pay) :
+              c.manifest.extra['pay'] == null ? 'Free to read and post'.t : 'Access terms could not be verified.'.t),
+          onPress: () => onSelect(CircleSettingsSection.paid),
+        ),
+        gap,
+      ],
       if (!edit) ...[SettingsCallout(child: Text('Your roles in ${c.name} don\'t let you change it. Whoever has Change the circle can.')), gap],
       if (edit) ...[
         PaneSection(title: 'Circle', children: [

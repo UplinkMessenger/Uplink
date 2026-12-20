@@ -426,6 +426,9 @@ class PaidPosts {
 
   final PaidAccess access;
 
+  /// Only visible balance controls need to redraw when we stamp a post locally.
+  final balanceChanges = ValueNotifier<int>(0);
+
   /// The highest total signed, or seen signed by this identity, by circle tag, wallet and epoch.
   final Map<String, BigInt> _spent = {};
 
@@ -545,6 +548,7 @@ class PaidPosts {
     final total = _spentIn(p, wallet, a) + p.postPrice;
     final r = SpendReceipt.sign(p, me, postId, wallet, a.epoch, total, signHash);
     _spent[_account(p, wallet, a.epoch)] = total;
+    balanceChanges.value++;
     onSpent?.call({for (final e in _spent.entries) e.key: e.value.toString()});
     return r;
   }
@@ -580,6 +584,7 @@ class PaidPosts {
     }
     if (from == me && r.total > (_spent[_account(p, r.wallet, r.epoch)] ?? BigInt.zero)) {
       _spent[_account(p, r.wallet, r.epoch)] = r.total;
+      balanceChanges.value++;
       onSpent?.call({for (final e in _spent.entries) e.key: e.value.toString()});
     }
     return true;
