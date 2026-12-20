@@ -73,6 +73,11 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['customize your tl;dr dashboard'], Lucide.layoutGrid),
+  (['automatic summaries use only'], Lucide.brain),
+  (['tl;dr reuses'], Lucide.gauge),
+  (['phones with desktop summaries'], Lucide.smartphone),
+  (['more of the app is translated'], LucideMore.languages),
   (['the profiler'], Lucide.gauge),
   (['host a relay for several'], Lucide.laptop),
   (['personal tl;dr dashboard'], Lucide.layoutGrid),

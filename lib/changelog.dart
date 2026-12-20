@@ -25,6 +25,13 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.8', '2026-12-19', [
+    'Customize your TL;DR dashboard with ten new widgets, including Needs a reply, Decisions and custom feeds. Filter each widget separately.',
+    'Automatic summaries use only built-in AI. On desktop, you can still choose a downloaded model for summaries. Uplink warns you before you select a larger one.',
+    'TL;DR reuses unchanged summaries and pauses between background requests. Checking progress now lets you choose when to start a weekly catch-up.',
+    'Phones with desktop summaries enabled wait briefly for a matching result, then use built-in phone AI when available. You can remove old model downloads in Settings.',
+    'More of the app is translated across 27 languages, including dashboard controls and summary settings.',
+  ]),
   ReleaseNotes('0.15.7', '2026-12-19', [
     'The profiler now stays off until you enable Performance in Developer settings on this device. If you used it before, turn it back on here to resume profiling.',
   ]),

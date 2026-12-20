@@ -111,6 +111,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     final stale = ai.summarize('$lines cancelled', kind: map, task: ProfileTask.prefetch, wanted: () => wanted);
     final joined = ai.summarize('$lines map', kind: map, task: ProfileTask.map);
+    final weekly = ai.summarize('$lines week', kind: SummaryKind.tldr, task: ProfileTask.week);
     wanted = false;
     expect(await ai.summarize('Manual'), 'Phone result.');
     await tester.pump(SummarySync.desktopGrace - const Duration(seconds: 2, milliseconds: 1));
@@ -118,9 +119,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     expect(await pending, 'Phone result.');
     expect(await joined, 'Phone result.');
+    expect(await weekly, 'Phone result.');
     expect(await stale, isNull);
     expect(await ai.summarize('Next', task: ProfileTask.unread), 'Phone result.');
-    expect(calls, ['Manual', lines, '$lines map', 'Next']);
+    expect(calls, ['Manual', lines, '$lines map', '$lines week', 'Next']);
     await tester.pump(const Duration(seconds: 31));
     final later = ai.summarize('Later', task: ProfileTask.unread);
     await tester.pump(const Duration(seconds: 1));

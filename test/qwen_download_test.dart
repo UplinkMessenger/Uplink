@@ -161,6 +161,19 @@ void main() {
       expect(q.active, QwenModel.qwen35Four);
     });
 
+    test('built-in selections survive launch even with both GGUF files installed', () async {
+      installed(QwenModel.qwen25);
+      installed(QwenModel.qwen35Four);
+      await files.selectFile('${dir.path}/models', '');
+      await files.selectFile('${dir.path}/models', '', summaries: true);
+      final q = Qwen.instance..debugReset();
+      await q.look();
+      expect(q.active, isNull);
+      expect(q.summaryModel, isNull);
+      expect(q.stateOf(QwenModel.qwen25), QwenState.ready);
+      expect(q.stateOf(QwenModel.qwen35Four), QwenState.ready);
+    });
+
     test('Automatic never inherits a heavy reply model or downloads one', () async {
       installed(QwenModel.qwen35Four);
       installed(QwenModel.qwen25);
