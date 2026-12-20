@@ -317,7 +317,7 @@ void main() {
   }
 
   for (final width in [1280.0, 340.0]) {
-    testWidgets('weekly inspector opens on request, keeps progress and retries on a $width screen', (tester) async {
+    testWidgets('weekly digest expands in place, keeps progress and retries on a $width screen', (tester) async {
       Qwen.instance.debugReset();
       final asked = <String>[];
       final retry = Completer<String?>();
@@ -333,7 +333,12 @@ void main() {
         if (input.contains('meteor shower')) return 'Maya says the meteor shower will peak at 2 AM.';
         if (input.contains('photos ready')) return 'Ana asks if the photos from yesterday are ready.';
         if (input.contains('Still on for 7')) return 'Maya found a place by the station and asks if 7 still works.';
-        return 'The group discussed plans for this week.';
+        if (input.contains('I booked the cabin')) return 'Sam booked the cabin for Saturday.';
+        if (input.contains('Pizza at mine')) return 'Sam is hosting pizza night on Friday. You offered to bring drinks.';
+        if (input.contains('Practice moved')) return 'Kit moved band practice to Thursday and asked who has the keys.';
+        if (input.contains('Call me when')) return 'Jo asked you to call when you have a moment.';
+        if (input.contains('Good to see you')) return 'Your friend enjoyed catching up with you.';
+        return 'Sam shared a new playlist.';
       };
       final app = AppState()..setTheme('dark');
       await pumpScreen(tester, await loadSheet(tester), TldrDashboard(clock: () => _now), app,
@@ -350,22 +355,48 @@ void main() {
       await settle(tester);
       expect(panel, findsOneWidget);
       expect(find.text('Weekly catch-up'), findsOneWidget);
-      final badge = find.descendant(of: find.byKey(const ValueKey('week-model')), matching: find.byType(AppIcon));
-      expect(tester.widget<AppIcon>(badge).icon, Lucide.brain);
-      expect(asked.where((s) => s.contains('New playlist')), hasLength(1),reason: '$asked');
-      if (width > 400) {
-        (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/weekly-inspector.png');
-      } else {
-        await tester.tap(find.byKey(const ValueKey('week-row-text:1')));
-        await settle(tester);
-        (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/weekly-phone.png');
-      }
-      expect(find.textContaining('Source messages'), findsOneWidget);
+      final details = find.byKey(const ValueKey('week-progress'));
       final back = find.byKey(const ValueKey('week-back'));
-      if (width < 400) {
-        await tester.tap(back);
-        await settle(tester);
-      }
+      final maya = find.byKey(const ValueKey('week-row-text:1'));
+      final group = find.byKey(const ValueKey('week-row-text:2'));
+      final ana = find.byKey(const ValueKey('week-row-net:telegram:ana'));
+      final sources = find.byKey(const ValueKey('week-messages'));
+      expect(asked.where((s) => s.contains('New playlist')), hasLength(1), reason: '$asked');
+      expect(find.byKey(const ValueKey('week-model')), findsNothing);
+      expect(find.descendant(of: panel, matching: find.text('Night Owls · general')), findsOneWidget);
+      expect(find.descendant(of: maya, matching: find.textContaining('Maya found a place')), findsOneWidget);
+      expect(find.textContaining('Source messages'), findsNothing);
+      (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/digest-$width.png');
+
+      await tester.tap(find.byKey(const ValueKey('week-filter-groups')));
+      await settle(tester);
+      expect(maya, findsNothing);
+      expect(group, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('week-filter-direct')));
+      await settle(tester);
+      expect(ana, findsOneWidget);
+      expect(group, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('week-apps')));
+      await settle(tester);
+      await tester.tap(find.text('Phone').last);
+      await settle(tester);
+      expect(maya, findsOneWidget);
+      expect(ana, findsNothing);
+      expect(group, findsNothing, reason: 'app and type filters apply together');
+      await tester.tap(maya);
+      await settle(tester);
+      expect(find.byKey(const ValueKey('week-open')), findsOneWidget);
+      expect(sources, findsNothing);
+      final reveal = find.textContaining('Source messages');
+      await tester.tap(reveal);
+      await settle(tester);
+      expect(find.descendant(of: sources, matching: find.text('Still on for 7?')), findsOneWidget);
+      (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/sources-$width.png');
+      await tester.tap(maya);
+      await settle(tester);
+      expect(reveal, findsNothing);
+      expect(sources, findsNothing);
+
       await tester.tap(back);
       await settle(tester);
       expect(panel, findsNothing);
@@ -374,9 +405,18 @@ void main() {
       await tester.tap(button);
       await settle(tester);
       expect(phone.lots.length, reads);
+      await tester.tap(details);
+      await settle(tester);
+      final badge = find.descendant(of: find.byKey(const ValueKey('week-model')), matching: find.byType(AppIcon));
+      expect(tester.widget<AppIcon>(badge).icon, Lucide.brain);
+      if (width < 400) {
+        (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/digest-popover.png');
+      }
       await tester.tap(find.byKey(const ValueKey('week-retry')));
       await settle(tester);
       expect(asked.where((s) => s.contains('New playlist')), hasLength(2));
+      expect(find.descendant(of: details, matching: find.byType(TldrSummingCard)), findsOneWidget);
+      (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/digest-active-$width.png');
       await tester.tap(back);
       await settle(tester);
       expect(panel, findsNothing);
@@ -395,6 +435,47 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('digest shows the latest batch first, reveals only its sources and can open the thread', (tester) async {
+    Qwen.instance.debugReset();
+    phone.messages[1] = [
+      for (var i = 23; i > 0; i--)
+        _text(200 + i, '+15551230001', 'Note $i', Duration(minutes: 25 - i), read: false),
+    ];
+    LocalAi.debugCalls = (method, args) async {
+      if (method == 'status') return 'available';
+      if (method != 'summarize') return null;
+      final input = args['text'] as String;
+      return input.contains('Note 23') ? 'Latest update from Maya.' : 'Earlier updates.';
+    };
+    await open(tester, choices: {tldrChoice: 'on'}, direction: TextDirection.rtl);
+    await tester.tap(find.byKey(const ValueKey('tldr-week')));
+    await settle(tester);
+    final row = find.byKey(const ValueKey('week-row-text:1'));
+    await _advanceSummary(tester);
+    expect(row, findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('Latest update from Maya.')), findsOneWidget);
+    await tester.tap(row);
+    await settle(tester);
+    final latest = find.text('Source messages 21–23 of 23');
+    final earlier = find.text('Source messages 1–20 of 23');
+    expect(tester.getTopLeft(latest).dy, lessThan(tester.getTopLeft(earlier).dy));
+    final sources = find.byKey(const ValueKey('week-messages'));
+    await tester.tap(latest);
+    await settle(tester);
+    expect(find.descendant(of: sources, matching: find.text('Note 23')), findsOneWidget);
+    expect(find.descendant(of: sources, matching: find.text('Note 20')), findsNothing);
+    await tester.tap(earlier);
+    await settle(tester);
+    expect(sources, findsOneWidget);
+    expect(find.descendant(of: sources, matching: find.text('Note 20')), findsOneWidget);
+    expect(find.descendant(of: sources, matching: find.text('Note 23')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('week-open')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('week-inspector')), findsNothing);
+    expect(tester.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 1);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('the dashboard starts on, and its switch persists both choices', (tester) async {
     final state = await open(tester);
@@ -1090,6 +1171,8 @@ void main() {
     await settle(tester);
     expect(find.byKey(const ValueKey('week-inspector')), findsOneWidget);
     // Stop the separate weekly scan. The daily job must keep running.
+    await tester.tap(find.byKey(const ValueKey('week-progress')));
+    await settle(tester);
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('week-retry')), matching: find.text('Stop')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('week-back')));

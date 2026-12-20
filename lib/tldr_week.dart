@@ -344,6 +344,7 @@ class _WeekSources {
             count: lines.length,
             last: lines.last.at,
             opens: v,
+            people: [Person(address: 'space:${v.seed}', name: v.name)],
             circle: circle,
           ),
           'Uplink',
@@ -507,7 +508,8 @@ class _WeekSources {
     for (final c in chats.values) {
       if (!active()) return;
       if (!allowed(c)) continue;
-      final place = locations[c.id] ?? ws?.workspaceOf(c.id)?.name ?? (c.group ? 'Group'.t : 'Direct message'.t);
+      final workspace = locations[c.id] ?? ws?.workspaceOf(c.id)?.name;
+      final place = workspace ?? (c.group ? 'Group'.t : 'Direct message'.t);
       final label = '${n.name} · $place · ${c.title}';
       final held = n.shownMessages(c.id);
       // Discord's directory knows the last message date in private chats.
@@ -597,12 +599,13 @@ class _WeekSources {
               key: 'net:${n.id}:${c.id}${root == null ? '' : ':thread:$root'}',
               kind: c.group ? TldrKind.chat : TldrKind.dm,
               title: title,
-              where: place,
+              where: workspace,
               lines: lines,
               count: lines.length,
               last: lines.last.at,
               opens: c,
               network: n,
+              people: [Person(address: '${c.network}:${c.id}', name: c.title, photo: c.avatar)],
               message: helper == null ? null : rows.last,
             ),
             n.name,

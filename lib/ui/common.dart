@@ -1025,6 +1025,15 @@ const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+/// Compact calendar interval for a digest, including both years across New Year.
+String shortDateRange(DateTime from, DateTime until) {
+  final years = from.year != until.year;
+  final start = '${_months[from.month - 1]} ${from.day}';
+  final end = '${_months[until.month - 1]} ${until.day}';
+  if (years) return '$start, ${from.year} – $end, ${until.year}';
+  return '$start – ${from.month == until.month ? until.day : end}';
+}
+
 /// The time of day on a twelve-hour clock: 9:05 AM.
 String clock(DateTime d) {
   final h = d.hour % 12 == 0 ? 12 : d.hour % 12;

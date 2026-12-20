@@ -1,429 +1,429 @@
 part of 'tldr_dashboard.dart';
 
-/// One source inspector for the selected conversation. Only visible rows and
-/// the selected batch are built, even with thousands of messages in the week.
+enum _WeekFilter { all, direct, groups }
+
+/// The digest shares the dashboard's scan. Filtering and opening sources only
+/// change the view, never the scan or the conversations' read state.
 class _WeekView extends StatefulWidget {
   const _WeekView({required this.week, required this.back, required this.open});
   final TldrWeek week;
   final VoidCallback back;
   final ValueChanged<TldrCard> open;
+
   @override
   State<_WeekView> createState() => _WeekViewState();
 }
 
 class _WeekViewState extends State<_WeekView> {
-  String? picked, source;
-  TldrKind? kind;
-  bool showGaps = false;
-  int batch = 0;
   TldrWeek get week => widget.week;
-  void _filter(BuildContext context) {
-    void apply({String? network, TldrKind? type}) => setState(() {
-      source = network;
-      kind = type;
-      picked = null;
-      batch = 0;
+  _WeekFilter kind = _WeekFilter.all;
+  String? source;
+  WeekChat? expanded;
+  WeekBatch? messages;
+  bool progressOpen = false;
+  bool showGaps = false;
+
+  void _select(WeekChat? chat) {
+    expanded = chat;
+    messages = null;
+  }
+
+  void _filterApps(BuildContext context) {
+    void apply(String? next) => setState(() {
+      source = next;
+      _select(null);
     });
-    showChoices(
-      context,
-      title: 'Conversations'.t,
-      choices: [
-        Choice('All conversations'.t, Lucide.listFilter, () => apply(), selected: source == null && kind == null),
-        Choice('Direct messages'.t, Lucide.messageSquare, () => apply(type: TldrKind.dm), selected: kind == TldrKind.dm),
-        Choice('Groups and channels'.t, Lucide.users, () => apply(type: TldrKind.chat), selected: kind == TldrKind.chat),
-        for (final name in week.chats.map((c) => c.source).toSet())
-          Choice(name, Lucide.messageSquare, () => apply(network: name), selected: name == source),
-      ],
-    );
+
+    final names = week.chats.map((c) => c.source).toSet().toList()..sort();
+    showChoices(context, title: 'All apps'.t, choices: [
+      Choice('All apps'.t, Lucide.listFilter, () => apply(null), selected: source == null),
+      for (final name in names)
+        Choice(name, Lucide.messageSquare, () => apply(name), selected: name == source),
+    ]);
+  }
+
+  void _retry() {
+    setState(() {
+      progressOpen = showGaps = false;
+      if (!week.running) {
+        _select(null);
+        kind = _WeekFilter.all;
+        source = null;
+      }
+    });
+    if (week.running) {
+      week.stop();
+    } else {
+      unawaited(week.scan(refresh: true));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return ColoredBox(
-      color: t.color('glacier-bg'),
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final wide = box.maxWidth >= 720;
-            final pad = wide ? 24.0 : 12.0;
-            return ListenableBuilder(
-              listenable: week,
-              builder: (context, _) {
-                final enabled = Summaries.chosen(week.app);
-                final rows = week.chats
-                    .where((c) => source != null ? c.source == source : kind == null || (c.card.kind == TldrKind.dm) == (kind == TldrKind.dm))
-                    .toList();
-                final chat = rows.where((c) => c.card.key == picked).firstOrNull ?? (wide ? rows.firstOrNull : null);
-                final count = rows.fold(0, (n, c) => n + c.card.count);
-                final done = rows.fold(0, (n, c) => n + c.summarized);
-                final accent = _accent(t, TldrKind.circle);
-                final muted = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'));
-                final filter =
-                    source ??
-                    (kind == null
-                        ? 'All conversations'.t
-                        : kind == TldrKind.dm
-                        ? 'Direct messages'.t
-                        : 'Groups and channels'.t);
-                final single = !wide && chat != null && !showGaps;
-                final head = Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        _Action(
-                          key: const ValueKey('week-back'),
-                          icon: showGaps || single ? Lucide.arrowLeft : Lucide.x,
-                          words: showGaps
-                              ? 'Weekly catch-up'.t
-                              : single
-                              ? filter
-                              : 'Close'.t,
-                          onPressed: showGaps
-                              ? () => setState(() => showGaps = false)
-                              : single
-                              ? () => setState(() => picked = null)
-                              : widget.back,
-                        ),
-                        if (!showGaps && enabled)
-                          Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              _Action(icon: Lucide.listFilter, words: filter, onPressed: () => _filter(context)),
-                              _Action(
-                                key: const ValueKey('week-retry'),
-                                icon: week.running ? Lucide.square : Lucide.refreshCw,
-                                words: week.running ? 'Stop'.t : 'Resummarize'.t,
-                                color: accent,
-                                onPressed: week.running
-                                    ? week.stop
-                                    : () {
-                                        setState(() {
-                                          batch = 0;
-                                          picked = null;
-                                          kind = null;
-                                          source = null;
-                                        });
-                                        unawaited(week.scan(refresh: true));
-                                      },
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
-                    if (!single) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        showGaps ? 'Incomplete history'.t : 'Weekly catch-up'.t,
-                        style: pageText(t, t.lenOf('1.625rem'), weight: 'bold', color: t.color('app-ink'), tracking: -.7),
-                      ),
-                      Text('${'Past 7 days'.t}  ·  ${messageWhen(week.from, week.until)} – ${messageWhen(week.until, week.from)}', style: muted),
-                      const SizedBox(height: 12),
-                      if (!showGaps && enabled) ...[
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            Text(
-                              week.collecting
-                                  ? 'Reading history · {n} conversations checked'.tf({'n': week.checked})
-                                  : '{done} of {all} messages summarized · {n} conversations'.tf({'done': done, 'all': count, 'n': rows.length}),
-                              style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink')),
-                            ),
-                            if (week.model.isNotEmpty)
-                              Row(
-                                key: const ValueKey('week-model'),
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  AppIcon(Lucide.brain, size: 16, color: accent, wash: false),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(week.model, style: muted.copyWith(color: accent)),
-                                  ),
-                                ],
-                              ),
-                          ],
-                        ),
-                        if (!week.collecting && count > 0)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Container(
-                              height: 4,
-                              alignment: AlignmentDirectional.centerStart,
-                              color: t.color('app-rule'),
-                              child: FractionallySizedBox(
-                                widthFactor: done / count,
-                                child: ColoredBox(color: accent, child: const SizedBox.expand()),
-                              ),
-                            ),
-                          ),
-                        if (week.running && week.current.isNotEmpty)
-                          Text(ownWords(week.current), maxLines: 1, overflow: TextOverflow.ellipsis, style: muted),
-                        if (week.stopped) Text('Stopped. Resummarize to check the full week.'.t, style: muted),
-                        if (Qwen.instance.summaryFailure case final failure?)
-                          Text(failure.t, style: muted.copyWith(color: _accent(t, TldrKind.chat)))
-                        else if (week.unavailable && count > done)
-                          Text('Local AI is unavailable. Matching desktop summaries and source messages are shown.'.t, style: muted),
-                        if (week.gaps.isNotEmpty)
-                          Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: _Action(
-                              icon: Lucide.circleAlert,
-                              words: 'Incomplete history · {n} sources'.tf({'n': week.gaps.length}),
-                              color: _accent(t, TldrKind.chat),
-                              onPressed: () => setState(() => showGaps = true),
-                            ),
-                          ),
-                      ],
-                    ],
-                    const SizedBox(height: 12),
-                  ],
-                );
-                final list = ListView.builder(
-                  key: ValueKey(('week-list', filter)),
-                  primary: false,
-                  itemCount: rows.length,
-                  itemBuilder: (context, i) {
-                    final c = rows[i];
-                    final selected = c == chat;
-                    return GlacierPressable(
-                      key: ValueKey('week-row-${c.card.key}'),
-                      onPressed: () => setState(() {
-                        picked = c.card.key;
-                        batch = 0;
-                      }),
-                      semanticLabel: c.card.title,
-                      selected: selected,
-                      builder: (context, state) => Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? accent.withValues(alpha: .14)
-                              : state.hovered || state.focused
-                              ? accent.withValues(alpha: .07)
-                              : null,
-                          border: Border(
-                            bottom: BorderSide(color: t.color('app-rule')),
-                            left: BorderSide(width: 3, color: selected ? accent : const Color(0x00000000)),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                if (c.card.network case final n?)
-                                  inboxMark(n, size: 16, badge: true)
-                                else
-                                  AppIcon(Lucide.messageSquare, size: 16, color: accent, wash: false),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    ownWords(c.card.title),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink')),
-                                  ),
-                                ),
-                                if (!wide) AppIcon(Lucide.chevronRight, size: 16, color: t.color('app-ink-3'), wash: false),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text('${c.source} · ${ownWords(c.location)}', style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            Text(
-                              [
-                                if (!week.collecting && c.summarized != c.card.count)
-                                  '{done} of {n} summarized'.tf({'done': c.summarized, 'n': c.card.count})
-                                else
-                                  _messages(c.card.count),
-                                listWhen(c.card.last, week.until),
-                              ].join(' · '),
-                              style: muted,
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                );
-                final detail = chat == null ? null : _detail(context, chat);
-                Widget body;
-                if (!enabled) {
-                  body = Center(child: Text('Turn on summaries in Settings → Messages → Summaries.'.t, style: muted));
-                } else if (showGaps) {
-                  final gaps = week.gaps.toList();
-                  body = ListView.builder(
-                    itemCount: gaps.length + 1,
-                    itemBuilder: (context, i) => Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Text(
-                        i == 0 ? 'Some sources could not return their full history. Resummarize to retry.'.t : ownWords(gaps[i - 1]),
-                        style: muted,
-                      ),
-                    ),
-                  );
-                } else if (rows.isEmpty) {
-                  body = Center(
-                    child: Text(week.collecting ? 'Checking connected accounts…'.t : 'No messages found for this selection.'.t, style: muted),
-                  );
-                } else if (wide) {
-                  body = Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(flex: 36, child: list),
-                      Container(width: 1, color: t.color('app-rule')),
-                      Expanded(flex: 64, child: detail!),
-                    ],
-                  );
-                } else {
-                  body = detail ?? list;
-                }
-                return Padding(
-                  padding: EdgeInsets.all(pad),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1200),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          ConstrainedBox(
-                            constraints: BoxConstraints(maxHeight: math.max(48, box.maxHeight * .49)),
-                            child: SingleChildScrollView(primary: false, child: head),
-                          ),
-                          Expanded(
-                            child: Container(
-                              clipBehavior: Clip.antiAlias,
-                              decoration: BoxDecoration(
-                                border: Border.all(color: t.color('app-rule')),
-                                borderRadius: BorderRadius.circular(12),
-                                color: t.color('app-paper-2'),
-                              ),
-                              child: body,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            );
-          },
+    return LayoutBuilder(builder: (context, box) {
+      final compact = box.maxWidth < 500;
+      final pad = compact ? 14.0 : 24.0;
+      return ListenableBuilder(listenable: week, builder: (context, _) {
+        final enabled = Summaries.chosen(week.app);
+        final rows = week.chats.where((chat) {
+          if (source != null && source != chat.source) return false;
+          final direct = chat.card.kind == TldrKind.dm;
+          return switch (kind) {
+            _WeekFilter.all => true,
+            _WeekFilter.direct => direct,
+            _WeekFilter.groups => !direct,
+          };
+        }).toList();
+        final title = Text('Weekly catch-up'.t,
+          style: pageText(t, t.lenOf(compact ? '1.125rem' : '1.25rem'), weight: 'bold', color: t.color('app-ink'), tracking: -.6));
+        final dates = Text(shortDateRange(week.from, week.until),
+          style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')));
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(pad, compact ? 12 : 18, pad - 8, 10),
+            child: Row(children: [
+              Expanded(child: Semantics(header: true, child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 3,
+                children: [title, dates],
+              ))),
+              if (enabled) ...[
+                const SizedBox(width: 6),
+                _progress(context, compact),
+              ],
+              IconTap(key: const ValueKey('week-back'), icon: Lucide.x, box: 40, size: 19,
+                label: 'Close'.t, onPressed: widget.back),
+            ]),
+          ),
+          if (enabled) _filters(context, compact, pad),
+          Expanded(child: !enabled || rows.isEmpty
+              ? Center(child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: pad),
+                  child: Text(!enabled
+                    ? 'Turn on summaries in Settings → Messages → Summaries.'.t
+                    : week.collecting ? 'Checking connected accounts…'.t : 'No messages found for this selection.'.t,
+                    textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+                ))
+              : _list(rows, compact, pad)),
+        ]);
+      });
+    });
+  }
+
+  Widget _filters(BuildContext context, bool compact, double pad) {
+    final t = context.tokens;
+    final accent = _accent(t, TldrKind.circle);
+    Widget tab(_WeekFilter filter, String label) {
+      final selected = filter == kind;
+      return GlacierPressable(
+        key: ValueKey('week-filter-${filter.name}'),
+        selected: selected,
+        onPressed: () => setState(() {
+          kind = filter;
+          _select(null);
+        }),
+        builder: (context, state) => Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: state.focused ? accent.withValues(alpha: .12) : null,
+            border: Border(bottom: BorderSide(width: 2, color: selected ? accent : const Color(0x00000000))),
+          ),
+          child: Text(label, style: pageText(t, t.fontSize(compact ? 'xs' : 'sm'),
+            weight: selected ? 'semibold' : 'medium', color: t.color(selected || state.hovered ? 'app-ink' : 'app-ink-3'))),
         ),
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.color('app-rule')))),
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(start: pad, end: pad - 8),
+        child: Row(children: [
+          Expanded(child: SingleChildScrollView(
+            primary: false,
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              tab(_WeekFilter.all, 'All'.t),
+              SizedBox(width: compact ? 14 : 22),
+              tab(_WeekFilter.direct, compact ? 'Direct'.t : 'Direct messages'.t),
+              SizedBox(width: compact ? 14 : 22),
+              tab(_WeekFilter.groups, 'Groups'.t),
+            ]),
+          )),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: compact ? 110 : 190),
+            child: Builder(builder: (anchor) => _Action(
+              key: const ValueKey('week-apps'), icon: Lucide.listFilter, words: source ?? 'All apps'.t,
+              color: source == null ? null : accent, onPressed: () => _filterApps(anchor),
+            )),
+          ),
+        ]),
       ),
     );
   }
 
-  Widget _detail(BuildContext context, WeekChat chat) {
+  /// The percent always describes the full scan, even with a filter selected.
+  Widget _progress(BuildContext context, bool compact) {
+    final t = context.tokens;
+    final accent = _accent(t, TldrKind.circle);
+    final total = week.collecting ? 0 : week.total;
+    final done = total == 0 ? 0 : week.summarized;
+    final share = total == 0 ? 0.0 : done / total;
+    final percent = total == 0 ? null : '${done == total ? 100 : (share * 100).round().clamp(0, 99)}%';
+    final issue = week.gaps.isNotEmpty || Qwen.instance.summaryFailure != null || week.unavailable && done < total;
+    final label = week.collecting ? 'Reading history…'.t
+        : week.running ? 'Summarizing'.t
+        : week.stopped ? 'Stopped'.t : 'Progress'.t;
+    final status = [label, ?percent].join('  ');
+    return GlacierPopover(
+      placement: Placement.bottomEnd,
+      showArrow: false,
+      open: progressOpen,
+      onOpenChange: (open) => setState(() {
+        progressOpen = open;
+        if (!open) showGaps = false;
+      }),
+      minWidth: 0,
+      maxWidth: math.min(348, MediaQuery.sizeOf(context).width - 24),
+      padding: EdgeInsets.zero,
+      ariaLabel: 'Summary progress'.t,
+      trigger: (context, trigger) => GlacierPressable(
+        key: const ValueKey('week-progress'),
+        semanticLabel: '${'Summary progress'.t} · $status',
+        onPressed: trigger.toggle,
+        builder: (context, state) {
+          final hot = state.hovered || state.focused || state.pressed || progressOpen;
+          if (week.running) {
+            return SizedBox(width: compact ? 82 : 166, child: TldrSummingCard(
+              words: compact ? percent ?? '…' : label,
+              count: compact ? null : percent,
+              share: share,
+              highlighted: hot,
+            ));
+          }
+          final ink = issue ? _accent(t, TldrKind.chat) : accent;
+          return Container(
+            constraints: BoxConstraints(minHeight: 36, maxWidth: compact ? 96 : 180),
+            decoration: BoxDecoration(color: ink.withValues(alpha: hot ? .17 : .09), borderRadius: BorderRadius.circular(8)),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              AppIcon(issue ? Lucide.circleAlert : Lucide.brain, size: 16, color: ink, wash: false),
+              const SizedBox(width: 6),
+              Flexible(child: Text(compact ? percent ?? label : status, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: ink))),
+            ]),
+          );
+        },
+      ),
+      child: _progressPanel(context, total, done, share),
+    );
+  }
+
+  Widget _progressPanel(BuildContext context, int total, int done, double share) {
+    final t = context.tokens;
+    final muted = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'));
+    final accent = _accent(t, TldrKind.circle);
+    final warning = _accent(t, TldrKind.chat);
+    return SingleChildScrollView(
+      primary: false,
+      padding: const EdgeInsets.all(16),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Summary progress'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
+        const SizedBox(height: 8),
+        Text(week.collecting
+          ? 'Reading history · {n} conversations checked'.tf({'n': week.checked})
+          : '{done} of {all} messages summarized · {n} conversations'.tf({'done': done, 'all': total, 'n': week.chats.length}),
+          style: muted.copyWith(color: t.color('app-ink-2'))),
+        if (total > 0) ...[
+          const SizedBox(height: 8),
+          Container(height: 4, alignment: AlignmentDirectional.centerStart, color: t.color('app-rule'),
+            child: FractionallySizedBox(widthFactor: share, child: ColoredBox(color: accent, child: const SizedBox.expand()))),
+        ],
+        const SizedBox(height: 10),
+        if (week.running && week.current.isNotEmpty)
+          Text(ownWords(week.current), maxLines: 3, overflow: TextOverflow.ellipsis, style: muted),
+        if (week.stopped) Text('Stopped. Resummarize to check the full week.'.t, style: muted),
+        if (Qwen.instance.summaryFailure case final failure?)
+          Text(failure.t, style: muted.copyWith(color: warning))
+        else if (week.unavailable && total > done)
+          Text('Local AI is unavailable. Matching desktop summaries and source messages are shown.'.t, style: muted),
+        if (week.gaps.isNotEmpty) ...[
+          _Action(icon: Lucide.circleAlert, words: 'Incomplete history · {n} sources'.tf({'n': week.gaps.length}),
+            color: warning, onPressed: () => setState(() => showGaps = !showGaps)),
+          if (showGaps) ...[
+            Text('Some sources could not return their full history. Resummarize to retry.'.t, style: muted),
+            for (final gap in week.gaps) Text(ownWords(gap), style: muted),
+          ],
+        ],
+        const SizedBox(height: 8),
+        Row(children: [
+          if (week.model.isNotEmpty)
+            Expanded(child: Row(key: const ValueKey('week-model'), children: [
+              AppIcon(Lucide.brain, size: 16, color: accent, wash: false),
+              const SizedBox(width: 6),
+              Flexible(child: Text(week.model, style: muted)),
+            ]))
+          else const Spacer(),
+          Flexible(child: _Action(
+            key: const ValueKey('week-retry'), icon: week.running ? Lucide.square : Lucide.refreshCw,
+            words: week.running ? 'Stop'.t : 'Resummarize'.t, color: accent, onPressed: _retry,
+          )),
+        ]),
+      ]),
+    );
+  }
+
+  /// Interleave the expanded conversation's batches with the other headers.
+  /// A long thread still builds only visible batches and one set of sources.
+  Widget _list(List<WeekChat> rows, bool compact, double pad) {
+    final selected = expanded;
+    final index = selected == null ? -1 : rows.indexOf(selected);
+    final parts = index < 0 ? 0 : rows[index].batches.length;
+    return ListView.builder(
+      key: ValueKey(('week-list', kind, source)),
+      primary: false,
+      padding: EdgeInsets.symmetric(horizontal: pad),
+      itemCount: rows.length + parts,
+      itemBuilder: (context, i) {
+        if (i > index && i <= index + parts) {
+          final chat = rows[index];
+          return _part(context, chat, chat.batches[parts - (i - index)], compact);
+        }
+        final row = i > index ? i - parts : i;
+        final chat = rows[row];
+        return _conversation(context, chat, compact, row == 0);
+      },
+    );
+  }
+
+  String _fallback(WeekBatch batch) => batch.attempted
+      ? 'No AI summary for these messages.'.t
+      : week.running ? 'Waiting for summary…'.t : 'Not summarized'.t;
+
+  Widget _conversation(BuildContext context, WeekChat chat, bool compact, bool first) {
     final t = context.tokens;
     final card = chat.card;
-    final index = batch.clamp(0, chat.batches.length - 1);
-    final b = chat.batches[index];
-    final text = b.summary;
-    final grey = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'));
-    final ink = t.color('app-ink');
-    final accent = _accent(t, TldrKind.circle);
-    final a = b.lines.first.at, z = b.lines.last.at;
-    final authors = {
-      for (final m in b.lines)
-        if (m.who.isNotEmpty) m.mine ? 'You'.t : ownWords(m.who),
-    };
-    final range = [messageWhen(a, week.until), if (a != z) messageWhen(z, week.until)].join(' – ');
-    return ListView(
-      key: ValueKey((card.key, index)),
-      primary: false,
-      padding: const EdgeInsets.all(18),
-      children: [
-        Text([chat.source, ownWords(chat.location)].join(' / '), style: grey.copyWith(color: accent)),
-        const SizedBox(height: 6),
-        Text(
-          ownWords(card.title),
-          style: pageText(t, t.fontSize('lg'), weight: 'bold', color: ink),
-        ),
-        if (chat.batches.length > 1)
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              IconTap(
-                key: const ValueKey('week-prev'),
-                icon: Lucide.chevronLeft,
-                label: 'Previous summary'.t,
-                onPressed: index > 0 ? () => setState(() => batch = index - 1) : null,
-              ),
-              Text('Part {i} of {n}'.tf({'i': index + 1, 'n': chat.batches.length}), style: grey),
-              IconTap(
-                key: const ValueKey('week-next'),
-                icon: Lucide.chevronRight,
-                label: 'Next summary'.t,
-                onPressed: index < chat.batches.length - 1 ? () => setState(() => batch = index + 1) : null,
-              ),
-            ],
-          ),
-        const SizedBox(height: 10),
-        Text(
-          text != null
-              ? ownWords(text)
-              : b.attempted
-              ? 'No AI summary for these messages.'.t
-              : week.running
-              ? 'Waiting for summary…'.t
-              : 'Not summarized'.t,
-          key: const ValueKey('week-summary'),
-          style: pageText(t, t.lenOf('1rem'), weight: 'medium', height: 1.4, color: text == null ? t.color('app-ink-3') : ink),
-        ),
-        const SizedBox(height: 10),
-        Text([if (b.desktop) 'From desktop'.t, range, if (authors.isNotEmpty) authors.join(', ')].join(' · '), style: grey),
-        const SizedBox(height: 14),
-        Container(height: 1, color: t.color('app-rule')),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              'Source messages {start}–{end} of {n}'.tf({'start': b.first + 1, 'end': b.last + 1, 'n': card.count}),
-              style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink),
+    final open = expanded == chat;
+    final muted = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'));
+    final preview = chat.batches.reversed.where((b) => b.summary != null).firstOrNull;
+    final workspace = card.circle?.name ?? card.where;
+    final title = workspace == null ? card.title : '$workspace · ${card.title}';
+    final details = [
+      chat.source,
+      if (open && workspace == null && chat.location.isNotEmpty) ownWords(chat.location),
+      if (chat.summarized > 0 && chat.summarized < card.count)
+        '{done} of {n} summarized'.tf({'done': chat.summarized, 'n': card.count})
+      else _messages(card.count),
+      if (!open && preview == null) _fallback(chat.batches.last),
+    ].join(' · ');
+    return DecoratedBox(
+      decoration: BoxDecoration(border: first ? null : Border(top: BorderSide(color: t.color('app-rule')))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Semantics(
+          expanded: open,
+          child: GlacierPressable(
+            key: ValueKey('week-row-${card.key}'),
+            onPressed: () => setState(() => _select(open ? null : chat)),
+            builder: (context, state) => Container(
+              padding: EdgeInsets.only(top: compact ? 13 : 16, bottom: open ? 0 : compact ? 13 : 16),
+              color: state.hovered || state.focused || state.pressed ? t.color('app-paper-2') : null,
+              child: Row(crossAxisAlignment: open ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [
+                if (card.opens is Conversation)
+                  Avatar(
+                    people: card.people, size: compact ? 32 : 38,
+                    badge: AppIcon(chat.source == 'Uplink' ? Lucide.messageSquare : Lucide.smartphone,
+                      size: 13, wash: false, color: t.color('app-ink-2')),
+                  )
+                else
+                  _Face(card: card, size: compact ? 32 : 38),
+                SizedBox(width: compact ? 11 : 14),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Text(ownWords(title), maxLines: open ? null : 1,
+                      overflow: open ? null : TextOverflow.ellipsis,
+                      style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink')))),
+                    const SizedBox(width: 8),
+                    Text(listWhen(card.last, week.until), style: muted),
+                    const SizedBox(width: 6),
+                    AppIcon(open ? Lucide.chevronUp : Lucide.chevronDown, size: 15, color: t.color('app-ink-3'), wash: false),
+                  ]),
+                  if (!open) ...[
+                    const SizedBox(height: 4),
+                    if (preview == null)
+                      Text(details, style: muted)
+                    else
+                      Text(ownWords(preview.summary!), key: ValueKey('week-preview-${card.key}'),
+                        maxLines: compact ? 3 : 2, overflow: TextOverflow.ellipsis,
+                        style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45)),
+                  ],
+                ])),
+              ]),
             ),
-            _Action(icon: Lucide.squareArrowOutUpRight, words: 'Open thread'.t, color: accent, onPressed: () => widget.open(card)),
-          ],
+          ),
         ),
-        for (final m in b.lines)
+        if (open)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Avatar(
-                  people: [Person(address: m.who, name: m.mine ? 'You'.t : m.who)],
-                  size: 30,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            m.mine ? 'You'.t : ownWords(m.who),
-                            style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: m.mine ? accent : ink),
-                          ),
-                          Text(messageWhen(m.at, week.until), style: grey),
-                        ],
-                      ),
-                      Text(ownWords(m.text), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45)),
-                    ],
-                  ),
-                ),
-              ],
+            padding: EdgeInsetsDirectional.only(start: compact ? 0 : 52, bottom: 6),
+            child: Row(children: [
+              Expanded(child: Text(details, style: muted)),
+              _Action(key: const ValueKey('week-open'), icon: Lucide.squareArrowOutUpRight,
+                words: 'Open thread'.t, color: _accent(t, TldrKind.circle), onPressed: () => widget.open(card)),
+            ]),
+          ),
+      ]),
+    );
+  }
+
+  Widget _part(BuildContext context, WeekChat chat, WeekBatch batch, bool compact) {
+    final t = context.tokens;
+    final open = batch == messages;
+    final start = batch.lines.first.at, end = batch.lines.last.at;
+    final time = [messageWhen(start, week.until), if (start != end) messageWhen(end, week.until)].join(' – ');
+    final range = 'Source messages {start}–{end} of {n}'.tf({'start': batch.first + 1, 'end': batch.last + 1, 'n': chat.card.count});
+    final muted = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'));
+    final ink = t.color('app-ink-2');
+    final accent = _accent(t, TldrKind.circle);
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: compact ? 0 : 52),
+      child: Container(
+        padding: const EdgeInsets.only(top: 14, bottom: 8),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: t.color('app-rule')))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text([time, if (batch.desktop) 'From desktop'.t].join(' · '), style: muted),
+          const SizedBox(height: 5),
+          Text(batch.summary == null ? _fallback(batch) : ownWords(batch.summary!),
+            style: pageText(t, t.fontSize('sm'), height: 1.5, color: batch.summary == null ? t.color('app-ink-3') : t.color('app-ink'))),
+          Semantics(
+            expanded: open,
+            child: _Action(
+              key: ObjectKey(batch),
+              icon: open ? Lucide.chevronUp : Lucide.chevronDown,
+              words: range, color: open ? accent : t.color('app-ink-3'),
+              onPressed: () => setState(() => messages = open ? null : batch),
             ),
           ),
-      ],
+          if (open)
+            Container(
+              key: const ValueKey('week-messages'),
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsetsDirectional.only(start: 14),
+              decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(width: 2, color: t.color('app-rule')))),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final m in batch.lines) ...[
+                  Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    Text(m.mine ? 'You'.t : ownWords(m.who), style: muted.copyWith(fontWeight: FontWeight.w600, color: m.mine ? accent : ink)),
+                    Text(messageWhen(m.at, week.until), style: muted),
+                  ]),
+                  const SizedBox(height: 3),
+                  Text(ownWords(m.text), style: pageText(t, t.fontSize('sm'), color: ink, height: 1.45)),
+                  const SizedBox(height: 10),
+                ],
+              ]),
+            ),
+        ]),
+      ),
     );
   }
 }

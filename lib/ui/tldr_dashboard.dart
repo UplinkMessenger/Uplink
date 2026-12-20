@@ -31,7 +31,7 @@ import '../voice/voice.dart' show VoiceChannel;
 import 'circles/circle_face.dart' show spaceKindIcon;
 import 'circles/circle_screen.dart' show CircleRowFace;
 import 'circles/members_drawer.dart' show showMembersDrawer;
-import 'common.dart' show MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, messageWhen, toast;
+import 'common.dart' show MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, messageWhen, shortDateRange, toast;
 import 'inbox_ui.dart' show inboxMark, openInboxChat;
 import 'schedule_ui.dart' show scheduleWhen, showScheduledMessage;
 import 'shell.dart' show AppShell;
@@ -126,7 +126,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
           child: Container(
             key: const ValueKey('week-inspector'),
             clipBehavior: Clip.antiAlias,
-            constraints: BoxConstraints(maxWidth: 1080, maxHeight: math.min(780, size.height * .91)),
+            constraints: BoxConstraints(maxWidth: 780, maxHeight: math.min(760, size.height * .91)),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16), border: Border.all(color: t.color('app-rule')), color: t.color('glacier-bg'),
             ),
