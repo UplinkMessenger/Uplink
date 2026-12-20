@@ -2334,6 +2334,7 @@ class Circles extends ChangeNotifier {
         onSplit: () => unawaited(rotateKey(bySeed(c.seed) ?? c)),
         epochsAfter: (id) => _epochsAfter(c.seed, id),
         onRelay: (from, m) => relays._heardIn(bySeed(c.seed) ?? c, from, m),
+        onReady: relays._roomReady,
         onAsked: (from) => relays._asked(bySeed(c.seed) ?? c, _rooms[c.seed]!, from),
       );
       unawaited(room.open().then((_) => relays.renew()).catchError((_) => 0));
@@ -2531,7 +2532,11 @@ class Circles extends ChangeNotifier {
 ///   one that has it as `sync?` is. These four are sealed with the seed's key, since they are what a device without the
 ///   newest key must read; everything else is sealed with the newest key held ([CircleKeys.seal]).
 class CircleRoom {
-  CircleRoom({required this.circle, required this.route, required this.onManifest, this.onWas, this.onMove, this.onJoined, this.keys, this.signerOf, this.mayHaveKey, this.onOut, this.onSplit, this.epochsAfter, this.onRelay, this.onAsked});
+  CircleRoom({required this.circle, required this.route, required this.onManifest, this.onWas, this.onMove, this.onJoined, this.keys, this.signerOf, this.mayHaveKey, this.onOut, this.onSplit, this.epochsAfter, this.onRelay, this.onAsked, this.onReady});
+
+  /// A first join or a reconnect can unblock queued relay changes.
+  final VoidCallback? onReady;
+  bool get connected => opened && inAt != null && !_dropped;
 
   /// Told a circle relay's offer, grant or withdraw (lib/circles/circle_relays.dart), or such records said again.
   final void Function(String from, Map<String, dynamic> m)? onRelay;
@@ -2657,6 +2662,7 @@ class CircleRoom {
     if (!_in.isCompleted) _in.complete(true);
     inAt = DateTime.now();
     _ask();
+    onReady?.call();
     unawaited(_keysOnComing());
   }
 
@@ -2875,6 +2881,7 @@ class CircleRoom {
       if (!_in.isCompleted) _in.complete(true);
       inAt = DateTime.now();
       _ask();
+      onReady?.call();
       unawaited(_keysOnComing());
     } else if (e.came != null) {
       present.add(e.came!);

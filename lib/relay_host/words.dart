@@ -76,6 +76,7 @@ const directNoneWords = 'Reaching it from anywhere, over Direct, comes with Dire
 
 /// How it stands, in a line.
 String hostStateWords(ManagedRelay h) => switch (h.state) {
+      HostState.off when h.on && h.limits?.wifiOnly == true => 'Waiting for Wi-Fi or Ethernet',
       HostState.off => h.on ? (h.phone ? 'Stopped while the app is put away: it starts again when you come back' : 'Stopped') : 'Off',
       HostState.starting => 'Starting…',
       HostState.up => '${h.connections == 1 ? '1 install connected' : '${h.connections} installs connected'}, of 200',

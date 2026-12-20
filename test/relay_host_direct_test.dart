@@ -21,6 +21,29 @@ void main() {
   setUp(() => w = World(helpers: const [helper]));
   tearDown(() => w.stop());
 
+  test('a quick phone relay waits for Wi-Fi before dialing and keeps Direct closed', () async {
+    final phone = w.install(w.account('hana'), computer: false);
+    await phone.start();
+    var online = false;
+    final host = makeHost(
+      Kept(), phone: true, lan: true, p2p: () => phone.p2p,
+      addresses: () async => online ? ['192.168.1.2'] : [],
+      viaDial: (_) async => throw const SocketException('test link'),
+    );
+    addTearDown(host.shutdown);
+    expect(await host.prepareForCircles(), isNull);
+    await host.setOn(true);
+    expect(host.on, isTrue);
+    expect(host.state, HostState.off);
+    expect(host.hub, isNull);
+    online = true;
+    host.appAway(false);
+    await waitFor(() => host.state == HostState.up, 'start on Wi-Fi');
+    expect(host.lan, isFalse);
+    expect(host.directUrl, isNull);
+    expect(host.limits!.wifiOnly, isTrue);
+  });
+
   test('a host started with Direct off takes the P2p made when Direct is switched on, and names its link helpers from then on', () async {
     final hostDevice = w.install(w.account('hana'), computer: true);
     P2p? current;

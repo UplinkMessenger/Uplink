@@ -19,6 +19,7 @@ import '../relay_host/hosting.dart';
 import '../relay_host/limits.dart';
 import '../relay_host/relay_stats.dart';
 import '../relay_host/words.dart';
+import 'circles/local_relay_switch.dart';
 import 'circles/new_circle.dart' show circlePeople;
 import 'nav_bar.dart' show HoverTip;
 import 'common.dart';
@@ -29,8 +30,8 @@ import 'uplink_relay_section.dart';
 /// Settings › Host Relay (docs/CIRCLE_RELAYS.md, section 1; Matt, 2026-12-06: "a new section in the settings called
 /// "Host Relay" for this with a good UI to follow all traffic configure circles etc"): in place of Settings › Routes ›
 /// Host a relay on this device, on the Mac, Windows, Linux and Android (never an iPhone or a browser, which make no
-/// relay host). It opens on the wizard until the relay is set up ([HostRelayWizard]), and on the dashboard after
-/// ([HostRelayDashboard]). Neither ever shows a member's name or address: a circle's share, never a person's.
+/// relay host). Circle switches start a local relay with defaults. Custom setup opens [HostRelayWizard].
+/// [HostRelayDashboard] shows each circle's usage, never a member's address.
 List<Widget> hostRelayPage(BuildContext context, Object? _) {
   final host = Net.instance.relayHost;
   if (host == null) return const [];
@@ -41,9 +42,10 @@ List<Widget> hostRelayPage(BuildContext context, Object? _) {
 String hostRelaySummary(RelayHosting? host) {
   if (host == null) return '';
   if (!host.setUp) return 'Not set up'.t;
-  if (!host.on) return 'Paused'.t;
+  if (!host.on) return host.circlesChosen.isEmpty && host.circlesOnly ? 'Off'.t : 'Paused'.t;
   final n = host.circlesChosen.length;
-  return host.state == HostState.up ? (n == 0 ? 'Running'.t : 'Running · {n} circles'.tf({'n': n})) : hostStateWords(host).t;
+  if (host.state != HostState.up) return hostStateWords(host).t;
+  return n == 0 ? 'Running'.t : n == 1 ? 'Running · 1 circle'.t : 'Running · {n} circles'.tf({'n': n});
 }
 
 /// The circles this device is in, as the wizard and the dashboard list them.
@@ -58,15 +60,17 @@ List<HostCircle> hostCirclesNow() => [
             members: people.length,
             owner: owner?.name ?? '',
             mine: owner?.me ?? c.mine,
-            rooms: {roomHashOf(c.room), for (final ch in c.channels) ...[roomHashOf(ch.room), roomHashOf(ch.chatRoom)]},
+            rooms: RelayOffers.roomsOf(c),
           );
         }(),
     ];
 
-/// The page: the wizard or the dashboard, once its limits are read.
+/// The page: quick switches, custom setup or the dashboard, once its limits are read.
 class HostRelayPane extends StatefulWidget {
-  const HostRelayPane({super.key, required this.host, this.circles = hostCirclesNow, this.now, this.offers});
+  const HostRelayPane({super.key, required this.host, this.circles = hostCirclesNow, this.now, this.offers, this.standalone = false});
   final ManagedRelay host;
+  /// Uplink Relay has the saved circle names but no account to sign new offers.
+  final bool standalone;
 
   /// What puts the host's choice of circles into the circles; the app's own unless a test gives one.
   final RelayOffers? offers;
@@ -109,16 +113,31 @@ class _HostRelayPaneState extends State<HostRelayPane> {
     }
     final offers = widget.offers ?? RelayOffers.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([widget.host, offers.circles.relays]),
+      listenable: Listenable.merge([widget.host, offers.circles, offers.switching]),
       builder: (context, _) {
         final host = widget.host;
         final circles = widget.circles();
-        // Which rooms are each chosen circle's, so the relay keeps their data under its share: only members know.
-        host.circleRooms({for (final c in circles) if (host.circlesChosen.contains(c.room)) c.room: c.rooms});
         if (host is SharedWithUplinkRelay && (host as SharedWithUplinkRelay).mayHandOver) (host as SharedWithUplinkRelay).noteCircles(circles);
-        // The choice put into the circles themselves: an offer for each turned on, withdrawn for each turned off. After
-        // this frame, as it may say something in a circle's room.
-        if (host.setUp) Future.microtask(() => offers.sync(host)).ignore();
+        // Local choices sync from their action and the app's watcher, even if this page closes.
+        if (host.remote && host.setUp) Future.microtask(() => offers.sync(host)).ignore();
+        if (widget.standalone) {
+          host.circleRooms({for (final c in circles) if (host.circlesChosen.contains(c.room)) c.room: c.rooms});
+        }
+        if (!widget.standalone && !host.setUp && !_again && host is RelayHosting && circles.isNotEmpty) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            _localCircles(host, offers, circles),
+            SizedBox(height: context.tokens.space(5)),
+            PaneSection(children: [
+              SettingRow(
+                key: const ValueKey('host-custom-setup'),
+                icon: const AppIcon(Lucide.slidersHorizontal, size: 18),
+                label: 'Custom setup',
+                hint: const Tr('Choose a drive, set limits or add a pass phrase before starting.'),
+                onPress: () => setState(() => _again = true),
+              ),
+            ]),
+          ]);
+        }
         if (!host.setUp || _again) {
           return HostRelayWizard(
             key: const ValueKey('host-wizard'),
@@ -129,10 +148,50 @@ class _HostRelayPaneState extends State<HostRelayPane> {
             onCancel: _again ? () => setState(() => _again = false) : null,
           );
         }
-        return HostRelayDashboard(key: const ValueKey('host-dashboard'), host: host, circles: circles, now: widget.now, stateOf: (room) => offers.stateOf(host, room), onSetUpAgain: () => setState(() => _again = true));
+        return HostRelayDashboard(
+          key: const ValueKey('host-dashboard'),
+          host: host,
+          circles: circles,
+          offers: widget.standalone ? null : offers,
+          now: widget.now,
+          stateOf: (room) => offers.stateOf(host, room),
+          onSetUpAgain: () => setState(() => _again = true),
+        );
       },
     );
   }
+}
+
+/// Keep the circles in the same order as switches change. A single budget is
+/// divided among them. The numbers below each selection are its own usage.
+Widget _localCircles(RelayHosting host, RelayOffers offers, List<HostCircle> circles, {RelayStats? stats}) {
+  final chosen = host.circlesChosen;
+  final first = stats == null;
+  final paused = !host.on && chosen.isNotEmpty;
+  return PaneSection(
+    title: first ? 'Host a relay on this device'.t : 'Circles',
+    description: Text(first
+        ? 'Help your circles deliver messages and store encrypted files. {limits}'.tf({'limits': quickRelayHint(host.phone)})
+        : paused ? 'Resume the relay to serve the selected circles.'.t : 'These circles share one relay and its limits. Turn a circle off to withdraw your offer.'.t),
+    footer: first ? const Tr('Owners and admins can start right away. Other members need approval from a circle admin.') : null,
+    children: [
+      for (final c in circles)
+        SettingRow(
+          key: ValueKey('host-dash-circle-${_short(c.room)}'),
+          icon: AppIcon(chosen.contains(c.room) ? Lucide.hardDrive : Lucide.users, size: 18),
+          label: c.name,
+          hint: Text(chosen.contains(c.room)
+              ? [
+                  localRelayStatus(host, offers.stateOf(host, c.room)),
+                  if (stats != null && (stats.trafficOf(c.rooms) > 0 || stats.diskOf(c.rooms) > 0))
+                    '{traffic} this month · {disk} kept'.tf({'traffic': sizeWords(stats.trafficOf(c.rooms)), 'disk': sizeWords(stats.diskOf(c.rooms))}),
+                ].join(' · ')
+              : _circleLine(c)),
+          control: LocalRelaySwitch(host: host, offers: offers, room: c.room, name: c.name),
+        ),
+      if (circles.isEmpty) const SettingRow(label: 'Join a circle to offer your relay.'),
+    ],
+  );
 }
 
 // --- sizes, rates and what they hold -------------------------------------------------------------------------------
@@ -720,8 +779,9 @@ class HostSharesBox extends StatelessWidget {
 /// hops; the limits, changed in place; and what happened lately. Then how it is reached (the local network, Direct,
 /// its pass phrase), as Settings › Routes had it.
 class HostRelayDashboard extends StatefulWidget {
-  const HostRelayDashboard({super.key, required this.host, required this.circles, this.now, this.onSetUpAgain, this.reach = true, this.stateOf, this.openUplinkRelay});
+  const HostRelayDashboard({super.key, required this.host, required this.circles, this.offers, this.now, this.onSetUpAgain, this.reach = true, this.stateOf, this.openUplinkRelay});
   final ManagedRelay host;
+  final RelayOffers? offers;
   final List<HostCircle> circles;
   final DateTime Function()? now;
   final VoidCallback? onSetUpAgain;
@@ -783,11 +843,18 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
       valueListenable: host.stats,
       builder: (context, s, _) {
         final away = _shared?.handedAway ?? false;
+        final offers = widget.offers;
+        final local = host is RelayHosting && offers != null;
         final sections = [
           away ? _awayTop(context) : _top(context, s),
+          if (local) _localCircles(host, offers, widget.circles, stats: s),
           if (!away) _tiles(context, s),
           if (!away) _trafficSection(context, s),
-          _circlesSection(context, s),
+          if (!local) _circlesSection(context, s)
+          else if (host.limits case final kept?) PaneSection(children: [
+            directWhenDownRow(kept.directWhenDown, (v) => host.setLimits(kept.copyWith(directWhenDown: v))),
+            storagePayRow(kept.storagePay, (v) => host.setLimits(kept.copyWith(storagePay: v))),
+          ]),
           ..._limitsSections(context),
           if (!away) _activitySection(context),
           if (widget.reach && host is RelayHosting && !away) ..._reachSections(context),
@@ -844,6 +911,17 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
     final since = host.runningSince;
     final via = host.viaLink.kind;
     final linkOk = via == ViaKind.stays || via == ViaKind.linkedOnly;
+    final idle = widget.offers != null && host is RelayHosting && !host.on && host.circlesChosen.isEmpty && host.circlesOnly;
+    if (idle) {
+      return PaneSection(children: [
+        PaneHero(
+          key: const ValueKey('host-hero'),
+          glyph: const AppIcon(Lucide.hardDrive, size: 22),
+          title: 'Relay off'.t,
+          meta: const Tr('Turn on a circle to start hosting with your saved limits.'),
+        ),
+      ]);
+    }
     return PaneSection(
       children: [
         PaneHero(
@@ -857,7 +935,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
             label: host.on ? 'Pause' : 'Resume',
             icon: host.on ? Lucide.pause : Lucide.play,
             quiet: host.on,
-            onPressed: () => unawaited(host.setOn(!host.on)),
+            onPressed: widget.offers?.switching.value != null || host.state == HostState.starting ? null : () => unawaited(host.setOn(!host.on)),
           ),
         ),
         SettingRowBox(
@@ -882,7 +960,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
               icon: Lucide.route,
               label: 'Reachable'.t,
               hint: up ? 'Through its own link out: no port opened on your network.'.t : 'While it runs.'.t,
-              ok: up && via != ViaKind.down && via != ViaKind.refused,
+              ok: up && via == ViaKind.stays,
             ),
             _Health(
               key: const ValueKey('host-health-disk'),
@@ -902,6 +980,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
   Widget _tiles(BuildContext context, RelayStats s) {
     final t = context.tokens;
     final given = s.given == 0 ? (widget.host.limits?.disk ?? 0) : s.given;
+    final monthCap = s.given == 0 ? (widget.host.limits?.month ?? s.monthCap) : s.monthCap;
     final tiles = [
       _Tile(icon: Lucide.arrowUp, label: 'Upload'.t, value: rateWords(s.up), sub: 'Now'.t),
       _Tile(icon: Lucide.arrowDown, label: 'Download'.t, value: rateWords(s.down), sub: 'Now'.t),
@@ -910,8 +989,8 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
         icon: Lucide.calendarDays,
         label: 'This month'.t,
         value: sizeWords(s.monthTotal),
-        sub: s.monthCap == 0 ? (s.resets == null ? 'No monthly cap'.t : 'Starts again on {date}'.tf({'date': _dayWords(s.resets!)})) : 'of {cap}'.tf({'cap': sizeWords(s.monthCap)}),
-        part: s.monthCap == 0 ? null : (math.min(s.monthTotal, s.monthCap) / math.max(1, s.monthCap)),
+        sub: monthCap == 0 ? (s.resets == null ? 'No monthly cap'.t : 'Starts again on {date}'.tf({'date': _dayWords(s.resets!)})) : 'of {cap}'.tf({'cap': sizeWords(monthCap)}),
+        part: monthCap == 0 ? null : (math.min(s.monthTotal, monthCap) / math.max(1, monthCap)),
         warn: s.capped,
       ),
       _Tile(

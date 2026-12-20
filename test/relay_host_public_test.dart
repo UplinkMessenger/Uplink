@@ -53,12 +53,14 @@ void main() {
       expect(kept['public'], isTrue);
       expect(kept['disk'], 4 << 30, reason: 'the rest of limits.json as it was');
       expect(host.sharePublic, isTrue);
+      expect(host.limits!.public, isTrue, reason: 'circle shares include the public allocation');
       expect(host.federation!.config.public.share, isTrue);
       expect(host.federation!.publicStore!.capacity, (4 << 30) * 70 ~/ 100 ~/ 2);
       // Not linked to an official relay under a test: nothing admitted it, so it says so.
       expect(host.publicShare.state, 'off');
 
       await host.setSharePublic(false);
+      expect(host.limits!.public, isFalse);
       expect(host.federation!.config.public.share, isFalse);
       expect((jsonDecode(File('${dir.path}/limits.json').readAsStringSync()) as Map)['public'], isFalse);
     });

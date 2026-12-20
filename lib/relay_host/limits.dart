@@ -22,6 +22,9 @@ class HostLimits {
   /// The least disk a relay may be given: 1 GB, as the app shows sizes.
   static const leastDisk = 1000000000;
 
+  /// One budget shared by every selected circle. These are also choices in the limits editor.
+  static const quick = HostLimits(disk: leastDisk, up: 1000000, down: 1000000, month: 100 * leastDisk);
+
   /// File names in the relay's folder: the limits, and the month's count beside them.
   static const fileName = 'limits.json', usageFileName = 'usage.json';
 

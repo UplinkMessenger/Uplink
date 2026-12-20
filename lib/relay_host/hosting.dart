@@ -82,15 +82,14 @@ abstract class ManagedRelay implements Listenable {
   /// The circles the host chose to offer it to, by room hash.
   Set<String> get circlesChosen;
 
-  /// Chooses to offer it to the circle whose room hash is [room] (named [name] in the activity log), or not. For now
-  /// the choice is kept on this device; offers are sent from stage 2 on.
+  /// Records a choice by room hash. RelayOffers sends the corresponding offer or withdrawal.
   void chooseCircle(String room, bool on, {required String name});
 
   /// How a circle chosen stands with it.
   HostCircleState circleState(String room);
 
   /// Which rooms belong to each circle it serves ([byCircle]: each circle's room hash, and its rooms' hashes), so their
-  /// data is counted and kept under that circle's share. Known only to the circle's members: the screens give it.
+  /// data is counted and kept under that circle's share. The app supplies this even while Settings is closed.
   void circleRooms(Map<String, Set<String>> byCircle);
 }
 
@@ -121,6 +120,13 @@ abstract class SharedWithUplinkRelay {
 }
 
 abstract class RelayHosting implements ManagedRelay {
+  /// Sets conservative limits for a first offer, preserving any existing setup.
+  /// Returns a problem to show if the device cannot host a circle relay.
+  Future<String?> prepareForCircles();
+
+  /// A relay set up by a circle switch, with no other use that needs it running.
+  bool get circlesOnly;
+
   /// The person's choice: host it or not. Kept with the app's choices (`relay_host_on`); off unless switched on.
   @override
   bool get on;

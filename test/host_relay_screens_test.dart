@@ -2,11 +2,16 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/circles/circles.dart' as circles;
+import 'package:ghost_messaging/circles/relay_offers.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/relay_host/hosting.dart';
 import 'package:ghost_messaging/relay_host/limits.dart';
 import 'package:ghost_messaging/relay_host/relay_stats.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show PaneBody;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
+import 'package:ghost_messaging/ui/circles/circle_relays_ui.dart';
 import 'package:ghost_messaging/ui/host_relay.dart';
 import 'package:ghost_messaging/relay_host/remote_relay.dart';
 import 'package:ghost_messaging/ui/remote_relay_ui.dart';
@@ -68,6 +73,17 @@ class _Host extends ChangeNotifier implements RelayHosting {
   @override
   bool get setUp => limits != null || on;
   @override
+  String? get relayId => null;
+  @override
+  bool get circlesOnly => true;
+  @override
+  Future<String?> prepareForCircles() async => limits == null ? setLimits(HostLimits.quick) : null;
+  @override
+  Future<void> setOn(bool value) async {
+    on = value;
+    notifyListeners();
+  }
+  @override
   Future<HostLimits?> loadLimits() async => limits;
   @override
   Future<String?> setLimits(HostLimits l) async {
@@ -79,7 +95,10 @@ class _Host extends ChangeNotifier implements RelayHosting {
   @override
   Future<List<DriveChoice>> drives() async => driveList;
   @override
-  void chooseCircle(String room, bool on, {required String name}) => on ? circlesChosen.add(room) : circlesChosen.remove(room);
+  void chooseCircle(String room, bool on, {required String name}) {
+    on ? circlesChosen.add(room) : circlesChosen.remove(room);
+    notifyListeners();
+  }
   @override
   HostCircleState circleState(String room) => switch (room) {
         'b' => HostCircleState.accepted,
@@ -188,6 +207,63 @@ Widget _page(Widget body) => GhostPage(
 void main() {
   setUp(() => Words.instance.setForTest('en', const {}));
   tearDown(() => Words.instance.setForTest('en', const {}));
+
+  testWidgets('first switch starts hosting, a second circle shares it, and the members switch stays in sync', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final clubs = circles.Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+    addTearDown(clubs.clear);
+    final a = (await tester.runAsync(() => clubs.make(name: 'Book club')))!;
+    final b = (await tester.runAsync(() => clubs.make(name: 'Night Owls')))!;
+    final host = _Host();
+    final offers = RelayOffers(clubs);
+    addTearDown(offers.dispose);
+    final choices = [
+      for (final c in [a, b]) HostCircle(room: circles.roomHashOf(c), name: c.name, members: 4, owner: 'You', mine: true),
+    ];
+    final page = _page(HostRelayPane(host: host, offers: offers, circles: () => choices, now: () => host.runningSince ?? _at));
+    await h.shoot(tester, page, 'host-quick', dir: _dir);
+    expect(find.byKey(const ValueKey('host-custom-setup')), findsOneWidget);
+    expect(find.textContaining('1 GB'), findsOneWidget);
+    expect(host.on, isFalse);
+    await tester.tap(find.byKey(const ValueKey('host-custom-setup')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('host-step-0')), findsOneWidget);
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.pump();
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    for (final c in choices) {
+      final row = find.byKey(ValueKey('host-dash-circle-${c.room.substring(0, 8)}'));
+      final toggle = find.descendant(of: row, matching: find.byType(GlacierSwitch));
+      if (toggle.hitTestable().evaluate().isEmpty) await tester.ensureVisible(toggle);
+      await tester.pump();
+      await tester.tap(toggle);
+      await h.again(tester, 'host-quick-${host.circlesChosen.length}', dir: _dir);
+      expect(host.on, isTrue);
+      expect(host.limits, HostLimits.quick);
+      expect(find.text('No monthly cap'), findsNothing);
+      expect(find.textContaining('100 GB'), findsWidgets);
+      expect(tester.widget<GlacierSwitch>(toggle).checked, isTrue);
+    }
+    expect(host.circlesChosen, {circles.roomHashOf(a), circles.roomHashOf(b)});
+    await h.shoot(tester, _page(CircleHostRow(circle: a, host: host, offers: offers)), 'host-quick-member', size: const Size(320, 600), dir: _dir);
+    expect(tester.widget<GlacierSwitch>(find.byType(GlacierSwitch)).checked, isTrue);
+    await tester.tap(find.byType(GlacierSwitch));
+    await tester.pump();
+    await tester.pump();
+    expect(host.circlesChosen, {circles.roomHashOf(b)});
+    expect(host.on, isTrue);
+    expect(tester.widget<GlacierSwitch>(find.byType(GlacierSwitch)).checked, isFalse);
+    await h.shoot(tester, page, 'host-quick-remaining', dir: _dir);
+    final last = find.byKey(ValueKey('host-dash-circle-${choices.last.room.substring(0, 8)}'));
+    await tester.tap(find.descendant(of: last, matching: find.byType(GlacierSwitch)));
+    await h.again(tester, 'host-quick-off', dir: _dir);
+    expect(host.on, isFalse);
+    expect(host.circlesChosen, isEmpty);
+    expect(find.text('Relay off'), findsOneWidget);
+    expect(find.byKey(const ValueKey('host-pause')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   Future<void> wizard(WidgetTester tester, SpaceHarness h, String name, {required int step, Size size = SpaceHarness.phone, bool dark = false, Set<String> chosen = const {}}) async {
     final host = _Host(chosen: chosen);

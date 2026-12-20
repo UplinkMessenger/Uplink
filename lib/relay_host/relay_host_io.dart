@@ -64,6 +64,53 @@ void writeRelayLimits(Directory dir, HostLimits limits) {
 /// The relay's own reading of [limits], the same JSON (relay/lib/host_limits.dart).
 relay.HostLimits _forRelay(HostLimits limits) => relay.HostLimits.fromJson(limits.toJson())!;
 
+/// All three file stores reserve space synchronously. Each admission check must
+/// account for the other stores, including uploads already promised by Files.
+class _HostedFilesConfig extends FilesConfig {
+  _HostedFilesConfig(int budget, this.otherBytes)
+      : super(maxFile: min(const FilesConfig().maxFile, budget), spaceQuota: budget, total: budget, roomy: const {});
+
+  final int Function() otherBytes;
+  @override
+  int get total => max(0, super.total - otherBytes());
+}
+
+class _HostedPublicStore extends PublicStore {
+  _HostedPublicStore({required super.capacity, super.dir, required this.available});
+  final int Function() available;
+  @override
+  int get capacity => min(super.capacity, max(0, available()));
+}
+
+/// Chunks arrive over the outgoing federation link, outside the LAN door.
+/// Attribute their payload to the grant's room hash without hashing it again.
+class _HostedCircleStore extends CircleStore {
+  _HostedCircleStore({
+    required super.dir, required super.disk, required super.circles, required super.keepGranted,
+    required super.diskOk, required super.shares, required super.public, required this.traffic,
+  });
+  final Traffic traffic;
+
+  @override
+  Future<Map<String, Object?>?> answerAsync(Map frame, {required bool Function() live}) async {
+    final room = frame['room'];
+    if (room is! String || !keys.contains(room)) return {'t': 'chunk-ans', 'id': frame['id'], 'a': 'gone'};
+    final result = await super.answerAsync(frame, live: live);
+    final down = frame['bytes'] ?? frame['frame'], up = result?['bytes'];
+    final received = down is String ? down.length : 0, sent = up is String ? up.length : 0;
+    if (received + sent > 0) {
+      final usage = traffic.usage;
+      if (usage.byRoom.containsKey(room) || usage.byRoom.length < relay.HostUsage.mostRooms) {
+        final count = usage.room(room);
+        count.down += received;
+        count.up += sent;
+      }
+      traffic.kind(frame['t'] == 'history-put' ? TrafficKind.history : TrafficKind.files, received + sent);
+    }
+    return result;
+  }
+}
+
 /// This device's relay host (lib/relay_host/relay_host.dart): one where the device can host one (the Mac, Windows,
 /// Linux, Android), none on an iPhone. On a computer it shares its relay with Uplink Relay (apps/relay), which may run
 /// it instead where the person chose (lib/relay_host/handover.dart); a phone has no Uplink Relay.
@@ -235,6 +282,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   /// A circle relay's choices kept with the app's: the circles chosen (room hashes), what happened lately, and its limits
   /// where it has no folder to keep them in (under a test).
   static const circlesKey = 'relay_host_circles', activityKey = 'relay_host_activity', limitsKey = 'relay_host_limits';
+  static const _quickKey = 'relay_host_quick';
 
   /// The port devices on the same network reach it at, unless the person chose another.
   static const defaultPort = 7787;
@@ -376,7 +424,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   /// Whether channel 1 is to be open on [p2p]: its route is on, or Direct is switched on in the routes (the node is
   /// made with Direct on, but its route starts only with someone to reach: a relay with no friends of its keeper's
   /// still takes joiners; found in the fourth review, 2026-11-23).
-  bool _directWanted(P2p? p2p) => p2p != null && (p2p.on || _routesDirect());
+  bool _directWanted(P2p? p2p) => p2p != null && (!_quick || _limits?.directWhenDown == true) && (p2p.on || _routesDirect());
   @override
   bool get hasPass => (_pass ?? '').isNotEmpty;
   @override
@@ -410,10 +458,16 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
 
   @override
   Future<void> setSharePublic(bool on) async {
+    await _loadLimits();
     final dir = await _folder();
     if (dir != null) {
       await dir.create(recursive: true);
-      await File('${dir.path}/limits.json').writeAsString(jsonEncode(limitsWithPublic(await _limitsMap(dir), on)), flush: true);
+      final updated = limitsWithPublic(await _limitsMap(dir), on);
+      await File('${dir.path}/limits.json').writeAsString(jsonEncode(updated), flush: true);
+      _limits = HostLimits.fromJson(updated);
+    } else if (_limits != null) {
+      _limits = _limits!.copyWith(public: on);
+      _write(limitsKey, _limits!.encode());
     }
     _sharePublic = on;
     // Asked of the official relay as the link is made: it starts again, and its circles' members reconnect by
@@ -451,7 +505,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
 
   String? get _directNode {
     final p2p = _direct;
-    if (p2p == null || !p2p.on) return null;
+    if (p2p == null || !p2p.on || !_channelOpen) return null;
     try {
       return p2p.node.state.value == P2pState.up ? p2p.nodeId : null;
     } catch (_) {
@@ -611,6 +665,17 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       }
       await _loadLimits();
       final limits = _limits;
+      // Check before the first outbound dial as well as while running.
+      if (limits != null && (limits.wifiOnly || phone) && (await _addresses()).isEmpty) {
+        if (!_offNetwork) _log(RelayEvent.offNetwork);
+        _offNetwork = true;
+        _watchNetwork();
+        await handover?.release();
+        _state = HostState.off;
+        notifyListeners();
+        return;
+      }
+      _offNetwork = false;
       // A circle relay keeps its history and files on the drive its host chose, its own folder unless another.
       final data = limits == null ? null : (limits.drive.isEmpty ? dir : Directory(limits.drive));
       if (data != null) await data.create(recursive: true);
@@ -622,12 +687,15 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       // so (public_share.dart): it asks the official relay for public standing too.
       final limitsJson = await _limitsMap(dir);
       final share = limitsJson['public'] == true;
-      final fed = Federation(
+      late final Federation fed;
+      fed = Federation(
         dataDir: dir,
         // Its circles' grants, as the app writes them ([setGrants]): shown to the official relay it stays linked to, so
         // it is linked as their circle relay and their Files spaces' chunks are placed on it.
         config: FedConfig(mode: FedMode.list, via: canonicalVia, plain: viaPlain, ports: viaPorts, grantsFile: dir == null ? '' : '${dir.path}${PlatformInfo.pathSeparator}$grantsFileName', public: PublicConfig(share: share, disk: publicDiskOf(limitsJson))),
-        dial: _viaDial,
+        // Keep the federation's guarded dial. Meter the resulting socket with
+        // the very same buckets as the local network and Files.
+        dial: traffic == null ? _viaDial : (url) async => _MeteredVia(await (_viaDial ?? fed.guard.dial)(url), traffic),
         queueBytes: viaQueue,
         queuedBytes: viaQueue,
         maxLinks: 4,
@@ -661,30 +729,43 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
         // Direct are added as they open.
         names: [fed.id],
       );
+      Files? files;
       // Its circles' Files chunks, placed here by the official relays (stage 4; docs/CIRCLE_RELAYS.md, section 5): in
       // circles/ on the drive the host chose, within the disk given to files, divided between the circles by the
       // shares in limits.json.
       if (limits != null && data != null) {
-        fed.circleStore = CircleStore(
+        fed.circleStore = _HostedCircleStore(
+          traffic: traffic!,
           dir: Directory('${data.path}${PlatformInfo.pathSeparator}circles'),
-          disk: () => _limits?.filesBytes ?? 0,
-          circles: () => fed.ownGrantRooms,
+          disk: () => max(0, limits.filesBytes - (files?.used ?? 0) - (fed.publicStore?.used ?? 0)),
+          circles: () => _quick ? fed.ownGrantRooms.where(circlesChosen.contains) : fed.ownGrantRooms,
           keepGranted: hub.keepGranted,
-          diskOk: () => !(traffic?.diskLow ?? false) && !hub.persistenceDegraded,
+          diskOk: () => !traffic.diskLow && !traffic.capped && !hub.persistenceDegraded,
           shares: () => _limits?.shares ?? const {},
           public: () => _sharePublic,
         );
       }
-      if (share) fed.publicStore = PublicStore(capacity: publicDiskOf(limitsJson), dir: dir == null ? null : Directory('${dir.path}/public'));
+      // Finish counting replicas before the other stores check available space.
+      await fed.circleStore?.prepare();
+      if (share) {
+        final capacity = publicDiskOf(limitsJson);
+        fed.publicStore = _HostedPublicStore(
+          capacity: capacity,
+          dir: dir == null ? null : Directory('${dir.path}/public'),
+          available: () => (limits?.filesBytes ?? capacity) - (files?.used ?? 0) - (fed.circleStore?.used ?? 0),
+        );
+      }
       _sharePublic = share;
-      hub.start();
-      // A circle relay's Files spaces, on its drive, as much as its share of the disk.
-      Files? files;
+      // Load existing reservations before the first link can accept new chunks.
       if (limits != null && data != null) {
-        final share = limits.filesBytes;
-        files = Files(dir: Directory('${data.path}${PlatformInfo.pathSeparator}files'), config: FilesConfig(maxFile: min(const FilesConfig().maxFile, share), spaceQuota: share, total: share, roomy: const {}), traffic: traffic);
+        files = Files(
+          dir: Directory('${data.path}${PlatformInfo.pathSeparator}files'),
+          config: _HostedFilesConfig(limits.filesBytes, () => (fed.circleStore?.used ?? 0) + (fed.publicStore?.used ?? 0)),
+          traffic: traffic,
+        );
         await files.start();
       }
+      hub.start();
       traffic?.start();
       _fed = fed;
       _hub = hub;
@@ -755,7 +836,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       p.cut();
     }
     _pairs.clear();
-    hub?.stop();
+    // Finish any staged replica writes before handing the folder to another process.
+    await hub?.stopAsync();
     files?.stop();
     traffic?.close();
     await server?.close(force: true);
@@ -1138,6 +1220,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   @override
   void appAway(bool away) {
     if (!phone) return;
+    _background = away;
     _away?.cancel();
     _away = null;
     if (away) {
@@ -1179,7 +1262,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   // --- a circle relay ----------------------------------------------------------------------------------------------
 
   HostLimits? _limits;
-  bool _limitsRead = false;
+  Future<void>? _readingLimits;
   DateTime? _since;
   final _stats = ValueNotifier<RelayStats>(RelayStats.none);
 
@@ -1203,13 +1286,49 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   @visibleForTesting
   Files? get files => _files;
 
-  /// Reads its limits once: from its folder, or from the app's choices where it has none (under a test).
-  Future<void> _loadLimits() async {
-    if (_limitsRead) return;
-    _limitsRead = true;
+  /// Startup and the first switch can both arrive while the folder is opening.
+  /// Both must see the saved limits before deciding whether this is a new relay.
+  Future<void> _loadLimits() => _readingLimits ??= _readLimits().catchError((Object error, StackTrace stack) {
+    _readingLimits = null;
+    Error.throwWithStackTrace(error, stack);
+  });
+
+  Future<void> _readLimits() async {
     final dir = await _folder();
     _limits = dir != null ? readRelayLimits(dir) : HostLimits.decode(_read(limitsKey));
+    _sharePublic = _limits?.public ?? false;
     notifyListeners();
+  }
+
+  bool get _quick => _read(_quickKey) == 'on';
+
+  @override
+  bool get circlesOnly => _quick && !lan && !inUse && !_sharePublic && _limits?.public != true && !handedAway;
+
+  @override
+  Future<String?> prepareForCircles() async {
+    await _loadLimits();
+    if (_limits != null) return null;
+    if (handedAway) return 'Set up this relay in Uplink Relay first.';
+    final dir = await _folder();
+    if (dir != null && relayLimitsFile(dir).existsSync() && _limits == null) {
+      return 'Check your saved limits in Host Relay before starting.';
+    }
+    final own = (await drives()).where((d) => d.own).firstOrNull;
+    if (_limits != null) return null;
+    if (own != null && (own.free < HostLimits.leastDisk || own.free * 20 <= own.total)) {
+      return 'Free up space on this device or choose another drive in Host Relay.';
+    }
+    // Never change how a relay that has already run is reached. A new circle
+    // relay needs only its outbound link, even if the app uses Direct for chats.
+    final fresh = !on && relayId == null;
+    final problem = await setLimits(HostLimits.quick.copyWith(wifiOnly: phone));
+    if (problem == null && fresh) {
+      _write(_quickKey, 'on');
+      _write(lanKey, 'off');
+      _write(placeKey, 'off');
+    }
+    return problem;
   }
 
   // --- Uplink Relay ---------------------------------------------------------------------------------------------------
@@ -1312,6 +1431,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       await _start();
     } else {
       traffic?.setLimits(_forRelay(limits));
+      if (_quick && was?.directWhenDown != limits.directWhenDown && _hub != null) directChanged();
       _lookAtStats();
     }
     notifyListeners();
@@ -1326,13 +1446,12 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     final dir = await _folder();
     if (dir == null) return;
     final text = jsonEncode({'grants': grants, 'keeper': ?keeper});
-    try {
-      final f = File('${dir.path}${PlatformInfo.pathSeparator}$grantsFileName');
-      if (f.existsSync() && f.readAsStringSync() == text) return;
-      final tmp = File('${f.path}.tmp');
-      await tmp.writeAsString(text, flush: true);
-      await tmp.rename(f.path);
-    } catch (_) {}
+    final f = File('${dir.path}${PlatformInfo.pathSeparator}$grantsFileName');
+    if (f.existsSync() && f.readAsStringSync() == text) return;
+    // Report failures to an interactive switch. Background sync retries later.
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(text, flush: true);
+    await tmp.rename(f.path);
   }
 
   @override
@@ -1349,6 +1468,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       _write(limitsKey, '');
     }
     _limits = null;
+    _write(_quickKey, '');
     notifyListeners();
   }
 
@@ -1416,7 +1536,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   // Only on Wi-Fi or Ethernet (always, on a phone): with no address on a local network it pauses, and starts again
   // once it has one, while it is still switched on.
   Timer? _netWatch;
-  bool _offNetwork = false;
+  bool _offNetwork = false, _background = false;
 
   void _watchNetwork() {
     _netWatch ??= Timer.periodic(addressesEvery, (_) => unawaited(_lookAtNetwork()));
@@ -1431,6 +1551,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       return;
     }
     final found = await _addresses();
+    if (!on || _background || _netWatch == null || _limits != l) return;
     if (found.isEmpty && _hub != null) {
       _offNetwork = true;
       _log(RelayEvent.offNetwork);
@@ -1455,8 +1576,19 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       return;
     }
     final files = _files;
-    traffic.roomsKeep({...hub.keptByRoom(), ...?files?.usedBySpace()});
+    final local = {...hub.keptByRoom()};
+    files?.usedBySpace().forEach((room, bytes) => local[room] = (local[room] ?? 0) + bytes);
+    traffic.roomsKeep(local);
     final u = traffic.usage, l = traffic.limits, k = traffic.kinds, d = traffic.drive;
+    // roomsKeep resets disk totals and hashes raw room IDs. Replicas are
+    // already keyed by circle hash, so add them after that reset, once.
+    final chunks = _fed?.circleStore;
+    final shared = _fed?.publicStore?.used ?? 0;
+    void addDisk(String key, int bytes) {
+      if (u.byRoom.containsKey(key) || u.byRoom.length < relay.HostUsage.mostRooms) u.room(key).disk += bytes;
+    }
+    chunks?.byRoom.forEach(addDisk);
+    if (shared > 0) addDisk(HostLimits.publicShare, shared);
     if (traffic.capped && !_wasCapped) _log(RelayEvent.capReached);
     if (_monthSeen.isNotEmpty && u.month != _monthSeen) _log(RelayEvent.monthStarted);
     if (traffic.diskLow != _wasLow) _log(traffic.diskLow ? RelayEvent.diskLow : RelayEvent.diskOk);
@@ -1481,7 +1613,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       history: k[TrafficKind.history] ?? 0,
       given: l.disk,
       historyBytes: hub.keptBytes,
-      filesBytes: files?.used ?? 0,
+      filesBytes: (files?.used ?? 0) + (chunks?.used ?? 0) + shared,
       heldBytes: hub.heldNow,
       oldestKept: hub.oldestKept,
       diskByRoom: {for (final e in u.byRoom.entries) if (e.value.disk > 0) e.key: e.value.disk},
@@ -1507,6 +1639,83 @@ class _StillThere implements Exception {
   final RelaySide side;
   @override
   String toString() => '${side.words} still runs it. Quit the relay there, or try again in a moment.';
+}
+
+/// Federation dials out, so its socket never goes through the hub's inbound
+/// WebSocket budget. Pace both directions in order and bound queued writes.
+class _MeteredVia implements ChunkSocket {
+  _MeteredVia(this.socket, this.traffic);
+  final HubSocket socket;
+  final Traffic traffic;
+  final _queue = Queue<(Object, int)>();
+  int _waiting = 0;
+  Timer? _timer;
+  bool _closed = false;
+
+  @override
+  void allowChunks(int textLimit) {
+    final inner = socket;
+    if (inner is ChunkSocket) inner.allowChunks(textLimit);
+  }
+
+  static int _bytes(Object? data) => data is String ? utf8.encode(data).length : data is List<int> ? data.length : 0;
+
+  @override
+  bool get isOpen => !_closed && socket.isOpen;
+
+  @override
+  Stream<Object?> get incoming => socket.incoming.asyncMap((frame) async {
+    await traffic.into(_bytes(frame));
+    return frame;
+  });
+
+  @override
+  void add(Object data) {
+    if (!isOpen) return;
+    final size = _bytes(data);
+    if (_waiting + size > RelayHost.viaQueue) {
+      close(1008, 'backlog').ignore();
+      return;
+    }
+    _waiting += size;
+    _queue.add((data, size));
+    if (_timer == null) _send();
+  }
+
+  void _send() {
+    while (_queue.isNotEmpty && isOpen) {
+      final (data, size) = _queue.first;
+      final delay = traffic.outWait(size);
+      if (delay > Duration.zero) {
+        _timer = Timer(delay, () {
+          _timer = null;
+          if (!isOpen) return;
+          _write(data, size);
+          _send();
+        });
+        return;
+      }
+      _write(data, size);
+    }
+  }
+
+  void _write(Object data, int size) {
+    _queue.removeFirst();
+    _waiting -= size;
+    try {
+      socket.add(data);
+    } catch (_) {
+      close().ignore();
+    }
+  }
+
+  @override
+  Future<void> close([int? code, String? reason]) {
+    _closed = true;
+    _timer?.cancel();
+    _queue.clear();
+    return socket.close(code, reason);
+  }
 }
 
 /// A hub connection over the direct network, as the hub holds it ([HubSocket]): each message one frame of the stream

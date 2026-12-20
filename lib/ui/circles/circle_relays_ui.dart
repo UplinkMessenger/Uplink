@@ -14,10 +14,14 @@ import 'package:glacier/glacier.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
+import '../../circles/relay_offers.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
+import '../../net/net.dart' show Net;
+import '../../relay_host/hosting.dart';
 import '../common.dart' show Choice, showChoices, toast;
 import '../drawer_head.dart';
+import 'local_relay_switch.dart';
 import 'new_circle.dart' show circlePeople;
 
 /// "20 GB, up to 5 MB/s": what a relay offers, in words. The faster of up and down is said; with neither capped, the
@@ -55,19 +59,60 @@ List<Widget> circleRelayOffers(Circle c) {
   return [for (final o in relays.waiting(c)) CircleRelayOfferCard(key: ValueKey('circle-relay-offer-${o.relay}'), circle: c, offer: o)];
 }
 
-/// What sits below [c]'s members: the relays serving it, under their heading. Empty where there are none.
+/// Members can offer this device even if nobody else has offered a relay yet.
 List<Widget> circleRelayRows(BuildContext context, Circle c) {
   final t = context.tokens;
   final live = Circles.instance.relaysOf(c);
-  if (live.isEmpty) return const [];
+  final host = Net.instance.relayHost;
+  if (live.isEmpty && host == null) return const [];
   return [
     Padding(
       padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(2), 0),
-      child: DrawerHeading('Circle relays — {count}'.tf({'count': '${live.length}'})),
+      child: DrawerHeading(live.isEmpty ? 'Circle relays'.t : 'Circle relays — {count}'.tf({'count': '${live.length}'})),
     ),
+    if (host != null) CircleHostRow(circle: c, host: host, offers: RelayOffers.instance),
     for (final r in live) CircleRelayRow(key: ValueKey('circle-relay-${r.relay}'), circle: c, relay: r),
     SizedBox(height: t.space(3)),
   ];
+}
+
+class CircleHostRow extends StatelessWidget {
+  const CircleHostRow({super.key, required this.circle, required this.host, required this.offers});
+  final Circle circle;
+  final RelayHosting host;
+  final RelayOffers offers;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final room = roomHashOf(circle);
+    return ListenableBuilder(
+      listenable: Listenable.merge([host, offers.circles.relays, offers.switching]),
+      builder: (context, _) {
+        final selected = host.circlesChosen.contains(room);
+        final hint = switch ((selected, host.setUp)) {
+          _ when offers.switching.value == room => 'Updating…'.t,
+          (true, _) => localRelayStatus(host, offers.stateOf(host, room)),
+          (false, false) => quickRelayHint(host.phone),
+          _ when !host.on && host.circlesChosen.isNotEmpty => 'Paused in Host Relay'.t,
+          _ => 'Uses the limits in Host Relay.'.t,
+        };
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
+          child: Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Host on this device'.t, style: pageText(t, t.fontSize('sm'), weight: 'medium')),
+              Text(hint, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
+              if (!selected && !offers.circles.relays.mayGrant(circle))
+                Text('Needs admin approval.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
+            ])),
+            SizedBox(width: t.space(2)),
+            LocalRelaySwitch(key: const ValueKey('circle-host-switch'), host: host, offers: offers, room: room, name: circle.name),
+          ]),
+        );
+      },
+    );
+  }
 }
 
 /// An offer waiting for the owner or an admin: who offered what, Accept and Decline.
@@ -127,6 +172,13 @@ class CircleRelayRow extends StatelessWidget {
     final name = relay.host.isEmpty ? 'A member\'s relay'.t : (mine ? 'Your relay'.t : '{host}\'s relay'.tf({'host': _hostName(circle, relay.host)}));
     void menu() => showChoices(context, title: name, choices: [
           Choice('Withdraw relay', Lucide.unlink, () async {
+            // Clear this host's saved selection too, or the next sync offers it again.
+            final host = Net.instance.relayHost;
+            if (mine && host != null && host.relayId == relay.relay) {
+              final problem = await RelayOffers.instance.setLocalCircle(host, roomHashOf(circle), false);
+              if (context.mounted) toast(context, problem?.t ?? 'Relay withdrawn'.t, tone: problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
+              return;
+            }
             final ok = await circles.relays.withdraw(circle, relay.relay);
             if (context.mounted && ok) toast(context, 'Relay withdrawn');
           }, danger: true),

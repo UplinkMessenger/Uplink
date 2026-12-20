@@ -67,6 +67,25 @@ void main() {
       dir.deleteSync(recursive: true);
     });
 
+    test('a switch during startup keeps the existing drive and limits', () async {
+      const custom = HostLimits(disk: 17 * _gb, up: 3000000, drive: '/other');
+      writeRelayLimits(dir, custom);
+      final loading = host.loadLimits();
+      expect(await host.prepareForCircles(), isNull);
+      expect(await loading, custom);
+      expect(host.limits, custom);
+      expect(readRelayLimits(dir), custom);
+      expect(host.circlesOnly, isFalse);
+    });
+
+    test('a switch does not replace unreadable custom limits with defaults', () async {
+      relayLimitsFile(dir).writeAsStringSync('incomplete');
+      expect(await host.prepareForCircles(), isNotNull);
+      expect(relayLimitsFile(dir).readAsStringSync(), 'incomplete');
+      expect(host.on, isFalse);
+      expect(host.limits, isNull);
+    });
+
     test('not set up until limits are chosen; then they are kept in its folder, and the hub runs with them', () async {
       expect(await host.loadLimits(), isNull);
       expect(host.setUp, isFalse);

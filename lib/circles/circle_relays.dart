@@ -36,6 +36,12 @@ class CircleRelays extends ChangeNotifier {
   CircleRelays._(this._c);
   final Circles _c;
 
+  /// RelayOffers retries changes when a room can carry its messages again.
+  final ValueNotifier<int> ready = ValueNotifier(0);
+  void _roomReady() => ready.value++;
+
+  bool canPost(Circle c) => _c._rooms[c.seed]?.connected == true;
+
   /// How long a grant lasts, and how few of its days may be left before its signer's app renews it.
   static const grantDays = 90;
   static const renewUnderDays = 30;
@@ -65,7 +71,7 @@ class CircleRelays extends ChangeNotifier {
     final d = limits.directWhenDown ? direct : null;
     if (d != null && !RelayCanon.isNode(d)) return false;
     final m = await RelayCanon.sign({'t': 'relay-offer', 'v': 1, 'relay': relay, 'addr': addr, 'direct': ?d, 'room': roomHashOf(circle), 'disk': limits.disk, 'up': limits.up, 'down': limits.down, 'at': _now}, s);
-    _take(circle, m);
+    if (!room.connected || !_take(circle, m)) return false;
     room.sayRelay(m);
     return true;
   }
@@ -75,6 +81,17 @@ class CircleRelays extends ChangeNotifier {
     final offer = _heard[circle.seed]?[relay]?.offer;
     if (offer == null) return false;
     return _grant(circle, relay, offer.addr, offer.direct, (disk: offer.disk, up: offer.up, down: offer.down));
+  }
+
+  /// Rebalance an already accepted relay we both host and can approve. A
+  /// replacement grant keeps it live without a second offer or chat notice.
+  Future<bool> updateOwnGrant(Circle circle, String relay, CircleRelayLimits limits, {String? direct}) async {
+    final record = _heard[circle.seed]?[relay];
+    final grant = record?.grant;
+    if (grant == null || record?.offer?.by != _c.signer?.id || !mayGrant(circle) || statusIn(circle, relay) != CircleRelayStatus.accepted) return false;
+    final node = limits.directWhenDown ? direct : null;
+    if (grant.disk == limits.disk && grant.up == limits.up && grant.down == limits.down && grant.direct == node) return false;
+    return _grant(circle, relay, grant.addr, node, (disk: limits.disk, up: limits.up, down: limits.down));
   }
 
   /// Declines [relay]'s offer in [circle], as its owner or an admin.
@@ -90,7 +107,7 @@ class CircleRelays extends ChangeNotifier {
     final host = _heard[c.seed]?[relay]?.offer?.by;
     if (s.id != host && !c.manifest.canSign(s.id)) return false;
     final m = await RelayCanon.sign({'t': 'relay-withdraw', 'v': 1, 'relay': relay, 'room': roomHashOf(c), 'at': _now}, s);
-    _take(c, m);
+    if (!room.connected || !_take(c, m)) return false;
     room.sayRelay(m);
     return true;
   }
@@ -130,6 +147,12 @@ class CircleRelays extends ChangeNotifier {
     final c = _c.bySeed(circle.seed) ?? circle;
     final r = _heard[c.seed]?[relay];
     return r == null ? null : _statusOf(c, r);
+  }
+
+  /// A moderator ending an accepted grant must not trigger another automatic offer.
+  bool endedByModerator(Circle circle, String relay) {
+    final r = _heard[circle.seed]?[relay];
+    return r?.withdraw != null && r!.withdraw!.by != r.offer?.by && _statusOf(circle, r) == CircleRelayStatus.withdrawn;
   }
 
   /// Signs again every grant this identity signed that has fewer than [renewUnderDays] left, while it may still grant
@@ -172,7 +195,7 @@ class CircleRelays extends ChangeNotifier {
       'until': _now + const Duration(days: grantDays).inMilliseconds,
       'roster': s.id == owner ? '' : RelayCanon.rosterOf(m),
     }, s);
-    if (!_take(c, grant)) return false;
+    if (!room.connected || !_take(c, grant)) return false;
     room.sayRelay(grant);
     return true;
   }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:ghost_relay/circle_grants.dart' as rg;
 import 'package:flutter_test/flutter_test.dart';
@@ -7,15 +8,20 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/relay_offers.dart';
 import 'package:ghost_messaging/relay_host/hosting.dart';
 import 'package:ghost_messaging/relay_host/limits.dart' show HostLimits;
-import 'package:ghost_messaging/relay_host/relay_stats.dart' show HostCircleState;
+import 'package:ghost_messaging/relay_host/relay_stats.dart' show HostCircleState, RelayEvent;
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_relay/circle_grants.dart';
+import 'package:ghost_relay/circle_relays.dart' show ChunkStatus;
+import 'package:ghost_relay/federation.dart' show Federation, FedConfig, FedMode;
+import 'package:ghost_relay/hub.dart' show Hub;
 import 'package:ghost_relay/storage_pay.dart' show KeeperCard;
 
 import 'support/hub_pair.dart';
+import 'support/host_support.dart' show Kept, makeHost, waitFor;
 import 'support/relay_net.dart';
 
 /// Circle relays offered and granted in circles (docs/CIRCLE_RELAYS.md, section 3; lib/circles/circle_relays.dart):
@@ -62,6 +68,9 @@ class _Hosted extends ChangeNotifier implements RelayHosting {
   Set<String> chosen;
   @override
   Set<String> get circlesChosen => chosen;
+  Map<String, Set<String>> rooms = const {};
+  @override
+  void circleRooms(Map<String, Set<String>> byCircle) => rooms = byCircle;
   @override
   String? get directUrl => null;
 
@@ -422,8 +431,127 @@ void main() {
     // relay only while Settings › Host Relay was drawn.
     final (c, ana, _, _, _) = await bookClub();
     final host = _Hosted(_relayName(12), chosen: {roomHashOf(c)});
-    RelayOffers(ana.circles).watch(here: () => host);
+    final offers = RelayOffers(ana.circles)..watch(here: () => host);
+    addTearDown(offers.dispose);
     await _until(() => host.grants.length == 1, 'the grant never reached the relay');
     expect(CircleGrant.check(host.grants.single)?.room, roomHashOf(c));
+  });
+
+  test('offline choices wait for the room, retry without Settings and stop on leaving', () async {
+    final ana = await person('Ana');
+    final c = (await ana.circles.make(name: 'Book club'))!;
+    await ana.circles.roomOf(c)!.joined;
+    box.down = true;
+    box.pairs.last.cut();
+    await _until(() => !ana.relays.canPost(c), 'the room never disconnected');
+    final host = makeHost(Kept(), viaDial: net.fedDial);
+    addTearDown(host.shutdown);
+    final offers = RelayOffers(ana.circles)..watch(here: () => host);
+    addTearDown(offers.dispose);
+    expect(await offers.setLocalCircle(host, roomHashOf(c), true), isNull);
+    expect(ana.relays.statusIn(c, host.relayId!), isNull);
+    box.down = false;
+    await waitFor(() => ana.circles.relaysOf(c).isNotEmpty, 'the offer was never retried');
+    await ana.circles.leave(c);
+    await waitFor(() => !host.on && host.state == HostState.off, 'left the last circle');
+    expect(host.circlesChosen, isEmpty);
+  });
+
+  test('two switches share one local relay, real grants and one Files budget across restarts', () async {
+    final ana = await person('Ana');
+    final a = (await ana.circles.make(name: 'Book club'))!;
+    final b = (await ana.circles.make(name: 'Night Owls'))!;
+    final first = roomHashOf(a), second = roomHashOf(b);
+    await Future.wait([for (final c in [a, b]) ana.circles.roomOf(c)!.joined]);
+    const via = 'wss://via.test/hub';
+    final upstream = Federation(
+      config: const FedConfig(mode: FedMode.open, publicHub: via, circles: true),
+      grantCheck: CircleGrantChecks().grant,
+    )..ownerOfRoom = (room) => {first, second}.contains(room) ? ana.id : '';
+    net.byUrl[via] = MemoryHub(Hub(federation: upstream), via);
+    addTearDown(upstream.stop);
+    final dir = Directory.systemTemp.createTempSync('circle-switch-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final kept = Kept();
+    final host = makeHost(kept, folder: dir, lan: true, via: via, viaDial: net.fedDial);
+    addTearDown(host.shutdown);
+    final offers = RelayOffers(ana.circles);
+    addTearDown(offers.dispose);
+    expect(await Future.wait([
+      offers.setLocalCircle(host, first, true),
+      offers.setLocalCircle(host, second, true),
+    ]), [null, null]);
+    expect(host.state, HostState.up, reason: host.problem);
+    expect(host.circlesChosen, {first, second});
+    expect([host.lan, host.sharePublic, host.placeShown, host.inUse], everyElement(isFalse));
+    expect(host.limits, HostLimits.quick);
+    expect(host.traffic!.shares, {first: _gb ~/ 2, second: _gb ~/ 2});
+    expect(host.traffic!.keyOf(FileSeal.filesRoom(a.seed)), first);
+    expect(host.activity.where((e) => e.event == RelayEvent.started), hasLength(1));
+    final id = host.relayId!;
+    final link = upstream.circleLink;
+    await waitFor(() => [first, second].every((room) => link.relaysFor(room).isNotEmpty), 'both grants should arrive on the running link');
+    expect(link.relaysFor(first).single.disk, _gb ~/ 2);
+    expect(link.relaysFor(second).single.relay, id);
+    expect(ana.circles.systemNotesIn(a).where((note) => note.id == id), hasLength(2), reason: 'one offer and one acceptance across rebalancing');
+    final bytes = utf8.encode('opaque file chunk');
+    final hash = NetCrypto.hex(NetCrypto.sha256(bytes));
+    expect(await link.put(id, first, hash, bytes), ChunkStatus.ok);
+    expect((await link.get(id, second, hash)).$1, ChunkStatus.gone);
+    host.lookAtStats();
+    host.lookAtStats();
+    expect(host.stats.value.diskByRoom[first], bytes.length, reason: 'replicas counted once by their existing room hash');
+    expect(host.stats.value.filesBytes, bytes.length);
+    expect(host.stats.value.trafficByRoom[first], greaterThanOrEqualTo(bytes.length));
+    expect(host.stats.value.monthDown, greaterThanOrEqualTo(bytes.length));
+    expect(host.stats.value.monthUp, greaterThan(0));
+    expect(host.files!.config.total, HostLimits.quick.filesBytes - bytes.length);
+    await host.shutdown();
+
+    final again = makeHost(kept, folder: dir, via: via, viaDial: net.fedDial);
+    addTearDown(again.shutdown);
+    await again.startIfOn();
+    await offers.sync(again);
+    expect(again.relayId, id);
+    expect(again.traffic!.shareKeys, {first, second});
+    again.lookAtStats();
+    expect(again.stats.value.diskByRoom[first], bytes.length);
+    final running = again.hub;
+    expect(await offers.setLocalCircle(again, first, false), isNull);
+    expect(again.hub, same(running));
+    expect(again.circlesChosen, {second});
+    expect(again.traffic!.shares, {second: _gb});
+    expect(ana.circles.relaysOf(a), isEmpty);
+    expect(ana.circles.relaysOf(b).single.disk, _gb);
+    expect(await offers.setLocalCircle(again, second, false), isNull);
+    expect(again.on, isFalse);
+    expect(again.state, HostState.off);
+    expect(again.circlesChosen, isEmpty);
+    expect(again.limits, HostLimits.quick);
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
+  test('a member needs approval, a moderator can revoke it, and a custom relay keeps its settings', () async {
+    final (c, ana, _, hal, _) = await bookClub();
+    final host = makeHost(Kept(), viaDial: net.fedDial);
+    addTearDown(host.shutdown);
+    const custom = HostLimits(disk: 9 * _gb, up: 5 * _mb, month: 500 * _gb);
+    await host.setLimits(custom);
+    await host.setOn(true);
+    final hub = host.hub;
+    final offers = RelayOffers(hal.circles);
+    addTearDown(offers.dispose);
+    final room = roomHashOf(c);
+    expect(await offers.setLocalCircle(host, room, true), isNull);
+    expect(offers.stateOf(host, room), HostCircleState.waiting);
+    await _until(() => ana.relays.waiting(c).isNotEmpty, 'no offer');
+    expect(await ana.relays.accept(c, host.relayId!), isTrue);
+    await _until(() => offers.stateOf(host, room) == HostCircleState.accepted, 'no approval');
+    expect(await ana.relays.withdraw(c, host.relayId!), isTrue);
+    await _until(() => offers.stateOf(host, room) == HostCircleState.declined, 'no withdrawal');
+    expect(await offers.sync(host), 0, reason: 'never override a moderator');
+    expect(await offers.setLocalCircle(host, room, false), isNull);
+    expect(host.hub, same(hub));
+    expect(host.limits, custom);
+    expect(host.on, isTrue, reason: 'the host was already running for other uses');
   });
 }
