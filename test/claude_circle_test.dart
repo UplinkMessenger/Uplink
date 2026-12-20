@@ -122,6 +122,19 @@ void main() {
     }
   }
 
+  test('same-tick local sends preserve their order without copying a distant future date', () async {
+    final c = await circle();
+    final tick = now();
+    final room = roomOf(c, owner, [])..debugMessageClock = () => tick;
+    expect(room.sendWith(text: 'first', id: 'f' * 16), isTrue);
+    expect(room.sendWith(text: 'second', id: '0' * 16), isTrue);
+    expect(room.messages.map((m) => m.text), ['first', 'second']);
+    expect(room.messages.map((m) => m.at), [tick, tick + 1]);
+    final ahead = roomOf(c, owner, [said('other', at: tick + 60000)])..debugMessageClock = () => tick;
+    expect(ahead.send('local'), isTrue);
+    expect(ahead.messages.singleWhere((m) => m.text == 'local').at, tick);
+  });
+
   const openKey = 'sk-proj-fake-abcdefghijklmnopqrstuvwxyz';
   test('Codex and Claude answer independently in the same circle', () async {
     final c = await circle(host: owner.id);
@@ -179,11 +192,13 @@ void main() {
     await host.setUp(c, openKey);
     final current = Circles.instance.bySeed(c.seed)!;
     expect((await fixer.setupFor(c.seed)).on, isFalse);
-    final q = said('@codex Help');
-    final room = roomOf(current, owner, [q]);
+    final q = said('@codex Help', id: 'ffffffffffffffff');
+    final room = roomOf(current, owner, [q])..debugMessageClock = () => q.at;
     host.heard(room, [q]);
     await settle();
     expect(room.messages.last.text, contains('Ask Codex'));
+    expect(room.messages.last.at, q.at + 1);
+    expect(room.messages.last.reply?.id, q.id);
     final fix = said('@Codex fix the buttons', from: owner.id);
     final fixes = roomOf(current, owner, [fix]);
     host.heard(fixes, [fix]);

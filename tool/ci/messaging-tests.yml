@@ -4,6 +4,8 @@
 #   test_status.json   each test's last result, which Settings › E2E & Unit Tests reads in developer mode
 #                      (https://raw.githubusercontent.com/InfamousVague/glyph/test-status/test_status.json)
 #   coverage.json      the lines of lib/ they ran, in all and for each folder and file (tool/coverage.dart)
+#   ui-coverage.json   render methods reached, required methods and missed UI lines
+#   screen-times.json  last accepted repeated measurements from the benchmark job
 # and on the branch ci-status, for the README's badges: status/Uplink/unit.json and status/Uplink/coverage.json
 # (tool/ci/ci-status.sh). The live suite (test/live) is messaging-e2e.yml's, which writes its half of test_status.json.
 #
@@ -26,8 +28,8 @@
 # tests that use it run as on a Mac that has it built. A core that won't build holds nothing up: those tests skip, as
 # they do wherever there is none.
 #
-# WHAT IS RED. Always: a share that came to nothing (its files would be missing from the results, so none are
-# published). A test that failed twice, or coverage down by more than a point (tool/coverage.dart mostLost), only where
+# WHAT IS RED. Missing shares, lost or missing new UI methods and failed or missing benchmarks always fail.
+# A test that failed twice, or coverage down by more than a point (tool/coverage.dart mostLost), only where
 # RED_ON_FAILURE below is 'true': the results and badges say it either way.
 name: Uplink's tests
 
@@ -56,7 +58,7 @@ env:
   CI_STATUS: ${{ github.ref_name == 'main' && 'ci-status' || 'ci-status-trial' }}
   # As many as the unit job's shares, below.
   SHARES: 8
-  RED_ON_FAILURE: 'false'
+  RED_ON_FAILURE: 'true'
 
 defaults:
   run:
@@ -152,6 +154,10 @@ jobs:
           dart run tool/coverage.dart every test/ci_every_file_test.dart
           flutter test --coverage --coverage-path="$RUNNER_TEMP/kept/every.info" test/ci_every_file_test.dart
 
+      - name: Offline Chrome tests with autoplay allowed and blocked
+        if: matrix.share == 0
+        run: dart tool/ci/browser_tests.dart "$RUNNER_TEMP/kept/browser.jsonl"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -159,9 +165,35 @@ jobs:
           path: ${{ runner.temp }}/kept/
           retention-days: 14
 
+  # No coverage, retries or competing test workers on the benchmark runner.
+  benchmark:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: 3.47.6
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Measure screen mounts
+        env:
+          UPLINK_BENCH_OUT: ${{ runner.temp }}/screen-times.json
+          UPLINK_BENCH_RUNNER: ubuntu-22.04
+        run: flutter test --no-pub -j 1 test/release_ui_test.dart
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unit-benchmarks
+          path: ${{ runner.temp }}/screen-times.json
+          if-no-files-found: error
+          retention-days: 30
+
   # The shares read as one run, and published.
   results:
-    needs: unit
+    needs: [unit, benchmark]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -200,7 +232,7 @@ jobs:
           logs=("$RUNNER_TEMP"/logs/unit-*.jsonl) lines=("$RUNNER_TEMP"/logs/unit-*.info)
           echo "${#logs[@]} of $SHARES shares have results, ${#lines[@]} their coverage." | tee -a "$GITHUB_STEP_SUMMARY"
           echo "shares=${#logs[@]}" >> "$GITHUB_OUTPUT"
-          echo "unit=$([ "${#logs[@]}" -eq "$SHARES" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+          echo "unit=$([ "${#logs[@]}" -eq "$SHARES" ] && [ -s "$RUNNER_TEMP/logs/browser.jsonl" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
           echo "coverage=$([ "${#lines[@]}" -eq "$SHARES" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
 
       - id: coverage
@@ -216,13 +248,51 @@ jobs:
             --summary "$RUNNER_TEMP/coverage.md" --outputs "$GITHUB_OUTPUT" --commit "$COMMIT" \
             --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
+      - name: Compare UI coverage and screen times
+        id: screens
+        if: steps.whole.outputs.coverage == 'yes'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          # A missing branch is a first run. A network error must not reset the baseline.
+          ref="refs/remotes/origin/$RESULTS"
+          previous=()
+          ui=-
+          remote=$(git ls-remote origin "refs/heads/$RESULTS")
+          if [[ -n "$remote" ]]; then
+            git fetch -q --depth 1 origin "+refs/heads/$RESULTS:$ref"
+            if git cat-file -e "$ref:ui-coverage.json" 2>/dev/null; then
+              ui="$RUNNER_TEMP/last-ui.json"
+              git show "$ref:ui-coverage.json" > "$ui"
+            fi
+            if git cat-file -e "$ref:screen-times.json" 2>/dev/null; then
+              previous+=("$RUNNER_TEMP/last-times.json")
+              git show "$ref:screen-times.json" > "${previous[0]}"
+            fi
+          fi
+          (cd tool/ci/quality && dart pub get --enforce-lockfile)
+          dart tool/ci/quality/ui_coverage_test.dart
+          test -s "$RUNNER_TEMP/logs/every.info"
+          failed=0
+          dart tool/ci/quality/ui_coverage.dart --require-methods "$RUNNER_TEMP/ui-coverage.json" "$ui" "$RUNNER_TEMP"/logs/*.info \
+            >> "$GITHUB_STEP_SUMMARY" || failed=1
+          if dart tool/perf/compare.dart "$RUNNER_TEMP/logs/screen-times.json" "${previous[@]}" >> "$GITHUB_STEP_SUMMARY"; then
+            cp "$RUNNER_TEMP/logs/screen-times.json" "$RUNNER_TEMP/screen-times.json"
+          else
+            failed=1
+          fi
+          exit "$failed"
+
       - id: publish
         name: Publish
         if: steps.whole.outputs.unit == 'yes'
         run: |
           shopt -s nullglob
-          given=("$RUNNER_TEMP"/logs/unit-*.jsonl "$RUNNER_TEMP"/logs/again-*.jsonl)
+          given=("$RUNNER_TEMP"/logs/unit-*.jsonl "$RUNNER_TEMP"/logs/browser.jsonl "$RUNNER_TEMP"/logs/again-*.jsonl)
           [ ! -f "$RUNNER_TEMP/coverage.json" ] || given+=("$RUNNER_TEMP/coverage.json")
+          for report in ui-coverage.json screen-times.json; do
+            [ ! -s "$RUNNER_TEMP/$report" ] || given+=("$RUNNER_TEMP/$report")
+          done
           bash tool/ci/publish-test-status.sh unit "${given[@]}"
 
       - name: The coverage, on the run's page
@@ -261,10 +331,12 @@ jobs:
           WHOLE: ${{ steps.whole.outputs.unit }}
           FAILED: ${{ steps.publish.outputs.failed }}
           COVERAGE: ${{ steps.coverage.outputs.state }}
+          SCREENS: ${{ steps.screens.outcome }}
         run: |
           red=()
           [ "${FAILED:-0}" -eq 0 ] || red+=("$FAILED failed, run twice")
           [ "$COVERAGE" != failed ] || red+=("coverage fell")
           [ "${#red[@]}" -eq 0 ] || printf '%s\n' "${red[@]}"
-          [ "$WHOLE" = yes ] || { echo "A share has no results: nothing was published." >&2; exit 1; }
+          [ "$WHOLE" = yes ] || { echo "A share or browser run has no results: nothing was published." >&2; exit 1; }
+          [ "$SCREENS" = success ] || { echo "UI coverage or performance regressed or was not measured." >&2; exit 1; }
           [ "${#red[@]}" -eq 0 ] || [ "$RED_ON_FAILURE" != true ]

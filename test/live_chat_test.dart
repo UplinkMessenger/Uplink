@@ -254,7 +254,7 @@ void main() {
     expect(find.text('Open chat'), findsOneWidget);
     await tester.tap(find.text('Invite'));
     await tester.pump();
-    expect(find.textContaining('new map'), findsNothing);
+    expect(find.textContaining('new map', findRichText: true), findsNothing);
     expect(find.byKey(const ValueKey('suggest-Maya')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('suggest-Sam')));
     await tester.pump();
@@ -302,12 +302,12 @@ void main() {
     final card = find.byType(LiveChatCard);
     final surface = find.descendant(of: card, matching: find.byType(Container)).first;
     expect(tester.getSize(surface).width, 638);
-    expect(find.textContaining('Expired excerpt'), findsNothing);
-    expect(find.textContaining('Blocked excerpt'), findsNothing);
-    expect(find.textContaining('Fourth from the end'), findsNothing);
-    final first = tester.getTopLeft(find.textContaining('new map'));
-    final middle = tester.getTopLeft(find.textContaining('play support'));
-    final last = tester.getTopLeft(find.textContaining('one more'));
+    expect(find.textContaining('Expired excerpt', findRichText: true), findsNothing);
+    expect(find.textContaining('Blocked excerpt', findRichText: true), findsNothing);
+    expect(find.textContaining('Fourth from the end', findRichText: true), findsNothing);
+    final first = tester.getTopLeft(find.textContaining('new map', findRichText: true));
+    final middle = tester.getTopLeft(find.textContaining('play support', findRichText: true));
+    final last = tester.getTopLeft(find.textContaining('one more', findRichText: true));
     expect(first.dy, lessThan(middle.dy));
     expect(middle.dy, lessThan(last.dy));
     expect(find.text('2 in voice'), findsOneWidget);

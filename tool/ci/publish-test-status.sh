@@ -62,7 +62,10 @@ for attempt in 1 2 3 4 5; do
     git -C "$out" checkout -q --orphan "$RESULTS"
     git -C "$out" rm -rfq --cached --ignore-unmatch .
   fi
+  prior="$RUNNER_TEMP/test-status-before-$attempt.json"
+  if [ -f "$out/test_status.json" ]; then cp "$out/test_status.json" "$prior"; fi
   read_logs "$out/test_status.json" "${logs[@]}" | tee "$RUNNER_TEMP/said.txt"
+  dart tool/perf/suite_times.dart "$suite" "$out/test_status.json" "$prior" > "$RUNNER_TEMP/durations.md"
   for file in ${beside[@]+"${beside[@]}"}; do
     cp "$file" "$out/"
     git -C "$out" add "$(basename "$file")"
@@ -91,6 +94,7 @@ for attempt in 1 2 3 4 5; do
       list 'Failed' "$RUNNER_TEMP/failed.txt"
       list 'Failed, then passed when its file was run again' "$RUNNER_TEMP/flaky.txt"
       list 'Skipped, and why' "$RUNNER_TEMP/skipped.txt"
+      cat "$RUNNER_TEMP/durations.md"
       echo
       echo "Uplink $commit. Published to $RESULTS: https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$RESULTS/test_status.json"
       echo

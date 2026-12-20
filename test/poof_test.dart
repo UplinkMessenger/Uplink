@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -7,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/poof.dart';
 
+import 'support/animation_frames.dart';
 import 'support/list_harness.dart';
 
 final _gone = ValueNotifier(false);
@@ -54,6 +54,11 @@ void main() {
     );
     final height = tester.getSize(find.byType(Poof)).height;
     final shots = <ui.Image>[];
+    addTearDown(() {
+      for (final shot in shots) {
+        shot.dispose();
+      }
+    });
     Future<void> grab() async {
       final ro = tester.renderObject(find.byKey(const ValueKey('shot'))) as RenderRepaintBoundary;
       shots.add(await tester.runAsync(() => ro.toImage(pixelRatio: 1)) as ui.Image);
@@ -69,14 +74,6 @@ void main() {
     expect(done, 1, reason: 'taken away once the puff is over');
     expect(tester.getSize(find.byType(Poof)).height, lessThan(height * 0.1), reason: 'its room closed');
     // The frames, top to bottom, kept with the other pictures (test/shots/23-poof-frames.png).
-    final w = shots.first.width, h = shots.first.height;
-    final rec = ui.PictureRecorder();
-    final c = Canvas(rec);
-    for (final (i, s) in shots.indexed) {
-      c.drawImage(s, Offset(0, h * i.toDouble()), Paint());
-    }
-    final img = await tester.runAsync(() => rec.endRecording().toImage(w, h * shots.length));
-    final png = await tester.runAsync(() => img!.toByteData(format: ui.ImageByteFormat.png));
-    File('test/shots/23-poof-frames.png').writeAsBytesSync(png!.buffer.asUint8List());
+    await checkFrames(tester, shots, 'test/shots/23-poof-frames.png');
   });
 }

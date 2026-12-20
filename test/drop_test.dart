@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -19,7 +19,164 @@ import 'support/list_harness.dart';
 
 bool yes() => true;
 
+// No user account or real clipboard participates in these panel tests.
+class _Parcel extends Parcel {
+  _Parcel(Json data, bool location) : super('fixture', data, location, yes);
+  @override
+  String get from => 'Demo recipient';
+}
+
+class _PanelHost extends Fake with ChangeNotifier implements Transfers {
+  @override
+  String get me => 'fixture';
+  @override
+  Future<String?> Function()? armed;
+  final recent = <Parcel>[];
+  final offers = <Json?>[];
+  bool verified = false, delivered = false;
+  @override
+  bool allowed(String peer, bool pin) => verified && peer == me && !pin;
+  @override
+  Future<bool> offer(
+    String peer,
+    Json? data,
+    Permit current, {
+    bool pin = false,
+  }) async {
+    expect(current(), isTrue);
+    offers.add(data);
+    return delivered;
+  }
+
+  @override
+  Iterable<Parcel> inbox(bool pin) =>
+      recent.where((p) => p.location == pin && p.active);
+  @override
+  void forget(Parcel item) {
+    recent.remove(item);
+    notifyListeners();
+  }
+}
+
 void main() {
+  testWidgets(
+    'Drop retains drafts on refusal and clears them only after the recipient confirms',
+    (tester) async {
+      ListPhone(const []).install();
+      final host = _PanelHost();
+      addTearDown(host.dispose);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var clipboard = 'x' * 17000;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.getData') return {'text': clipboard};
+        return null;
+      });
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        TransferPanel(host: host, pin: false, permit: yes),
+        AppState(),
+        size: const Size(560, 900),
+      );
+      Future<void> tap(String label) async {
+        await tester.tap(find.text(label));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await tap('Paste');
+      expect(find.text('Clipboard text exceeds 16 KB.'), findsOneWidget);
+      clipboard = 'Share this sample';
+      await tap('Paste');
+      expect(find.text(clipboard), findsOneWidget);
+      await tap('Send to My devices');
+      expect(host.offers, isEmpty);
+      expect(find.textContaining('verify the safety number'), findsOneWidget);
+      host.verified = true;
+      await tap('Send to My devices');
+      expect(find.textContaining('No confirmation.'), findsOneWidget);
+      expect(find.text(clipboard), findsOneWidget);
+      host.delivered = true;
+      await tap('Send to My devices');
+      expect(host.offers, [
+        {'text': clipboard},
+        {'text': clipboard},
+      ]);
+      expect(find.text('Received by My devices'), findsOneWidget);
+      expect(find.text(clipboard), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  for (final pin in [true, false]) {
+    testWidgets(
+      'received ${pin ? 'area' : 'link'} is copied on request and forgotten on dismissal',
+      (tester) async {
+        ListPhone(const []).install();
+        final host = _PanelHost();
+        addTearDown(host.dispose);
+        const point = Pin(41, 15, area: true);
+        const url = 'https://example.org/test';
+        final shown = pin ? point.label : url;
+        host.recent.add(_Parcel(pin ? point.json : {'text': url}, pin));
+        final copied = <String>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied.add((call.arguments as Map)['text'] as String);
+            }
+            return null;
+          },
+        );
+        await pumpScreen(
+          tester,
+          await loadSheet(tester),
+          TransferPanel(host: host, pin: pin, permit: yes),
+          AppState(),
+          size: const Size(560, 1100),
+        );
+        expect(find.text(pin ? 'Shared area' : 'Link'), findsOneWidget);
+        expect(find.text(shown), findsOneWidget);
+        expect(find.byType(StreetMap), findsNothing);
+        expect(copied, isEmpty);
+        await tester.tap(find.text('Copy'));
+        await tester.pump();
+        expect(copied, [shown]);
+        await tester.tap(find.bySemanticsLabel('Dismiss'));
+        await tester.pump();
+        expect(host.recent, isEmpty);
+        expect(find.text(shown), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  testWidgets(
+    'a street map explains the polar limit and respects withdrawn permission',
+    (tester) async {
+      final sheet = await loadSheet(tester);
+      final app = AppState();
+      Pin? picked;
+      Future<void> show(Pin pin) => pumpScreen(
+        tester,
+        sheet,
+        StreetMap(pin: pin, current: () => false, onPick: (p) => picked = p),
+        app,
+      );
+      await show(const Pin(-86, 12));
+      expect(find.text('Street maps stop at 85° latitude.'), findsOneWidget);
+      await show(const Pin(20, 10));
+      expect(find.text('Street maps stop at 85° latitude.'), findsNothing);
+      await tester.tapAt(
+        tester.getCenter(find.byType(StreetMap)) + const Offset(40, 60),
+      );
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(picked, isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   final a = randomId(), b = randomId(), phone = randomId(), pc = randomId();
   late TransferWire left, right;
   late List<Json> seen, got;
@@ -226,6 +383,25 @@ void main() {
         expect(find.byType(StreetMap), findsNothing);
         expect(host.armed, isNull);
         if (pin) {
+          await tester.enterText(find.byType(EditableText).first, '91, -122');
+          await tester.tap(find.text('Set'));
+          await tester.pump();
+          expect(
+            find.textContaining('Use latitude, longitude.'),
+            findsOneWidget,
+          );
+          await tester.enterText(find.byType(EditableText).first, '86, 0');
+          await tester.tap(find.text('Set'));
+          await tester.pump();
+          await tester.tap(find.text('Load street map'));
+          await tester.pump();
+          expect(
+            find.text('Street maps stop at 85° latitude.'),
+            findsOneWidget,
+          );
+          await tester.tap(find.text('Hide map'));
+          await tester.pump();
+          expect(find.byType(StreetMap), findsNothing);
           await tester.enterText(
             find.byType(EditableText).first,
             '37.79549, -122.39370',

@@ -1165,6 +1165,17 @@ class HangoutRoom extends ChangeNotifier {
   /// Whether [id] may post here (the roster aside): everyone but where [mayPost] says otherwise.
   bool _posts(String id) => mayPost?.call(id) ?? true;
 
+  @visibleForTesting
+  int Function()? debugMessageClock;
+
+  // Same-millisecond replies must follow the message already displayed.
+  // Allow short bursts, but never inherit a remote clock far in the future.
+  int _messageTime() {
+    final now = debugMessageClock?.call() ?? DateTime.now().millisecondsSinceEpoch;
+    final last = messages.lastOrNull?.at;
+    return last != null && last >= now && last - now < 1000 ? last + 1 : now;
+  }
+
   /// Writes [text], with [files] that are up already or a [sticker], to the hangout; false where this device may not or
   /// there is nothing to send. [id]: the one an [OutgoingMessage] was shown under.
   /// [mentions]: who is meant by an "@Name" in [text], counted in [text] as given (lib/mentions.dart).
@@ -1184,7 +1195,7 @@ class HangoutRoom extends ChangeNotifier {
       from: me,
       name: byName ?? name,
       text: words,
-      at: DateTime.now().millisecondsSinceEpoch,
+      at: _messageTime(),
       files: sticker != null ? const [] : files.take(HangoutMessage.mostFiles).toList(),
       sticker: sticker,
       voice: voice && files.length == 1 && sticker == null,
@@ -1363,7 +1374,7 @@ class HangoutRoom extends ChangeNotifier {
     if (q.isEmpty || poll.options.length < PollSpec.least || !mayWrite) return false;
     if (countMeIn && (!mayComment || poll.gatheringAt(DateTime.now().millisecondsSinceEpoch) == null)) return false;
     if (q.length > PollSpec.questionMost) q = q.substring(0, PollSpec.questionMost);
-    var m = HangoutMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), from: me, name: name, text: q, at: DateTime.now().millisecondsSinceEpoch, poll: poll, circle: channel.blend ? blendTag?.call() : null);
+    var m = HangoutMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), from: me, name: name, text: q, at: _messageTime(), poll: poll, circle: channel.blend ? blendTag?.call() : null);
     m = HangoutMessage.fromJson(m.toJson(), me) ?? m;
     final verdict = _ownVerdict(automodTextOf(m));
     if (verdict?.action == AutomodAction.block) return false;
@@ -1387,10 +1398,11 @@ class HangoutRoom extends ChangeNotifier {
     // Whoever may comment, a feed's members too, as a vote is heard (_heardVote).
     if (spec == null || !mayComment) return false;
     final gathering = spec.gatheringAt(poll.at);
-    if (gathering != null && DateTime.now().millisecondsSinceEpoch >= gathering.until) return false;
+    final at = _votes.nextLocalTime(poll.id, me, DateTime.now().millisecondsSinceEpoch);
+    if (gathering != null && at >= gathering.until) return false;
     final chosen = PollVote.valid(spec, choices);
-    final v = PollVote(chosen, DateTime.now().millisecondsSinceEpoch);
-    _votes.take(poll.id, me, v);
+    final v = PollVote(chosen, at);
+    if (!_votes.take(poll.id, me, v).changed) return false;
     _say({'t': 'vote', 'p': poll.id, 'c': chosen, 'at': v.at}, keep: true);
     _keepVotes();
     _said();

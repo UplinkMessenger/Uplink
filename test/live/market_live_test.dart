@@ -1,8 +1,8 @@
 // ignore_for_file: avoid_print
 /// The plugin Marketplace on Uplink's real relays (relay/lib/market.dart), read as the app reads it (lib/market/): its
 /// MarketApi on the relay the app asks (the box, whichever of Uplink's relays the device is on), and its MarketState,
-/// which fetches each listed package and lists it only where its SHA-256, its approval under the review key this build
-/// pins (marketReviewKeys) and its parse all check out.
+/// which checks each listed package's SHA-256, approval and contents. Legacy approvals need a pinned review key.
+/// Wallet approvals need a signer on the independently read team roster.
 ///
 ///     UPLINK_LIVE=1 flutter test test/live/market_live_test.dart
 ///
@@ -24,7 +24,6 @@ import 'package:ghost_messaging/market/market_state.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/net.dart';
-import 'package:ghost_messaging/net/official_relays.dart' show OfficialRelay;
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart' show appVersion;
 
@@ -35,7 +34,10 @@ void main() {
   setUpAll(openNetwork);
   setUp(() {
     // The app's log to the phone's side (MarketState._log), which a test has none of.
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method == 'devLog' && call.arguments['tag'] == 'market') print(call.arguments['line']);
+      return null;
+    });
   });
 
   /// The Marketplace the app asks: Uplink's own relay (MarketApi.live: the device's relay where it is the box, else
@@ -66,10 +68,13 @@ void main() {
     expect(info.labels, packLabels.keys.toList());
     expect(info.shelves, packShelves);
     expect(info.hues, packHues);
-    expect(info.permissions, [for (final p in PackPermission.values) p.wire]);
+    // The permissions field belongs to the advertised v1 format (see
+    // relay/lib/market_pack.dart). Portable modules use scoped capabilities.
+    expect(info.formats, containsAll([packFormat, 'ghost-plugin/2', sdkFormat]));
+    expect(info.permissions, [for (final p in PackPermission.values) if (!p.wire.contains('.')) p.wire]);
   }, skip: unlessLive);
 
-  test('the catalog and the withdrawals read and parse; every listing checks out with this build\'s review key', () async {
+  test('the catalog and withdrawals parse and every listing has a valid approval from a trusted reviewer', () async {
     final market = api();
     final catalog = (await timed('GET /market/catalog', () => market.catalog()))!;
     print('${catalog.plugins.length} listed (catalog v${catalog.v}, at ${catalog.at}, etag ${catalog.etag})');
@@ -79,25 +84,34 @@ void main() {
     }
     final revoked = (await market.revoked())!;
     print('${revoked.revoked.length} withdrawn, ${revoked.retired.length} keys retired');
-    for (final e in catalog.plugins) {
-      // Each entry's package is the one its approval names, and the approval's key is one this build pins.
-      final bytes = await market.package(e.sha256);
-      expect(sha256Hex(bytes), e.sha256, reason: e.id);
-      expect(marketReviewKeys, contains(e.approval.key), reason: '${e.id}: approved by a key this build doesn\'t pin');
-    }
-
-    // The app's own reading: each package fetched, checked and parsed; none left out.
     final dir = await Directory.systemTemp.createTemp('uplink-live-market');
     addTearDown(() => dir.delete(recursive: true));
     final app = AppState();
     final installed = InstalledPlugins(root: Directory('${dir.path}/plugins'), storeAllowed: true, devAllowed: false);
     await installed.load(app, appVersion: appVersion);
     expect(installed.reviewKeys, marketReviewKeys);
+    if (catalog.plugins.any((e) => e.approval.v == 2)) {
+      await installed.team.refresh();
+      expect(installed.team.admins, isNotEmpty, reason: 'Cannot check wallet approvals without the live team roster');
+    }
+    final invalid = <String>[];
+    for (final e in catalog.plugins) {
+      final keys = e.approval.v == 2 ? installed.team.admins : marketReviewKeys;
+      expect(verifyMarketApproval(e.approval, plugin: e.id, version: e.version, sha256: e.sha256, keys: keys, retired: installed.retiredKeys),
+          isTrue, reason: '${e.id}: invalid or untrusted v${e.approval.v} approval');
+      final bytes = await market.package(e.sha256);
+      expect(sha256Hex(bytes), e.sha256, reason: e.id);
+      final parsed = parsePack(bytes, appVersion: appVersion);
+      if (parsed.pack == null) invalid.add('${e.id} ${parsed.issues.map((i) => '${i.code} at ${i.path}').join(', ')}');
+    }
+
+    // Independently require the app to fetch, verify, parse and display every listing.
     final state = MarketState(api: () => market, cache: Directory('${dir.path}/market'), installed: installed, appVersion: appVersion);
     await timed('MarketState.refresh', () => state.refresh(force: true));
     expect(state.problem, isNull, reason: '${state.problem?.code}');
     expect(state.catalog?.plugins.length, catalog.plugins.length);
     final left = {for (final e in catalog.plugins) e.id} ..removeAll({for (final l in state.listings) l.entry.id});
+    expect(invalid, isEmpty, reason: 'The app cannot parse these published packages');
     expect(left, isEmpty, reason: 'listed on the Marketplace but not shown by the app (withdrawn ones aside: ${revoked.revoked.length})');
     for (final l in state.listings) {
       expect([l.pack.id, l.pack.version], [l.entry.id, l.entry.version]);
@@ -146,21 +160,12 @@ void main() {
     final problems = <String>[];
     final mine = await relayGet(box, '/market');
     final boxCatalog = await relayGet(box, '/market/catalog');
-    // Asked twice before it counts: one blip on the way to one of nineteen servers is the internet, not the relay.
-    Future<({int status, Object? body, String text})> ask(OfficialRelay r, String path) async {
-      try {
-        return await relayGet(r, path);
-      } catch (e) {
-        print('${r.code} $path: $e, asked again');
-        return relayGet(r, path);
-      }
-    }
-
+    // Record a failed request against its relay, even when it is transient.
     for (final r in liveRelays.where((r) => !r.home)) {
       final ({int status, Object? body, String text}) m, c;
       try {
-        m = await ask(r, '/market');
-        c = await ask(r, '/market/catalog');
+        m = await relayGet(r, '/market');
+        c = await relayGet(r, '/market/catalog');
       } catch (e) {
         problems.add('${r.code}: $e');
         continue;

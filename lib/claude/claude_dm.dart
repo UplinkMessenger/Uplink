@@ -311,6 +311,9 @@ class ClaudeDm extends ChangeNotifier {
   /// The tasks that wait for the person's answer.
   List<ClaudeMessage> get askingTasks => tasks.where((t) => stateOf(t.id).status == ClaudeTaskStatus.asking).toList();
 
+  // IDs are random within a millisecond. Give successive local turns distinct
+  // times so an instant response stays before the next prompt on every device.
+  int _lastWritten = -1;
   final _rng = math.Random();
   String _newId() => '${_port.now().toRadixString(36)}${List.generate(6, (_) => _rng.nextInt(36).toRadixString(36)).join()}';
 
@@ -319,7 +322,8 @@ class ClaudeDm extends ChangeNotifier {
   String write(String text, {String? root, ClaudeBy by = ClaudeBy.me, bool progress = false, Map<String, Object?>? files, String model = '', String effort = ''}) {
     final most = files == null ? mostText : mostTextWithFiles;
     final words = text.length > most ? '${text.substring(0, most - 1)}…' : text;
-    final m = ClaudeMessage(id: _newId(), by: by, text: words, at: _port.now(), root: root, progress: progress, files: files, model: model, effort: effort);
+    _lastWritten = math.max(_port.now(), _lastWritten + 1);
+    final m = ClaudeMessage(id: _newId(), by: by, text: words, at: _lastWritten, root: root, progress: progress, files: files, model: model, effort: effort);
     _take(m);
     _save();
     _send({'m': m.toJson()}, owe: 'm:${m.id}');

@@ -121,6 +121,10 @@ void main() {
       Lucide.layoutGrid,
       reason: 'by its name, not the circles, DMs and chats it sums up',
     );
+    final calls = changelog.singleWhere((entry) => entry.version == '0.15.11');
+    expect(calls.notes.map(noteIcon), [Lucide.volume2, Lucide.volume2]);
+    final summaries = changelog.singleWhere((entry) => entry.version == '0.15.10');
+    expect(summaries.notes.map(noteIcon), [LucideMore.languages, Lucide.brain, Lucide.brain, Lucide.smartphone, Lucide.gauge]);
     expect(noteIcon('Something nobody has a word for'), Lucide.sparkles);
     expect(LucideMore.headphones, isNotNull);
     // Every note written so far has a mark of its own, not the sparkle left for nothing.

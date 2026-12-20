@@ -15,6 +15,10 @@ import '../looks.dart';
 /// the app, including the separate rail and sidebar scopes of a wide window.
 class ThemePicker extends StatelessWidget implements PaneFindable {
   const ThemePicker({super.key, required this.app});
+
+  // Preview styles depend only on the sheet and the built-in preset. Keep
+  // selection, locale and hover state on the live controls, outside this cache.
+  static final _previews = Expando<Map<(Look, TextDirection), _WindowPreview>>();
   final AppState app;
 
   @override
@@ -35,21 +39,22 @@ class ThemePicker extends StatelessWidget implements PaneFindable {
     final labelSize = t.lenOf('0.8125rem');
     final minimum = MediaQuery.textScalerOf(context).scale(labelSize) * 8;
     const gap = 10.0;
+    final direction = Directionality.of(context);
+    final previews = _previews[t.sheet] ??= {};
+    final ink = t.color('app-ink');
 
     Widget option(Look look, double width) {
       final on = chosen == look && (look != Look.ghost || app.theme == 'dark');
-      final page = Tokens.root(
-        t.sheet,
-        attrs: look.attrs(platform: 'desktop', theme: 'dark'),
+      final preview = previews.putIfAbsent(
+        (look, direction),
+        () => _WindowPreview(Tokens.root(t.sheet, attrs: look.attrs(platform: 'desktop', theme: 'dark')), direction),
       );
-      final preview = _WindowPreview(page, Directionality.of(context));
-      final ink = t.color('app-ink');
       return SizedBox(
         width: width,
         child: GlacierPressable(
           key: ValueKey('theme-${look.name}'),
           selected: on,
-          semanticLabel: '${look.themeLabel}, ${page.isDark ? 'Dark'.t : 'Light'.t}',
+          semanticLabel: '${look.themeLabel}, ${preview.page.isDark ? 'Dark'.t : 'Light'.t}',
           onPressed: () {
             if (on) return;
             CustomTheme.chooseLook(app, look);

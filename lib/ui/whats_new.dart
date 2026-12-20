@@ -73,6 +73,7 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['leave discord voice channels', 'joining discord'], Lucide.volume2),
   (['cpu spikes', 'uses less cpu'], Lucide.gauge),
   (['telegram updates the chat list'], Lucide.messageSquare),
   (['quitting uplink'], Lucide.laptop),

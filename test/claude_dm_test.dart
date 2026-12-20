@@ -157,6 +157,23 @@ Map<String, Object?> _card(List<(String, String, int)> files) => {
 List<int> _png(int w, int h) => img.encodePng(img.Image(width: w, height: h)..clear(img.ColorRgb8(200, 40, 40)));
 
 void main() {
+  test('instant replies stay before the next prompt across reload and out-of-order delivery', () {
+    final port = _Port(() => 1000);
+    final chat = ClaudeDm(port);
+    final root = chat.write('first');
+    final reply = chat.write('hello', by: ClaudeBy.claude, root: root);
+    final next = chat.write('next', root: root);
+    expect(chat.message(root)!.at, lessThan(chat.message(reply)!.at));
+    expect(chat.message(reply)!.at, lessThan(chat.message(next)!.at));
+    final remote = ClaudeDm(_Port(() => 1000));
+    for (final id in [next, root, reply]) {
+      remote.heard({'m': chat.message(id)!.toJson()});
+    }
+    for (final device in [chat, ClaudeDm(port), remote]) {
+      expect(device.threadOf(root).map((m) => m.text), ['hello', 'next']);
+    }
+  });
+
   var t = 1000;
   int clock() => t += 10;
 

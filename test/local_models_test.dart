@@ -15,6 +15,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/ui/assistant_tasks.dart';
 import 'package:ghost_messaging/ui/claude_ui.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/local_picker.dart';
 import 'support/list_harness.dart';
 
 class _Fake extends Ollama {
@@ -36,6 +37,22 @@ class _Fake extends Ollama {
     turns.add(messages);
     contexts.add(context);
     return 'hello';
+  }
+}
+
+class _Interrupted extends _Fake {
+  int checks = 0, cancelled = 0;
+
+  @override
+  Future<Set<String>> installed() async {
+    if (++checks == 1) throw StateError('Ollama is offline');
+    return tags;
+  }
+
+  @override
+  void cancel() {
+    cancelled++;
+    finish.completeError(StateError('Download cancelled'));
   }
 }
 
@@ -142,6 +159,49 @@ void main() {
     expect(api.turns.last.map((m) => m['role']), ['user']);
     expect(api.contexts.last, isNull);
   });
+  testWidgets('retrying a failed model check and cancelling at both stages preserves the selection', (tester) async {
+    final current = localModels[1];
+    final api = _Interrupted()..tags.add(current.tag);
+    final library = ModelLibrary(api);
+    addTearDown(library.dispose);
+    final choices = <String>[];
+    final pick = InboxPick(id: 'local', title: 'Local models', options: const [], value: current.tag, pick: choices.add);
+    const host = ValueKey('local-picker-host');
+    await pumpScreen(tester, await loadSheet(tester), const SizedBox(key: host), AppState());
+    final closed = showLocalPicker(tester.element(find.byKey(host)), pick, library);
+    await settle(tester);
+    Future<void> press(String label) async {
+      await tester.tap(find.text(label).first);
+      await settle(tester);
+    }
+
+    expect(find.text('Ollama is offline'), findsOneWidget);
+    await press('Retry');
+    expect(api.checks, 2);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.textContaining('Selected'), findsOneWidget);
+    final confirm = 'Download ${localModels.first.size}';
+    await press('Download');
+    expect(find.text(confirm), findsOneWidget);
+    await press('Cancel');
+    expect(find.text(confirm), findsNothing);
+    expect(api.cancelled, 0);
+    await press('Download');
+    await press(confirm);
+    expect(find.textContaining('42%'), findsOneWidget);
+    await press('Cancel');
+    expect(api.cancelled, 1);
+    expect(find.text('Download cancelled'), findsOneWidget);
+    await press('Retry');
+    expect(find.text('Download cancelled'), findsNothing);
+    expect(find.textContaining('Selected'), findsOneWidget);
+    await press('Close');
+    await closed;
+    expect(choices, isEmpty);
+    expect(library.installed, {current.tag});
+    expect(find.text('Local models'), findsNothing);
+  });
+
   for (final wide in [true, false]) {
     testWidgets(
       'model selector confirms, downloads and selects on ${wide ? 'desktop' : 'narrow'}',

@@ -100,7 +100,7 @@ void main() {
       Circles.instance.join(c);
     }
     state.set(NavStyle.pref, NavStyle.rail.name);
-    if (dark) state.setTheme('dark');
+    state.setTheme(dark ? 'dark' : 'light');
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(1000, 760), platform: platform, direction: direction);
   }
@@ -430,6 +430,7 @@ void main() {
         order.recolor(id, 'indigo');
         if (open) order.toggle(id);
         await settle(tester);
+        expect(tester.element(find.byType(NavRail)).tokens.isDark, dark);
         await expectLater(find.byType(NavRail), matchesGoldenFile('shots/rail-folder-${open ? 'open' : 'closed'}-${dark ? 'dark' : 'light'}.png'));
       });
     }

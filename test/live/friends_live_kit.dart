@@ -251,14 +251,21 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   }
 
   /// Gives the username up again (Me.releaseUsername), where it was claimed.
-  Future<void> releaseName() async {
-    if (!_claimed || hub.state.value != CarrierState.up) return;
+  Future<bool> releaseName() async {
+    if (!_claimed) return true;
+    if (hub.state.value != CarrierState.up) return false;
     final answer = hub.handles.firstWhere((m) => m['dir'] == 'released' || m['dir'] == 'release' || m['dir'] == 'err').timeout(const Duration(seconds: 10));
-    if (!hub.sayHandles({'dir': 'release'})) return;
+    if (!hub.sayHandles({'dir': 'release'})) {
+      answer.ignore();
+      return false;
+    }
     try {
-      await answer;
+      if ((await answer)['dir'] != 'released') return false;
       _claimed = false;
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   bool _helloOwed = false, _sayingHere = false;

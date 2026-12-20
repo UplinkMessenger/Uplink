@@ -70,7 +70,6 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 
 import 'support/fake_video.dart';
 import 'package:ghost_messaging/ui/settings.dart';
-import 'package:ghost_messaging/ui/souls.dart' show SoulFlame;
 import 'package:ghost_messaging/ui/nav_bar.dart';
 import 'package:ghost_messaging/ui/new_group.dart';
 import 'package:ghost_messaging/ui/network.dart' show inviteText;
@@ -1582,6 +1581,10 @@ void main() {
       v.own = [];
     });
     for (final dark in [false, true]) {
+      // No video tracks are attached to the session yet.
+      await _shoot(tester, sheet, CallVideos(session: s), '19-empty-videos', dark: dark);
+      expect(find.byType(CallVideos), findsOneWidget);
+      expect(find.byType(StreamView), findsNothing);
       await _shoot(tester, sheet, const VoiceScreen(), '19-voice', dark: dark);
       expect(find.text('Friday space'), findsWidgets);
       // In a call the page is the call alone: who is in it and the dock (Matt, 2026-11-15: "I want the call screen to
@@ -1605,10 +1608,8 @@ void main() {
       expect(find.byType(CallDock), findsOneWidget);
       expect(find.bySemanticsLabel('Mute'), findsOneWidget);
       expect(find.bySemanticsLabel('Turn video on'), findsOneWidget);
-      // Press and hold someone: mute them for you, their volume, add them as a friend (Matt, 2026-11-15: "add the
-      // ability to press and hold on a user to habe options like muting changing volume levels for that user and
-      // more").
-      await tester.longPress(find.text('Maya Chen'));
+      // Holding a tile whispers to that person. A tap opens the participant controls.
+      await tester.tap(find.text('Maya Chen'));
       await _settle(tester);
       await _shootAgain(tester, '19-voice-person', dark: dark);
       expect(find.text('Mute for me'), findsOneWidget);
@@ -1714,8 +1715,8 @@ void main() {
       await _settle(tester);
       expect(find.byType(ComposerBox), findsNothing);
       expect(find.bySemanticsLabel('Leave'), findsWidgets);
-      // Press and hold Sam: as owner, his role, mute for everyone, remove, ban.
-      await tester.longPress(find.textContaining('Sam').first);
+      // Tap Sam: as owner, his role, mute for everyone, remove, ban.
+      await tester.tap(find.textContaining('Sam').first);
       await _settle(tester);
       await _shootAgain(tester, '21-hangout-person', dark: dark);
       expect(find.text('Mute for everyone'), findsOneWidget);
@@ -2111,8 +2112,8 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await _shootAgain(tester, '17-summary', dark: dark);
       expect(find.textContaining('Maya confirms 7pm'), findsOneWidget);
-      // Marked as a summary (the top bar's Stardust mark is drawn with the same icon, and is not counted).
-      expect(find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.sparkles).evaluate().where((e) => e.findAncestorWidgetOfExactType<SoulFlame>() == null), hasLength(1), reason: 'marked as a summary');
+      final mark = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Summary');
+      expect(find.descendant(of: mark, matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.brain)), findsOneWidget);
       // In Settings › Messages: the switch, and that it is made on this phone.
       await _shoot(tester, sheet, const SettingsSectionScreen('conversations'), '17-summary-settings', dark: dark);
       expect(find.text('Summarize unread conversations'), findsOneWidget);

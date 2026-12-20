@@ -201,7 +201,8 @@ jobs:
           npm ci --ignore-scripts
           echo "UPLINK_SDK=$GITHUB_WORKSPACE/uplink-sdk" >> "$GITHUB_ENV"
 
-      # Its own limits (40 minutes, and 20 for what failed) are inside this one.
+      # The whole suite includes synthetic Chrome audio/video on real TURN.
+      # A selected set of VM files never starts an unrelated browser run.
       - name: The live suite
         timeout-minutes: 80
         env:
@@ -212,7 +213,9 @@ jobs:
           read -ra files <<<"$FILES"
           dry=()
           [ "$DRY" != yes ] || dry=(--dry)
-          dart run tool/ci/live_e2e.dart --out "$RUNNER_TEMP/e2e" "${dry[@]}" ${files[@]+-- "${files[@]}"}
+          media=()
+          if [ -z "$FILES" ] && [ "$DRY" != yes ]; then media=(--media); fi
+          dart run tool/ci/live_e2e.dart --out "$RUNNER_TEMP/e2e" "${dry[@]}" "${media[@]}" ${files[@]+-- "${files[@]}"}
           cat "$RUNNER_TEMP/e2e/summary.md" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

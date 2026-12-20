@@ -78,6 +78,10 @@ class _Host extends ChangeNotifier implements RelayHosting {
   bool get circlesOnly => true;
   @override
   Future<String?> prepareForCircles() async => limits == null ? setLimits(HostLimits.quick) : null;
+  String? savedPhrase;
+  String? limitError;
+  @override
+  Future<void> setPass(String? phrase) async => savedPhrase = phrase;
   @override
   Future<void> setOn(bool value) async {
     on = value;
@@ -87,6 +91,7 @@ class _Host extends ChangeNotifier implements RelayHosting {
   Future<HostLimits?> loadLimits() async => limits;
   @override
   Future<String?> setLimits(HostLimits l) async {
+    if (limitError != null) return limitError;
     limits = l;
     notifyListeners();
     return null;
@@ -270,6 +275,63 @@ void main() {
     await h.shoot(tester, _page(HostRelayWizard(host: host, circles: _circles, step: step)), name, size: size, dark: dark, dir: _dir);
     expect(find.byKey(const ValueKey('host-step-count')), findsOneWidget);
   }
+
+  testWidgets('host wizard keeps configuration local until accepted and applies changes once', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final host = _Host(chosen: {'b'}, limits: const HostLimits(disk: 40 * _gb, up: 5 * _mb, down: 0, month: 500 * _gb, resetDay: 1));
+    final initial = host.limits;
+    var completed = 0;
+    await h.shoot(tester, _page(HostRelayWizard(host: host, circles: _circles, start: initial, onDone: () => completed++)), 'wizard-finish', size: const Size(560, 1400), dir: _dir);
+    Finder key(String name) => find.byKey(ValueKey('host-$name'));
+    Future<void> press(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pump();
+      await tester.tap(f);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+    Future<void> toggle(String name) => press(find.descendant(of: key(name), matching: find.byType(GlacierSwitch)));
+    await press(key('next'));
+    await press(find.bySemanticsLabel('/Volumes/Archive'));
+    final track = tester.getRect(key('disk'));
+    await tester.tapAt(Offset(track.right - 5, track.center.dy));
+    await tester.pump();
+    await press(key('next'));
+    await press(find.bySemanticsLabel('A day later'));
+    expect(find.text('Day 2'), findsOneWidget);
+    await toggle('wifi');
+    await press(key('next'));
+    await toggle('circle-a');
+    await toggle('circle-b');
+    await toggle('direct-when-down');
+    await press(key('next'));
+    await press(key('back'));
+    expect(tester.widget<GlacierSwitch>(find.descendant(of: key('circle-a'), matching: find.byType(GlacierSwitch))).checked, isTrue);
+    await press(key('next'));
+    await tester.enterText(find.byType(EditableText), '   example for fixture only   ');
+    expect(host.limits, same(initial));
+    expect(host.circlesChosen, {'b'});
+    host.limitError = 'Storage unavailable';
+    await press(key('next'));
+    expect(find.text('Storage unavailable'), findsOneWidget);
+    expect(host.savedPhrase, isNull);
+    expect(host.circlesChosen, {'b'});
+    expect(host.on, isFalse);
+    expect(completed, 0);
+    await press(find.text('Storage unavailable'));
+    host.limitError = null;
+    await press(key('next'));
+    expect(host.limits!.drive, host.driveList.last.path);
+    expect(host.limits!.disk, greaterThan(initial!.disk));
+    expect(host.limits!.resetDay, 2);
+    expect(host.limits!.wifiOnly, !initial.wifiOnly);
+    expect(host.limits!.directWhenDown, !initial.directWhenDown);
+    expect(host.circlesChosen, {'a'});
+    expect(host.savedPhrase, 'example for fixture only');
+    expect(host.on, isTrue);
+    expect(completed, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('the wizard, step by step, on a phone, light and dark', (tester) async {
     final h = await SpaceHarness.load(tester);

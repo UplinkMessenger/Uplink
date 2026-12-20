@@ -480,6 +480,11 @@ extension _FileViews on _FilesSpaceScreenState {
       builder: (context, box) {
         final rail = !_hasSidebar && !searching && box.maxWidth >= 700 && _neighbors.isNotEmpty;
         final gap = t.space(rail ? 5 : 3);
+        // All currently visible groups use the same typography. Resolve it
+        // once per layout and reuse it for uploads and hover events.
+        final ink = pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'));
+        final muted = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'));
+        final detail = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'));
         final stream = CustomScrollView(
           key: const ValueKey('files-activity'),
           primary: false,
@@ -498,7 +503,7 @@ extension _FileViews on _FilesSpaceScreenState {
               padding: EdgeInsetsDirectional.fromSTEB(gap, t.space(1), gap, bottom),
               sliver: SliverList.builder(
                 itemCount: _activity.length,
-                itemBuilder: (context, index) => _event(t, _activity[index], box.maxWidth < 470),
+                itemBuilder: (context, index) => _event(t, _activity[index], box.maxWidth < 470, ink, muted, detail),
               ),
             ),
           ],
@@ -529,14 +534,12 @@ extension _FileViews on _FilesSpaceScreenState {
     );
   }
 
-  Widget _event(Tokens t, _UploadGroup group, bool narrow) {
+  Widget _event(Tokens t, _UploadGroup group, bool narrow, TextStyle ink, TextStyle muted, TextStyle detail) {
     final first = group.first;
     final who = _mine ? 'You' : fileWho(first);
     final folder = first.folder;
     final where = folder == null ? _c.name : folderWhere(folder);
     final amount = group.second == null ? '1 file' : '2 files';
-    final muted = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'));
-    final ink = pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -575,7 +578,7 @@ extension _FileViews on _FilesSpaceScreenState {
                                 TextSpan(text: who, style: ink),
                                 TextSpan(
                                   text: ' added $amount to ',
-                                  style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')),
+                                  style: detail,
                                 ),
                                 TextSpan(
                                   text: where,

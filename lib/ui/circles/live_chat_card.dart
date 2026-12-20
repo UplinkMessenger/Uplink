@@ -608,6 +608,27 @@ class _Timeline extends StatelessWidget {
   static String _text(_Line line) => line.text;
   static String _time(_Line line) => line.time;
 
+  // Each incoming message can replace all three authors and previews.
+  // Let the field listener update the paragraph directly. Preserve the
+  // inherited style, system scaling and accessibility weight.
+  Widget _field(int index, String Function(_Line) read, String fallback, TextStyle style, int lines) {
+    return Builder(builder: (context) {
+      final inherited = DefaultTextStyle.of(context);
+      var effective = inherited.style.merge(style);
+      if (MediaQuery.boldTextOf(context)) effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
+      return RichText(
+        text: TextSpan(text: _Excerpts.read(context, index, read) ?? fallback, style: effective),
+        textScaler: MediaQuery.textScalerOf(context),
+        textAlign: inherited.textAlign ?? TextAlign.start,
+        softWrap: inherited.softWrap,
+        textWidthBasis: inherited.textWidthBasis,
+        textHeightBehavior: inherited.textHeightBehavior,
+        maxLines: lines,
+        overflow: TextOverflow.ellipsis,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -643,14 +664,14 @@ class _Timeline extends StatelessWidget {
                           Row(
                             children: [
                               Expanded(
-                                child: Builder(builder: (context) => Text(_Excerpts.read(context, i, _name) ?? chat.name(m.from), style: t.liveText(13, bold: true), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                child: _field(i, _name, chat.name(m.from), t.liveText(13, bold: true), 1),
                               ),
                               const SizedBox(width: 6),
                               Builder(builder: (context) => Text(_Excerpts.read(context, i, _time) ?? clock(DateTime.fromMillisecondsSinceEpoch(m.at)), style: t.liveText(12, muted: true))),
                             ],
                           ),
                           const SizedBox(height: 3),
-                          Builder(builder: (context) => Text(_Excerpts.read(context, i, _text) ?? _words(m), style: t.liveText(14), maxLines: 2, overflow: TextOverflow.ellipsis)),
+                          _field(i, _text, _words(m), t.liveText(14), 2),
                         ],
                       ),
                     ),

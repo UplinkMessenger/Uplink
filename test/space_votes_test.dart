@@ -37,6 +37,27 @@ class _VoteRoute implements VoiceRoute {
 
 void main() {
   group('SpaceVotes', () {
+    test('same-tick withdrawal stays newer than the original vote on both devices', () {
+      final local = SpaceVotes(), other = SpaceVotes();
+      PollVote cast(List<int> choices) {
+        final vote = PollVote(choices, local.nextLocalTime('poll', 'sam', 100));
+        expect(local.take('poll', 'sam', vote).changed, isTrue);
+        return vote;
+      }
+
+      final yes = cast([0]), withdrawal = cast([]);
+      expect([yes.at, withdrawal.at], [100, 101]);
+      expect(other.take('poll', 'sam', withdrawal).changed, isTrue);
+      expect(other.take('poll', 'sam', yes).changed, isFalse);
+      for (final votes in [local, other]) {
+        expect(votes.votesFor('poll').single.value.choices, isEmpty);
+        expect(votes.nextLocalTime('poll', 'sam', 100), 102);
+        expect(votes.nextLocalTime('poll', 'sam', 200), 200);
+        expect(votes.nextLocalTime('poll', 'leo', 100), 100);
+        expect(votes.nextLocalTime('other', 'sam', 100), 100);
+      }
+    });
+
     test('enforces last-write-wins ordering on out-of-order and duplicate votes', () {
       final votes = SpaceVotes();
       const spec = PollSpec(options: ['A', 'B', 'C']);

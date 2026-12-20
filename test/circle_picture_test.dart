@@ -329,8 +329,16 @@ void main() {
       await tester.tap(_key('ask'));
     }
 
-    testWidgets('a small Circle APNG stays still at rest and animates on interaction unless motion is off', (tester) async {
-      final source = File('art/avatars/alpha-testers.apng');
+    testWidgets('a small Circle APNG uploads intact, stays still at rest and plays on interaction unless motion is off', (tester) async {
+      // This icon must already be square so choosing it with the default
+      // crop preserves the original animated file byte for byte.
+      final folder = Directory.systemTemp.createTempSync('circle-apng-');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final frames = img.Image(width: 256, height: 256, numChannels: 4)..frameDuration = 100;
+      frames.clear(img.ColorRgba8(25, 80, 230, 255));
+      final second = frames.addFrame()..frameDuration = 100;
+      second.clear(img.ColorRgba8(225, 85, 18, 255));
+      final source = File('${folder.path}/avatar.apng')..writeAsBytesSync(img.encodePng(frames));
       final original = source.readAsBytesSync();
       Uint8List? uploaded;
       Circle? saved;

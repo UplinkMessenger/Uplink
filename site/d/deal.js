@@ -23,7 +23,7 @@
   // file_kinds.dart, lib/ui/files_space/file_badge.dart; Phosphor's duotone icons, MIT). Its colour is in the page's
   // styles, by data-kind. test/deal_link_test.dart holds the endings to the app's.
   const ENDINGS = {
-    image: 'jpg jpeg png gif webp heic heif bmp svg tif tiff avif ico',
+    image: 'jpg jpeg png apng gif webp heic heif bmp svg tif tiff avif ico',
     video: 'mp4 mov m4v mkv webm avi 3gp wmv',
     audio: 'mp3 m4a aac wav flac ogg oga opus aiff aif amr mid midi',
     pdf: 'pdf',

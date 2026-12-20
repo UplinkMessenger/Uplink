@@ -34,7 +34,7 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:ghost_messaging/site.dart' show backendHost;
+import 'package:ghost_messaging/site.dart' show backendHost, siteUrl, webAppHost;
 import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart';
 
@@ -114,7 +114,7 @@ Future<({int status, Uint8List bytes, Map<String, dynamic>? json})> plain(String
 ({String id, Uint8List key, Uri base}) openDealUrl(String url) {
   final hash = url.substring(url.indexOf('#'));
   final m = RegExp(r'^#([0-9a-f]{32})\.([A-Za-z0-9_-]{43})(?:@([a-z0-9.-]+(?::\d{1,5})?))?$').firstMatch(hash);
-  expect(m, isNotNull, reason: 'the viewer reads the link: $url');
+  expect(m, isNotNull, reason: 'the viewer must be able to read the share fragment');
   final host = m!.group(3);
   final u = Uri.parse(url);
   final origin = host == null ? '${u.scheme}://${u.authority}' : 'https://$host';
@@ -181,14 +181,28 @@ class _MemoryVault implements DealKeyVault {
 }
 
 void main() {
+  // setUpAll opens sockets even when every test in a group is skipped.
+  if (!live) {
+    test('live Files spaces and folder sync', () {}, skip: unlessLive);
+    return;
+  }
   setUpAll(openNetwork);
+
+  // Keep rollout parity independent so a pending site deploy cannot suppress
+  // the functional assertions for reading, revoking and deleting a share.
+  test('the public share viewer matches this checkout byte for byte', () async {
+    final js = await plain('GET', Uri.parse('$siteUrl/d/deal.js'));
+    expect(js.status, HttpStatus.ok);
+    expect(crypto.sha256.convert(js.bytes), crypto.sha256.convert(await File('site/d/deal.js').readAsBytes()),
+        reason: 'the deployed viewer is not site/d/deal.js');
+  });
 
   // The app in a browser at satellite.im/app/ (lib/web/app.dart): its hub is the page's own address's (hubFor, no
   // GHOST_WEB_HUB in that build: wss://satellite.im/hub), and a page may speak only to what its policy's connect-src
   // names, and read only answers a relay lets its origin read. Its Files store asks FilesStore.baseOn(its route), as a
   // page (sharedHubAsPage: PlatformInfo.isWeb is the build's, false here).
   test('the app in a browser at satellite.im/app/ may reach the Files its store asks', () async {
-    final page = Uri.parse('https://satellite.im/app/');
+    final page = Uri.https(webAppHost, '/app/');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     addTearDown(client.close);
     final res = await (await client.getUrl(page)).close();
@@ -276,14 +290,14 @@ void main() {
         if (api != null) {
           final gone = await signedFiles(api.base, 'DELETE', '${api.base.path}/${api.space}', maya.signer, token: api.token);
           print('space removed: ${gone.status} ${gone.json}');
+          expect(gone.status, HttpStatus.ok, reason: 'The disposable Files space must be removed');
         }
-      } catch (e) {
-        print('space not removed: $e');
+      } finally {
+        for (final s in stores) {
+          await s.clear();
+        }
+        await dir.delete(recursive: true);
       }
-      for (final s in stores) {
-        await s.clear();
-      }
-      await dir.delete(recursive: true);
     });
 
     test('every relay sends Files to the box: both members\' stores ask deepspaceshipping.co/files', () {
@@ -382,7 +396,10 @@ void main() {
       expect(second.transfers.single.blob, blob);
       final f = await uploaded(second, space, 'big.zip');
       expect(f.id, blob, reason: 'the same blob, not one started again');
-      expect(File('${dir.path}/Maya-resume/queue.json').readAsStringSync(), '[]');
+      // The list is updated before _settle atomically replaces the queue.
+      // Never print the old queue (it contains file keys) on failure.
+      final queue = File('${dir.path}/Maya-resume/queue.json');
+      await until(() => queue.existsSync() && queue.readAsStringSync() == '[]', () => 'the resumed upload remained in the disk queue');
 
       // Sam has two chunks and part of a third: the part is cut back and the rest asked for by Range.
       await b.open(space);
@@ -502,17 +519,20 @@ void main() {
       final access = a.dealAccess(space)!;
       final rooms = DealRooms(vault: _MemoryVault());
       final link = await rooms.make(filesBase: access.base, space: access.space, token: access.token, signer: access.signer, life: DealLife.day, manifest: DealManifest(title: 'Project Lantern', from: 'Maya', files: [m, p], watermark: true, downloads: false));
-      print('link: ${link.url.substring(0, link.url.indexOf('#'))}#…');
-      // The box is satellite.im's: the link names no relay, and the viewer reads from satellite.im.
-      expect(link.url, matches(RegExp(r'^https://satellite\.im/d/#[0-9a-f]{32}\.[A-Za-z0-9_-]{43}$')));
+      var removed = false;
+      addTearDown(() async {
+        if (!removed) await rooms.remove(link, filesBase: access.base, signer: access.signer);
+      });
+      // The public viewer and the installed web app use different origins.
+      // Never include the key in a mismatch printed to the CI log.
+      final uri = Uri.parse(link.url);
+      expect(uri.removeFragment().toString(), '$siteUrl/d/');
+      expect(RegExp(r'^[0-9a-f]{32}\.[A-Za-z0-9_-]{43}$').hasMatch(uri.fragment), isTrue, reason: 'Invalid share fragment');
       final view = openDealUrl(link.url);
-      expect(view.base.toString(), 'https://satellite.im/share/${link.id}');
+      expect(view.base.toString(), '$siteUrl/share/${link.id}');
 
-      // The viewer itself is up, and is this checkout's (the words each seal is bound to must match).
-      final page = await plain('GET', Uri.parse('https://satellite.im/d/'));
+      final page = await plain('GET', uri.removeFragment());
       expect(page.status, 200);
-      final js = await plain('GET', Uri.parse('https://satellite.im/d/deal.js'));
-      expect([js.status, utf8.decode(js.bytes) == File('site/d/deal.js').readAsStringSync()], [200, true], reason: 'the deployed viewer is not site/d/deal.js');
       // Opened by someone with nothing of the space: the description, each file, whole.
       final opened = await plain('GET', view.base);
       expect(opened.status, 200, reason: '${opened.json}');
@@ -575,6 +595,7 @@ void main() {
 
       // Removed: gone from the relay and from this device's list.
       await rooms.remove(rooms.links!.singleWhere((l) => l.id == link.id), filesBase: access.base, signer: access.signer);
+      removed = true;
       expect((await plain('GET', view.base)).status, HttpStatus.notFound);
       expect((await rooms.refresh(filesBase: access.base, signer: access.signer)).where((l) => l.id == link.id), isEmpty);
       for (final f in [m, p, notShared]) {
@@ -650,13 +671,13 @@ void main() {
           }
           final gone = await signedFiles(access.base, 'DELETE', '${access.base.path}/${access.space}', KeysSigner(Drive.keysOf(drive.seed)), token: access.token);
           print('drive removed: ${gone.status} ${gone.json}');
+          expect(gone.status, HttpStatus.ok, reason: 'The disposable drive must be removed');
         }
-      } catch (e) {
-        print('drive not removed: $e');
+      } finally {
+        await laptop.clear();
+        await desktop.clear();
+        tmp.deleteSync(recursive: true);
       }
-      await laptop.clear();
-      await desktop.clear();
-      tmp.deleteSync(recursive: true);
     });
 
     test('added, changed and removed on either side, the other follows; a removal is set aside, never deleted', () async {

@@ -3,6 +3,7 @@ library;
 
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../platform_info.dart';
@@ -11,7 +12,11 @@ import 'plugin.dart';
 import 'translate.dart' show languageAliases;
 
 class DeviceTextHost implements TextHost {
-  const DeviceTextHost();
+  const DeviceTextHost() : _appleOverride = null;
+
+  @visibleForTesting
+  const DeviceTextHost.forTest({required bool apple}) : _appleOverride = apple;
+  final bool? _appleOverride;
 
   /// The language this device is set to: on the phone the phone's, on a computer the computer's, so each reads its
   /// texts in its own.
@@ -23,7 +28,7 @@ class DeviceTextHost implements TextHost {
   }
 
   static const _apple = MethodChannel('ghost/local_ai');
-  bool get _appleDevice => PlatformInfo.isMacOS || PlatformInfo.isIOS;
+  bool get _appleDevice => _appleOverride ?? (PlatformInfo.isMacOS || PlatformInfo.isIOS);
 
   @override
   bool get canTranslate => Sms.texts || _appleDevice;

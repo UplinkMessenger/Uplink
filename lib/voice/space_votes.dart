@@ -28,6 +28,14 @@ class SpaceVotes {
 
   Iterable<MapEntry<String, PollVote>> votesFor(String poll) => _votes[poll]?.entries ?? const [];
 
+  /// Each local change must sort after this voter's last entry, even when
+  /// a vote and withdrawal share one clock tick. Incoming votes keep their
+  /// original timestamps and the normal replay checks in [take].
+  int nextLocalTime(String poll, String voter, int now) {
+    final last = _votes[poll]?[voter]?.at;
+    return last == null || now > last ? now : last + 1;
+  }
+
   /// Whether [voter]'s vote at [at] in [poll] is already held (or superseded by a newer one), and already has a seal
   /// when [sealed] is true: avoids re-verifying seals on replayed kept packets or history sync.
   bool holds(String poll, String voter, int at, {required bool sealed}) {

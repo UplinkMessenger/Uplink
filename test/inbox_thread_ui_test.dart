@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_seen.dart';
@@ -177,6 +179,29 @@ List<InboxMessage> _channel() => [
       InboxMessage(id: 'x', text: 'Still on for that', date: _at(40), mine: false, sender: 'Priya Shah', senderId: 'U3', thread: 'old', replyTo: 'old', replySender: 'Maya Chen', replyText: 'Offsite in March'),
     ];
 
+class _Writable extends _Net {
+  _Writable() : super(_channel());
+  final changes = <(String, String, String)>[];
+  final deliveries = <(String, String)>[];
+  Completer<void>? pending;
+
+  @override
+  bool canEdit(String chatId, InboxMessage m) => chatId == 'c' && m.mine;
+
+  @override
+  Future<void> editMessage(String chatId, String messageId, String text) async {
+    if (refuse) throw StateError('Not permitted');
+    changes.add((chatId, messageId, text));
+  }
+
+  @override
+  Future<void> send(String chatId, String text) async {
+    if (pending case final gate?) await gate.future;
+    if (refuse) throw StateError('Not delivered');
+    deliveries.add((chatId, text));
+  }
+}
+
 Future<void> _page(WidgetTester tester, _Net net, {Size size = const Size(412, 892)}) async {
   final sheet = await loadSheet(tester);
   await pumpScreen(tester, sheet, InboxChatScreen(network: net, chatId: 'c'), AppState(), size: size);
@@ -203,6 +228,101 @@ Future<void> _menu(WidgetTester tester, String words) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('editing an outgoing line preserves a separate unsent draft even on refusal', (tester) async {
+    final net = _Writable();
+    await _page(tester, net);
+    final field = find.byType(EditableText);
+    String draft() => tester.widget<EditableText>(field).controller.text;
+    await tester.enterText(field, 'Next announcement');
+    await _menu(tester, 'Shipping the build now');
+    await tester.tap(find.text('Edit'));
+    await settle(tester);
+    expect(draft(), 'Shipping the build now');
+    await tester.enterText(field, 'Shipping tomorrow');
+    await tester.pump();
+    net.refuse = true;
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await settle(tester);
+    expect(draft(), 'Shipping tomorrow');
+    expect(net.changes, isEmpty);
+    await tester.tap(find.textContaining('Not permitted'));
+    await settle(tester);
+    net.refuse = false;
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await settle(tester);
+    expect(net.changes, [('c', '3', 'Shipping tomorrow')]);
+    expect(net.deliveries, isEmpty);
+    expect(draft(), 'Next announcement');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('late delivery failure cannot overwrite a newer draft', (tester) async {
+    final net = _Writable()..refuse = true;
+    await _page(tester, net);
+    final field = find.byType(EditableText);
+    String draft() => tester.widget<EditableText>(field).controller.text;
+    Future<void> submit(String text) async {
+      await tester.enterText(field, text);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('composer-send')));
+      await tester.pump();
+    }
+    await submit('First');
+    await settle(tester);
+    expect(draft(), 'First');
+    await tester.tap(find.textContaining("Couldn't send the message"));
+    await settle(tester);
+    expect(find.textContaining("Couldn't send the message"), findsNothing);
+    net.pending = Completer<void>();
+    await submit('Second');
+    expect(draft(), isEmpty);
+    await tester.enterText(field, 'Third');
+    net.pending!.complete();
+    await settle(tester);
+    expect(draft(), 'Third');
+    expect(net.deliveries, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a reviewed update is bound to the text that was validated and sent once', (tester) async {
+    final net = _Writable();
+    final checks = <Completer<bool>>[];
+    await pumpScreen(tester, await loadSheet(tester), Align(alignment: Alignment.bottomCenter, child: InboxComposer(
+      network: net,
+      chatId: 'c',
+      title: '#general',
+      validateDraft: () {
+        checks.add(Completer<bool>());
+        return checks.last.future;
+      },
+    )), AppState());
+    final field = find.byType(EditableText);
+    final send = find.byKey(const ValueKey('composer-send'));
+    await tester.enterText(field, 'Status A');
+    await tester.pump();
+    await tester.tap(send);
+    await tester.tap(send);
+    expect(checks, hasLength(1));
+    await tester.enterText(field, 'Status B');
+    checks.single.complete(true);
+    await settle(tester);
+    expect(net.deliveries, isEmpty);
+    await tester.tap(send);
+    checks.last.complete(false);
+    await settle(tester);
+    expect(net.deliveries, isEmpty);
+    expect(tester.widget<EditableText>(field).controller.text, 'Status B');
+    await tester.tap(send);
+    checks.last.complete(true);
+    await settle(tester);
+    expect(net.deliveries, [('c', 'Status B')]);
+    expect(tester.widget<EditableText>(field).controller.text, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
 
   testWidgets('channel rows keep their bodies through arrivals and refresh on edit', (tester) async {
     final net = _Net(_channel());

@@ -664,9 +664,9 @@ class _ProofScreenState extends State<ProofScreen> {
 String _when(DateTime at) => listWhen(at);
 
 /// Find friends keeps linked accounts, visibility and watches together.
-List<Widget> friendsPane(BuildContext context, SettingsModel m) {
+List<Widget> friendsPane(BuildContext context, SettingsModel m, {Iterable<Network> followProviders = networks}) {
   final me = Me.instance;
-  final importable = [for (final n in networks) if (n.follows && me.links.containsKey(n.id)) n];
+  final importable = [for (final n in followProviders) if (n.follows && me.links.containsKey(n.id)) n];
   return [
     const _Wake(seen: true),
     if (Sms.followsPhone)

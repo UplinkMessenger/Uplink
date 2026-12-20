@@ -35,6 +35,8 @@ Object get unlessLive => live ? false : 'live: set UPLINK_LIVE=1';
 /// The relays a test that walks them all uses: UPLINK_LIVE_RELAYS's codes where set, else all of them.
 List<OfficialRelay> get liveRelays {
   final only = (Platform.environment['UPLINK_LIVE_RELAYS'] ?? '').split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet();
+  final unknown = only.difference(officialRelays.map((r) => r.code).toSet());
+  if (unknown.isNotEmpty) throw ArgumentError('Unknown relay codes: ${unknown.join(', ')}');
   return only.isEmpty ? officialRelays : officialRelays.where((r) => only.contains(r.code)).toList();
 }
 
@@ -46,6 +48,25 @@ OfficialRelay relay(String code) => officialRelayByCode(code)!;
 
 /// Lets the test reach the network: flutter_test answers every HttpClient with 400 unless this is undone. Call first.
 void openNetwork() => HttpOverrides.global = null;
+
+/// Keep the original relay error and stack when a widget test leaves fake
+/// time for the network. runAsync otherwise returns null on an exception,
+/// hiding the actual failure behind a second null assertion or timeout.
+Future<T> networkStep<T>(WidgetTester tester, Future<T> Function() action) async {
+  AsyncError? failure;
+  final result = await tester.runAsync(() async {
+    try {
+      return (value: await action());
+    } catch (error, stack) {
+      failure = AsyncError(error, stack);
+      return null;
+    }
+  });
+  final caught = failure;
+  if (caught != null) Error.throwWithStackTrace(caught.error, caught.stackTrace);
+  if (result == null) throw StateError('The network step did not complete.');
+  return result.value;
+}
 
 /// Waits for [done], failing with [why] where it has not come in [within].
 Future<void> until(bool Function() done, String Function() why, {Duration within = const Duration(seconds: 30)}) async {

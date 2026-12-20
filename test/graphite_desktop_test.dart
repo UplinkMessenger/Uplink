@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -130,7 +131,11 @@ void main() {
         ..set('inbox_on_signal', 'on')
         ..set(NavStyle.pref, NavStyle.rail.name);
       final orbit = WorkspaceFixture(true);
-      final discord = AccountHelper(discordService, link: () async => orbit, folder: 'studio-discord');
+      // A previous platform's snapshot would start real isolate I/O inside
+      // the next widget test's fake clock. Each install starts empty.
+      final folder = Directory.systemTemp.createTempSync('graphite-discord-');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final discord = AccountHelper(discordService, link: () async => orbit, folder: folder.path);
       final signal = _ConnectingChat();
       final networks = [discord, signal, SampleChat('messenger', 'Messenger', 1, 'Hi!', 3)];
       Inbox.instance = Inbox.of(networks);

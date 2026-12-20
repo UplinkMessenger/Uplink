@@ -1,7 +1,7 @@
 // The live suite (test/live and test/live_relays_test.dart, on Uplink's real relays and Monad's testnet) as CI runs it:
 // tool/ci/messaging-e2e.yml, on a GitHub runner in the glyph repository.
 //
-//     dart run tool/ci/live_e2e.dart --out <folder> [--dry] [-- test/live/relays_live_test.dart …]
+//     dart run tool/ci/live_e2e.dart --out <folder> [--dry] [--media] [-- test/live/relays_live_test.dart …]
 //
 // UPLINK_LIVE_RELAYS=sea,ewr holds the tests that walk every relay to those. --dry asks nothing of any relay: one
 // file ([dryPath]) is run without UPLINK_LIVE, so its tests are skipped. It is for trying the workflow itself.
@@ -30,6 +30,12 @@ import 'dart:typed_data';
 
 /// What the live suite is (tool/test_status.dart's e2ePaths).
 const suitePaths = ['test/live', 'test/live_relays_test.dart'];
+const mediaPath = 'test/relay_media_browser_test.dart';
+const pairedSuites = {
+  'test/live/relay_journey_live_test.dart': 'request, accept,',
+  'test/live/files_fleet_live_test.dart': 'file appears in Files,',
+  mediaPath: 'TURN call ',
+};
 
 /// What a dry run runs: a file whose set-up opens no connection. A set-up runs even where every test after it is
 /// skipped, and those of files_live_test.dart and others sign in to a relay.
@@ -166,7 +172,7 @@ List<Verdict> verdicts(List<Went> first, List<Went> again, {Iterable<String> exp
 }
 
 /// [all] written as a `flutter test --machine` log, for tool/test_status.dart --from: one go, of [ms].
-String machineLog(List<Verdict> all, {required int ms}) {
+String machineLog(List<Verdict> all, {required int ms, bool browser = false}) {
   final out = StringBuffer();
   void say(Map<String, Object?> e) => out.writeln(jsonEncode(e));
   say({'protocolVersion': '0.1.1', 'type': 'start', 'time': 0});
@@ -176,7 +182,7 @@ String machineLog(List<Verdict> all, {required int ms}) {
     final w = v.test;
     final suite = files[w.file] ??= () {
       final n = files.length;
-      say({'suite': {'id': n, 'platform': 'vm', 'path': w.file}, 'type': 'suite', 'time': time});
+      say({'suite': {'id': n, 'platform': browser || w.file == mediaPath ? 'chrome' : 'vm', 'path': w.file}, 'type': 'suite', 'time': time});
       return n;
     }();
     say({'test': {'id': ++id, 'name': w.name, 'suiteID': suite, 'line': w.line}, 'type': 'testStart', 'time': time});
@@ -528,13 +534,37 @@ List<String> filesIn(String root, Iterable<String> paths) => [
         if (p.endsWith('.dart')) p else ...([for (final f in Directory('$root/$p').listSync(recursive: true).whereType<File>()) if (f.path.endsWith('_test.dart')) f.path.substring(root.length + 1)]..sort()),
     ];
 
+/// A truncated log, a skipped pair or testing the same two relays repeatedly
+/// must never turn the fleet green. Check which endpoints actually ran.
+bool completePairs(Iterable<Went> results, String file, Set<String> selected) {
+  if (selected.length < 2) return false;
+  final pattern = RegExp('^([a-z]+) ↔ ([a-z]+) ${RegExp.escape(pairedSuites[file]!)}');
+  final heard = <String>{};
+  var count = 0;
+  for (final result in results.where((r) => r.file == file)) {
+    if (result.outcome != 'passed') return false;
+    final pair = pattern.firstMatch(result.name);
+    if (pair == null) continue; // e.g. a recovered setUpAll
+    if (pair[1] == pair[2]) return false;
+    heard.addAll([pair[1]!, pair[2]!]);
+    count++;
+  }
+  return count == (selected.length + 1) ~/ 2 && heard.length == selected.length && heard.containsAll(selected);
+}
+
 /// [files] run one at a time (-j 1), each event kept at [log], and stopped past [within].
-Future<({List<Went> went, int ms})> _run(String root, List<String> files, {required File log, required Duration within, bool dry = false}) async {
-  stderr.writeln('flutter test -j 1, ${files.length} ${files.length == 1 ? 'file' : 'files'}');
+Future<({List<Went> went, int ms})> runBatch(String root, List<String> files, {required File log, required Duration within, bool dry = false, bool media = false, String? nameFilter}) async {
+  stderr.writeln(media ? 'Chrome WebRTC calls with synthetic input' : 'flutter test -j 1, ${files.length} ${files.length == 1 ? 'file' : 'files'}');
   final t0 = DateTime.now();
-  final process = await Process.start('flutter', ['test', '--machine', '-j', '1', ...files], workingDirectory: root, environment: {if (!dry) 'UPLINK_LIVE': '1'});
+  final process = await Process.start(
+    media ? 'bash' : 'flutter',
+    media ? ['tool/net/live_media.sh', '--machine'] : ['test', '--machine', '-j', '1', if (nameFilter != null) ...['--no-pub', '--name', nameFilter], ...files],
+    workingDirectory: root,
+    environment: {'UPLINK_LIVE': dry ? '0' : '1'},
+  );
   final out = log.openWrite();
   final lines = <String>[], names = <int, String>{}, suites = <int, String>{};
+  var finished = false;
   final limit = Timer(within, () {
     stderr.writeln('Stopped after ${within.inMinutes} minutes.');
     process.kill();
@@ -554,15 +584,20 @@ Future<({List<Went> went, int ms})> _run(String root, List<String> files, {requi
       continue;
     }
     if (e is! Map) continue;
+    if (e['type'] == 'done') finished = true;
     if (e['type'] == 'suite') suites[(e['suite'] as Map)['id'] as int] = ((e['suite'] as Map)['path'] as String).split('/').last;
     if (e['type'] == 'testStart') names[(e['test'] as Map)['id'] as int] = '${suites[(e['test'] as Map)['suiteID']]}: ${(e['test'] as Map)['name']}';
     if (e['type'] == 'testDone' && e['hidden'] != true) stderr.writeln('  ${e['skipped'] == true ? 'skipped' : e['result'] == 'success' ? 'passed ' : 'FAILED '} ${names[e['testID']]}');
   }
-  await process.exitCode;
+  final code = await process.exitCode;
   await errors;
   limit.cancel();
   await out.close();
-  return (went: readLog(lines, root: root), ms: DateTime.now().difference(t0).inMilliseconds);
+  final went = readLog(lines, root: root);
+  if (!finished || code != 0 && !went.any((w) => w.failed)) {
+    went.add(Went(media ? mediaPath : 'tool/ci/live_e2e.dart', 'Test runner', 'failed', error: 'Incomplete run (exit $code). See ${log.uri.pathSegments.last}.'));
+  }
+  return (went: went, ms: DateTime.now().difference(t0).inMilliseconds);
 }
 
 /// A line GitHub shows on the run's page and in its list ("::error::…").
@@ -576,8 +611,9 @@ Future<void> main(List<String> argv) async {
   final root = Directory.current.path, dash = argv.indexOf('--');
   final own = [...dash < 0 ? argv : argv.sublist(0, dash)], asked = dash < 0 ? const <String>[] : argv.sublist(dash + 1);
   final dry = own.remove('--dry');
+  final media = own.remove('--media') && !dry;
   if (own.length != 2 || own.first != '--out' || !File('$root/pubspec.yaml').existsSync()) {
-    stderr.writeln('Usage, from the repository\'s root: dart run tool/ci/live_e2e.dart --out <folder> [--dry] [-- files…]');
+    stderr.writeln('Usage, from the repository\'s root: dart run tool/ci/live_e2e.dart --out <folder> [--dry] [--media] [-- files…]');
     exit(64);
   }
   final folder = Directory(own[1])..createSync(recursive: true);
@@ -585,6 +621,7 @@ Future<void> main(List<String> argv) async {
   if (relays.length < 2) throw StateError('no relays read from lib/net/official_relays.dart');
   // The relays the suite walks, where only some were asked for; uplink-main is in every test's way.
   final only = (Platform.environment['UPLINK_LIVE_RELAYS'] ?? '').split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet();
+  if (only.difference(relays.keys.toSet()).isNotEmpty) throw ArgumentError('Unknown relay: ${only.difference(relays.keys.toSet())}');
   final files = filesIn(root, dry ? const [dryPath] : (asked.isEmpty ? suitePaths : asked));
   final t0 = DateTime.now();
 
@@ -605,7 +642,7 @@ Future<void> main(List<String> argv) async {
     notRun = here ? 'runner can\'t reach uplink-main' : 'uplink-main is down';
     failures.add(Failure(Went('tool/ci/live_e2e.dart', 'uplink-main answers', 'failed', error: mainSeen.problem!), relays: '$main (${relays[main]})', whose: here ? Whose.runner : Whose.uplink, why: '${l.up} of ${l.of} other relays are linked to it'));
   } else {
-    final first = await _run(root, files, log: File('${folder.path}/first.jsonl'), within: firstWithin, dry: dry);
+    final first = await runBatch(root, files, log: File('${folder.path}/first.jsonl'), within: firstWithin, dry: dry);
     var ms = first.ms;
     if (first.went.isEmpty) throw StateError('flutter test ran no tests');
     final redo = {for (final w in first.went) if (w.failed) w.file}.where(files.contains).toList();
@@ -613,11 +650,26 @@ Future<void> main(List<String> argv) async {
     if (redo.isNotEmpty) {
       stderr.writeln('${redo.length} of ${files.length} files have a failing test: once more in ${pause.inSeconds} s.');
       await Future<void>.delayed(pause);
-      final second = await _run(root, redo, log: File('${folder.path}/again.jsonl'), within: againWithin, dry: dry);
+      final second = await runBatch(root, redo, log: File('${folder.path}/again.jsonl'), within: againWithin, dry: dry);
       again = second.went;
       ms += second.ms;
     }
     all = verdicts(first.went, again, expected: files);
+    if (media) {
+      final calls = await runBatch(root, const [mediaPath], media: true, log: File('${folder.path}/media.jsonl'), within: const Duration(minutes: 15));
+      ms += calls.ms;
+      all.addAll(calls.went.map(Verdict.new));
+    }
+    if (!dry) {
+      final selected = only.isEmpty ? relays.keys.toSet() : only;
+      for (final file in pairedSuites.keys) {
+        if (file == mediaPath ? !media : asked.isNotEmpty && !files.contains(file)) continue;
+        if (all.any((v) => v.test.file == file && v.test.failed)) continue;
+        if (!completePairs(all.map((v) => v.test), file, selected)) {
+          all.add(Verdict(Went(file, 'Relay coverage', 'failed', error: 'Missing or skipped pairs for ${selected.join(', ')}.')));
+        }
+      }
+    }
     if (!dry) after = await look(relays, relays.keys);
     for (final v in all.where((v) => v.test.failed)) {
       failures.add(failureOf(v.test, relays: relays, before: before, after: after, sourceOf: (p) => File('$root/$p').existsSync() ? File('$root/$p').readAsStringSync() : ''));

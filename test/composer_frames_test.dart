@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -9,6 +8,7 @@ import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/composer_box.dart';
 
+import 'support/animation_frames.dart';
 import 'support/list_harness.dart';
 
 final typingNow = ValueNotifier(false);
@@ -48,25 +48,24 @@ void main() {
     await pumpScreen(tester, sheet, const Align(alignment: Alignment.bottomCenter, child: _Box()), AppState());
     await tester.pump(const Duration(milliseconds: 400));
     final shots = <ui.Image>[];
+    addTearDown(() {
+      for (final shot in shots) {
+        shot.dispose();
+      }
+    });
     Future<void> grab() async {
       final ro = tester.renderObject(find.byKey(const ValueKey('shot'))) as RenderRepaintBoundary;
       shots.add(await tester.runAsync(() => ro.toImage(pixelRatio: 1)) as ui.Image);
     }
+    expect(find.text('Text message'), findsOneWidget);
     await grab();
     typingNow.value = true;
     for (final ms in [0, 30, 30, 30, 30, 30, 120]) {
       await tester.pump(Duration(milliseconds: ms));
       await grab();
     }
-    final w = shots.first.width, h = shots.first.height;
-    final rec = ui.PictureRecorder();
-    final c = Canvas(rec);
-    for (final (i, s) in shots.indexed) {
-      c.drawImage(s, Offset(0, (h + 4) * i.toDouble()), Paint());
-    }
-    final img = await tester.runAsync(() => rec.endRecording().toImage(w, (h + 4) * shots.length));
-    final png = await tester.runAsync(() => img!.toByteData(format: ui.ImageByteFormat.png));
-    // A picture of the frames, top to bottom, kept with the other screens (test/shots/22-composer-frames.png).
-    File('test/shots/22-composer-frames.png').writeAsBytesSync(png!.buffer.asUint8List());
+    expect(find.text('On my way'), findsOneWidget);
+    expect(find.text('Text message'), findsNothing);
+    await checkFrames(tester, shots, 'test/shots/22-composer-frames.png', gap: 4);
   });
 }

@@ -515,6 +515,7 @@ final themeScreens = <ThemeScreen>[
   ThemeScreen('settings-side-wide', () => const AppShell(), size: ThemeScreen.wide, choices: (_) => _goSoon('settings')),
   ThemeScreen('archived-wide', () => const AppShell(), size: ThemeScreen.wide, choices: (_) => _goSoon('archive')),
   ThemeScreen('new-circle', () => const NewCircleScreen()),
+  ThemeScreen('new-circle-wide', () => const NewCircleScreen(), size: ThemeScreen.wide),
   // The Circles tab, where the Spaces tab was: each circle and nothing else (Matt, 2026-11-17: "it should only be
   // circles"); on a phone and a wide window.
   ThemeScreen('circles-tab', () => const AppShell(), before: _joinBothCircles, after: _leaveOwnCircle, choices: (_) => _tapCirclesTabSoon()),
@@ -861,44 +862,11 @@ class _FakeTranslator implements TextHost {
 /// Draws [screen] in [look] at [brightness] as the app would, from the person's choices alone (lib/looks.dart's
 /// ghostAttrs), and with [write] keeps its picture at `build/themes/<look>-<brightness>-<screen>.png`.
 Future<void> shootLook(WidgetTester tester, TokenSheet sheet, Look look, String brightness, ThemeScreen screen, {bool write = true}) async {
-  tester.view.physicalSize = screen.size * 2.0;
-  tester.view.devicePixelRatio = 2.0;
-  tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
   addTearDown(tester.view.reset);
-  screen.before?.call();
-  await screen.ready?.call(tester);
-  // Sms keeps a part's future, made in the test that first asked for it: in a later test its callbacks wait on that
-  // test's fake zone, which has gone, so the group's sticker was blank in every look but the first. Each screen is
-  // handed one made here, and the picture is decoded afresh.
-  Sms.instance.holdPart(902, Future.value(File('assets/stickers/party/03.webp').readAsBytesSync()));
-  PaintingBinding.instance.imageCache.clear();
-  final state = AppState()
-    ..setTheme(brightness)
-    ..setLook(look)
-    // The changing dock, which every picture here was first drawn with; THEME_NAV=rail draws the rail with circles,
-    // which a device that never chose has (lib/ui/nav_style.dart), for looking a look over in it.
-    ..set(NavStyle.pref, Platform.environment['THEME_NAV'] ?? NavStyle.classic.name);
-  screen.choices?.call(state);
+  final page = await _lookPage(tester, sheet, look, brightness, screen);
   if (screen.after != null) addTearDown(screen.after!);
   final name = '${look.name}-$brightness-${screen.name}';
-  await tester.pumpWidget(AppScope(
-    state: state,
-    // A navigator of its own for each screen: a page one screen opened over itself (a plugin's, on the Plugins page)
-    // would otherwise still stand over every screen drawn after it.
-    child: WidgetsApp(
-      key: ValueKey('app-$name'),
-      color: const Color(0xFF4F5BD5),
-      debugShowCheckedModeBanner: false,
-      pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) => PageRouteBuilder<T>(settings: s, pageBuilder: (c, _, _) => b(c)),
-      builder: (context, child) => GlacierTheme(
-        sheet: sheet,
-        attrs: ghostAttrs(state, 'mobile'),
-        typography: ghostTypography('noto'),
-        child: InkOverrides(child: GlacierToastProvider(child: child!)),
-      ),
-      home: KeyedSubtree(key: ValueKey(name), child: screen.build()),
-    ),
-  ));
+  await tester.pumpWidget(page);
   for (var i = 0; i < 20; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
@@ -918,6 +886,101 @@ Future<void> shootLook(WidgetTester tester, TokenSheet sheet, Look look, String 
     final file = File('build/themes/$name.png');
     file.parent.createSync(recursive: true);
     file.writeAsBytesSync(png!.buffer.asUint8List());
+  });
+}
+
+Future<Widget> _lookPage(WidgetTester tester, TokenSheet sheet, Look look, String brightness, ThemeScreen screen) async {
+  tester.view.physicalSize = screen.size * 2.0;
+  tester.view.devicePixelRatio = 2.0;
+  tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
+  screen.before?.call();
+  await screen.ready?.call(tester);
+  // Sms keeps a part's future, made in the test that first asked for it: in a later test its callbacks wait on that
+  // test's fake zone, which has gone, so the group's sticker was blank in every look but the first. Each screen is
+  // handed one made here, and the picture is decoded afresh.
+  Sms.instance.holdPart(902, Future.value(File('assets/stickers/party/03.webp').readAsBytesSync()));
+  PaintingBinding.instance.imageCache.clear();
+  final state = AppState()
+    ..setTheme(brightness)
+    ..setLook(look)
+    // The changing dock, which every picture here was first drawn with; THEME_NAV=rail draws the rail with circles,
+    // which a device that never chose has (lib/ui/nav_style.dart), for looking a look over in it.
+    ..set(NavStyle.pref, Platform.environment['THEME_NAV'] ?? NavStyle.classic.name);
+  screen.choices?.call(state);
+  final name = '${look.name}-$brightness-${screen.name}';
+  return AppScope(
+    state: state,
+    // A navigator of its own for each screen: a page one screen opened over itself (a plugin's, on the Plugins page)
+    // would otherwise still stand over every screen drawn after it.
+    child: WidgetsApp(
+      key: ValueKey('app-$name'),
+      color: const Color(0xFF4F5BD5),
+      debugShowCheckedModeBanner: false,
+      pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) => PageRouteBuilder<T>(settings: s, pageBuilder: (c, _, _) => b(c)),
+      builder: (context, child) => GlacierTheme(
+        sheet: sheet,
+        attrs: ghostAttrs(state, 'mobile'),
+        typography: ghostTypography('noto'),
+        child: InkOverrides(child: GlacierToastProvider(child: child!)),
+      ),
+      home: KeyedSubtree(key: ValueKey(name), child: screen.build()),
+    ),
+  );
+}
+
+/// Reuse every screen fixture for release timings. This is registered only
+/// by release_ui_test.dart, on a single worker without coverage or goldens.
+void benchmarkThemeScreens(Map<String, List<int>> samples) {
+  group('screen fixtures', () {
+    setUpAll(_fonts);
+    tearDown(() {
+      Inbox.instance = null;
+      Voice.instance.own = [];
+      Voice.instance.clearHangouts();
+    });
+    // A long sequence of repeated mounts makes a single GC or scheduling
+    // burst dominate whichever fixtures happen to run together. Spread the
+    // 15 observations across three positions in the run. Each block has
+    // its own warm-up and teardown. Retain every measured sample.
+    const rounds = 3, perRound = 5;
+    final names = themeScreens.map((s) => s.name).toSet();
+    if (names.length != themeScreens.length) throw StateError('Duplicate benchmark fixture');
+    for (var round = 0; round < rounds; round++) {
+      final start = round * themeScreens.length ~/ rounds;
+      for (var i = 0; i < themeScreens.length; i++) {
+        final screen = themeScreens[(start + i) % themeScreens.length];
+        final block = round;
+        testWidgets('${screen.name} block ${block + 1}', (tester) async {
+          _answerChannel();
+          addTearDown(tester.view.reset);
+          Inbox.instance = Inbox.of([_telegram()]);
+          Voice.instance.own = [_space().channel];
+          Voice.instance.putHangout(_space());
+          final sheet = (await tester.runAsync(_loadSheet))!;
+          final name = 'ghost-light/${screen.name}';
+          final times = samples.putIfAbsent(name, () => <int>[]);
+          expect(times, hasLength(block * perRound), reason: 'Incomplete benchmark $name');
+          for (var i = -3; i < perRound; i++) {
+            try {
+              final page = await _lookPage(tester, sheet, Look.ghost, 'light', screen);
+              final watch = Stopwatch()..start();
+              await tester.pumpWidget(page);
+              await tester.pump(const Duration(milliseconds: 16));
+              await tester.pump(const Duration(milliseconds: 16));
+              watch.stop();
+              if (i >= 0) times.add(watch.elapsedMicroseconds);
+              expect(find.byKey(ValueKey('ghost-light-${screen.name}'), skipOffstage: false), findsOneWidget);
+              expect(tester.takeException(), isNull, reason: name);
+            } finally {
+              await tester.pumpWidget(const SizedBox());
+              await tester.pump(const Duration(seconds: 2));
+              await screen.after?.call();
+            }
+          }
+          expect(times, hasLength((block + 1) * perRound), reason: name);
+        }, timeout: const Timeout(Duration(minutes: 3)));
+      }
+    }
   });
 }
 

@@ -13,6 +13,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max, min;
 
 import 'package:crypto/crypto.dart' as hash;
 import 'package:flutter/foundation.dart';
@@ -362,34 +363,51 @@ void main() {
   // --- the nearest relay ----------------------------------------------------------------------------------------------
 
   test('the app\'s own pick of the nearest relay (OfficialRelays, fasterRelay) picks the nearest, and keeps it', () async {
-    final first = await _measured();
-    final problems = <String>[];
-    for (final r in officialRelays) {
-      final s = first.statusOf(r);
-      if (s == null || !s.up || s.ms == null) problems.add('${r.code}: did not answer the app\'s asking');
-      if (r != box && s != null && s.up && !(s.links[box.code]?.up ?? false)) problems.add('${r.code}: its link to the box is down, so the app never moves there');
+    // AutoRelay considers both legs. A nearby edge with a long onward
+    // link can be slower than connecting directly to the box.
+    Map<OfficialRelay, int> costs(OfficialRelays sample, [Map<String, int>? tcp]) {
+      final totals = <OfficialRelay, int>{};
+      for (final r in officialRelays) {
+        final s = sample.statusOf(r);
+        final first = tcp == null ? s?.ms : tcp[r.code];
+        final link = s?.links[box.code];
+        final onward = r.home ? 0 : link?.up == true ? link?.ms : null;
+        if (s?.up != true || first == null || onward == null) {
+          fail('${r.code}: incomplete route (first leg $first, link to box $onward, TCP check ${tcp != null})');
+        }
+        totals[r] = first + onward;
+      }
+      return totals;
     }
-    final tcp = await _tcpTimes();
-    print([for (final r in officialRelays) '${r.code} ${first.statusOf(r)?.ms ?? '-'}/${tcp[r.code] ?? '-'}'].join('  '));
-    print('(the app\'s ms / a TCP connect\'s ms)');
-    // From the farthest, the app moves; to the one it measured nearest among those linked to the box.
-    final ranked = [for (final r in officialRelays) if (first.statusOf(r)?.ms != null) r]..sort((a, b) => first.statusOf(a)!.ms!.compareTo(first.statusOf(b)!.ms!));
-    expect(ranked, isNotEmpty);
-    final far = ranked.last;
+
+    final first = await _measured();
+    final initial = costs(first);
+    final tcp = costs(first, await _tcpTimes());
+    print([for (final r in officialRelays) '${r.code} ${initial[r]}/${tcp[r]}'].join('  '));
+    print('Total route ms via the app / separate TCP measurements');
+    final far = initial.entries.reduce((a, b) => a.value > b.value ? a : b).key;
     final pick = fasterRelay(far.hub, first.statusOf);
-    print('from ${far.code} (${first.statusOf(far)!.ms} ms) the app moves to ${pick?.code} (${pick == null ? '-' : first.statusOf(pick)!.ms} ms)');
     expect(pick, isNotNull, reason: 'the app stays on the farthest relay');
-    // Sensible: as near as a TCP connect says the nearest is, give or take.
-    final nearestTcp = tcp.entries.reduce((a, b) => a.value <= b.value ? a : b);
-    final pickTcp = tcp[pick!.code];
-    if (pickTcp == null || pickTcp > nearestTcp.value * 2 + 40) problems.add('picked ${pick.code} (TCP $pickTcp ms), where ${nearestTcp.key} answers a TCP connect in ${nearestTcp.value} ms');
-    // Asked again, it stays where it went: no trading places on a few milliseconds.
+    expect(initial[pick], initial.values.reduce(min), reason: 'the selected route must have the minimum total cost');
+    expect(fasterRelay(pick!.hub, first.statusOf), isNull, reason: 'a repeat selection must be stable');
+    expect(tcp[pick], lessThanOrEqualTo(tcp.values.reduce(min) * 2 + 40), reason: '${pick.code} disagrees with the independent TCP check');
+
+    // New measurements can justify a move. Require the best complete
+    // route and exactly the documented 25 ms / quarter-cost hysteresis.
     final again = OfficialRelays();
+    addTearDown(again.dispose);
     await again.refresh();
+    final latest = costs(again);
+    final current = latest[pick]!;
+    final best = latest.values.reduce(min);
     final next = fasterRelay(pick.hub, again.statusOf);
-    if (next != null) problems.add('asked again, it would move on from ${pick.code} (${again.statusOf(pick)?.ms} ms) to ${next.code} (${again.statusOf(next)?.ms} ms)');
+    print('from ${far.code} to ${pick.code}, refresh cost $current ms, best $best ms, next ${next?.code}');
+    if (best + max(25, current ~/ 4) < current) {
+      expect(latest[next], best, reason: 'a substantially faster route is available');
+    } else {
+      expect(next, isNull, reason: 'stay put within the switching margin');
+    }
     _nearest = pick;
-    expect(problems, isEmpty);
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 2)));
 
   test('moving to the nearest relay keeps rooms: members, and what was kept while between', () async {

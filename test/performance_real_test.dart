@@ -14,6 +14,11 @@ void main() {
     () async {
       final folder = await Directory.systemTemp.createTemp('uplink-profiler-');
       final models = await Directory('${folder.path}/models').create();
+      // This benchmark explicitly opts into the installed GGUF even on
+      // machines where system summaries are the default.
+      final inference = Qwen.debugInference;
+      Qwen.debugInference = true;
+      addTearDown(() => Qwen.debugInference = inference);
       final qwen = Qwen.instance;
       final usage = AppUsage();
       final pacer = SummaryPacer.instance;

@@ -10,6 +10,8 @@ import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:ghost_messaging/ui/app_lock_ui.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice, VoiceRing;
+import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import 'package:glacier/glacier.dart';
 
 /// The app's lock (GMFB-46; lib/app_lock/app_lock.dart, lib/ui/app_lock_ui.dart): the PIN kept only as a salted hash
@@ -475,6 +477,40 @@ void main() {
     expect(find.byType(AppLockScreen), findsNothing);
     await close(tester);
   });
+
+  for (final incoming in [true, false]) {
+    testWidgets('the lock screen ${incoming ? 'declines a video call' : 'hides a space invitation'} without opening the app', (tester) async {
+      final lock = lockOn(MemoryStore());
+      await lock.load();
+      await lock.setPin('4821');
+      lock.lockNow();
+      final presses = ValueNotifier(0);
+      final voice = Voice.instance;
+      final prior = voice.ringing;
+      addTearDown(() => voice.ringing = prior);
+      voice.ringing = VoiceRing(VoiceChannel.make('Private planning'), 'Robin', now, call: incoming ? 'test-video' : null, video: incoming, invite: !incoming);
+      await pumpGate(tester, lock, presses);
+      final decline = find.byKey(const ValueKey('lock-call-decline'));
+      final answer = find.byKey(const ValueKey('lock-call-answer'));
+      expect(find.text('Private planning'), findsNothing);
+      if (incoming) {
+        expect(find.text('Robin is calling'), findsOneWidget);
+        expect(answer.hitTestable(), findsOneWidget);
+        await tester.tap(decline);
+        await tester.pump();
+        expect(voice.ringing, isNull);
+      } else {
+        expect(voice.ringing!.invite, isTrue);
+      }
+      expect(find.textContaining('Robin'), findsNothing);
+      expect(decline, findsNothing);
+      expect(answer, findsNothing);
+      expect(lock.locked, isTrue);
+      expect(line(tester), 'Enter your PIN');
+      expect(presses.value, 0);
+      await close(tester);
+    });
+  }
 
   testWidgets('locked: the lock screen covers the app, a wrong PIN says so, the right one opens it', (tester) async {
     final store = MemoryStore();

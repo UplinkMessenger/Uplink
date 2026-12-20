@@ -41,7 +41,7 @@ void main() {
     Sms.calls = phone;
     Sms.standalone = true;
     Sms.phoneTexts = true;
-    const host = DeviceTextHost();
+    const host = DeviceTextHost.forTest(apple: false);
     expect((await host.translate('Buenos días', to: 'en')).text, 'Good morning');
     expect((await host.languages()).single.tag, 'es');
     expect(await host.model('es'), isTrue);
@@ -64,10 +64,34 @@ void main() {
       expect(call.arguments, {'text': 'Buenos días', 'to': 'en', 'known': ['fr']});
       return {'state': 'done', 'text': 'Good morning', 'from': 'es'};
     });
-    const host = DeviceTextHost();
+    final host = PlatformInfo.isMacOS || PlatformInfo.isIOS ? const DeviceTextHost() : const DeviceTextHost.forTest(apple: true);
     expect(host.canTranslate, isTrue);
     expect((await host.translate('Buenos días', to: 'en', known: ['fr'])).text, 'Good morning');
-  }, skip: !PlatformInfo.isMacOS && !PlatformInfo.isIOS);
+  });
+
+  testWidgets('Apple translation stays on device even if a linked phone is available and the local service fails', (tester) async {
+    const apple = MethodChannel('ghost/local_ai');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final previous = (Sms.calls, Sms.standalone, Sms.phoneTexts);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(apple, null);
+      Sms.calls = previous.$1;
+      Sms.standalone = previous.$2;
+      Sms.phoneTexts = previous.$3;
+    });
+    final phone = _Phone();
+    Sms.calls = phone;
+    Sms.standalone = true;
+    Sms.phoneTexts = true;
+    const host = DeviceTextHost.forTest(apple: true);
+    messenger.setMockMethodCallHandler(apple, (call) async => throw MissingPluginException());
+    expect((await host.translate('Buongiorno', to: 'en')).state, 'unsupported');
+    messenger.setMockMethodCallHandler(apple, (call) async => throw PlatformException(code: 'unavailable'));
+    expect((await host.translate('Buongiorno', to: 'en')).state, 'failed');
+    expect(await host.languages(), isEmpty);
+    expect(await host.model('es'), isFalse);
+    expect(phone.requests, isEmpty);
+  });
 
   for (final id in ['signal', 'discord', 'telegram', 'another-network']) {
     testWidgets('$id automatically translates incoming DM text only', (tester) async {

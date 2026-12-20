@@ -245,7 +245,7 @@ class MarketApi {
   static SubmissionView _submission(Map j) => SubmissionView.fromJson(j['submission'] is Map ? j['submission'] as Map : const {});
 
   /// Asks and reads a JSON answer: `ok: true`, or the relay's refusal thrown as a [MarketError].
-  Future<Map> _json(String method, List<String> path, {Object? body, String? who, NetSigner? signer, Duration answer = const Duration(seconds: 20), int most = MarketReads.other}) async => _decode(await _ask(method, path, body: body, who: who, signer: signer, most: most, answer: answer), hubAdmin: path.first == 'abuse');
+  Future<Map> _json(String method, List<String> path, {Object? body, String? who, NetSigner? signer, Duration answer = const Duration(seconds: 20), int most = MarketReads.other}) async => _decode(await _ask(method, path, body: body, who: who, signer: signer, most: most, answer: answer), hubAdmin: path.firstOrNull == 'abuse');
 
   /// Asks for a file: its bytes where the answer is 200, else the relay's refusal.
   Future<Uint8List> _bytes(String method, List<String> path, {required int most, String? who}) async {

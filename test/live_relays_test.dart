@@ -25,9 +25,9 @@ void main() {
   // How long a message may take from any relay to any other, through the box where the circle's rooms are.
   const inTime = Duration(seconds: 10);
 
-  test('a circle on all seventeen relays: every message heard on every relay', () async {
+  test('a circle on all ${officialRelays.length} relays: every message heard once on every relay', () async {
     HttpOverrides.global = null;
-    final people = <({OfficialRelay relay, NetKeys keys, HubCarrier hub, Circles circles})>[];
+    final attempts = <({OfficialRelay relay, NetKeys keys, HubCarrier hub, Circles circles})>[];
     final rooms = <HangoutRoom>[];
     try {
       // Everyone connected, each to its own relay.
@@ -35,11 +35,20 @@ void main() {
         final keys = NetKeys.generate();
         final hub = HubCarrier(url: r.hub, signer: KeysSigner(keys));
         unawaited(hub.start());
-        people.add((relay: r, keys: keys, hub: hub, circles: Circles.forTest(signer: KeysSigner(keys), route: HubVoiceRoute(hub))));
+        attempts.add((relay: r, keys: keys, hub: hub, circles: Circles.forTest(signer: KeysSigner(keys), route: HubVoiceRoute(hub))));
       }
       final t0 = DateTime.now();
-      await _until(() => people.every((p) => p.hub.state.value == CarrierState.up), const Duration(seconds: 30), () => 'not up: ${[for (final p in people) if (p.hub.state.value != CarrierState.up) '${p.relay.code} ${p.hub.problem ?? p.hub.state.value.name}'].join(', ')}');
-      print('all ${people.length} connected in ${DateTime.now().difference(t0).inMilliseconds} ms');
+      final deadline = t0.add(const Duration(seconds: 30));
+      while (attempts.any((p) => p.hub.state.value != CarrierState.up) && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      // Keep collecting delivery evidence on healthy routes during an
+      // outage. Missing installs always fail the sweep, even on recovery.
+      final people = attempts.where((p) => p.hub.state.value == CarrierState.up).toList();
+      final offline = [for (final p in attempts) if (!people.contains(p)) '${p.relay.code}: ${p.hub.problem ?? p.hub.state.value.name}'];
+      print('${people.length}/${attempts.length} connected in ${DateTime.now().difference(t0).inMilliseconds} ms');
+      if (offline.isNotEmpty) print('Not up: ${offline.join(', ')}');
+      if (!people.contains(attempts.first) || people.length < 2) fail('Cannot create the test circle: $offline');
 
       // The circle, made on the box and joined everywhere; the owner hears each one's inbox and hands them the key.
       final owner = people.first;
@@ -85,6 +94,15 @@ void main() {
                 if (w != 'from ${r.name}' && !heard[r.name]!.containsKey(w)) '${w.substring(5)}→${r.name}',
           ].join(' ');
       await _until(allHeard, const Duration(seconds: 60), missing);
+      // A timestamp keyed only by text can hide a duplicate or a message
+      // recorded against the wrong person. Check the actual stored rows too.
+      for (final room in rooms) {
+        for (final peer in people.where((p) => p.relay.code != room.name)) {
+          final words = 'from ${peer.relay.code}';
+          expect(room.messages.where((m) => m.text == words).map((m) => m.from), [peer.keys.id],
+              reason: '${peer.relay.code} → ${room.name}');
+        }
+      }
 
       // How long each took, by sender: the slowest receiver, and the slowest of all.
       var worst = Duration.zero;
@@ -95,12 +113,13 @@ void main() {
         print('${w.substring(5).padRight(4)} median ${took[took.length ~/ 2].inMilliseconds} ms, slowest ${took.last.inMilliseconds} ms');
       }
       print('${sent.length} messages × ${rooms.length - 1} listeners, all heard; slowest ${worst.inMilliseconds} ms');
+      expect(offline, isEmpty, reason: 'Missing installs, ${sent.length * (rooms.length - 1)} of ${officialRelays.length * (officialRelays.length - 1)} directed deliveries checked');
       expect(worst, lessThan(inTime));
     } finally {
       for (final r in rooms) {
         await r.close();
       }
-      for (final p in people) {
+      for (final p in attempts) {
         await p.circles.clear();
         await p.hub.stop();
       }

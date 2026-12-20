@@ -23,6 +23,23 @@ import 'support/list_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('theme previews reuse their resolved styles only within the same sheet and reading direction', (tester) async {
+    final sheet = await loadSheet(tester);
+    final app = AppState();
+    Future<CustomPainter> preview(TokenSheet source, TextDirection direction) async {
+      await pumpScreen(tester, source, SingleChildScrollView(child: ThemePicker(app: app)), app, direction: direction);
+      final option = find.byKey(ValueKey('theme-${Look.rose.name}'));
+      final clip = find.descendant(of: option, matching: find.byType(ClipRRect));
+      final sample = find.descendant(of: clip, matching: find.byType(CustomPaint));
+      return tester.widget<CustomPaint>(sample).painter!;
+    }
+    final first = await preview(sheet, TextDirection.ltr);
+    app.setLook(Look.rose);
+    expect(await preview(sheet, TextDirection.ltr), same(first));
+    expect(await preview(sheet, TextDirection.rtl), isNot(same(first)));
+    expect(await preview(TokenSheet.kept(sheet.rules), TextDirection.ltr), isNot(same(first)));
+  });
+
   testWidgets('Pool Tile keeps the circle icons readable on its cobalt rail', (tester) async {
     final base = await loadSheet(tester);
     final page = Tokens.root(base, attrs: Look.poolTile.attrs(platform: 'desktop'));

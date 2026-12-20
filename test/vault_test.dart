@@ -381,6 +381,16 @@ void main() {
     device.onPrompt = null;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await until('Add an item');
+    await tester.tap(find.text('Manage access'));
+    await until('No outstanding shares');
+    await tester.tap(find.bySemanticsLabel('Back').first);
+    await until('New collection');
+    await tester.tap(find.text('New collection'));
+    await until('Create collection');
+    await tester.enterText(find.byType(EditableText), 'Work');
+    await tester.tap(find.text('Create collection'));
+    await until('0 items · Share collection');
+    expect(find.text('Work'), findsOneWidget);
     await tester.tap(find.text('Add an item'));
     await until('Save item');
     final fields = find.byType(EditableText);
@@ -389,6 +399,12 @@ void main() {
       tester.widget<EditableText>(fields.last).enableIMEPersonalizedLearning,
       isFalse,
     );
+    await tester.ensureVisible(find.text('Save item'));
+    await tester.tap(find.text('Save item'));
+    await until('Enter a title and a secret.');
+    await tester.ensureVisible(find.text('Work'));
+    await tester.tap(find.text('Work'));
+    await tester.pump();
     await tester.enterText(fields.first, 'My vault sample');
     await tester.enterText(fields.last, password);
     await tester.pump();
@@ -396,6 +412,18 @@ void main() {
     await tester.tap(find.text('Save item'));
     await until('Reveal secret');
     expect(find.text(password), findsNothing);
+    await tester.tap(find.text('Edit item'));
+    await until('Save item');
+    expect(
+      tester.widget<EditableText>(fields.first).controller.text,
+      'My vault sample',
+    );
+    expect(tester.widget<EditableText>(fields.last).obscureText, isTrue);
+    await tester.enterText(fields.at(1), 'test-user');
+    await tester.ensureVisible(find.text('Save item'));
+    await tester.tap(find.text('Save item'));
+    await until('Reveal secret');
+    expect(find.text('test-user'), findsOneWidget);
     await tester.tap(find.text('Reveal secret'));
     await tester.pump();
     expect(find.text(password), findsOneWidget);

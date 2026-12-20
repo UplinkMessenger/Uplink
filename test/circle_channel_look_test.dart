@@ -48,12 +48,16 @@ void main() {
     }
   });
 
-  testWidgets('a space outside a circle keeps its bubbles: yours on the right', (tester) async {
+  testWidgets('a standalone space aligns both senders and groups my consecutive messages', (tester) async {
     final h = await SpaceHarness.load(tester);
     await h.shoot(tester, GhostPage(title: 'Lounge', body: HangoutChat(room: _room(circle: false))), 'space-bubbles');
     final mine = tester.getRect(find.text('Same here. Five minutes.'));
     final theirs = tester.getRect(find.text('On my way, grabbing coffee first'));
-    expect(mine.left, greaterThan(theirs.left + 40));
+    final followUp = tester.getRect(find.text('Can someone share the link?'));
+    expect(mine.left, theirs.left, reason: 'Only phone texts use the two-sided bubble layout.');
+    expect(followUp.left, mine.left);
+    expect(followUp.top, greaterThan(mine.top));
+    expect(find.text('Me'), findsOneWidget);
     expect(find.text('You'), findsNothing);
   });
 }

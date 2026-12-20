@@ -15,7 +15,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/workspace_access.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_tools.dart';
-import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show WorkspacePluginHost;
+import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show DiscordThreadDirectory, WorkspacePluginHost;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, msg, settle;
 import 'support/plugin_modules.dart';
@@ -70,6 +70,12 @@ void main() {
       'workspaces' => [
         {'id': 'T1', 'me': 'aa', 'name': 'One', 'connected': true},
         {'id': 'T2', 'me': 'bb', 'name': 'Two', 'connected': true},
+      ],
+      'thread_directory' => [
+        {'kind': 'forum', 'id': '3', 'name': 'Help', 'can_post': true},
+        {'kind': 'thread', 'id': '88', 'name': 'Notes', 'archived': true},
+        {'kind': 'thread', 'id': '89', 'name': 'Private', 'locked': true},
+        {'kind': 'thread', 'id': 'bad', 'name': 'Malformed'},
       ],
       'chats' => [
         for (final t in ['T1', 'T2'])
@@ -236,6 +242,55 @@ void main() {
     expect(post.check(n, WorkspaceEffect.draft), WorkspaceResult.completed);
     n.setSynced('T1', false);
     expect(post.check(n, WorkspaceEffect.draft), WorkspaceResult.denied);
+  });
+
+  testWidgets('Discord directory shows forum, archived and locked entries and drops malformed links', (tester) async {
+    await tester.runAsync(() async {
+      await connect(discord: true);
+      helper.event({'ev': 'linked', 'connected': true, 'me': 'me-1', 'conversation_v2': true});
+      await settle();
+    });
+    addTearDown(n.dispose);
+    final team = n.workspaces.firstWhere((w) => w.id == 'T1');
+    await pumpScreen(tester, await loadSheet(tester), DiscordThreadDirectory(network: n, team: team), app);
+    await tester.runAsync(settle);
+    await tester.pump();
+    expect(helper.asked.where((r) => r['op'] == 'thread_directory').single['team'], 'T1');
+    expect(find.text('Help · New post in Discord'), findsOneWidget);
+    expect(find.text('Notes · Archived'), findsOneWidget);
+    expect(find.text('Private · Locked'), findsOneWidget);
+    expect(find.textContaining('Malformed'), findsNothing);
+    n.setSynced('T1', false);
+    await tester.pump();
+    expect(find.text('Server unavailable.'), findsOneWidget);
+    expect(find.textContaining('Notes'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('saved sources are scoped to the active workspace and removable', (tester) async {
+    await tester.runAsync(() async {
+      await connect();
+      helper.event({...msg('T1-C', 'a', 'confidential body'), 'group': true});
+      helper.event({...msg('T2-C', 'b', 'private'), 'group': true});
+      await settle();
+    });
+    addTearDown(n.dispose);
+    for (final chat in ['T1-C', 'T2-C']) {
+      final ref = WorkspaceRef.capture(n, chat, message: n.messagesOf(chat).last)!;
+      expect(n.sources.save('tool', ref, 'Bookmark $chat', watch: true), WorkspaceResult.completed);
+    }
+    final team = n.workspaces.firstWhere((w) => w.id == 'T1');
+    await pumpScreen(tester, await loadSheet(tester), SavedSources(network: n, team: team), app);
+    expect(find.text('#general · Bookmark T1-C'), findsOneWidget);
+    expect(find.textContaining('confidential body'), findsNothing);
+    expect(find.textContaining('Bookmark T2-C'), findsNothing);
+    await tester.tap(find.text('Remove'));
+    await tester.pump();
+    expect(find.text('No saved sources'), findsOneWidget);
+    expect(n.sources.list('tool', n.id, 'aa', 'T1'), isEmpty);
+    expect(n.sources.list('tool', n.id, 'bb', 'T2'), hasLength(1));
+    n.flush();
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('compiled action host confirms one selection and refuses a changed composer', (tester) async {

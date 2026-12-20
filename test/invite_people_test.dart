@@ -403,6 +403,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Bea Okafor'), findsOneWidget);
       expect(find.text('Maya Chen'), findsNothing);
+      await tester.enterText(find.byType(EditableText), 'Zelda');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Nobody called "Zelda". Type a whole number to text an invite to it.'), findsOneWidget);
+      expect(find.text('Bea Okafor'), findsNothing);
       // A whole number nobody has is offered to text.
       await tester.enterText(find.byType(EditableText), '555 010 0188');
       await tester.pump(const Duration(milliseconds: 100));

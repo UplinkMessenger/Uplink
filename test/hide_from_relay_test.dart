@@ -28,6 +28,7 @@ void main() {
     await Tunnel.instance.resetForTest();
     Tunnel.torStarter = null;
     Tunnel.relayHostForTest = null;
+    Tunnel.torLoaderForTest = null;
     await proxy.close();
   });
 
@@ -87,8 +88,9 @@ void main() {
 
   testWidgets('a build with no Tor offers none', (tester) async {
     Tunnel.torStarter = null;
+    Tunnel.torLoaderForTest = () => null;
     await show(tester, const HideFromRelaySection());
-    if (Tunnel.instance.torOffered) return markTestSkipped('this machine\'s test run found a core with Tor in it');
+    expect(Tunnel.instance.torOffered, isFalse);
     expect(find.text('Not in Uplink on this device yet.'), findsOneWidget);
     await press(tester, find.byKey(const ValueKey('tunnel-tor')));
     expect(Tunnel.instance.on, isFalse);
@@ -162,8 +164,9 @@ void main() {
 
   testWidgets('no Tor in the build, no bubble', (tester) async {
     Tunnel.torStarter = null;
+    Tunnel.torLoaderForTest = () => null;
     await show(tester, Center(child: TorChip(under: () => null)));
-    if (Tunnel.instance.torOffered) return markTestSkipped('this machine\'s test run found a core with Tor in it');
+    expect(Tunnel.instance.torOffered, isFalse);
     expect(find.byKey(const ValueKey('tor-chip')), findsNothing);
   });
 

@@ -14,21 +14,24 @@ class _Panel extends StatelessWidget {
     final slot = _WidgetStyle.of(context);
     final ink = t.color('app-ink');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 10, 0),
-        child: SizedBox(height: 44, child: LayoutBuilder(builder: (context, box) => Row(children: [
-          AppIcon(id.icon, size: 18, wash: false, color: slot.options.tone == WidgetTone.auto ? t.color('app-ink-3') : slot.options.ink(t)),
-          const SizedBox(width: 7),
-          Expanded(child: Row(children: [
-            Flexible(child: Semantics(header: true, child: Text(slot.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: pageText(t, t.fontSize('sm') + 1, weight: 'semibold', color: ink, tracking: -.3)))),
-            if (count != null) ...[
-              const SizedBox(width: 7),
-              Text('$count', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: _accent(t, TldrKind.circle))),
-            ],
-          ])),
-          ?trailing?.call(box.maxWidth < MediaQuery.textScalerOf(context).scale(240)),
-        ]))),
+      DrawnFor(
+        of: [t, slot.title, slot.options, id, count, trailing],
+        builder: (_) => Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 10, 0),
+          child: SizedBox(height: 44, child: LayoutBuilder(builder: (context, box) => Row(children: [
+            AppIcon(id.icon, size: 18, wash: false, color: slot.options.tone == WidgetTone.auto ? t.color('app-ink-3') : slot.options.ink(t)),
+            const SizedBox(width: 7),
+            Expanded(child: Row(children: [
+              Flexible(child: Semantics(header: true, child: Text(slot.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: pageText(t, t.fontSize('sm') + 1, weight: 'semibold', color: ink, tracking: -.3)))),
+              if (count != null) ...[
+                const SizedBox(width: 7),
+                Text('$count', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: _accent(t, TldrKind.circle))),
+              ],
+            ])),
+            ?trailing?.call(box.maxWidth < MediaQuery.textScalerOf(context).scale(240)),
+          ]))),
+        ),
       ),
       Expanded(child: child),
       const SizedBox(height: 8),
@@ -42,7 +45,9 @@ class _Quiet extends StatelessWidget {
   final String words;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DrawnFor(of: [icon, words], builder: _empty);
+
+  Widget _empty(BuildContext context) {
     final t = context.tokens;
     final muted = t.color('app-ink-3');
     return Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Column(
@@ -98,8 +103,7 @@ class _Metrics extends StatelessWidget {
             ])
               Flexible(child: _Metric(
                 kind: kind, count: _total(totals[kind.index]), missed: counts[kind.index], active: source == kind,
-                scope: scope,
-                onPressed: () => onChanged(source == kind ? null : kind),
+                scope: scope, onChanged: onChanged,
               )),
           ])),
         ]),
@@ -109,15 +113,20 @@ class _Metrics extends StatelessWidget {
 }
 
 class _Metric extends StatelessWidget {
-  const _Metric({required this.kind, required this.count, required this.missed, required this.active, required this.onPressed, required this.scope});
+  const _Metric({required this.kind, required this.count, required this.missed, required this.active, required this.onChanged, required this.scope});
   final TldrScope? scope;
   final TldrKind kind;
   final int count, missed;
   final bool active;
-  final VoidCallback onPressed;
+  final ValueChanged<TldrKind?> onChanged;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DrawnFor(
+    of: [kind, count, missed, active, scope, onChanged],
+    builder: _button,
+  );
+
+  Widget _button(BuildContext context) {
     final t = context.tokens;
     final name = switch (kind) {
       TldrKind.circle => 'Circles'.t,
@@ -127,7 +136,7 @@ class _Metric extends StatelessWidget {
     final accent = _accent(t, kind);
     final said = '{n} missed'.tf({'n': missed});
     return GlacierPressable(
-      key: ValueKey('tldr-tile-${kind.name}'), onPressed: onPressed,
+      key: ValueKey('tldr-tile-${kind.name}'), onPressed: () => onChanged(active ? null : kind),
       toggled: active, semanticLabel: '$name, $said, ${_messages(count)}',
       builder: (context, state) => Container(
         height: 40 + 2 * _WidgetStyle.of(context).options.spacing, padding: const EdgeInsets.symmetric(horizontal: 4),

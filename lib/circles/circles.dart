@@ -2510,6 +2510,9 @@ class Circles extends ChangeNotifier {
     _movesDone.clear();
     _ownerMoves.clear();
     adminAsks.value = const [];
+    // A completed future can still schedule its next callback on the
+    // previous test's fake clock. Give the next account a fresh queue.
+    _blendSync = Future.value();
     blends._clear();
     relays._clear();
     Voice.instance.setCircled(const []);

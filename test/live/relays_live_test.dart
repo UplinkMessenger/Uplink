@@ -1,9 +1,10 @@
 // ignore_for_file: avoid_print
 /// Every official relay, as an install meets it (lib/net/official_relays.dart): each signs a new identity in, each
-/// answers its own /mesh with every other relay linked, and each runs the same relay build as the box.
+/// answers its own /mesh with every other relay linked. Build parity is checked by network_live_test.dart.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/net/official_relays.dart';
 
 import 'live_kit.dart';
 
@@ -28,12 +29,26 @@ void main() {
   test('every relay keeps a link to every other (/mesh)', () async {
     final problems = <String>[];
     for (final r in liveRelays) {
-      final m = await relayGet(r, '/mesh');
+      final ({int status, Object? body, String text}) m;
+      try {
+        m = await relayGet(r, '/mesh');
+      } on Exception catch (e) {
+        problems.add('${r.code} /mesh failed: $e');
+        continue;
+      }
       if (m.status != 200 || m.body is! Map) {
         problems.add('${r.code}: /mesh ${m.status}');
         continue;
       }
-      print('${r.code} /mesh: ${m.text.length > 300 ? '${m.text.substring(0, 300)}…' : m.text}');
+      final mesh = (m.body! as Map).cast<String, Object?>();
+      if (mesh['url'] != r.hub) problems.add('${r.code} answered as ${mesh['url']}');
+      final links = OfficialRelays.linksFrom(mesh);
+      for (final other in officialRelays.where((o) => o != r)) {
+        if (links[other.code]?.up != true) {
+          problems.add('${r.code} → ${other.code} missing or down');
+        }
+      }
+      print('${r.code}: ${links.values.where((l) => l.up).length} links up');
     }
     expect(problems, isEmpty);
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 2)));

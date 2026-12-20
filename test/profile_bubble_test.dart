@@ -136,7 +136,11 @@ void main() {
   // indicator is still giant in the navigation rail and the profile popup").
   for (final dark in [false, true]) {
     testWidgets('pictures: the rail\'s face and its card (${dark ? 'dark' : 'light'})', (tester) async {
-      if (dark) await SpaceHarness.load(tester);
+      await SpaceHarness.load(tester);
+      // Restore a stable phone after the font harness installs blank channels.
+      ListPhone([
+        {...ListPhone.conversation(1, '+15551230001', 'See you at 7', name: 'Maya Chen'), 'date': DateTime(2020, 1, 20).millisecondsSinceEpoch},
+      ]).install();
       await frame(tester, platform: 'desktop', dark: dark);
       await tester.tap(_key('rail-profile'));
       await settle(tester);

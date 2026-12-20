@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 
+import '../tool/ci/browser_tests.dart' as browser;
 import '../tool/ci/live_e2e.dart';
 import '../tool/test_status.dart' as tool;
 
@@ -36,6 +37,34 @@ void main() {
     expect(relays, {for (final r in officialRelays) r.code: r.city});
     expect([for (final c in relays.keys) hostOf(c, relays)], [for (final r in officialRelays) r.host]);
   });
+
+  test('browser policy skips need a real pass and never hide a failure or a missing file', () {
+    const file = browser.sound;
+    final pass = went('ring', 'passed', file: file);
+    final skip = went('ring', 'skipped', file: file);
+    final failure = went('ring', 'failed', file: file);
+    for (final results in [[pass, skip], [skip, pass]]) {
+      expect(browser.combineBrowserTests(results, [file]).single.outcome, 'passed');
+    }
+    for (final results in [[skip, skip], [failure, pass], [pass, failure], <Went>[]]) {
+      expect(browser.combineBrowserTests(results, [file]).single.failed, isTrue);
+    }
+  });
+
+  for (final file in pairedSuites.keys) {
+    test('$file must complete pairs on every selected relay', () {
+      final a = went('sea ↔ ewr ${pairedSuites[file]} example', 'passed', file: file);
+      final b = went('fra ↔ syd ${pairedSuites[file]} example', 'passed', file: file);
+      const fleet = {'sea', 'ewr', 'fra', 'syd'};
+      expect(completePairs([a, b], file, fleet), isTrue);
+      expect(completePairs([a], file, fleet), isFalse);
+      expect(completePairs([a, a], file, fleet), isFalse);
+      expect(completePairs([a, went(b.name, 'skipped', file: file)], file, fleet), isFalse);
+      expect(completePairs([a, went(b.name, 'passed')], file, fleet), isFalse);
+      expect(completePairs([a, b], file, {'sea', 'ewr', 'fra', 'nrt'}), isFalse);
+      expect(completePairs([a, went('fra ↔ sea ${pairedSuites[file]} example', 'passed', file: file)], file, {'sea', 'ewr', 'fra'}), isTrue);
+    });
+  }
 
   test('a machine log read whole: each test, its line, all it failed with', () {
     final log = [

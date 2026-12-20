@@ -110,7 +110,9 @@ List<LocalModel> get localModels => [
 ];
 
 class Ollama {
-  Ollama({this.port = 11434});
+  // An isolated test service can run alongside the user's local server.
+  // Release builds always use the standard loopback endpoint.
+  Ollama({this.port = kDebugMode ? const int.fromEnvironment('UPLINK_TEST_OLLAMA_PORT', defaultValue: 11434) : 11434});
   final int port;
   HttpClient? _client;
   void cancel() => _client?.close(force: true);

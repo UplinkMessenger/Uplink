@@ -380,6 +380,11 @@ class RecoveryWordsGrid extends StatelessWidget {
       final across = (box.maxWidth / t.lenOf('9rem')).floor().clamp(2, 4);
       final gap = t.space(2);
       final width = (box.maxWidth - gap * (across - 1)) / across;
+      final padding = EdgeInsets.symmetric(horizontal: t.space(3), vertical: gap);
+      final decoration = BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('md')), border: Border.all(color: t.color('app-rule')));
+      final numberWidth = t.lenOf('1.6rem');
+      final numberStyle = pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'), mono: true);
+      final wordStyle = pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'), mono: true);
       return Wrap(
         spacing: gap,
         runSpacing: gap,
@@ -387,11 +392,11 @@ class RecoveryWordsGrid extends StatelessWidget {
           for (var i = 0; i < words.length; i++)
             Container(
               width: width,
-              padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-              decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('md')), border: Border.all(color: t.color('app-rule'))),
+              padding: padding,
+              decoration: decoration,
               child: Row(children: [
-                SizedBox(width: t.lenOf('1.6rem'), child: Text('${i + 1}', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'), mono: true))),
-                Expanded(child: Text(words[i], style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'), mono: true), overflow: TextOverflow.ellipsis)),
+                SizedBox(width: numberWidth, child: Text('${i + 1}', style: numberStyle)),
+                Expanded(child: Text(words[i], style: wordStyle, overflow: TextOverflow.ellipsis)),
               ]),
             ),
         ],
@@ -777,11 +782,20 @@ class _SignInScreenState extends State<SignInScreen> {
   // Store build (lib/store_build.dart): only Uplink on an Android phone scans the code, so it would be a sign-in that
   // needs another phone platform, which App Review turns down and couldn't try (2.3.10).
   late bool _phone = widget.phone && !StoreBuild.on;
-  late final _username = TextEditingController(text: widget.username);
-  final _password = TextEditingController();
-  final _number = TextEditingController();
-  final _code = TextEditingController();
-  final _typedWords = TextEditingController();
+  // The approval and QR screens can finish without showing any text fields.
+  // Preserve each visited field across steps and dispose only those opened.
+  final _fields = <TextEditingController>[];
+  TextEditingController _fieldController([String? text]) {
+    final controller = TextEditingController(text: text);
+    _fields.add(controller);
+    return controller;
+  }
+
+  late final _username = _fieldController(widget.username);
+  late final _password = _fieldController();
+  late final _number = _fieldController();
+  late final _code = _fieldController();
+  late final _typedWords = _fieldController();
   // New relays address the linked phone themselves. Only older links or
   // relays need the number entered here for sending and verification.
   late bool _needsCode = widget.needsCode;
@@ -794,13 +808,13 @@ class _SignInScreenState extends State<SignInScreen> {
   // An account opened by its words with no backup on the server: held here while a new password is chosen.
   AccountRestore? _restored;
   late bool _needsPassword = widget.needsPassword;
-  final _newPassword = TextEditingController();
+  late final _newPassword = _fieldController();
   String? _problem;
   bool _busy = false;
 
   @override
   void dispose() {
-    for (final c in [_username, _password, _number, _code, _typedWords, _newPassword]) {
+    for (final c in _fields) {
       c.dispose();
     }
     super.dispose();

@@ -1174,7 +1174,7 @@ class Buddies extends ChangeNotifier {
   Future<void> _save() async {
     introductions._reconcile();
     await _port.keep(jsonEncode([for (final b in all) b.toJson()]));
-    notifyListeners();
+    if (hasListeners) notifyListeners(); // The account can close while storage is pending.
   }
 
   /// Friends another device of this account has and this one does not, or has as less far along, taken in from the

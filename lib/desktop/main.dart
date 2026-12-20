@@ -236,7 +236,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   final inset = await DeskWindow.splashInset();
   final splashSheet = accents.of(state);
   Widget splash(Animation<double> exit) =>
-      _SplashApp(sheet: splashSheet, state: state, step: step, inset: inset, exit: exit);
+      DesktopSplashApp(sheet: splashSheet, state: state, step: step, inset: inset, exit: exit);
   runApp(LaunchHandoff(splash: splash));
   // The app's own updates, looked for before anything else, as Discord does: a version found is brought down and
   // restarted into from the splash. Offline, or with nothing new, the app opens as it is and goes on looking every few
@@ -890,8 +890,8 @@ class _DeskHomeState extends State<DeskHome> {
 }
 
 /// The launch splash in the app's look, before the app itself is there (lib/desktop/ui/launch_splash.dart).
-class _SplashApp extends StatelessWidget {
-  const _SplashApp({required this.sheet, required this.state, required this.step, required this.inset, required this.exit});
+class DesktopSplashApp extends StatelessWidget {
+  const DesktopSplashApp({super.key, required this.sheet, required this.state, required this.step, required this.inset, required this.exit});
 
   final TokenSheet sheet;
   final AppState state;

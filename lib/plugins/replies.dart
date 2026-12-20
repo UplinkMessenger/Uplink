@@ -412,7 +412,7 @@ class _PromiseChip extends StatelessWidget {
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               AppIcon(Lucide.bell, size: 14, strokeWidth: 2.2, wash: false, color: t.color('app-ink-2')),
               SizedBox(width: t.space(1) + 2),
-              Text('You promised something · remind me ${label == 'Later' ? 'later' : label}', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink'))),
+              Flexible(child: Text('You promised something · remind me ${label == 'Later' ? 'later' : label}', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink')))),
             ]),
           ),
         ),

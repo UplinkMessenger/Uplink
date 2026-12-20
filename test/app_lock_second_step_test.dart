@@ -473,6 +473,37 @@ void main() {
     });
   }
 
+  testWidgets('device approval is required to enable biometrics and the choice survives reopening settings', (tester) async {
+    final device = FakeDevice(can: true);
+    final store = MemoryStore();
+    final lock = lockOn(store, device: device);
+    await lock.load();
+    await lock.setPin('1357');
+    final pane = AppLockPane(lock: lock);
+    await pump(tester, (_) => SingleChildScrollView(child: pane));
+    await settle(tester);
+    final names = pane.findable.map((item) => item.$1);
+    expect(names, containsAll(['Lock after', 'Change PIN', appLockBioLabel(), 'Second step', 'Authenticator app']));
+    expect([0, 60, 300, 3600].map(appLockAfterWords), ['Locks at once', 'Locks after 1 minute', 'Locks after 5 minutes', 'Locks after 1 hour']);
+    final toggle = find.byWidgetPredicate((w) => w is GlacierSwitch && w.ariaLabel == appLockBioLabel());
+    for (final accepted in [false, true]) {
+      device.gives = accepted;
+      await tester.tap(toggle);
+      await settle(tester);
+      expect(lock.biometric, accepted);
+      expect(LockRecord.tryParse(store.value)!.bio, accepted);
+    }
+    expect(device.asked, 2);
+    await tester.tap(toggle);
+    await settle(tester);
+    expect(device.asked, 2, reason: 'turning this feature off does not need the device prompt');
+    await tester.pumpWidget(const SizedBox());
+    final reopened = lockOn(store, device: device);
+    await reopened.load();
+    expect(reopened.biometric, isFalse);
+    expect(reopened.isSet, isTrue);
+  });
+
   testWidgets('Settings › Second step: the authenticator set up from its QR code\'s key, and a key added, each after the PIN', (tester) async {
     final key = FakeKey();
     final store = MemoryStore();
@@ -511,6 +542,34 @@ void main() {
     expect([for (final k in lock.keys) k.name], ['Blue YubiKey']);
     expect(find.text('Blue YubiKey'), findsOneWidget);
     expect(find.text('Add another security key'), findsOneWidget);
+
+    final id = lock.keys.single.id;
+    Future<void> chooseKeyAction(String action) async {
+      await tester.tap(find.byKey(ValueKey('lock-key-$id')));
+      await settle(tester);
+      await tester.tap(find.text(action).last);
+      await settle(tester);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('pin-set-line'))).data, 'Enter your PIN now');
+      expect(lock.keys.single.id, id);
+      await type(tester, '1357');
+      await settle(tester);
+    }
+
+    await chooseKeyAction('Rename');
+    await tester.enterText(find.byKey(const ValueKey('lock-key-name')), 'Spare key');
+    await tester.tap(find.byKey(const ValueKey('lock-key-go')));
+    await settle(tester);
+    expect(lock.keys.single.id, id);
+    expect(LockRecord.tryParse(store.value)!.keys.single.name, 'Spare key');
+    expect(find.text('Spare key'), findsOneWidget);
+    // The success toast covers the bottom action of the next sheet until it leaves.
+    expect(find.text('The security key is renamed'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    await chooseKeyAction('Remove');
+    expect(find.text('Spare key'), findsNothing);
+    expect(LockRecord.tryParse(store.value)!.keys, isEmpty);
+    expect(lock.hasCode, isTrue, reason: 'removing a key must leave the authenticator in place');
 
     // Turned off after the PIN too.
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('lock-code')), matching: find.byType(GlacierSwitch)));

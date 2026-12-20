@@ -155,7 +155,12 @@ class Tunnel extends ChangeNotifier {
   }
 
   /// Whether this build has Tor in it.
-  bool get torOffered => (torStarter != null) || TorCore.open() != null;
+  bool get torOffered => torStarter != null || _openTor() != null;
+
+  // Exercise both build variants even on a host with a compiled core.
+  @visibleForTesting
+  static TorCore? Function()? torLoaderForTest;
+  static TorCore? _openTor() => (torLoaderForTest ?? TorCore.open)();
 
   /// Where Tor stands, and how far it has found its way in (out of 100).
   TorState get torState => _tor?.state ?? (_way == TunnelWay.tor && _port != null ? TorState.ready : TorState.off);
@@ -239,7 +244,7 @@ class Tunnel extends ChangeNotifier {
           _tor = made.core;
           _port = made.port;
         } else {
-          final core = TorCore.open();
+          final core = _openTor();
           if (core == null) throw StateError('Tor isn\'t in this build of Uplink.');
           _tor = core;
           _port = await core.start();

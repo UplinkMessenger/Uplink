@@ -1,0 +1,196 @@
+{
+  "test/live/relays_live_test.dart": [
+    "a new identity signs in on every relay",
+    "every relay keeps a link to every other (/mesh)"
+  ],
+  "test/live_relays_test.dart": [
+    "a circle on all 20 relays: every message heard once on every relay"
+  ],
+  "test/live/relay_journey_live_test.dart": [
+    "sea ↔ fra request, accept, DMs, receipts and video call declined from the ring card",
+    "mex ↔ sto request, accept, DMs, receipts and video call declined from the ring card",
+    "yto ↔ waw request, accept, DMs, receipts and video call declined from the ring card",
+    "ewr ↔ jnb request, accept, DMs, receipts and video call declined from the ring card",
+    "scl ↔ tlv request, accept, DMs, receipts and video call declined from the ring card",
+    "sao ↔ bom request, accept, DMs, receipts and video call declined from the ring card",
+    "mad ↔ sgp request, accept, DMs, receipts and video call declined from the ring card",
+    "lhr ↔ icn request, accept, DMs, receipts and video call declined from the ring card",
+    "cdg ↔ nrt request, accept, DMs, receipts and video call declined from the ring card",
+    "ams ↔ syd request, accept, DMs, receipts and video call declined from the ring card"
+  ],
+  "test/live/files_fleet_live_test.dart": [
+    "sea ↔ fra file appears in Files, search, exact download and removal",
+    "mex ↔ sto file appears in Files, search, exact download and removal",
+    "yto ↔ waw file appears in Files, search, exact download and removal",
+    "ewr ↔ jnb file appears in Files, search, exact download and removal",
+    "scl ↔ tlv file appears in Files, search, exact download and removal",
+    "sao ↔ bom file appears in Files, search, exact download and removal",
+    "mad ↔ sgp file appears in Files, search, exact download and removal",
+    "lhr ↔ icn file appears in Files, search, exact download and removal",
+    "cdg ↔ nrt file appears in Files, search, exact download and removal",
+    "ams ↔ syd file appears in Files, search, exact download and removal"
+  ],
+  "test/live/notes_live_test.dart": [
+    "phone on New Jersey's relay, computer on Frankfurt's what the phone writes reaches the computer",
+    "phone on New Jersey's relay, computer on Frankfurt's both save at once, different lines: each ends with both edits, one merge on both",
+    "phone on New Jersey's relay, computer on Frankfurt's both change the same line at once: the newer edit is kept on both",
+    "phone on New Jersey's relay, computer on Frankfurt's the computer away: what each wrote meanwhile is in the note on both once it is back",
+    "phone and computer both on New Jersey's relay what the phone writes reaches the computer",
+    "phone and computer both on New Jersey's relay both save at once, different lines: each ends with both edits, one merge on both",
+    "phone and computer both on New Jersey's relay both change the same line at once: the newer edit is kept on both",
+    "phone and computer both on New Jersey's relay the computer away: what each wrote meanwhile is in the note on both once it is back"
+  ],
+  "test/live/circles_live_test.dart": [
+    "made on one relay, joined by link and by invite on two others; the owner hands the circle's key to each newcomer",
+    "an invite word: claimed for the circle, refused to anyone else, found and joined by from another relay, then let go",
+    "a link opened while none of the circle's people is online: its manifest comes from the room's history",
+    "a link to a circle whose room kept nothing, opened while nobody is online: its manifest comes once the owner is back",
+    "chat across relays, and its history: for one who was offline, one who comes in later, and one who comes while everyone is away",
+    "a stranger without the circle's link is let into none of its rooms"
+  ],
+  "test/live/circles_roles_live_test.dart": [
+    "an admin the owner makes changes the circle from another relay and kicks a member; unmade, they change nothing",
+    "custom roles and a space's overrides reach every member: each app knows where it may write",
+    "a member a space denies writing: what their app sends anyway is not shown to the others",
+    "an announcement space: only the owner and admins post, the relay holds everyone else to it, and a newer admin list reaches it",
+    "a feed: a role with Comment alone writes under a post and not in the chat itself; the others' apps drop what it writes there",
+    "kicked: their app leaves, the circle gets a key they aren't given, and nothing said after opens for them; back by the link, they read again",
+    "banned: out and kept out; coming back by the link they are told so and leave again, and are handed no key",
+    "let back after a ban, he opens the link while nobody is online: the room's history alone keeps him in"
+  ],
+  "test/live/circles_messages_live_test.dart": [
+    "replies, threads, reactions, edits, deletions, a poll, the pin and the description: on every relay, and for whoever comes later",
+    "a member's changed app can't edit, delete or pin someone else's message, nor post as the roster",
+    "a latecomer gets another member's signed words, which no relay kept, from a device's history; and can't be fed a forged one",
+    "who is here, in the circle and its chat, across relays; a newcomer told of, welcomed and greeted, and their going seen"
+  ],
+  "test/live/friends_own_devices_live_test.dart": [
+    "what Ben writes reaches both devices; what either device writes reaches Ben and shows on the other",
+    "read on the phone, read on the computer: the read mark crosses to the other relay",
+    "the computer closed meanwhile: what Ben and the phone said comes once it is open again, once each, and the two lists match",
+    "three devices (New Jersey, Toronto, Frankfurt): the third, closed while the other two talked, has every message once it opens",
+    "Notes to self written on the computer show on the phone, on another relay",
+    "a new device of the account, first opened after the talk: the phone hands it the conversation"
+  ],
+  "test/live/friends_dm_live_test.dart": [
+    "two installs on two relays (Sydney, London) become friends by username, write both ways, and each row is marked delivered",
+    "both ask each other at once (New Jersey, Frankfurt): friends, once each",
+    "a request declined (Seattle, Tokyo): neither keeps the other, and the asker can ask again",
+    "a declined request is not asked again by itself (Seattle, Tokyo): the asker's periodic re-ask brings no new request",
+    "a friend request to someone away waits at their relay (Singapore, Amsterdam), and is there when they come back",
+    "a name looked up, and one typed in full as name@relay (Paris, Seoul): someone, yourself, nobody; the full form is the same person by plain username",
+    "an add-me link (Amsterdam, Mexico City): taken where the relay's answer is the key the link names; one naming another key sends nothing",
+    "a friend removed (São Paulo, Stockholm): both let go, and words are no longer sent to them",
+    "blocked (Mumbai, Stockholm): no longer friends, and a new request and sealed words from them are dropped",
+    "held while away (Paris, Seoul): the friend's app is away, the words wait at their relay, and come once it is back; the row then says delivered",
+    "held while closed, opened next on another relay (Toronto, then Amsterdam rather than Warsaw): the words still come",
+    "typing (Frankfurt, Singapore): shown to a friend on another relay who is here, and its stop too",
+    "twenty in a row each way at once (Tokyo, Santiago): every one once, in the order written, all delivered",
+    "long and unusual words (Madrid, Tel Aviv): 20 KB, emoji, right to left and new lines cross whole",
+    "sent again under the same name, as when an answer is lost (Mexico City, Warsaw): kept once",
+    "what a friend is playing (Stockholm, Mumbai): told, and its stop",
+    "a changed name and a vouch (London, Sydney): told to a friend on another relay"
+  ],
+  "test/live/files_live_test.dart": [
+    "the app in a browser at satellite.im/app/ may reach the Files its store asks",
+    "one Files space on the box, its owner on Frankfurt's relay and a member on New Jersey's every relay sends Files to the box: both members' stores ask deepspaceshipping.co/files",
+    "one Files space on the box, its owner on Frankfurt's relay and a member on New Jersey's made by its owner, a file goes up sealed; the member on another relay is told through the room and brings it down whole",
+    "one Files space on the box, its owner on Frankfurt's relay and a member on New Jersey's renamed, foldered and moved by the owner, seen by the member; the member can't touch the owner's file, the owner can remove the member's",
+    "one Files space on the box, its owner on Frankfurt's relay and a member on New Jersey's an upload stopped by the app closing picks up where the relay says it got to; a download cut short goes on by Range",
+    "one Files space on the box, its owner on Frankfurt's relay and a member on New Jersey's a chat message's file goes up under its space's seed, in no list, and comes down whole from the message alone",
+    "one Files space on the box, its owner on Frankfurt's relay and a member on New Jersey's the limits: GET /files says them, the space says the same, a file over them and a space past its room are refused",
+    "one Files space on the box, its owner on Frankfurt's relay and a member on New Jersey's a deal room's link: opened as the viewer opens it, views counted for its maker only, turned off, run out, removed",
+    "one Files space on the box, its owner on Frankfurt's relay and a member on New Jersey's in a circle, under its keys: a member put out, holding the seed, reads nothing written after",
+    "folder sync: two devices of one account keep a folder the same through My files added, changed and removed on either side, the other follows; a removal is set aside, never deleted",
+    "the public share viewer matches this checkout byte for byte"
+  ],
+  "test/relay_media_browser_test.dart": [
+    "sea ↔ fra TURN call receives audio and video both ways, mutes and leaves",
+    "mex ↔ sto TURN call receives audio and video both ways, mutes and leaves",
+    "yto ↔ waw TURN call receives audio and video both ways, mutes and leaves",
+    "ewr ↔ jnb TURN call receives audio and video both ways, mutes and leaves",
+    "scl ↔ tlv TURN call receives audio and video both ways, mutes and leaves",
+    "sao ↔ bom TURN call receives audio and video both ways, mutes and leaves",
+    "mad ↔ sgp TURN call receives audio and video both ways, mutes and leaves",
+    "lhr ↔ icn TURN call receives audio and video both ways, mutes and leaves",
+    "cdg ↔ nrt TURN call receives audio and video both ways, mutes and leaves",
+    "ams ↔ syd TURN call receives audio and video both ways, mutes and leaves"
+  ],
+  "test/live/network_live_test.dart": [
+    "every relay signs a new identity in and says the same of itself (hello, sign-in, rooms at the box)",
+    "the box's other names (satellite.im, gogho.st, sea.) still sign an install in: copies from before dial them",
+    "every relay keeps every other linked (/mesh), under the name its hello gives",
+    "a packet for someone away on another relay is passed there, held, and handed over as they sign in (syd → lhr)",
+    "a packet for someone who has not yet signed in on the relay their record names (a move under way): it reaches them once they have, as the app sends again (syd → lhr)",
+    "an account that moves relays (as AutoRelay moves it) is still reached by a friend on a third relay holding its old record",
+    "an account that moves as the app moves it: a friend's packet before it has signed in at the new relay for good is kept there, not refused (syd → lhr, from fra)",
+    "a room message crosses Sydney ↔ London through the box, both ways",
+    "the app's own pick of the nearest relay (OfficialRelays, fasterRelay) picks the nearest, and keeps it",
+    "moving to the nearest relay keeps rooms: members, and what was kept while between",
+    "the rooms check (every 30 s) leaves a connection in rooms at the box alone",
+    "calls: the hub hands TURN as rtc.dart takes it; its STUN answers a binding, its TURN an allocate",
+    "Direct: every relay names link helpers, and each answers",
+    "VPN: the authority lists a node on every relay as the app reads them, and each node answers",
+    "update feeds: every platform's reads with the app's own parser, signed where it must be, one version, files there",
+    "websites: App Links and universal-link files are good for the app, on every name; the link pages answer",
+    "the box's HTTP the app and site read: /files, /usage, /mesh, /stardust, /word"
+  ],
+  "test/live/market_live_test.dart": [
+    "the app asks the box's Marketplace from any of Uplink's relays, over https",
+    "what the store takes, as the app reads it, is what this build's plugin kit holds packs to",
+    "the catalog and withdrawals parse and every listing has a valid approval from a trusted reviewer",
+    "every relay answers its own /market the same way, so an older build pointed at it still reads"
+  ],
+  "test/live/automod_live_test.dart": [
+    "slurs, hate and death threats are refused on the writer's device and hidden from everyone when a changed app sends them; abuse is held for the owner, let through, then seen; swearing passes",
+    "the owner sets the circle's automod by kind; members on other relays take it, and their changed apps can't get past it"
+  ],
+  "test/live/automod_sdk_live_test.dart": [
+    "what either writes, changes or takes away the other shows so; what either lets through too; either's rules hold in both"
+  ],
+  "test/live/web_space_sdk_live_test.dart": [
+    "a circle's space opened to websites: the app and a page with the SDK read each other, under the circle's bans, moderators and automod"
+  ],
+  "test/live/circles_paid_live_test.dart": [
+    "a circle made paid: its new key goes to whoever the owner lets in free, and not to a member who hasn't paid"
+  ],
+  "test/live/me_directory_live_test.dart": [
+    "usernames claimed from Sydney: found from every relay (capitals or not), nobody else's to claim, the second device's too, renamed, given up, and free again",
+    "usernames given up while on Frankfurt, a username is not claimed again by itself when the app goes back to Sydney",
+    "usernames given up by the account's other device, a username is not claimed back when this device moves to another relay",
+    "usernames what can't be a username is refused before anything is kept",
+    "usernames the app refuses a username with hate in it before asking, and says so",
+    "homes someone on Sydney is found from Frankfurt as the app finds them (through Frankfurt's link to the box), and Sydney keeps where they live",
+    "homes a username written with any of Uplink's own names after it is the same person, from the box and from Frankfurt alike",
+    "profile kept on the relay a profile picture kept from Sydney is read back by the account's other device on Tokyo; too much is refused, and what was kept stays",
+    "souls, badges and the number on every relay: hello says no souls and that a code can be texted, souls? says none, no badge for a fresh identity or an unknown username, and the admin page answers nothing",
+    "souls, badges and the number the box over HTTP: no Stardust for a fresh identity, no receipt for a sending that never was",
+    "invites an add-me link made on Sydney names no relay, and is resolved from London to its maker as Buddies.add checks it; the site's page is there",
+    "invites a circle's invite word set on Sydney is found from Frankfurt and over HTTP, refused to another, and dropped; an unknown word is nobody's everywhere",
+    "me the watch list and \"tell friends I'm here\" are kept by the relay, and forgotten with everything else"
+  ],
+  "test/live/chain_live_test.dart": [
+    "ChainRpc Monad testnet is chain 10143 everywhere the app names it, and its server says so",
+    "ChainRpc through the relay and straight, the app reads the same chain (fixed block)",
+    "ChainRpc the relay refuses eth_getLogs, and the app sees a refusal (RpcError), not an answer",
+    "ChainRpc every official relay passes the app's chain reads on (a device asks its nearest)",
+    "ChainRpc a transfer and its receipt read through the relay as straight, and the trace the app asks for",
+    "Stardust v2 the token reads as the app expects: name, symbol, 18 places, cap, roles, type hashes",
+    "Stardust v2 the domain the app signs spends and sends under is the token's DOMAIN_SEPARATOR",
+    "Stardust v2 a Spend and a Transfer the built-in wallet signs are taken by the token (run as the payer would send them)",
+    "Stardust v2 the bridge (v2) reads as the record and the relay say: token, signer, limits, not paused",
+    "Stardust v2 a voucher for the bridge the app names is hashed under that bridge's own domain",
+    "Stardust v2 GET /stardust agrees with the chain, read with the app's own StardustBridgeApi",
+    "usernames on Monad UplinkNames reads as the record says: registrar the payer, not paused, its words the app's",
+    "usernames on Monad @matt's record reads back through the relay and straight, and its claim is found without eth_getLogs",
+    "usernames on Monad the relay's whois for @matt agrees with the chain (the \"Verified on Monad\" pill's reading)",
+    "usernames on Monad the bytes a fresh identity signs for a claim and a release are the contract's, and its claim would be taken",
+    "CirclePass its parameters: v2's token, a 5% fee to the treasury, the owner, its constants and domain",
+    "CirclePass the app's CirclePass calls decode on the real contract, its reads through the relay, a receipt it signs",
+    "built-in wallet a fresh wallet: its address from the recovery words, a personal-sign and an EIP-712 digest recovered by Monad",
+    "VPN the authority lists its nodes as the app reads them, and its usage for a fresh identity"
+  ],
+  "test/live/network_tor_live_test.dart": [
+    "through Tor: the core comes in, the box is signed in to through Tor and then at its onion, and a packet passes"
+  ]
+}

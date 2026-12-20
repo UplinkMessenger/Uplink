@@ -1,6 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/ui/open_space_view.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/open_space_chat.dart';
@@ -8,6 +12,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/open_space.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import 'support/list_harness.dart';
 import 'support/open_space_fakes.dart';
 
 /// An open space's chat as bubbles over its floor (lib/ui/open_space_chat.dart; Matt, 2026-11-23: "make the chat show
@@ -66,6 +71,20 @@ void main() {
   late _Person matt, maya;
   late FloorBubbles bubbles;
   var clock = DateTime(2026, 11, 23, 12);
+
+  testWidgets('a remote line appears on the floor with the speaker name and text', (tester) async {
+    Voice.instance.putHangout(matt.room);
+    addTearDown(Voice.instance.clearHangouts);
+    await pumpScreen(tester, await loadSheet(tester), OpenSpaceView(session: matt.session, floor: matt.floor), AppState(), size: const Size(1000, 720));
+    expect(find.textContaining('Anyone for a game?'), findsNothing);
+    await tester.runAsync(() async {
+      expect(maya.room.sendWith(text: 'Anyone for a game?'), isTrue);
+      await _until(() => bubbles.side.length == 1);
+    });
+    await tester.pump();
+    expect(find.text('Maya  Anyone for a game?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   setUp(() async {
     hub = FakeHub();

@@ -9,7 +9,9 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
+import 'package:ghost_messaging/tldr.dart' show TldrDay;
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleList;
+import 'package:ghost_messaging/ui/circles/live_chat_card.dart' show LiveChatCard;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart' show CircleMembersList;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/nav_rail.dart' show NavRail;
@@ -191,6 +193,7 @@ void main() {
       final each = {for (final e in built.entries) e.key: (e.value / said).round()};
       int of(String part) => each[part] ?? 0;
       final why = 'for each message: $each; with none: $quiet';
+      debugPrint('Message rebuilds (${inSpace ? 'space' : 'Home'}) $each');
       expect(quiet.values.fold(0, (a, b) => a + b), lessThan(20), reason: why);
       // Who is here, the rest of the window and the box to write in have nothing to do with it.
       for (final part in ['CircleMembersList', 'AppShell', 'CircleScreen', 'HangoutScreen', 'SpaceComposer', 'ProfilePanel']) {
@@ -244,12 +247,48 @@ void main() {
     expect(Circles.instance.unread(w.busy), 0);
   });
 
+  testWidgets('refreshing Home updates the queue without rebuilding the grid and unrelated counters', (tester) async {
+    final w = await _window(tester, inSpace: false);
+    // A room can report changes on the real clock during runAsync. Use the
+    // dashboard's periodic refresh to force each sample even on a fast host.
+    await tester.pump(TldrDay.every);
+    await tester.pump();
+    final mark = find.byKey(ValueKey('tldr-mark-circle:${w.busy.seed}'));
+    final direct = find.byKey(const ValueKey('tldr-tile-dm'));
+    final originalButton = tester.widget(mark);
+    final originalDirect = tester.widget(direct);
+    final panel = find.ancestor(of: direct, matching: find.byType(AnimatedPositionedDirectional)).first;
+    final originalPanel = tester.widget(panel);
+    for (var i = 0; i < 3; i++) {
+      final text = 'Night Owls update $i';
+      await _does(tester, () => w.people[i].send(text));
+      await tester.pump(TldrDay.every);
+      await tester.pump();
+      final card = find.byKey(ValueKey('tldr-card-circle:${w.busy.seed}'));
+      expect(find.descendant(of: card, matching: find.textContaining(text)), findsOneWidget);
+      expect(tester.widget(panel), same(originalPanel));
+      expect(tester.widget(direct), same(originalDirect));
+      expect(tester.widget(mark), same(originalButton));
+    }
+    await tester.ensureVisible(mark);
+    await tester.tap(mark);
+    await settle(tester);
+    expect(Circles.instance.unread(w.busy), 0);
+  });
+
   testWidgets('on Home the circle\'s ring counts what is said in it', (tester) async {
     final w = await _window(tester, inSpace: false);
     Finder onRail(String words) => find.descendant(of: find.byType(NavRail), matching: find.text(words));
     expect(Circles.instance.unread(w.busy), 60);
     expect(onRail('60'), findsOneWidget);
     await _does(tester, () => w.people.first.send('One more'));
+    Finder excerpt(String words) => find.descendant(of: find.byType(LiveChatCard), matching: find.textContaining(words, findRichText: true));
+    expect(excerpt('One more'), findsOneWidget);
+    expect(excerpt('Message number 59'), findsOneWidget);
+    expect(excerpt('Message number 57'), findsNothing);
+    await _does(tester, () => w.people.first.edit(w.people.first.messages.last, 'Last one'));
+    expect(excerpt('Last one'), findsOneWidget);
+    expect(excerpt('One more'), findsNothing);
     expect(onRail('61'), findsOneWidget);
     expect(onRail('60'), findsNothing);
     await _does(tester, () => Circles.instance.markRead(w.busy));

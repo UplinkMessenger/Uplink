@@ -171,6 +171,16 @@ void main() {
     await tester.tap(find.descendant(of: find.byKey(ValueKey('open-group-${g.id}')), matching: find.text('Movie night')));
     await settle(tester);
     expect(find.text('Move it here'), findsOneWidget);
+    await tester.tap(find.text('Rename'));
+    await settle(tester);
+    expect(find.text('Rename group'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), '  Film club  ');
+    await tester.tap(find.byKey(const ValueKey('open-group-name-done')));
+    await settle(tester);
+    await beat(tester);
+    expect(s.b.groups.single.name, 'Film club');
+    await tester.tap(find.descendant(of: find.byKey(ValueKey('open-group-${g.id}')), matching: find.text('Film club')));
+    await settle(tester);
     await tester.tap(find.text('Remove'));
     await settle(tester);
     await beat(tester);

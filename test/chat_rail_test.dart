@@ -804,6 +804,12 @@ void main() {
         expect(painter(tester).topics, isEmpty);
         await tester.pump(ChatTopics.settle);
         for (var i = 0; i < answers.length; i++) {
+          // Wait for this foreground request, including its pacing break.
+          // Complete only the active one so partial results are exercised.
+          for (var tick = 0; next <= i && tick < 21; tick++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(next, i + 1);
           answers[i].complete(i == 2 ? null : 'The same vague wording');
           await tester.pump();
           await tester.pump();

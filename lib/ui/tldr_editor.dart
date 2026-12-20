@@ -107,6 +107,16 @@ class _GridDrag {
   (int, int)? step;
 }
 
+// Keep layout, borders and focus nodes in place when only the contents
+// change. Individual slots still receive the latest widgets and callbacks.
+class _GridContents extends InheritedWidget {
+  const _GridContents({required this.panels, required super.child});
+  final Map<String, Widget> panels;
+
+  @override
+  bool updateShouldNotify(_GridContents oldWidget) => panels != oldWidget.panels;
+}
+
 class _TldrGrid extends StatefulWidget {
   const _TldrGrid({required this.layout, required this.children, required this.onChanged, required this.configure, required this.reveal});
   final TldrLayout layout;
@@ -292,7 +302,9 @@ class _TldrGridState extends State<_TldrGrid> {
         ),
         child: Stack(fit: StackFit.expand, children: [
           ExcludeFocus(excluding: editing, child: ExcludeSemantics(excluding: editing, child:
-            IgnorePointer(ignoring: editing, child: widget.children[id]!))),
+            IgnorePointer(ignoring: editing, child: Builder(
+              builder: (context) => context.dependOnInheritedWidgetOfExactType<_GridContents>()!.panels[id]!,
+            )))),
           if (editing) ...[
             ColoredBox(color: t.color('app-paper-2').withValues(alpha: .32)),
             PositionedDirectional(start: 0, end: 0, top: 0, height: 44,
@@ -336,7 +348,16 @@ class _TldrGridState extends State<_TldrGrid> {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+  Widget build(BuildContext context) => _GridContents(
+    panels: widget.children,
+    child: DrawnFor(
+      // While editing every drag frame can change the preview.
+      of: [widget.layout, context.tokens, if (widget.onChanged != null) Object()],
+      builder: _grid,
+    ),
+  );
+
+  Widget _grid(BuildContext context) => LayoutBuilder(builder: (context, box) {
     final width = box.maxWidth;
     final pitch = (width + gap) / TldrLayout.columns;
     if (_drag != null && pitch != _pitch) _stop();

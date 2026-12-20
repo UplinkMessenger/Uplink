@@ -1,6 +1,7 @@
 // A Files-space file played as it comes down (lib/files/file_stream.dart; Matt, 2026-11-18: "do we need to download
 // the whole file to play? would it be possible to setup streaming and buffering of the file?", then "yes build it"):
 // the loopback server's ranges against a relay of the test's own that keeps really sealed chunks.
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -229,12 +230,25 @@ void main() {
     final url = await s.open();
     expect((await get(url, range: 'bytes=${size - 100}-')).body, data.sublist(size - 100));
     expect((await get(url, range: 'bytes=${2 * chunk}-${2 * chunk + 9}')).body, data.sublist(2 * chunk, 2 * chunk + 10));
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    // Even with the minimum read window a seek prefetches one chunk.
+    // Take the snapshot after chunk 3 is indexed, including on a busy disk.
+    final expected = [(2 * chunk / size, 4 * chunk / size), (5 * chunk / size, 1.0)];
+    final ready = Completer<void>();
+    void check() {
+      if (!ready.isCompleted && (s.failure != null || s.held().firstOrNull?.$2 == 4 * chunk / size)) ready.complete();
+    }
+    s.changes.addListener(check);
+    try {
+      check();
+      await ready.future.timeout(const Duration(seconds: 5));
+    } finally {
+      s.changes.removeListener(check);
+    }
+    expect(s.failure, isNull);
     final had = s.held();
-    expect(had, isNotEmpty);
+    expect(had, expected);
     s.close();
     opened.remove(s);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
 
     // Made again (the player opened again): what came is on the disk, the rest brought down for another app.
     final again = streamOf(readAhead: 0);

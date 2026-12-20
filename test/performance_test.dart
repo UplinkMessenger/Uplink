@@ -194,6 +194,14 @@ void main() {
       return state;
     }
 
+    testWidgets('profiler settings opens the recording controls', (tester) async {
+      await draw(tester, on: true, home: const Center(child: ProfilerSettingsRow()));
+      await tester.tap(find.text('Profiler and benchmark'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PerformanceLogPage), findsOneWidget);
+      expect(find.text('Record 60 seconds'), findsOneWidget);
+    });
+
     testWidgets('is not there while the plugin is off, and nothing is read', (tester) async {
       await draw(tester, on: false);
       expect(find.byKey(const ValueKey('perf-row')), findsNothing);

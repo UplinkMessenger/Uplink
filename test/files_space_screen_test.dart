@@ -17,13 +17,16 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart' show circleSpacePage;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage, HeaderEnd, IconTap;
-import 'package:ghost_messaging/ui/files_space/file_preview.dart' show InspectorPicture;
+import 'package:ghost_messaging/ui/files_space/file_preview.dart' show FilePreviewScreen, InspectorPicture;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/ui/files_space/tile_picture.dart';
 import 'package:ghost_messaging/ui/space_chat_files.dart' show autoFetchMost;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import 'package:ghost_messaging/ui/video_engine.dart';
+
+import 'support/fake_video.dart';
 import 'support/list_harness.dart';
 
 class _PictureStore extends Fake implements FilesStore {
@@ -77,6 +80,119 @@ void main() {
     });
 
     List<String> rows() => [for (final e in find.byType(FileRow).evaluate()) (e.widget as FileRow).file.name];
+
+    for (final action in ['New folder in it', 'Rename', 'Move to folder', 'Delete']) {
+      testWidgets('an offline $action leaves the original folder and its file intact', (tester) async {
+        final owned = file(8, 'schedule.txt', 42, 9, folder: 'Work', by: me.id);
+        store.put(space, [owned], folders: {'Work', 'Elsewhere'});
+        await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState());
+        final work = find.byKey(const ValueKey('folder-Work'));
+        await tester.longPress(work);
+        await settle(tester);
+        Future<void> choose(String text) async {
+          await tester.tap(find.text(text).last);
+          await settle(tester);
+        }
+        await choose(action);
+        if (action == 'Delete') {
+          await choose('Delete it and everything in it');
+          expect(find.textContaining('Delete Work and 1 file in it?'), findsOneWidget);
+          expect(store.of(space).files[owned.id], isNotNull);
+          await choose('Delete everything');
+          expect(find.text("Couldn't delete Work."), findsOneWidget);
+        } else if (action == 'Move to folder') {
+          expect(find.text('Move Work to'), findsOneWidget);
+          await choose('Elsewhere');
+        } else {
+          final save = find.byKey(const ValueKey('file-words-save'));
+          await tester.enterText(find.byType(EditableText).last, '  ');
+          await tester.tap(save);
+          await settle(tester);
+          expect(save, findsOneWidget, reason: 'blank names keep the editor open');
+          await tester.enterText(find.byType(EditableText).last, 'Schedule');
+          await tester.tap(save);
+          await settle(tester);
+          expect(save, findsNothing);
+          if (action == 'New folder in it') expect(find.text("Couldn't make that folder."), findsOneWidget);
+        }
+        expect(store.of(space).error?.offline, isTrue);
+        expect(store.of(space).folders, unorderedEquals(['Work', 'Elsewhere']));
+        expect(store.of(space).files[owned.id]!.folder, 'Work');
+        await tester.tap(work);
+        await settle(tester);
+        expect(rows(), ['schedule.txt']);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+    for (final result in ['success', 'removed', 'cancelled', 'save failure']) {
+      testWidgets('file actions wait for the download and report $result correctly', (tester) async {
+        final downloads = _PictureStore();
+        final f = file(1, 'recording.wav', 4800, 3);
+        final paths = <String>[];
+        await pumpScreen(tester, await loadSheet(tester), const Text('Recording'), AppState());
+        final pending = fileAction(tester.element(find.text('Recording')), space, f, downloads, (path) async {
+          paths.add(path);
+          if (result == 'save failure') throw const FileSystemException('Read-only folder');
+          return 'Saved recording';
+        }, doneWords: true);
+        await settle(tester);
+        expect(paths, isEmpty);
+        expect(find.text('Getting recording.wav…'), findsOneWidget);
+        final request = downloads.requests[f.id]!;
+        if (result == 'cancelled' || result == 'removed') {
+          request.completeError(result == 'removed' ? FilesError(404, 'No such recording') : FilesError(-1, 'Cancelled'));
+        } else {
+          request.complete('cache/recording.wav');
+        }
+        await pending;
+        await settle(tester);
+        expect(paths, result == 'success' || result == 'save failure' ? ['cache/recording.wav'] : isEmpty);
+        expect(find.text('Saved recording'), result == 'success' ? findsOneWidget : findsNothing);
+        expect(find.text('No such recording'), result == 'removed' ? findsOneWidget : findsNothing);
+        expect(find.textContaining('Read-only folder'), result == 'save failure' ? findsOneWidget : findsNothing);
+        expect(find.text('Cancelled'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+    testWidgets('dragging over a Files space marks the destination until the pointer leaves', (tester) async {
+      addTearDown(() => FilePlatform.over.value = false);
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState(), size: const Size(1230, 810), platform: 'desktop');
+      const label = 'Drop to add them here';
+      expect(find.text(label), findsNothing);
+      FilePlatform.over.value = true;
+      // Hosts without drop events still render the same state on a listing update.
+      if (!FilePlatform.canDrop) store.put(space, [file(5, 'during.md', 11, 5)]);
+      await tester.pump();
+      expect(find.text(label), findsOneWidget);
+      FilePlatform.over.value = false;
+      if (!FilePlatform.canDrop) store.put(space, [file(6, 'after.md', 11, 6)]);
+      await tester.pump();
+      expect(find.text(label), findsNothing);
+    });
+
+    testWidgets('cached audio preview shows duration and plays and pauses through the engine', (tester) async {
+      final clip = file(4, 'preview.mp3', 2048, 40);
+      final engine = FakeVideoEngine();
+      final original = VideoEngine.make;
+      VideoEngine.make = () => engine;
+      addTearDown(() => VideoEngine.make = original);
+      final local = File(store.cachedPath(clip))..parent.createSync(recursive: true);
+      local.writeAsBytesSync(Uint8List(clip.size));
+      store.put(space, [clip]);
+      await pumpScreen(tester, await loadSheet(tester), FilePreviewScreen(channel: space, file: clip, store: store), AppState());
+      expect(find.text(clip.name), findsWidgets);
+      expect(engine.opened, local.path);
+      expect(find.text('2:40'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Play'));
+      await tester.pump();
+      expect(engine.value.playing, isTrue);
+      await tester.tap(find.bySemanticsLabel('Pause'));
+      await tester.pump();
+      expect(engine.value.playing, isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
 
     testWidgets('hovering reveals file actions without moving or resizing any row', (tester) async {
       await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState(), size: const Size(1230, 810), platform: 'desktop');

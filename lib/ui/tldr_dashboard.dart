@@ -386,6 +386,12 @@ class _TldrDashboardState extends State<TldrDashboard> {
     );
   }
 
+  void _selectSource(TldrKind? value) => setState(() {
+    _source = value;
+    _picked = null;
+    _browseMentions = true;
+  });
+
   Widget _panels(BuildContext context, List<TldrCard> cards, TldrLayout layout) {
     final t = context.tokens;
     final day = _day!;
@@ -490,10 +496,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
           const SizedBox(height: 6),
           Expanded(child: list.isEmpty
             ? _Quiet(icon: Lucide.atSign, words: 'Nothing missed'.t)
-            : SingleChildScrollView(
-                key: ValueKey('tldr-inbox-$_source-$_unreadOnly-$onlyMentions'), primary: false,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Column(children: [
+            : _PanelScroll(
+                key: ValueKey('tldr-inbox-$_source-$_unreadOnly-$onlyMentions'),
+                contents: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Column(children: [
                   for (final (i, c) in list.indexed)
                     TldrCardView(
                       key: ValueKey(c.key),
@@ -510,7 +515,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       },
                       onMark: _marking ? null : () => mark([c]),
                     ),
-                ]),
+                ])),
               )),
         ]),
       );
@@ -525,11 +530,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
           cards: filtered(id),
           scope: widget.scope,
           source: _source,
-          onChanged: (value) => setState(() {
-            _source = value;
-            _picked = null;
-            _browseMentions = true;
-          }),
+          onChanged: _selectSource,
         ),
         TldrWidget.upcoming => _Upcoming(day: day),
         TldrWidget.dms || TldrWidget.circles || TldrWidget.chats || TldrWidget.missed || TldrWidget.recent => _ConversationList(
@@ -599,6 +600,25 @@ Color _accent(Tokens t, TldrKind kind) => switch (kind) {
 int _total(List<TldrCard> cards) => cards.fold(0, (n, c) => n + math.max(c.count, c.unread));
 int _missed(List<TldrCard> cards) => cards.fold(0, (n, c) => n + c.unread);
 String _messages(int n) => n == 1 ? '1 message'.t : '{n} messages'.tf({'n': n});
+
+// A new message changes the contents of both panes. Keep the scrolling,
+// keyboard and gesture widgets mounted with the same configuration.
+class _PanelScroll extends InheritedWidget {
+  const _PanelScroll({super.key, required this.contents})
+      : super(child: const SingleChildScrollView(primary: false, child: _ScrollBody()));
+
+  final Widget contents;
+
+  @override
+  bool updateShouldNotify(_PanelScroll oldWidget) => contents != oldWidget.contents;
+}
+
+class _ScrollBody extends StatelessWidget {
+  const _ScrollBody();
+
+  @override
+  Widget build(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_PanelScroll>()!.contents;
+}
 
 class _Head extends StatelessWidget {
   const _Head({required this.day, required this.loading, required this.edit, required this.week, required this.showWeek});
@@ -886,7 +906,7 @@ class _Feature extends StatelessWidget {
               ]),
               const SizedBox(height: 6),
               Expanded(child: Padding(padding: EdgeInsets.symmetric(horizontal: t.space(2)), child: Align(alignment: AlignmentDirectional.centerStart,
-                child: SingleChildScrollView(primary: false, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                child: _PanelScroll(contents: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Row(children: [
                     _Face(card: c, size: 26),
                     const SizedBox(width: 8),
@@ -1100,7 +1120,7 @@ class TldrCardView extends StatelessWidget {
             ]))),
             SizedBox(width: t.space(2)),
             if (c.missed)
-              IconTap(key: ValueKey('tldr-mark-${c.key}'), icon: Lucide.circleCheck, label: 'Mark as read'.t, size: 17, color: muted, onPressed: onMark)
+              _MarkThread(id: c.key, onMark: onMark)
             else
               SizedBox.square(
                 dimension: t.lenOf('2.75rem'),
@@ -1133,6 +1153,28 @@ class _CardHoverState extends State<_CardHover> {
     onEnter:(_)=>setState(()=>hovered = true),
     onExit:(_)=>setState(()=>hovered = false),
     child:widget.builder(hovered),
+  );
+}
+
+// The button stays the same as the preview changes. Always mark the
+// version of the thread currently on screen, including its newest message.
+class _MarkThread extends StatefulWidget {
+  const _MarkThread({required this.id, required this.onMark});
+  final String id;
+  final VoidCallback? onMark;
+
+  @override
+  State<_MarkThread> createState() => _MarkThreadState();
+}
+
+class _MarkThreadState extends State<_MarkThread> {
+  @override
+  Widget build(BuildContext context) => DrawnFor(
+    of: [widget.id, widget.onMark != null],
+    builder: (context) => IconTap(
+      key: ValueKey('tldr-mark-${widget.id}'), icon: Lucide.circleCheck, label: 'Mark as read'.t, size: 17,
+      color: context.tokens.color('app-ink-3'), onPressed: widget.onMark == null ? null : () => widget.onMark?.call(),
+    ),
   );
 }
 
@@ -1188,7 +1230,7 @@ Widget _actionLabel(BuildContext context, PressState state, LucideIcon icon, Str
   );
 }
 
-class _Pill extends StatelessWidget {
+class _Pill extends StatefulWidget {
   const _Pill({super.key, required this.words, required this.ink, required this.primary, required this.onPressed, this.label});
   final String words;
   final String? label;
@@ -1197,11 +1239,22 @@ class _Pill extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) {
+  State<_Pill> createState() => _PillState();
+}
+
+class _PillState extends State<_Pill> {
+  @override
+  Widget build(BuildContext context) => DrawnFor(
+    of: [widget.words, widget.label, widget.ink, widget.primary, context.tokens],
+    builder: _button,
+  );
+
+  Widget _button(BuildContext context) {
     final t = context.tokens;
+    final words = widget.words, ink = widget.ink, primary = widget.primary;
     return GlacierPressable(
-      onPressed: onPressed,
-      semanticLabel: label ?? words,
+      onPressed: () => widget.onPressed(),
+      semanticLabel: widget.label ?? words,
       builder: (context, state) {
         final hover = state.hovered || state.pressed || state.focused;
         return Container(
@@ -1255,7 +1308,12 @@ class _Face extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final circle = card.circle;
-    if (circle != null) return CircleRowFace(circle: circle, size: size);
+    if (circle != null) {
+      return DrawnFor(
+        of: [circle, circle.hue, circle.picture, circle.icon, circle.name, size],
+        builder: (_) => CircleRowFace(circle: circle, size: size),
+      );
+    }
     final network = card.network;
     final opens = card.opens;
     final Widget? badge = network != null
@@ -1393,11 +1451,14 @@ class _SummaryProgress extends StatelessWidget {
         if (onPressed == null) {
           return label == null ? const SizedBox.shrink() : face(context, const PressState());
         }
-        return GlacierPressable(
-          key: const ValueKey('tldr-week'),
-          onPressed: onPressed,
-          semanticLabel: action,
-          builder: face,
+        return DrawnFor(
+          of: [onPressed, action, label, count, share],
+          builder: (_) => GlacierPressable(
+            key: const ValueKey('tldr-week'),
+            onPressed: onPressed,
+            semanticLabel: action,
+            builder: face,
+          ),
         );
       },
     );

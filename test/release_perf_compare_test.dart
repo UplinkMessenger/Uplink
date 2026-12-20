@@ -1,0 +1,62 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import '../tool/perf/compare.dart';
+import '../tool/perf/suite_times.dart' show changes;
+
+void main() {
+  test('duration trends only compare successful cases from the same file', () {
+    Map<String, dynamic> suite(int slow, String state) => {
+      'files': [
+        for (final file in ['a', 'b'])
+          {
+            'path': file,
+            'tests': [
+              ['search', file == 'a' ? 'p' : state, slow],
+              ['tiny', 'p', slow ~/ 10],
+            ],
+          },
+      ],
+    };
+    final trend = changes(suite(2000, 's'), suite(1000, 'p'));
+    expect(trend, contains('3 passing cases compared'));
+    expect(trend, contains('1 crossed both'));
+    expect(trend, contains('a · search'));
+    expect(trend, isNot(contains('b · search')));
+    expect(changes(suite(1000, 'p'), null), contains('4 have no passing baseline'));
+  });
+
+  Map<String, dynamic> report({int us = 10000, int? tail, String runner = 'linux', String name = 'chat'}) => {
+    'schema': 1,
+    'runner': runner,
+    'version': '1',
+    'samplesUs': {
+      name: [for (var i = 0; i < 15; i++) i < 2 ? (tail ?? us) : us],
+    },
+  };
+
+  test('benchmarks use sorted medians and nearest-rank p90, with absolute noise floors', () {
+    final first = report();
+    expect(compare(first, null).markdown, contains('First measurement'));
+    expect(timings(report(tail: 16000))['chat'], (median: 10000, p90: 16000));
+    expect(compare(report(us: 12000), first).failed, isFalse);
+    expect(compare(report(us: 12001), first).failed, isTrue);
+    expect(compare(report(tail: 14001), first).failed, isTrue);
+    expect(compare(report(us: 1400), report(us: 500)).failed, isFalse);
+  });
+
+  test('a missing, empty, incompatible or partial series cannot pass as an improvement', () {
+    expect(compare(report(name: 'files'), report()).failed, isTrue);
+    expect(() => compare(report(runner: 'mac'), report()), throwsArgumentError);
+    expect(() => timings(report(us: 0)), throwsFormatException);
+    expect(() => timings({...report(), 'samplesUs': {}}), throwsFormatException);
+    expect(
+      () => timings({
+        ...report(),
+        'samplesUs': {
+          'chat': [1, 2, 3],
+        },
+      }),
+      throwsFormatException,
+    );
+  });
+}
