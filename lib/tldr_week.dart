@@ -260,6 +260,15 @@ class TldrWeek extends ChangeNotifier {
             batch.summary = SummarySync.instance.lookup(SummaryKind.tldr, batch.input);
             batch.desktop = batch.summary != null;
           }
+          final digest = SummarySync.key(SummaryKind.tldr, batch.input);
+          final cache = TldrCache(app, '${chat.card.key}:$digest', digest, week: true);
+          if (batch.summary == null && !refresh) {
+            batch.summary = cache.read();
+            if (batch.summary != null) {
+              ProfileSession.cacheHit();
+              SummarySync.instance.publish(SummaryKind.tldr, batch.input, batch.summary);
+            }
+          }
           if (batch.summary == null && available && Qwen.instance.summaryFailure == null) {
             notifyListeners();
             final answer = await LocalAi.instance.summarize(batch.input, kind: SummaryKind.tldr,
@@ -267,12 +276,14 @@ class TldrWeek extends ChangeNotifier {
             if (!active()) return;
             if (!batch.desktop) {
               batch.summary = answer;
+              cache.save(answer);
               SummarySync.instance.publish(SummaryKind.tldr, batch.input, answer);
             }
           }
           chat._summarized = null;
           batch.attempted = true;
-          notifyListeners();
+          // Cache hits finish synchronously. The next inference or scan end
+          // publishes all of them in one update instead of rebuilding per hit.
         }
       }
     } catch (_) {

@@ -250,6 +250,21 @@ class Snoozed extends ChangeNotifier {
     _save();
   }
 
+  /// Only IDs are needed to link reminders older than the dashboard window.
+  Iterable<({String chat,String id})> get followUps sync* {
+    for (final key in _messages.keys.followedBy(_reminders.keys)) {
+      final chat=chatOf(key);
+      if(key.length>chat.length) yield (chat:chat,id:key.substring(chat.length+1));
+    }
+  }
+
+  /// Also include reminders already delivered but not dismissed.
+  DateTime? followUpAt(String chat, String id) {
+    final key = message(chat, id);
+    final entry = _messages[key] ?? _reminders[key];
+    return entry == null ? null : DateTime.fromMillisecondsSinceEpoch(entry.until);
+  }
+
   /// The messages in [chat] back from a snooze and not yet shown or put away, the first back first.
   List<({String id, String words, DateTime at})> remindersIn(String chat) {
     final start = '$chat#';

@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -11,28 +13,41 @@ import 'boned.dart';
 import 'interaction_motion.dart';
 import '../ai/qwen.dart';
 import '../ai/summary_sync.dart';
+import '../ai/tldr_cache.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../backgrounds.dart' show lookCorner;
 import '../composer_handoff.dart';
-import '../inbox/inbox.dart' show InboxChat;
+import '../inbox/inbox.dart' show InboxChat, Inbox;
+import '../inbox/account_helper.dart' show AccountHelper;
+import '../circles/circles.dart' show Circles;
+import '../friends/buddies.dart' show Buddies;
+import '../plugins/portable_sync.dart' show DraftCopy, PortableSync, PortableTopic;
+import '../typing.dart' show Typing;
+import '../local_ai.dart';
+import '../perf/profile.dart' show ProfileSession, ProfileTask;
+import '../snooze.dart';
+import '../tldr_insights.dart';
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../scheduled.dart';
-import '../sms.dart' show Conversation, Person;
+import '../sms.dart' show Conversation, Person, Sms;
 import '../summaries.dart';
 import '../tldr.dart';
 import '../tldr_layout.dart';
 import '../voice/voice.dart' show VoiceChannel;
+import '../voice/channels.dart' show Voice;
+import 'circles/circle_view.dart' show CircleSpaceView;
+import 'workspace/discord_voice_rows.dart' show joinDiscordVoice;
 import 'circles/circle_face.dart' show spaceKindIcon;
-import 'circles/circle_screen.dart' show CircleRowFace;
+import 'circles/circle_screen.dart' show CircleRowFace, pressCircleSpace;
 import 'circles/members_drawer.dart' show showMembersDrawer;
-import 'common.dart' show MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, messageWhen, shortDateRange, toast;
-import 'inbox_ui.dart' show inboxMark, openInboxChat;
+import 'common.dart' show push, MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, messageWhen, shortDateRange, toast;
+import 'inbox_ui.dart' show inboxMark, openInboxChat, InboxChatScreen;
 import 'schedule_ui.dart' show scheduleWhen, showScheduledMessage;
 import 'shell.dart' show AppShell;
 import 'followed_topics.dart';
@@ -43,6 +58,9 @@ part 'tldr_week_view.dart';
 part 'tldr_editor.dart';
 part 'tldr_sources.dart';
 part 'tldr_widgets.dart';
+part 'tldr_settings.dart';
+part 'tldr_extras.dart';
+part 'tldr_activity.dart';
 
 /// The idle conversation pane shows TL;DR until the person switches back to the logo.
 const tldrChoice = 'tldr_dashboard';
@@ -107,11 +125,29 @@ class _TldrDashboardState extends State<TldrDashboard> {
 
   // Keep the scan with the dashboard. Closing its inspector leaves the day's
   // filters, selection, drafts and scroll position in place.
-  Future<void> _showWeek() async {
+  void _progress() {
+    final week = _week;
+    final needsScan = week == null || (!week.running && week.until.isBefore((widget.clock ?? DateTime.now)().subtract(const Duration(days: 1))));
+    if (!needsScan) {
+      unawaited(_showWeek());
+      return;
+    }
+    // Inspecting the daily queue must never start seven days of inference.
+    final thinking = _day?.thinking;
+    showChoices(context, title: thinking == null ? 'Daily brief'.t :
+        'Summarizing on this device · {done} of {of}'.tf({'done': thinking.done + 1, 'of': thinking.of}), choices: [
+      Choice('Start weekly catch-up'.t, Lucide.calendarDays, () {
+        if (mounted) unawaited(_showWeek(scan: true));
+      }),
+      Choice('Close'.t, Lucide.x, () {}),
+    ]);
+  }
+
+  Future<void> _showWeek({bool scan = false}) async {
     final initial = _week == null;
     if (initial) setState(() => _week = TldrWeek(AppState.of(context), clock: widget.clock));
     final week = _week!;
-    if (initial || (!week.running && week.until.isBefore((widget.clock ?? DateTime.now)().subtract(const Duration(days: 1))))) {
+    if (scan) {
       unawaited(week.scan());
     }
     final card = await showGeneralDialog<TldrCard>(
@@ -148,7 +184,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
   final _drafts = <String, String>{};
   TldrLayout? _editing;
   final _undo = <TldrLayout>[];
-  TldrWidget? _added;
+  String? _added;
   bool _browseMentions = false;
   String? _saved;
   TldrLayout _layout = TldrLayout.daily;
@@ -164,7 +200,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
 
   Iterable<TldrWidget> get _choices => TldrWidget.values.where(_available);
 
-  void _change(TldrLayout next, {TldrWidget? reveal}) {
+  void _change(TldrLayout next, {String? reveal}) {
     if (_editing == null || listEquals(_editing!.slots, next.slots)) return;
     setState(() {
       if (_undo.length == 50) _undo.removeAt(0);
@@ -206,12 +242,22 @@ class _TldrDashboardState extends State<TldrDashboard> {
   }
 
   void _add() {
-    showChoices(context, title: 'Add widget', choices: [
-      for (final id in _choices)
-        if (!_editing!.has(id)) Choice(id.label, id.icon, () {
-          if (mounted && _editing != null) _change(_editing!.add(id), reveal: id);
-        }),
-    ]);
+    final layout = _editing!;
+    showMembersDrawer(context, title: 'Add widget'.t, list: (_) => _WidgetPicker(_choices.where(layout.canAdd).toList(), (id) {
+      if (!mounted || _editing != layout) return;
+      final next = layout.add(id, another: true);
+      final added = next.slots.firstWhere((s) => !layout.slots.any((old) => old.key == s.key));
+      _change(next, reveal: added.key);
+    }));
+  }
+
+  void _configure(TldrSlot slot) {
+    if (_editing == null) _edit();
+    final layout = _editing!;
+    showMembersDrawer(context, title: 'Widget settings'.t, subtitle: slot.id.label,
+      list: (_) => _WidgetSettings(slot: slot, day: _day!, apply: (options) {
+        if (mounted && _editing == layout) _change(layout.configure(slot.key, options));
+      }));
   }
 
   @override
@@ -237,7 +283,8 @@ class _TldrDashboardState extends State<TldrDashboard> {
   }
 
   void _pick(TldrCard card, {bool reveal = false}) {
-    if (!_layout.has(TldrWidget.brief)) {
+    final brief = _layout.slots.where((s)=>s.id==TldrWidget.brief).firstOrNull;
+    if (brief==null || !DashboardFilter(brief.options, _day!.now).accepts(card)) {
       openTldrCard(context, card, write: _drafts.remove(card.replyKey)?.trim());
       return;
     }
@@ -288,7 +335,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
               child: Center(child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1200),
                 child: _EditBar(
-                  add: _editing!.slots.length < _choices.length ? _add : null,
+                  add: _choices.any(_editing!.canAdd) ? _add : null,
                   undo: _undo.isEmpty ? null : _undoChange,
                   reset: () => _change(_defaultLayout),
                   cancel: _finish,
@@ -314,7 +361,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       final body = _panels(context, cards, _editing ?? _layout);
                       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         if (!editing) ...[
-                          _Head(day: day, loading: loading, edit: _edit, week: _week, showWeek: _showWeek),
+                          _Head(day: day, loading: loading, edit: _edit, week: _week, showWeek: _progress),
                           if (widget.scope == null) ...[const FollowedTopicStrip(), const SearchDigestStrip()],
                           const SizedBox(height: 16),
                         ],
@@ -347,6 +394,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
   Widget _panels(BuildContext context, List<TldrCard> cards, TldrLayout layout) {
     final t = context.tokens;
     final day = _day!;
+    day.clockSensitive = layout.slots.any((s) => s.options.hours > 0 || s.id == TldrWidget.activity);
     if (layout.slots.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 40),
@@ -356,7 +404,12 @@ class _TldrDashboardState extends State<TldrDashboard> {
         })),
       );
     }
-    final scope = cards.where((c) => _source == null || c.kind == _source).toList();
+    List<TldrCard> filtered(TldrWidget id) {
+      final options = layout.slots.where((s) => s.id == id).firstOrNull?.options;
+      if (options == null) return cards;
+      return cards.where(DashboardFilter(options, day.now).accepts).toList();
+    }
+    final scope = filtered(TldrWidget.brief).where((c) => _source == null || c.kind == _source).toList();
     final unread = scope.where((c) => c.missed).toList();
     final visible = _unreadOnly ? unread : scope;
     // Keep the preview anchored across arrivals and summary updates.
@@ -373,31 +426,47 @@ class _TldrDashboardState extends State<TldrDashboard> {
         _picked = (key: scope.first.key, missed: scope.first.missed);
       }
     });
-    Widget brief() => KeyedSubtree(
-      key: _spotlight,
-      child: cards.isEmpty ? _Empty(day: day) : selected == null
-          ? _CaughtUpCard(filtered: _source != null, onBrowse: browse)
-          : _Feature(
-              key: ValueKey('tldr-spotlight-${selected.key}'),
-              card: selected,
-              queue: queue,
-              onPick: _editing == null ? _pick : null,
-              summary: day.summaryOf(selected),
-              replies: day.repliesOf(selected),
-              onMark: _marking ? null : () => mark([selected]),
-              draft: _drafts[selected.replyKey],
-              onDraft: (value) => setState(() {
-                if (value == null) {
-                  _drafts.remove(selected.replyKey);
-                } else {
-                  _picked = (key: selected.key, missed: selected.missed);
-                  _drafts[selected.replyKey] = value;
-                }
-              }),
-            ).controlMotion(context, ControlEffect.deck, value: selected.key, onInsert: true),
-    );
+    Widget brief(TldrSlot slot) {
+      final quiet = cards.isEmpty
+          ? _Empty(day: day)
+          : scope.isEmpty && _source == null
+          ? _Quiet(icon: Lucide.sparkles, words: 'No matching messages'.t)
+          : _CaughtUpCard(filtered: _source != null, onBrowse: browse);
+      return KeyedSubtree(
+        key: _spotlight,
+        child: _BriefDeck(
+          count: selected == null ? 0 : queue.length,
+          kind: selected?.kind,
+          child: selected == null
+              ? slot.options.title.isEmpty
+                    ? quiet
+                    : _Panel(id: slot.id, child: quiet)
+              : _Feature(
+                  key: ValueKey('tldr-spotlight-${selected.key}'),
+                  card: selected,
+                  queue: queue,
+                  onPick: _editing == null ? _pick : null,
+                  summary: day.summaryOf(selected),
+                  replies: day.repliesOf(selected),
+                  onMark: _marking ? null : () => mark([selected]),
+                  draft: _drafts[selected.replyKey],
+                  onDraft: (value) => setState(() {
+                    if (value == null) {
+                      _drafts.remove(selected.replyKey);
+                    } else {
+                      _picked = (key: selected.key, missed: selected.missed);
+                      _drafts[selected.replyKey] = value;
+                    }
+                  }),
+                ).controlMotion(context, ControlEffect.deck, value: selected.key, onInsert: true),
+        ),
+      );
+    }
 
     Widget inbox() {
+      final scope = filtered(TldrWidget.mentions).where((c) => _source == null || c.kind == _source).toList();
+      final unread = scope.where((c) => c.missed).toList();
+      final visible = _unreadOnly ? unread : scope;
       final mentions = scope.where((c) => c.mentioned && c.missed).toList();
       final onlyMentions = mentions.isNotEmpty && !_browseMentions;
       final list = onlyMentions ? mentions : visible;
@@ -452,42 +521,76 @@ class _TldrDashboardState extends State<TldrDashboard> {
       );
     }
 
-    Widget content(TldrWidget id) => switch (id) {
-      TldrWidget.brief => brief(),
-      TldrWidget.mentions => inbox(),
-      TldrWidget.unread => _Metrics(cards: cards, scope: widget.scope, source: _source, onChanged: (value) => setState(() {
-        _source = value;
-        _picked = null;
-        _browseMentions = true;
-      })),
-      TldrWidget.upcoming => _Upcoming(day: day),
-      _ => _ConversationList(id: id, cards: cards, onPick: (card) {
-        setState(() {
-          if (_source != card.kind) _source = null;
-          if (!card.missed) _unreadOnly = false;
-        });
-        _pick(card, reveal: true);
-      }),
-    };
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _TldrGrid(
-        layout: layout,
-        children: {for (final s in layout.slots) s.id: content(s.id)},
-        onChanged: _editing == null ? null : _change,
-        reveal: _added,
-      ),
-      if (_editing == null && visible.isNotEmpty && (layout.has(TldrWidget.brief) || layout.has(TldrWidget.mentions)))
-        Padding(
-          padding: EdgeInsetsDirectional.only(start: t.space(1), top: t.space(3)),
-          child: Row(children: [
-            AppIcon(Lucide.shieldCheck, size: 14, wash: false, color: t.color('app-ink-3')),
-            SizedBox(width: t.space(1)),
-            Flexible(child: Text(!visible.any((c) => day.summaryOf(c) != null) ? 'Showing the latest messages'.t
-                : SummarySync.instance.sending || SummarySync.instance.hasReceived ? 'Summaries from your devices'.t : 'Summaries stay on this device'.t,
-                style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
-          ]),
+    Widget content(TldrSlot slot) {
+      final id = slot.id;
+      return switch (id) {
+        TldrWidget.brief => brief(slot),
+        TldrWidget.mentions => inbox(),
+        TldrWidget.unread => _Metrics(
+          cards: filtered(id),
+          scope: widget.scope,
+          source: _source,
+          onChanged: (value) => setState(() {
+            _source = value;
+            _picked = null;
+            _browseMentions = true;
+          }),
         ),
-    ]);
+        TldrWidget.upcoming => _Upcoming(day: day),
+        TldrWidget.dms || TldrWidget.circles || TldrWidget.chats || TldrWidget.missed || TldrWidget.recent => _ConversationList(
+          id: id,
+          cards: filtered(id),
+          onPick: (card) {
+            setState(() {
+              if (_source != card.kind) _source = null;
+              if (!card.missed) _unreadOnly = false;
+            });
+            _pick(card, reveal: true);
+          },
+        ),
+        _ => _ExtraWidget(
+          slot: slot,
+          day: day,
+          editing: _editing != null,
+          drafts: _drafts,
+          configure: () => _configure(slot),
+          discard: (key) => setState(() => _drafts.remove(key)),
+        ),
+      };
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _TldrGrid(
+          layout: layout,
+          children: {for (final s in layout.slots) s.key: _WidgetStyle(slot: s, child: content(s))},
+          configure: _configure,
+          onChanged: _editing == null ? null : _change,
+          reveal: _added,
+        ),
+        if (_editing == null && visible.isNotEmpty && (layout.has(TldrWidget.brief) || layout.has(TldrWidget.mentions)))
+          Padding(
+            padding: EdgeInsetsDirectional.only(start: t.space(1), top: t.space(3)),
+            child: Row(
+              children: [
+                AppIcon(Lucide.shieldCheck, size: 14, wash: false, color: t.color('app-ink-3')),
+                SizedBox(width: t.space(1)),
+                Flexible(
+                  child: Text(
+                    !visible.any((c) => day.summaryOf(c) != null)
+                        ? 'Showing the latest messages'.t
+                        : SummarySync.instance.sending || SummarySync.instance.hasReceived
+                        ? 'Summaries from your devices'.t
+                        : 'Summaries stay on this device'.t,
+                    style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 }
 
@@ -627,16 +730,99 @@ const _night = Color(0xff0b1321);
 String _line(TldrLine line) => line.who.isEmpty ? line.text : '${line.who}: ${line.text}';
 
 void _cardMenu(BuildContext context, TldrCard card, VoidCallback? mark, VoidCallback? resume) {
-  showChoices(context, choices: [
-    Choice('Open thread', Lucide.messageSquare, () => openTldrCard(context, card)),
-    if (resume != null) Choice('Continue draft', Lucide.penLine, resume),
-    if (card.missed && mark != null) Choice('Mark as read', Lucide.checkCheck, mark),
-  ]);
+  showChoices(
+    context,
+    choices: [
+      Choice('Open thread', Lucide.messageSquare, () => openTldrCard(context, card)),
+      if (card.messages.where((m) => m.id != null && m.line == card.replyLines.lastOrNull).lastOrNull case final event?)
+        Choice('Follow up', Lucide.bell, () => _remind(context, (card: card, event: event))),
+      if (resume != null) Choice('Continue draft', Lucide.penLine, resume),
+      if (card.missed && mark != null) Choice('Mark as read', Lucide.checkCheck, mark),
+    ],
+  );
+}
+
+/// The rear cards share the widget's allotted space so their edges never
+/// overlap a resize handle or the next row. Only the top card is interactive.
+class _BriefDeck extends StatelessWidget {
+  const _BriefDeck({required this.count, required this.kind, required this.child});
+  final int count;
+  final TldrKind? kind;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final options = _WidgetStyle.of(context).options;
+    final base = t.color('app-paper-2');
+    final accent = options.tone == WidgetTone.auto ? _accent(t, kind ?? TldrKind.circle) : options.ink(t);
+    final radius = BorderRadius.circular(lookCorner(t, '1.1rem'));
+    final layers = (count - 1).clamp(0, 2);
+    Color tint(double opacity) => Color.alphaBlend(accent.withValues(alpha: opacity), base);
+    final edge = Border.all(color: Color.alphaBlend(accent.withValues(alpha: .16), t.color('app-rule')));
+    return LayoutBuilder(
+      builder: (context, box) {
+        final step = box.maxHeight < 310 ? 5.0 : 7.0;
+        final inset = (box.maxWidth * .035).clamp(10.0, 16.0);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            for (int i = layers; i > 0; i--)
+              Positioned(
+                bottom: step * (layers - i),
+                height: 52,
+                left: inset * i,
+                right: inset * i,
+                child: DecoratedBox(
+                  key: ValueKey('tldr-brief-back-$i'),
+                  decoration: BoxDecoration(
+                    color: tint(i == 1 ? .26 : .13),
+                    borderRadius: radius,
+                    border: edge,
+                    boxShadow: const [BoxShadow(color: Color(0x29081120), offset: Offset(0, 2), blurRadius: 4)],
+                  ),
+                ),
+              ),
+            Positioned.fill(
+              bottom: layers * step,
+              child: DecoratedBox(
+                key: const ValueKey('tldr-brief-face'),
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  color: base,
+                  gradient: kind == null
+                      ? null
+                      : LinearGradient(
+                          begin: AlignmentDirectional.topStart,
+                          end: AlignmentDirectional.bottomEnd,
+                          colors: [tint(t.isDark ? .18 : .13), tint(.065), base],
+                          stops: const [0, .54, 1],
+                        ),
+                  border: kind == null ? Border.all(color: t.color('app-rule')) : edge,
+                  boxShadow: layers == 0 ? null : const [BoxShadow(color: Color(0x40081120), offset: Offset(0, 2), blurRadius: 6)],
+                ),
+                child: ClipRRect(borderRadius: radius, child: child),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 class _Feature extends StatelessWidget {
-  const _Feature({super.key, required this.card, required this.queue, required this.onPick, required this.summary,
-    required this.replies, required this.onMark, required this.draft, required this.onDraft});
+  const _Feature({
+    super.key,
+    required this.card,
+    required this.queue,
+    required this.onPick,
+    required this.summary,
+    required this.replies,
+    required this.onMark,
+    required this.draft,
+    required this.onDraft,
+  });
   final TldrCard card;
   final List<TldrCard> queue;
   final ValueChanged<TldrCard>? onPick;
@@ -649,6 +835,7 @@ class _Feature extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = card;
+    final style = _WidgetStyle.of(context);
     final lines = c.replyLines;
     final newest = lines.last;
     final detail = summary ?? (lines.length > 1 ? _line(lines[lines.length - 2]) : null);
@@ -658,7 +845,8 @@ class _Feature extends StatelessWidget {
     final choices = replies ?? const [];
     final index = queue.indexOf(c);
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    const secondary = Color(0xffe2e7f2);
+    final ink = t.color('app-ink');
+    final secondary = t.color('app-ink-2');
     void open() {
       final words = draft?.trim();
       openTldrCard(context, c, write: words == null || words.isEmpty ? null : words);
@@ -666,11 +854,11 @@ class _Feature extends StatelessWidget {
     }
 
     Widget step(int delta) => ClipOval(child: DecoratedBox(
-      decoration: BoxDecoration(shape: BoxShape.circle, color: _white.withValues(alpha: .12)),
+      decoration: BoxDecoration(shape: BoxShape.circle, color: ink.withValues(alpha: .12)),
       child: IconTap(
         key: ValueKey(delta < 0 ? 'tldr-previous' : 'tldr-next'),
         icon: (delta < 0) != rtl ? Lucide.chevronLeft : Lucide.chevronRight,
-        label: delta < 0 ? 'Previous'.t : 'Next'.t, size: 17, box: 36, color: _white,
+        label: delta < 0 ? 'Previous'.t : 'Next'.t, size: 17, box: 36, color: ink,
         onPressed: () => onPick?.call(queue[(index + delta) % queue.length]),
       ),
     ));
@@ -678,46 +866,44 @@ class _Feature extends StatelessWidget {
     return MenuTarget(
       open: () => _cardMenu(context, c, onMark, draft?.trim().isNotEmpty == true ? open : null),
       child: LayoutBuilder(builder: (context, box) {
+        final accent = style.options.tone == WidgetTone.auto ? _accent(t, c.kind) : style.options.ink(t);
         final side = (box.maxWidth * .05).clamp(12.0, 24.0);
         final compact = box.maxWidth < 375 || MediaQuery.textScalerOf(context).scale(14) > 17;
         final small = box.maxWidth < 265 || box.maxWidth < MediaQuery.textScalerOf(context).scale(230);
-        return Stack(fit: StackFit.expand, children: [
-          const ColoredBox(color: _night),
-          Image.asset('assets/art/profile-panorama.webp', fit: BoxFit.cover, alignment: const Alignment(.5, 0),
-              cacheWidth: 960, excludeFromSemantics: true, errorBuilder: (_, _, _) => const SizedBox.shrink()),
-          const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
-            begin: Alignment.topCenter, end: Alignment.bottomCenter,
-            colors: [Color(0x99040914), Color(0x58050917), Color(0xd5081020), _night],
-            stops: [0, .22, .66, 1],
-          ))),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: side - t.space(2), vertical: 14),
+        return Padding(
+            padding: EdgeInsets.symmetric(horizontal: side - t.space(2), vertical: 6 + style.options.spacing),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
-                const AppIcon(Lucide.sparkles, color: _white, size: 20, wash: false),
+                AppIcon(Lucide.sparkles, color: accent, size: 20, wash: false),
                 const SizedBox(width: 7),
-                Expanded(child: Text(c.missed ? 'Daily brief'.t : 'Already read'.t, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: pageText(t, t.fontSize('sm') + 1, color: _white, weight: 'semibold'))),
+                Expanded(child: Text(c.missed || style.options.title.isNotEmpty ? style.title : 'Already read'.t, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: pageText(t, t.fontSize('sm') + 1, color: ink, weight: 'semibold'))),
+                if (!compact && queue.length > 1 && queue.length <= 5)
+                  for (var i = 0; i < queue.length; i++)
+                    Container(width: 13, height: 4, margin: EdgeInsetsDirectional.only(end: i == queue.length - 1 ? 9 : 4),
+                      decoration: BoxDecoration(color: i == index ? accent : ink.withValues(alpha: .16),
+                        borderRadius: BorderRadius.circular(4))),
                 if (!small || queue.length > 1)
                   ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .36), child:
                     Semantics(label: c.missed ? 'Reply queue'.t : 'Read'.t, child:
                       Text('{n} of {total}'.tf({'n': index + 1, 'total': queue.length}), textAlign: TextAlign.end,
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: secondary)))),
               ]),
-              Expanded(child: Padding(padding: EdgeInsets.symmetric(horizontal: t.space(2)), child: Align(alignment: AlignmentDirectional.bottomStart,
+              const SizedBox(height: 6),
+              Expanded(child: Padding(padding: EdgeInsets.symmetric(horizontal: t.space(2)), child: Align(alignment: AlignmentDirectional.centerStart,
                 child: SingleChildScrollView(primary: false, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Row(children: [
                     _Face(card: c, size: 26),
                     const SizedBox(width: 8),
                     Expanded(child: Text.rich(TextSpan(children: [
-                      TextSpan(text: ownWords(c.title), style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: _white)),
+                      TextSpan(text: ownWords(c.title), style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
                       if (author.isNotEmpty) TextSpan(text: '  ${ownWords(author)}', style: pageText(t, t.fontSize('xs'), color: secondary)),
                     ]), maxLines: 1, overflow: TextOverflow.ellipsis)),
                     if (!compact) Text(listWhen(newest.at), style: pageText(t, t.fontSize('xs'), color: secondary)),
                   ]),
                   const SizedBox(height: 9),
                   Text('“${ownWords(newest.text)}”', maxLines: box.maxHeight < 330 ? 2 : 3, overflow: TextOverflow.ellipsis,
-                      style: pageText(t, t.lenOf(compact ? '1.25rem' : '1.625rem'), weight: 'semibold', color: _white, height: 1.16, tracking: -.65)),
+                      style: pageText(t, t.lenOf(compact ? '1.25rem' : '1.625rem'), weight: 'semibold', color: ink, height: 1.16, tracking: -.65)),
                   if (detail != null) ...[
                     const SizedBox(height: 6),
                     Text(ownWords(detail), maxLines: box.maxHeight < 330 ? 2 : 3, overflow: TextOverflow.ellipsis,
@@ -725,13 +911,13 @@ class _Feature extends StatelessWidget {
                   ],
                   const SizedBox(height: 12),
                   if (draft != null)
-                    _Draft(key: ValueKey(c.replyKey), words: draft!, onChanged: onDraft, onContinue: open, ink: _white)
+                    _Draft(key: ValueKey(c.replyKey), words: draft!, onChanged: onDraft, onContinue: open, ink: ink)
                   else
                     Wrap(key: ValueKey('tldr-replies-${c.key}'), spacing: 6, runSpacing: 6, children: [
                       if (choices.isEmpty)
-                        _Pill(words: 'Write a reply'.t, ink: _white, primary: true, onPressed: () => onDraft('')),
+                        _Pill(words: 'Write a reply'.t, ink: ink, primary: true, onPressed: () => onDraft('')),
                       for (final (i, words) in choices.indexed)
-                        _Pill(words: words, ink: _white, primary: i == 0, label: 'Reply: {words}'.tf({'words': words}), onPressed: () => onDraft(words)),
+                        _Pill(words: words, ink: ink, primary: i == 0, label: 'Reply: {words}'.tf({'words': words}), onPressed: () => onDraft(words)),
                     ]),
                 ])),
               ))),
@@ -741,7 +927,7 @@ class _Feature extends StatelessWidget {
                 child: Row(children: [
                 Expanded(child: Row(children: [
                   Flexible(child: _Action(key: const ValueKey('tldr-open'), icon: Lucide.messageSquare, words: 'Open thread'.t,
-                    color: _white, iconOnly: small, onPressed: open)),
+                    color: ink, iconOnly: small, onPressed: open)),
                   if (c.missed) ...[
                     if (!small) const SizedBox(width: 12),
                     Flexible(flex: compact ? 0 : 1, child: _Action(key: const ValueKey('tldr-mark'), icon: Lucide.checkCheck, words: 'Mark read'.t,
@@ -754,8 +940,7 @@ class _Feature extends StatelessWidget {
                 else if (queue.length > 1) ...[step(-1), const SizedBox(width: 6), step(1)],
               ])),
             ]),
-          ),
-        ]);
+          );
       }),
     );
   }
@@ -893,7 +1078,7 @@ class TldrCardView extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(child: Container(
                 constraints: const BoxConstraints(minHeight: 48),
-                padding: EdgeInsets.symmetric(vertical: showMention ? 10 : 4),
+                padding: EdgeInsets.symmetric(vertical: (showMention ? 6 : 0) + (_WidgetStyle.of(context).options.spacing / 2)),
                 foregroundDecoration: selected ? null : BoxDecoration(border: Border(bottom: BorderSide(color: t.color('app-rule')))),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                   LayoutBuilder(builder: (context, box) => Row(children: [
@@ -1115,9 +1300,8 @@ class _SummaryProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final visible = TickerMode.valuesOf(context).enabled && Summaries.chosen(day.app);
-    final q = Qwen.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge(visible ? [q, week] : const []),
+      listenable: Listenable.merge(visible ? [week] : const []),
       builder: (context, _) {
         // The header already listens to the day. Keep the pressable mounted as
         // its content changes so keyboard focus stays on the same control.
@@ -1127,17 +1311,14 @@ class _SummaryProgress extends StatelessWidget {
         String? words, count;
         double share = 0;
         if (thinking != null) {
-          if (thinking.done == 0 && q.summaryReady) {
-            words = 'Starting the on-device model…'.t;
-          } else {
-            // Keep each locale's word order and numeral formatting for the count.
-            final parts = 'Summarizing on this device · {done} of {of}'.tf({
-              'done': thinking.done + 1, 'of': thinking.of,
-            }).split(' · ');
-            words = parts.first;
-            if (parts.length > 1) count = parts.last;
-            share = thinking.done / thinking.of;
-          }
+          // A pending first answer can be waiting for a desktop result or the
+          // shared queue. Zero completions do not mean the model is loading.
+          final parts = 'Summarizing on this device · {done} of {of}'.tf({
+            'done': thinking.done + 1, 'of': thinking.of,
+          }).split(' · ');
+          words = parts.first;
+          if (parts.length > 1) count = parts.last;
+          share = thinking.done / thinking.of;
         } else if (visible && scan != null && scan.running) {
           words = 'Weekly catch-up'.t;
           final total = scan.collecting ? 0 : scan.total;

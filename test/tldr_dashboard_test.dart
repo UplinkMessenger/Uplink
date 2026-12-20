@@ -27,6 +27,7 @@ import 'package:ghost_messaging/mentions.dart' show Mention;
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Sms;
+import 'package:ghost_messaging/snooze.dart';
 import 'package:ghost_messaging/summaries.dart';
 import 'package:ghost_messaging/tldr.dart';
 import 'package:ghost_messaging/tldr_layout.dart';
@@ -354,6 +355,10 @@ void main() {
       (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/idle-$width.png');
       await tester.tap(button);
       await settle(tester);
+      expect(panel, findsNothing);
+      expect(asked.where((s) => s.contains('New playlist')), isEmpty);
+      await tester.tap(find.text('Start weekly catch-up'));
+      await settle(tester);
       expect(panel, findsOneWidget);
       expect(find.text('Weekly catch-up'), findsOneWidget);
       final details = find.byKey(const ValueKey('week-progress'));
@@ -452,6 +457,8 @@ void main() {
     await open(tester, choices: {tldrChoice: 'on'}, direction: TextDirection.rtl);
     await tester.tap(find.byKey(const ValueKey('tldr-week')));
     await settle(tester);
+    await tester.tap(find.text('Start weekly catch-up'));
+    await settle(tester);
     final row = find.byKey(const ValueKey('week-row-text:1'));
     await _advanceSummary(tester);
     expect(row, findsOneWidget);
@@ -475,6 +482,336 @@ void main() {
     await settle(tester);
     expect(find.byKey(const ValueKey('week-inspector')), findsNothing);
     expect(tester.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  Finder extra(String id) => find.byKey(ValueKey('tldr-widget-$id'));
+  Finder inside(String id, String text) => find.descendant(of: extra(id), matching: find.textContaining(text));
+  Future<void> extras(
+    WidgetTester tester,
+    String layout, {
+    bool ai = false,
+    TextDirection? direction,
+    Size size = const Size(1260, 870),
+  }) async {
+    final app = AppState()
+      ..set(TldrLayout.preference, layout)
+      ..setFlag('summaries', ai);
+    await pumpScreen(tester, await loadSheet(tester), const TldrDashboard(), app, size: size, direction: direction, platform: 'desktop');
+    await settle(tester);
+    await settle(tester);
+  }
+
+  testWidgets('long alerts keep their gradient, controls and stack at the default card size', (tester) async {
+    phone.messages[1]!.insert(
+      0,
+      _text(
+        20,
+        '+15551230001',
+        '[mobile] NetworkServiceError - synchronizing the watch list failed',
+        const Duration(seconds: 10),
+        read: false,
+      ),
+    );
+    phone.messages[1]![1]['body'] =
+        'Repeated connection failures interrupted the latest updates. The team is checking authentication and will follow up.';
+    phone.conversations.first['date'] = _ago(const Duration(seconds: 10));
+    await extras(tester, TldrLayout.daily.encode(), size: const Size(924, 812));
+    expect(inside('brief', 'NetworkServiceError'), findsOneWidget);
+    expect(find.byKey(const ValueKey('tldr-next')).hitTestable(), findsOneWidget);
+    expect(find.byKey(const ValueKey('tldr-brief-back-2')), findsOneWidget);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/brief-long.png');
+    await tester.tap(find.byKey(const ValueKey('tldr-next')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('tldr-brief-back-2')), findsOneWidget);
+    expect(inside('brief', 'NetworkServiceError'), findsNothing);
+    expect(inside('brief', 'Are the photos ready?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final theme in ['dark', 'light']) {
+    testWidgets('Daily brief uses a gradient and one real stack layer per additional card in $theme', (tester) async {
+      final state = AppState()..setFlag('summaries', false);
+      final sheet = await loadSheet(tester);
+      for (final n in [3, 2, 1]) {
+        final sources = ['text:1', 'inbox:telegram:ana', 'text:4'].take(n).toSet();
+        state.set(TldrLayout.preference, TldrLayout.daily.configure('brief', TldrOptions(sources: sources)).encode());
+        await pumpScreen(tester, sheet, const TldrDashboard(), state, size: const Size(968, 820), platform: 'desktop', theme: theme);
+        await settle(tester);
+        final frame = tester.getRect(extra('brief'));
+        final face = find.byKey(const ValueKey('tldr-brief-face'));
+        final decoration = tester.widget<DecoratedBox>(face).decoration as BoxDecoration;
+        expect(decoration.gradient, isA<LinearGradient>());
+        expect(decoration.image, isNull);
+        expect(
+          find.descendant(of: extra('brief'), matching: find.byWidgetPredicate((w) => w is Image && w.image is AssetImage)),
+          findsNothing,
+        );
+        var rect = tester.getRect(face);
+        for (var i = 1; i <= 2; i++) {
+          final back = find.byKey(ValueKey('tldr-brief-back-$i'));
+          if (i >= n) {
+            expect(back, findsNothing);
+          } else {
+            final layer = tester.getRect(back);
+            expect(layer.left, greaterThan(rect.left));
+            expect(layer.right, lessThan(rect.right));
+            expect(layer.bottom, greaterThan(rect.bottom));
+            rect = layer;
+          }
+        }
+        expect(rect.bottom, closeTo(frame.bottom, .01));
+        expect(find.byKey(const ValueKey('tldr-mark')).hitTestable(), findsOneWidget);
+        expect(find.byKey(const ValueKey('tldr-open')).hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
+
+  testWidgets('older reminders remain actionable, respect source exclusions and do not copy expired text', (tester) async {
+    final z = Snoozed.instance;
+    addTearDown(z.reset);
+    z.snoozeMessage('text:3', 'sms:31', _now.add(const Duration(hours: 4)), words: 'Expired message');
+    z.snoozeMessage('text:5', 'sms:51', _now.add(const Duration(hours: 1)), words: 'Muted');
+    z.snoozeMessage('text:1', 'sms:13', _now.add(const Duration(hours: 1)), words: 'Outside filter');
+    await extras(tester, '[["followUps",0,0,12,6,{"sources":["text:3","text:5"]}]]');
+    expect(inside('followUps', 'Old Friend'), findsOneWidget);
+    expect(inside('followUps', 'Open thread'), findsOneWidget);
+    expect(find.textContaining('Expired message'), findsNothing);
+    expect(inside('followUps', 'Band'), findsNothing);
+    expect(inside('followUps', 'Maya Chen'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('tldr-complete-text:3-sms:31')));
+    await settle(tester);
+    expect(z.followUpAt('text:3', 'sms:31'), isNull);
+    expect(z.followUpAt('text:1', 'sms:13'), isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('picking sources on a phone filters a long list and stores only public room identifiers', (tester) async {
+    _seedSpaces();
+    for (var i = 0; i < 32; i++) {
+      phone.conversations.add(ListPhone.conversation(100 + i, '+123456789$i', 'quiet', name: 'Quiet $i ${'very long name ' * 10}'));
+    }
+    const initial = '[["feed",0,0,6,6]]';
+    await extras(tester, initial, size: const Size(340, 680), direction: TextDirection.rtl);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await settle(tester);
+      await tester.tap(f);
+      await settle(tester);
+    }
+
+    Finder key(String id) => find.byKey(ValueKey('tldr-$id'));
+    await tap(key('edit'));
+    await tap(key('options-feed'));
+    await tap(find.text('Widget settings'));
+    final search = find.descendant(of: key('setting-search'), matching: find.byType(EditableText));
+    await tester.ensureVisible(search);
+    await tester.enterText(search, 'Night Owls');
+    await settle(tester);
+    expect(key('widget-source-text:1'), findsNothing);
+    await tap(key('widget-source-circle:${_circle.room}'));
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/feed-settings-phone.png');
+    await tap(key('settings-apply'));
+    await tap(key('save'));
+    await Sms.instance.prefsWritten();
+    expect(inside('feed', 'Peak is at 2am'), findsOneWidget);
+    expect(inside('feed', 'Are the photos ready'), findsNothing);
+    final saved = phone.prefs[TldrLayout.preference]!;
+    expect(saved, contains(_circle.room));
+    expect(saved, isNot(contains(_circle.seed)));
+    expect(saved, isNot(contains('Peak is at 2am')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compact media, favorites and draft contents stay usable through a populated resize sweep', (tester) async {
+    _seedSpaces();
+    phone.conversations.first['draft'] = 'Still writing';
+    phone.conversations.first['pinned'] = true;
+    phone.messages[1]!.first['parts'] = [
+      {'id': 14, 'type': 'image/png', 'name': 'Photo'},
+      {'id': 15, 'type': 'video/mp4', 'name': 'Film'},
+      {'id': 16, 'type': 'application/pdf', 'name': 'My file'},
+    ];
+    final layout = TldrLayout.decode('[["media",0,0,6,5],["favorites",6,0,6,5],["drafts",0,5,6,5],["activity",6,5,6,5]]');
+    final state = AppState()
+      ..set(TldrLayout.preference, layout.encode())
+      ..setFlag('summaries', false);
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.8)),
+          child: const TldrDashboard(),
+        ),
+      ),
+      state,
+      size: const Size(1100, 840),
+      theme: 'light',
+      platform: 'desktop',
+    );
+    await settle(tester);
+    expect(inside('media', 'My file'), findsOneWidget);
+    expect(inside('drafts', 'Still writing'), findsOneWidget);
+    for (final width in [1040, 860, 810, 790, 720, 655, 520, 386, 320, 280, 920]) {
+      tester.view.physicalSize = Size(width * 2, 1680);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.takeException(), isNull, reason: 'Width $width');
+    }
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('new widgets respect sender, exclusions, time, sources and linked accounts independently', (tester) async {
+    _seedSpaces();
+    await extras(
+      tester,
+      '[["feed",0,0,6,6,{"title":"Trip","people":"Jo","exclude":"driving","sources":["text:2"]}],'
+      '["feed-1",6,0,6,6,{"networks":["telegram"],"hours":1}],["needsReply",0,6,6,6],["decisions",6,6,6,6]]',
+    );
+    expect(inside('feed', 'Saturday works for me'), findsOneWidget);
+    expect(inside('feed', 'booked the cabin'), findsNothing);
+    expect(inside('feed-1', 'Are the photos ready?'), findsOneWidget);
+    expect(inside('feed-1', 'Thanks for yesterday!'), findsNothing);
+    expect(inside('needsReply', 'Still on for 7?'), findsOneWidget);
+    expect(inside('needsReply', 'Are the photos ready?'), findsOneWidget);
+    expect(inside('needsReply', 'Write a reply'), findsNWidgets(2));
+    expect(inside('decisions', 'I will bring drinks'), findsOneWidget);
+    expect(find.textContaining('Practice moved'), findsNothing);
+    expect(telegram.reads, isEmpty);
+    expect(tester.takeException(), isNull);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/extra-feed.png');
+  });
+
+  testWidgets('a selected quick reply opens the right linked composer without sending', (tester) async {
+    LocalAi.debugCalls = (method, args) async => switch (method) {
+      'status' => 'available',
+      'replies' => ['Almost there', 'In a moment'],
+      _ => null,
+    };
+    await open(tester, choices: {TldrLayout.preference: '[["needsReply",0,0,12,6,{"networks":["telegram"]}]]'});
+    await tester.tap(inside('needsReply', 'Almost there'));
+    await settle(tester);
+    final page = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+    expect(page.chatId, 'ana');
+    expect(page.showMessage, '2');
+    expect(page.draft, 'Almost there');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('local decisions display only original lines and never mix in excluded chats', (tester) async {
+    final prompts = <String>[];
+    LocalAi.debugCalls = (method, args) async {
+      if (method == 'status') return 'available';
+      if (method == 'summarize' && args['kind'] == 'actions') {
+        prompts.add(args['text'] as String);
+        return '2,2,77';
+      }
+      return null;
+    };
+    final app = AppState()
+      ..set(TldrLayout.preference, '[["decisions",0,0,12,6,{"sources":["text:1"]}]]')
+      ..setFlag('summaries', true);
+    final sheet = await loadSheet(tester);
+    Future<void> show() async {
+      await pumpScreen(tester, sheet, const TldrDashboard(), app, size: const Size(1260, 870), platform: 'desktop');
+      await settle(tester);
+      await settle(tester);
+    }
+    await show();
+    expect(prompts, isNotEmpty);
+    expect(prompts.every((p) => p.contains('Still on for 7?') && !p.contains('photos') && !p.contains('cabin')), isTrue);
+    expect(inside('decisions', 'near the station'), findsOneWidget);
+    expect(inside('decisions', 'Still on for 7?'), findsNothing);
+    expect(find.textContaining('77'), findsNothing);
+    final count = prompts.length;
+    await tester.pumpWidget(const SizedBox.shrink());
+    LocalAi.instance.debugReset();
+    await show();
+    expect(prompts, hasLength(count));
+    expect(inside('decisions', 'near the station'), findsOneWidget);
+  });
+
+  testWidgets('flag, snooze and finish one message with its original thread identity', (tester) async {
+    final z = Snoozed.instance;
+    addTearDown(z.reset);
+    await extras(tester, '[["followUps",0,0,12,6,{"sources":["text:1"]}]]');
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await settle(tester);
+    }
+
+    await tap(find.byKey(const ValueKey('tldr-remind')));
+    expect(find.textContaining('photos ready'), findsNothing);
+    await tap(find.textContaining('Still on for 7?'));
+    await tap(find.text('For an hour'));
+    final until = z.messageUntil('text:1', 'sms:13');
+    expect(until, isNotNull);
+    expect(inside('followUps', 'Still on for 7?'), findsOneWidget);
+    await tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Snooze'));
+    await tap(find.text('For 3 hours'));
+    expect(z.messageUntil('text:1', 'sms:13')!.isAfter(until!), isTrue);
+    await tap(find.byKey(const ValueKey('tldr-complete-text:1-sms:13')));
+    expect(z.followUpAt('text:1', 'sms:13'), isNull);
+    expect(inside('followUps', 'Still on for 7?'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('old pinned conversations and saved drafts stay out of the daily recap', (tester) async {
+    phone.conversations.last.addAll({'pinned': true, 'draft': 'Finish this later'});
+    phone.conversations[1].addAll({'pinned': true, 'draft': 'Muted draft'});
+    await extras(tester, '[["drafts",0,0,6,6],["favorites",6,0,6,6],["recent",0,6,12,5]]');
+    expect(inside('favorites', 'Old Friend'), findsOneWidget);
+    expect(inside('drafts', 'Finish this later'), findsOneWidget);
+    expect(inside('recent', 'Old Friend'), findsNothing);
+    expect(find.textContaining('Muted draft'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('media filters, trending drill-down and pulse grouping work with populated sources', (tester) async {
+    _seedSpaces();
+    phone.conversations.first['pinned'] = true;
+    phone.messages[1]!.insert(0, _text(14, '+15551230001', 'See #night https://example.org/night', const Duration(minutes: 1)));
+    phone.messages[2]!.insert(0, _text(26, '+15551230002', 'Details for #night', const Duration(minutes: 3)));
+    await extras(
+      tester,
+      '[["media",0,0,6,6],["activity",6,0,6,6],["trending",0,6,6,6],["favorites",6,6,6,6,{"sources":["text:1","inbox:telegram:ana"]}]]',
+    );
+    expect(inside('media', 'https://example.org/night'), findsOneWidget);
+    expect(inside('favorites', 'Ana Lima'), findsOneWidget);
+    expect(inside('favorites', 'Maya Chen'), findsOneWidget);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/extra-activity.png');
+    Future<void> tapKey(String id) async {
+      await tester.tap(find.byKey(ValueKey('tldr-$id')));
+      await settle(tester);
+    }
+
+    await tapKey('filter-photo');
+    expect(inside('media', 'No shared media'), findsOneWidget);
+    await tapKey('filter-link');
+    expect(inside('media', 'https://example.org/night'), findsOneWidget);
+    await tapKey('pulse-telegram');
+    await tapKey('pulse-chart');
+    expect(inside('activity', ' – '), findsOneWidget);
+    await tapKey('pulse-group');
+    expect(find.byKey(const ValueKey('tldr-pulse-text:1')), findsOneWidget);
+    await tester.tap(inside('trending', '#night').first);
+    await settle(tester);
+    expect(find.textContaining('Details for #night'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compact cards expand into a browsable list and keep their gutter at RTL phone widths', (tester) async {
+    await extras(
+      tester,
+      '[["needsReply",0,0,3,3],["activity",3,0,3,3],["favorites",6,0,3,3,{"sources":["text:1"]}],["drafts",9,0,3,3]]',
+      direction: TextDirection.rtl,
+      size: const Size(320, 750),
+    );
+    await tester.tap(inside('needsReply', 'Open threads'));
+    await settle(tester);
+    expect(find.textContaining('Still on for 7?'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -792,7 +1129,6 @@ void main() {
     });
   }
 
-
   testWidgets('a thread reveals a brief moved below the fold, and without a brief opens directly', (tester) async {
     _seedSpaces();
     const layout = TldrLayout.daily;
@@ -1047,7 +1383,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('reopening restores matching recaps, edits only rerun one card, and only the spotlight requests replies', (tester) async {
+  testWidgets('reopening restores matching recaps, edits only rerun one card, and only visible controls request replies', (tester) async {
     final app = AppState();
     final generated = <String>[];
     var replies = 0;
@@ -1076,7 +1412,14 @@ void main() {
     expect(generated, hasLength(count));
     final card = day.cards.firstWhere((c) => c.key == 'text:1');
     expect(day.summaryOf(card), isNotNull);
+    final row = Object();
+    day.focusReplies(card, owner: row);
+    day.focusReplies(null, owner: row);
+    await tester.pump();
+    expect(replies, 0, reason: 'An unmounted row should leave the queue');
+    day.focusReplies(card, owner: row);
     day.focusReplies(card);
+    day.focusReplies(null, owner: row);
     await tester.pump();
     expect(replies, 1);
     expect(day.repliesOf(card), ['Yes']);
@@ -1216,6 +1559,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     if (autoUpdateGoldenFiles) await expectLater(_dashboard, matchesGoldenFile('shots/tldr-ai-thinking-light.png'));
     await tester.tap(button);
+    await settle(tester);
+    expect(find.byKey(const ValueKey('week-inspector')), findsNothing);
+    await tester.tap(find.text('Start weekly catch-up'));
     await settle(tester);
     expect(find.byKey(const ValueKey('week-inspector')), findsOneWidget);
     // Stop the separate weekly scan. The daily job must keep running.

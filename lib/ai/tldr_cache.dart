@@ -9,14 +9,17 @@ import 'qwen.dart';
 /// Keep one local recap per card. A changed transcript replaces the old
 /// answer. Store neither the source messages nor a readable chat identifier.
 class TldrCache {
-  TldrCache(this.app, String card, this.input)
+  TldrCache(this.app, String card, this.input, {this.week = false})
       : _key = sha256.convert(utf8.encode(jsonEncode([
           'tldr-v1', Net.instance.id, card, Qwen.instance.summaryModel?.name ?? 'system', Qwen.instance.usingOllama,
         ]))).toString();
 
   final AppState app;
   final String _key, input;
-  String get _bucket => 'tldr_summaries_${_key[0]}';
+  // Keep weekly batches out of the daily cache. The larger set of small
+  // buckets can hold up to 1024 completed batches without a full-file read.
+  final bool week;
+  String get _bucket => week ? 'tldr_week_${_key.substring(0, 2)}' : 'tldr_summaries_${_key[0]}';
 
   Map<String, dynamic> _entries() {
     final raw = app.choice(_bucket, '');
@@ -42,8 +45,7 @@ class TldrCache {
     if (answer == null || answer.trim().isEmpty || answer.length > 2048) return;
     final entries = _entries()..remove(_key);
     entries[_key] = [input, answer];
-    // Write just one small preference at a time, up to 16 × 12 answers.
-    while (entries.length > 12) {
+    while (entries.length > (week ? 4 : 12)) {
       entries.remove(entries.keys.first);
     }
     app.keep(_bucket, jsonEncode(entries));

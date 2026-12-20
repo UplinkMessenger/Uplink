@@ -52,7 +52,7 @@ void main() {
     expect(shifted.slots[1], brief.at(5, 0));
     expect(shifted.slots.skip(2), daily.slots.skip(2));
     final larger = daily.resize(brief, 1, 0);
-    expect(larger.slots[1], (id: TldrWidget.mentions, x: 8, y: 0, w: 4, h: 6));
+    expect(larger.slots[1], const TldrSlot(id: TldrWidget.mentions, x: 8, y: 0, w: 4, h: 6));
     expect(larger.rows, 11);
     expect(daily.slots.first.w, 7);
     expect(daily.remove(TldrWidget.dms).add(TldrWidget.chats).slots[3].x, 4);

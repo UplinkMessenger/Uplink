@@ -80,6 +80,7 @@ void main() {
     expect(calls.join(), isNot(contains('line -1.')));
     expect(week.summarized, week.total);
     final n = calls.length;
+    LocalAi.instance.debugReset();
     await week.scan();
     expect(calls, hasLength(n));
     await week.scan(refresh: true);

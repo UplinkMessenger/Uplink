@@ -66,6 +66,148 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+
+  Future<void> field(WidgetTester tester, String name, String value) async {
+    final target = find.descendant(of: by(name), matching: find.byType(EditableText));
+    await tester.ensureVisible(target);
+    await tester.enterText(target, value);
+    await settle(tester);
+  }
+
+  Future<void> settings(WidgetTester tester, String id) async {
+    await press(tester, 'options-$id');
+    await tester.tap(find.text('Widget settings'));
+    await settle(tester);
+    expect(by('settings-apply'), findsOneWidget);
+  }
+
+  testWidgets('pick two feeds, edit one, undo, resize and reopen without losing identity', (tester) async {
+    final state = await open(tester);
+    await press(tester, 'edit');
+    for (var i = 0; i < 2; i++) {
+      await press(tester, 'add');
+      await field(tester, 'widget-search', 'feed');
+      expect(by('add-favorites'), findsNothing);
+      await press(tester, 'add-feed');
+    }
+    expect(tile('feed'), findsOneWidget);
+    expect(tile('feed-1'), findsOneWidget);
+    await settings(tester, 'feed-1');
+    await field(tester, 'setting-title', 'My launch');
+    await press(tester, 'density-compact');
+    await press(tester, 'tone-mint');
+    await press(tester, 'hours-6');
+    await field(tester, 'setting-people', 'Maya, Lucas');
+    await field(tester, 'setting-keywords', 'launch');
+    await field(tester, 'setting-exclude', 'staging');
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/feed-settings.png');
+    await press(tester, 'settings-apply');
+    expect(find.text('My launch'), findsWidgets);
+    expect(state.choice(TldrLayout.preference, ''), isEmpty);
+    await press(tester, 'remove-feed');
+    expect(tile('feed'), findsNothing);
+    await press(tester, 'undo');
+    expect(tile('feed'), findsOneWidget);
+    final before = tester.getSize(tile('feed-1'));
+    await tester.ensureVisible(by('resize-feed-1'));
+    await tester.drag(by('resize-feed-1'), const Offset(0, -70));
+    await settle(tester);
+    expect(tester.getSize(tile('feed-1')).height, lessThan(before.height));
+    await press(tester, 'save');
+    await Sms.instance.prefsWritten();
+    await tester.pumpWidget(const SizedBox());
+    final restored = AppState();
+    await restored.load();
+    await open(tester, app: restored);
+    expect(find.text('My launch'), findsOneWidget);
+    final slots = TldrLayout.decode(restored.choice(TldrLayout.preference, '')).slots;
+    expect(slots.singleWhere((s) => s.key == 'feed').options, const TldrOptions());
+    expect(
+      slots.singleWhere((s) => s.key == 'feed-1').options,
+      const TldrOptions(
+        title: 'My launch',
+        density: WidgetDensity.compact,
+        tone: WidgetTone.mint,
+        hours: 6,
+        people: 'Maya, Lucas',
+        keywords: 'launch',
+        exclude: 'staging',
+      ),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('settings can be applied, undone, reset and cancelled on a small RTL phone', (tester) async {
+    await open(tester, width: 320, height: 620, scale: 1.45, rtl: true);
+    await press(tester, 'edit');
+    await settings(tester, 'brief');
+    await field(tester, 'setting-title', 'Morning');
+    await press(tester, 'settings-apply');
+    expect(find.text('Morning'), findsWidgets);
+    await settings(tester, 'brief');
+    await press(tester, 'settings-reset');
+    expect(find.text('Morning'), findsNothing);
+    await press(tester, 'undo');
+    expect(find.text('Morning'), findsWidgets);
+    await press(tester, 'cancel');
+    expect(find.text('Morning'), findsNothing);
+    expect(phone.prefs, isNot(contains(TldrLayout.preference)));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('every optional widget can be added, configured, removed and restored in the editor', (tester) async {
+    await open(tester, width: 1024, height: 760);
+    await press(tester, 'edit');
+    for (final id in TldrWidget.values.skip(9)) {
+      await press(tester, 'add');
+      await press(tester, 'add-${id.name}');
+      await settings(tester, id.name);
+      await press(tester, 'tone-blue');
+      await press(tester, 'settings-apply');
+      await press(tester, 'remove-${id.name}');
+      expect(tile(id.name), findsNothing);
+      await press(tester, 'undo');
+      expect(tile(id.name), findsOneWidget);
+      checkPositions(tester);
+    }
+    await press(tester, 'save');
+    for (final id in TldrWidget.values.skip(9)) {
+      expect(tile(id.name), findsOneWidget);
+    }
+  });
+
+  testWidgets('rapid resizing with every widget installed keeps the board stable and undo restores each gesture', (tester) async {
+    var layout = TldrLayout.daily;
+    for (final id in TldrWidget.values) {
+      layout = layout.add(id);
+    }
+    for (var i = 1; i < 4; i++) {
+      layout = layout.add(TldrWidget.feed, another: true).configure('feed-$i', TldrOptions(title: 'Feed $i'));
+    }
+    final state = AppState()..set(TldrLayout.preference, layout.encode());
+    await open(tester, width: 1200, height: 900, app: state);
+    await press(tester, 'edit');
+    final initial = tester.getRect(tile('brief'));
+    for (var i = 0; i < 4; i++) {
+      final anchor = tester.getCenter(by('resize-brief'));
+      final pointer = await tester.startGesture(anchor, kind: PointerDeviceKind.mouse);
+      for (var j = 1; j <= 16; j++) {
+        await pointer.moveTo(anchor + Offset(j * (i.isEven ? -8.0 : 8.0), j * 4.0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await pointer.up();
+      await settle(tester);
+      checkPositions(tester);
+      expect(tester.getRect(tile('brief')), isNot(initial));
+      await press(tester, 'undo');
+      expect(tester.getRect(tile('brief')), initial);
+      expect(find.text('Feed 3'), findsWidgets);
+    }
+    await press(tester, 'save');
+    expect(TldrLayout.decode(state.choice(TldrLayout.preference, '')).slots, layout.slots);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('editing alone never writes or reads messages, cancel reverts, Save survives a new AppState', (tester) async {
     final state = await open(tester);
     for (final id in ['brief', 'mentions', 'unread', 'dms', 'upcoming']) {

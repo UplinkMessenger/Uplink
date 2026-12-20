@@ -11,15 +11,16 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final slot = _WidgetStyle.of(context);
     final ink = t.color('app-ink');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 10, 0),
         child: SizedBox(height: 44, child: LayoutBuilder(builder: (context, box) => Row(children: [
-          AppIcon(id.icon, size: 18, wash: false, color: t.color('app-ink-3')),
+          AppIcon(id.icon, size: 18, wash: false, color: slot.options.tone == WidgetTone.auto ? t.color('app-ink-3') : slot.options.ink(t)),
           const SizedBox(width: 7),
           Expanded(child: Row(children: [
-            Flexible(child: Semantics(header: true, child: Text(id.label, maxLines: 1, overflow: TextOverflow.ellipsis,
+            Flexible(child: Semantics(header: true, child: Text(slot.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: pageText(t, t.fontSize('sm') + 1, weight: 'semibold', color: ink, tracking: -.3)))),
             if (count != null) ...[
               const SizedBox(width: 7),
@@ -129,7 +130,7 @@ class _Metric extends StatelessWidget {
       key: ValueKey('tldr-tile-${kind.name}'), onPressed: onPressed,
       toggled: active, semanticLabel: '$name, $said, ${_messages(count)}',
       builder: (context, state) => Container(
-        height: 56, padding: const EdgeInsets.symmetric(horizontal: 4),
+        height: 40 + 2 * _WidgetStyle.of(context).options.spacing, padding: const EdgeInsets.symmetric(horizontal: 4),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(8),
           color: active ? accent.withValues(alpha: .14) : state.hovered || state.pressed ? t.color('app-paper-3') : null,
@@ -217,7 +218,7 @@ class _ConversationList extends StatelessWidget {
                     color: state.hovered || state.pressed || state.focused ? t.color('app-paper-3') : null,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 11),
+                  padding: EdgeInsets.symmetric(horizontal: 7, vertical: 3 + _WidgetStyle.of(context).options.spacing),
                   child: Row(children: [
                     _Face(card: card, size: 33),
                     const SizedBox(width: 10),
@@ -248,7 +249,10 @@ class _Upcoming extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ListenableBuilder(listenable: Scheduled.instance, builder: (context, _) {
-      final messages = Scheduled.instance.all.where(day.includes).toList();
+      final options = _WidgetStyle.of(context).options;
+      final messages = Scheduled.instance.all.where(day.includes).where((m) =>
+        (options.sources.isEmpty || options.sources.contains(_scheduleSource(m))) &&
+        (options.hours == 0 || !m.when.isAfter(day.now.add(Duration(hours:options.hours))))).toList();
       return _Panel(id: TldrWidget.upcoming, child: messages.isEmpty
         ? _Quiet(icon: Lucide.calendarDays, words: 'No scheduled messages'.t)
         : ListView.builder(
@@ -263,7 +267,7 @@ class _Upcoming extends StatelessWidget {
                 onPressed: () => showScheduledMessage(context, message),
                 builder: (context, state) => Container(
                   color: state.hovered || state.pressed || state.focused ? t.color('app-paper-3') : null,
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: options.spacing + 2),
                   child: Container(
                     padding: const EdgeInsetsDirectional.only(start: 10),
                     decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(width: 3,

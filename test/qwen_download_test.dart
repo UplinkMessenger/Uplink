@@ -153,9 +153,10 @@ void main() {
       expect(q.summaryModel, QwenModel.qwen35Four);
       available = false;
       await q.useForSummaries(null);
-      expect(q.summaryModel, QwenModel.qwen25);
+      expect(q.summaryModel, isNull);
+      expect(await LocalAi.instance.status(), 'unavailable');
       available = true;
-      await q.useForSummaries(null);
+      expect(await LocalAi.instance.status(), 'available');
       expect(q.summaryModel, isNull);
       expect(q.active, QwenModel.qwen35Four);
     });
@@ -166,7 +167,7 @@ void main() {
       final q = Qwen.instance..debugReset();
       await q.look();
       await q.use(QwenModel.qwen35Four);
-      expect(q.summaryModel, QwenModel.qwen25);
+      expect(q.summaryModel, isNull);
       await q.delete(QwenModel.qwen25);
       expect(q.summaryModel, isNull);
       q.debugReset();
@@ -191,7 +192,7 @@ void main() {
       expect(q.active, QwenModel.qwen25);
       expect(q.summaryModel, ultra);
       await q.delete(ultra);
-      expect(q.summaryModel, q.active);
+      expect(q.summaryModel, isNull);
     });
 
     test('summary quality survives restart without switching replies or reusing the previous result', () async {
@@ -201,7 +202,8 @@ void main() {
       final q = Qwen.instance..debugReset();
       await q.look();
       expect(q.summaryOverride, isNull);
-      expect(q.summaryModel, QwenModel.qwen25);
+      expect(q.summaryModel, isNull);
+      await q.useForSummaries(QwenModel.qwen25);
       var replies = 0;
       Qwen.debugAsk = (_, _, {json = false}) async {
         if (!json) return q.summaryModel?.label;
@@ -225,11 +227,11 @@ void main() {
       await q.use(QwenModel.qwen35Two);
       expect(q.summaryModel, QwenModel.qwen35Four);
       await q.useForSummaries(null);
-      expect(q.summaryModel, QwenModel.qwen25);
+      expect(q.summaryModel, isNull);
       await q.useForSummaries(QwenModel.qwen35Four);
       await q.delete(QwenModel.qwen35Four);
       expect(q.summaryOverride, isNull);
-      expect(q.summaryModel, QwenModel.qwen25);
+      expect(q.summaryModel, isNull);
     });
 
     test('a failed quality download preserves the previous summary and general selections', () async {

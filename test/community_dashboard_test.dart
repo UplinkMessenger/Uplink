@@ -14,6 +14,7 @@ import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/tldr.dart';
 import 'package:ghost_messaging/tldr_layout.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
+import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/tldr_dashboard.dart';
@@ -103,7 +104,13 @@ void main() {
         {'id': 'dm', if (slack) 'team': '100', 'title': 'Jo', 'kind': 'dm', 'last': now, 'snippet': 'Meeting', 'unread': 1},
         for (var i = 0; i < elsewhere; i++) channel('other$i', team: '200'),
       ],
-      'channels' || 'voice_channels' => [],
+      'channels' => [],
+      'voice_channels' => [
+        {'id':'stage','name':'Talk ${request['team']}','people':[
+          {'id':'p1','name':'Sam','streaming':true},
+        ]},
+        {'id':'locked','name':'Staff only','can_connect':false,'people':[{'id':'p2','name':'Jo'}]},
+      ],
       _ => null,
     };
     final n = AccountHelper(service, link: () async => helper, folder: '${folder.path}/${service.id}');
@@ -224,6 +231,61 @@ void main() {
     }
     expect(phone.prefs.toString(), isNot(contains(circle.seed)));
     expect(phone.prefs.toString(), isNot(contains(circle.channels.first.seed)));
+  });
+
+  testWidgets('a custom feed opens the matching Slack reply in its parent thread', (tester) async {
+    final (network, helper) = (await tester.runAsync(() async {
+      final (n, helper) = await connected(slackService);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      helper.event({...fake.msg('other0', '1700000001.000000', 'Build ready', ts: now), 'group': true});
+      helper.event({
+        ...fake.msg('other0', '1700000002.000000', 'Please review', ts: now + 1),
+        'thread': '1700000001.000000', 'group': true, 'mentions': ['u2'],
+      });
+      await fake.settle();
+      return (n, helper);
+    }))!;
+    Inbox.instance = Inbox.of([network]);
+    final scope = TldrScope.workspace(network, network.workspaces.last);
+    app.set('${TldrLayout.preference}:${scope.key}', '[["feed",0,0,12,6,{"keywords":"review"}]]');
+    await pumpScreen(tester, await loadSheet(tester), TldrDashboard.forScope(scope), app, size: const Size(1200, 840));
+    await settle(tester);
+    expect(find.textContaining('Build ready'), findsNothing);
+    expect(helper.ops, isNot(contains('thread_read')));
+    await _press(tester, find.textContaining('Please review'));
+    final page = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+    expect((page.chatId, page.showMessage, page.showRoot), ('other0', '1700000002.000000', '1700000001.000000'));
+    // Opening the real thread schedules the account's deferred save of the read receipt.
+    await tester.pump(AccountHelper.saveAfter);
+    expect(helper.asked.where((op) => op['op'] == 'thread_read').last['target'], page.showRoot);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Live now and custom feeds only surface permitted channels of this Discord server', (tester) async {
+    final (n, helper) = (await tester.runAsync(() => connected(discordService)))!;
+    Inbox.instance = Inbox.of([n]);
+    final scope = TldrScope.workspace(n, n.workspaces.first);
+    final layout = '[["live",0,0,6,6],["feed",6,0,6,6],["feed-1",0,6,12,5,{"sources":["inbox:discord:other0"]}]]';
+    app.set('${TldrLayout.preference}:${scope.key}', layout);
+    await pumpScreen(tester, await loadSheet(tester), TldrDashboard.forScope(scope), app, size: const Size(1200, 870));
+    await settle(tester);
+    expect(find.textContaining('Talk 100'), findsOneWidget);
+    expect(find.textContaining('Talk 200'), findsNothing);
+    expect(find.text('Staff only'), findsNothing);
+    expect(find.text('Sam'), findsOneWidget);
+    expect(find.text('Join'), findsOneWidget);
+    expect(find.textContaining('Update in general'), findsOneWidget);
+    expect(find.textContaining('Update in muted'), findsNothing);
+    expect(find.textContaining('Update in other'), findsNothing);
+    expect(find.text('No matching messages'), findsOneWidget);
+    expect(helper.asked.where((r) => r['op'] == 'voice_channels').map((r) => r['team']), ['100']);
+    await _press(tester, _key('tldr-sources'));
+    await _press(tester, _key('tldr-source-general'));
+    await _press(tester, _key('tldr-sources-save'));
+    expect(find.textContaining('Update in general'), findsNothing);
+    expect(find.text('No matching messages'), findsNWidgets(2));
+    expect(helper.ops, isNot(contains('read')));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Slack menu adds, removes and restores a layout independent of Home and the other workspace', (tester) async {

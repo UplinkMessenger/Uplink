@@ -6,7 +6,6 @@ import 'package:llamadart/llamadart.dart';
 
 import '../perf/profile.dart';
 import '../platform_info.dart';
-import 'apple_ai.dart';
 import 'qwen_files_io.dart' if (dart.library.js_interop) 'qwen_files_web.dart' as files;
 import 'summary_pacer.dart';
 import 'summary_prompt.dart';
@@ -113,14 +112,9 @@ class Qwen extends ChangeNotifier {
   QwenModel? get active => _selection.value;
   bool get ready => debugAsk != null || active != null;
 
-  // Automatic prefers system AI. Only an already installed lightweight model
-  // can be selected automatically. Replies never opt summaries into a larger model.
-  bool _nativeAvailable = false;
-  QwenModel? get _automatic => !_nativeAvailable && deviceRunsIt && _installed.contains(QwenModel.qwen25) ? QwenModel.qwen25 : null;
-
-  // Only changes to the effective producer invalidate stored summaries.
-  QwenModel? _summaryOverride;
-  QwenModel? get summaryOverride => _summaryOverride;
+  // Automatic uses the system provider. No installed file or reply choice
+  // opts background summaries into running a downloaded model.
+  QwenModel? get summaryOverride => summaryModel;
   final _summarySelection = _SummarySelection();
   static const _ollamaChoice = 'ollama:qwen3.5:27b';
   bool _usingOllama = false;
@@ -152,9 +146,8 @@ class Qwen extends ChangeNotifier {
     final changed = ollama != _usingOllama;
     _usingOllama = ollama;
     _summaryFailure = null;
-    _summaryOverride = summaries;
     _selection.value = general;
-    _summarySelection.select(summaries ?? _automatic, changed);
+    _summarySelection.select(summaries, changed);
   }
 
   final _installed = <QwenModel>{};
@@ -250,7 +243,6 @@ class Qwen extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    _nativeAvailable = await hasNativeMacModel();
     QwenModel? installed(String? name) => _installed.where((m) => m.file == name).firstOrNull;
     final general = installed(selected ?? QwenModel.qwen25.file);
     final ollama = summaries == _ollamaChoice && QwenModel.qwen35TwentySeven.supportedHere;
@@ -284,8 +276,8 @@ class Qwen extends ChangeNotifier {
   /// Only an explicit choice in Settings can start this download.
   Future<void> useForSummaries(QwenModel? model) {
     if (model != null) return _download(model, summaries: true);
-    return _manage(_summaryOverride ?? QwenModel.qwen25, () async {
-      await _setSummaryModel(null);
+    return _manage(summaryOverride ?? QwenModel.qwen25, () async {
+      if (summaryOverride != null) await _setSummaryModel(null);
     }, 'Couldn\'t switch models');
   }
 
@@ -298,7 +290,6 @@ class Qwen extends ChangeNotifier {
   }, 'Couldn’t select Ollama');
 
   Future<void> _setSummaryModel(QwenModel? model) async {
-    if (model == null) _nativeAvailable = await hasNativeMacModel();
     await files.selectFile(_directory!, model?.file ?? '', summaries: true);
     await _switchTo(active, summaries: model);
   }
@@ -306,7 +297,7 @@ class Qwen extends ChangeNotifier {
   Future<void> _download(QwenModel model, {required bool summaries}) => _manage(model, () async {
     if (!deviceRunsIt || !model.supportedHere || (model.summaryOnly && !summaries)) return;
     if (_installed.contains(model)) {
-      if (summaries && (model != _summaryOverride || usingOllama)) await _setSummaryModel(model);
+      if (summaries && (model != summaryOverride || usingOllama)) await _setSummaryModel(model);
       return;
     }
     _summaryDownload = summaries ? model : null;
@@ -353,7 +344,7 @@ class Qwen extends ChangeNotifier {
 
   Future<void> _activate(QwenModel model) async {
     await files.selectFile(_directory!, model.file);
-    await _switchTo(model, summaries: _summaryOverride, ollama: usingOllama);
+    await _switchTo(model, summaries: summaryOverride, ollama: usingOllama);
   }
 
   /// An in-flight generation may still own the engine. Queue its disposal
@@ -369,15 +360,14 @@ class Qwen extends ChangeNotifier {
 
   Future<void> delete([QwenModel model = QwenModel.qwen25]) => _manage(model, () async {
     notifyListeners();
-    final selected = model == _summaryOverride && !usingOllama;
+    final selected = model == summaryOverride && !usingOllama;
     if (selected) await files.selectFile(_directory!, '', summaries: true);
-    if (selected) _nativeAvailable = await hasNativeMacModel();
-    _installed.remove(model);
-    if (active == model || (summaryModel == model && !usingOllama)) {
-      await _switchTo(active == model ? null : active, summaries: selected ? null : _summaryOverride, ollama: usingOllama);
+    if (active == model || selected) {
+      await _switchTo(active == model ? null : active, summaries: selected ? null : summaryOverride, ollama: usingOllama);
     }
     await files.deleteModel(_path(model));
     if (_summaryDownload == model) _summaryDownload = null;
+    _installed.remove(model);
     _partial.remove(model);
     _got = 0;
   }, 'Couldn\'t delete the model');
@@ -548,7 +538,6 @@ class Qwen extends ChangeNotifier {
   void debugReset({QwenState state = QwenState.unsupported, int got = 0, QwenModel model = QwenModel.qwen25}) {
     _supported = state != QwenState.unsupported;
     _scan = _supported ? Future.value() : null;
-    _nativeAvailable = false;
     _installed.clear();
     _partial.clear();
     if (state == QwenState.ready) _installed.add(model);

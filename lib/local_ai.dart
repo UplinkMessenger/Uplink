@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
-import 'ai/apple_ai.dart';
 import 'ai/qwen.dart';
 import 'ai/summary_pacer.dart';
 import 'ai/summary_sync.dart';
@@ -40,6 +39,8 @@ class LocalAi {
 
   /// Stands in for the device in tests: each call by its method name and arguments.
   static Future<Object?> Function(String method, Map<String, Object?> args)? debugCalls;
+
+  static const _apple = MethodChannel('ghost/local_ai');
 
   /// Null until asked; false where this device has no model to ask (so it is not asked again).
   bool? _here;
@@ -89,7 +90,7 @@ class LocalAi {
     }
     if (_here == false) return null;
     try {
-      final r = await appleAi.invokeMethod<Object?>(method, args);
+      final r = await _apple.invokeMethod<Object?>(method, args);
       _here = true;
       return r;
     } on MissingPluginException {
@@ -136,7 +137,7 @@ class LocalAi {
       if (_summaries.containsKey(key)) ProfileSession.cacheHit();
       return _keep(_summaries, key, () => _generate(text, kind, task, wanted));
     }
-    final automatic = task == ProfileTask.unread || task == ProfileTask.dashboard || task == ProfileTask.map || task == ProfileTask.prefetch;
+    final automatic = task == ProfileTask.unread || task == ProfileTask.dashboard || task == ProfileTask.map || task == ProfileTask.prefetch || task == ProfileTask.week;
     if (refresh || !automatic || _summaries.containsKey(key) || !SummarySync.instance.receiving) return local();
     // Keep network waiting out of the model queue. Manual work stays
     // responsive, and a remote answer never enters the local answer cache.

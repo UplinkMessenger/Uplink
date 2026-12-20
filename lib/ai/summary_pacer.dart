@@ -75,7 +75,7 @@ class SummaryPacer {
       } finally {
         ProfileSession.summaryChanged(null);
         span?.end(empty: answer == null);
-        final background = request.task == ProfileTask.dashboard || request.task == ProfileTask.prefetch;
+        final background = request.task == ProfileTask.dashboard || request.task == ProfileTask.prefetch || request.task == ProfileTask.week;
         _rest = paced() ? rest(watch.elapsed, background: background) : Duration.zero;
         _idle = _rest == Duration.zero ? null : (watch..reset());
       }

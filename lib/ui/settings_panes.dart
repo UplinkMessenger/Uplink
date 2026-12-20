@@ -1232,7 +1232,7 @@ String _qualityName(QwenModel? model) => switch (model) {
   _ => 'Automatic'.t,
 };
 
-String get _automaticHint => 'Use built-in AI first, then Qwen2.5 1.5B if installed.'.t;
+String get _automaticHint => 'Use only the built-in AI on this device.'.t;
 
 String _summaryHint(Qwen q) {
   final model = q.summaryModel;
