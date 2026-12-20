@@ -42,6 +42,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1259,6 +1260,10 @@ func (a *account) download(ctx context.Context, raw json.RawMessage, path string
 	return err
 }
 
+// Windows can deny simultaneous renames onto the same destination. Keep
+// transfers concurrent and serialize only the final replacement on Windows.
+var downloadRename sync.Mutex
+
 // fetchTo fetches the file at [from] into [path], by way of a ".part" file beside it so a fetch that fails leaves
 // nothing behind. A file may be up to a gigabyte. Each fetch has a ".part" file of its own (name.png.<random>.part):
 // two asked for one path at once, as the app did each time a picture was drawn, shared one, and the first renamed it
@@ -1278,7 +1283,17 @@ func (a *account) fetchTo(ctx context.Context, from, path string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, path)
+	if runtime.GOOS == "windows" {
+		downloadRename.Lock()
+	}
+	err = os.Rename(tmp, path)
+	if runtime.GOOS == "windows" {
+		downloadRename.Unlock()
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 // --- what Discord says, live ----------------------------------------------------------------------------------------

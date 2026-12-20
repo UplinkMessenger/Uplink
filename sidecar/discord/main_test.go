@@ -917,6 +917,24 @@ func TestDownload(t *testing.T) {
 	}
 }
 
+func TestDownloadFailedRename(t *testing.T) {
+	h := setup(t)
+	h.signIn()
+	url := "https://cdn.discordapp.com/attachments/1/77/menu.pdf?ex=1"
+	h.f.files[url] = "%PDF the whole of it"
+	// The destination is a directory, so the fetch succeeds but the rename cannot.
+	path := filepath.Join(t.TempDir(), "menu.pdf")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := current().fetchTo(context.Background(), url, path); err == nil {
+		t.Fatal("unexpected replacement of the destination directory")
+	}
+	if left, err := filepath.Glob(path + ".*.part"); err != nil || len(left) != 0 {
+		t.Fatalf("unexpected partial downloads: %v, %v", left, err)
+	}
+}
+
 // One file asked for twice at once (the app asked each time the picture was drawn): both are answered, the file is
 // whole, and nothing is left beside it. The two shared one ".part" file, and the second's rename found it gone:
 // "rename …/discord/files/330240540.png.part …/330240540.png: no such file or directory".
