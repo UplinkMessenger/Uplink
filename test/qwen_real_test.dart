@@ -10,6 +10,8 @@ import 'package:ghost_messaging/local_ai.dart';
 ///
 /// Accepts any of the supported GGUFs. Checks the plumbing and shape of the answers.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null;
   test('Ollama summarizes a synthetic conversation using the installed local 27B without a second download', () async {
     final dir = await Directory.systemTemp.createTemp('uplink-ollama-test');
     final q = Qwen.instance;
@@ -60,6 +62,7 @@ void main() {
       return;
     }
     await Qwen.instance.use(model);
+    await Qwen.instance.useForSummaries(model);
     expect(Qwen.instance.active, model);
     expect(Qwen.instance.state, QwenState.ready);
     const chat = 'Mom: Dad\'s birthday dinner is Sunday at 6 at Lucia\'s\nMom: can you pick up the cake on your way? It\'s under our name';

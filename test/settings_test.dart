@@ -44,13 +44,13 @@ void main() {
     await tester.runAsync(q.look);
     await h.shoot(tester, const SettingsSectionScreen('conversations'), 'model-choices', size: const Size(375, 1120), dir: '../build/settings');
     for (final name in ['Qwen2.5 1.5B', 'Qwen3.5 2B', 'Qwen3.5 4B']) {
-      expect(find.text(name), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('settings-qwen')), matching: find.text(name)), findsOneWidget);
     }
     expect(find.text('Download'), findsOneWidget);
     expect(find.text('Use'), findsOneWidget);
     expect(q.active, QwenModel.qwen25);
     final quality = find.byKey(const ValueKey('summary-quality'));
-    expect(find.descendant(of: quality, matching: find.text('Standard')), findsOneWidget);
+    expect(find.descendant(of: quality, matching: find.text('Automatic')), findsOneWidget);
     if (SummarySync.instance.desktop) {
       final send = find.byKey(const ValueKey('summary-send'));
       final toggle = find.descendant(of: send, matching: find.byType(GlacierSwitch));
@@ -70,6 +70,16 @@ void main() {
       expect(find.textContaining('Download 16.7 GB'), findsOneWidget);
     }
     await tester.tap(find.text('High').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('more CPU, memory and battery'), findsOneWidget);
+    await tester.tap(find.text('Cancel').last);
+    await tester.pumpAndSettle();
+    expect(q.summaryOverride, isNull);
+    await tester.tap(quality);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('High').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use Qwen3.5 4B anyway'));
     for (var i = 0; i < 50 && q.summaryOverride == null; i++) {
       await tester.pump(const Duration(milliseconds: 40));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
