@@ -17,6 +17,7 @@ import 'package:ghost_messaging/ui/chat_rail.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar, messageWhen;
 import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/photo_stack.dart';
 import 'package:ghost_messaging/ui/reaction_stickers.dart';
 import 'package:ghost_messaging/ui/skeleton.dart';
 import 'package:ghost_messaging/ui/thread.dart' show LinkedText;
@@ -322,9 +323,17 @@ void main() {
     expect(_ground(find.text('agenda.pdf')), findsWidgets, reason: 'a card, as a circle\'s files have');
     expect(_ground(find.text('Voice message')), findsWidgets);
     final left = tester.getRect(find.text('The new artwork')).left;
-    for (final e in find.byType(InboxMediaView).evaluate()) {
+    // The photo sits inside PhotoStack's border and padding. Compare the
+    // four outer attachment edges, then check the image within its frame.
+    final attachments = find.byWidgetPredicate((w) => w is PhotoStack || (w is InboxMediaView && w.media.kind != 'photo'));
+    expect(attachments, findsNWidgets(4));
+    for (final e in attachments.evaluate()) {
       expect(_rect(e).left, left, reason: 'all in the one column');
     }
+    final frame = tester.getRect(find.byType(PhotoStack));
+    final image = tester.getRect(find.descendant(of: find.byType(PhotoStack), matching: find.byType(InboxMediaView)));
+    expect(image.left, greaterThan(frame.left));
+    expect(image.center.dx, closeTo(frame.center.dx, 0.01));
   });
 
   testWidgets('sending fades the message without moving it or its neighbours in groups and direct chats', (tester) async {
