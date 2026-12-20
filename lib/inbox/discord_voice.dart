@@ -2,7 +2,7 @@
 /// Matt, 2026-12-13: "is there a more reliable way we can join voice chats in discord from our app? the bot is kinda
 /// combersome it'd be better if we could just inspect how the web app does it and proxy through a bridge").
 ///
-/// The helper joins the channel as Discord's website does and is a WebRTC peer, on this computer's loopback, for each
+/// The helper joins the channel as Discord's website does and is a WebRTC peer, on this computer, for each
 /// person in it. So a Discord channel is one of the app's own calls (lib/voice/voice.dart VoiceSession, drawn by the
 /// same call screen): [DiscordVoiceRoute] stands where the relay's hub stands for a space's call, saying who is in
 /// the channel as the hub says who is in a room, and passing the offers, answers and ways to connect between the call
@@ -171,6 +171,14 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
   final _packets = StreamController<({String room, String from, Uint8List bytes})>.broadcast();
   bool _joined = false;
 
+  // setLocalDescription can produce ICE before makeOffer/takeOffer returns.
+  // The helper handles requests concurrently and can't accept ICE until it
+  // has applied our SDP. Each new connection owns its own queue, even on retry.
+  final _pendingIce = <String, List<Map<String, dynamic>>>{};
+
+  @override
+  void beginPeer(String id) => _pendingIce[id] = [];
+
   @override
   Future<List<String>> join(String room, String token) async {
     final r = await link.askVoice('voice_join', {'team': guild, 'channel': channelId});
@@ -199,6 +207,7 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
   void leave(String room) {
     if (!_joined) return;
     _joined = false;
+    _pendingIce.clear();
     people.clear();
     speaking.value = const {};
     unawaited(link.askVoice('voice_leave', const {}).catchError((Object _) => null));
@@ -212,6 +221,7 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
 
   /// Lets go of what this route listens to. The call has left by then.
   Future<void> close() async {
+    _pendingIce.clear();
     await _sub.cancel();
     await _events.close();
     await _packets.close();
@@ -278,6 +288,7 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
 
   @override
   void send(String room, Uint8List bytes) {
+    if (!_joined || room != channel.room) return;
     final clear = NetCrypto.open(channel.key, bytes);
     if (clear == null) return;
     Map<String, dynamic> m;
@@ -291,20 +302,41 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
     final user = discordUserOf(to)!;
     switch (m['t']) {
       case 'offer':
-        unawaited(() async {
-          try {
-            final r = await link.askVoice('voice_offer', {'who': user, 'sdp': m['sdp']});
-            final sdp = r is Map ? r['sdp'] : null;
-            if (sdp is String) _sayAs(to, {'t': 'answer', 'to': me, 'sdp': sdp});
-          } catch (e) {
-            debugPrint('discord voice: no answer for $user: $e');
-          }
-        }());
       case 'answer':
-        unawaited(link.askVoice('voice_answer', {'who': user, 'sdp': m['sdp']}).catchError((Object _) => null));
+        unawaited(_describe(to, user, 'voice_${m['t']}', m['sdp']));
       case 'ice':
-        unawaited(link.askVoice('voice_ice', {'who': user, 'candidate': m['c']}).catchError((Object _) => null));
+        final candidate = m['c'];
+        if (candidate is! Map<String, dynamic>) return;
+        final pending = _pendingIce[to];
+        if (pending == null) {
+          _ice(user, candidate);
+        } else if (pending.length < 64) {
+          pending.add(candidate);
+        }
     }
+  }
+
+  Future<void> _describe(String id, String user, String op, Object? sdp) async {
+    final pending = _pendingIce.putIfAbsent(id, () => []);
+    try {
+      final result = await link.askVoice(op, {'who': user, 'sdp': sdp});
+      // A departure or a newer attempt invalidates both the reply and its ICE.
+      if (!identical(_pendingIce[id], pending)) return;
+      if (op == 'voice_offer') {
+        if (result is! Map || result['sdp'] is! String) throw StateError('Missing Discord voice answer');
+        _sayAs(id, {'t': 'answer', 'to': me, 'sdp': result['sdp']});
+      }
+      _pendingIce.remove(id);
+      for (final candidate in pending) {
+        _ice(user, candidate);
+      }
+    } catch (e) {
+      if (identical(_pendingIce[id], pending)) debugPrint('discord voice: $op failed (${e.runtimeType})');
+    }
+  }
+
+  void _ice(String user, Map<String, dynamic> candidate) {
+    unawaited(link.askVoice('voice_ice', {'who': user, 'candidate': candidate}).catchError((Object _) => null));
   }
 
   void _heard(Map<String, Object?> m) {
@@ -318,6 +350,7 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
         if (id == me) return;
         if (m['gone'] == true) {
           people.remove(id);
+          _pendingIce.remove(id);
           speaking.value = {...speaking.value}..remove(id);
           _events.add(RoomEvent(channel.room, went: id));
           return;
@@ -325,11 +358,13 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
         final came = !people.containsKey(id);
         people[id] = v;
         if (came) {
+          final pending = _pendingIce[id] = [];
           _events.add(RoomEvent(channel.room, came: id));
           // One who comes in offers, as in any call: the helper makes their connection's offer.
           unawaited(() async {
             try {
               final r = await link.askVoice('voice_connect', {'who': v.id});
+              if (!identical(_pendingIce[id], pending)) return;
               final sdp = r is Map ? r['sdp'] : null;
               if (sdp is String) _sayAs(id, {'t': 'offer', 'to': me, 'sdp': sdp});
             } catch (e) {
@@ -358,6 +393,7 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
       case 'voice_ended':
         final why = '${m['error'] ?? ''}';
         _joined = false;
+        _pendingIce.clear();
         people.clear();
         speaking.value = const {};
         onEnded?.call(why);

@@ -121,11 +121,14 @@ time; joining another leaves the first.
   on the single VP8 track. Sending both false stops transmission. The helper rechecks permission on each start.
   This shares the screen on the camera tile. A separate Go Live stream and system audio are unsupported.
 - `voice_leave`; `voice_mute` with `mute` and `deaf`.
-- Audio and video go over WebRTC between the app and the helper, on this computer alone (loopback addresses only), one
-  connection for each person in the channel, keyed by `who` (their user id). `voice_offer` with `who` and `sdp` →
+- Audio and video go over WebRTC between the app and the helper on this computer. The helper offers loopback
+  addresses. On Windows, where the app can omit loopback, it also offers this PC's own IPv4 addresses and
+  accepts only local addresses for the other end. The descriptions and candidates stay on the app's private
+  pipes to the helper. There is one connection per person, keyed by `who` (their user id). `voice_offer` with `who` and `sdp` →
   `{"sdp"}` the helper's answer; `voice_connect` with `who` → `{"sdp"}` an offer from the helper, which the app
   answers with `voice_answer` (`who`, `sdp`); `voice_ice` with `who` and `candidate` (`{"candidate", "sdpMid",
-  "sdpMLineIndex"}`). Each connection's audio track brings that person's Opus as Discord sent it; the app's
+  "sdpMLineIndex"}`). Wait for the helper's reply to `voice_offer` or `voice_answer` before sending `voice_ice`
+  for that connection. Each connection's audio track brings that person's Opus as Discord sent it. The app's
   microphone, from whichever connection sends it first, goes to Discord as it was encoded. Nothing is decoded or
   encoded again in the helper. The helper's answer asks for Discord's bitrate and for silence to be left out
   (`maxaveragebitrate`, `usedtx`); packets of three bytes or less count as silence, and after 200 ms of it the

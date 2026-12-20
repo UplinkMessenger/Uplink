@@ -11,6 +11,7 @@ import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;
 import '../friends/groups.dart';
+import '../inbox/discord_voice.dart' show DiscordVoiceRoute, isDiscordVoice;
 import '../me/me.dart';
 import '../net/crypto.dart';
 import '../net/hub_carrier.dart';
@@ -1238,6 +1239,11 @@ class Voice extends ChangeNotifier {
 
     // Not in a browser yet (Sms.callsHere): the screens there offer no way in, and this holds whatever they miss.
     if (!Sms.callsHere) no('browser', 'Calls aren\'t in the browser yet.');
+    // A Discord channel has no Uplink room. A generic join or reconnect
+    // must never fall through to the hub with its synthetic channel ID.
+    if (isDiscordVoice(c) && (via is! DiscordVoiceRoute || via.channel.room != c.room)) {
+      no('discord_route', 'Join this channel from its Discord server in Uplink.');
+    }
     final route = via ?? _route;
     if (route == null) no('no_relay', 'The relay server isn\'t connected.');
     // A texting or Files space has no call (SpaceKind).

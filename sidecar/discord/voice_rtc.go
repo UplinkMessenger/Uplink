@@ -1,7 +1,7 @@
 package main
 
 // The voice call's other half: Uplink's own call screen, which speaks WebRTC. The helper is a WebRTC peer for each
-// person in the Discord channel, on this computer's loopback alone: each person's Opus from Discord goes to the app on
+// person in the Discord channel, on this computer alone: each person's Opus from Discord goes to the app on
 // that person's connection as it came (no decoding, no encoding again), and the app's microphone comes back as Opus
 // on them, which goes to Discord as it is. So the app's call (lib/voice) treats a Discord channel as a call of its own
 // with each person in it as a member, and draws it with the same screen.
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"runtime"
 	"sync"
 	"time"
 
@@ -56,6 +57,26 @@ type rtcPeer struct {
 // newRTCBridge makes the bridge, with Opus asked for at [bitrate] bits a second (the Discord channel's own): what the
 // app's encoder is told to send, so a call carries no more than Discord's own clients would.
 func newRTCBridge(bitrate int) (*rtcBridge, error) {
+	return newLocalRTCBridge(bitrate, runtime.GOOS == "windows")
+}
+
+// The Windows WebRTC client can omit the loopback adapter. Give it a matching
+// host address, but only accept ICE from this machine, including peer-reflexive
+// candidates discovered during connectivity checks. Never trust the subnet or
+// an address supplied in the SDP to decide what belongs to this machine.
+func localRTCAddress(addrs []net.Addr) func(net.IP) bool {
+	own := make(map[string]bool)
+	for _, addr := range addrs {
+		if n, ok := addr.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsGlobalUnicast() {
+			own[n.IP.String()] = true
+		}
+	}
+	return func(ip net.IP) bool {
+		return ip.To4() != nil && (ip.IsLoopback() || own[ip.String()])
+	}
+}
+
+func newLocalRTCBridge(bitrate int, includeAdapters bool) (*rtcBridge, error) {
 	m := &webrtc.MediaEngine{}
 	if bitrate <= 0 {
 		bitrate = 64000
@@ -73,10 +94,16 @@ func newRTCBridge(bitrate int) (*rtcBridge, error) {
 		return nil, err
 	}
 	s := webrtc.SettingEngine{}
-	// This computer's loopback alone: nothing of it is offered to any network, and no address of the computer's is
-	// named in what the two say.
 	s.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
-	s.SetIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
+	if includeAdapters {
+		// If enumeration fails, keep the loopback path.
+		addrs, _ := net.InterfaceAddrs()
+		local := localRTCAddress(addrs)
+		s.SetIPFilter(local)
+		s.SetRemoteIPFilter(local)
+	} else {
+		s.SetIPFilter(net.IP.IsLoopback)
+	}
 	s.SetIncludeLoopbackCandidate(true)
 	s.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	api := webrtc.NewAPI(webrtc.WithMediaEngine(m), webrtc.WithSettingEngine(s))
@@ -164,8 +191,8 @@ func drain(s *webrtc.RTPSender) {
 	}()
 }
 
-// settle waits for every way to connect to be found (on the loopback that is at once), so what is said holds them
-// all and none need follow.
+// settle includes all local candidates in the SDP. The helper never trickles
+// more candidates after sending this description.
 func settle(pc *webrtc.PeerConnection, desc webrtc.SessionDescription) (string, error) {
 	done := webrtc.GatheringCompletePromise(pc)
 	if err := pc.SetLocalDescription(desc); err != nil {

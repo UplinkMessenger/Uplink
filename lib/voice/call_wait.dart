@@ -10,6 +10,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import '../inbox/discord_voice.dart' show DiscordVoiceRoute;
 import 'rtc.dart' show PeerLink;
 import 'voice.dart';
 
@@ -36,8 +37,10 @@ class CallWait {
   /// connecting. [links]: how the way through to each person stands (RtcMedia.links). [micLive]: the microphone has
   /// been heard (RtcMedia.micLive). [nameOf] names the one person still being reached.
   static CallWait? of(VoiceSession s, {required bool joining, Map<String, PeerLink> links = const {}, bool micLive = true, DateTime? now, String Function(String id)? nameOf}) {
+    final discord = s.route is DiscordVoiceRoute;
     if (!s.joined) {
       if (!joining) return null;
+      if (discord && s.step != JoinStep.microphone) return const CallWait('Connecting…', 'Joining Discord voice');
       return CallWait('Connecting…', switch (s.step) {
         JoinStep.room => 'Reaching the relay server',
         JoinStep.microphone => 'Starting the microphone',
@@ -50,6 +53,12 @@ class CallWait {
     // (LinkBadge) and the call as a whole is connected.
     final waiting = [for (final id in s.members.keys) if (links[id] == PeerLink.connecting || links[id] == PeerLink.reconnecting) id];
     final through = s.members.keys.any((id) => links[id] == PeerLink.connected || links[id] == PeerLink.poor);
+    // Discord already admitted us. Each link is to the helper on this
+    // computer. A failed link will be retried by the session.
+    if (discord && !through && s.members.isNotEmpty) {
+      final retrying = s.members.keys.any((id) => links[id] == PeerLink.failed || links[id] == PeerLink.reconnecting);
+      return retrying ? const CallWait('Reconnecting…', 'Retrying Discord audio') : const CallWait('Connecting…', 'Setting up Discord audio');
+    }
     if (waiting.isNotEmpty && !through) {
       final again = waiting.every((id) => links[id] == PeerLink.reconnecting);
       final who = waiting.length == 1 ? (nameOf?.call(waiting.single) ?? '').trim() : '';

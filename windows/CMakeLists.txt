@@ -57,6 +57,24 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# flutter_webrtc 1.6.3 parses every peer into the same configuration. Empty
+# iceServers and an omitted policy otherwise inherit the previous call's TURN
+# servers and relay-only policy, preventing a local Discord audio connection.
+# Compile a build-local copy so the shared pub cache stays untouched.
+get_target_property(rtc_dir flutter_webrtc_plugin SOURCE_DIR)
+get_target_property(rtc_sources flutter_webrtc_plugin SOURCES)
+set(rtc_peer "../common/cpp/src/flutter_peerconnection.cc")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${rtc_dir}/${rtc_peer}")
+file(READ "${rtc_dir}/${rtc_peer}" rtc_code)
+set(rtc_parse "base_->ParseRTCConfiguration(configurationMap, base_->configuration_);")
+string(REPLACE "${rtc_parse}" "base_->configuration_ = libwebrtc::RTCConfiguration{};\n  ${rtc_parse}" rtc_fresh "${rtc_code}")
+if(rtc_fresh STREQUAL rtc_code OR NOT rtc_peer IN_LIST rtc_sources)
+  message(FATAL_ERROR "Check whether flutter_webrtc still needs the per-peer configuration fix.")
+endif()
+set(rtc_copy "${CMAKE_CURRENT_BINARY_DIR}/flutter_peerconnection.cc")
+file(WRITE "${rtc_copy}" "${rtc_fresh}")
+list(REMOVE_ITEM rtc_sources "${rtc_peer}")
+set_property(TARGET flutter_webrtc_plugin PROPERTY SOURCES "${rtc_sources};${rtc_copy}")
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

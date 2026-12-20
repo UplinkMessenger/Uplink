@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.11', '2026-12-20', [
+    'Fixed a Windows issue that could leave Discord voice channels stuck on Connecting.',
+    'Uplink now shows when it is joining Discord, setting up audio or retrying the audio connection.',
+  ]),
   ReleaseNotes('0.15.10', '2026-12-20', [
     'Choose a language once for unread summaries, TL;DR, weekly catch-ups and chat maps.',
     'Background summaries wait when your computer is busy. The progress button shows which model is working.',

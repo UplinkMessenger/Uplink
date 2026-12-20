@@ -239,6 +239,10 @@ abstract class VoiceRoute {
 /// made and detaches it once it has left.
 abstract class SessionRoute {
   void attach(VoiceSession session);
+
+  /// A fresh connection, before WebRTC can emit its first ICE candidate.
+  void beginPeer(String id);
+
   void detach();
 }
 
@@ -1113,7 +1117,7 @@ class VoiceSession extends ChangeNotifier {
   /// ways to connect they said after it. In turn with everything else they said ([_said]).
   void _giveWay(String from) {
     _keptUntil.remove(from);
-    final turn = (_said[from] ?? Future<void>.value()).then((_) async {
+    final turn = (_said[from] ?? Future<void>.value()).then<void>((_) async {
       final offer = _kept.remove(from);
       final ice = _keptIce.remove(from) ?? const [];
       if (offer == null || !joined || _moving || !_awaiting.containsKey(from) || !_links(from)) return;
@@ -1205,12 +1209,20 @@ class VoiceSession extends ChangeNotifier {
   VoicePeer _peerFor(String id, {bool relayOnly = false}) {
     final had = _peers[id];
     if (had != null) return had;
-    void cand(Map<String, dynamic> c) => _say({'t': 'ice', 'to': id, 'c': c});
+    if (route case final SessionRoute local) local.beginPeer(id);
     final m = media;
-    late final VoicePeer made;
+    VoicePeer? made;
+    void cand(Map<String, dynamic> c) {
+      if (identical(_peers[id], made)) _say({'t': 'ice', 'to': id, 'c': c});
+    }
+
+    void failed() {
+      if (made case final VoicePeer peer) _failed(id, peer);
+    }
+
     // Never straight to one this device may not go straight to (GMFB-123), whatever the offer asked: an answer made
     // through the relay alone meets an offer made every way there.
-    made = m is FallbackMedia ? m.peerWith(id, onCandidate: cand, onFailed: () => _failed(id, made), relayOnly: relayOnly || !mayGoDirect(id)) : media.peer(id, onCandidate: cand);
+    made = m is FallbackMedia ? m.peerWith(id, onCandidate: cand, onFailed: failed, relayOnly: relayOnly || !mayGoDirect(id)) : media.peer(id, onCandidate: cand);
     return _peers[id] = made;
   }
 
@@ -1250,7 +1262,9 @@ class VoiceSession extends ChangeNotifier {
     final m = media;
     final relay = (relayOnly ?? (m is FallbackMedia && m.hasRelay)) || !mayGoDirect(id);
     relay ? _relayed.add(id) : _relayed.remove(id);
-    final sdp = await _peerFor(id, relayOnly: relay).makeOffer();
+    final peer = _peerFor(id, relayOnly: relay);
+    final sdp = await peer.makeOffer();
+    if (!identical(_peers[id], peer)) return;
     _say({'t': 'offer', 'to': id, 'sdp': highestOpus(sdp, kbps: kbps, stereo: stereo), 'j': _join, if (relay) 'r': 1, if (again) 'a': 1});
   }
 
@@ -1394,7 +1408,9 @@ class VoiceSession extends ChangeNotifier {
         // They are making the connection: this side's count of its own tries starts over.
         _unwell.remove(from);
         _offerJoin[from] = j;
-        final answer = await _peerFor(from, relayOnly: relay).takeOffer('${m['sdp']}');
+        final peer = _peerFor(from, relayOnly: relay);
+        final answer = await peer.takeOffer('${m['sdp']}');
+        if (!identical(_peers[from], peer)) return;
         _say({'t': 'answer', 'to': from, 'sdp': highestOpus(answer, kbps: kbps, stereo: stereo), 'j': ?j});
         // Said again for the newcomer, who may have joined after it was said.
         _sayState();

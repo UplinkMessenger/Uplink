@@ -595,7 +595,7 @@ func joinAndConnect(t *testing.T, h *harness, v *fakeVoice) *fakeApp {
 		t.Fatal(err)
 	}
 	if !strings.Contains(ans.(map[string]any)["sdp"].(string), "127.0.0.1") {
-		t.Fatal("the helper's answer offered more than the loopback")
+		t.Fatal("the helper's answer omitted loopback")
 	}
 	// Carla's SSRC, as the voice gateway says when she speaks.
 	v.sendJSON(vopSpeaking, map[string]any{"user_id": carlaID, "ssrc": carlaSSRC, "speaking": 1})

@@ -15,7 +15,7 @@ import (
 )
 
 // Discord assigns the SSRCs in Ready. Payload numbers are local to Select
-// Protocol and independent of what the app negotiated over loopback.
+// Protocol and independent of what the app negotiated locally.
 const (
 	vp8PT         = 105
 	vopVideo      = 12

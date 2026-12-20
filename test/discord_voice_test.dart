@@ -15,6 +15,9 @@ import 'package:ghost_messaging/ui/common.dart' show Avatar, showChoices;
 import 'package:ghost_messaging/ui/screen_share.dart' show discordGoLiveChoice, toggleScreenShare, ScreenChoices;
 import 'package:ghost_messaging/ui/sidebar_voice.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
+import 'package:ghost_messaging/voice/call_wait.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/rtc.dart' show PeerLink;
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
@@ -35,6 +38,79 @@ void main() {
 
   const ann = {'id': '11', 'name': 'Ann Lee', 'muted': true};
   const ben = {'id': '12', 'name': 'Benny'};
+
+  test('a generic join cannot send a Discord channel to the Uplink hub', () async {
+    final c = discordCallChannel(guild: '100', channel: '300', name: 'Lounge');
+    await expectLater(Voice.instance.join(c), throwsA(isA<StateError>().having((e) => e.message, 'reason', contains('Discord server'))));
+  });
+
+  test('Discord audio waits for each helper response before sending early ICE', () async {
+    final link = _Link();
+    final offered = Completer<Object?>(), answered = Completer<Object?>();
+    link.answer = (op, a) => switch (op) {
+      'voice_join' => {'people': [ann, ben]},
+      'voice_offer' when a['who'] == '11' => offered.future,
+      'voice_offer' => {'sdp': 'answer'},
+      'voice_connect' => {'sdp': 'offer'},
+      'voice_answer' => answered.future,
+      _ => null,
+    };
+    final c = discordCallChannel(guild: '100', channel: '300', name: 'Lounge');
+    final route = DiscordVoiceRoute(link: link, channel: c, guild: '100', channelId: '300', myUserId: '9');
+    final media = _Media()..earlyIce = true;
+    final s = VoiceSession(channel: c, route: route, media: media, name: 'Me');
+    route.attach(s);
+    addTearDown(() async {
+      await s.leave();
+      route.detach();
+    });
+    expect(CallWait.of(s, joining: true)?.detail, 'Joining Discord voice');
+    await s.join();
+    expect(s.members.keys, ['discord:11', 'discord:12']);
+    CallWait? wait(PeerLink a, PeerLink b) => CallWait.of(s, joining: false, links: {'discord:11': a, 'discord:12': b});
+    expect(wait(PeerLink.connecting, PeerLink.connecting)?.detail, 'Setting up Discord audio');
+    expect(wait(PeerLink.failed, PeerLink.failed)?.detail, 'Retrying Discord audio');
+    expect(wait(PeerLink.connecting, PeerLink.connected), isNull);
+    final ice = link.asked.where((a) => a.$1 == 'voice_ice').map((a) => a.$2['who']);
+    await _until(() => ice.isNotEmpty);
+    expect(ice, ['12'], reason: 'Ben can connect while Ann is still negotiating');
+    offered.complete({'sdp': 'answer'});
+    await _until(() => ice.length == 2);
+    expect(ice, ['12', '11']);
+    link.event({'ev': 'voice_member', 'person': {'id': '13'}});
+    await _until(() => link.asked.any((a) => a.$1 == 'voice_answer'));
+    expect(ice, ['12', '11'], reason: 'a helper-initiated connection waits for voice_answer');
+    answered.complete(null);
+    await _until(() => ice.length == 3);
+    expect(ice, ['12', '11', '13']);
+  });
+
+  test('a late helper answer cannot send ICE to a replacement connection', () async {
+    final link = _Link();
+    final reply = Completer<Object?>();
+    link.answer = (op, a) => switch (op) {
+      'voice_join' => {'people': [ann]},
+      'voice_offer' => reply.future,
+      'voice_connect' => {'sdp': 'new offer'},
+      _ => null,
+    };
+    final c = discordCallChannel(guild: '100', channel: '300', name: 'Lounge');
+    final route = DiscordVoiceRoute(link: link, channel: c, guild: '100', channelId: '300', myUserId: '9');
+    final media = _Media()..earlyIce = true;
+    final s = VoiceSession(channel: c, route: route, media: media, name: 'Me');
+    route.attach(s);
+    await s.join();
+    await _until(() => link.asked.any((a) => a.$1 == 'voice_offer'));
+    link.event({'ev': 'voice_member', 'person': ann, 'gone': true});
+    link.event({'ev': 'voice_member', 'person': ann});
+    await _until(() => link.asked.any((a) => a.$1 == 'voice_ice'));
+    reply.complete({'sdp': 'old answer'});
+    await settle();
+    expect(link.asked.where((a) => a.$1 == 'voice_ice').single.$2['candidate'], {'candidate': 'from answer'});
+    expect(media.log, isNot(contains('took answer from discord:11')));
+    await s.leave();
+    route.detach();
+  });
 
   test('a call over the helper: who is there, offers and answers through it, someone coming and going, mute, Discord ending it', () async {
     final link = _Link();
@@ -153,6 +229,7 @@ void main() {
     final pending = Completer<void>();
     link.answer = (op, a) => switch (op) {
       'voice_join' => {'people': [ann], 'video': true, 'can_video': true},
+      'voice_offer' => {'sdp': 'answer'},
       'voice_video' when a['screen'] == true => pending.future,
       _ => null,
     };
@@ -441,6 +518,7 @@ class _Computer implements SmsCalls {
 
 /// WebRTC stood in for: each connection says what it was asked to make and take.
 class _Media implements VoiceMedia, ScreenMedia {
+  bool earlyIce = false;
   @override
   bool get screenSupported => true;
   @override
@@ -466,7 +544,7 @@ class _Media implements VoiceMedia, ScreenMedia {
   @override
   Future<void> setVideo(bool on) async {}
   @override
-  VoicePeer peer(String id, {required void Function(Map<String, dynamic> candidate) onCandidate}) => _Peer(this, id);
+  VoicePeer peer(String id, {required void Function(Map<String, dynamic> candidate) onCandidate}) => _Peer(this, id, onCandidate);
   @override
   void setPeerVolume(String id, double volume) {}
   @override
@@ -474,19 +552,22 @@ class _Media implements VoiceMedia, ScreenMedia {
 }
 
 class _Peer implements VoicePeer {
-  _Peer(this.media, this.id);
+  _Peer(this.media, this.id, this.onCandidate);
   final _Media media;
   final String id;
+  final void Function(Map<String, dynamic>) onCandidate;
   static const _opus = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\n';
   @override
   Future<String> makeOffer() async {
     media.log.add('offer to $id');
+    if (media.earlyIce) onCandidate({'candidate': 'from offer'});
     return _opus;
   }
 
   @override
   Future<String> takeOffer(String sdp) async {
     media.log.add('answer $id');
+    if (media.earlyIce) onCandidate({'candidate': 'from answer'});
     return _opus;
   }
 
