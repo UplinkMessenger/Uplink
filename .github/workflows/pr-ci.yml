@@ -437,7 +437,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     env:
       UPLINK_LIVE: '0'
       UPLINK_BENCH_RUNNER: ubuntu-24.04
@@ -460,14 +460,23 @@ jobs:
       - name: Measure both versions on this worker without coverage
         run: |
           mkdir -p build/qa
-          export UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/build/qa/base.json"
-          (cd build/previous && flutter pub get --enforce-lockfile && flutter test --no-pub -j 1 test/release_ui_test.dart)
-          export UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/build/qa/current.json"
-          flutter test --no-pub -j 1 test/release_ui_test.dart
+          (cd build/previous && flutter pub get --enforce-lockfile)
+          # Fixed, counterbalanced measurements. A failed process stops the job.
+          measure() {
+            local dir="$1" label="$2"
+            (cd "$dir" && UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/build/qa/$label.json" \
+              flutter test --no-pub -j 1 test/release_ui_test.dart)
+          }
+          measure build/previous base-1
+          measure . current-1
+          measure . current-2
+          measure build/previous base-2
+          measure build/previous base-3
+          measure . current-3
       - name: Fail on a missing layout or timing regression
         run: |
           set -o pipefail
-          dart tool/perf/compare.dart build/qa/current.json build/qa/base.json \
+          dart tool/perf/compare.dart --blocks build/qa \
             | tee build/qa/timings.md >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

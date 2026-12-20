@@ -20,9 +20,51 @@ Map<String, Timing> timings(Map<String, dynamic> report) {
   return result;
 }
 
-Comparison compare(Map<String, dynamic> current, Map<String, dynamic>? baseline) {
-  final now = timings(current);
-  final before = baseline == null ? <String, Timing>{} : timings(baseline);
+typedef Report = Map<String, dynamic>;
+
+/// Each block is a fresh process. A stall in one process can skew a 15-sample
+/// p90. Use the middle estimate of each statistic across three fixed blocks.
+Map<String, Timing> blockTimings(List<Report> reports) {
+  if (reports.length != 3) throw const FormatException('Expected three measurement blocks');
+  final blocks = reports.map(timings).toList();
+  for (var i = 1; i < reports.length; i++) {
+    if (reports[i]['runner'] != reports.first['runner'] || reports[i]['version'] != reports.first['version']) {
+      throw const FormatException('Mixed runners or versions within a benchmark');
+    }
+    if (blocks[i].length != blocks.first.length || !blocks.first.keys.every(blocks[i].containsKey)) {
+      throw const FormatException('Inconsistent screen inventory across blocks');
+    }
+  }
+  int middle(String name, int Function(Timing) stat) => (blocks.map((b) => stat(b[name]!)).toList()..sort())[1];
+  return {
+    for (final name in blocks.first.keys)
+      name: (median: middle(name, (t) => t.median), p90: middle(name, (t) => t.p90)),
+  };
+}
+
+Comparison compareBlocks(List<Report> current, List<Report> baseline) {
+  final now = blockTimings(current), before = blockTimings(baseline);
+  final summary = _compare(current.first, baseline.first, now, before);
+  final out = StringBuffer(summary.markdown)
+    ..writeln()
+    ..writeln('Medians and p90s each use the middle of three block estimates (15 samples per block).')
+    ..writeln()
+    ..writeln('#### Individual block alerts');
+  for (var i = 0; i < current.length; i++) {
+    final a = timings(current[i]), b = timings(baseline[i]);
+    final alerts = [for (final name in b.keys) if (a.containsKey(name) && _slower(a[name]!, b[name]!)) name];
+    out.writeln('- Block ${i + 1} · ${alerts.isEmpty ? 'none' : alerts.join(', ')}');
+  }
+  return (markdown: out.toString(), failed: summary.failed);
+}
+
+bool _slower(Timing a, Timing b) =>
+    (a.median > b.median * 1.20 && a.median - b.median > 1000) || (a.p90 > b.p90 * 1.40 && a.p90 - b.p90 > 2000);
+
+Comparison compare(Report current, Report? baseline) =>
+    _compare(current, baseline, timings(current), baseline == null ? {} : timings(baseline));
+
+Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, Map<String, Timing> before) {
   if (baseline != null && current['runner'] != baseline['runner']) {
     throw ArgumentError('Different benchmark runners: ${current['runner']} and ${baseline['runner']}');
   }
@@ -41,7 +83,7 @@ Comparison compare(Map<String, dynamic> current, Map<String, dynamic>? baseline)
       failed = true;
     } else if (b == null) {
       result = 'new';
-    } else if ((a.median > b.median * 1.20 && a.median - b.median > 1000) || (a.p90 > b.p90 * 1.40 && a.p90 - b.p90 > 2000)) {
+    } else if (_slower(a, b)) {
       result = 'slower';
       failed = true;
     }
@@ -51,9 +93,14 @@ Comparison compare(Map<String, dynamic> current, Map<String, dynamic>? baseline)
 }
 
 void main(List<String> args) {
-  if (args.isEmpty || args.length > 2) throw ArgumentError('compare.dart CURRENT.json [PREVIOUS.json]');
-  Map<String, dynamic> read(String path) => jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
-  final result = compare(read(args.first), args.length == 2 ? read(args.last) : null);
+  if (args.isEmpty || args.length > 2 || (args.first == '--blocks' && args.length != 2)) {
+    throw ArgumentError('compare.dart CURRENT.json [PREVIOUS.json] or compare.dart --blocks DIRECTORY');
+  }
+  Report read(String path) => jsonDecode(File(path).readAsStringSync()) as Report;
+  List<Report> series(String prefix) => [for (var i = 1; i <= 3; i++) read('${args.last}/$prefix-$i.json')];
+  final result = args.first == '--blocks'
+      ? compareBlocks(series('current'), series('base'))
+      : compare(read(args.first), args.length == 2 ? read(args.last) : null);
   stdout.writeln(result.markdown);
   if (result.failed) exitCode = 1;
 }

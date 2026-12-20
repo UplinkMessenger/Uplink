@@ -44,6 +44,29 @@ void main() {
     expect(compare(report(us: 1400), report(us: 500)).failed, isFalse);
   });
 
+  test('a single noisy block stays visible and repeated slowdowns fail', () {
+    final same = report(), slow = report(us: 12001), tail = report(tail: 14001);
+    final baseline = [same, same, same];
+    final burst = compareBlocks([same, slow, same], baseline);
+    expect(burst.failed, isFalse);
+    expect(burst.markdown, contains('Block 2 · chat'));
+    expect(compareBlocks([slow, slow, same], baseline).failed, isTrue);
+    expect(compareBlocks([tail, same, tail], baseline).failed, isTrue);
+    expect(compareBlocks(baseline, [slow, same, same]).failed, isFalse);
+    expect(compareBlocks([slow, slow, slow], [same, slow, same]).failed, isTrue);
+    expect(compareBlocks(List.filled(3, report(name: 'other')), baseline).failed, isTrue);
+  });
+
+  test('every block must be complete, comparable and from one version', () {
+    final a = report();
+    expect(() => blockTimings([a, a]), throwsFormatException);
+    expect(() => blockTimings([a, report(name: 'new'), a]), throwsFormatException);
+    expect(() => blockTimings([a, a, report(runner: 'other')]), throwsFormatException);
+    expect(() => blockTimings([a, a, {...a, 'version': '2'}]), throwsFormatException);
+    expect(() => blockTimings([report(us: 0), a, a]), throwsFormatException);
+    expect(() => compareBlocks([a, a, a], List.filled(3, report(runner: 'other'))), throwsArgumentError);
+  });
+
   test('a missing, empty, incompatible or partial series cannot pass as an improvement', () {
     expect(compare(report(name: 'files'), report()).failed, isTrue);
     expect(() => compare(report(runner: 'mac'), report()), throwsArgumentError);
