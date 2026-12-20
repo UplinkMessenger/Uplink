@@ -69,6 +69,9 @@ class FakeCloneHelper implements CloneHelper {
   Completer<void>? hold;
   String? holdOn;
 
+  /// Completes when the fake first pauses a page request.
+  final pageHeld = Completer<void>();
+
   static Map<String, List<Map<String, Object?>>> defaultChats() {
     final t = cloneNow.millisecondsSinceEpoch;
     return {
@@ -102,7 +105,10 @@ class FakeCloneHelper implements CloneHelper {
   @override
   Future<({List<Map<String, Object?>> messages, bool more, String next})> page(String chat, {int? after, int? before, String? cursor}) async {
     asked.add('page $chat ${cursor ?? ''}');
-    if (hold != null && (holdOn == null || (holdOn == chat && cursor != null))) await hold!.future;
+    if (hold != null && (holdOn == null || (holdOn == chat && cursor != null))) {
+      if (!pageHeld.isCompleted) pageHeld.complete();
+      await hold!.future;
+    }
     if (chat == failChat) throw StateError('Discord said 50001: Missing Access');
     if (chat == 'general' && cursor == null) waitsOut.add({'seconds': 1.5, 'channel': 'general'});
     final all = [...?chats[chat]]..sort((a, b) => (b['ts'] as int).compareTo(a['ts'] as int));

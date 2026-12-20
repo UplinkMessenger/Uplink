@@ -81,7 +81,9 @@ void main() {
     addTearDown(() => temp.deleteSync(recursive: true));
     final run = ClonerRun(helper: h, circles: circles, files: SealingArchiveFiles(), temp: temp, now: () => cloneNow);
     final going = run.run(CloneChoices(server: '100', range: month));
-    await pumpEventQueue();
+    // The first page clears any previous wait. Send the events while the
+    // fake is holding the next page, even when setup is slow.
+    await h.pageHeld.future;
     final general = run.channels.firstWhere((c) => c.name == 'general');
     expect(general.state, ChannelState.running);
     h.waitsOut.add({'seconds': 2.5, 'channel': 'general'});
@@ -117,9 +119,8 @@ void main() {
     final run = ClonerRun(helper: h, circles: circles, files: files, temp: temp, now: () => cloneNow);
     final going = run.run(CloneChoices(server: '100', range: month));
     // Stopped while general's second page is on its way, its first kept.
-    while (!h.asked.any((a) => a.startsWith('page general g'))) {
-      await Future<void>.delayed(const Duration(milliseconds: 1));
-    }
+    await h.pageHeld.future;
+    expect(h.asked.last, startsWith('page general g'));
     run.cancel();
     h.hold!.complete();
     await going;
