@@ -120,3 +120,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           left=$(jq '[.[] | select(.state != "passed")] | length' <<< "$COUNTS")
           [ "$left" -eq 0 ] || { echo "$left of $(jq length <<< "$COUNTS") repositories have something to fix."; exit 1; }
+
+      - name: Refresh the README badges
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository == 'InfamousVague/glyph' }}
+        working-directory: messaging
+        run: bash tool/ci/ci-badges.sh

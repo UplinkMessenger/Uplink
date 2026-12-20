@@ -282,3 +282,8 @@ jobs:
         run: |
           echo "::error title=The live suite failed::$SAYS. The suite job's page names each test, its relay and what went wrong."
           exit 1
+
+      - name: Refresh the README badges
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository == 'InfamousVague/glyph' }}
+        working-directory: messaging
+        run: bash tool/ci/ci-badges.sh

@@ -105,3 +105,29 @@ test('relay CI uses both native programs in the production runtime and gates pro
   assert.match(dockerfile,/FROM debian:[^\n]+\nRUN .*ca-certificates curl[\s\S]+COPY --from=program \/out\/ghost-relay \/app\/ghost-relay[\s\S]+USER 65532:65532/);
   assert.match(read('relay/deploy/compose.yaml'),/image: \$\{UPLINK_RELAY_IMAGE/);
 });
+
+test('build and badge jobs run from trusted refs and avoid workflow completion payloads', () => {
+  const get = name => workflows['tool/ci/messaging-' + name + '.yml'];
+  const events = workflow => workflow.on ?? workflow.true; // YAML 1.1 parses on as true.
+  for (const name of ['builds', 'badges']) {
+    const workflow = get(name);
+    assert.equal('workflow_run' in events(workflow), false);
+    assert.ok('workflow_dispatch' in events(workflow));
+    assert.ok(events(workflow).schedule.length);
+    assert.doesNotMatch(JSON.stringify(workflow), /workflow_run|GITHUB_ENV/);
+  }
+  assert.deepEqual(events(get('builds')).push.branches, ['main', 'ci-builds-trial']);
+  assert.equal(get('builds').env.COMMIT, '${{ github.sha }}');
+  const open = Object.values(get('builds').jobs).flatMap(job => job.steps)
+    .filter(step => step.run?.includes('builds/open-web.mjs'));
+  assert.equal(open.length, 2);
+  for (const step of open) assert.match(step.env.GHOST_PLAYWRIGHT, /runner\.temp/);
+  assert.match(get('badges').jobs.draw.if, /refs\/heads\/ci-badges-/);
+  for (const name of ['tests', 'quality', 'builds', 'e2e', 'security']) {
+    const publish = Object.values(get(name).jobs).find(job => job.permissions?.contents === 'write');
+    const draw = publish.steps.at(-1);
+    assert.equal(draw.run, 'bash tool/ci/ci-badges.sh');
+    assert.match(draw.if, /github\.ref == 'refs\/heads\/main'/);
+    assert.match(draw.if, /github\.repository == 'InfamousVague\/glyph'/);
+  }
+});

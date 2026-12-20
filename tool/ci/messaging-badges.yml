@@ -3,22 +3,13 @@
 # says why it runs there).
 #
 # WHEN.
-#   - After each workflow named below, whose own pushes to ci-status can't start one (GitHub starts nothing for a push
-#     made with a run's token). A name here is the workflow's `name:`; add one for a workflow that writes a status.
+#   - Each reporting job also redraws the badges after publishing its own results on main.
 #   - Every day, since a result grows old with nobody writing anything: after 14 days its badge says so.
 #   - By hand. The first time makes ci-status where there is none, with every badge "no result yet".
 #   - A push to a branch named ci-badges-*, a trial, which draws ci-status-trial.
 name: Uplink's badges
 
 on:
-  workflow_run:
-    workflows:
-      - Uplink's tests
-      - Uplink's live E2E suite
-      - Uplink's code quality
-      - Uplink's security
-      - Uplink's builds
-    types: [completed]
   schedule:
     - cron: '23 5 * * *'
   workflow_dispatch:
@@ -39,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # A trial of another workflow, on its own branch, draws nothing of main's.
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.head_branch == 'main' }}
+    if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-badges-')) }}
     env:
       CI_STATUS: ${{ github.event_name == 'push' && 'ci-status-trial' || 'ci-status' }}
     steps:

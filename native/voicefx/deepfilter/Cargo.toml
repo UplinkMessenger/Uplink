@@ -6,7 +6,7 @@ name = "voicefx_deepfilter"
 version = "0.1.0"
 edition = "2021"
 # Dependencies picked to build with the Rust that builds the apps (the Mac's and the Windows runner's).
-rust-version = "1.85"
+rust-version = "1.92"
 resolver = "3"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -15,8 +15,8 @@ publish = false
 crate-type = ["staticlib"]
 
 [dependencies]
-deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", tag = "v0.5.6", default-features = false, features = ["tract", "default-model"] }
-ndarray = "0.15"
+deep_filter = { path = "vendor/libDF", default-features = false, features = ["tract", "default-model"] }
+ndarray = "0.16"
 
 [profile.release]
 opt-level = 3

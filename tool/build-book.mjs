@@ -220,7 +220,8 @@ const AUDIO_SRC = BOOK.audio && existsSync(BOOK.audio) ? BOOK.audio : null;
 const listen = {};
 if (AUDIO_SRC) {
   mkdirSync(join(OUT, 'audio'), { recursive: true });
-  const norm = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 40);
+  // listen.js compares only the first 24 normalized characters of each line.
+  const norm = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24);
   for (const c of chapters) {
     const base = c.file.replace(/\.md$/, '');
     const a = join(AUDIO_SRC, `${base}.m4a`), j = join(AUDIO_SRC, `${base}.json`), t = join(AUDIO_SRC, `${base}.txt`);

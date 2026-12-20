@@ -61,3 +61,28 @@ pub unsafe extern "C" fn df_free(st: *mut DFState) {
         drop(Box::from_raw(st));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_model_processes_audio() {
+        unsafe {
+            let state = df_create(std::ptr::null(), 100.0, std::ptr::null());
+            assert!(!state.is_null(), "the bundled model must load");
+            let n = df_get_frame_length(state);
+            assert_eq!(n, 480);
+            let mut input: Vec<f32> = (0..n).map(|i| 0.1 * (i as f32 * 0.05).sin()).collect();
+            let mut output = vec![f32::NAN; n];
+            let mut filtered = false;
+            for _ in 0..8 {
+                assert!(df_process_frame(state, input.as_mut_ptr(), output.as_mut_ptr()).is_finite());
+                assert!(output.iter().all(|s| s.is_finite()));
+                filtered |= input != output;
+            }
+            df_free(state);
+            assert!(filtered, "the fallback must not replace model inference");
+        }
+    }
+}

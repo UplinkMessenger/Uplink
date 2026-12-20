@@ -335,3 +335,8 @@ jobs:
 
       - name: Nothing is worse than it has been
         run: dart tool/ci/quality_report.dart gate --report "$RUNNER_TEMP/out/quality/latest.json"
+
+      - name: Refresh the README badges
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository == 'InfamousVague/glyph' }}
+        working-directory: messaging
+        run: bash tool/ci/ci-badges.sh

@@ -340,3 +340,8 @@ jobs:
           [ "$WHOLE" = yes ] || { echo "A share or browser run has no results: nothing was published." >&2; exit 1; }
           [ "$SCREENS" = success ] || { echo "UI coverage or performance regressed or was not measured." >&2; exit 1; }
           [ "${#red[@]}" -eq 0 ] || [ "$RED_ON_FAILURE" != true ]
+
+      - name: Refresh the README badges
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository == 'InfamousVague/glyph' }}
+        working-directory: messaging
+        run: bash tool/ci/ci-badges.sh

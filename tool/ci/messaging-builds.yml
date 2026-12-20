@@ -13,10 +13,8 @@
 # phone's with Android's debug key), no secret is read, and what one job hands another goes after a day. Features whose
 # keys are in neither the repository nor a runner (Telegram, GIFs, WalletConnect, PostHog) are built switched off.
 #
-# WHEN. After each "Uplink for Windows" on main, the last of a release's builds to end, so a release never waits for a
-# runner that is busy here and the Windows and Linux downloads are there to measure. And each Monday from nothing, with no
-# cache, since a runner's tools change under code that hasn't. By hand: Run workflow. To try a change to this file or its
-# scripts: push glyph's branch ci-builds-trial, which says what it found on the branch ci-status-trial.
+# Run on changes to the release inputs or build checks on main. The weekly cold build and manual runs also
+# measure the latest published desktop downloads. A push to ci-builds-trial writes results to ci-status-trial.
 #
 # WHAT MAKES IT RED: an app that doesn't build or doesn't open, and an APK over the 200 MB it is to stay under. A download
 # that grew, or a step that does more work than it did, is said (a warning, the status file the README's badge is drawn
@@ -24,18 +22,15 @@
 name: Uplink's builds
 
 on:
-  # "Uplink for Windows" is only ever started by hand, by someone who may write to glyph, so the commit that comes this
-  # way is glyph's own. Were it to start from a pull request, a fork's branch called main would be built here too: have
-  # the jobs look at github.event.workflow_run.head_repository first.
-  workflow_run:
-    workflows: [Uplink for Windows]
-    types: [completed]
-    branches: [main]
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
   push:
-    branches: [ci-builds-trial]
+    branches: [main, ci-builds-trial]
+    paths:
+      - messaging/pubspec.yaml
+      - messaging/tool/ci/**
+      - .github/workflows/messaging-builds.yml
 
 concurrency:
   group: messaging-builds-${{ github.ref_name }}
@@ -52,8 +47,7 @@ defaults:
 env:
   # The Flutter the releases build with (pubspec.yaml's environment; messaging-windows.yml and messaging-linux.yml).
   FLUTTER: 3.47.6
-  # The commit that was released, not whatever main has come to since.
-  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+  COMMIT: ${{ github.sha }}
 
 jobs:
   # tool/release.mjs, up to where it signs and publishes.
@@ -301,12 +295,13 @@ jobs:
           (cd relay && dart pub get)
           npm install --silent --prefix "$RUNNER_TEMP/browser" playwright@1
           (cd "$RUNNER_TEMP/browser" && npx playwright install --with-deps chromium)
-          echo "GHOST_PLAYWRIGHT=$RUNNER_TEMP/browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - name: Build the web app
         id: web
         run: node tool/build-web.mjs
       - name: Open the web app
         id: web-open
+        env:
+          GHOST_PLAYWRIGHT: ${{ runner.temp }}/browser/node_modules/playwright/index.mjs
         run: |
           node tool/ci/builds/open-web.mjs build/web --out "$RUNNER_TEMP/visit.json" --shot "$RUNNER_TEMP/web.png"
       - name: How much a first visit fetches
@@ -320,6 +315,8 @@ jobs:
           node tool/build-web.mjs --admin --base /app/ --hub ws://127.0.0.1:8787/hub --out build/web-admin
       - name: Open Uplink Admin
         id: admin-open
+        env:
+          GHOST_PLAYWRIGHT: ${{ runner.temp }}/browser/node_modules/playwright/index.mjs
         if: always() && steps.admin.outcome == 'success'
         run: node tool/ci/builds/open-web.mjs build/web-admin --shot "$RUNNER_TEMP/web-admin.png"
       - name: Say what came of it
@@ -412,6 +409,8 @@ jobs:
         run: flutter pub get && bash ../../tool/ci/builds/again.sh flutter build macos --release
       - name: Open Uplink Admin
         id: admin-open
+        env:
+          GHOST_PLAYWRIGHT: ${{ runner.temp }}/browser/node_modules/playwright/index.mjs
         run: bash tool/ci/builds/open-mac.sh "$(ls -d apps/admin/build/macos/Build/Products/Release/*.app)" "$RUNNER_TEMP/admin-mac.png"
       - name: Build Uplink Relay
         id: relay
@@ -509,3 +508,8 @@ jobs:
           bash tool/ci/builds/keep.sh put "$kept/builds.json"
           while IFS=$'\t' read -r check state says; do bash tool/ci/ci-status.sh Uplink "$check" "$state" "$says" "$commit"; done < "$kept/status.tsv"
           exit $red
+
+      - name: Refresh the README badges
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository == 'InfamousVague/glyph' }}
+        working-directory: messaging
+        run: bash tool/ci/ci-badges.sh
