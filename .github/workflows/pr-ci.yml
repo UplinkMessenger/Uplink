@@ -360,7 +360,7 @@ jobs:
           retention-days: 14
 
   mac-native:
-    name: Mac file channels, audio, TDLib and CommonCrypto
+    name: Mac file channels, media, TDLib and CommonCrypto
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: macos-26
@@ -377,7 +377,11 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Verify the published library against the app's pin
         run: flutter test --no-pub tool/ci/prepare_tdlib_test.dart
+      - name: Verify the bundled media frameworks
+        run: bash tool/ci/prepare_mpv.sh
       - name: Run native suites and fail on skipped cases
+        env:
+          UPLINK_MPV_FRAMEWORKS: ${{ github.workspace }}/build/qa/player/Frameworks
         run: dart tool/ci/optional_tests.dart --mac-ci
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
