@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://uplinkmessenger.com/"><b>uplinkmessenger.com</b></a> &nbsp;·&nbsp;
   <a href="#get-uplink">Download</a> &nbsp;·&nbsp;
+  <a href="#ci-status">CI status</a> &nbsp;·&nbsp;
   <a href="https://satellite.im/app/">Open in a browser</a> &nbsp;·&nbsp;
   <a href="https://uplinkmessenger.com/docs/">Docs and help</a>
 </p>
@@ -112,6 +113,19 @@ and joins calls and spaces itself. It also runs with no phone at all, signed in 
 - **Plugins.** The [Marketplace](https://uplinkmessenger.com/docs/plugins/) adds what you want and nothing you don't: a spam
   filter, translation, a soundboard, a voice changer, Spotify and Notion, and more. [Build an installable plugin](https://uplinkmessenger.com/docs/build-a-plugin/)
   or explore the [Flutter and portable plugin SDKs](docs/plugin-sdk.md).
+
+## CI status
+
+Each badge opens that workflow’s runs on `main`. See [what CI tests](docs/CI.md) for coverage, performance thresholds and live relay checks.
+
+| Project | GitHub Actions |
+| --- | --- |
+| App and docs | [![Uplink](https://github.com/UplinkMessenger/Uplink/actions/workflows/pr-ci.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/Uplink/actions/workflows/pr-ci.yml?query=branch%3Amain) [![Docs](https://github.com/UplinkMessenger/uplink-docs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-docs/actions/workflows/ci.yml?query=branch%3Amain) [![Keys extension](https://github.com/UplinkMessenger/uplink-keys-extension/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-keys-extension/actions/workflows/check.yml?query=branch%3Amain) |
+| SDKs and engines | [![SDK](https://github.com/UplinkMessenger/uplink-sdk/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-sdk/actions/workflows/test.yml?query=branch%3Amain) [![Unity](https://github.com/UplinkMessenger/uplink-unity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-unity/actions/workflows/ci.yml?query=branch%3Amain) [![Unreal](https://github.com/UplinkMessenger/uplink-unreal/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-unreal/actions/workflows/ci.yml?query=branch%3Amain) |
+| Networking | [![Relay](https://github.com/UplinkMessenger/uplink-relay/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-relay/actions/workflows/tests.yml?query=branch%3Amain) [![P2P](https://github.com/UplinkMessenger/uplink-p2p/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-p2p/actions/workflows/test.yml?query=branch%3Amain) [![Routes](https://github.com/UplinkMessenger/uplink-routes/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-routes/actions/workflows/test.yml?query=branch%3Amain) [![Crypto](https://github.com/UplinkMessenger/uplink-crypto/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-crypto/actions/workflows/test.yml?query=branch%3Amain) [![Bridges](https://github.com/UplinkMessenger/uplink-bridges/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-bridges/actions/workflows/check.yml?query=branch%3Amain) |
+| UI and media | [![Glacier](https://github.com/UplinkMessenger/glacier-flutter/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/glacier-flutter/actions/workflows/test.yml?query=branch%3Amain) [![Icons](https://github.com/UplinkMessenger/uplink-icons/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-icons/actions/workflows/test.yml?query=branch%3Amain) [![Notes](https://github.com/UplinkMessenger/uplink-notes/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-notes/actions/workflows/test.yml?query=branch%3Amain) [![Voice](https://github.com/UplinkMessenger/uplink-voice/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-voice/actions/workflows/test.yml?query=branch%3Amain) [![Voice FX](https://github.com/UplinkMessenger/uplink-voicefx/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-voicefx/actions/workflows/test.yml?query=branch%3Amain) |
+| Plugins | [![Plugin kit](https://github.com/UplinkMessenger/uplink-plugin-kit/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-plugin-kit/actions/workflows/test.yml?query=branch%3Amain) [![Plugin examples](https://github.com/UplinkMessenger/uplink-plugins/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-plugins/actions/workflows/ci.yml?query=branch%3Amain) [![Team plugins](https://github.com/UplinkMessenger/team-plugins/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/team-plugins/actions/workflows/check.yml?query=branch%3Amain) |
+| Live checks | [![Live relays](https://github.com/UplinkMessenger/Uplink/actions/workflows/live-relays.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/Uplink/actions/workflows/live-relays.yml?query=branch%3Amain) |
 
 ## Open source
 

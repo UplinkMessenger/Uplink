@@ -1,4 +1,4 @@
-# Focused PR CI for Uplink: runs only the affected projects (plus their local dependents) with pinned SDKs,
+# Uplink runs the complete matrix on main and the affected projects on PRs (plus their local dependents) with pinned SDKs,
 # strictly read-only permissions, and full unmodified test suites on compatible runners.
 #
 # What it checks (when touched directly or via a shared local dependency):
@@ -16,12 +16,18 @@
 #   - Native P2P (`native/p2p`): `cargo test --release --locked` and `cargo build --release --locked` using `rust-toolchain.toml`.
 #
 # See docs/CI.md for the full matrix, SDK pins, and security model.
-name: PR CI
+name: Uplink
 
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
+      strict_ui:
+        description: Require 100% measured UI lines as well as all render methods
+        type: boolean
+        default: false
       run_all:
         description: Run every check regardless of changed files
         type: boolean
@@ -58,7 +64,7 @@ jobs:
           fetch-depth: 2
 
       - name: Verify workflow permissions, action pins and relay publishing
-        run: node --test tool/ci/release_controls.test.mjs tool/ci/relay_policy.test.mjs tool/ci/release_resume.test.mjs
+        run: node --test tool/ci/workflow_inventory.test.mjs tool/ci/release_controls.test.mjs tool/ci/relay_policy.test.mjs tool/ci/release_resume.test.mjs
 
       - name: Classify changed paths
         id: detect
@@ -81,7 +87,7 @@ jobs:
           def git_ok(*args):
               return subprocess.run(["git", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
-          run_all = event_name == "workflow_dispatch" and run_all_input != "false"
+          run_all = event_name == "push" or (event_name == "workflow_dispatch" and run_all_input != "false")
           changed = []
 
           if not run_all:
@@ -130,7 +136,7 @@ jobs:
 
           run_app = any_prefix(root_app_paths)
           run_relay = any_prefix(("relay/", ".github/workflows/relay.yml"))
-          run_p2p = any_prefix((
+          run_p2p = run_app or any_prefix((
               "native/p2p/",
               "packages/uplink_crypto/test/vectors/",
               "test/vectors/",
@@ -294,10 +300,10 @@ jobs:
 
   app-test:
     name: App tests (${{ matrix.shard }}/4)
-    needs: changes
+    needs: [changes, p2p]
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -316,41 +322,160 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get --enforce-lockfile
 
-      # Matches tool/test_status.dart unitPaths: every non-live *_test.dart under test/, sharded across 4 runners.
-      # Root test/flutter_test_config.dart installs OffTheMac on Linux so root golden tests run reliably here.
-      - name: Run unit test shard
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: test-p2p
+          path: build/qa/native
+
+      - name: Prepare compiled adapters and a synthetic seek fixture
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          mkdir -p build/adapters
+          for service in teams googlechat; do
+            dart compile exe "tool/adapters/$service.dart" -o "build/adapters/$service-sidecar"
+          done
+          ffmpeg -loglevel error -f lavfi -i testsrc2=duration=20:size=640x360:rate=24 \
+            -c:v libx264 -threads 2 -preset veryfast -g 24 -b:v 1200k build/qa/stream-check.mkv
+          test -s build/qa/native/libghost_p2p.so
+
+      - name: Test offline Flutter shard with line coverage
         env:
           SHARD: ${{ matrix.shard }}
-          SHARDS: '4'
           TZ: UTC
+          UPLINK_LIVE: '0'
+          GHOST_P2P_LIB: ${{ github.workspace }}/build/qa/native/libghost_p2p.so
+          STREAM_FFMPEG: ${{ github.workspace }}/build/qa/stream-check.mkv
         run: |
-          set -euo pipefail
-          mapfile -t files < <(python3 - <<'PY'
-          import os
-          from pathlib import Path
+          mkdir -p build/qa/reports
+          dart tool/ci/offline_shard.dart "$SHARD" 4
+      - name: Upload measured shard
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: app-coverage-${{ matrix.shard }}
+          path: build/qa/reports/
+          if-no-files-found: error
+          retention-days: 14
 
-          shard = int(os.environ["SHARD"])
-          shards = int(os.environ["SHARDS"])
-          selected = []
-          for p in sorted(Path("test").rglob("*_test.dart")):
-              rel = p.as_posix()
-              if rel.startswith("test/live/") or rel.startswith("test/perf_live/"):
-                  continue
-              if "UPLINK_LIVE" in p.read_text(encoding="utf-8", errors="ignore"):
-                  continue
-              selected.append(rel)
+  browser:
+    name: Chrome with both autoplay policies
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: dart tool/ci/browser_tests.dart build/qa/browser.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: chrome-tests
+          path: build/qa/browser.jsonl
+          if-no-files-found: error
+          retention-days: 14
 
-          for idx, rel in enumerate(selected):
-              if idx % shards == shard:
-                  print(rel)
-          PY
-          )
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "No unit test files selected for shard $SHARD/$SHARDS." >&2
-            exit 1
-          fi
-          echo "Running ${#files[@]} unit test files (shard $SHARD/$SHARDS)"
-          flutter test --no-pub "${files[@]}"
+  ui-coverage:
+    name: UI methods and line coverage
+    needs: [changes, app-test]
+    if: always() && !cancelled() && needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: app-coverage-*
+          path: build/qa/reports
+          merge-multiple: true
+      - name: Include files no test imports and check all four shards
+        run: |
+          for shard in 0 1 2 3; do test -s "build/qa/reports/vm$shard.info"; done
+          dart tool/coverage.dart every build/every_test.dart
+          flutter test --no-pub --coverage --coverage-path=build/qa/reports/every.info build/every_test.dart
+          dart tool/coverage.dart report build/qa/reports/*.info --out build/qa/coverage.json --summary build/qa/coverage.md
+          cat build/qa/coverage.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Require all UI methods and report missed lines
+        env:
+          STRICT: ${{ inputs.strict_ui }}
+        run: |
+          (cd tool/ci/quality && dart pub get --enforce-lockfile && dart ui_coverage_test.dart)
+          gate=--require-methods
+          if [[ "$STRICT" == true ]]; then gate=--strict; fi
+          set -o pipefail
+          dart tool/ci/quality/ui_coverage.dart "$gate" build/qa/ui.json - build/qa/reports/*.info \
+            | tee build/qa/ui.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ui-coverage
+          path: |
+            build/qa/*.json
+            build/qa/*.md
+            build/qa/reports/every.info
+          if-no-files-found: error
+          retention-days: 30
+
+  benchmark:
+    name: Compare UI performance against the base commit
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      UPLINK_LIVE: '0'
+      UPLINK_BENCH_RUNNER: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Check out the previous main tip or PR base
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.before || 'main' }}
+          path: build/previous
+          persist-credentials: false
+      - name: Measure both versions on this worker without coverage
+        run: |
+          mkdir -p build/qa
+          export UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/build/qa/base.json"
+          (cd build/previous && flutter pub get --enforce-lockfile && flutter test --no-pub -j 1 test/release_ui_test.dart)
+          export UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/build/qa/current.json"
+          flutter test --no-pub -j 1 test/release_ui_test.dart
+      - name: Fail on a missing layout or timing regression
+        run: |
+          set -o pipefail
+          dart tool/perf/compare.dart build/qa/current.json build/qa/base.json \
+            | tee build/qa/timings.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: screen-performance
+          path: build/qa/
+          if-no-files-found: error
+          retention-days: 30
 
   relay:
     name: Relay server
@@ -556,9 +681,17 @@ jobs:
       - name: Build release library
         run: cargo build --release --locked
 
+      - name: Provide the tested core to the offline shards
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-p2p
+          path: native/p2p/target/release/libghost_p2p.so
+          if-no-files-found: error
+          retention-days: 1
+
   summary:
     name: PR CI Gate
-    needs: [changes, app-analyze, app-test, relay, apps, packages, p2p]
+    needs: [changes, app-analyze, app-test, browser, ui-coverage, benchmark, relay, apps, packages, p2p]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -566,6 +699,9 @@ jobs:
       RES_CHANGES: ${{ needs.changes.result }}
       RES_APP_ANALYZE: ${{ needs.app-analyze.result }}
       RES_APP_TEST: ${{ needs.app-test.result }}
+      RES_BROWSER: ${{ needs.browser.result }}
+      RES_UI: ${{ needs.ui-coverage.result }}
+      RES_BENCHMARK: ${{ needs.benchmark.result }}
       RES_RELAY: ${{ needs.relay.result }}
       RES_APPS: ${{ needs.apps.result }}
       RES_PACKAGES: ${{ needs.packages.result }}
@@ -582,6 +718,9 @@ jobs:
           for pair in \
             "app-analyze:$RES_APP_ANALYZE" \
             "app-test:$RES_APP_TEST" \
+            "browser:$RES_BROWSER" \
+            "ui-coverage:$RES_UI" \
+            "benchmark:$RES_BENCHMARK" \
             "relay:$RES_RELAY" \
             "apps:$RES_APPS" \
             "packages:$RES_PACKAGES" \

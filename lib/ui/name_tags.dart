@@ -19,7 +19,6 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
-import 'package:glacier/glacier.dart';
 
 import '../me/cosmetics.dart' show CosmeticCatalog;
 import 'crystal_valley.dart';

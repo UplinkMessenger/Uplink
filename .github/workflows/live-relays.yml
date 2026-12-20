@@ -1,0 +1,88 @@
+name: Live relays
+run-name: ${{ inputs.include_files && 'Full 152-case live qualification' || '131 live cases, Files deferred' }}
+
+on:
+  schedule:
+    - cron: '27 2 * * *'
+  workflow_dispatch:
+    inputs:
+      include_files:
+        description: Include the 21 Files cases that consume the daily space quota
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-relays
+  cancel-in-progress: false
+
+jobs:
+  fleet:
+    if: github.ref == 'refs/heads/main' && github.repository == 'UplinkMessenger/Uplink'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: 3.47.6
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: UplinkMessenger/uplink-sdk
+          ref: d1016840bee05047006699f4e099bd4b9ddc5541
+          persist-credentials: false
+          path: build/live-sdk
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+        working-directory: build/live-sdk/js
+      - name: Prepare media and confirm Chrome availability
+        run: |
+          google-chrome --version
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          ffmpeg -loglevel error -f lavfi -i testsrc2=duration=20:size=640x360:rate=24 \
+            -c:v libx264 -threads 2 -preset veryfast -g 24 -b:v 1200k build/stream-check.mkv
+      - name: Build the native transport for the Tor and direct checks
+        working-directory: native/p2p
+        run: |
+          rustup toolchain install --no-self-update
+          cargo build --release --locked
+          test -s target/release/libghost_p2p.so
+      - name: Run the selected inventory once on all 20 official relays
+        env:
+          UPLINK_LIVE: '1'
+          INCLUDE_FILES: ${{ inputs.include_files }}
+          GHOST_P2P_LIB: ${{ github.workspace }}/native/p2p/target/release/libghost_p2p.so
+          UPLINK_SDK: ${{ github.workspace }}/build/live-sdk
+          STREAM_FFMPEG: ${{ github.workspace }}/build/stream-check.mkv
+        run: |
+          args=(--without-files)
+          if [[ "$INCLUDE_FILES" == true ]]; then args=(); fi
+          dart tool/ci/live_once.dart "${args[@]}" build/qa/live
+      - name: Summarize the selected scope
+        if: always()
+        run: |
+          if [[ ! -s build/qa/live/result.json ]]; then
+            echo 'Live qualification did not finish.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          jq -r '"### Live relay results\n\n\(.passed)/\(.expected) selected cases passed across \(.relays | length) relays.\n\n" +
+            (if .clean then "Complete 152-case qualification passed."
+             elif (.deferred | length) > 0 then "21 Files cases deferred. Partial run only."
+             else "Full qualification failed." end)' build/qa/live/result.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: live-results
+          path: build/qa/live/result.json
+          if-no-files-found: error
+          retention-days: 14

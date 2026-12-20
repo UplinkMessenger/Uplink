@@ -18,6 +18,7 @@ in `tool/ci/security.mjs`:
    | Workflow | Top-level | Jobs with elevated permissions |
    | --- | --- | --- |
    | `pr-ci.yml` | `contents: read` | None (strictly read-only; safe for fork PRs) |
+   | `live-relays.yml` | `contents: read` | None (scheduled or manual runs on main) |
    | `relay.yml` | `{}` | `release`: `contents: write`; `image`: `contents: read`, `packages: write`; `names`: `packages: write` (`check` and `program` get `contents: read` only) |
    | `admin.yml` | `{}` | `windows`: `contents: read`, `id-token: write` (`linux` gets `contents: read`; `try-linux` gets `{}`) |
    | `windows.yml` | `{}` | `installer`: `contents: read`, `id-token: write` |
@@ -48,15 +49,24 @@ PR and release workflows use the same pinned toolchains so PR checks match relea
 | Dart | `3.11.6` | `relay` server and compatible pure-Dart packages (`uplink_crypto`, `uplink_plugin_kit`) |
 | Rust (`native/p2p`) | `1.94.1` (`native/p2p/rust-toolchain.toml`) | `native/p2p` (`rustup toolchain install --no-self-update`) |
 
-## Focused PR CI (`.github/workflows/pr-ci.yml`)
+## Uplink CI and repository badges
 
-`pr-ci.yml` runs on every `pull_request` (and on demand via `workflow_dispatch` with `run_all: true`). A lightweight
+The [status table](../README.md#ci-status) links to the main-branch runs of every public repository. Each badge reads the named GitHub Actions workflow directly. The SDK exercises a local relay, the engine bindings run standalone identity tests, and the docs build renders both readers and compiles SDK examples. Engine editor and device testing remain separate.
+
+[Uplink CI](../.github/workflows/pr-ci.yml) runs the entire matrix on pushes to `main` and on manual dispatch with `run_all`. On pull requests a lightweight
 `changes` job inspects the PR diff (`git diff --name-only HEAD^1 HEAD`) and selects only the affected projects plus
 their local dependents, without relying on third-party filter actions.
 
 Static analysis fails on errors and warnings while keeping info-level diagnostics non-fatal (`--no-fatal-infos` for
 Flutter; default `--fatal-warnings` / `--no-fatal-infos` for Dart). Every project with a committed `pubspec.lock` resolves
-with `--enforce-lockfile`, and every test suite runs in full on a compatible runner without name or file exclusions.
+with `--enforce-lockfile` where supported.
+
+- Four offline VM shards use the tested native P2P library, a generated FFmpeg seek clip and compiled Teams and Google Chat adapters. Chrome runs the browser-only tests separately under both autoplay policies. The real-model and published-helper suites still need the [native test setup](TESTING.md#run-the-native-and-helper-checks-without-skips).
+- The coverage job merges all four LCOV files with an import-only run to include untouched files. Every UI render method is required. Review `ui-coverage` for the exact missed lines. Select `strict_ui` with `run_all` to require every measured UI line.
+- The performance job benchmarks the base and candidate on the same runner with 15 samples per layout. A missing layout fails. A slowdown fails if the median increases by more than both 20% and 1 ms, or the p90 by more than both 40% and 2 ms. Inspect both raw measurements in `screen-performance`. Manual runs compare against current main.
+- [Live relays](../.github/workflows/live-relays.yml) runs once daily at 02:27 UTC and on manual dispatch from main. It never runs on PRs. By default, it runs 131 cases on 20 relays with synthetic accounts and media. The 21 Files cases are deferred to conserve the creation quota. For the full 152-case gate, select `include_files`. No test is retried. The report keeps `clean` false for a partial run even when every selected case passes. Only the result summary is uploaded.
+
+### Project matrix
 
 | Target | Runner / SDK | Triggered by | Checks run |
 | --- | --- | --- | --- |

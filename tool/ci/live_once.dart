@@ -1,5 +1,5 @@
 // One release qualification run. Never read a previous run or repeat a case.
-// UPLINK_LIVE=1 dart tool/ci/live_once.dart <new-output-directory>
+// UPLINK_LIVE=1 dart tool/ci/live_once.dart [--without-files] <new-output-directory>
 import 'dart:convert';
 import 'dart:io';
 
@@ -19,13 +19,25 @@ String exactNames(Map<String, List<String>> manifest) {
       r'$';
 }
 
-List<String> problems(Map<String, List<String>> manifest, Set<String> fleet, List<Went> results) {
+const _fileSuites = {'test/live/files_live_test.dart': 11, 'test/live/files_fleet_live_test.dart': 10};
+
+Map<String, List<String>> withoutFiles(Map<String, List<String>> manifest) {
+  if (manifest.length != 21 || _fileSuites.entries.any((e) => manifest[e.key]?.length != e.value)) {
+    throw StateError('Unexpected Files inventory');
+  }
+  return Map.fromEntries(manifest.entries.where((e) => !_fileSuites.containsKey(e.key)));
+}
+
+List<String> problems(Map<String, List<String>> manifest, Set<String> fleet, List<Went> results, {bool deferFiles = false}) {
   final remaining = {
     for (final file in manifest.entries)
       for (final name in file.value) '${file.key}\n$name',
   };
   final issues = <String>[];
-  if (remaining.length != 152 || manifest.length != 21 || fleet.length != 20) {
+  if (remaining.length != (deferFiles ? 131 : 152) ||
+      manifest.length != (deferFiles ? 19 : 21) ||
+      _fileSuites.keys.any((file) => manifest.containsKey(file) == deferFiles) ||
+      fleet.length != 20) {
     issues.add('Unexpected release inventory');
   }
   for (final test in results) {
@@ -35,6 +47,7 @@ List<String> problems(Map<String, List<String>> manifest, Set<String> fleet, Lis
     }
   }
   for (final file in pairedSuites.keys) {
+    if (deferFiles && _fileSuites.containsKey(file)) continue;
     if (!completePairs(results, file, fleet)) {
       issues.add('Missing fleet coverage in $file');
     }
@@ -75,22 +88,25 @@ bool cleanStream(Iterable<String> lines) {
 
 Future<void> main(List<String> args) async {
   final env = Platform.environment;
-  if (args.length != 1 || env['UPLINK_LIVE'] != '1' || (env['UPLINK_LIVE_RELAYS'] ?? '').isNotEmpty || env.containsKey('UPLINK_TEST_HUB')) {
+  final deferFiles = args.length == 2 && args.first == '--without-files';
+  if ((!deferFiles && args.length != 1) || args.last.startsWith('--') ||
+      env['UPLINK_LIVE'] != '1' || (env['UPLINK_LIVE_RELAYS'] ?? '').isNotEmpty || env.containsKey('UPLINK_TEST_HUB')) {
     throw ArgumentError('Set UPLINK_LIVE=1, remove relay overrides and provide a fresh output directory.');
   }
   if (!File(env['GHOST_P2P_LIB'] ?? '').existsSync() || !Directory('${env['UPLINK_SDK']}/js/node_modules').existsSync()) {
     throw StateError('Set GHOST_P2P_LIB and UPLINK_SDK with JS dependencies before starting.');
   }
-  final manifest = cases();
+  final inventory = cases();
+  final manifest = deferFiles ? withoutFiles(inventory) : inventory;
   final fleet = relaysIn(File('lib/net/official_relays.dart').readAsStringSync()).keys.toSet();
   final expected = [
     for (final e in manifest.entries)
       for (final name in e.value) Went(e.key, name, 'passed'),
   ];
-  if (problems(manifest, fleet, expected).isNotEmpty || manifest.keys.any((p) => !File(p).existsSync())) {
+  if (problems(manifest, fleet, expected, deferFiles: deferFiles).isNotEmpty || manifest.keys.any((p) => !File(p).existsSync())) {
     throw StateError('The manifest does not match the fleet and suite files.');
   }
-  final folder = Directory(args.single);
+  final folder = Directory(args.last);
   if (folder.existsSync()) throw StateError('Output directory already exists.');
   folder.createSync(recursive: true);
   File('${folder.path}/started').createSync(exclusive: true);
@@ -100,7 +116,7 @@ Future<void> main(List<String> args) async {
   final vm = await runBatch(root, manifest.keys.where((p) => p != mediaPath).toList(), log: vmLog, within: firstWithin, nameFilter: exactNames(manifest));
   final media = await runBatch(root, const [mediaPath], log: mediaLog, media: true, within: const Duration(minutes: 15));
   final results = [...vm.went, ...media.went];
-  final issues = problems(manifest, fleet, results);
+  final issues = problems(manifest, fleet, results, deferFiles: deferFiles);
   for (final log in [vmLog, mediaLog]) {
     if (!cleanStream(log.readAsLinesSync())) {
       issues.add('Unclean Flutter stream: ${log.path}');
@@ -112,7 +128,10 @@ Future<void> main(List<String> args) async {
     'ended': DateTime.now().toUtc().toIso8601String(),
     'relays': fleet.toList(),
     'passed': passed,
-    'clean': issues.isEmpty,
+    'expected': expected.length,
+    'deferred': deferFiles ? _fileSuites : const <String, int>{},
+    'selectedPassed': issues.isEmpty,
+    'clean': !deferFiles && issues.isEmpty,
     'issues': issues,
     'tests': [
       for (final w in results) {'file': w.file, 'name': w.name, 'outcome': w.outcome, 'ms': w.ms, 'hidden': w.hidden},

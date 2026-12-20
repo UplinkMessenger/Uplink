@@ -23,13 +23,15 @@ List<Went> combineBrowserTests(List<Went> results, Iterable<String> expected) {
   ];
 }
 
+bool browserOnly(String path) =>
+    RegExp(r'''@TestOn\(\s*['"]browser['"]\s*\)''').hasMatch(File(path).readAsStringSync());
+
 Future<void> main(List<String> args) async {
   if (args.length != 1) throw ArgumentError('browser_tests.dart OUT.jsonl');
   final output = File(args.single);
   output.parent.createSync(recursive: true);
   final root = Directory.current.path;
-  final browserOnly = RegExp(r'''@TestOn\(\s*['"]browser['"]\s*\)''');
-  final paths = unitPaths(root).where((path) => browserOnly.hasMatch(File(path).readAsStringSync())).toList();
+  final paths = unitPaths(root).where(browserOnly).toList();
   if (!paths.contains(sound)) throw StateError('No Web Audio test found');
   final chrome =
       Platform.environment['CHROME_EXECUTABLE'] ??

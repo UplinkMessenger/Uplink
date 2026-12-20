@@ -1,0 +1,24 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import '../tool/ci/browser_tests.dart' show browserOnly, sound;
+import '../tool/ci/offline_shard.dart' show selectShard;
+import '../tool/test_status.dart' show unitPaths;
+
+void main() {
+  test('Chrome and the four offline VM shards partition every non-live test exactly once', () {
+    final paths = unitPaths(Directory.current.path);
+    final chrome = paths.where(browserOnly).toList();
+    final vm = paths.where((p) => !browserOnly(p)).toList();
+    final all = [for (var i = 0; i < 4; i++) ...selectShard(vm, i, 4)];
+    expect(chrome, contains(sound));
+    expect(all, containsAll(['test/release_ui_test.dart', 'test/live_once_test.dart', 'test/performance_test.dart']));
+    expect(all, isNot(contains('test/relay_media_browser_test.dart')));
+    expect([...all, ...chrome]..sort(), paths);
+    expect(all.toSet(), hasLength(all.length));
+    expect(() => selectShard(vm, 4, 4), throwsArgumentError);
+    expect(() => selectShard(vm, -1, 4), throwsArgumentError);
+    expect(() => selectShard([], 0, 1), throwsArgumentError);
+  });
+}
