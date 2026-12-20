@@ -73,6 +73,11 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['start a discord thread'], Lucide.messageSquare),
+  (['start private thread'], Lucide.lock),
+  (['open archived threads'], Lucide.archive),
+  (['reopen an archived thread'], Lucide.refreshCw),
+  (['outgoing messages appear dimmed'], Lucide.send),
   (['open view summary progress'], Lucide.listTree),
   (['weekly catch-up'], Lucide.calendarDays),
   (['see who said what'], Lucide.refreshCw),
