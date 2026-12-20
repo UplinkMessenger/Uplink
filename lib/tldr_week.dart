@@ -262,7 +262,8 @@ class TldrWeek extends ChangeNotifier {
           }
           if (batch.summary == null && available && Qwen.instance.summaryFailure == null) {
             notifyListeners();
-            final answer = await LocalAi.instance.summarize(batch.input, kind: SummaryKind.tldr, refresh: refresh);
+            final answer = await LocalAi.instance.summarize(batch.input, kind: SummaryKind.tldr,
+                refresh: refresh, task: ProfileTask.week, wanted: active);
             if (!active()) return;
             if (!batch.desktop) {
               batch.summary = answer;

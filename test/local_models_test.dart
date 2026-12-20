@@ -78,10 +78,12 @@ void main() {
             res.writeln('{"completed":1,"total":4}');
             res.writeln('{"status":"success"}');
           case '/api/chat':
-            if (chats == 1) {
+            if (chats >= 1) {
               final request = jsonDecode(body) as Map;
               expect(request['think'], isFalse);
               expect(request['options']['num_ctx'], 2048);
+              expect(request['options']['num_thread'], chats == 1 ? null : 2);
+              expect(request['options']['num_batch'], chats == 1 ? null : 256);
               expect(request['messages'].last['content'], 'Sam: test');
             }
             chats++;
@@ -97,11 +99,12 @@ void main() {
       expect(progress, ['25%']);
       expect(await api.chat(tag, []), 'ab');
       expect(await api.summarize('Summarize', 'Sam: test'), 'ab');
+      expect(await api.summarize('Summarize', 'Sam: test', threads: 2), 'ab');
       remote = true;
       await expectLater(api.summarize('Summarize', 'Never sent'), throwsStateError);
       await expectLater(api.chat(tag, []), throwsStateError);
       await expectLater(api.chat('unknown:cloud', []), throwsStateError);
-      expect(chats, 2);
+      expect(chats, 3);
     }, _RealHttp()),
   );
   test('thread context is isolated and Stop suppresses late answers', () async {

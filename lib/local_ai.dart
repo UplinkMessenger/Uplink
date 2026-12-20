@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'ai/qwen.dart';
+import 'ai/summary_pacer.dart';
 import 'ai/summary_prompt.dart';
 import 'chat_topics.dart' show topicFromSummary;
+import 'perf/profile.dart';
 import 'sms.dart';
 
 export 'ai/summary_prompt.dart' show SummaryKind;
@@ -46,18 +48,19 @@ class LocalAi {
   final Map<String, Future<String?>> _summaries = {};
   static const _kept = 200;
 
-  Future<Object?> _call(String method, Map<String, Object?> args) async {
+  Future<Object?> _call(String method, Map<String, Object?> args, {bool Function()? wanted}) async {
     final test = debugCalls;
     if (test != null) return test(method, args);
     final qwen = Qwen.instance;
     if (Qwen.deviceRunsIt) await qwen.look();
+    if (wanted?.call() == false) return null;
     if (method == 'status' && qwen.usingOllama) return await Qwen.hasOllamaModel() ? 'available' : 'unavailable';
     if ((method == 'summarize' || method == 'status') ? qwen.summaryReady : qwen.ready) {
       return switch (method) {
         'replies' => qwen.replies([
             for (final m in (args['messages'] as List).cast<Map>()) '${m['mine'] == true ? 'You' : (m['who'] as String? ?? '').isEmpty ? 'Them' : m['who']}: ${m['text']}',
           ].join('\n')),
-        'summarize' => qwen.summarize(args['text'] as String, kind: SummaryKind.values.byName(args['kind'] as String)),
+        'summarize' => qwen.summarize(args['text'] as String, kind: SummaryKind.values.byName(args['kind'] as String), wanted: wanted),
         'topic' => qwen.topic(args['text'] as String, earlier: (args['earlier'] as List).cast<String>()),
         _ => 'available',
       };
@@ -104,25 +107,48 @@ class LocalAi {
     if (talk.isEmpty || talk.last.mine) return Future.value(null);
     final key = [for (final l in talk) '${l.mine ? 1 : 0}${l.who}\u0001${l.text}'].join('\u0000');
     return _keep(_replies, key, () async {
+      final span = ProfileSession.begin(ProfileTask.replies);
       final r = await _call('replies', {
         'messages': [for (final l in talk) {'mine': l.mine, 'who': l.who, 'text': l.text, 'at': l.at}],
-      });
+      }).whenComplete(() => span?.end());
       final list = [for (final s in (r as List?) ?? const []) if (s is String && s.trim().isNotEmpty) s.trim()];
       return list.isEmpty ? null : list.take(3).toList();
     });
   }
 
   /// Keep an independent answer for each use of the same transcript.
-  Future<String?> summarize(String text, {SummaryKind kind = SummaryKind.conversation, bool refresh = false}) {
+  Future<String?> summarize(String text, {SummaryKind kind = SummaryKind.conversation, bool refresh = false, ProfileTask task = ProfileTask.manual, bool Function()? wanted}) {
     if (text.trim().isEmpty || (kind.isRecap && !SummaryKind.hasContent(text))) return Future.value(null);
     final key = '${kind.name}:$text';
     if (refresh) _summaries.remove(key);
-    return _keep(_summaries, key, () async {
-      final r = await _call('summarize', {'text': text, 'kind': kind.name, if (kind.isRecap) 'instructions': kind.instructions(text)});
+    if (_summaries.containsKey(key)) ProfileSession.cacheHit();
+    return _keep(_summaries, key, () => _generate(text, kind, task, wanted));
+  }
+
+  Future<String?> _generate(String text, SummaryKind kind, ProfileTask task, bool Function()? wanted) =>
+    SummaryPacer.instance.run(task, () async {
+      final r = await _call('summarize', {'text': text, 'kind': kind.name, if (kind.isRecap) 'instructions': kind.instructions(text)}, wanted: wanted);
       if (kind.isRecap) return SummaryKind.clean(r as String?);
       final s = (r as String?)?.trim();
       return s == null || s.isEmpty ? null : s;
-    });
+    }, wanted: wanted);
+
+  /// Fixed inputs, through the usual model and pacing with no answer cache,
+  /// conversation lookup, sync, model preparation or download.
+  Future<ProfileEnd> benchmark(ProfileSession profile) async {
+    if (await status() != 'available') return ProfileEnd.unavailable;
+    bool current() => profile.running && profile.model == Qwen.instance.summaryModel && profile.ollama == Qwen.instance.usingOllama;
+    for (var i = 0; i < ProfileSession.trials; i++) {
+      if (!current()) return ProfileEnd.changedModel;
+      final chat = 'Alex: Is the train to the coast still leaving from platform ${i + 1}?\n'
+          'You: The departure board just changed.\n'
+          'Alex: It now says platform ${i + 4} at 10:30.\n'
+          'You: I can bring the tickets.\n'
+          'Alex: Can you meet me by the ticket office ten minutes before departure?';
+      await _generate(chat, SummaryKind.tldr, ProfileTask.trial, current);
+      if (!current()) return ProfileEnd.changedModel;
+    }
+    return ProfileEnd.completed;
   }
 
   /// What a part of a conversation ([text], its lines as [summarize] reads them) is about, in one to three words, for

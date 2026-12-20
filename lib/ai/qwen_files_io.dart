@@ -117,4 +117,4 @@ Future<bool> hasOllamaModel() async {
   }
 }
 
-Future<String> ollamaSummary(String system, String user) => Ollama().summarize(system, user);
+Future<String> ollamaSummary(String system, String user, {int? threads}) => Ollama().summarize(system, user, threads: threads);

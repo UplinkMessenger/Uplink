@@ -331,7 +331,7 @@ about eight seconds of Dart on the main thread, a second and more of it handing 
 
 ## Reading a real phone
 
-The Performance plugin (lib/plugins/performance.dart, lib/perf/app_usage.dart; Marketplace › Performance) measures
+The [Performance plugin](performance-profiler.md) in Settings → General → Developer → Performance measures
 the app from inside it, on the device itself: a row under the title bar with the processor, memory and frames, a
 count of spikes, and a log to copy with a line a minute that names the busiest threads on Android and Linux, read
 on with the app put away. A log copied from the Fold after an hour of ordinary use, a call among it, is the

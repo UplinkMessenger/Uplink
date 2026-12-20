@@ -32,6 +32,7 @@ import '../effects.dart';
 import '../emoticons.dart';
 import '../emoji_sets.dart';
 import '../ai/qwen.dart';
+import '../ai/summary_pacer.dart';
 import '../ai/summary_sync.dart';
 import '../files/file_kinds.dart' show fileSize;
 import '../platform_info.dart';
@@ -1149,6 +1150,13 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
           label: 'Summarize unread conversations',
           disabledReason: canSummarize ? null : Qwen.deviceRunsIt ? 'Download a model below' : Sms.remote ? 'Not on this device' : 'Not on this phone',
           control: GlacierSwitch(checked: Summaries.chosen(app), onCheckedChange: (v) => app.setFlag('summaries', v), ariaLabel: 'Summarize unread conversations'),
+        ),
+        SettingRow(
+          key: const ValueKey('summary-pacing'),
+          icon: _icon(Lucide.gauge),
+          label: 'Pace summaries',
+          hint: const Tr('Pause between automatic summaries to keep the app responsive. Qwen uses smaller batches and up to two CPU threads, including for replies that share the model.'),
+          control: GlacierSwitch(checked: app.flag(SummaryPacer.key, fallback: true), onCheckedChange: (v) => app.setFlag(SummaryPacer.key, v), ariaLabel: 'Pace summaries'),
         ),
         // The map can show excerpts even when summaries are switched off.
         SettingRow(

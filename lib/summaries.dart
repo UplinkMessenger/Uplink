@@ -4,10 +4,12 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import 'ai/qwen.dart';
+import 'ai/summary_pacer.dart';
 import 'ai/summary_sync.dart';
 import 'app_state.dart';
 import 'friends/buddies.dart' show Buddies;
 import 'local_ai.dart';
+import 'perf/profile.dart';
 import 'sms.dart';
 
 /// Summaries of unread conversations, made by the phone's own model (Matt, 2026-11-14: "Use a local AI to summarize
@@ -63,6 +65,7 @@ class Summaries extends ChangeNotifier {
       _made.clear();
     }
     _app = app;
+    SummaryPacer.instance.paced = () => app.flag(SummaryPacer.key, fallback: true);
     if (!_heard) {
       _heard = true;
       SummarySync.instance.addListener(notifyListeners);
@@ -160,8 +163,9 @@ class Summaries extends ChangeNotifier {
           }
         }
         if (status != 'available') continue;
-        final text = lines == null ? null : await LocalAi.instance.summarize(lines);
-        if (app != _app || prefix != _prefix || ignored(c) || !chosen(app)) continue;
+        bool wanted() => app == _app && prefix == _prefix && !ignored(c) && chosen(app) && _desktop(c.id, at) == null;
+        final text = lines == null ? null : await LocalAi.instance.summarize(lines, task: ProfileTask.unread, wanted: wanted);
+        if (!wanted()) continue;
         _made[c.id] = (at: at, text: text);
         app.keep('summary_${c.id}', '$prefix$at\t${text ?? ''}');
         if (lines != null) sync.publish(SummaryKind.conversation, lines, text);

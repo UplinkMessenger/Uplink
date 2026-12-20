@@ -16,6 +16,7 @@ import 'inbox/workspaces.dart' show InboxWorkspace, WorkspaceChatKind, Workspace
 import 'l10n/words.dart';
 import 'local_ai.dart';
 import 'message_format.dart';
+import 'perf/profile.dart';
 import 'scheduled.dart' show ScheduledMessage;
 import 'sms.dart';
 import 'snooze.dart';
@@ -794,6 +795,7 @@ class TldrDay extends ChangeNotifier {
   /// The cards counted again from what is held; the dashboard is told only where something it shows changed.
   void _count({bool force = false}) {
     if (_gone) return;
+    final refresh = ProfileSession.begin(ProfileTask.dashboardRefresh);
     final from = _clock().subtract(span);
     final previous = _sources;
     if (scope != null) _sources = {};
@@ -806,6 +808,7 @@ class TldrDay extends ChangeNotifier {
       if (scope == null) ..._circleCards(from),
     ]).take(most).toList();
     final sign = [?scope?.name, for (final c in cards) '${_summaryKey(c)}|${_replyKey(c)}|${c.unread}|${c.count}|${c.mentioned}|${c.mention}|${c.title}'].join('\n');
+    refresh?.end();
     if (!force && sign == _sign && mapEquals(previous, _sources)) return;
     _sign = sign;
     _cards = cards;
@@ -878,7 +881,8 @@ class TldrDay extends ChangeNotifier {
           bool wanted() => !_gone && generation == _generation && Summaries.chosen(app) &&
               _cards.any((c) => _summaryKey(c) == key) && _desktopAnswer(sentence) == null;
           try {
-            said = await LocalAi.instance.summarize(sentence.transcript(), kind: SummaryKind.tldr, refresh: _refresh.contains(key));
+            said = await LocalAi.instance.summarize(sentence.transcript(), kind: SummaryKind.tldr,
+                refresh: _refresh.contains(key), task: ProfileTask.dashboard, wanted: wanted);
           } catch (_) {
             said = null;
           }

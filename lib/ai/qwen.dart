@@ -4,8 +4,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:llamadart/llamadart.dart';
 
+import '../perf/profile.dart';
 import '../platform_info.dart';
 import 'qwen_files_io.dart' if (dart.library.js_interop) 'qwen_files_web.dart' as files;
+import 'summary_pacer.dart';
 import 'summary_prompt.dart';
 
 /// The fetch the model's own file is brought in by, for whatever else is fetched whole and believed only by its
@@ -192,6 +194,7 @@ class Qwen extends ChangeNotifier {
   bool _stop = false;
   LlamaEngine? _engine;
   QwenModel? _loadedModel;
+  bool _loadedPaced = false;
   Future<LlamaEngine>? _loading;
   Timer? _letGo;
   Future<void> _turn = Future.value();
@@ -366,7 +369,7 @@ class Qwen extends ChangeNotifier {
   }, 'Couldn\'t delete the model');
 
   /// One recap of a conversation or a single long message.
-  Future<String?> summarize(String transcript, {SummaryKind kind = SummaryKind.conversation}) async {
+  Future<String?> summarize(String transcript, {SummaryKind kind = SummaryKind.conversation, bool Function()? wanted}) async {
     final message = kind == SummaryKind.message;
     final said = await _ask(
       kind.instructions(transcript) ?? (message
@@ -375,6 +378,7 @@ class Qwen extends ChangeNotifier {
       '${message ? 'Message' : 'Chat'}:\n$transcript',
       recap: kind.isRecap,
       summary: true,
+      wanted: wanted,
     );
     final s = said?.trim().replaceAll(RegExp(r'^summary:\s*', caseSensitive: false), '');
     return s == null || s.isEmpty ? null : s;
@@ -432,19 +436,33 @@ class Qwen extends ChangeNotifier {
   };
 
   /// Asks the model, one question at a time, loading it where it isn't; null where it isn't here or fails.
-  Future<String?> _ask(String system, String user, {bool json = false, bool recap = false, bool summary = false}) {
+  Future<String?> _ask(String system, String user, {bool json = false, bool recap = false, bool summary = false, bool Function()? wanted}) {
     final test = debugAsk;
     if (test != null) return test(system, user, json: json);
+    final waiting = ProfileSession.begin(ProfileTask.engineWait);
     final asked = _turn.then((_) async {
+      waiting?.end();
       await look();
       final model = summary ? summaryModel : active;
-      if (model == null || (summary && _summaryFailure != null)) return null;
+      if (model == null || (summary && _summaryFailure != null) || wanted?.call() == false) return null;
       _letGo?.cancel();
+      ProfileSpan? generating;
+      String? answer;
       try {
-        if (_loadedModel != null && _loadedModel != model) await _unload();
-        if (summary && usingOllama) return await files.ollamaSummary(system, user);
-        final engine = await (_loading ??= _load(model));
-        return await engine
+        // Keep one configuration when replies and summaries share an engine.
+        // Alternating configurations would repeatedly reload gigabytes.
+        final paced = model == summaryModel && SummaryPacer.instance.paced();
+        if (_loadedModel != null && (_loadedModel != model || _loadedPaced != paced)) await _unload();
+        if (wanted?.call() == false) return null;
+        if (summary && usingOllama) {
+          generating = ProfileSession.begin(ProfileTask.generate, model: model);
+          answer = await files.ollamaSummary(system, user, threads: paced ? _workerCount : null);
+          return answer;
+        }
+        final engine = await (_loading ??= _load(model, paced));
+        if (wanted?.call() == false) return null;
+        generating = ProfileSession.begin(ProfileTask.generate, model: model);
+        answer = await engine
             .create(
               [
                 LlamaChatMessage.fromText(role: LlamaChatRole.system, text: system),
@@ -458,6 +476,7 @@ class Qwen extends ChangeNotifier {
               responseFormat: json ? _repliesFormat : null,
             )
             .text();
+        return answer;
       } catch (error) {
         // A failed load should not be repeated for every message in the week.
         if (summary && (usingOllama || _engine == null)) {
@@ -466,6 +485,7 @@ class Qwen extends ChangeNotifier {
         }
         return null;
       } finally {
+        generating?.end(empty: answer == null || answer.isEmpty);
         _letGo = Timer(idle, () => unawaited(_unload()));
       }
     });
@@ -473,15 +493,27 @@ class Qwen extends ChangeNotifier {
     return asked;
   }
 
-  Future<LlamaEngine> _load(QwenModel model) async {
+  static int get _workerCount => (PlatformInfo.numberOfProcessors ~/ 2).clamp(1, 2);
+
+  static ModelParams modelParams({required bool paced}) {
+    if (!paced) return const ModelParams(contextSize: 2048);
+    final threads = _workerCount;
+    return ModelParams(contextSize: 2048, numberOfThreads: threads, numberOfThreadsBatch: threads, batchSize: 256, microBatchSize: 64);
+  }
+
+  Future<LlamaEngine> _load(QwenModel model, bool paced) async {
+    final loading = ProfileSession.begin(ProfileTask.load, model: model);
     try {
-      final engine = await LlamaEngine.load(LlamaModel(ModelSource.parse(_path(model))), params: const ModelParams(contextSize: 2048));
+      final engine = await LlamaEngine.load(LlamaModel(ModelSource.parse(_path(model))), params: modelParams(paced: paced));
       _engine = engine;
       _loadedModel = model;
+      _loadedPaced = paced;
       return engine;
     } catch (_) {
       _loading = null;
       rethrow;
+    } finally {
+      loading?.end(empty: _engine == null);
     }
   }
 

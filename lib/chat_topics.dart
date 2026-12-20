@@ -15,6 +15,7 @@ import 'ai/summary_sync.dart';
 import 'app_state.dart';
 import 'chat_map_store.dart';
 import 'local_ai.dart';
+import 'perf/profile.dart';
 import 'summaries.dart';
 import 'ui/chat_rail.dart' show RailMark;
 
@@ -538,10 +539,12 @@ class ChatTopics extends ChangeNotifier {
   /// A refresh here must never replace work requested by the reader.
   void prepare(String chat, List<RailMark> marks, {required bool Function() allowed, bool turns = false, Set<String> bookmarks = const {}, AppState? app}) {
     if (!canGenerate || chat.isEmpty || !allowed()) return;
+    final prep = ProfileSession.begin(ProfileTask.mapPrep);
     final sections = sectionsOf(marks, turns: turns, bookmarks: bookmarks,
         collapsed: app == null ? const {} : ChatMapStore.foldsFor(app, chat));
     final window = [for (final s in sections) if (s.oldest < Summaries.most) s];
     final recent = chunksOf(marks, sections: window).reversed.where((c) => c.worthSummarizing).toList();
+    prep?.end();
     if (recent.isEmpty && !_chats.containsKey(chat)) return;
     final n = _of(chat);
     n.allowed = allowed;
@@ -580,9 +583,11 @@ class ChatTopics extends ChangeNotifier {
           continue;
         }
         if (!canGenerate || n.answers.containsKey(c.key) || _desktopAnswer(c) != null) continue;
-        final name = recap(await LocalAi.instance.summarize(c.lines, kind: SummaryKind.chatMap), c.lines);
-        if (!on || _chats[entry.key] != n) continue;
-        if (!n.keys.contains(c.key) && (!background || !n.warmKeys.contains(c.key) || n.allowed?.call() != true)) continue;
+        bool wanted() => canGenerate && _chats[entry.key] == n && _desktopAnswer(c) == null &&
+            (n.keys.contains(c.key) || (background && n.warmKeys.contains(c.key) && n.allowed?.call() == true));
+        final name = recap(await LocalAi.instance.summarize(c.lines, kind: SummaryKind.chatMap,
+            task: background ? ProfileTask.prefetch : ProfileTask.map, wanted: wanted), c.lines);
+        if (!wanted()) continue;
         n.answers[c.key] = name;
         SummarySync.instance.publish(SummaryKind.chatMap, c.lines, name);
         final app = n.app;

@@ -177,12 +177,12 @@ class Ollama {
   // Use the same loopback-only, local-model checks as an interactive chat.
   // Summaries get no agent tools, project files or assistant chat history.
   static const summaryTag = 'qwen3.5:27b';
-  Future<String> summarize(String system, String user) => _chat(summaryTag, [
+  Future<String> summarize(String system, String user, {int? threads}) => _chat(summaryTag, [
     {'role': 'system', 'content': system},
     {'role': 'user', 'content': user},
-  ], context: 2048, summary: true);
+  ], context: 2048, summary: true, threads: threads);
 
-  Future<String> _chat(String tag, List<Map<String, String>> messages, {int? context, bool summary = false}) async {
+  Future<String> _chat(String tag, List<Map<String, String>> messages, {int? context, bool summary = false, int? threads}) async {
     if (!localModels.any((m) => m.tag == tag) ||
         !(await installed()).contains(tag)) {
       throw StateError('Choose an installed model first.'.t);
@@ -197,7 +197,11 @@ class Ollama {
       'messages': messages,
       'stream': true,
       if (summary) ...{'think': false, 'keep_alive': '1m'},
-      if (context != null) 'options': {'num_ctx': context, if (summary) ...{'num_predict': 160, 'temperature': 0}},
+      if (context != null) 'options': {
+        'num_ctx': context,
+        if (summary) ...{'num_predict': 160, 'temperature': 0},
+        if (summary && threads != null) ...{'num_thread': threads, 'num_batch': 256},
+      },
     })) {
       answer.write(data['message']?['content'] ?? '');
       if (data['done'] == true && answer.toString().trim().isNotEmpty) {

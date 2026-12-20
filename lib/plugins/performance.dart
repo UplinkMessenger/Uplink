@@ -6,13 +6,14 @@
 /// row (lib/ui/performance_row.dart), a count of spikes, and a log of each spike and of every minute, with the
 /// busiest threads by name on Android and Linux. Log opens it; Copy takes it. It goes on reading with the app put
 /// away, slower, which is the point of it on a phone: a log copied after an afternoon in a pocket says what the app
-/// did there. Nothing it reads leaves the device unless the person copies the log and sends it.
+/// did there. The profiler can send a separate, content-free report after review.
 library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
+import '../ui/performance_row.dart';
 
 class PerformancePlugin extends UplinkPlugin {
   const PerformancePlugin()
@@ -24,7 +25,7 @@ class PerformancePlugin extends UplinkPlugin {
         );
 
   @override
-  String get description => 'A small row under the title bar with how much of the processor and memory the app is using, a count of spikes, and a log you can copy.';
+  String get description => 'Track CPU, memory and slow frames. Record a performance profile or benchmark the current summary model and review a report before sharing it.';
 
   @override
   LucideIcon get icon => Lucide.gauge;
@@ -33,20 +34,26 @@ class PerformancePlugin extends UplinkPlugin {
   String get hue => 'amber';
 
   @override
-  String get tagline => 'See what the app is using, and copy a log of it.';
+  String get tagline => 'Profile slowdowns and benchmark on-device summaries.';
 
   @override
-  List<String> get adds => const ['A row under the title bar: processor, memory, frames', 'A count of spikes: a busy processor, a slow frame, a held-up app', 'A log of each spike and of every minute, to copy'];
+  List<String> get adds => const ['Live CPU, memory, frames and spikes', 'A local log you can copy', 'A one-minute profiler and a repeatable summary benchmark'];
 
   @override
   List<PluginReach> get reaches => const [
         PluginReach(LucideMore.cpu, 'How much of the processor and memory this app uses', 'Read on this device every two seconds, every ten while the app is put away. Other apps are not looked at.'),
         PluginReach(Lucide.fileText, 'A log kept on this device', 'The last 500 lines, gone when the app closes. It leaves the device only if you copy it and send it.'),
+        PluginReach(Lucide.send, 'Optional performance reports', 'Review measurements before sending them through signed feedback. Chat text, model answers and the local log stay out of reports.'),
       ];
 
   @override
   List<PluginSetting> get settings => const [
-        PluginSetting.note(label: 'It keeps reading while the app is put away', hint: 'More slowly. That is how a log copied from a phone says what the app did in a pocket.', icon: Lucide.activity),
-        PluginSetting.note(label: 'Windows and the browser', hint: 'They don\'t say how much of the processor an app uses: the row shows memory, frames and hold-ups there.', icon: Lucide.laptop),
+        PluginSetting.note(label: 'Background activity', hint: 'The local log samples every ten seconds while the app is hidden. A detailed recording stops when you hide the app.', icon: Lucide.activity),
+        PluginSetting.note(label: 'Windows', hint: 'Only memory, frame times and delays are available here.', icon: Lucide.laptop),
+      ];
+
+  @override
+  List<SlotFill> get slots => [
+        Slots.settings.fill((context, place, prefs) => const [ProfilerSettingsRow()]),
       ];
 }

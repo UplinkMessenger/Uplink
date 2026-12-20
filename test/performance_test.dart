@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/feedback/feedback_api.dart';
 import 'package:ghost_messaging/perf/app_usage.dart';
 import 'package:ghost_messaging/perf/cpu_reading.dart';
 import 'package:ghost_messaging/plugins/performance.dart';
@@ -160,7 +161,7 @@ void main() {
     });
 
     /// The app's frame as its own root builds it: the row over the navigator, inside the toasts.
-    Future<AppState> draw(WidgetTester tester, {required bool on}) async {
+    Future<AppState> draw(WidgetTester tester, {required bool on, Widget? home}) async {
       tester.view.physicalSize = const Size(900, 600) * 2.0;
       tester.view.devicePixelRatio = 2.0;
       addTearDown(tester.view.reset);
@@ -183,7 +184,7 @@ void main() {
               child: InkOverrides(child: GlacierToastProvider(child: PerformanceUnder(navigator: nav, usage: usage, child: child!))),
             ),
           ),
-          home: const Center(child: Text('the app')),
+          home: home ?? const Center(child: Text('the app')),
         ),
       ));
       await tester.pump();
@@ -195,6 +196,59 @@ void main() {
       expect(find.byKey(const ValueKey('perf-row')), findsNothing);
       expect(find.text('the app'), findsOneWidget);
       expect(usage.running, isFalse);
+    });
+
+    testWidgets('recording survives leaving the page and only a reviewed snapshot can be sent', (tester) async {
+      final sent = <FeedbackReport>[];
+      final home = PerformanceLogPage(usage: usage, send: (report) async {
+        sent.add(report);
+        if (sent.length == 1) throw FeedbackError('Try the relay again');
+        return 'GMFB-1';
+      });
+      await draw(tester, on: true, home: home);
+      await tester.tap(find.text('Record 60 seconds'));
+      await tester.pump();
+      expect(usage.profile!.running, isTrue);
+      await tester.tap(find.byKey(const ValueKey('perf-Log')));
+      await tester.pumpAndSettle();
+      expect(find.text('Stop recording'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Stop recording'))).pop();
+      await tester.pumpAndSettle();
+      expect(usage.profile!.running, isTrue);
+      pass(AppUsage.every, cpu: const Duration(milliseconds: 400));
+      usage.profile!.tick();
+      pass(AppUsage.every, cpu: const Duration(milliseconds: 800));
+      await tester.tap(find.text('Stop recording'));
+      await tester.pump();
+      expect(usage.profile!.running, isFalse);
+      await tester.tap(find.text('Review report'));
+      await tester.pumpAndSettle();
+      expect(find.text('Performance profile'), findsOneWidget);
+      expect(sent, isEmpty);
+      final scroll = find.descendant(of: find.byType(PerformanceReportPage), matching: find.byType(Scrollable)).first;
+      final raw = find.textContaining('"schema": 1');
+      await tester.scrollUntilVisible(raw, 180, scrollable: scroll);
+      await tester.pumpAndSettle();
+      final preview = tester.widget<Text>(raw).data;
+      await tester.scrollUntilVisible(find.textContaining('App CPU · peak 40%'), -180, scrollable: scroll);
+      await tester.pumpAndSettle();
+      final chart = tester.getRect(find.byKey(const ValueKey('profile-chart')));
+      await tester.tapAt(chart.centerRight - const Offset(8, 0));
+      await tester.pump();
+      expect(find.textContaining('40% CPU'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Send report'), -180, scrollable: scroll);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send report'));
+      await tester.pumpAndSettle();
+      expect(find.text('Try the relay again'), findsOneWidget);
+      await tester.tap(find.text('Send report'));
+      await tester.pumpAndSettle();
+      expect(sent, hasLength(2));
+      expect(sent.last.text, preview);
+      expect(sent.last.username, isNull);
+      expect(sent.last.shots, isEmpty);
+      expect(find.text('Ticket GMFB-1'), findsOneWidget);
+      expect(find.text('Send report'), findsNothing);
     });
 
     testWidgets('is at the top with the app under it while the plugin is on; switched off it goes, and the reading stops', (tester) async {

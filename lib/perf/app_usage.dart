@@ -10,8 +10,7 @@
 /// minute came to, with the busiest threads by name where the system says them (Android and Linux), so that a log
 /// copied from a phone says where its battery went.
 ///
-/// Nothing is read until it is started, and nothing leaves the device: the log is words on this device until the
-/// person copies them.
+/// The raw log stays local. Sharing a separate, bounded profile requires review and an explicit send.
 library;
 
 import 'dart:async';
@@ -19,9 +18,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../ai/qwen.dart';
+import '../ai/summary_pacer.dart';
 import '../app_seen.dart';
+import '../local_ai.dart';
 import 'cpu_reading.dart';
 import 'cpu_source.dart';
+import 'profile.dart';
 
 /// One reading.
 @immutable
@@ -93,6 +96,51 @@ class AppUsage extends ChangeNotifier {
   bool get running => _timer != null;
   DateTime? _started;
 
+  ProfileSession? _profile;
+  ProfileSession? get profile => _profile;
+  Timer? _heartbeat;
+
+  void record({required bool benchmark, required int refreshHz, required String Function() screen}) {
+    if (!running || _heartbeat != null || !AppSeen.now.value) return;
+    final p = ProfileSession(
+      benchmark: benchmark,
+      model: Qwen.instance.summaryModel,
+      ollama: Qwen.instance.usingOllama,
+      paced: SummaryPacer.instance.paced(),
+      refreshHz: refreshHz > 0 ? refreshHz : 60,
+      source: _source,
+      now: _now,
+      screen: screen,
+    );
+    _profile = p;
+    _heartbeat = Timer.periodic(ProfileSession.beat, (timer) {
+      p.tick();
+      if (timer.tick * ProfileSession.beat.inMilliseconds >= p.limitSeconds * 1000) {
+        finishProfile(benchmark ? ProfileEnd.timeout : ProfileEnd.completed);
+      }
+    });
+    if (benchmark) unawaited(_benchmark(p));
+    notifyListeners();
+  }
+
+  Future<void> _benchmark(ProfileSession p) async {
+    ProfileEnd reason;
+    try {
+      reason = await LocalAi.instance.benchmark(p);
+    } catch (_) {
+      reason = ProfileEnd.failed;
+    }
+    if (identical(_profile, p) && p.running) finishProfile(reason);
+  }
+
+  void finishProfile([ProfileEnd reason = ProfileEnd.stopped]) {
+    if (_heartbeat == null) return;
+    _heartbeat?.cancel();
+    _heartbeat = null;
+    _profile!.finish(reason);
+    notifyListeners();
+  }
+
   // Since the last reading.
   Duration? _used;
   DateTime? _readAt;
@@ -102,7 +150,8 @@ class AppUsage extends ChangeNotifier {
 
   // A stretch of the processor at [spikeAt] or more: when it began, and its readings.
   DateTime? _busySince;
-  final List<double> _busy = [];
+  double _busyTotal = 0;
+  int _busyCount = 0;
 
   // Since the last line of what the time came to.
   DateTime? _summaryAt;
@@ -138,6 +187,7 @@ class AppUsage extends ChangeNotifier {
   /// Stops reading. The log and the readings stay until it is started again.
   void stop() {
     if (_timer == null) return;
+    finishProfile();
     _timer?.cancel();
     _timer = null;
     AppSeen.now.removeListener(_seenChanged);
@@ -150,11 +200,14 @@ class AppUsage extends ChangeNotifier {
 
   /// Forgets the log, the readings and the count of spikes.
   void clear() {
+    finishProfile();
+    _profile = null;
     log.clear();
     history.clear();
     spikes = 0;
     _busySince = null;
-    _busy.clear();
+    _busyCount = 0;
+    _busyTotal = 0;
     notifyListeners();
   }
 
@@ -166,6 +219,7 @@ class AppUsage extends ChangeNotifier {
   void _seenChanged() {
     if (_timer == null) return;
     final seen = AppSeen.now.value;
+    if (!seen) finishProfile(ProfileEnd.hidden);
     _say(_now(), seen ? 'Brought back.' : 'Put away.');
     if (seen) {
       _summarySeen = true;
@@ -180,6 +234,7 @@ class AppUsage extends ChangeNotifier {
 
   void _drawn(List<FrameTiming> timings) {
     for (final t in timings) {
+      _profile?.frame(t);
       _frames++;
       _summaryFrames++;
       final took = t.buildDuration + t.rasterDuration;
@@ -248,16 +303,17 @@ class AppUsage extends ChangeNotifier {
     if (cpu >= spikeAt) {
       if (_busySince == null) {
         _busySince = now.subtract(passed);
-        _busy.clear();
+        _busyCount = 0;
+        _busyTotal = 0;
         _spike(now, 'The processor at ${cpu.round()}% of a core.');
       }
-      _busy.add(cpu);
+      _busyCount++;
+      _busyTotal += cpu;
     } else if (_busySince != null) {
       final lasted = now.subtract(passed).difference(_busySince!);
-      final mean = _busy.reduce((a, b) => a + b) / _busy.length;
+      final mean = _busyTotal / _busyCount;
       _say(now, 'Back to ${cpu.round()}%, after ${_span(lasted)} at ${mean.round()}% on average.');
       _busySince = null;
-      _busy.clear();
     }
   }
 
