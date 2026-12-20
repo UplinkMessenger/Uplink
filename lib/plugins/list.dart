@@ -274,6 +274,8 @@ class ListPlugins {
     return _sorted = Sorted(at, [for (final s in sections) if (counts.containsKey(s.id) || s.section.alwaysNow) s], counts, unread, others: others, unreadCounts: unreadCounts, views: views);
   }
 
+  PluginSection? sectionOfText(int id) => _sorted.at[id];
+
   /// The section a chat on another network was sorted into ([sort]); null for none.
   PluginSection? sectionOfChat(String key) => _chatAt[key];
 

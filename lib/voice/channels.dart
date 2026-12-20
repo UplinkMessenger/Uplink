@@ -104,6 +104,10 @@ class Voice extends ChangeNotifier {
   Listenable get people => _people;
   final _Said _people = _Said();
 
+  /// Text changes and read marks, without presence and typing updates.
+  Listenable get messageChanges => _messageChanges;
+  final _Said _messageChanges = _Said();
+
   @override
   void notifyListeners() {
     super.notifyListeners();
@@ -797,6 +801,7 @@ class Voice extends ChangeNotifier {
     Friends.ifStarted?.noteRead('s:${c.seed}', at);
     // What is read is news of a room, as what is said in it is: an open space is read again at every message, and
     // [shape]'s listeners (the call's cards, the circles' wiring) have nothing to do with it.
+    _messageChanges.say();
     _roomSaid();
   }
 
@@ -809,6 +814,7 @@ class Voice extends ChangeNotifier {
     _app?.keep('voice_read', jsonEncode(_readAt));
     // A mention it notified here is read with it, where nothing newer is unread.
     if (unreadIn(c) == 0) MentionAlerts.instance?.read(c);
+    _messageChanges.say();
     notifyListeners();
     return true;
   }
@@ -1097,8 +1103,15 @@ class Voice extends ChangeNotifier {
     // particular, a new author in one room shouldn't rebuild the roster
     // and rescan the threads in every other room during replay.
     var tellingHistory = false;
+    var messages = room.messages;
+    var length = messages.length;
     room.addListener(() {
       final loading = room.receivingHistory;
+      if (!loading && (!identical(messages, room.messages) || length != room.messages.length)) {
+        messages = room.messages;
+        length = messages.length;
+        _messageChanges.say();
+      }
       if (!loading || !tellingHistory) _roomSaid();
       tellingHistory = loading;
     });

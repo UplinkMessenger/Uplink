@@ -2,15 +2,15 @@
 /// in the app and runs what the app can do (Matt, 2026-12-11: "I think adding the command pallete is good either
 /// way"). It grew from the quick switcher (GMFB-41), which listed the newest conversations and the app's places.
 ///
-/// Nothing here is a feature of its own: every row is something a page, a row or a key of the app already does, and
-/// runs the same code. What it lists, in the order it is offered:
+/// The preview supports quick filters, saved searches and local automation.
+/// The classic palette opens it with the Quick filters command. Classic groups:
 ///
 /// - **With nothing typed**: the newest conversations ("Recent"), then what can be done ("Do"), then the app's places
 ///   ("Go to").
 /// - **With something typed**: "People and circles" (every conversation by its name, its people and their numbers;
 ///   the circles and their spaces; spaces of one's own; and friends and contacts with no conversation yet), "Do", "Go
 ///   to" (the places and Settings' pages by name), and "In messages" (conversations whose newest message or draft
-///   says it: the same words the list's own search field looks through, which is all the app searches of messages).
+///   says it, using the same words as the list's search field).
 ///
 /// Graphite desktop uses the preview panel in command_preview.dart. Other layouts keep the kit's palette
 /// (packages/glacier), where within a group a name that starts with what was
@@ -19,7 +19,7 @@
 /// keywords alone: the kit also matches a row's heading, which would bring every conversation up for "an" under
 /// "People and circles".
 ///
-/// The list is made only while the palette is up, and again at each letter: a look through the conversations held
+/// The classic list is made while the palette is up, and again at each letter, using the conversations held
 /// (strings made once for each, [_hay]), never a read of the phone. The phone's contacts are the one thing asked for,
 /// a moment after the typing stops, and are added when they come.
 library;
@@ -34,6 +34,12 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../app_state.dart';
+import '../app_lock/app_lock.dart';
+import '../account/account.dart';
+import '../command_search.dart';
+import '../net/net.dart' show Net;
+import '../plugins/codes.dart' show signInCode;
+import '../plugins/pack/format.dart' show packMayHoldCode;
 import '../art/app_icon.dart';
 import '../art/ghost_icons.dart';
 import '../art/lucide.g.dart';
@@ -85,6 +91,8 @@ import 'tor_chip.dart' show TorChip;
 
 part 'command_results.dart';
 part 'command_preview.dart';
+part 'command_filters.dart';
+part 'command_tasks.dart';
 
 /// One row of the palette: what the kit lists ([command]), the icon at its start, and what choosing it does.
 @immutable
@@ -155,6 +163,14 @@ class CommandPalette extends StatefulWidget {
 class CommandPaletteState extends State<CommandPalette> {
   /// What is typed, trimmed.
   String _query = '';
+  late final _tasks = _PaletteTasks(this);
+  bool _expanded = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tasks.bind(AppState.of(context));
+  }
 
   /// The phone's contacts that answer [_contactsFor], as the phone gave them; asked a moment after the typing stops.
   List<Map<String, String?>> _contacts = const [];
@@ -192,6 +208,7 @@ class CommandPaletteState extends State<CommandPalette> {
     _debounce?.cancel();
     _asked++;
     _query = '';
+    _expanded = false;
     _contacts = const [];
     _contactsFor = '';
     _pages = null;
@@ -203,6 +220,7 @@ class CommandPaletteState extends State<CommandPalette> {
   void dispose() {
     _debounce?.cancel();
     _modelHeld?.dispose();
+    _tasks.dispose();
     if (identical(CommandPalette.live, this)) CommandPalette.live = null;
     super.dispose();
   }
@@ -213,7 +231,13 @@ class CommandPaletteState extends State<CommandPalette> {
     final q = typed.trim();
     if (q == _query && contacts == _lookingForPeople) return;
     _lookingForPeople = contacts;
-    setState(() => _query = q);
+    if (context.tokens.graphite || widget.search != null || _expanded) {
+      // The preview already refreshed from the field. Only rebuild it for
+      // new contact results, rather than running every search twice.
+      _query = q;
+    } else {
+      setState(() => _query = q);
+    }
     _debounce?.cancel();
     if (!contacts || q.length < CommandPalette.messagesFrom) {
       _asked++;
@@ -235,7 +259,7 @@ class CommandPaletteState extends State<CommandPalette> {
     } catch (_) {
       found = const [];
     }
-    if (!mounted || asked != _asked || !widget.open) return;
+    if (!mounted || asked != _asked || !widget.open || q != _query || !_lookingForPeople) return;
     setState(() {
       _contacts = found;
       _contactsFor = q;
@@ -246,7 +270,7 @@ class CommandPaletteState extends State<CommandPalette> {
 
   /// The palette's rows as they stand, for a test: none while it is put away.
   @visibleForTesting
-  List<PaletteRow> get rows => !widget.open ? const [] : context.tokens.graphite ? _rows.values.toList() : _list();
+  List<PaletteRow> get rows => !widget.open ? const [] : (context.tokens.graphite || _expanded || widget.search != null) ? _rows.values.toList() : _list();
 
   /// Chooses the row [id], as the kit does on Enter or a press: the palette is told to close, then the row is run.
   @visibleForTesting
@@ -301,7 +325,7 @@ class CommandPaletteState extends State<CommandPalette> {
 
   /// Everyone and everywhere that answers what is typed: conversations, circles and their spaces, spaces of one's own,
   /// and friends and contacts not yet written to.
-  List<PaletteRow> _people(ConversationList? list, List<String> terms, {bool limit = true}) {
+  List<PaletteRow> _people(ConversationList? list, List<String> terms, {bool limit = true, int? after}) {
     final group = _peopleGroup;
     final out = <PaletteRow>[];
     // Who has a conversation already, by their number's digits or their username.
@@ -309,6 +333,7 @@ class CommandPaletteState extends State<CommandPalette> {
     String keyOf(String address) => address.startsWith('@') ? address.toLowerCase() : numberKey(address);
     if (list != null) {
       for (final c in list.every) {
+        if (after != null && c.date.millisecondsSinceEpoch <= after) continue;
         if (c.people.length == 1 && c.groupId == null) written.add(keyOf(c.people.first.address));
         final hay = _hay[c] ??= '${c.title}\n${[for (final p in c.people) '${p.label} ${p.address}'].join(' ')}'.toLowerCase();
         if (terms.every(hay.contains)) out.add(_conversation(list, c, group));
@@ -359,7 +384,7 @@ class CommandPaletteState extends State<CommandPalette> {
       ));
     }
     // The phone's contacts that answered this search, less those written to already.
-    if (_contactsFor == _query) {
+    if (limit && _contactsFor == _query) {
       var n = 0;
       for (final c in _contacts) {
         final address = c['address'] ?? '';
@@ -374,6 +399,7 @@ class CommandPaletteState extends State<CommandPalette> {
         ));
       }
     }
+    if (!limit && terms.isEmpty) return out;
     final found = [for (final r in out) if (_answers(r.command, terms)) r];
     if (!limit || found.length <= CommandPalette.peopleMost) return found;
     // More than anyone reads down: the names that start with what was typed are kept before the rest are cut.
@@ -581,7 +607,7 @@ class CommandPaletteState extends State<CommandPalette> {
       _modelHeld?.dispose();
       _modelHeld = null;
     }
-    if (context.tokens.graphite || widget.search != null) {
+    if (context.tokens.graphite || widget.search != null || _expanded) {
       return widget.open ? _CommandPreview(key: const ValueKey('quick-switcher'), owner: this) : const SizedBox.shrink();
     }
     // Made only while it is up: closed, the kit is given nothing and nothing is read.
@@ -601,9 +627,17 @@ class CommandPaletteState extends State<CommandPalette> {
       placeholder: 'Search or run a command…'.t,
       // The contacts are still being looked through: nothing found isn't known yet.
       emptyLabel: _query.length >= CommandPalette.messagesFrom && _contactsFor != _query ? BonedText(boneWords(22), label: 'Loading', textAlign: TextAlign.center) : const Tr('Nothing found'),
-      commands: [for (final r in byId.values) r.command],
+      commands: [
+        for (final r in byId.values) r.command,
+        if (widget.open) CommandDescriptor(id: 'palette:advanced', label: 'Quick filters and saved searches'.t,
+            group: 'Do'.t, keywords: 'automations tags advanced search'.t, band: 1),
+      ],
       onQueryChange: _typed,
-      onRun: _run,
+      onRun: (id) {
+        if (id != 'palette:advanced') return _run(id);
+        setState(() => _expanded = true);
+        widget.onOpenChange(true);
+      },
       leading: (context, command) {
         final icon = byId[command.id]?.icon;
         return icon == null ? null : AppIcon(icon, size: 18);

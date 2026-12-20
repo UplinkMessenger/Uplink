@@ -170,8 +170,9 @@ void main() {
 
   /// The app's frame on a computer's window, with the phone's nine conversations, a circle of two spaces, and two
   /// friends by username: Maya, written to already, and Kevin, not yet.
-  Future<AppShellState> open(WidgetTester tester, {TextDirection? direction, TokenSheet? sheet, Size size = const Size(1100, 760), bool graphite = false}) async {
-    phone = ListPhone(_phone())
+  Future<AppShellState> open(WidgetTester tester, {TextDirection? direction, TokenSheet? sheet, Size size = const Size(1100, 760), bool graphite = false,
+      List<Map<String, Object?>>? conversations}) async {
+    phone = ListPhone(conversations ?? _phone())
       ..contacts.addAll([
         {'address': '+15550100', 'name': 'Dad', 'photo': null, 'label': 'Mobile'},
         {'address': '+15550199', 'name': 'Danielle Moss', 'photo': null, 'label': 'Mobile'},
@@ -265,6 +266,194 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await settle(tester);
     expect(key('command-scope'), findsOneWidget);
+  });
+
+  testWidgets('The classic menu opens quick filters with the keyboard', (tester) async {
+    final shell = await open(tester);
+    shell.quickSwitch();
+    await settle(tester);
+    await type(tester, 'Quick filters');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(key('command-preview'), findsOneWidget);
+    await type(tester, 'is:unread');
+    expect(_palette.rows.single.id, 'msg:c:2:latest');
+  });
+
+  testWidgets('From offers a scoped search for an unknown sender and ignores outgoing texts', (tester) async {
+    final shell = await open(tester, graphite: true);
+    phone.messages[1] = [
+      {'id': 8, 'kind': 'sms', 'body': 'Landing at noon', 'outgoing': true,'date':1700000000001},
+      {'id': 7, 'kind': 'sms', 'body': 'Will pick you up', 'date':1700000000000},
+    ];
+    shell.quickSwitch();
+    await settle(tester);
+    await type(tester, 'from:dad');
+    expect(_palette.rows.single.id, 'quick:check:c:1');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(_palette.rows.single.command.label, 'Will pick you up');
+  });
+
+  testWidgets('A picker counts the entire matching set and refreshes when a message arrives', (tester) async {
+    final chats = List.generate(85, (i) => ListPhone.conversation(i+1, '+155505$i', 'Project update $i', unread: true));
+    final shell = await open(tester, graphite: true, conversations: chats);
+    shell.quickSwitch();
+    await settle(tester);
+    await type(tester, 'project is:');
+    PaletteRow unread() => _palette.rows.firstWhere((row) => row.command.label == 'Unread');
+    expect(unread().command.shortcut, '85');
+    chats.first['snippet'] = 'Another topic';
+    Sms.instance.changes.add(1);
+    await settle(tester);
+    await settle(tester);
+    expect(unread().command.shortcut, '84');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(_palette.rows, hasLength(CommandPalette.peopleMost));
+    expect(find.text('84 results'), findsOneWidget);
+  });
+
+  testWidgets('Quick filters show counts before selection, tag a result and restore a saved query', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final shell = await open(tester, graphite: true, sheet: h.sheet, size: const Size(1230, 780));
+    shell.quickSwitch();
+    await settle(tester);
+    await type(tester, 'is:');
+    expect(_palette.rows.firstWhere((r) => r.command.label == 'Unread').command.shortcut, '1');
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/command-palette-counts-dark.png'));
+    await type(tester, 'is:unread');
+    expect(_palette.rows.single.id, 'msg:c:2:latest');
+    await tester.tap(key('command-tags'));
+    await settle(tester);
+    await type(tester, 'Planning');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    await type(tester, 'tag:pla');
+    expect(_palette.rows.single.command.label, 'Planning');
+    expect(_palette.rows.single.command.shortcut, '1');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(_palette.rows.single.id, 'msg:c:2:latest');
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/command-palette-tags-dark.png'));
+    await tester.tap(key('command-save'));
+    await settle(tester);
+    await type(tester, 'Follow-ups');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(shell.paletteOpen, isFalse);
+    shell.quickSwitch();
+    await settle(tester);
+    await type(tester, '>follow-ups');
+    expect(_palette.rows.single.command.label, 'Follow-ups');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(_palette.rows.single.id, 'msg:c:2:latest');
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await settle(tester);
+    expect(_palette.rows.single.id, 'msg:c:2:latest');
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await settle(tester);
+    expect(_one('c:1'), isNotNull);
+    expect(phone.prefs.keys.where((k) => k.startsWith('local_search_v1_')), hasLength(1));
+  });
+
+  testWidgets('Saved command previews a rule before applying and undoing it', (tester) async {
+    final shell = await open(tester, graphite: true, size: const Size(720, 635));
+    shell.quickSwitch();
+    await settle(tester);
+    Future<void> tap(String id) async {
+      final row = key('command-hit-quick:$id');
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await settle(tester);
+    }
+    await type(tester, 'parcel');
+    await tester.tap(key('command-save'));
+    await settle(tester);
+    await type(tester, 'Deliveries');
+    await tap('automate');
+    await tap('effect');
+    await tap('then:review');
+    await tap('test');
+    expect(_one('quick:sample:0')!.command.label, contains('depot'));
+    expect(_one('quick:apply')!.command.label, contains('1'));
+    await tap('apply');
+    expect(_one('quick:undo'), isNotNull);
+    await tap('test');
+    expect(_one('quick:apply')!.command.disabled, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await tap('undo');
+    await tap('test');
+    expect(_one('quick:apply')!.command.disabled, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await tap('trigger');
+    await tap('when:arrival');
+    await tap('switch');
+    await tap('apply');
+    expect(_one('quick:switch')!.command.label, 'Pause automation');
+    await tester.sendKeyDownEvent(_primary);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(_primary);
+    await settle(tester);
+    expect(shell.paletteOpen, isFalse);
+    phone.conversations.first
+      ..['date'] = DateTime.now().add(const Duration(seconds: 1)).millisecondsSinceEpoch
+      ..['snippet'] = 'A parcel has arrived';
+    Sms.instance.changes.add(1);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    shell.quickSwitch();
+    await settle(tester);
+    await type(tester, 'tag:review');
+    expect(_palette.rows.single.command.label, 'A parcel has arrived');
+    await type(tester, '>deliveries');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    await tap('switch');
+    await tap('delete');
+    await tap('confirm-delete');
+    expect(_one('quick:empty'), isNotNull);
+  });
+
+  testWidgets('Reminder and TL;DR commands return to the source without marking it read', (tester) async {
+    final shell = await open(tester, graphite: true);
+    shell.quickSwitch();
+    await settle(tester);
+    Future<void> tap(String id) async {
+      final button = key('command-$id');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await settle(tester);
+    }
+
+    await type(tester, 'is:unread');
+    await tap('remind');
+    await tap('saved');
+    await tap('hit-quick:reminders');
+    expect(_palette.rows.single.id, 'msg:c:2:latest');
+    await tap('remind');
+    expect(_palette.rows, isEmpty);
+    await tap('collection');
+    await type(tester, 'is:unread');
+    await tap('save');
+    await type(tester, 'My catch-up');
+    await tap('hit-quick:automate');
+    await tap('hit-quick:effect');
+    await tap('hit-quick:then:digest');
+    await tap('hit-quick:test');
+    await tap('hit-quick:apply');
+    await tap('back');
+    await tap('hit-quick:digest');
+    expect(_palette.rows.single.id, 'msg:c:2:latest');
+    await tap('remove-digest');
+    expect(_palette.rows, isEmpty);
+    expect(phone.asked, isNot(contains('markRead 2')));
   });
 
   testWidgets('Members search keeps names and roles in the circle until the scope tag is removed', (tester) async {
@@ -376,9 +565,16 @@ void main() {
     await settle(tester);
     await type(tester, 'earlier');
     expect(_palette.rows.single.command.label, 'That earlier project');
+    await tester.ensureVisible(key('command-tags'));
+    await tester.tap(key('command-tags'));
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
     await tester.tap(key('command-scope'));
     await settle(tester);
     expect(key('command-scope'), findsNothing);
+    await type(tester, 'tag:review');
+    expect(_palette.rows.single.command.label, 'That earlier project');
     await type(tester, '>new message');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await settle(tester);

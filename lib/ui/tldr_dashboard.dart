@@ -36,6 +36,7 @@ import 'inbox_ui.dart' show inboxMark, openInboxChat;
 import 'schedule_ui.dart' show scheduleWhen, showScheduledMessage;
 import 'shell.dart' show AppShell;
 import 'followed_topics.dart';
+import 'command_palette.dart' show SearchDigestStrip;
 import 'watched.dart' show DrawnFor;
 
 part 'tldr_week_view.dart';
@@ -313,7 +314,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         if (!editing) ...[
                           _Head(day: day, loading: loading, edit: _edit, week: _week, showWeek: _showWeek),
-                          if (widget.scope == null) const FollowedTopicStrip(),
+                          if (widget.scope == null) ...[const FollowedTopicStrip(), const SearchDigestStrip()],
                           const SizedBox(height: 16),
                         ],
                         if (loading)

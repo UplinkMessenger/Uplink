@@ -9,6 +9,7 @@ enum _Kind {
 /// Explicit search scopes also work for archived chats absent from the palette.
 class ChatSearch {
   ChatSearch._(this._source);
+  factory ChatSearch.digest() => ChatSearch._(_Hit.destination(PaletteRow(CommandDescriptor(id: 'quick:digest', label: 'TL;DR'.t), () {})));
   final _Hit _source;
 
   static Choice? _choice(BuildContext context, _Hit hit, ValueChanged<String>? jump) {
@@ -94,8 +95,55 @@ class ChatSearch {
 }
 
 class _Hit {
-  _Hit(this.row, this.kind, this.detail, {this.note = '', this.by = '', this.date, this.parent, this.file, this.network, this.chat,
-    this.path = const [], this.results, this.member});
+  _Hit(
+    this.row,
+    this.kind,
+    this.detail, {
+    this.note = '',
+    this.by = '',
+    this.date,
+    this.parent,
+    this.file,
+    this.network,
+    this.chat,
+    this.path = const [],
+    this.results,
+    this.member,
+    this.authorId = '',
+    this.unread = false,
+    this.attachment = false,
+    this.image = false,
+    this.draft = false,
+    this.eligible = true,
+    this.stampKey,
+  }) : account = network?.account ?? '';
+
+  final String authorId;
+  final bool unread, attachment, image, draft, eligible;
+  final String? stampKey;
+  final String account;
+  late final String placeId = paletteId([
+    id,
+    account,
+    if (row.conversation case final c?) ...[c.groupId, for (final p in c.people) p.address],
+  ]);
+  late final String ref = paletteId([
+    parent?.placeId,
+    id.startsWith('msg:') ? 'message' : 'file',
+    stampKey ?? (file == null ? title : id),
+    date?.millisecondsSinceEpoch,
+  ]);
+  String? get thread => parent?.row.conversation == null ? null : parent!.placeId;
+  SearchTarget get target => (ref: ref, at: date!.millisecondsSinceEpoch, thread: thread);
+  bool get content => kind == _Kind.messages || file != null;
+  late final bool canKeep =
+      content &&
+      !draft &&
+      eligible &&
+      parent?.row.conversation?.blocked != true &&
+      parent?.chat?.service != true &&
+      (parent?.network == null || parent!.account.isNotEmpty) &&
+      (file != null || signInCode(title) == null && !packMayHoldCode(title));
 
   final CirclePerson? member;
   final List<String> path;
@@ -125,14 +173,16 @@ class _Hit {
     _Kind.plugins => 'Plugins'.t,
     _ => '',
   };
-  String get verb => switch (kind) {
-    _Kind.people => member == null ? 'Open chat'.t : 'View profile'.t,
-    _Kind.spaces => row.circle != null && row.channel == null ? 'Open circle'.t : 'Open space'.t,
-    _Kind.messages => parent?.chat == null || parent?.jump != null ? 'Jump to message'.t : 'Open chat'.t,
-    _Kind.files => id.startsWith('folder:') ? 'Open folder'.t : 'Open file'.t,
-    _Kind.plugins => 'Open'.t,
-    _ => id.startsWith('go:') || id.startsWith('settings:') ? 'Open'.t : 'Run command'.t,
-  };
+  String get verb => id.startsWith('quick:')
+      ? 'Select'.t
+      : switch (kind) {
+          _Kind.people => member == null ? 'Open chat'.t : 'View profile'.t,
+          _Kind.spaces => row.circle != null && row.channel == null ? 'Open circle'.t : 'Open space'.t,
+          _Kind.messages => parent?.chat == null || parent?.jump != null ? 'Jump to message'.t : 'Open chat'.t,
+          _Kind.files => id.startsWith('folder:') ? 'Open folder'.t : 'Open file'.t,
+          _Kind.plugins => 'Open'.t,
+          _ => id.startsWith('go:') || id.startsWith('settings:') ? 'Open'.t : 'Run command'.t,
+        };
 
   late final String _name = fold(title);
   late final String _search = fold('$title\n$detail\n${row.command.keywords ?? ''}');
@@ -144,14 +194,35 @@ class _Hit {
     return terms.every(_search.contains) ? 1 : -1;
   }
 
-  factory _Hit.storedFile(BuildContext context, VoiceChannel channel, SpaceFile f, String source,
-      {bool fromChat = false, _Hit? parent, FilesStore? store}) {
+  factory _Hit.storedFile(
+    BuildContext context,
+    VoiceChannel channel,
+    SpaceFile f,
+    String source, {
+    bool fromChat = false,
+    _Hit? parent,
+    FilesStore? store,
+  }) {
     final row = PaletteRow(
       CommandDescriptor(id: 'file:${channel.seed}:${f.id}', label: f.name, keywords: '$source ${f.folder ?? ''} ${f.byName} ${f.mime}'),
-      () { if (context.mounted) openSpaceFile(context, channel, f, store: store, chat: fromChat); },
+      () {
+        if (context.mounted) openSpaceFile(context, channel, f, store: store, chat: fromChat);
+      },
       icon: Lucide.file,
     );
-    return _Hit(row, _Kind.files, '$source · ${fileSize(f.size)}', note: f.folder ?? '', by: f.byName, file: f, parent: parent, date: f.when);
+    return _Hit(
+      row,
+      _Kind.files,
+      '$source · ${fileSize(f.size)}',
+      note: f.folder ?? '',
+      by: f.byName,
+      authorId: f.by,
+      file: f,
+      attachment: true,
+      image: f.kind == FileKind.image,
+      parent: parent,
+      date: f.when,
+    );
   }
 
   factory _Hit.destination(PaletteRow row) {
@@ -188,7 +259,8 @@ class _Hit {
 /// A session lives for one opening. Enumerate existing local data only, never
 /// subscribe to a space, download a file or fetch a chat just to rank a name.
 class _PaletteIndex {
-  _PaletteIndex(this.owner);
+  _PaletteIndex(this.owner, {this.after});
+  final int? after;
   final CommandPaletteState owner;
   final List<_Hit> destinations = [];
   final List<_Hit> actions = [];
@@ -198,9 +270,95 @@ class _PaletteIndex {
   final Map<String, _Hit> _messages = {};
   final Set<String> _indexed = {};
   bool _scanned = false;
+  bool deep = false;
+  int total = 0;
+  final _marks = Voice.instance.readMarks;
+  final _senders = <(String, String?, String), String>{};
+  final _resolved = <String>{};
+  int generation = 0;
+  bool resolving = false, resolved = false;
+  Iterable<_Hit> missingThreads(Set<String> refs) sync* {
+    final missing = {
+      for (final ref in refs)
+        if (library.threads.containsKey(ref)) ref,
+    };
+    if (missing.isEmpty) return;
+    for (final h in content) {
+      if (h.thread != null) missing.remove(h.ref);
+    }
+    final places = missing.map((ref) => library.threads[ref]).toSet();
+    for (final h in destinations) {
+      if (h.row.conversation != null && places.contains(h.placeId) && _resolved.add(h.placeId)) yield h;
+    }
+  }
 
-  void load(Future<void> Function(_Hit) searchIn) {
+  // Pull back only items the user has kept. Other scoped messages must
+  // never leak into global results, filters, or automatic rules.
+  void restoreKept(_Hit source, List<Message> messages) {
+    final local = _PaletteIndex(owner)..addThread(source, messages);
+    for (final h in local.content) {
+      if (library.threads[h.ref] != source.placeId || !available(h)) continue;
+      if (h.file == null) {
+        if (_messages['msg:${source.id}:latest']?.ref != h.ref) _messages[h.id] = h;
+      } else {
+        _files[h.id] = h;
+      }
+    }
+    invalidate();
+  }
+
+  FacetIndex<_Hit>? _facets;
+  SearchLibrary get library => owner._tasks.library;
+  List<_Hit>? _backlog;
+  int _cursor = 0;
+  DateTime _day = DateTime.now();
+
+  void invalidate() {
+    _facets = null;
+    _backlog = null;
+    _cursor = 0;
+  }
+
+  // Materialize filter metadata on demand. A plain-text search may already
+  // have visited thousands of items before the user opens their first picker.
+  void ensureFacets() {
+    if (_facets != null) return;
+    _day = DateTime.now();
+    _facets = FacetIndex<_Hit>();
+    _backlog = content.toList(growable: false);
+    _drain();
+  }
+
+  void _drain() {
+    final rows = _backlog;
+    if (rows == null) return;
+    final watch = Stopwatch()..start();
+    while (_cursor < rows.length) {
+      _record(rows[_cursor++]);
+      if (watch.elapsedMicroseconds >= 2600) return;
+    }
+    _backlog = null;
+    _cursor = 0;
+  }
+
+  void _record(_Hit h) {
+    if (_facets != null && visible(h)) _facets!.add(h, metadata(h, _day));
+  }
+
+  void load([Future<void> Function(_Hit)? searchIn]) {
     final list = ConversationsScreen.live;
+    final ids = <String>{};
+    for (final row in owner._people(list, const [], limit: false, after: after)) {
+      if (searchIn == null && row.conversation == null && row.channel == null) continue;
+      if (ids.add(row.id)) destinations.add(_Hit.destination(row));
+    }
+    for (final network in Inbox.instance.ready) {
+      for (final c in network.shownChats) {
+        if (after != null && c.date.millisecondsSinceEpoch <= after!) continue;
+        destinations.add(_Hit.inbox(network, c, owner.context));
+      }
+    }
+    if (searchIn == null) return;
     final places = owner._places();
     final commands = owner._actions(list, typed: true);
     final settings = places.firstWhere((r) => r.id == 'go:settings');
@@ -209,34 +367,36 @@ class _PaletteIndex {
       settings,
       ...commands.skip(1),
       ...places.where((r) => r != settings),
-      if (myFilesHere()) PaletteRow(CommandDescriptor(id: 'go:files', label: 'My files'.t), () => openMyFiles(owner.context), icon: Lucide.folder),
+      if (myFilesHere())
+        PaletteRow(
+          CommandDescriptor(id: 'go:files', label: 'My files'.t),
+          () => openMyFiles(owner.context),
+          icon: Lucide.folder,
+        ),
     ];
     actions.addAll(all.map(_Hit.destination));
-    final ids = <String>{};
-    for (final row in owner._people(list, const [], limit: false)) {
-      if (ids.add(row.id)) destinations.add(_Hit.destination(row));
-    }
-    for (final network in Inbox.instance.ready) {
-      for (final c in network.shownChats) {
-        destinations.add(_Hit.inbox(network, c, owner.context));
-      }
-    }
     final shell = owner._shell;
     final seed = shell.paneShowing == 'circle' ? openCircleSpaceSeed.value : null;
-    final current = destinations.where((h) => seed != null
-        ? h.row.channel?.seed == seed
-        : shell.thread != null && h.row.conversation?.id == shell.thread).firstOrNull;
+    final current = destinations
+        .where((h) => seed != null ? h.row.channel?.seed == seed : shell.thread != null && h.row.conversation?.id == shell.thread)
+        .firstOrNull;
     if (current != null) {
       final row = PaletteRow(
-        CommandDescriptor(id: 'do:search-current', label: seed == null ? 'Search this chat'.t : 'Search this space'.t, detail: current.title),
+        CommandDescriptor(
+          id: 'do:search-current',
+          label: seed == null ? 'Search this chat'.t : 'Search this space'.t,
+          detail: current.title,
+        ),
         () => unawaited(searchIn(current)),
         icon: Lucide.search,
       );
       actions.insert(2, _Hit.destination(row));
     }
-    recent.addAll(destinations.where((h) => h.date != null));
-    recent.sort((a, b) => b.date!.compareTo(a.date!));
-    if (recent.length > 4) recent.length = 4;
+    final top = BestMatches<_Hit>(4, (a, b) => b.date!.compareTo(a.date!));
+    for (final entry in destinations) {
+      if (entry.date != null) top.add(entry);
+    }
+    recent.addAll(top.items);
     if (recent.length < 4) {
       recent.addAll(destinations.where((h) => h.date == null).take(4 - recent.length));
     }
@@ -244,11 +404,28 @@ class _PaletteIndex {
 
   void _file(VoiceChannel channel, SpaceFile f, String source, {required bool fromChat, _Hit? parent}) {
     final id = 'file:${channel.seed}:${f.id}';
-    _files.putIfAbsent(id, () => _Hit.storedFile(owner.context, channel, f, source, fromChat: fromChat, parent: parent));
+    if (_files.containsKey(id) || after != null && f.when.millisecondsSinceEpoch <= after!) return;
+    final hit = _Hit.storedFile(owner.context, channel, f, source, fromChat: fromChat, parent: parent);
+    _files[id] = hit;
+    _record(hit);
   }
 
-  void _message(_Hit source, String body, DateTime date, {String? key, String by = '', bool draft = false}) {
-    if (body.trim().isEmpty) return;
+  void _message(
+    _Hit source,
+    String body,
+    DateTime date, {
+    String? key,
+    String by = '',
+    bool draft = false,
+    String authorId = '',
+    bool unread = false,
+    bool attachment = false,
+    bool image = false,
+    String filenames = '',
+    bool eligible = true,
+  }) {
+    if (after != null && date.millisecondsSinceEpoch <= after!) return;
+    if (body.trim().isEmpty && !attachment) return;
     final row = source.row;
     final channel = row.channel;
     final id = 'msg:${row.id}:${key ?? (draft ? 'draft' : 'latest')}';
@@ -258,28 +435,58 @@ class _PaletteIndex {
         _file(FileCard.channelOf(card.seed), f, source.title, fromChat: true, parent: source);
       }
     }
-    final text = FileCard.preview(body);
-    final command = PaletteRow(
-      CommandDescriptor(id: id, label: text, keywords: source.title),
-      () {
-        if (key != null && source.jump != null) return source.jump!(key);
-        if (key != null && source.chat == null) {
-          final chat = channel == null ? Snoozed.text(row.conversation!.id) : Snoozed.space(channel.room);
-          Snoozed.instance.showOnOpen(chat, key);
-        }
-        row.run();
-      },
-      icon: Lucide.messageSquare,
-    );
+    final text = body.trim().isEmpty ? (filenames.isEmpty ? 'File'.t : filenames) : FileCard.preview(body);
+    final command = PaletteRow(CommandDescriptor(id: id, label: text, keywords: [source.title, filenames].join(' ')), () {
+      if (key != null && source.jump != null) return source.jump!(key);
+      if (key != null && source.chat == null) {
+        final chat = channel == null ? Snoozed.text(row.conversation!.id) : Snoozed.space(channel.room);
+        Snoozed.instance.showOnOpen(chat, key);
+      }
+      row.run();
+    }, icon: Lucide.messageSquare);
     final who = draft ? 'Draft'.t : by;
-    _messages[id] = _Hit(command, _Kind.messages, [if (who.isNotEmpty) who, source.title].join(' · '), date: date, by: who, parent: source);
+    final hit = _Hit(
+      command,
+      _Kind.messages,
+      [if (who.isNotEmpty && who != source.title) who, source.title].join(' · '),
+      date: date,
+      by: who,
+      parent: source,
+      authorId: authorId,
+      unread: unread,
+      attachment: attachment || card != null,
+      image: image || (card?.files.any((f) => f.kind == FileKind.image) ?? false),
+      // Phone previews have no message key. Use the same text and timestamp
+      // identity in a scoped thread, even after the next message arrives.
+      draft: draft,
+      eligible: eligible,
+      stampKey: row.conversation == null ? key : null,
+    );
+    if (_messages.containsKey(id)) invalidate();
+    _messages[id] = hit;
+    _record(hit);
   }
 
   void addThread(_Hit source, List<Message> messages) {
     if (messages.isEmpty) return;
+    invalidate();
     _messages.remove('msg:${source.id}:latest');
     for (final m in messages) {
-      _message(source, m.body, m.date, key: m.key, by: m.outgoing ? 'You'.t : '');
+      final chat = source.row.conversation!;
+      final person = chat.group ? chat.people.where((p) => p.address == m.address).firstOrNull : chat.people.firstOrNull;
+      _message(
+        source,
+        m.body,
+        m.date,
+        key: m.key,
+        by: m.outgoing ? 'You'.t : person?.label ?? m.address,
+        authorId: m.outgoing ? 'self' : person?.address ?? m.address,
+        unread: !m.read && !m.outgoing,
+        attachment: m.attachments.isNotEmpty,
+        image: m.attachments.any((a) => a.isImage),
+        filenames: m.attachments.map((a) => a.name ?? '').join(' '),
+        eligible: m.notice == null && m.missing == null,
+      );
     }
   }
 
@@ -296,21 +503,81 @@ class _PaletteIndex {
     if (scoped) _indexed.add(h.id);
     final c = h.row.conversation, space = h.row.channel, chat = h.chat;
     if (c != null) {
-      _message(h, c.snippet, c.date);
+      // A read snippet does not tell us whether it was sent or received.
+      final from = c.unread && !c.group ? c.people.firstOrNull : null;
+      _message(h, c.snippet, c.date, unread: c.unread, by: from?.label ?? '', authorId: from?.address ?? '');
       if (c.draft != null) _message(h, c.draft!, c.date, draft: true);
     } else if (chat != null) {
       final history = h.network!.shownMessages(chat.id);
-      if (history.isEmpty) _message(h, chat.snippet, chat.date);
-      for (final m in history.reversed.take(scoped ? 200 : 30)) {
-        _message(h, m.shownText, m.date, by: m.mine ? 'You'.t : m.sender, key: m.id);
+      if (history.isEmpty) {
+        _message(
+          h,
+          chat.snippet,
+          chat.date,
+          unread: chat.unread > 0,
+          by: chat.lastFromMe
+              ? 'You'.t
+              : chat.group
+              ? ''
+              : chat.title,
+          authorId: chat.lastFromMe
+              ? 'self'
+              : chat.group
+              ? ''
+              : chat.id,
+        );
+      }
+      var unread = chat.unread;
+      for (final m in history.reversed.take(scoped || deep ? 200 : 30)) {
+        _message(
+          h,
+          m.shownText,
+          m.date,
+          by: m.mine
+              ? 'You'.t
+              : m.sender.isNotEmpty
+              ? m.sender
+              : chat.group
+              ? ''
+              : chat.title,
+          key: m.id,
+          authorId: m.mine
+              ? 'self'
+              : chat.group
+              ? m.senderId
+              : chat.id,
+          unread: !m.mine && unread-- > 0,
+          attachment: m.media.isNotEmpty,
+          image: m.media.any((a) => a.kind == 'photo' || a.kind == 'sticker'),
+          filenames: m.media.map((a) => a.name ?? '').join(' '),
+          eligible:
+              !m.event &&
+              m.state != 'failed' &&
+              m.state != 'sending' &&
+              !h.network!.isBlocked(chat.id) &&
+              (m.senderId.isEmpty || !h.network!.isBlocked(m.senderId)),
+        );
       }
     } else if (space != null) {
       if (space.kind == SpaceKind.files) {
         _folder(space, h);
         return;
       }
-      for (final m in Voice.instance.messagesIn(space).reversed.take(scoped ? 300 : 30)) {
-        _message(h, m.summary, DateTime.fromMillisecondsSinceEpoch(m.at), key: m.id, by: m.name);
+      final me = Voice.instance.heldHangout(space)?.me ?? Net.instance.id;
+      for (final m in Voice.instance.messagesIn(space).reversed.take(scoped || deep ? 300 : 30)) {
+        _message(
+          h,
+          m.summary,
+          DateTime.fromMillisecondsSinceEpoch(m.at),
+          key: m.id,
+          by: m.from == me ? 'You'.t : m.name,
+          authorId: m.from == me ? 'self' : m.from,
+          unread: m.from != me && m.at > (_marks[space.seed] ?? 0),
+          attachment: m.files.isNotEmpty,
+          image: m.files.any((f) => f.kind == FileKind.image),
+          filenames: m.files.map((f) => f.name).join(' '),
+          eligible: !Buddies.instance.isBlocked(m.from),
+        );
         for (final f in m.files) {
           _file(space, f, space.name, fromChat: true, parent: h);
         }
@@ -322,63 +589,210 @@ class _PaletteIndex {
 
   Iterable<_Hit> _contacts() sync* {
     if (owner._contacts.isEmpty || owner._contactsFor != owner._query) return;
-    final taken = <String>{for (final h in destinations) ...[
-      if (h.row.person != null) h.row.person!.address,
-      for (final p in h.row.conversation?.people ?? const <Person>[]) p.address,
-    ]};
+    final taken = <String>{
+      for (final h in destinations) ...[
+        if (h.row.person != null) h.row.person!.address,
+        for (final p in h.row.conversation?.people ?? const <Person>[]) p.address,
+      ],
+    };
     for (final contact in owner._contacts.take(CommandPalette.contactsMost)) {
       final p = Person.from(contact);
       if (p.address.isEmpty || !taken.add(p.address)) continue;
-      yield _Hit.destination(PaletteRow(CommandDescriptor(id: 'person:${p.address}', label: p.label), () => unawaited(owner._write(p)), person: p));
+      yield _Hit.destination(
+        PaletteRow(
+          CommandDescriptor(id: 'person:${p.address}', label: p.label),
+          () => unawaited(owner._write(p)),
+          person: p,
+        ),
+      );
     }
   }
 
-  List<_Hit> find(_Kind kind, String typed, _Hit? scope) {
+  int _at = 0;
+  bool get scanning => _backlog != null || (!_scanned && _at > 0);
+  _Hit? _scope;
+  void resetContent({bool older = false}) {
+    _scope = null;
+    _files.clear();
+    _messages.clear();
+    _indexed.clear();
+    _resolved.clear();
+    generation++;
+    resolving = resolved = false;
+    _at = 0;
+    _scanned = false;
+    deep = older;
+    invalidate();
+  }
+
+  /// Return control between short batches. Only explicitly opening an SMS
+  /// thread may read it. Broad searches stay within the local listings.
+  void prepare(_Hit? scope) {
+    if (scope?.results != null) return;
+    if (scope != _scope) {
+      resetContent(older: deep);
+      _scope = scope;
+    }
+    if (_backlog != null) {
+      _drain();
+      return;
+    }
+    if (scope != null) {
+      _index(scope, scoped: true);
+      return;
+    }
+    if (_scanned) return;
+    final watch = Stopwatch()..start();
+    do {
+      if (_at >= destinations.length) {
+        _scanned = true;
+        break;
+      }
+      _index(destinations[_at++]);
+    } while (watch.elapsedMicroseconds < 2600);
+  }
+
+  Iterable<_Hit> get content => _messages.values.followedBy(_files.values);
+  static final _link = RegExp(r'(?:https?://|www\.)\S+', caseSensitive: false);
+
+  String networkId(_Hit? source) {
+    final c = source?.row.conversation;
+    final sms = c != null && c.groupId == null && !c.people.any((p) => p.address.startsWith('@'));
+    return source?.network?.id ?? (sms ? 'sms' : 'uplink');
+  }
+
+  FilterValue sender(_Hit? source, String address, String label) {
+    final network = networkId(source);
+    final id = _senders.putIfAbsent((network, source?.account, address), () => paletteId([network, source?.account, address]));
+    return FilterValue(Facet.from, id, label);
+  }
+
+  Iterable<FilterValue> metadata(_Hit h, DateTime now) sync* {
+    final source = h.parent;
+    final c = source?.row.conversation, chat = source?.chat, n = source?.network;
+    final network = networkId(source);
+    final sms = network == 'sms';
+    yield FilterValue(Facet.network, network, n?.name ?? (sms ? 'SMS' : 'Uplink'));
+    if (source != null) {
+      yield FilterValue(Facet.place, source.placeId, source.title);
+      final list = ConversationsScreen.live;
+      final category = c != null
+          ? list?.searchSection(c.id)
+          : chat != null
+          ? list?.chatSection('$network:${chat.id}')
+          : null;
+      if (category != null) yield FilterValue(Facet.tag, 'auto:${category.id}', category.section.label.t);
+    }
+    if (h.by.isNotEmpty && h.authorId.isNotEmpty) {
+      yield h.authorId == 'self' ? selfValue : sender(source, h.authorId, h.by);
+    }
+    if (h.date != null) yield* dateFilters(h.date!, now);
+    if (h.attachment) yield withFile;
+    if (h.image) yield withImage;
+    if (_link.hasMatch(h.title)) yield withLink;
+    if (h.file == null) {
+      yield h.draft
+          ? draftValue
+          : h.unread
+          ? unreadValue
+          : readValue;
+    }
+    if (library.tags.isNotEmpty) {
+      for (final label in library.tags[h.ref] ?? const <String>{}) {
+        yield FilterValue.personal(label);
+      }
+    }
+  }
+
+  FacetIndex<_Hit> get facets {
+    ensureFacets();
+    return _facets!;
+  }
+
+  Iterable<FilterValue> options(Facet key) => <FilterValue>{
+    ...fixedFilters.where((v) => v.field == key),
+    if (key == Facet.tag) ...library.tagNames.map(FilterValue.personal),
+    ...facets.options(key),
+  };
+
+  bool available(_Hit h) => h.canKeep && visible(h);
+
+  bool visible(_Hit h) {
+    final source = h.parent ?? h, list = ConversationsScreen.live;
+    if (source.network != null && ((source.network!.account ?? '') != source.account || source.network!.isBlocked(source.chat!.id))) {
+      return false;
+    }
+    final c = source.row.conversation, chat = source.chat;
+    if (c != null && list != null && list.hiddenSection(list.searchSection(c.id))) return false;
+    if (chat != null && list != null && list.hiddenSection(list.chatSection('${chat.network}:${chat.id}'))) return false;
+    return c?.blocked != true;
+  }
+
+  Iterable<_Hit> matches(SearchSpec spec) sync* {
+    final query = fold(spec.text.trim());
+    final terms = CommandPaletteState._termsOf(query);
+    final pool = spec.filters.isEmpty ? content : facets.matching(spec.filters);
+    for (final h in pool) {
+      if (spec.kind != 'all' && spec.kind != h.kind.name) continue;
+      if (spec.scope != null && spec.scope != h.parent?.placeId) continue;
+      if (h.rank(query, terms) >= 0 && available(h)) yield h;
+    }
+  }
+
+  late final _settings = (owner._pages ??= owner._settingsPages()).map(_Hit.destination).toList();
+  List<_Hit> find(
+    _Kind kind,
+    String typed,
+    _Hit? scope, {
+    Set<FilterValue> filters = const {},
+    List<_Hit> extra = const [],
+    Set<String>? refs,
+  }) {
     final query = fold(typed.trim());
     final terms = CommandPaletteState._termsOf(query);
-    if (kind == _Kind.all && query.isEmpty && scope == null) return [...recent, ...actions];
-    final pool = <_Hit>[];
-    if (scope == null) {
-      if (kind == _Kind.all || kind == _Kind.people || kind == _Kind.spaces) {
-        pool.addAll(destinations);
-        pool.addAll(_contacts());
-      }
-      if (kind == _Kind.plugins || kind == _Kind.all) pool.addAll(plugins);
-      if (kind == _Kind.actions || kind == _Kind.all) {
-        pool.addAll(actions);
-        pool.addAll((owner._pages ??= owner._settingsPages()).map(_Hit.destination));
-      }
+    final filtered = filters.isNotEmpty || refs != null;
+    if (!filtered && kind == _Kind.all && query.isEmpty && scope == null) return [...recent, ...extra, ...actions];
+    final pools = <Iterable<_Hit>>[];
+    if (!filtered && scope == null) {
+      if (kind == _Kind.all || kind == _Kind.people || kind == _Kind.spaces) pools.addAll([destinations, _contacts()]);
+      if (kind == _Kind.plugins || kind == _Kind.all) pools.add(plugins);
+      if (kind == _Kind.actions || kind == _Kind.all) pools.addAll([extra, actions, _settings]);
     }
     if (scope?.local case final local?) {
-      pool.addAll(local);
-    } else if (scope != null) {
-      _index(scope, scoped: true);
-    } else if (!_scanned && (kind == _Kind.messages || kind == _Kind.files || (kind == _Kind.all && query.length >= CommandPalette.messagesFrom))) {
-      for (final h in destinations) {
-        _index(h);
+      pools.add(local);
+    } else {
+      if (scope != null ||
+          filtered ||
+          kind == _Kind.messages ||
+          kind == _Kind.files ||
+          (kind == _Kind.all && query.length >= CommandPalette.messagesFrom)) {
+        prepare(scope);
+      } else if (_scope != null) {
+        resetContent(older: deep);
       }
-      _scanned = true;
+      if (filters.isNotEmpty) {
+        pools.add(facets.matching(filters));
+      } else {
+        if (kind == _Kind.messages || kind == _Kind.all) pools.add(_messages.values);
+        if (kind == _Kind.files || kind == _Kind.all) pools.add(_files.values);
+      }
     }
-    if (scope?.results == null) {
-      if (kind == _Kind.messages || kind == _Kind.all) pool.addAll(_messages.values);
-      if (kind == _Kind.files || kind == _Kind.all) pool.addAll(_files.values);
-    }
-
-    final ranked = <_Hit, int>{};
-    for (final hit in pool) {
-      if (kind != _Kind.all && kind != hit.kind || scope != null && hit.parent?.id != scope.id) continue;
-      final rank = hit.rank(query, terms);
-      if (rank >= 0) ranked[hit] = rank;
-    }
-    final result = ranked.keys.toList();
-    result.sort((a, b) {
-      final rank = ranked[b]!.compareTo(ranked[a]!);
-      if (rank != 0) return rank;
+    final top = BestMatches<(_Hit, int)>(CommandPalette.peopleMost, (x, y) {
+      final a = x.$1, b = y.$1;
+      if (x.$2 != y.$2) return y.$2.compareTo(x.$2);
       if (a.kind != b.kind) return a.kind.index.compareTo(b.kind.index);
       final time = (b.date?.millisecondsSinceEpoch ?? 0).compareTo(a.date?.millisecondsSinceEpoch ?? 0);
-      if (time != 0) return time;
-      return a.title.compareTo(b.title);
+      return time != 0 ? time : a.title.compareTo(b.title);
     });
-    return result.take(CommandPalette.peopleMost).toList();
+    for (final pool in pools) {
+      for (final hit in pool) {
+        if (kind != _Kind.all && kind != hit.kind || scope != null && hit.parent?.id != scope.id) continue;
+        if (refs != null && (!refs.contains(hit.ref) || !available(hit))) continue;
+        final rank = hit.rank(query, terms);
+        if (rank >= 0) top.add((hit, rank));
+      }
+    }
+    total = top.total;
+    return [for (final item in top.items) item.$1];
   }
 }

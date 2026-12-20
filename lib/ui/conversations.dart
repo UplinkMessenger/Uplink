@@ -135,6 +135,8 @@ class ConversationsScreen extends StatefulWidget {
   /// in the order shown, all of them, opening one, and Mark all as read. Null while there is none; never the
   /// Archived page.
   static ConversationList? live;
+  // The palette only observes this while open or running a saved rule.
+  static final searchChanges = ValueNotifier<int>(0);
 
   @override
   State<ConversationsScreen> createState() => _ConversationsScreenState();
@@ -148,6 +150,10 @@ abstract class ConversationList {
 
   /// Every conversation not archived, of every tab.
   List<Conversation> get every;
+  bool get searchReady;
+  PluginSection? searchSection(int thread);
+  PluginSection? chatSection(String key);
+  bool hiddenSection(PluginSection? section);
 
   void openConversation(Conversation c);
 
@@ -204,6 +210,20 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// The conversations of texts in the order they are drawn: what the keys that step through them go by.
   @override
   List<Conversation> get order => _drawn.isEmpty ? _shown : [for (final r in _drawn) if (r is Conversation) r];
+
+  @override
+  bool get searchReady => _feed.items != null && !_feed.more;
+
+  @override
+  PluginSection? searchSection(int thread) => _plugins.sectionOfText(thread);
+
+  @override
+  PluginSection? chatSection(String key) => _plugins.sectionOfChat(key);
+
+  @override
+  bool hiddenSection(PluginSection? section) => section == null
+      ? !_plugins.othersShown()
+      : section.section.filter && !_plugins.shown(section);
 
   @override
   List<Conversation> get every => [for (final c in _all ?? const <Conversation>[]) if (!c.archived) c];
@@ -336,6 +356,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   // section's rows look, and what fills the list's slots. All of it is asked of [_plugins]; none of it is decided here.
   late final ListPlugins _plugins = ListPlugins(
     changed: () {
+      if (mounted && !widget.archived) ConversationsScreen.searchChanges.value++;
       if (mounted) setState(() {});
     },
     open: (thread) {
@@ -363,7 +384,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   void _fed() {
     if (!mounted) return;
     final items = _feed.items ?? const <Conversation>[];
-    if (!widget.archived) ChatMapWarmup.instance.textRows(items);
+    if (!widget.archived) {
+      ChatMapWarmup.instance.textRows(items);
+      ConversationsScreen.searchChanges.value++;
+    }
     final whole = _feed.whole != _wholeSeen;
     _wholeSeen = _feed.whole;
     setState(() {

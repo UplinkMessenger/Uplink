@@ -18,36 +18,72 @@ class _CommandPreviewState extends State<_CommandPreview> {
   final _scroll = ScrollController();
   final _keys = <String, GlobalKey>{};
   final _history = <int, Future<List<Message>>>{};
-  late final _index = _PaletteIndex(widget.owner);
+  late _PaletteIndex _index;
+  late final _library = widget.owner._tasks.library;
+  late final _updates = _sources();
+  Timer? _batch, _reload;
+  final _active = <FilterValue>{};
+  final _examples = <String, List<_Hit>>{};
+  ParsedSearch? _parsed;
+  _Panel? _panel;
+  Facet? _picker;
+  String _base = '';
+  String _error = '';
+  SavedSearch? _editing;
+  _Hit? _tagging;
+  SearchEffect? _collection;
+  String get _plain => _parsed?.text ?? _raw;
+  Set<FilterValue> get _chosen => {..._active, ...?_parsed?.filters};
+  bool get _advanced => _scope?.results == null && (_kind == _Kind.all || _kind == _Kind.messages || _kind == _Kind.files);
+  bool get _choosing => _panel != null || _parsed?.pending != null;
+  SearchSpec get _spec => SearchSpec(_plain, _chosen, kind: _kind.name, scope: _scope?.placeId, deep: _index.deep);
+  String get _raw {
+    if (_panel != null) return _base;
+    return _original;
+  }
+
   final _opener = FocusManager.instance.primaryFocus;
   _Kind _filter = _Kind.all;
   _Hit? _scope;
   _Hit? _filesScope;
   List<_Hit> _hits = const [];
   int _cursor = -1;
-  bool _waiting = false, _driveAsked = false, _driveLoading = false;
+  bool _waiting = false, _driveLoading = false;
+  Future<VoiceChannel?>? _drive;
+  (_PaletteIndex, int)? _driveFor;
   String? _problem;
   _Hit? get _selected => _cursor < 0 ? null : _hits[_cursor];
-  String get _query {
+  String get _query => _choosing ? '' : _plain;
+  String get _original {
     final text = _text.text.trim();
     if (_scope?.results == null) return text.replaceFirst(RegExp(r'^[@#>]\s*'), '');
     return _kind == _Kind.people ? text.replaceFirst(RegExp(r'^@\s*'), '') : text;
   }
+
   String get _kindLabel => _scope?.results != null && _kind == _Kind.people ? 'Members'.t : _kind.label.t;
-  _Kind? get _prefix => _scope?.results != null ? null : switch (_text.text.trimLeft().characters.firstOrNull) {
-    '@' => _Kind.people,
-    '#' => _Kind.spaces,
-    '>' => _Kind.actions,
-    _ => null,
-  };
+  _Kind? get _prefix => _panel != null || _scope?.results != null
+      ? null
+      : switch (_text.text.trimLeft().characters.firstOrNull) {
+          '@' => _Kind.people,
+          '#' => _Kind.spaces,
+          '>' => _Kind.actions,
+          _ => null,
+        };
   _Kind get _kind => _prefix ?? _filter;
-  bool get _home => _kind == _Kind.all && _scope == null && _query.isEmpty;
+  bool get _home => !_choosing && _collection == null && _chosen.isEmpty && _kind == _Kind.all && _scope == null && _query.isEmpty;
 
   @override
   void initState() {
     super.initState();
-    _index.load(_searchIn);
-    final source = widget.owner.widget.search?._source;
+    _index = _PaletteIndex(widget.owner)..load(_searchIn);
+    _updates.addListener(_sourceChanged);
+    _library.addListener(_libraryChanged);
+    var source = widget.owner.widget.search?._source;
+    if (source?.id == 'quick:digest') {
+      _collection = SearchEffect.digest;
+      _index.deep = true;
+      source = null;
+    }
     if (source != null && source.results != null) {
       _scope = source;
       _filter = source.kind;
@@ -70,12 +106,107 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   @override
   void dispose() {
+    _updates.removeListener(_sourceChanged);
+    _library.removeListener(_libraryChanged);
+    _batch?.cancel();
+    _reload?.cancel();
     FocusManager.instance.removeEarlyKeyEventHandler(_key);
     _focus.dispose();
     _field.dispose();
     _text.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _redraw({bool keep = false}) => setState(() => _refresh(keep: keep));
+
+  void _sourceChanged() {
+    if (_reload?.isActive ?? false) return;
+    _reload = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted || _scope?.results != null) return;
+      final scope = _scope;
+      final next = _PaletteIndex(widget.owner)
+        ..load(_searchIn)
+        ..deep = _index.deep;
+      if (scope == null) {
+        _index = next;
+        _history.clear();
+      } else {
+        final source = next.destinations.where((h) => h.id == scope.id && h.placeId == scope.placeId).firstOrNull;
+        if (source == null) {
+          // An explicitly opened archived thread is absent from the global list.
+          if (!(_scope?.row.conversation?.archived ?? false)) {
+            _close();
+            return;
+          }
+        } else if (scope.row.conversation == null) {
+          _scope = source..jump = scope.jump;
+          _index = next;
+        } else if (!_waiting && (source.date != scope.date || source.row.conversation!.unread != scope.row.conversation!.unread)) {
+          _scope = source..jump = scope.jump;
+          _index = next;
+          _history.remove(source.row.conversation!.id);
+          unawaited(_loadThread(source, localOnly: true));
+        } else {
+          _index.invalidate();
+        }
+      }
+      _redraw(keep: true);
+    });
+  }
+
+  void _libraryChanged() {
+    _index.invalidate();
+    _index.resolved = false;
+    if (mounted) _redraw(keep: true);
+  }
+
+  // Personal tags and collections can outlive the latest phone snippet.
+  // Query only explicitly saved threads, and only from the on-device cache.
+  void _restoreKept() {
+    final index = _index;
+    if (_scope != null || index.scanning || index.resolving || index.resolved || _library.threads.isEmpty) return;
+    if (_collection == null &&
+        _parsed?.pending != Facet.tag &&
+        !(_panel == _Panel.picker && _picker == Facet.tag) &&
+        !_chosen.any((v) => v.field == Facet.tag && v.id.startsWith('own:'))) {
+      return;
+    }
+    final missing = index.missingThreads(_library.threads.keys.toSet()).toList();
+    index.resolved = true;
+    if (missing.isEmpty) return;
+    index.resolving = true;
+    final version = index.generation;
+    bool current() => mounted && _index == index && version == index.generation && _library == widget.owner._tasks.library;
+    unawaited(() async {
+      for (final h in missing) {
+        if (!current()) return;
+        try {
+          final messages = await Sms.instance.messages(h.row.conversation!.id, localOnly: true);
+          if (!current()) return;
+          index.restoreKept(h, messages);
+        } catch (_) {
+          // A removed or unavailable thread contributes no visible content.
+        }
+      }
+      if (current()) {
+        index.resolving = false;
+        _redraw(keep: true);
+      }
+    }());
+  }
+
+  void _continueScan() {
+    if (!_index.scanning || (_batch?.isActive ?? false)) return;
+    _batch = Timer(const Duration(milliseconds: 4), () {
+      if (!mounted || !_index.scanning) return;
+      _index.prepare(_scope);
+      if (_index.scanning) {
+        _continueScan();
+      } else {
+        _redraw(keep: true);
+      }
+    });
   }
 
   void _close() {
@@ -86,6 +217,11 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   void _run(_Hit? hit) {
     if (hit == null || !hit.enabled) return;
+    if (_library != widget.owner._tasks.library || _profile != widget.owner._tasks._bound) return;
+    if (hit.id.startsWith('quick:')) {
+      hit.row.run();
+      return;
+    }
     if (hit.id == 'key:search') {
       _reset();
       return;
@@ -96,74 +232,140 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   void _refresh({bool keep = false}) {
     final before = keep ? _selected?.id : null;
-    _hits = _index.find(_kind, _query, _scope);
+    _examples.clear();
+    _hits = _results();
+    _restoreKept();
+    _continueScan();
+    final visible = _hits.map((hit) => hit.id).toSet();
+    _keys.removeWhere((id, _) => !visible.contains(id));
     widget.owner._rows = {for (final hit in _hits) hit.id: hit.row};
     _cursor = before == null ? -1 : _hits.indexWhere((h) => h.id == before && h.enabled);
     if (_cursor < 0) _cursor = _hits.indexWhere((h) => h.enabled);
     if (!keep && _scroll.hasClients) _scroll.jumpTo(0);
-    if (!_driveAsked && _scope == null && (_kind == _Kind.files || (_kind == _Kind.all && _query.length >= 2)) && myFilesHere()) {
-      _driveAsked = _driveLoading = true;
-      unawaited(_loadDrive());
+    final token = (_index, _index.generation);
+    if (_driveFor != token) _driveLoading = false;
+    if (_driveFor != token &&
+        _scope == null &&
+        (_kind == _Kind.files ||
+            (_kind == _Kind.all &&
+                (_plain.length >= 2 ||
+                    _chosen.isNotEmpty ||
+                    _collection != null ||
+                    _panel == _Panel.picker ||
+                    _parsed?.pending != null))) &&
+        myFilesHere()) {
+      _driveFor = token;
+      _driveLoading = true;
+      unawaited(_loadDrive(token));
     }
   }
 
-  Future<void> _loadDrive() async {
+  Future<void> _loadDrive((_PaletteIndex, int) token) async {
+    bool current() => mounted && token == (_index, _index.generation) && _scope == null && _library == widget.owner._tasks.library;
     try {
-      final drive = await Drive.mine();
-      if (mounted && drive != null) {
-        _index.addDrive(drive);
-        _refresh(keep: true);
-      }
+      final drive = await (_drive ??= Drive.mine());
+      if (current() && drive != null) _index.addDrive(drive);
     } catch (_) {
       // The personal drive may be unavailable while disconnected.
     } finally {
-      if (mounted) setState(() => _driveLoading = false);
+      if (current()) {
+        _driveLoading = false;
+        _redraw(keep: true);
+      }
     }
   }
 
   void _change() {
+    if (_panel != null) {
+      _error = '';
+      _redraw();
+      return;
+    }
     if (_prefix != null) {
+      _active.clear();
+      _collection = null;
       _scope = null;
       _waiting = false;
       _problem = null;
       _filter = _Kind.all;
     }
-    widget.owner._typed(_query, contacts: _scope == null && (_kind == _Kind.all || _kind == _Kind.people));
-    setState(() => _refresh());
+    _redraw();
+    widget.owner._typed(
+      _query,
+      contacts: !_choosing && _chosen.isEmpty && _collection == null && _scope == null && (_kind == _Kind.all || _kind == _Kind.people),
+    );
   }
 
   void _filterBy(_Kind kind) {
-    if (_prefix != null) _text.value = TextEditingValue(text: _query, selection: TextSelection.collapsed(offset: _query.length));
+    if (_prefix != null) {
+      _text.value = TextEditingValue(
+        text: _query,
+        selection: TextSelection.collapsed(offset: _query.length),
+      );
+    }
     _filter = kind;
+    if (!_advanced) {
+      _active.clear();
+      _collection = null;
+    }
     _change();
     _field.requestFocus();
   }
 
   void _reset({bool clear = true}) {
-    final query = _query;
+    final query = _plain;
+    _panel = null;
+    _parsed = null;
+    _active.clear();
+    _collection = null;
+    _index.resetContent();
     _scope = null;
     _filesScope = null;
     _problem = null;
     _waiting = false;
     final text = clear ? '' : query;
-    _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    _text.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
     _filterBy(_Kind.all);
   }
 
-  Future<void> _searchIn(_Hit hit) async {
+  Future<void> _searchIn(_Hit hit, {SearchSpec? restore}) async {
     final circle = hit.row.circle;
     if (circle != null && hit.row.channel == null) {
       hit = ChatSearch.members(widget.owner.context, circle)._source;
     }
     final c = hit.row.conversation;
-    _text.clear();
+    _panel = null;
+    _parsed = null;
+    _collection = null;
+    _active
+      ..clear()
+      ..addAll(restore?.filters ?? const []);
+    _setText(restore?.text ?? '');
     _scope = hit;
     _problem = null;
     _waiting = c != null;
-    _filterBy(hit.results != null ? hit.kind : hit.row.channel?.kind == SpaceKind.files ? _Kind.files : _Kind.messages);
-    if (c == null) return;
+    _filterBy(
+      restore != null
+          ? _Kind.values.byName(restore.kind)
+          : hit.results != null
+          ? hit.kind
+          : hit.row.channel?.kind == SpaceKind.files
+          ? _Kind.files
+          : _Kind.messages,
+    );
+    if (c != null) await _loadThread(hit);
+  }
+
+  Future<void> _loadThread(_Hit hit, {bool localOnly = false}) async {
+    final c = hit.row.conversation!;
+    _waiting = true;
     try {
-      final messages = await _history.putIfAbsent(c.id, () => Sms.instance.messages(c.id));
+      final messages = localOnly
+          ? await Sms.instance.messages(c.id, localOnly: true)
+          : await _history.putIfAbsent(c.id, () => Sms.instance.messages(c.id));
       if (!mounted || _scope != hit) return;
       _index.addThread(hit, messages);
     } catch (_) {
@@ -203,10 +405,17 @@ class _CommandPreviewState extends State<_CommandPreview> {
     if (menuKey(e) && _selected != null && _selected!.kind != _Kind.actions && _selected!.enabled) {
       final row = _keys[_selected!.id]?.currentContext?.findRenderObject();
       if (row is RenderBox) RightClick.openAt(row.localToGlobal(row.size.bottomLeft(Offset.zero)), () => _menu(_selected!), keyboard: true);
+    } else if (k == LogicalKeyboardKey.escape && _choosing) {
+      _backPanel();
     } else if (k == LogicalKeyboardKey.escape || Keys.instance.commandFor(e, typing: true) == KeyCommand.quickSwitch) {
       _close();
     } else if (!_field.hasFocus) {
       return KeyEventResult.ignored;
+    } else if (k == LogicalKeyboardKey.backspace && _text.text.isEmpty && _choosing) {
+      _backPanel();
+    } else if (k == LogicalKeyboardKey.backspace && _text.text.isEmpty && _active.isNotEmpty) {
+      _active.remove(_active.last);
+      _change();
     } else if (k == LogicalKeyboardKey.backspace && _text.text.isEmpty && _scope != null) {
       _reset();
     } else if (k == LogicalKeyboardKey.arrowDown || k == LogicalKeyboardKey.arrowUp) {
@@ -226,7 +435,9 @@ class _CommandPreviewState extends State<_CommandPreview> {
   @override
   Widget build(BuildContext context) => PopScope<Object?>(
     canPop: false,
-    onPopInvokedWithResult: (popped, _) { if (!popped) _close(); },
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped) _choosing ? _backPanel() : _close();
+    },
     child: OverlayPortal(
       controller: _portal,
       overlayLocation: OverlayChildLocation.rootOverlay,
@@ -237,54 +448,87 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   Widget _overlay(BuildContext context) {
     final t = context.tokens;
-    return BlockSemantics(child: Stack(fit: StackFit.expand, children: [
-      GestureDetector(
-        onTap: _close, behavior: HitTestBehavior.opaque,
-        child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 2.2, sigmaY: 2.2), child: const ColoredBox(color: Color(0x93050507))),
-      ),
-      SafeArea(child: Padding(
-        padding: EdgeInsets.fromLTRB(10, 12, 10, 12 + MediaQuery.viewInsetsOf(context).bottom),
-        child: Align(
-          alignment: const Alignment(0, -.24),
-          child: Semantics(
-            scopesRoute: true, namesRoute: true, explicitChildNodes: true, label: 'Command palette'.t,
-            child: FocusScope(node: _focus, autofocus: true, child: Container(
-              key: const ValueKey('command-preview'), width: 858, height: 553,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: const Color(0xff1b1b1e), borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xff434348)),
-                boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 60, offset: Offset(0, 18))],
-              ),
-              child: LayoutBuilder(builder: (context, box) {
-                final narrow = box.maxWidth < 660;
-                final selected = _selected;
-                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  _input(t, narrow),
-                  if (box.maxHeight > 216) _filters(t),
-                  const _Rule(),
-                  Expanded(child: Flex(
-                    direction: narrow ? Axis.vertical : Axis.horizontal,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(flex: 57, child: _list(t)),
-                      if (selected != null && (!narrow || box.maxHeight >= 400)) ...[
-                        _Rule(vertical: !narrow),
-                        if (narrow)
-                          SizedBox(height: 110, child: _preview(t, selected, true))
-                        else
-                          Expanded(flex: 43, child: _preview(t, selected, false)),
-                      ],
-                    ],
-                  )),
-                  if (box.maxHeight > 190) ...[const _Rule(), _footer(t, box.maxWidth)],
-                ]);
-              }),
-            )),
+    return BlockSemantics(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            onTap: _close,
+            behavior: HitTestBehavior.opaque,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 2.2, sigmaY: 2.2),
+              child: const ColoredBox(color: Color(0x93050507)),
+            ),
           ),
-        ),
-      )),
-    ]));
+          SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(10, 12, 10, 12 + MediaQuery.viewInsetsOf(context).bottom),
+              child: Align(
+                alignment: const Alignment(0, -.24),
+                child: Semantics(
+                  scopesRoute: true,
+                  namesRoute: true,
+                  explicitChildNodes: true,
+                  label: 'Command palette'.t,
+                  child: FocusScope(
+                    node: _focus,
+                    autofocus: true,
+                    child: Container(
+                      key: const ValueKey('command-preview'),
+                      width: 928,
+                      height: 598,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: const Color(0xff1b1b1e),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xff434348)),
+                        boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 60, offset: Offset(0, 18))],
+                      ),
+                      child: LayoutBuilder(
+                        builder: (context, box) {
+                          final narrow = box.maxWidth < 660;
+                          final selected = _selected;
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _input(t, narrow),
+                              if (box.maxHeight > 216 && !_choosing) _filters(t),
+                              if (box.maxHeight > 272 && (_advanced || _choosing)) _quickBar(t, narrow),
+                              const _Rule(),
+                              Expanded(
+                                child: Flex(
+                                  direction: narrow ? Axis.vertical : Axis.horizontal,
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(flex: 57, child: _list(t)),
+                                    if (selected != null && !narrow && selected.id.startsWith('quick:value:')) ...[
+                                      const _Rule(vertical: true),
+                                      Expanded(flex: 43, child: _filterPreview(t, selected)),
+                                    ],
+                                    if (selected != null && !_choosing && (!narrow || box.maxHeight >= 440)) ...[
+                                      _Rule(vertical: !narrow),
+                                      if (narrow)
+                                        SizedBox(height: 110, child: _preview(t, selected, true))
+                                      else
+                                        Expanded(flex: 43, child: _preview(t, selected, false)),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              if (box.maxHeight > 190) ...[const _Rule(), _footer(t, box.maxWidth)],
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _press(String label, VoidCallback run, Widget child, {Key? key, bool selected = false, bool active = false}) =>
@@ -320,40 +564,99 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   Widget _input(Tokens t, bool narrow) {
     final scope = _scope;
-    return SizedBox(height: narrow ? 56 : 65, child: Padding(
-      padding: EdgeInsets.symmetric(horizontal: narrow ? 12 : 21),
-      child: Row(children: [
-        const AppIcon(Lucide.search, size: 21, color: Color(0xffc3c4cb)),
-        const SizedBox(width: 12),
-        if (scope != null && scope.results == null) ...[
-          Flexible(flex: 2, child: _press('Search everywhere'.t, () => _reset(clear: false), Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Flexible(child: _line(t, scope.title, 12, _blue)),
-              const SizedBox(width: 5), const AppIcon(Lucide.x, size: 13, color: _blue),
-            ]),
-          ), active: true, key: const ValueKey('command-scope'))),
-          const SizedBox(width: 8),
-        ],
-        Expanded(flex: 5, child: CupertinoTextField(
-          key: const ValueKey('command-query'), controller: _text, focusNode: _field, autofocus: true,
-          padding: EdgeInsets.zero, decoration: null, style: _style(t, narrow ? 16 : 18),
-          placeholder: _kind == _Kind.plugins ? 'Search plugins'.t
-              : scope == null ? 'Search Uplink or run a command…'.t
-              : scope.results == null ? 'Search here…'.t
-              : _kind == _Kind.people ? 'Search members or roles'.t : 'Search files'.t,
-          placeholderStyle: _style(t, narrow ? 16 : 18, color: _quiet),
-          cursorColor: _blue, autocorrect: false, enableSuggestions: false,
-          onChanged: (_) => _change(), onSubmitted: (_) => _run(_selected), onEditingComplete: () {},
-        )),
-        if (_text.text.isNotEmpty)
-          _press('Clear search'.t, () { _text.clear(); _change(); _field.requestFocus(); }, const Padding(
-            padding: EdgeInsets.all(7), child: AppIcon(Lucide.x, size: 16, color: _quiet),
-          )),
-        const SizedBox(width: 7),
-        _press('Close'.t, _close, _kbd(t, 'esc')),
-      ]),
-    ));
+    return SizedBox(
+      height: narrow ? 56 : 65,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: narrow ? 12 : 21),
+        child: Row(
+          children: [
+            if (_choosing)
+              _press(
+                'Back'.t,
+                _backPanel,
+                const Padding(
+                  padding: EdgeInsets.all(5),
+                  child: AppIcon(Lucide.arrowLeft, size: 19, color: _blue),
+                ),
+                key: const ValueKey('command-back'),
+              )
+            else
+              const AppIcon(Lucide.search, size: 21, color: Color(0xffc3c4cb)),
+            const SizedBox(width: 12),
+            if (!_choosing && scope != null && scope.results == null) ...[
+              Flexible(
+                flex: 2,
+                child: _press(
+                  'Search everywhere'.t,
+                  () => _reset(clear: false),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(child: _line(t, scope.title, 12, _blue)),
+                        const SizedBox(width: 5),
+                        const AppIcon(Lucide.x, size: 13, color: _blue),
+                      ],
+                    ),
+                  ),
+                  active: true,
+                  key: const ValueKey('command-scope'),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              flex: 5,
+              child: CupertinoTextField(
+                key: const ValueKey('command-query'),
+                controller: _text,
+                focusNode: _field,
+                autofocus: true,
+                padding: EdgeInsets.zero,
+                decoration: null,
+                style: _style(t, narrow ? 16 : 18),
+                placeholder: _panel != null
+                    ? _prompt
+                    : _kind == _Kind.plugins
+                    ? 'Search plugins'.t
+                    : scope == null
+                    ? 'Search Uplink or run a command…'.t
+                    : scope.results == null
+                    ? 'Search here…'.t
+                    : _kind == _Kind.people
+                    ? 'Search members or roles'.t
+                    : 'Search files'.t,
+                placeholderStyle: _style(t, narrow ? 16 : 18, color: _quiet),
+                cursorColor: _blue,
+                autocorrect: false,
+                enableSuggestions: false,
+                onChanged: (_) => _change(),
+                onSubmitted: (_) => _run(_selected),
+                onEditingComplete: () {},
+              ),
+            ),
+            if (_text.text.isNotEmpty)
+              _press(
+                'Clear search'.t,
+                () {
+                  _text.clear();
+                  _change();
+                  _field.requestFocus();
+                },
+                const Padding(
+                  padding: EdgeInsets.all(7),
+                  child: AppIcon(Lucide.x, size: 16, color: _quiet),
+                ),
+              ),
+            const SizedBox(width: 7),
+            if (!_choosing && _scope?.results == null)
+              _small(t, 'Saved searches'.t, Lucide.bookmark, () => _showPanel(_Panel.saved), id: 'saved', iconOnly: narrow),
+            _press(_choosing ? 'Back'.t : 'Close'.t, _choosing ? _backPanel : _close, _kbd(t, 'esc')),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _filters(Tokens t) {
@@ -424,41 +727,87 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   Widget _list(Tokens t) {
     if (_hits.isEmpty) {
-      final waiting = _waiting || (_driveLoading && _scope == null && (_kind == _Kind.files || _kind == _Kind.all)) || (_query.length >= CommandPalette.messagesFrom && widget.owner._lookingForPeople && widget.owner._contactsFor != _query);
+      final waiting =
+          _index.scanning ||
+          _index.resolving ||
+          _waiting ||
+          (_driveLoading && _scope == null && (_kind == _Kind.files || _kind == _Kind.all)) ||
+          (_query.length >= CommandPalette.messagesFrom && widget.owner._lookingForPeople && widget.owner._contactsFor != _query);
       if (waiting) {
         return BonedList(
           label: 'Searching…',
           fill: true,
           count: 9,
           padding: const EdgeInsets.fromLTRB(9, 10, 9, 10),
-          row: (context, i) => _result(t, i, _Hit(
-            PaletteRow(CommandDescriptor(id: 'loading-$i', label: boneWords(18, i), group: ''), () {}, icon: Lucide.search),
-            _kind == _Kind.all ? _Kind.people : _kind,
-            boneWords(28, i + 2),
-          )),
+          row: (context, i) => _result(
+            t,
+            i,
+            _Hit(
+              PaletteRow(
+                CommandDescriptor(id: 'loading-$i', label: boneWords(18, i), group: ''),
+                () {},
+                icon: Lucide.search,
+              ),
+              _kind == _Kind.all ? _Kind.people : _kind,
+              boneWords(28, i + 2),
+            ),
+          ),
         );
       }
-      return Center(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const AppIcon(Lucide.search, size: 23, color: _quiet),
-        const SizedBox(height: 12),
-        _line(t, _problem ?? 'Nothing found'.t, 14),
-        Padding(padding: const EdgeInsets.only(top: 10), child: _press('Clear search'.t, _reset,
-          Padding(padding: const EdgeInsets.all(9), child: _line(t, 'Clear search'.t, 13, _blue)))),
-      ])));
+      return Center(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const AppIcon(Lucide.search, size: 23, color: _quiet),
+              const SizedBox(height: 12),
+              _line(
+                t,
+                _problem ??
+                    (_choosing
+                        ? 'No matching options'.t
+                        : _advanced && !_index.deep && _scope == null
+                        ? 'No recent matches'.t
+                        : 'Nothing found'.t),
+                14,
+              ),
+              if (_advanced && !_choosing && _scope == null && !_index.deep && !_index.scanning) _coverage(t, extend: true),
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: _press(
+                  'Clear search'.t,
+                  _reset,
+                  Padding(padding: const EdgeInsets.all(9), child: _line(t, 'Clear search'.t, 13, _blue)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
     }
     return SingleChildScrollView(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(9, 1, 9, 10),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        for (final (i, hit) in _hits.indexed) ...[
-          if (i == 0 || (_home && i == _index.recent.length))
-            Padding(padding: const EdgeInsetsDirectional.fromSTEB(12, 14, 8, 5),
-              child: _line(t, (_home
-                ? (i < _index.recent.length ? 'Recent'.t : 'Quick actions'.t)
-                : (_kind == _Kind.all ? 'Top matches'.t : _kindLabel)).toUpperCase(), 11)),
-          _result(t, i, hit),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, hit) in _hits.indexed) ...[
+            if (!_choosing && (i == 0 || (_home && i == _index.recent.length)))
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(12, 14, 8, 5),
+                child: _line(
+                  t,
+                  (_home
+                          ? (i < _index.recent.length ? 'Recent'.t : 'Quick actions'.t)
+                          : (_kind == _Kind.all ? 'Top matches'.t : _kindLabel))
+                      .toUpperCase(),
+                  11,
+                ),
+              ),
+            _result(t, i, hit),
+          ],
         ],
-      ]),
+      ),
     );
   }
 
@@ -485,17 +834,20 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   void _menu(_Hit hit) {
     final source = hit.parent ?? hit;
-    showChoices(context, choices: [
-      Choice(hit.verb, hit.row.icon ?? Lucide.arrowRight, () => _run(hit)),
-      if (hit.kind == _Kind.messages) copyChoice('Copy text', hit.title),
-      if (hit.file != null) copyChoice('Copy file name', hit.file!.name),
-      if (hit.id.startsWith('folder:')) copyChoice('Copy folder name', hit.title),
-      if (hit.kind == _Kind.people) copyChoice('Copy name', hit.title),
-      if (hit.kind == _Kind.people && hit.chat == null && hit.row.person != null && hit.row.person!.address.isNotEmpty)
-        copyChoice(hit.row.person!.address.startsWith('@') ? 'Copy username' : 'Copy address', hit.row.person!.address),
-      if (source.searchable && source != _scope)
-        Choice('Search here', Lucide.search, () => _searchIn(source)),
-    ]);
+    showChoices(
+      context,
+      choices: [
+        Choice(hit.verb, hit.row.icon ?? Lucide.arrowRight, () => _run(hit)),
+        if (hit.canKeep) Choice('Edit tags'.t, Lucide.tag, () => _editTags(hit)),
+        if (hit.kind == _Kind.messages) copyChoice('Copy text', hit.title),
+        if (hit.file != null) copyChoice('Copy file name', hit.file!.name),
+        if (hit.id.startsWith('folder:')) copyChoice('Copy folder name', hit.title),
+        if (hit.kind == _Kind.people) copyChoice('Copy name', hit.title),
+        if (hit.kind == _Kind.people && hit.chat == null && hit.row.person != null && hit.row.person!.address.isNotEmpty)
+          copyChoice(hit.row.person!.address.startsWith('@') ? 'Copy username' : 'Copy address', hit.row.person!.address),
+        if (source.searchable && source != _scope) Choice('Search here', Lucide.search, () => _searchIn(source)),
+      ],
+    );
   }
 
   Widget _result(Tokens t, int i, _Hit hit) {
@@ -505,45 +857,72 @@ class _CommandPreviewState extends State<_CommandPreview> {
     final label = hit.kind == _Kind.messages ? CommandPaletteState.around(hit.title, _query) : hit.title;
     final start = _query.isEmpty ? -1 : label.toLowerCase().indexOf(_query.toLowerCase());
     final stop = start + _query.length;
-    return MenuTarget(open: hit.enabled && hit.kind != _Kind.actions ? () => _menu(hit) : null,
+    return MenuTarget(
+      open: hit.enabled && hit.kind != _Kind.actions ? () => _menu(hit) : null,
       child: MouseRegion(
-      key: _keys.putIfAbsent(hit.id, GlobalKey.new),
-      onHover: (_) { if (i != _cursor && hit.enabled) setState(() => _cursor = i); },
-      child: GlacierPressable(
-        key: ValueKey('command-hit-${hit.id}'),
-        semanticLabel: '$label, ${hit.detail}',
-        selected: selected, onPressed: hit.enabled ? () => _run(hit) : null,
-        builder: (context, state) => GlacierFocusRing(
-          visible: state.focused, radius: 9,
-          child: Opacity(opacity: hit.enabled ? 1 : .46, child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            constraints: const BoxConstraints(minHeight: 53),
-            decoration: BoxDecoration(color: selected ? const Color(0xff303136) : null, borderRadius: BorderRadius.circular(9)),
-            child: Row(children: [
-              _face(t, hit, 32),
-              const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text.rich(TextSpan(children: [
-                  if (start < 0 || stop > label.length)
-                    TextSpan(text: label)
-                  else ...[
-                    TextSpan(text: label.substring(0, start)),
-                    TextSpan(text: label.substring(start, stop), style: const TextStyle(color: _blue)),
-                    TextSpan(text: label.substring(stop)),
+        key: _keys.putIfAbsent(hit.id, GlobalKey.new),
+        onHover: (_) {
+          if (i != _cursor && hit.enabled) setState(() => _cursor = i);
+        },
+        child: GlacierPressable(
+          key: ValueKey('command-hit-${hit.id}'),
+          semanticLabel: [label, hit.detail, end].where((part) => part.isNotEmpty).join(', '),
+          selected: selected,
+          onPressed: hit.enabled ? () => _run(hit) : null,
+          builder: (context, state) => GlacierFocusRing(
+            visible: state.focused,
+            radius: 9,
+            child: Opacity(
+              opacity: hit.enabled ? 1 : .46,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                constraints: const BoxConstraints(minHeight: 53),
+                decoration: BoxDecoration(color: selected ? const Color(0xff303136) : null, borderRadius: BorderRadius.circular(9)),
+                child: Row(
+                  children: [
+                    _face(t, hit, 32),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                if (start < 0 || stop > label.length)
+                                  TextSpan(text: label)
+                                else ...[
+                                  TextSpan(text: label.substring(0, start)),
+                                  TextSpan(
+                                    text: label.substring(start, stop),
+                                    style: const TextStyle(color: _blue),
+                                  ),
+                                  TextSpan(text: label.substring(stop)),
+                                ],
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _style(t, 14, bold: true),
+                          ),
+                          if (hit.detail.isNotEmpty) _line(t, hit.detail),
+                        ],
+                      ),
+                    ),
+                    if (end.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      ConstrainedBox(constraints: const BoxConstraints(maxWidth: 84), child: _line(t, end, 11.5)),
+                    ],
+                    if (selected) ...[const SizedBox(width: 7), _kbd(t, '↵')] else if (_choosing) const SizedBox(width: 34),
                   ],
-                ]), maxLines: 1, overflow: TextOverflow.ellipsis, style: _style(t, 14, bold: true)),
-                if (hit.detail.isNotEmpty) _line(t, hit.detail),
-              ])),
-              if (end.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                ConstrainedBox(constraints: const BoxConstraints(maxWidth: 84), child: _line(t, end, 11.5)),
-              ],
-              if (selected) ...[const SizedBox(width: 7), _kbd(t, '↵')],
-            ]),
-          )),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
-    ));
+    );
   }
 
   Widget _preview(Tokens t, _Hit hit, bool narrow) {
@@ -556,75 +935,160 @@ class _CommandPreviewState extends State<_CommandPreview> {
     final title = isMessage ? source.title : hit.title;
     final author = last?.name ?? hit.by;
     final date = last != null ? DateTime.fromMillisecondsSinceEpoch(last.at) : hit.date;
-    final stamp = [if (author.isNotEmpty) author, if (date != null && date.millisecondsSinceEpoch > 0) messageWhen(date)].join(' · ');
+    final stamp = [
+      if (author.isNotEmpty && author != title) author,
+      if (date != null && date.millisecondsSinceEpoch > 0) messageWhen(date),
+    ].join(' · ');
     final thumb = hit.file?.thumb;
     final banner = source.results == null && circle != null && (circle.banner != null || circle.manifest.bannerFile != null);
-    final action = _scope != null ? 'Search everywhere'.t : space != null ? 'Search this space'.t
-        : circle != null ? 'Search members'.t : 'Search this chat'.t;
+    final action = _scope != null
+        ? 'Search everywhere'.t
+        : space != null
+        ? 'Search this space'.t
+        : circle != null
+        ? 'Search members'.t
+        : 'Search this chat'.t;
     final related = _scope != null || source.searchable;
     void search() => _scope != null ? _reset(clear: false) : unawaited(_searchIn(source));
-    final heading = Row(children: [
-      if (narrow || (!banner && thumb == null)) ...[_face(t, hit, narrow ? 36 : 45), const SizedBox(width: 12)],
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        Text(title, style: _style(t, narrow ? 15 : 18, bold: true), maxLines: narrow ? 1 : 2, overflow: TextOverflow.ellipsis),
-        if (hit.detail.isNotEmpty) _line(t, isMessage ? stamp : hit.detail),
-      ])),
-      if (narrow && related) _press(action, search, const Padding(padding: EdgeInsets.all(9), child: AppIcon(Lucide.search, size: 17)), key: const ValueKey('command-related')),
-    ]);
-    return MenuTarget(open: hit.enabled && hit.kind != _Kind.actions ? () => _menu(hit) : null, child: ColoredBox(key: const ValueKey('command-detail'), color: const Color(0xff18181b),
-      child: SingleChildScrollView(key: ValueKey(hit.id), primary: false, padding: EdgeInsets.all(narrow ? 12 : 20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (!narrow && (thumb != null || banner)) ...[
-            ClipRRect(borderRadius: BorderRadius.circular(10),
-              child: SizedBox(height: 118, child: thumb != null
-                ? Image.memory(thumb, frameBuilder: SkeletonPicture.localFrame, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.file)))
-                : CircleBanner(circle: circle!))),
-            const SizedBox(height: 16),
-          ],
-          heading,
-          if (note.isNotEmpty || (!isMessage && stamp.isNotEmpty)) ...[
-            if (!narrow) ...[const SizedBox(height: 15), const _Rule(), const SizedBox(height: 14)]
-            else const SizedBox(height: 7),
-            if (!isMessage && stamp.isNotEmpty && !narrow)
-              Padding(padding: const EdgeInsets.only(bottom: 6), child: _line(t, stamp)),
-            if (note.isNotEmpty) Text(note, maxLines: narrow ? 2 : 6, overflow: TextOverflow.ellipsis, style: _style(t, 13, color: const Color(0xffd4d4d9))),
-          ],
-          if (related && !narrow) Padding(padding: const EdgeInsets.only(top: 19), child: _press(action, search, Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const AppIcon(Lucide.search, size: 15, color: _ink), const SizedBox(width: 8),
-              Flexible(child: _line(t, action, 13, _ink)),
-            ]),
-          ), active: true, key: const ValueKey('command-related'))),
-        ]),
+    final heading = Row(
+      children: [
+        if (narrow || (!banner && thumb == null)) ...[_face(t, hit, narrow ? 36 : 45), const SizedBox(width: 12)],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(title, style: _style(t, narrow ? 15 : 18, bold: true), maxLines: narrow ? 1 : 2, overflow: TextOverflow.ellipsis),
+              if (hit.detail.isNotEmpty) _line(t, isMessage ? stamp : hit.detail),
+            ],
+          ),
+        ),
+        if (narrow && related)
+          _press(
+            action,
+            search,
+            const Padding(padding: EdgeInsets.all(9), child: AppIcon(Lucide.search, size: 17)),
+            key: const ValueKey('command-related'),
+          ),
+      ],
+    );
+    return MenuTarget(
+      open: hit.enabled && hit.kind != _Kind.actions ? () => _menu(hit) : null,
+      child: ColoredBox(
+        key: const ValueKey('command-detail'),
+        color: const Color(0xff18181b),
+        child: SingleChildScrollView(
+          key: ValueKey(hit.id),
+          primary: false,
+          padding: EdgeInsets.all(narrow ? 12 : 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!narrow && (thumb != null || banner)) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    height: 118,
+                    child: thumb != null
+                        ? Image.memory(
+                            thumb,
+                            frameBuilder: SkeletonPicture.localFrame,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.file)),
+                          )
+                        : CircleBanner(circle: circle!),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+              heading,
+              if (note.isNotEmpty || (!isMessage && stamp.isNotEmpty)) ...[
+                if (!narrow) ...[const SizedBox(height: 15), const _Rule(), const SizedBox(height: 14)] else const SizedBox(height: 7),
+                if (!isMessage && stamp.isNotEmpty && !narrow) Padding(padding: const EdgeInsets.only(bottom: 6), child: _line(t, stamp)),
+                if (note.isNotEmpty)
+                  Text(
+                    note,
+                    maxLines: narrow ? 2 : 6,
+                    overflow: TextOverflow.ellipsis,
+                    style: _style(t, 13, color: const Color(0xffd4d4d9)),
+                  ),
+              ],
+              if (hit.canKeep) _itemActions(t, hit),
+              if (related && !narrow)
+                Padding(
+                  padding: const EdgeInsets.only(top: 19),
+                  child: _press(
+                    action,
+                    search,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const AppIcon(Lucide.search, size: 15, color: _ink),
+                          const SizedBox(width: 8),
+                          Flexible(child: _line(t, action, 13, _ink)),
+                        ],
+                      ),
+                    ),
+                    active: true,
+                    key: const ValueKey('command-related'),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
-    ));
+    );
   }
 
   Widget _footer(Tokens t, double width) {
     final hit = _selected;
-    return SizedBox(height: 45, child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(children: [
-        if (width >= 400) ...[
-          _kbd(t, '↑'), const SizedBox(width: 4), _kbd(t, '↓'), const SizedBox(width: 7), _line(t, 'Navigate'.t),
-        ],
-        if (width >= 670 && _scope == null)
-          for (final (mark, kind) in const [('@', _Kind.people), ('#', _Kind.spaces), ('>', _Kind.actions)])
-            Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: _press(kind.label.t, () => _filterBy(kind), Padding(
-              padding: const EdgeInsets.all(5), child: Row(mainAxisSize: MainAxisSize.min, children: [
-                _kbd(t, mark), const SizedBox(width: 6), _line(t, kind.label.t),
-              ]),
-            ))),
-        const Spacer(),
-        if (hit != null)
-          _press(hit.verb, () => _run(hit), Padding(
-            padding: const EdgeInsets.all(6), child: Row(mainAxisSize: MainAxisSize.min, children: [
-              _line(t, hit.verb, 12, _ink), const SizedBox(width: 7), _kbd(t, '↵'),
-            ]),
-          )),
-      ]),
-    ));
+    return SizedBox(
+      height: 45,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(
+          children: [
+            if (width >= 400) ...[_kbd(t, '↑'), const SizedBox(width: 4), _kbd(t, '↓'), const SizedBox(width: 7), _line(t, 'Navigate'.t)],
+            if (width >= 770 && _scope == null && !_choosing)
+              for (final (mark, kind) in const [('@', _Kind.people), ('#', _Kind.spaces), ('>', _Kind.actions)])
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 8),
+                  child: _press(
+                    kind.label.t,
+                    () => _filterBy(kind),
+                    Padding(
+                      padding: const EdgeInsets.all(5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [_kbd(t, mark), const SizedBox(width: 6), _line(t, kind.label.t)],
+                      ),
+                    ),
+                  ),
+                ),
+            if (_advanced && !_choosing && _scope == null && width >= 300)
+              Expanded(
+                child: Align(alignment: AlignmentDirectional.centerStart, child: _coverage(t)),
+              )
+            else
+              const Spacer(),
+            if (hit != null)
+              _press(
+                hit.verb,
+                () => _run(hit),
+                Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [_line(t, hit.verb, 12, _ink), const SizedBox(width: 7), _kbd(t, '↵')],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -632,7 +1096,5 @@ class _Rule extends StatelessWidget {
   const _Rule({this.vertical = false});
   final bool vertical;
   @override
-  Widget build(BuildContext context) => Container(
-    width: vertical ? 1 : null, height: vertical ? null : 1, color: const Color(0x17ffffff),
-  );
+  Widget build(BuildContext context) => Container(width: vertical ? 1 : null, height: vertical ? null : 1, color: const Color(0x17ffffff));
 }
