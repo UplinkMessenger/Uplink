@@ -237,16 +237,19 @@ func main() {
 		fmt.Fprintln(os.Stderr, "--dir is needed")
 		os.Exit(2)
 	}
-	setup(os.Stderr)
+	closeLog := setup(os.Stderr)
+	defer closeLog()
 	serve(os.Stdin)
 }
 
 // setup makes the session's folder and the log: [errOut] (Uplink's developer log) and slack.log beside the session,
 // never stdout.
-func setup(errOut io.Writer) {
+func setup(errOut io.Writer) func() {
 	_ = os.MkdirAll(dir, 0o700)
-	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(errOut, openLog("slack.log"))}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
+	logFile := openLog("slack.log")
+	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(errOut, logFile)}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
 	out.SetEscapeHTML(false)
+	return func() { _ = logFile.Close() }
 }
 
 // serve says the helper is ready, answers what [in] asks until it closes, then lets the session go.

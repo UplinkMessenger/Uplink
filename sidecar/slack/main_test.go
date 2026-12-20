@@ -827,7 +827,7 @@ func start1(t *testing.T, folder string) *harness {
 	for _, team := range []string{"T1", "T2"} {
 		forgetTeam(team)
 	}
-	setup(io.Discard)
+	t.Cleanup(setup(io.Discard))
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	outLock.Lock()

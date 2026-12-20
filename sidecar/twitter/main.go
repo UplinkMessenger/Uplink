@@ -179,7 +179,9 @@ func main() {
 	}
 	_ = os.MkdirAll(dir, 0o700)
 	// The log goes to standard error (Uplink's developer log) and twitter.log beside the session; never stdout.
-	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, openLog("twitter.log"))}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
+	logFile := openLog("twitter.log")
+	defer logFile.Close()
+	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, logFile)}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
 	out.SetEscapeHTML(false)
 
 	// A request is one line, 8 MB at most.

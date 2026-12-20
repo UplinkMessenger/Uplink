@@ -22,7 +22,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -560,9 +559,13 @@ func TestVoiceChannelsListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Ann's avatar is the helper's cached copy, a file whose path changes run to run.
-	got := regexp.MustCompile(`"avatar":"[^"]*/avatars/[0-9a-f]+\.png"`).ReplaceAllString(encode(t, res), `"avatar":"cached"`)
-	want := `[{"id":"` + voiceID + `","name":"Lounge","category":"","category_id":"","category_position":-1,"position":0,"stage":false,"can_connect":true,"can_speak":true,"limit":0,"bitrate":0,"people":[{"id":"` + annID + `","name":"Ann Lee","avatar":"cached","muted":true,"deafened":false,"video":false,"streaming":false,"speaking":false}]}]`
+	// Compare the exact cached file, including the platform's path separators.
+	avatar, ok := cachedAvatar(userIcon(personOf(ann, nil)))
+	if !ok {
+		t.Fatal("Ann's avatar was not cached")
+	}
+	got := encode(t, res)
+	want := `[{"id":"` + voiceID + `","name":"Lounge","category":"","category_id":"","category_position":-1,"position":0,"stage":false,"can_connect":true,"can_speak":true,"limit":0,"bitrate":0,"people":[{"id":"` + annID + `","name":"Ann Lee","avatar":` + encode(t, avatar) + `,"muted":true,"deafened":false,"video":false,"streaming":false,"speaking":false}]}]`
 	if got != want {
 		t.Fatalf("voice_channels:\n got %s\nwant %s", got, want)
 	}

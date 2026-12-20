@@ -69,6 +69,7 @@ func TestLogBeginsAfresh(t *testing.T) {
 	dir = t.TempDir()
 	defer func() { dir = was }()
 	w := openLog("x.log")
+	defer w.Close()
 	line := bytes.Repeat([]byte("a"), 1<<20)
 	for range 9 {
 		if _, err := w.Write(line); err != nil {
@@ -76,11 +77,69 @@ func TestLogBeginsAfresh(t *testing.T) {
 		}
 	}
 	st, err := os.Stat(dir + "/x.log")
-	if err != nil || st.Size() > mostLog || st.Size() == 0 {
-		t.Fatalf("the log is %v bytes, %v", st.Size(), err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if k, ok := w.(*keptLog); ok {
-		_ = k.f.Close()
+	if st.Size() != int64(len(line)) {
+		t.Fatalf("after two rotations got %d bytes, want one line", st.Size())
+	}
+}
+
+func TestLogReopenAndRotate(t *testing.T) {
+	was := dir
+	dir = t.TempDir()
+	defer func() { dir = was }()
+	path := dir + "/x.log"
+	if err := os.WriteFile(path, []byte("before\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := openLog("x.log")
+	defer w.Close()
+	write := func(p []byte) {
+		t.Helper()
+		if n, err := w.Write(p); err != nil || n != len(p) {
+			t.Fatalf("wrote %d of %d bytes: %v", n, len(p), err)
+		}
+	}
+	check := func(want string) {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil || string(b) != want {
+			t.Fatalf("expected %q, read %d bytes: %v", want, len(b), err)
+		}
+	}
+	write([]byte("after\n"))
+	check("before\nafter\n")
+	write(make([]byte, mostLog+1))
+	check("before\nafter\n")
+	write(make([]byte, mostLog-len("before\nafter\n")))
+	write([]byte("rotated\n"))
+	check("rotated\n")
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	write([]byte("late\n"))
+	check("rotated\n")
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("log still held after close: %v", err)
+	}
+}
+
+func TestLogStartsFreshAfterLargeSession(t *testing.T) {
+	was := dir
+	dir = t.TempDir()
+	defer func() { dir = was }()
+	path := dir + "/x.log"
+	if err := os.WriteFile(path, make([]byte, 1<<20+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := openLog("x.log")
+	defer w.Close()
+	if _, err := w.Write([]byte("new\n")); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "new\n" {
+		t.Fatalf("got %d bytes after restart: %v", len(b), err)
 	}
 }
 

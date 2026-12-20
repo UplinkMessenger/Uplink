@@ -147,7 +147,9 @@ func main() {
 	}
 	_ = os.MkdirAll(dir, 0o700)
 	// whatsmeow's log goes to standard error (Uplink's developer log) and whatsapp.log beside the store; never stdout.
-	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, openLog("whatsapp.log"))}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
+	logFile := openLog("whatsapp.log")
+	defer logFile.Close()
+	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, logFile)}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
 	out.SetEscapeHTML(false)
 	// The name WhatsApp shows for this device in Linked devices.
 	store.SetOSInfo(deviceName, [3]uint32{0, 8, 0})

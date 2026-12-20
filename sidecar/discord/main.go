@@ -42,6 +42,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -222,7 +223,9 @@ func main() {
 	}
 	_ = os.MkdirAll(dir, 0o700)
 	// The log goes to standard error (Uplink's developer log) and discord.log beside the session; never stdout.
-	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, openLog("discord.log"))}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
+	logFile := openLog("discord.log")
+	defer logFile.Close()
+	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, logFile)}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
 	out.SetEscapeHTML(false)
 	serve(os.Stdin)
 }
@@ -1257,6 +1260,10 @@ func (a *account) download(ctx context.Context, raw json.RawMessage, path string
 	return err
 }
 
+// Windows can deny simultaneous renames onto the same destination. Keep
+// transfers concurrent and serialize only the final replacement on Windows.
+var downloadRename sync.Mutex
+
 // fetchTo fetches the file at [from] into [path], by way of a ".part" file beside it so a fetch that fails leaves
 // nothing behind. A file may be up to a gigabyte. Each fetch has a ".part" file of its own (name.png.<random>.part):
 // two asked for one path at once, as the app did each time a picture was drawn, shared one, and the first renamed it
@@ -1276,7 +1283,17 @@ func (a *account) fetchTo(ctx context.Context, from, path string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, path)
+	if runtime.GOOS == "windows" {
+		downloadRename.Lock()
+	}
+	err = os.Rename(tmp, path)
+	if runtime.GOOS == "windows" {
+		downloadRename.Unlock()
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 // --- what Discord says, live ----------------------------------------------------------------------------------------
