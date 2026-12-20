@@ -186,9 +186,12 @@ void main() {
         expect(sky().width, inExclusiveRange(300, 1024));
         await play(420);
         expect(sky(), const Rect.fromLTWH(0, 0, 1024, 640));
-        final islands = find.image(const AssetImage('assets/art/orbit/launch-islands.webp'));
+        Finder tiles(String name) => find.byWidgetPredicate((widget) =>
+            widget is CustomPaint && widget.key is ValueKey<(String, int)> &&
+            (widget.key as ValueKey<(String, int)>).value.$1 == name);
+        final islands = tiles('islands');
         expect(islands, findsNWidgets(4));
-        final skyParts = find.image(const AssetImage('assets/art/orbit/launch-sky.webp'));
+        final skyParts = tiles('sky');
         final bank = find.image(const AssetImage('assets/art/orbit/launch-cloudbank.webp'));
         final originalBank = tester.element(bank);
         final left = tester.getCenter(skyParts.at(3));

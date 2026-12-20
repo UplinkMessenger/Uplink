@@ -1,0 +1,33 @@
+import 'dart:async';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/widgets.dart';
+
+/// AppKit asks Flutter before terminating, including after the last window
+/// closes. Keep the engine alive while TDLib finishes its last receive and
+/// the desktop store commits pending changes. Repeated Quit requests join it.
+class MacQuit {
+  MacQuit(this.tasks, {this.deadline = const Duration(seconds: 5)});
+  final List<Future<void> Function()> tasks;
+  final Duration deadline;
+  Future<AppExitResponse>? _pending;
+
+  Future<AppExitResponse> request() => _pending ??= _drain();
+
+  Future<AppExitResponse> _drain() async {
+    try {
+      await Future.wait([for (final task in tasks) Future<void>.sync(task)]).timeout(deadline);
+    } catch (error) {
+      // One unavailable service mustn't leave a windowless app stuck at quit.
+      debugPrint('Uplink quit cleanup failed: ${error.runtimeType}');
+    }
+    return AppExitResponse.exit;
+  }
+
+  static AppLifecycleListener? _listener;
+
+  void attach() {
+    _listener?.dispose();
+    _listener = AppLifecycleListener(onExitRequested: request);
+  }
+}

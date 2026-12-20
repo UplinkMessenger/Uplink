@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode;
 import '../platform_info.dart';
@@ -99,12 +100,48 @@ class DeskStore implements LinkStore {
 
   static final _unread = RegExp(r'^summary_[0-9]+$');
 
-  Future<void> _replace(File target, String text) async {
+  // A small change to a relay cursor can require a full checkpoint. Reuse the
+  // UTF-8 for large unchanged values from the last successful checkpoint.
+  // Keep the same JSON and key order, with both keys and values escaped by
+  // the standard encoder. Never retain more than 4 MiB across writes.
+  Map<String, List<int>> _encoded = const {};
+  static final _jsonBytes = JsonUtf8Encoder();
+
+  Uint8List _checkpoint(Map<String, String> values, Map<String, List<int>> keep) {
+    final out = BytesBuilder(copy: false);
+    final small = StringBuffer('{');
+    var budget = 4 * 1024 * 1024;
+    var first = true;
+    for (final entry in values.entries) {
+      if (!first) small.write(',');
+      first = false;
+      final key = entry.key, value = entry.value;
+      small..write(jsonEncode(key))..write(':');
+      if (value.length < 4096) {
+        small.write(jsonEncode(value));
+        continue;
+      }
+      out.add(utf8.encode(small.toString()));
+      small.clear();
+      final prior = _snapshot?[key] == value ? _encoded[key] : null;
+      final bytes = prior ?? _jsonBytes.convert(value);
+      if (bytes.length <= budget) {
+        budget -= bytes.length;
+        keep[key] = bytes;
+      }
+      out.add(bytes);
+    }
+    small.write('}');
+    out.add(utf8.encode(small.toString()));
+    return out.takeBytes();
+  }
+
+  Future<void> _replace(File target, List<int> bytes) async {
     await closeFolder();
     final tmp = File('${target.path}.$pid.${_writes++}.tmp');
     await tmp.create(exclusive: true);
     try {
-      await tmp.writeAsString(text, flush: true);
+      await tmp.writeAsBytes(bytes, flush: true);
       await tmp.rename(target.path);
     } catch (_) {
       try {
@@ -137,14 +174,16 @@ class DeskStore implements LinkStore {
         delta[entry.key] = entry.value;
       }
       if (onlyActivity) {
-        await _replace(_activity, jsonEncode({'base': revision, 'changes': delta}));
+        await _replace(_activity, _jsonBytes.convert({'base': revision, 'changes': delta}));
         _committed = value;
         return;
       }
     }
 
     final next = value.keys.any(_frequent) ? '${DateTime.now().microsecondsSinceEpoch}-$pid-$_writes' : null;
-    await _replace(_prefs, jsonEncode({...value, _revisionKey: ?next}));
+    final encoded = <String, List<int>>{};
+    await _replace(_prefs, _checkpoint({...value, _revisionKey: ?next}, encoded));
+    _encoded = encoded;
     _revision = next;
     _snapshot = _committed = value;
     if (revision != null) {
@@ -359,6 +398,12 @@ class DeskStore implements LinkStore {
     _snapshot = base;
     _committed = merged;
     return Map.of(merged);
+  }
+
+  /// Wait for the pending batch and any atomic rename already in flight.
+  Future<void> flushPrefs() async {
+    await _prefsGoing;
+    await _prefsOp;
   }
 
   /// Keeps the choices, all of them: the newest map given is what the next write holds.

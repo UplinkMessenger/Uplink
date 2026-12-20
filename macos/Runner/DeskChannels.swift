@@ -1,4 +1,5 @@
 import Cocoa
+import CryptoKit
 import FlutterMacOS
 import AuthenticationServices
 import AVFoundation
@@ -30,6 +31,12 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
     system.setMethodCallHandler { [weak self] call, result in
       let args = call.arguments as? [String: Any] ?? [:]
       switch call.method {
+      case "helperSha256":
+        guard let path = args["path"] as? String else { return result(nil) }
+        DeskChannels.helperChecks.async {
+          let digest = try? DeskChannels.helperSha256(path)
+          DispatchQueue.main.async { result(digest) }
+        }
       case "returnFromSignIn":
         if let window = NSApp.windows.first(where: { $0 is MainFlutterWindow }) {
           NSApp.activate(ignoringOtherApps: true)
@@ -243,6 +250,20 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
 
   private static let service = Bundle.main.bundleIdentifier ?? "com.infamousvague.ghostmessaging.mac"
   private static let hasSigningTeam = UpdatesChannel.ownTeam()?.isEmpty == false
+  // A single bounded reader avoids competing with the first frames. Always
+  // hash the current bytes, even when this helper started earlier in the run.
+  private static let helperChecks = DispatchQueue(label: "im.satellite.uplink.helper-checks", qos: .utility)
+
+  private static func helperSha256(_ path: String) throws -> String {
+    let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+    defer { try? file.close() }
+    var hash = SHA256()
+    while let block = try file.read(upToCount: 256 * 1024), !block.isEmpty {
+      hash.update(data: block)
+    }
+    return hash.finalize().map { String(format: "%02x", $0) }.joined()
+  }
+
   // Serialize callers off the UI thread. Once access is denied, even requests
   // already queued by other services must stop asking until the next launch.
   private static let keychainQueue = DispatchQueue(label: "im.satellite.uplink.keychain")

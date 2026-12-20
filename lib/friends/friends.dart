@@ -2315,7 +2315,7 @@ class Friends extends ChangeNotifier {
 
   /// Keeps what is waiting for an answer, and starts or stops the timer that sends it again.
   void _saveOut() {
-    _app?.set('friends_out', jsonEncode([for (final o in _out.values) o.toJson()]));
+    _app?.keep('friends_out', jsonEncode([for (final o in _out.values) o.toJson()]));
     _watchOut();
   }
 

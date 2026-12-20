@@ -44,6 +44,45 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
   });
 
+  testWidgets('initial Mac import batches list listeners, keeps reads current and drains the last page', (tester) async {
+    final td = FakeTd();
+    final tg = Telegram(apiId: 1, apiHash: 'test', transport: () async => td);
+    addTearDown(tg.dispose);
+    td.answer = (r) => r['@type'] == 'loadChats' ? null : {'@type': 'ok'};
+    await tg.start(AppState());
+    await tg.begin();
+    td.auth('authorizationStateReady');
+    await tester.pump();
+    var updates = 0;
+    tg.addListener(() { updates++; tg.chats; });
+    void add(int id) => td.say({
+      '@type': 'updateNewChat',
+      'chat': {
+        'id': id, 'title': 'Chat $id', 'type': {'@type': 'chatTypePrivate', 'user_id': id},
+        'positions': [{'list': {'@type': 'chatListMain'}, 'order': '$id'}],
+      },
+    });
+    for (var i = 1; i <= 100; i++) { add(i); }
+    await tester.pump();
+    expect(updates, 0);
+    expect(tg.chats, hasLength(100));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(updates, 1);
+    add(101);
+    for (var page = 0; page < 2; page++) {
+      final call = td.sent.lastWhere((r) => r['@type'] == 'loadChats');
+      td.say({'@type': 'error', 'code': 404, '@extra': call['@extra']});
+      await tester.pump();
+    }
+    expect(updates, 2);
+    expect(tg.chats, hasLength(101));
+    add(102);
+    await tester.pump();
+    expect(updates, 3);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(updates, 3);
+  }, skip: !Platform.isMacOS);
+
   test('without an app id this build has no Telegram', () async {
     final tg = Telegram(apiId: 0, apiHash: '', transport: () async => FakeTd());
     await tg.start(AppState());

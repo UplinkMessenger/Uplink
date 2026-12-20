@@ -28,12 +28,18 @@ final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
     return l
   }()
 
-  private override init() {
-    super.init()
-    // DeepFilterNet, where this build has it (native/voicefx/deepfilter): its model is built in, made ready once, off
-    // the main thread. A build without it answers 0 and offers RNNoise alone.
-    DispatchQueue.global(qos: .utility).async { [fx] in _ = voicefx_deepfilter_model(fx, "") }
-  }
+  // Querying microphone features is the first point where a call or voice
+  // settings needs this optional model. Concurrent requests share one load.
+  // Keep both the load and the first readiness check off the audio thread.
+  private let preparation = DispatchQueue(label: "im.satellite.uplink.voicefx", qos: .userInitiated)
+  private lazy var availableModes: [String] = {
+    _ = voicefx_deepfilter_model(fx, "")
+    let bits = voicefx_modes(fx)
+    var modes: [String] = []
+    if bits & (1 << 1) != 0 { modes.append("rnnoise") }
+    if bits & (1 << 2) != 0 { modes.append("deepfilter") }
+    return modes + ["live", "effects", "level", "aside"]
+  }()
 
   /// WebRTC's audio processing told to work at 48 kHz, before anything of WebRTC's is made (MainFlutterWindow calls
   /// this ahead of the plugins). Left to itself it works at 32 kHz at most whenever its own echo canceller is on, and
@@ -62,15 +68,10 @@ final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
         let n = Int(whisper_read(w, &buf))
         result(FlutterStandardTypedData(bytes: buf.prefix(n).withUnsafeBufferPointer { Data(buffer: $0) }))
       case "modes":
-        let bits = voicefx_modes(self.fx)
-        var modes: [String] = []
-        if bits & (1 << 1) != 0 { modes.append("rnnoise") }
-        if bits & (1 << 2) != 0 { modes.append("deepfilter") }
-        modes.append("live")
-        modes.append("effects")
-        modes.append("level")
-        modes.append("aside")
-        result(modes)
+        self.preparation.async {
+          let modes = self.availableModes
+          DispatchQueue.main.async { result(modes) }
+        }
       // A voice effect made here as it is said (lib/voice/live_changer.dart, native/voicefx voicefx_effect).
       case "effect":
         let args = call.arguments as? [String: Any] ?? [:]

@@ -23,6 +23,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../ai/qwen.dart' show fetchFileInto;
+import '../desktop/platform.dart';
 import '../desktop/store.dart';
 import '../platform_info.dart';
 import '../site.dart' show backendUrl;
@@ -211,7 +212,11 @@ class HelperStore extends ChangeNotifier {
   }
 
   /// A file's SHA-256 in lower-case hex, read off the thread that draws: a helper is tens of megabytes.
-  static Future<String> _sha256(String path) => compute(_sha256Of, path);
+  static Future<String> _sha256(String path) async {
+    final native = await MacPlatform.helperSha256(path);
+    if (native != null) return native;
+    return compute(_sha256Of, path);
+  }
 
   /// Deletes the copies of [name] this build no longer asks for: an update's new helper leaves the old one behind.
   Future<void> _prune(String name, {required String keep}) async {

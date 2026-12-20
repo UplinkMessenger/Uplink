@@ -108,6 +108,31 @@ void main() {
     expect(await DeskStore(dir).prefs(), third, reason: 'a crash during cleanup cannot replay an older overlay');
   });
 
+  test('large values survive adjacent edits, replacement and removal in the original JSON format', () async {
+    final store = DeskStore(dir);
+    final file = File('${dir.path}/prefs.json');
+    const key = 'emoji🌊"\\\n';
+    final large = 'quoted "漢字"\n\\🌍' * 600;
+    final current = {key: large, 'next': large, 'cursor': '1'};
+    Future<void> check() async {
+      await store.savePrefs(current);
+      expect(await file.readAsBytes(), utf8.encode(jsonEncode(current)));
+      expect(await DeskStore(dir).prefs(), current);
+    }
+    await check();
+    current['cursor'] = '2';
+    await check();
+    current.remove('next');
+    current[key] = '$large!';
+    await check();
+    current[key] = 'small';
+    await check();
+    current[key] = large;
+    await check();
+    current.clear();
+    await check();
+  });
+
   test('a legacy snapshot upgrades on the first write and rejects invalid activity keys', () async {
     final prefs = File('${dir.path}/prefs.json')..writeAsStringSync('{"theme":"dark"}');
     final store = DeskStore(dir);

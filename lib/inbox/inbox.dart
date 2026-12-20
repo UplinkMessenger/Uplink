@@ -838,7 +838,7 @@ class Inbox {
   /// network slow to start (no connection, a helper that doesn't answer) once held up every one after it, and until
   /// its turn came a later one had no choices to read its switch from — so it showed as switched off, in Settings and
   /// in the Marketplace, and couldn't be switched on.
-  Future<void> start(AppState app, {Duration launchSpacing = Duration.zero}) async {
+  Future<void> start(AppState app, {Duration launchSpacing = Duration.zero, Duration launchDelay = Duration.zero}) async {
     for (final n in networks) {
       if (!n.soon) n.listStore = app;
     }
@@ -849,7 +849,7 @@ class Inbox {
     }
     // Only enabled networks take a slot. No adapter waits for another to connect.
     var slot = 0;
-    Duration stagger() => launchSpacing * (slot++).clamp(0, 4);
+    Duration stagger() => launchDelay + launchSpacing * (slot++).clamp(0, 4);
     await Future.wait([for (final n in networks) if (!n.soon) _startOne(n, app, stagger)]);
   }
 

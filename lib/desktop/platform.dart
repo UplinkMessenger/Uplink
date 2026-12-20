@@ -101,6 +101,18 @@ class MacPlatform {
   MacPlatform._();
   static const _system = MethodChannel('ghost_desktop/system');
 
+  /// Read a helper in full on the Mac's utility queue before executing it.
+  /// Unavailable channels and I/O failures leave the portable check in place.
+  static Future<String?> helperSha256(String path) async {
+    if (!PlatformInfo.isMacOS) return null;
+    try {
+      final digest = await _system.invokeMethod<String>('helperSha256', {'path': path});
+      return digest != null && RegExp(r'^[a-f0-9]{64}$').hasMatch(digest) ? digest : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Return focus after a user-initiated browser sign-in. Verification is
   /// independent of whether this desktop can bring a window forward.
   static Future<void> returnFromSignIn() async {

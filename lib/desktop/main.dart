@@ -7,6 +7,8 @@ import 'dart:io';
 import '../ai/qwen.dart';
 import '../ai/summary_pacer.dart';
 import 'summary_cpu.dart';
+import 'mac_quit.dart';
+import '../inbox/td_json.dart' show TdJson;
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
@@ -130,6 +132,9 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   if (p2pCoreHere) Net.p2pNode = makeP2pNode;
   final env = PlatformInfo.environment;
   final store = await DeskStore.forLaunch(macOS: PlatformInfo.isMacOS, folder: folder ?? env['GHOST_DESK_DIR']);
+  if (PlatformInfo.isMacOS) {
+    MacQuit([TdJson.shutdown, SpaceHistory.instance.flush, store.flushPrefs]).attach();
+  }
   // Closed to every other account on the computer before anything is written in it (DeskStore.closeFolder).
   await store.closeFolder();
   // What a computer of its own deletes everything of the person's under, when it does (lib/account/account.dart).
@@ -303,8 +308,14 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   addInboxSettings();
   // Settings › Claude, while the Claude plugin is on (lib/ui/claude_settings.dart).
   addClaudeSettings();
+  // The returning Mac session can bring its adapters up as the splash
+  // clears. Keep the first sync and launches without the animation prompt.
+  // Register all switches now so a manual connection still starts at once.
+  final pace = PlatformInfo.isMacOS && !firstSync && inset > 0 && state.motion != 'off' &&
+      !(alone && state.choice('me_username', '').isEmpty);
   final networksUp = Inbox.instance.start(state,
-      launchSpacing: PlatformInfo.isIOS ? Duration.zero : const Duration(milliseconds: 300));
+      launchDelay: pace ? LaunchHandoff.hold + const Duration(milliseconds: 600) : Duration.zero,
+      launchSpacing: PlatformInfo.isIOS ? Duration.zero : Duration(milliseconds: pace ? 500 : 300));
   unawaited(networksUp);
   // First messages from someone new on the networks the Human check guards, held until they answer its question, as
   // on the phone (lib/inbox/human_check.dart; GMFB-23).
@@ -358,7 +369,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   Analytics.instance.measureFirstFrame();
   // Keep optional disk scans and process enumeration out of the first frame.
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    Timer(const Duration(seconds: 1), () => GamePresence.instance.start(state));
+    Timer(Duration(seconds: pace ? 6 : 1), () => GamePresence.instance.start(state));
     Timer(const Duration(seconds: 3), () => FolderSync.instance.start());
     Timer(const Duration(seconds: 5), () => unawaited(ResourcePacks.instance.start(state)));
   });

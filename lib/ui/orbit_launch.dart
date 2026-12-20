@@ -13,10 +13,15 @@ class OrbitLaunch extends StatefulWidget {
 class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStateMixin {
   late final _clock = AnimationController(vsync: this, duration: const Duration(seconds: 24));
   bool _reduced = false;
+  final _sky = _LaunchAtlas('sky');
+  final _islands = _LaunchAtlas('islands');
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final config = createLocalImageConfiguration(context);
+    _sky.resolve(config);
+    if (widget.inset > 0) _islands.resolve(config);
     _reduced = MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion;
     if (_reduced) {
       _clock.reset();
@@ -26,7 +31,17 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
   }
 
   @override
+  void didUpdateWidget(OrbitLaunch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.inset <= 0 && widget.inset > 0) {
+      _islands.resolve(createLocalImageConfiguration(context));
+    }
+  }
+
+  @override
   void dispose() {
+    _sky.dispose();
+    _islands.dispose();
     _clock.dispose();
     super.dispose();
   }
@@ -74,26 +89,13 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
     // One texture per atlas. Keep all cells mounted through the compact
     // phase so the first frame of expansion doesn't wait on image decoding.
     Widget sprite(int cell, double x, double y, double size, {bool island = false}) {
-      final cols = island ? 2 : 3;
+      final atlas = island ? _islands : _sky;
       final side = size * math.min(h, w * 1.5);
-      final tile = ClipRect(child: OverflowBox(
-        alignment: Alignment((cell % cols) * 2 / (cols - 1) - 1, cell < cols ? -1 : 1),
-        minWidth: side * cols, maxWidth: side * cols,
-        minHeight: side * 2, maxHeight: side * 2,
-        child: Image.asset(island ? 'assets/art/orbit/launch-islands.webp' : 'assets/art/orbit/launch-sky.webp',
-          fit: BoxFit.fill, excludeFromSemantics: true),
-      ));
       return Positioned(
         left: x * w - side / 2, top: y * h - side / 2, width: side, height: side,
-        // Remove the sky atlas's low-alpha matte where adjacent cells meet.
-        child: island ? tile : ColorFiltered(
-          colorFilter: const ColorFilter.matrix([
-            1, 0, 0, 0, 0,
-            0, 1, 0, 0, 0,
-            0, 0, 1, 0, 0,
-            0, 0, 0, 1.125, -31.875,
-          ]),
-          child: tile,
+        child: CustomPaint(
+          key: ValueKey((atlas.name, cell)),
+          painter: _LaunchTile(atlas, cell, island),
         ),
       );
     }
@@ -132,13 +134,18 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
           sprite(3, .02 - .18 * phase(.69, .94), .81 + .49 * phase(.69, .94), .51),
           sprite(4, .92 + .16 * phase(.73, .98), .87 + .46 * phase(.73, .98), .55),
           sprite(5, .54 - .23 * grow, 1.05 - .07 * grow + .48 * phase(.75, .96), .47),
-          Opacity(opacity: 1 - grow, child: const DecoratedBox(decoration: BoxDecoration(
+          // Fade the gradient stops directly as the canvas grows. A group
+          // opacity here can allocate a new full-window surface every frame.
+          if (grow < 1) DecoratedBox(decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter, end: Alignment.bottomCenter,
-              colors: [Color(0x00060f38), Color(0x38060f38), Color(0xa0081034), Color(0xb80b1036)],
-              stops: [.61, .71, .82, 1],
+              colors: [
+                for (final c in const [Color(0x00060f38), Color(0x38060f38), Color(0xa0081034), Color(0xb80b1036)])
+                  c.withValues(alpha: c.a * (1 - grow)),
+              ],
+              stops: const [.61, .71, .82, 1],
             ),
-          ))),
+          )),
         ]),
       )),
       Positioned.fill(child: Flow(
@@ -148,6 +155,65 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
       Positioned.fill(child: Opacity(opacity: 1 - phase(.4, .51), child: CustomPaint(painter: _BeaconLink(_clock, west, east, _reduced)))),
     ]);
   }
+}
+
+// Resolve each sheet once. The tiles share the frame and only draw their
+// own source rectangle, so changing size doesn't require filtering a layer
+// around each clipped copy of the whole sheet.
+class _LaunchAtlas extends ChangeNotifier {
+  _LaunchAtlas(this.name);
+  final String name;
+  ImageStream? _stream;
+  ImageInfo? info;
+  late final _listener = ImageStreamListener((frame, sync) {
+    info?.dispose();
+    info = frame;
+    notifyListeners();
+  });
+
+  void resolve(ImageConfiguration config) {
+    final stream = AssetImage('assets/art/orbit/launch-$name.webp').resolve(config);
+    if (_stream?.key == stream.key) return;
+    _stream?.removeListener(_listener);
+    _stream = stream..addListener(_listener);
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    info?.dispose();
+    super.dispose();
+  }
+}
+
+class _LaunchTile extends CustomPainter {
+  _LaunchTile(this.atlas, this.cell, this.island) : super(repaint: atlas);
+  final _LaunchAtlas atlas;
+  final int cell;
+  final bool island;
+
+  // Remove the sky atlas's low-alpha matte where adjacent cells meet.
+  static const _matte = ColorFilter.matrix([
+    1, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,
+    0, 0, 1, 0, 0,
+    0, 0, 0, 1.125, -31.875,
+  ]);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sheet = atlas.info?.image;
+    if (sheet == null || size.isEmpty) return;
+    final cols = island ? 2 : 3;
+    final width = sheet.width / cols, height = sheet.height / 2;
+    final source = Rect.fromLTWH((cell % cols) * width, (cell ~/ cols) * height, width, height);
+    final paint = Paint()..filterQuality = FilterQuality.low;
+    if (!island) paint.colorFilter = _matte;
+    canvas.drawImageRect(sheet, source, Offset.zero & size, paint);
+  }
+
+  @override
+  bool shouldRepaint(_LaunchTile old) => atlas != old.atlas || cell != old.cell || island != old.island;
 }
 
 class _NightSky extends CustomPainter {

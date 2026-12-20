@@ -10,6 +10,10 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 
 import 'td_json.dart' show TdTransport;
 
+bool _clientClosed(Map<String, Object?> event) =>
+    event['@type'] == 'updateAuthorizationState' &&
+    (event['authorization_state'] as Map?)?['@type'] == 'authorizationStateClosed';
+
 /// TDLib's JSON client (libtdjson, built by tool/build-tdlib.sh), through its four C functions.
 ///
 /// `td_receive` blocks, and TDLib aborts the whole process if it is ever called from two threads at once, so it is
@@ -17,10 +21,18 @@ import 'td_json.dart' show TdTransport;
 /// from it what carries its own "@client_id".
 class TdJson implements TdTransport {
   TdJson._(this._lib, this._id, Stream<Map<String, Object?>> all) {
+    _active.add(this);
     _sub = all.listen((j) {
-      if (j['@client_id'] == _id) _out.add(j);
+      if (j['@client_id'] != _id) return;
+      _out.add(j);
+      if (_clientClosed(j)) _finish();
     });
   }
+
+  static final _active = <TdJson>{};
+  static Future<void>? _shutdown;
+  final _closed = Completer<void>();
+  bool _closing = false;
 
   // The library, this client's number in it, and what TDLib says for this client alone.
   final DynamicLibrary _lib;
@@ -59,9 +71,11 @@ class TdJson implements TdTransport {
 
   /// A new TDLib client, or null where the library is not in this build.
   static Future<TdJson?> start({String? fetched}) async {
+    if (_shutdown != null) return null;
     final lib = open(fetched: fetched);
     if (lib == null) return null;
     final all = await _Receiver.start(lib, _path!);
+    if (_shutdown != null) return null;
     final create = lib.lookupFunction<Int32 Function(), int Function()>('td_create_client_id');
     return TdJson._(lib, create(), all);
   }
@@ -71,6 +85,7 @@ class TdJson implements TdTransport {
 
   @override
   void send(Map<String, Object?> request) {
+    if (_closed.isCompleted || _closing) return;
     final s = jsonEncode(request).toNativeUtf8();
     _send(_id, s);
     malloc.free(s);
@@ -78,18 +93,49 @@ class TdJson implements TdTransport {
 
   @override
   void close() {
+    if (_closing || _closed.isCompleted) return;
     send({'@type': 'close'});
-    // What it says while closing (to authorizationStateClosed) is still let through a while.
-    Future<void>.delayed(const Duration(seconds: 5), () {
-      _sub.cancel();
-      _out.close();
-    });
+    _closing = true;
+  }
+
+  void _finish() {
+    if (_closed.isCompleted) return;
+    _active.remove(this);
+    unawaited(_sub.cancel());
+    unawaited(_out.close());
+    _closed.complete();
+  }
+
+  /// Close every client without logging out. Keep receiving through the
+  /// final authorizationStateClosed before AppKit tears down the library.
+  static Future<void> shutdown() => _shutdown ??= _closeAll();
+
+  static Future<void> _closeAll() async {
+    final clients = _active.toList();
+    try {
+      for (final client in clients) {
+        client.close();
+      }
+      await Future.wait([for (final client in clients) client._closed.future])
+          .timeout(const Duration(seconds: 3));
+    } finally {
+      await _Receiver.stop();
+    }
   }
 }
 
 /// The one isolate that calls `td_receive`, a second at a time, for as long as the app runs.
 class _Receiver {
   static Future<Stream<Map<String, Object?>>>? _started;
+  static final _control = Completer<SendPort>();
+  static final _stopped = Completer<void>();
+
+  static Future<void> stop() async {
+    if (_started == null) return;
+    await _started;
+    if (!_stopped.isCompleted) (await _control.future).send(null);
+    await _stopped.future;
+  }
 
   /// Everything TDLib says, for every client: the isolate is started at the first asking and the same stream handed
   /// back after.
@@ -104,24 +150,48 @@ class _Receiver {
         // What TDLib says is read (JSON) in the receiving isolate, not here: thousands of updates as it starts were
         // each parsed on the thread that draws (docs/performance-audit.md, finding 2). A map comes across as it is.
         port.listen((m) {
+          if (m is SendPort) _control.complete(m);
           if (m is Map<String, Object?>) out.add(m);
+          if (m == null) {
+            port.close();
+            unawaited(out.close());
+            _stopped.complete();
+          }
         });
-        await Isolate.spawn(_loop, (port.sendPort, path), debugName: 'tdlib');
+        await Isolate.spawn(_loop, (port.sendPort, path), debugName: 'tdlib', onExit: port.sendPort);
         return out.stream;
       }();
 
-  /// The isolate's body: waits up to a second for the next thing TDLib says, reads it and sends it across, for ever.
-  static void _loop((SendPort, String) args) {
+  // A native receive can block for one second. Yield between batches so
+  // the stop request is handled outside FFI, even under constant traffic.
+  static Future<void> _loop((SendPort, String) args) async {
     final (out, path) = args;
     final lib = DynamicLibrary.open(path);
     final receive = lib.lookupFunction<Pointer<Utf8> Function(Double), Pointer<Utf8> Function(double)>('td_receive');
-    while (true) {
-      final r = receive(1.0);
-      if (r == nullptr) continue;
-      try {
-        final j = jsonDecode(r.toDartString());
-        if (j is Map<String, Object?>) out.send(j);
-      } catch (_) {}
+    final control = ReceivePort();
+    var stopping = false;
+    control.listen((_) => stopping = true);
+    out.send(control.sendPort);
+    var batch = 0;
+    var justClosed = false;
+    while (!stopping) {
+      // After the closing event, let the owner acknowledge it without
+      // leaving the receiver inside another full second of native waiting.
+      final r = receive(justClosed ? .02 : 1.0);
+      justClosed = false;
+      if (r != nullptr) {
+        try {
+          final j = jsonDecode(r.toDartString());
+          if (j is Map<String, Object?>) {
+            out.send(j);
+            justClosed = _clientClosed(j);
+          }
+        } catch (_) {}
+        if (!justClosed && ++batch < 64) continue;
+      }
+      batch = 0;
+      await Future<void>.delayed(Duration.zero);
     }
+    control.close();
   }
 }

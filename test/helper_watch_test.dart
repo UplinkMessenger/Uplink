@@ -90,6 +90,7 @@ List<Map<String, Object?>> _said(String network) => [
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
+  late HelperStore previousStore;
   late List<_Helper> made;
   late Set<String> session;
   late List<int> waited;
@@ -102,6 +103,10 @@ void main() {
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
     dir = Directory.systemTemp.createTempSync('helper_watch');
+    // Disabling a network removes its executable. Never touch the signed
+    // app's helper cache when exercising sign-out with fake connections.
+    previousStore = HelperStore.instance;
+    HelperStore.instance = HelperStore(root: Directory('${dir.path}/helpers'));
     made = [];
     born = false;
     people = false;
@@ -114,6 +119,7 @@ void main() {
     };
   });
   tearDown(() {
+    HelperStore.instance = previousStore;
     HelperWatch.wait = HelperWatch.defaultWait;
     dir.deleteSync(recursive: true);
   });

@@ -15,6 +15,7 @@ import 'pictures.dart';
 
 import '../account/account_crypto.dart' show AccountCrypto;
 import '../app_state.dart';
+import '../aside.dart';
 import '../invites/invite_seal.dart' show WaitingInvite;
 import '../invites/text_invites.dart';
 import '../inbox/curl_sync.dart';
@@ -862,6 +863,24 @@ class Me extends ChangeNotifier {
 
   Uint8List? _curlKeyCache;
 
+  // Inbox sync and copies to our other devices often ask for the same
+  // account at launch. Share only the in-flight work. Each caller still
+  // reads the current credentials and derives its own purpose-specific key.
+  ({List<String> words, Future<Uint8List> work})? _deriving;
+
+  static Future<Uint8List> _readSeed(List<String> words) =>
+      runAside(() => AccountCrypto.seedOf(words));
+
+  Future<Uint8List> _accountSeed(List<String> words) {
+    final pending = _deriving;
+    if (pending != null && listEquals(pending.words, words)) return pending.work;
+    final work = _readSeed(words).whenComplete(() {
+      if (identical(_deriving?.words, words)) _deriving = null;
+    });
+    _deriving = (words: words, work: work);
+    return work;
+  }
+
   /// Counted up each time the key is forgotten: a read of the words that began before makes no key ([_curlKey]).
   int _curlKeyReads = 0;
 
@@ -880,12 +899,16 @@ class Me extends ChangeNotifier {
     if (!AccountCrypto.validWords(words)) return null;
     // Forgotten while the words were being read ([forgetCurlKey]): they are of before, and nothing is made of them.
     if (reads != _curlKeyReads) return null;
-    return _curlKeyCache = curlKeyOf(words);
+    if (!PlatformInfo.isMacOS) return _curlKeyCache = curlKeyOf(words);
+    final seed = await _accountSeed(words);
+    if (reads != _curlKeyReads) return null;
+    return _curlKeyCache = _curlFromSeed(seed);
   }
 
   /// The account blob's key for the account words [words] (tidied and valid): the one [_curlKey] keeps, on its own for
   /// a test of what is sealed with it (test/plugin_sync_test.dart).
-  static Uint8List curlKeyOf(List<String> words) => AccountCrypto.hkdf(AccountCrypto.seedOf(words), 'ghost-account v1', 'ghost curl v1');
+  static Uint8List curlKeyOf(List<String> words) => _curlFromSeed(AccountCrypto.seedOf(words));
+  static Uint8List _curlFromSeed(Uint8List seed) => AccountCrypto.hkdf(seed, 'ghost-account v1', 'ghost curl v1');
 
   /// Whether this device has the account's blob key and the relay to keep it on: an Uplink account is signed in to here.
   /// Plugin sync (lib/plugins/plugin_sync.dart) does nothing without it.
@@ -897,22 +920,27 @@ class Me extends ChangeNotifier {
   /// made from them as it signed in ([mineSecret], lib/account/account.dart); and so does a computer that is its
   /// phone's identity, handed the key by the phone (lib/friends/handover.dart).
   Future<Uint8List?> mineKey() async {
+    final reads = _curlKeyReads;
     try {
       final typed = await Sms.instance.secretRead('account_words');
       if (typed == null || typed.trim().isEmpty) {
         final kept = await Sms.instance.secretRead(mineSecret);
-        return kept != null && kept.length == 64 ? NetCrypto.unhex(kept) : null;
+        return reads == _curlKeyReads && kept != null && kept.length == 64 ? NetCrypto.unhex(kept) : null;
       }
       final words = AccountCrypto.tidyWords(typed);
       if (!AccountCrypto.validWords(words)) return null;
-      return mineKeyOf(words);
+      if (reads != _curlKeyReads) return null;
+      if (!PlatformInfo.isMacOS) return mineKeyOf(words);
+      final seed = await _accountSeed(words);
+      return reads == _curlKeyReads ? _mineFromSeed(seed) : null;
     } catch (_) {
       return null;
     }
   }
 
   /// [mineKey] for the account words [words], for a test.
-  static Uint8List mineKeyOf(List<String> words) => AccountCrypto.hkdf(AccountCrypto.seedOf(words), 'ghost-account v1', 'ghost mine v1');
+  static Uint8List mineKeyOf(List<String> words) => _mineFromSeed(AccountCrypto.seedOf(words));
+  static Uint8List _mineFromSeed(Uint8List seed) => AccountCrypto.hkdf(seed, 'ghost-account v1', 'ghost mine v1');
 
   /// Where a page in a browser keeps [mineKey] in the words' place. It can't be turned back into the words, and opens
   /// none of the account's other keys; but it opens the copies the account's devices pass each other of what is said
@@ -924,6 +952,7 @@ class Me extends ChangeNotifier {
   void forgetCurlKey() {
     _resetRequests();
     _curlKeyReads++;
+    _deriving = null;
     _curlKeyCache = null;
   }
 

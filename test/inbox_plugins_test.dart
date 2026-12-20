@@ -101,6 +101,25 @@ void main() {
     expect(c.starts, 0);
   });
 
+  testWidgets('launch delay keeps switches usable and never duplicates a manual start', (tester) async {
+    final first = _Net('first', linkedOnStart: true), second = _Net('second');
+    Inbox.instance = Inbox.of([first, second]);
+    final app = AppState()..set('inbox_on_first', 'on')..set('inbox_on_second', 'on');
+    final started = Inbox.instance.start(app,
+        launchDelay: const Duration(milliseconds: 1800), launchSpacing: const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(first.listStore, same(app));
+    expect(first.starts, 0);
+    await Inbox.instance.enable(first);
+    expect(first.starts, 1);
+    await tester.pump(const Duration(milliseconds: 2200));
+    expect(first.starts, 1);
+    expect(second.starts, 0);
+    await tester.pump(const Duration(milliseconds: 100));
+    await started;
+    expect(second.starts, 1);
+  });
+
   test('every network that is a plugin is a plugin in the Marketplace, on its own shelf, off until added', () {
     final ids = [for (final p in shippedPlugins.whereType<NetworkPlugin>()) p.network];
     expect(ids, ['telegram', 'signal', 'whatsapp', 'matrix', 'teams', 'googlechat', 'messenger', 'instagram', 'discord', 'twitter', 'slack']);

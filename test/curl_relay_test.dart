@@ -203,7 +203,7 @@ void main() {
     expect(phone.draftsFor('room').single.text, 'desk text');
 
     const pack = PluginPack(id: 'mytest', version: '1.0.0', name: 'Test', tagline: '', description: '',
-        hue: 'blue', shelf: 'other', labels: [], settings: [
+        hue: 'blue', shelf: 'tools', labels: [], settings: [
           PackSetting(type: 'toggle', key: 'stars', label: 'Stars'),
           PackSetting(type: 'words', key: 'secret', label: 'Local'),
           PackSetting(type: 'choice', key: 'place', label: 'Position', options: [SettingOption('top','Top')], choice: 'top'),

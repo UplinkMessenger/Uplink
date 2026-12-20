@@ -268,6 +268,7 @@ class Telegram extends InboxNetwork {
 
   @override
   Future<void> releaseRuntime() async {
+    _cancelListTick();
     final td = _td;
     _td = null;
     await _sub?.cancel();
@@ -279,6 +280,7 @@ class Telegram extends InboxNetwork {
 
   /// Forgets everything held of the account in memory.
   void _forget() {
+    _cancelListTick();
     _chatsById.clear();
     _order.clear();
     _users.clear();
@@ -385,7 +387,13 @@ class Telegram extends InboxNetwork {
       _account = usernames != null && usernames.isNotEmpty ? '@${usernames.first}' : (name.isEmpty ? null : name);
       notifyListeners();
     });
-    unawaited(_loadAll());
+    final client = _td;
+    _loadingList = PlatformInfo.isMacOS;
+    unawaited(_loadAll().whenComplete(() {
+      if (client != _td || _disposed) return;
+      _loadingList = false;
+      if (_listTick != null) _publishList();
+    }));
     unawaited(_loadContacts());
   }
 
@@ -847,7 +855,29 @@ class Telegram extends InboxNetwork {
   /// and the lists are made once for whoever next reads them (docs/performance-audit.md, finding 2).
   void _rebuild() {
     _stale = true;
+    // Alert and sidebar listeners read the sorted list synchronously. While
+    // importing the initial pages, publish a batch at most once per 40 ms.
+    // A direct read still sees every update, as do per-message listeners.
+    if (_loadingList && !_disposed) {
+      _listTick ??= Timer(const Duration(milliseconds: 40), _publishList);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  bool _loadingList = false;
+  Timer? _listTick;
+
+  void _publishList() {
+    _listTick?.cancel();
+    _listTick = null;
     notifyListeners();
+  }
+
+  void _cancelListTick() {
+    _loadingList = false;
+    _listTick?.cancel();
+    _listTick = null;
   }
 
   bool _stale = false;
@@ -1723,6 +1753,7 @@ class Telegram extends InboxNetwork {
   @override
   void dispose() {
     _disposed = true;
+    _cancelListTick();
     _versionsWriter?.flush();
     _sub?.cancel();
     _td?.close();
