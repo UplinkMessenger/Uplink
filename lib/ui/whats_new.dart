@@ -73,6 +73,11 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['host a relay for several'], Lucide.laptop),
+  (['personal tl;dr dashboard'], Lucide.layoutGrid),
+  (['filter the weekly digest'], Lucide.listFilter),
+  (['use command-k'], Lucide.search),
+  (['automatic summaries share'], Lucide.brain),
   (['start a discord thread'], Lucide.messageSquare),
   (['start private thread'], Lucide.lock),
   (['open archived threads'], Lucide.archive),

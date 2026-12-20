@@ -25,12 +25,19 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.6', '2026-12-19', [
+    'Host a relay for several Circles from one desktop. Choose which Circles to help and see when a connection needs approval or is reconnecting.',
+    'Create a personal TL;DR dashboard for a Slack workspace, Discord server or Circle. Pick sources and rearrange the widgets for each community.',
+    'Filter the weekly digest and expand a summary to see the conversation behind it. Track progress while summaries run.',
+    'Use Command-K to preview matching messages, save searches and set local rules for tags, reminders and TL;DR collections.',
+    'Use animated PNG, GIF or WebP images for Circle pictures and banners. Turn off motion to see a still image.',
+    'Automatic summaries share a queue to reduce model switching. The Performance plugin can record timing data without message content.',
+  ]),
   ReleaseNotes('0.15.5', '2026-12-19', [
     'Start a Discord thread from a message or a text channel and continue the conversation in Uplink.',
     'Choose Start private thread in a Discord text channel when you want to limit who can see the conversation.',
     'Open Archived threads in the channel menu to browse public threads and private threads you joined. You can also find archived forum posts in Threads & forums.',
     'Reopen an archived thread without sending a message. Moderators can reopen locked threads while keeping the lock in place.',
-    'Use animated PNG, GIF or WebP images for Circle pictures and banners. Turn off motion to see a still image.',
     'Outgoing messages appear dimmed while sending, and chat rows stay in place.',
   ]),
   ReleaseNotes('0.15.4', '2026-12-19', [
