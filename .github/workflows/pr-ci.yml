@@ -38,7 +38,9 @@ permissions:
 
 concurrency:
   group: pr-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Preserve a complete coverage report while a series of main pushes lands.
+  # Each PR still replaces its superseded run.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   FLUTTER_VERSION: '3.47.6'

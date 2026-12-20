@@ -55,7 +55,9 @@ The [status table](../README.md#ci-status) links to the main-branch runs of ever
 
 [Uplink CI](../.github/workflows/pr-ci.yml) runs the entire matrix on pushes to `main` and on manual dispatch with `run_all`. On pull requests a lightweight
 `changes` job inspects the PR diff (`git diff --name-only HEAD^1 HEAD`) and selects only the affected projects plus
-their local dependents, without relying on third-party filter actions.
+their local dependents, without relying on third-party filter actions. Each new push to a PR supersedes its unfinished run.
+On `main`, the running matrix finishes before the newest pending revision starts. This keeps coverage and timing
+reports available when pushes arrive faster than a full run can finish.
 
 Static analysis fails on errors and warnings while keeping info-level diagnostics non-fatal (`--no-fatal-infos` for
 Flutter; default `--fatal-warnings` / `--no-fatal-infos` for Dart). Every project with a committed `pubspec.lock` resolves

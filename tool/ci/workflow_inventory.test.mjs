@@ -43,6 +43,12 @@ test('every public project has a main-branch badge linked to its own workflow', 
   assert.deepEqual(seen.sort(), [...expected, 'Uplink/live-relays.yml'].sort());
 });
 
+test('only pull requests cancel active runs so main can publish a complete report', () => {
+  const offline = read('.github/workflows/pr-ci.yml');
+  assert.ok(offline.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));
+  assert.ok(offline.includes('group: pr-ci-${{ github.event.pull_request.number || github.ref }}'));
+});
+
 test('public PR jobs stay offline and live CI uses the single-pass runner', () => {
   const offline = read('.github/workflows/pr-ci.yml');
   const live = read('.github/workflows/live-relays.yml');
