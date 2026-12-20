@@ -22,8 +22,8 @@ Map<String, Timing> timings(Map<String, dynamic> report) {
 
 typedef Report = Map<String, dynamic>;
 
-/// Each block is a fresh process. A stall in one process can skew a 15-sample
-/// p90. Use the middle estimate of each statistic across three fixed blocks.
+/// Report quantiles of all 45 observations. We still compare each pair of
+/// processes separately because fixture order varies between pairs.
 Map<String, Timing> blockTimings(List<Report> reports) {
   if (reports.length != 3) throw const FormatException('Expected three measurement blocks');
   final blocks = reports.map(timings).toList();
@@ -35,36 +35,45 @@ Map<String, Timing> blockTimings(List<Report> reports) {
       throw const FormatException('Inconsistent screen inventory across blocks');
     }
   }
-  int middle(String name, int Function(Timing) stat) => (blocks.map((b) => stat(b[name]!)).toList()..sort())[1];
-  return {
-    for (final name in blocks.first.keys)
-      name: (median: middle(name, (t) => t.median), p90: middle(name, (t) => t.p90)),
-  };
+  final pooled = <String, Timing>{};
+  for (final name in blocks.first.keys) {
+    final values = <int>[for (final report in reports) ...List<int>.from(report['samplesUs'][name] as List)]..sort();
+    pooled[name] = (median: values[22], p90: values[40]);
+  }
+  return pooled;
 }
 
 Comparison compareBlocks(List<Report> current, List<Report> baseline) {
   final now = blockTimings(current), before = blockTimings(baseline);
-  final summary = _compare(current.first, baseline.first, now, before);
-  final out = StringBuffer(summary.markdown)
+  final counts = <String, Timing>{};
+  final details = StringBuffer()
     ..writeln()
-    ..writeln('Medians and p90s each use the middle of three block estimates (15 samples per block).')
+    ..writeln('Times summarize all 45 mounts. A slowdown must exceed both limits for the same metric in at least two of three matched pairs.')
     ..writeln()
     ..writeln('#### Individual block alerts');
   for (var i = 0; i < current.length; i++) {
     final a = timings(current[i]), b = timings(baseline[i]);
-    final alerts = [for (final name in b.keys) if (a.containsKey(name) && _slower(a[name]!, b[name]!)) name];
-    out.writeln('- Block ${i + 1} · ${alerts.isEmpty ? 'none' : alerts.join(', ')}');
+    final alerts = <String>[];
+    for (final name in b.keys.where(a.containsKey)) {
+      final median = _medianSlower(a[name]!, b[name]!);
+      final p90 = _tailSlower(a[name]!, b[name]!);
+      if (!median && !p90) continue;
+      alerts.add('$name (${[if (median) 'median', if (p90) 'p90'].join(' + ')})');
+      final prior = counts[name] ?? (median: 0, p90: 0);
+      counts[name] = (median: prior.median + (median ? 1 : 0), p90: prior.p90 + (p90 ? 1 : 0));
+    }
+    details.writeln('- Block ${i + 1} · ${alerts.isEmpty ? 'none' : alerts.join(', ')}');
   }
-  return (markdown: out.toString(), failed: summary.failed);
+  final summary = _compare(current.first, baseline.first, now, before, pairs: counts);
+  return (markdown: '${summary.markdown}$details', failed: summary.failed);
 }
 
-bool _slower(Timing a, Timing b) =>
-    (a.median > b.median * 1.20 && a.median - b.median > 1000) || (a.p90 > b.p90 * 1.40 && a.p90 - b.p90 > 2000);
+bool _medianSlower(Timing a, Timing b) => a.median > b.median * 1.20 && a.median - b.median > 1000;
+bool _tailSlower(Timing a, Timing b) => a.p90 > b.p90 * 1.40 && a.p90 - b.p90 > 2000;
 
-Comparison compare(Report current, Report? baseline) =>
-    _compare(current, baseline, timings(current), baseline == null ? {} : timings(baseline));
+Comparison compare(Report current, Report? baseline) => _compare(current, baseline, timings(current), baseline == null ? {} : timings(baseline));
 
-Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, Map<String, Timing> before) {
+Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, Map<String, Timing> before, {Map<String, Timing>? pairs}) {
   if (baseline != null && current['runner'] != baseline['runner']) {
     throw ArgumentError('Different benchmark runners: ${current['runner']} and ${baseline['runner']}');
   }
@@ -83,7 +92,12 @@ Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, M
       failed = true;
     } else if (b == null) {
       result = 'new';
-    } else if (_slower(a, b)) {
+    } else if (pairs != null) {
+      final count = pairs[name] ?? (median: 0, p90: 0);
+      final slower = count.median >= 2 || count.p90 >= 2;
+      result = '${slower ? 'slower' : 'OK'} (median ${count.median}/3, p90 ${count.p90}/3)';
+      if (slower) failed = true;
+    } else if (_medianSlower(a, b) || _tailSlower(a, b)) {
       result = 'slower';
       failed = true;
     }

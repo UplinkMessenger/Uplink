@@ -57,12 +57,47 @@ void main() {
     expect(compareBlocks(List.filled(3, report(name: 'other')), baseline).failed, isTrue);
   });
 
+  test('slowdowns compare the same fixture orders, with separate median and p90 counts', () {
+    final low = report(us: 10000), mid = report(us: 13000), high = report(us: 16000);
+    // Only pair two regressed, though the separate middle estimates are 10 and 13.
+    final one = compareBlocks([low, mid, high], [low, low, high]);
+    expect(one.failed, isFalse);
+    expect(one.markdown, contains('median 1/3, p90 0/3'));
+    // Both middle estimates are 13, but the first two matched runs regressed.
+    final two = compareBlocks([mid, high, low], [low, mid, high]);
+    expect(two.failed, isTrue);
+    expect(two.markdown, contains('slower (median 2/3, p90 0/3)'));
+    final split = compareBlocks([mid, report(tail: 15000), low], [low, low, low]);
+    expect(split.failed, isFalse);
+    expect(split.markdown, contains('median 1/3, p90 1/3'));
+  });
+
+  test('the three-block table reports the 23rd and 41st of all 45 mounts', () {
+    final blocks = [
+      for (var block = 0; block < 3; block++)
+        {
+          ...report(),
+          'samplesUs': {
+            'chat': [for (var i = 15; i > 0; i--) block * 15 + i],
+          },
+        },
+    ];
+    expect(blockTimings(blocks)['chat'], (median: 23, p90: 41));
+  });
+
   test('every block must be complete, comparable and from one version', () {
     final a = report();
     expect(() => blockTimings([a, a]), throwsFormatException);
     expect(() => blockTimings([a, report(name: 'new'), a]), throwsFormatException);
     expect(() => blockTimings([a, a, report(runner: 'other')]), throwsFormatException);
-    expect(() => blockTimings([a, a, {...a, 'version': '2'}]), throwsFormatException);
+    expect(
+      () => blockTimings([
+        a,
+        a,
+        {...a, 'version': '2'},
+      ]),
+      throwsFormatException,
+    );
     expect(() => blockTimings([report(us: 0), a, a]), throwsFormatException);
     expect(() => compareBlocks([a, a, a], List.filled(3, report(runner: 'other'))), throwsArgumentError);
   });
