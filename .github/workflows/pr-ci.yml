@@ -330,7 +330,8 @@ jobs:
       - name: Prepare compiled adapters and a synthetic seek fixture
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg libmpv2
+          python3 -c 'import ctypes; ctypes.CDLL("libmpv.so.2")'
           mkdir -p build/adapters
           for service in teams googlechat; do
             dart compile exe "tool/adapters/$service.dart" -o "build/adapters/$service-sidecar"
@@ -360,7 +361,7 @@ jobs:
           retention-days: 14
 
   mac-native:
-    name: Mac file channels, audio and TDLib
+    name: Mac file channels, audio, TDLib and CommonCrypto
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: macos-26

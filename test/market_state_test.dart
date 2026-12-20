@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -236,7 +237,21 @@ void main() {
       await relay.list(p, entry: await entryOf(p, updatedAt: 1763600000000 + i));
     }
     final m = market();
-    await m.refresh(force: true);
+    // Disk cache lookups can complete on different event-loop turns. Keep
+    // the first requests open until the workers overlap, as on a real link.
+    final release = Completer<void>();
+    relay.hold = release.future;
+    final refresh = m.refresh(force: true);
+    final wait = Stopwatch()..start();
+    try {
+      while (relay.inFlight < 4 && wait.elapsed < const Duration(seconds: 5)) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(relay.inFlight, 4);
+    } finally {
+      release.complete();
+      await refresh;
+    }
     expect(relay.mostInFlight, 4);
     expect(m.listings, hasLength(10));
     expect(m.listings.first.id, 'xpack9', reason: 'the newest change first');
