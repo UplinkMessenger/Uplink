@@ -91,7 +91,8 @@ import 'settings_shortcuts.dart' show KeyRecorder;
 import 'settings_panes.dart' show settingsGroupLabel, settingsSections;
 import 'swipe_back.dart';
 import 'notes_screen.dart';
-import 'tldr_dashboard.dart' show TldrPane, TldrSwitch;
+import '../tldr.dart' show TldrScope;
+import 'tldr_dashboard.dart' show TldrDashboard, TldrPane, TldrSwitch;
 import '../topic_suggestions.dart';
 import '../keys.dart';
 import '../inbox/inbox.dart';
@@ -568,9 +569,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// The workspace open in the list's place ("slack:T0123"; lib/inbox/workspaces.dart), or null, and its page.
   String? get openWorkspaceKey => _workspaceKey;
-  String? _workspaceKey;
+  String? get _workspaceKey => _workspaceScope?.key;
   Route<void>? _workspace;
-  String? _circleSeed;
+  String? get _circleSeed => _circleScope?.id;
+  TldrScope? _circleScope, _workspaceScope;
 
   /// The circle whose members are in the aside at the window's end, by its seed; null with none there (Matt,
   /// 2026-11-29: "make sure the users list opens in an aside instead of a modal drawer").
@@ -1322,8 +1324,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       });
       return;
     }
-    _landing = land || (_wide && !bare) ? (seed: circle.seed, until: DateTime.now().add(const Duration(minutes: 2))) : null;
-    if (_showing != null) close();
+    final scope = TldrScope.circle(circle);
+    final dashboard = _wide && scope.enabled(AppState.of(context));
+    _landing = land || (_wide && !bare && !dashboard) ? (seed: circle.seed, until: DateTime.now().add(const Duration(minutes: 2))) : null;
+    if (_showing != null || dashboard) close();
     // From one circle to another, and beside the pane on a computer, its list is there at once (Matt, 2026-11-25:
     // "show the sidebar immediately as it animates in from the right and briefly shows the main chat sidebar when
     // switching between spaces"): the circle left slid away as the next slid in, with the conversations seen between
@@ -1339,7 +1343,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     );
     setState(() {
       _circle = route;
-      _circleSeed = circle.seed;
+      _circleScope = scope;
       // Its members beside it from the start on a computer (GMFB-125, tintin: "should open members tab by default when
       // you open circle"; Matt: "Open on computers"); put away as ever with the members button. A phone keeps them
       // behind that button, where they would cover the list.
@@ -1355,7 +1359,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       setState(() {
         _landing = null;
         _circle = null;
-        _circleSeed = null;
+        _circleScope = null;
         // Its members go with it.
         _membersOf = null;
       });
@@ -1375,7 +1379,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       });
       return;
     }
-    if (_showing != null && !(_showing!.startsWith('inbox:${network.id}:') || _showing!.startsWith('workspace:'))) close();
+    final scope = TldrScope.workspace(network, ws);
+    final dashboard = _wide && scope.enabled(AppState.of(context));
+    if (dashboard || _page is TldrDashboard ||
+        (_showing != null && !(_showing!.startsWith('inbox:${network.id}:') || _showing!.startsWith('workspace:')))) {
+      close();
+    }
     final atOnce = _wide || _circle != null || _workspace != null;
     side.popUntil((r) => r.isFirst);
     final route = SwipeBackRoute<void>(
@@ -1387,17 +1396,17 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     );
     setState(() {
       _workspace = route;
-      _workspaceKey = ws.key;
+      _workspaceScope = scope;
     });
     side.push(route);
     route.popped.then((_) {
       if (!mounted || _workspace != route) return;
       setState(() {
         _workspace = null;
-        _workspaceKey = null;
+        _workspaceScope = null;
       });
     });
-    if (_wide) {
+    if (_wide && !dashboard) {
       // Its first channel with something unread, else its first channel by name.
       final w = workspacesOf(network);
       final chats = [for (final c in network.shownChats) if (w?.workspaceOf(c.id)?.id == ws.id) c];
@@ -1406,10 +1415,38 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       if (channel != null && !(_showing ?? '').startsWith('inbox:${network.id}:')) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           final ctx = _side.currentContext;
-          if (mounted && _workspace == route && ctx != null) openWorkspaceChat(ctx, network, channel.id, title: channel.title);
+          if (mounted && _workspace == route && ctx != null && !scope.enabled(AppState.of(ctx))) {
+            openWorkspaceChat(ctx, network, channel.id, title: channel.title);
+          }
         });
       }
     }
+  }
+
+  /// A wide pane keeps the local dashboard under its conversations, just as
+  /// Home does. On a phone it opens over the community list with a way back.
+  void openDashboard(TldrScope scope) {
+    if (scope.isCircle) {
+      final circle = scope.circle;
+      if (circle == null) return;
+      if (_circleSeed != circle.seed) openCircle(circle, bare: true);
+    } else {
+      final ws = scope.workspace;
+      if (ws == null) return;
+      if (_workspaceKey != ws.key) openWorkspace(scope.network!, ws);
+    }
+    if (_wide) {
+      if (_landing != null) setState(() => _landing = null);
+      close();
+    } else {
+      show(TldrDashboard.forScope(scope), showing: scope.isCircle ? 'circle-tldr' : 'workspace:tldr:${scope.key}');
+    }
+  }
+
+  /// A phone may have unfolded with the dashboard still on its own route.
+  void closeDashboard(TldrScope scope) {
+    final page = _page;
+    if (page is TldrDashboard && page.scope?.key == scope.key) close();
   }
 
   /// Takes the workspace [key] out of the list's place, where it is open (signed out of, or hidden).
@@ -1455,7 +1492,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   /// What is open in the pane is the circle's own: one of its spaces, its settings, or a new space of it.
-  bool get _circlePage => _showing == 'circle' || _showing == CircleDock.settings || _showing == CircleDock.newSpace;
+  bool get _circlePage => _showing == 'circle' || _showing == 'circle-tldr' || _showing == CircleDock.settings || _showing == CircleDock.newSpace;
 
   /// A space is open in the pane on its own, not as a circle's: the Voice page, which a space from the list opens in,
   /// or a Files space's files.
@@ -2084,8 +2121,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
             ),
           ),
       ];
+      final community = _circleScope ?? _workspaceScope;
       return _ShellScope(
         shell: this,
+        dashboard: community != null && community.enabled(AppState.of(context)) ? community : null,
         openingCircle: _landing != null,
         filesSidebar: filesSidebar,
         wide: wide,
@@ -2559,8 +2598,9 @@ class _WithFilesSidebar extends StatelessWidget {
 /// What the frame tells the pages under it, and tells again only when one of these changes: found by [AppShell]'s
 /// static lookups.
 class _ShellScope extends InheritedWidget {
-  const _ShellScope({this.filesSidebar, required this.shell, required this.wide, required this.openingCircle, required this.rail, this.panel = false, required this.docked, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
+  const _ShellScope({this.filesSidebar, this.dashboard, required this.shell, required this.wide, required this.openingCircle, required this.rail, this.panel = false, required this.docked, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
   final bool openingCircle;
+  final TldrScope? dashboard;
 
   /// What is in the aside at the window's end, by its [ShellAside.id]; null with nothing there (the members are not
   /// said here).
@@ -2583,7 +2623,7 @@ class _ShellScope extends InheritedWidget {
   final int? thread;
 
   @override
-  bool updateShouldNotify(_ShellScope old) => old.openingCircle != openingCircle || old.filesSidebar != filesSidebar || old.wide != wide || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
+  bool updateShouldNotify(_ShellScope old) => old.dashboard != dashboard || old.openingCircle != openingCircle || old.filesSidebar != filesSidebar || old.wide != wide || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
 }
 
 /// A page open in the pane: it draws its way back only while the list is not beside it.
@@ -2603,10 +2643,16 @@ class _Base extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!AppShell.wideOf(context)) return const SizedBox.expand();
-    if (context.dependOnInheritedWidgetOfExactType<_ShellScope>()!.openingCircle) {
+    final frame = context.dependOnInheritedWidgetOfExactType<_ShellScope>()!;
+    if (frame.openingCircle) {
       return const GhostPage(title: 'Loading space…', back: false, body: SkeletonChat.lines(bottom: 64));
     }
-    final own = AppShell.maybeOf(context)?.widget.nothing;
+    if (frame.dashboard case final scope?) {
+      // A phone unfolded with the dashboard already on the pane navigator.
+      if (frame.shell._page is TldrDashboard) return const SizedBox.expand();
+      return TldrDashboard.forScope(scope);
+    }
+    final own = frame.shell.widget.nothing;
     // The dashboard is the default. Turning it off reveals the logo and the switch to bring it back.
     return TldrPane(nothing: own != null ? own(context) : const _Nothing());
   }

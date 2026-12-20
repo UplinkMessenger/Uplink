@@ -184,12 +184,8 @@ class ScheduledStrip extends StatelessWidget {
   }
 }
 
-/// One waiting message in the strip: when it goes and its first line, or "Not sent" in red for one that is stuck.
-class _ScheduledRow extends StatelessWidget {
-  const _ScheduledRow({required this.message});
-  final ScheduledMessage message;
-
-  Future<void> _menu(BuildContext context) => showChoices(context, title: 'Scheduled for ${scheduleWhen(message.when)}', choices: [
+/// Shared by the composer strip and the dashboard’s upcoming messages.
+Future<void> showScheduledMessage(BuildContext context, ScheduledMessage message) => showChoices(context, title: 'Scheduled for ${scheduleWhen(message.when)}', choices: [
         Choice('Send now', Lucide.send, () async {
           final ok = await Scheduled.instance.sendNow(message.id);
           if (!ok && context.mounted) toast(context, 'Couldn\'t send it just now.', tone: GlacierToastTone.danger);
@@ -204,14 +200,19 @@ class _ScheduledRow extends StatelessWidget {
         Choice('Cancel', Lucide.x, () => Scheduled.instance.cancel(message.id), danger: true),
       ]);
 
+/// One waiting message in the strip: when it goes and its first line, or "Not sent" in red for one that is stuck.
+class _ScheduledRow extends StatelessWidget {
+  const _ScheduledRow({required this.message});
+  final ScheduledMessage message;
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final stuck = message.stuck;
     return GlacierPressable(
       key: ValueKey('scheduled-${message.id}'),
-      onPressed: () => unawaited(_menu(context)),
-      onLongPress: () => unawaited(_menu(context)),
+      onPressed: () => unawaited(showScheduledMessage(context, message)),
+      onLongPress: () => unawaited(showScheduledMessage(context, message)),
       semanticLabel: 'Scheduled for ${scheduleWhen(message.when)}: ${message.text}',
       builder: (context, state) => Container(
         margin: EdgeInsets.only(bottom: t.space(1)),

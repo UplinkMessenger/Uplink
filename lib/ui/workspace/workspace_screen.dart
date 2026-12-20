@@ -38,6 +38,7 @@ import '../../sms.dart' show Person, Sms;
 import '../circles/circle_drag.dart';
 import '../circles/new_circle.dart' show askCircleWords, circleHueInk;
 import '../common.dart';
+import '../community_dashboard.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 import '../inbox_ui.dart' show inboxMark, openInboxChat, openInboxSignIn;
 import '../screen_share.dart' show discordGoLiveChoice;
@@ -315,6 +316,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           padding: EdgeInsets.only(bottom: foot + t.space(4)),
           children: [
             SizedBox(height: t.space(1)),
+            CommunityDashboardRow(scope: TldrScope.workspace(_n, ws)),
             if (_n case final AccountHelper helper when helper.workspaceMessaging)
               WorkspaceQuickRow(key:const ValueKey('workspace-activity'),icon:Lucide.messageSquare,label:'Mentions & replies',
                 onPress:()=>openWorkspacePage(context,WorkspaceActivity(network:helper,team:ws),'activity:${ws.key}')),
@@ -789,6 +791,7 @@ void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws, 
   final reg = PluginRegistry.instance;
   final shell = AppShell.maybeOf(context);
   showChoices(context, title: ws.name, choices: [
+    ?dashboardChoice(context, TldrScope.workspace(n, ws)),
     if (w.offers(WorkspaceFeature.browse)) Choice('Browse channels', Lucide.hash, () => openWorkspacePage(context, WorkspaceChannelsPage(network: n, workspace: ws.id), 'channels:${ws.key}')),
     if (w.offers(WorkspaceFeature.newChannel)) Choice('New channel', Lucide.plus, () => askNewChannel(context, n, ws.id)),
     if (w.offers(WorkspaceFeature.people)) Choice('People', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws.id), 'people:${ws.key}')),

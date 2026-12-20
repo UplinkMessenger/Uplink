@@ -26,6 +26,7 @@ import '../../voice/hangout.dart' show HangoutMessage;
 import '../../voice/voice.dart';
 import '../../kit/settings_kit.dart' show SettingsCallout;
 import '../common.dart';
+import '../community_dashboard.dart';
 import '../watched.dart';
 import '../window_title.dart';
 import '../conversations.dart' show ConversationRow;
@@ -331,6 +332,7 @@ void showCircleMenu(BuildContext context, Circle c, {Offset? anchor, List<Choice
     // Its members here too, where the dock is the same on every page and has no Members of its own (NavStyle.unified).
     // Every space in it read at once, its unread mark gone from the list and the rail.
     Choice('Mark as read', Lucide.checkCheck, () => circles.markRead(c)),
+    ?dashboardChoice(context, TldrScope.circle(c)),
     // In the shell's aside (Matt, 2026-11-29); where there is no shell to hold one, the drawer.
     Choice('Members', Lucide.users, () {
       final live = AppShellState.live;

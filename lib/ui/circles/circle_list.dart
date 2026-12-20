@@ -34,6 +34,7 @@ import '../../voice/channels.dart' show SpaceThreadEntry, Voice;
 import '../../voice/spotify.dart' show SpotifyMusic;
 import '../../voice/voice.dart';
 import '../common.dart';
+import '../community_dashboard.dart';
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show voiceCorner;
 import '../flat_line.dart' show pictureOfSpace;
@@ -412,6 +413,7 @@ class CircleSpaceList extends StatelessWidget {
     final sections = view.sections;
     final folded = {for (final g in sections) if (g.name != null && folding?.isFolded(g.name!) == true) g.name!};
     final rows = <Widget>[
+        CommunityDashboardRow(scope: TldrScope.circle(view.circle)),
         if (!view.replaying) LiveChats(circleSeed: view.circle.seed),
         // The list's top, where a space dropped goes first under no grouping.
         CircleDropZone(
