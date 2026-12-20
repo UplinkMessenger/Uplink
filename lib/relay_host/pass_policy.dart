@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../desktop/private_file_writer.dart';
+import '../platform_info.dart';
 
 /// A non-secret requirement in the relay's shared directory survives a lost
 /// credential store and moves between the app, tray and headless host.
@@ -10,7 +11,7 @@ class RelayPassPolicy {
   final Directory? dir;
   static const fileName = 'pass-policy.json';
   static const unavailable = 'Relay pass phrase unavailable. Restore the saved pass phrase and its file permissions, then retry.';
-  File get _file => File('${dir!.path}${Platform.pathSeparator}$fileName');
+  File get _file => File('${dir!.path}${PlatformInfo.pathSeparator}$fileName');
 
   Future<bool?> _required() async {
     if (dir == null) return null;
@@ -22,7 +23,7 @@ class RelayPassPolicy {
     } on PathNotFoundException {
       // Before the policy file, a log of successful pass checks was evidence
       // that this relay required a phrase.
-      if (await File('${dir!.path}${Platform.pathSeparator}hub-pass.json').exists()) return true;
+      if (await File('${dir!.path}${PlatformInfo.pathSeparator}hub-pass.json').exists()) return true;
       return null;
     }
   }

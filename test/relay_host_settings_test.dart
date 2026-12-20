@@ -36,8 +36,21 @@ void main() {
   setUp(() {
     HttpOverrides.global = null;
     keys = NetKeys.generate();
+    final secrets = <String, String>{};
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
       switch (call.method) {
+        case 'secretKeep':
+          final args = call.arguments as Map;
+          final name = args['name'] as String;
+          final value = args['value'] as String;
+          if (value.isEmpty) {
+            secrets.remove(name);
+          } else {
+            secrets[name] = value;
+          }
+          return null;
+        case 'secretRead':
+          return secrets[(call.arguments as Map)['name']];
         case 'netIdentity':
           return {'id': keys.id, 'key': base64Encode(keys.public)};
         case 'netSign':
