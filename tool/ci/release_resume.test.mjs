@@ -10,15 +10,45 @@ test('a partial release resumes only the missing platform and publishes one veri
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'tool/lib'), { recursive: true });
   const put = (path, data) => writeFileSync(join(dir, path), data, { mode: 0o755 });
-  for (const file of ['release-all.mjs', 'lib/release_record.mjs']) {
+  mkdirSync(join(dir, 'tool/ci'));
+  for (const file of ['release-all.mjs', 'lib/release_record.mjs', 'lib/release_security.mjs']) {
     copyFileSync(new URL('../' + file, import.meta.url), join(dir, 'tool', file));
   }
   put('pubspec.yaml', 'version: 1.2.3+4');
   put('tool/lib/runners.mjs', "export const GLYPH = 'builder', UPLINK = 'publisher';");
   put('tool/lib/built_ref.mjs', "export const desktopSha = () => 'a'.repeat(40);");
   put('tool/lib/notes.mjs', 'export function requireNotes() {}');
-  put('git', '#!/bin/sh\nif [ "$1" != status ]; then echo 123; fi\n');
-  put('gh', '#!/bin/sh\necho 123\n');
+  const source = '1'.repeat(40), relay = '2'.repeat(40);
+  put('git', `#!/bin/sh
+    case "$1" in
+      status) ;;
+      ls-tree) if [ -f flat ]; then
+        printf '100644 blob ${source}\\trelay/pubspec.yaml\\000100644 blob ${relay}\\textension/package.json\\000'
+        exit 0
+      fi
+      printf '160000 commit ${relay}\\trelay\\000' ;;
+      show) printf '[submodule "relay"]\\n path = relay\\n url = https://example.com/uplink-relay.git\\n' ;;
+      *) echo ${source} ;;
+    esac
+  `);
+  put('gh', '#!/bin/sh\necho ' + source + '\n');
+  put('tool/ci/security.mjs', `
+    import { readFileSync, writeFileSync } from 'node:fs';
+    const arg = key => process.argv[process.argv.indexOf(key)+1];
+    const mode = readFileSync('security-mode','utf8');
+    if (mode === 'missing') process.exit(0);
+    const lines = [
+      {repo:'Uplink',commit:arg('--revision'),state:'passed'},
+      {repo:'uplink-relay',commit:'${relay}',state:'passed'},
+    ];
+    if (mode === 'mismatch') lines[1].commit = '${source}';
+    if (mode === 'source') lines[0].commit = '${relay}';
+    if (mode === 'partial' || mode === 'flat') lines.pop();
+    if (mode === 'duplicate') lines.push(lines[1]);
+    if (mode === 'failed' || mode === 'unknown') lines[1].state = mode;
+    console.error('private finding text');
+    writeFileSync(arg('--counts'), JSON.stringify({run:mode === 'stale' ? 'old' : arg('--release-run'), lines}));
+  `);
   put('mock.mjs', `
     import { existsSync, readFileSync } from 'node:fs';
     globalThis.fetch = async url => {
@@ -54,10 +84,25 @@ test('a partial release resumes only the missing platform and publishes one veri
     cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: dir + ':' + process.env.PATH },
   });
   const calls = () => readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n');
+  put('calls','');
+  const blocked = (...args) => {
+    const before = calls();
+    for (const state of ['missing','stale','failed','unknown','source','mismatch','partial','duplicate']) {
+      put('security-mode',state);
+      const result = start(...args);
+      assert.notEqual(result.status, 0, state);
+      assert.match(result.stderr, /Security check/, state);
+      assert.doesNotMatch(result.stdout + result.stderr, /private finding text/);
+      assert.deepEqual(calls(), before, state);
+    }
+    put('security-mode','passed');
+  };
+  blocked('--relay-first');
   const first = start('--relay-first');
   assert.match(first.stderr, /Release incomplete/);
   assert.deepEqual(calls().slice(0, 2), ['deploy-relays --deploy', 'deploy-relays --deploy --primary']);
   assert(calls().filter(line => line.startsWith('release-github')).every(line => line.includes('--draft')));
+  blocked();
   const next = start();
   assert.equal(next.status, 0, next.stderr);
   const count = name => calls().filter(line => line.startsWith(name + ' ')).length;
@@ -69,6 +114,19 @@ test('a partial release resumes only the missing platform and publishes one veri
   assert.equal(calls().filter(l => l.startsWith('release-github ') && !l.includes('--draft')).length, 1);
   const record = JSON.parse(readFileSync(join(dir, 'build/releases/1.2.3.json')));
   assert.equal(record.stages.github.step, 'published');
+  assert.equal(record.securityRuns.length, 2);
+  assert.notEqual(record.securityRuns[0].run,record.securityRuns[1].run);
+  assert.deepEqual(record.securityRuns[1].revisions, {Uplink:source,'uplink-relay':relay});
   assert(record.timeline.some(e => e.name === 'windows' && e.step === 'waiting for CI'));
   assert.equal(Object.keys(record.feeds).length, 5);
+
+  put('flat','');
+  // The flattened checkout must reject reports containing unbound component commits.
+  const extra = start();
+  assert.match(extra.stderr, /Security check/);
+  put('security-mode','flat');
+  const flat = start();
+  assert.equal(flat.status,0,flat.stderr);
+  const flatRecord = JSON.parse(readFileSync(join(dir, 'build/releases/1.2.3.json')));
+  assert.deepEqual(flatRecord.securityRuns.at(-1).revisions, {Uplink:source});
 });

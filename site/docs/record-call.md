@@ -13,7 +13,7 @@ Open **Settings › Voice & video › Record call**. This starts off. A circle a
    While you're in a space's call, a **Record** button sits in the space's header, beside its settings. It's also in the call's menu.
 2. **Everyone is asked**
 
-   A red line goes over the call for everyone. Each person's app asks whether their voice may be in it. Until they tap **Include me**, it isn't.
+   A red line goes over the call for everyone. The prompt says whether the recorder plans to save it only on their device or also share it with circle members. It names the intended Files space and folder. Check who may get a copy before you tap **Include me**. You can choose **Leave me out** later to stop capture. Earlier audio stays in the local recording.
 
    *Picture of the app: What you see.*
 
@@ -38,7 +38,9 @@ Open **Settings › Voice & video › Record call**. This starts off. A circle a
 ## Where recordings go
 
 - **On your device**, always: in **Recordings** (from the call's menu), to play, share, save a copy, or delete.
-- **In a circle**, also into a folder of one of its Files spaces, for everyone in the circle. Until the circle chooses, that's its first Files space, in a folder named **Recordings**. If the circle has no Files space, or you can't add files there, it stays on your device and says why.
+- **In a circle**, also into a folder of one of its Files spaces, for everyone in the circle. Until the circle chooses, that's its first Files space, in a folder named **Recordings**. The recording stays on your device if you cannot upload, the destination or circle settings change, or a recorded person withdraws or has an older app that cannot confirm sharing. If the recorder runs an older app, the prompt warns when sharing details are unavailable.
+
+Uplink removes temporary audio after finishing or cancelling a recording and checks for interrupted recordings at startup.
 
 ### Choose where a circle's recordings are saved
 

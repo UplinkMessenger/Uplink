@@ -16,7 +16,7 @@ class RelayPrefs {
 
   final Directory _dir;
   final Map<String, String> _choices;
-  final Map<String, String> _secrets;
+  final Map<String, String>? _secrets;
   final PrivateFileWriter _writer;
 
   Object? _lastError;
@@ -25,16 +25,18 @@ class RelayPrefs {
   Object? get lastError => _lastError;
 
   static Future<RelayPrefs> open(Directory dir, {PrivateFileWriter writer = const PrivateFileWriter()}) async =>
-      RelayPrefs._(dir, await _load(_at(dir, 'choices.json')), await _load(_at(dir, 'secrets.json')), writer);
+      RelayPrefs._(dir, await _load(_at(dir, 'choices.json')) ?? {}, await _load(_at(dir, 'secrets.json')), writer);
 
   static File _at(Directory dir, String name) => File('${dir.path}${Platform.pathSeparator}$name');
 
-  static Future<Map<String, String>> _load(File f) async {
+  static Future<Map<String, String>?> _load(File f) async {
     try {
-      final j = jsonDecode(await f.readAsString());
-      return {if (j is Map) for (final e in j.entries) if (e.key is String && e.value is String) e.key as String: e.value as String};
-    } catch (_) {
+      if (await FileSystemEntity.isLink(f.path)) return null;
+      return Map<String, String>.from(jsonDecode(await f.readAsString()) as Map);
+    } on PathNotFoundException {
       return {};
+    } catch (_) {
+      return null;
     }
   }
 
@@ -51,14 +53,23 @@ class RelayPrefs {
     );
   }
 
-  Future<String?> secretRead(String name) async => _secrets[name];
+  /// Handover must be retriable even when a previous write failed.
+  Future<void> commitChoices(Map<String, String> choices) => _enqueue(() async {
+        final next = {..._choices, ...choices};
+        await _writer.writePrivateFile(_at(_dir, 'choices.json'), jsonEncode(next));
+        _choices.addAll(choices);
+      });
+
+  Map<String, String> get _available => _secrets ?? (throw const PrivateFileException('Restore secrets.json and its permissions, then restart Uplink Relay.'));
+
+  Future<String?> secretRead(String name) async => _available[name];
 
   /// Persists [value] under [name] in `secrets.json` with verified private permissions.
   ///
   /// Mutations are serialized and committed in memory only after the disk write succeeds, so concurrent calls cannot
   /// leak an uncommitted or failed secret into a subsequent write or roll back a later successful update.
   Future<void> secretKeep(String name, String value) => _enqueue(() async {
-        final next = Map<String, String>.from(_secrets);
+        final next = Map<String, String>.from(_available);
         if (value.isEmpty) {
           next.remove(name);
         } else {
@@ -66,9 +77,9 @@ class RelayPrefs {
         }
         await _writer.writePrivateFile(_at(_dir, 'secrets.json'), jsonEncode(next));
         if (value.isEmpty) {
-          _secrets.remove(name);
+          _available.remove(name);
         } else {
-          _secrets[name] = value;
+          _available[name] = value;
         }
       });
 

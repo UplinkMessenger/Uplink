@@ -236,7 +236,7 @@ Future<void> _start(Browser b) async {
   watchForRemoval(b);
   // A new device asking to sign in to this account with its password: Approve or Refuse.
   SignInAsks.attach(_webNavigator);
-  // Usage events to PostHog, under the username (lib/analytics), as the app's own start does (lib/main.dart).
+  // Usage events to PostHog under a pseudonym (lib/analytics), as the app's own start does (lib/main.dart).
   Analytics.instance.start(state, appVersion: appVersion);
   usernamePromptLive = true;
   runApp(WebApp(state: state, accents: accents));

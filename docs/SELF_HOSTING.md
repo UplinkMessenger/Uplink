@@ -141,7 +141,10 @@ published on any port of its own; only Caddy reaches it. What it keeps is in the
 Compose 2.24 or later (for the optional `env_file`).
 
 Compose pulls the image every release publishes for x64 and arm64 (`.github/workflows/relay.yml`):
-`ghcr.io/infamousvague/ghost-relay`, tagged with the version and `latest`. The image alone, without Compose:
+`ghcr.io/infamousvague/ghost-relay`, tagged with the version and `latest`. For a repeatable upgrade, copy the image reference from the
+relay release into Compose's `.env` as `UPLINK_RELAY_IMAGE=ghcr.io/infamousvague/ghost-relay:<version>`.
+Replace `<version>` with the published version, or replace `:<version>` with the verified `@sha256:<digest>`.
+Without this setting Compose follows `latest`. The image alone, without Compose:
 
 ```sh
 docker run -d --name ghost-relay --restart unless-stopped -p 127.0.0.1:8787:8787 \

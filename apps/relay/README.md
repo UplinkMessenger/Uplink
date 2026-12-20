@@ -30,7 +30,11 @@ other changes nothing for its circles. Only one runs it at a time. lib/relay_hos
 - `run.lock`, held with the system's lock by whichever runs the hub; a crash lets it go.
 - `home.json`, which of the two the person chose (Uplink until they choose). Only that one starts it.
 - `handover.json`, the choices (door, port, public relay, link helpers) and pass phrase handed to the other as it
-  moves, read once.
+  moves. The recipient removes the handover only after it commits the pass phrase. If saving fails, restore access
+  to the settings and secrets, then retry the move.
+- `pass-policy.json` in the shared directory records whether the relay requires a pass phrase. It contains no
+  credential. A protected relay stays offline if the pass phrase cannot be loaded. Restore the credential store,
+  check owner permissions and restart. Use the relay settings to deliberately remove the pass phrase.
 
 Moving it to the window: Uplink Relay writes `home.json`, waits up to 15 s for the lock; Uplink, at its next look (2 s),
 hands over and stops. Moving it back is the same the other way; Uplink, open with its relay on, starts it by itself.

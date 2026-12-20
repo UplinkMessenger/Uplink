@@ -368,7 +368,13 @@ class _RelayHostPassBoxState extends State<RelayHostPassBox> {
   Future<void> _set(String? phrase) async {
     if (_busy) return;
     setState(() => _busy = true);
-    await widget.host.setPass(phrase);
+    try {
+      await widget.host.setPass(phrase);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      return toast(context, widget.host.problem ?? 'Could not save the relay pass phrase. Check storage permissions and retry.', tone: GlacierToastTone.danger);
+    }
     if (!mounted) return;
     _pass.clear();
     setState(() => _busy = false);

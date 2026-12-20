@@ -5,9 +5,8 @@ import 'package:uplink_sdk/uplink_sdk.dart';
 Future<void> main() async {
   // #region make
   // Once, on your own computer: a key for your platform and a space it owns.
-  final owner = Keys.generate();
+  final owner = Keys.fromHex(Platform.environment['UPLINK_OWNER_KEY']!);
   final lobby = Space.create('Acme Lobby', owner);
-  print('UPLINK_KEY=${owner.scalarHex}'); // into your secrets, never into your code
   print('UPLINK_SPACE=${lobby.link}'); // into your site, your app, your config
   // #endregion
 

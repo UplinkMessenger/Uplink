@@ -15,7 +15,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Println(keys.ID())        // its name: 32 hex digits, what everyone sees it as
-	fmt.Println(keys.ScalarHex()) // its secret: 64 hex digits. Whoever holds these is this name
+	// Store private keys in a secret store. Only share public identifiers.
 	// #endregion
 
 	// #region load

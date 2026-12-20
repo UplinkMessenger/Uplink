@@ -56,16 +56,16 @@
 <h2 id="make">Make a key</h2>
 <div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code><span class="t-k">const</span> keys = <span class="t-t">Keys</span>.generate();
 console.log(keys.id); <span class="t-c">// its name: 32 hex digits, what everyone sees it as</span>
-console.log(keys.scalarHex); <span class="t-c">// its secret: 64 hex digits. Whoever holds these is this name</span></code></pre><pre data-lang="rust" hidden><code><span class="t-k">let</span> keys = <span class="t-t">Keys</span>::generate();
+<span class="t-c">// Store private keys in a secret store. Only share public identifiers.</span></code></pre><pre data-lang="rust" hidden><code><span class="t-k">let</span> keys = <span class="t-t">Keys</span>::generate();
 println!(<span class="t-s">"{}"</span>, keys.id()); <span class="t-c">// its name: 32 hex digits, what everyone sees it as</span>
-println!(<span class="t-s">"{}"</span>, keys.scalar_hex()); <span class="t-c">// its secret: 64 hex digits. Whoever holds these is this name</span></code></pre><pre data-lang="go" hidden><code>keys, err := uplink.GenerateKeys()
+<span class="t-c">// Store private keys in a secret store. Only share public identifiers.</span></code></pre><pre data-lang="go" hidden><code>keys, err := uplink.GenerateKeys()
 <span class="t-k">if</span> err != <span class="t-k">nil</span> {
 	log.Fatal(err)
 }
 fmt.Println(keys.ID())        <span class="t-c">// its name: 32 hex digits, what everyone sees it as</span>
-fmt.Println(keys.ScalarHex()) <span class="t-c">// its secret: 64 hex digits. Whoever holds these is this name</span></code></pre><pre data-lang="dart" hidden><code><span class="t-k">final</span> keys = <span class="t-t">Keys</span>.generate();
+<span class="t-c">// Store private keys in a secret store. Only share public identifiers.</span></code></pre><pre data-lang="dart" hidden><code><span class="t-k">final</span> keys = <span class="t-t">Keys</span>.generate();
 print(keys.id); <span class="t-c">// its name: 32 hex digits, what everyone sees it as</span>
-print(keys.scalarHex); <span class="t-c">// its secret: 64 hex digits. Whoever holds these is this name</span></code></pre></div>
+<span class="t-c">// Store private keys in a secret store. Only share public identifiers.</span></code></pre></div>
 <p>A key is a P-256 key pair. Its <b>id</b>, 32 hex digits made from its public key, is the name everyone else sees: in a message's <code>from</code>, in who is there, in the roster's roles and bans. Its <b>secret</b> (the scalar) is 64 hex digits, and is all there is to it: save that, and you can load the same key anywhere.</p>
 
 <h2 id="load">Load a key</h2>
@@ -81,7 +81,9 @@ print(keys.scalarHex); <span class="t-c">// its secret: 64 hex digits. Whoever h
   <tr><th>Key</th><th>Where it lives</th><th>What it does</th></tr>
   <tr><td>The owner's</td><td>Offline, or in a secret store few people can reach</td><td>Owns the space: names admins, and can sign any roster.</td></tr>
   <tr><td>A bot's or server's</td><td>On the server that runs it</td><td>Speaks in the space; made an admin by the owner when it moderates.</td></tr>
-  <tr><td>A person's</td><td>Their own device</td><td>In Uplink, made by the app. With the library, one per person, kept in their browser or app, never on your server.</td></tr>
+  <tr><td>Personal Uplink account</td><td>Only on the person’s device</td><td>Never pass a personal Uplink account key to a site or server.</td></tr>
+  <tr><td>Device-only visitor</td><td>In that browser</td><td>The widget creates a chat identity for this site by default.</td></tr>
+  <tr><td>Site-managed visitor</td><td>In the site’s protected store</td><td>Use a separate key per account. The site can act as that visitor. See <a href="/docs/sdk/web/#accounts">site-managed sign-in</a>.</td></tr>
 </table>
 <aside class="note warn"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#triangle-alert"/></svg><div><b>A lost key is gone</b>
 <p>Nobody can give a key back, and there is no reset: Uplink's relays never see it. Lose the owner's key and nobody can name admins in its spaces again; leak it and someone else can. Keep a copy somewhere safe.</p>

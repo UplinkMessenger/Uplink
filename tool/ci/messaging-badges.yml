@@ -30,11 +30,12 @@ concurrency:
   group: messaging-badges-${{ github.event_name == 'push' && 'trial' || 'main' }}
   cancel-in-progress: false
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   draw:
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # A trial of another workflow, on its own branch, draws nothing of main's.

@@ -1623,7 +1623,7 @@ Open **Settings › Voice & video › Record call**. This starts off. A circle a
    While you're in a space's call, a **Record** button sits in the space's header, beside its settings. It's also in the call's menu.
 2. **Everyone is asked**
 
-   A red line goes over the call for everyone. Each person's app asks whether their voice may be in it. Until they tap **Include me**, it isn't.
+   A red line goes over the call for everyone. The prompt says whether the recorder plans to save it only on their device or also share it with circle members. It names the intended Files space and folder. Check who may get a copy before you tap **Include me**. You can choose **Leave me out** later to stop capture. Earlier audio stays in the local recording.
 
    *Picture of the app: What you see.*
 
@@ -1648,7 +1648,9 @@ Open **Settings › Voice & video › Record call**. This starts off. A circle a
 ## Where recordings go
 
 - **On your device**, always: in **Recordings** (from the call's menu), to play, share, save a copy, or delete.
-- **In a circle**, also into a folder of one of its Files spaces, for everyone in the circle. Until the circle chooses, that's its first Files space, in a folder named **Recordings**. If the circle has no Files space, or you can't add files there, it stays on your device and says why.
+- **In a circle**, also into a folder of one of its Files spaces, for everyone in the circle. Until the circle chooses, that's its first Files space, in a folder named **Recordings**. The recording stays on your device if you cannot upload, the destination or circle settings change, or a recorded person withdraws or has an older app that cannot confirm sharing. If the recorder runs an older app, the prompt warns when sharing details are unavailable.
+
+Uplink removes temporary audio after finishing or cancelling a recording and checks for interrupted recordings at startup.
 
 ### Choose where a circle's recordings are saved
 
@@ -5084,7 +5086,7 @@ The Marketplace is fetched from our server, which sees your device's address and
 
 Usage sharing is off by default in the App Store version for iPhone and iPad. You can turn it on or off under **Settings › Privacy & security › Share usage**. In other versions that offer usage sharing, it starts on.
 
-When sharing is on, the app tells PostHog, an analytics service, what you do in it, with your username (or, before you have one, an id made for your device): which buttons you press (by the button's own name, such as Send or Mute) and which pages you open and for how long, actions such as sending a message, starting a call or joining a circle, when the app is installed, updated, opened (and how long it took to start) and put away, every few minutes while it is in front or you are in a call that it is still in use, what didn't work (a message that didn't send, a call that couldn't be joined, whether notifications were allowed), the first time you sent a message, made a friend, were in a call or joined a circle, and, where something goes wrong, the kind of error and the place in the app's code (never its words). With each go your device type, its system's version, the app's version, the language the app is in, the country your device's region is set to (such as US) and its time zone's offset, never your address or where you are. This helps us see what's used, what's confusing and what breaks.
+When sharing is on, the app tells PostHog, an analytics service, how you use it. Reports use a random ID that changes when you claim a username, switch accounts, sign out or turn off sharing. Uplink never sends your username with these reports or links earlier activity to your account. Reports cover which buttons you press (by the button's own name, such as Send or Mute) and which pages you open and for how long, actions such as sending a message, starting a call or joining a circle, when the app is installed, updated, opened (and how long it took to start) and put away, every few minutes while it is in front or you are in a call that it is still in use, what didn't work (a message that didn't send, a call that couldn't be joined, whether notifications were allowed), the first time you sent a message, made a friend, were in a call or joined a circle, and, where something goes wrong, the kind of error and the place in the app's code (never its words). With each go your device type, its system's version, the app's version, the language the app is in, the country your device's region is set to (such as US) and its time zone's offset, never your address or where you are. This helps us see what's used, what's confusing and what breaks.
 
 - Never: what you write, your files, your contacts, phone numbers, or anyone else's name or username. A button or page named for a person, a circle or anything else of yours is sent as its kind only (a conversation, a circle), never by that name.
 - What has not been sent yet waits on your device (the newest few hundred at most), so that nothing is lost while you are offline.
@@ -5214,6 +5216,7 @@ Lock the app with a PIN, and your fingerprint or face where the device has one, 
 
 - The app shows **Uplink is locked** and asks for your PIN, or your fingerprint or face.
 - Notifications still arrive, but say **New message** without the words.
+- On Android, the Chats widget hides message text whenever previews are off. With a PIN, it hides text as soon as you leave Uplink, even if you chose a lock delay. Sender names remain visible.
 - On Android, while a PIN is set, the app switcher shows nothing of the app and screenshots of it are off.
 - A friend's call can still be answered or declined from the lock screen.
 - After five wrong tries you wait before trying again: 30 seconds, then a minute, 5 minutes, 15 minutes, and an hour from the ninth.
@@ -9755,10 +9758,14 @@ chat.renderEmbed = (embed, message, index) => (embed.kind === 'trade' ? tradeCar
 
 ## Your own accounts
 
-A site with its own sign-in can have each person write as the same key wherever they sign in, rather than one key in each browser. Keep a key for each account on your server, and hand it to the element, before or after `space`:
+By default, let the widget create a device-only visitor identity in each browser. No key needs to come from your server.
+
+For a site-managed visitor who uses several devices, create a separate chat key per account exclusively for this site. The site can act as that visitor. Keep the key in a protected server store and release it only to that signed-in account. Scripts on the page can access it.
+
+> **Visitor keys only.** Never supply a personal Uplink account key, owner key or administrator key to the widget.
 
 ```
-chat.keys = UplinkChat.Keys.fromHex(keyFromYourServer);  // or the hex as it is
+chat.keys = UplinkChat.Keys.fromHex(siteVisitorKey);  // or the hex as it is
 chat.setAttribute('name', account.displayName);
 ```
 
@@ -9806,7 +9813,7 @@ Source: https://uplinkmessenger.com/docs/sdk/dashboard/
 
 ## Make a space
 
-Give it a name, and a relay of your own if it should live there ([Spaces and links](https://uplinkmessenger.com/docs/sdk/spaces/#relay)). The dashboard makes a new key and a space it owns, and shows both: the link, which goes on your pages, and the owner's key.
+Give it a name, and a relay of your own if it should live there ([Spaces and links](https://uplinkmessenger.com/docs/sdk/spaces/#relay)). The dashboard creates a key and shows the space link. In the self-hosted dashboard, choose **Reveal owner key**, save the key in a password manager and confirm before opening. Opening the space or choosing Discard clears the creation panel.
 
 > **Keep the owner's key safe.** Copy the key somewhere safe before you leave the page, such as a password manager. Whoever has it owns the space: they decide who may write, moderate and ban. Nobody can get it back for you, Uplink included.
 
@@ -9961,47 +9968,43 @@ A global chat is one Uplink space that everyone on your platform shares: your pl
 
 1. **Make the key and the space, once**
 
-   On your own computer, not on a server: the key made here is the space's owner.
+   On your own computer, load the owner key from a secret store into `UPLINK_OWNER_KEY` for this step only. Keep it off the bot server.
 
    ```ts
    // Once, on your own computer: a key for your platform and a space it owns.
-   const owner = Keys.generate();
+   const owner = Keys.fromHex(process.env.UPLINK_OWNER_KEY!);
    const lobby = Space.create('Acme Lobby', owner);
-   console.log(`UPLINK_KEY=${owner.scalarHex}`); // into your secrets, never into your code
    console.log(`UPLINK_SPACE=${lobby.link}`); // into your site, your app, your config
    ```
 
    ```rust
    // Once, on your own computer: a key for your platform and a space it owns.
-   let owner = Keys::generate();
+   let owner = Keys::from_hex(&std::env::var("UPLINK_OWNER_KEY").expect("UPLINK_OWNER_KEY"))?;
    let lobby = Space::create("Acme Lobby", Some(&owner));
-   println!("UPLINK_KEY={}", owner.scalar_hex()); // into your secrets, never into your code
    println!("UPLINK_SPACE={}", lobby.link()); // into your site, your app, your config
    ```
 
    ```go
    // Once, on your own computer: a key for your platform and a space it owns.
-   owner, err := uplink.GenerateKeys()
+   owner, err := uplink.KeysFromHex(os.Getenv("UPLINK_OWNER_KEY"))
    if err != nil {
    	log.Fatal(err)
    }
    lobby := uplink.CreateSpace("Acme Lobby", owner)
-   fmt.Println("UPLINK_KEY=" + owner.ScalarHex()) // into your secrets, never into your code
    fmt.Println("UPLINK_SPACE=" + lobby.Link())    // into your site, your app, your config
    ```
 
    ```dart
    // Once, on your own computer: a key for your platform and a space it owns.
-   final owner = Keys.generate();
+   final owner = Keys.fromHex(Platform.environment['UPLINK_OWNER_KEY']!);
    final lobby = Space.create('Acme Lobby', owner);
-   print('UPLINK_KEY=${owner.scalarHex}'); // into your secrets, never into your code
    print('UPLINK_SPACE=${lobby.link}'); // into your site, your app, your config
    ```
 
-   Or, with the command line, `uplink new "Acme Lobby"`, which prints the same two lines.
+   Or run `uplink new "Acme Lobby" --key-file owner.key`. Back up the private file and copy the printed space link.
 2. **Keep the key secret, share the link**
 
-   `UPLINK_KEY` goes wherever you keep secrets: whoever holds it owns the space and can sign any roster for it. `UPLINK_SPACE` is the space's link: put it in your site, your app or your config. Anyone who has it can join and read, which for a global chat is the point.
+   `UPLINK_OWNER_KEY` belongs in your secret store: whoever holds it owns the space and can sign any roster for it. `UPLINK_SPACE` is the space's link: put it in your site, your app or your config. Anyone who has it can join and read, which for a global chat is the point.
 3. **Run a bot in it**
 
    A bot is a program with a key, in the space like anyone else. This one greets whoever comes in and answers `!rules`:
@@ -10127,7 +10130,7 @@ A global chat is one Uplink space that everyone on your platform shares: your pl
    The relay keeps a space's newest packets, up to a month old, and hands them to whoever joins (a library is handed the newest 300). In a busy space the roster falls out of those, and a newcomer would not know who the moderators are until someone told them. A keeper fixes that: it stays in the space, hands the history and the roster to whoever joins, and says the roster again now and then. On a server:
 
    ```
-   UPLINK_KEY=… UPLINK_SPACE=… uplink keep
+   UPLINK_SPACE=… uplink keep --key-file bot.key
    ```
 
    It comes back by itself when the connection drops. As a systemd service:
@@ -10224,22 +10227,19 @@ cargo install uplink-cli
 ## Make a space
 
 ```
-$ uplink new "Acme Lobby"
-# Acme Lobby: a space owned by a new key. Keep both lines, the key secret.
-# UPLINK_KEY is the owner: whoever holds it decides who may write, moderate and ban.
-UPLINK_KEY=5c1e…
-# UPLINK_SPACE is its link: anyone who opens it, in Uplink or a browser, can join.
+$ uplink new "Acme Lobby" --key-file owner.key
+# New key saved in owner.key. Keep this file private.
 UPLINK_SPACE=https://satellite.im/join/#…
 ```
 
-Keep the two lines: put them in your shell, a `.env` file or a service's environment, and every other command reads them. With `UPLINK_KEY` already set, `uplink new` makes the space for that key instead of a new one. `--kind voice` (or `files`, `open`) makes another kind, and `--relay relay.acme.example` puts it on [a relay of your own](https://uplinkmessenger.com/docs/sdk/spaces/#relay).
+Back up `owner.key` in a password manager. Set `UPLINK_SPACE` to the printed link and pass `--key-file owner.key` to owner commands. An existing file supplies the owner for a new space. Use a separate key for a bot. `--kind voice` (or `files`, `open`) makes another kind, and `--relay relay.acme.example` puts it on [a relay of your own](https://uplinkmessenger.com/docs/sdk/spaces/#relay).
 
 ## Every command
 
 | Command | What it does |
 | --- | --- |
-| `uplink new <name>` | Makes a key and a space it owns, and prints both. `--kind`, `--relay`. |
-| `uplink keys` | Makes a key alone. |
+| `uplink new <name>` | Prints the space link. Use `--key-file owner.key` for the owner. `--kind`, `--relay`. |
+| `uplink keys` | Use `--key-file bot.key` to create a private file. Existing files are refused. |
 | `uplink id` | The id of `UPLINK_KEY`: what others see you as. |
 | `uplink info [<link>]` | What a link holds: its name, kind, owner and relay, as JSON. |
 | `uplink tail [--for <s>]` | The chat as JSON lines: what is held, then what comes, for `s` seconds or until stopped. |
@@ -10259,13 +10259,14 @@ Moderating commands answer with a line of JSON such as `{"ok":true,"did":"ban","
 
 | Option | Or | What |
 | --- | --- | --- |
+| `--show-key` |  | Explicitly print a newly generated secret. Avoid this in scripts and recorded terminals. |
 | `--key-file <path>` |  | Your key, in a file of its own: 64 hex digits, or a line `UPLINK_KEY=<hex>`. Otherwise `UPLINK_KEY`. |
 | `--key <hex>` | `UPLINK_KEY` | Your key: 64 hex digits. Given as an option it stays in the shell's history and the list of running programs, so use a file or the environment. |
 | `--state <dir>` | `UPLINK_STATE` | Where the space's roster is kept between runs. Otherwise beside the key file, or `~/.local/state/uplink`. |
 | `--space <link>` | `UPLINK_SPACE` | The space's link. |
 | `--hub <url>` | `UPLINK_HUB` | The relay's hub. Otherwise the relay the link names, or `wss://satellite.im/hub`. |
 | `--name <name>` | `UPLINK_NAME` | The name you write under. Otherwise the space's name. |
-| `--allow-v1` | `UPLINK_ALLOW_V1=1` | Signs in to a hub that offers only the older sign-in, which names no hub: that hub could answer as you elsewhere. |
+| `--allow-v1` | `UPLINK_ALLOW_V1=1` | Disabled by default. Use `1` to opt in. `0`, `false` and `off` keep it disabled. The flag signs in to a hub that offers only the older sign-in, which names no hub: that hub could answer as you elsewhere. |
 | `--allow-insecure` |  | Takes a `ws://` hub that isn't on this machine. |
 
 ## Reading the chat from a script
@@ -10306,13 +10307,13 @@ A key is who you are on Uplink. There is no account to make and nothing to sign 
 ```ts
 const keys = Keys.generate();
 console.log(keys.id); // its name: 32 hex digits, what everyone sees it as
-console.log(keys.scalarHex); // its secret: 64 hex digits. Whoever holds these is this name
+// Store private keys in a secret store. Only share public identifiers.
 ```
 
 ```rust
 let keys = Keys::generate();
 println!("{}", keys.id()); // its name: 32 hex digits, what everyone sees it as
-println!("{}", keys.scalar_hex()); // its secret: 64 hex digits. Whoever holds these is this name
+// Store private keys in a secret store. Only share public identifiers.
 ```
 
 ```go
@@ -10321,13 +10322,13 @@ if err != nil {
 	log.Fatal(err)
 }
 fmt.Println(keys.ID())        // its name: 32 hex digits, what everyone sees it as
-fmt.Println(keys.ScalarHex()) // its secret: 64 hex digits. Whoever holds these is this name
+// Store private keys in a secret store. Only share public identifiers.
 ```
 
 ```dart
 final keys = Keys.generate();
 print(keys.id); // its name: 32 hex digits, what everyone sees it as
-print(keys.scalarHex); // its secret: 64 hex digits. Whoever holds these is this name
+// Store private keys in a secret store. Only share public identifiers.
 ```
 
 A key is a P-256 key pair. Its **id**, 32 hex digits made from its public key, is the name everyone else sees: in a message's `from`, in who is there, in the roster's roles and bans. Its **secret** (the scalar) is 64 hex digits, and is all there is to it: save that, and you can load the same key anywhere.
@@ -10378,7 +10379,9 @@ A space's link names its owner by this public key, so anyone can check that a ro
 | --- | --- | --- |
 | The owner's | Offline, or in a secret store few people can reach | Owns the space: names admins, and can sign any roster. |
 | A bot's or server's | On the server that runs it | Speaks in the space; made an admin by the owner when it moderates. |
-| A person's | Their own device | In Uplink, made by the app. With the library, one per person, kept in their browser or app, never on your server. |
+| Personal Uplink account | Only on the person’s device | Never pass a personal Uplink account key to a site or server. |
+| Device-only visitor | In that browser | The widget creates a chat identity for this site by default. |
+| Site-managed visitor | In the site’s protected store | Use a separate key per account. The site can act as that visitor. See [site-managed sign-in](https://uplinkmessenger.com/docs/sdk/web/#accounts). |
 
 > **A lost key is gone.** Nobody can give a key back, and there is no reset: Uplink's relays never see it. Lose the owner's key and nobody can name admins in its spaces again; leak it and someone else can. Keep a copy somewhere safe.
 

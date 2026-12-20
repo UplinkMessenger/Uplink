@@ -17,7 +17,9 @@
   <tr><th>Key</th><th>Where it lives</th><th>What it does</th></tr>
   <tr><td>The owner's</td><td>Offline, or in a secret store few people can reach</td><td>Owns the space: names admins, and can sign any roster.</td></tr>
   <tr><td>A bot's or server's</td><td>On the server that runs it</td><td>Speaks in the space; made an admin by the owner when it moderates.</td></tr>
-  <tr><td>A person's</td><td>Their own device</td><td>In Uplink, made by the app. With the library, one per person, kept in their browser or app, never on your server.</td></tr>
+  <tr><td>Personal Uplink account</td><td>Only on the person’s device</td><td>Never pass a personal Uplink account key to a site or server.</td></tr>
+  <tr><td>Device-only visitor</td><td>In that browser</td><td>The widget creates a chat identity for this site by default.</td></tr>
+  <tr><td>Site-managed visitor</td><td>In the site’s protected store</td><td>Use a separate key per account. The site can act as that visitor. See <a href="/docs/sdk/web/#accounts">site-managed sign-in</a>.</td></tr>
 </table>
 <note kind="warn" title="A lost key is gone">
 <p>Nobody can give a key back, and there is no reset: Uplink's relays never see it. Lose the owner's key and nobody can name admins in its spaces again; leak it and someone else can. Keep a copy somewhere safe.</p>

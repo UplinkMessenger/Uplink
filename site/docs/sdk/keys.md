@@ -9,13 +9,13 @@ A key is who you are on Uplink. There is no account to make and nothing to sign 
 ```ts
 const keys = Keys.generate();
 console.log(keys.id); // its name: 32 hex digits, what everyone sees it as
-console.log(keys.scalarHex); // its secret: 64 hex digits. Whoever holds these is this name
+// Store private keys in a secret store. Only share public identifiers.
 ```
 
 ```rust
 let keys = Keys::generate();
 println!("{}", keys.id()); // its name: 32 hex digits, what everyone sees it as
-println!("{}", keys.scalar_hex()); // its secret: 64 hex digits. Whoever holds these is this name
+// Store private keys in a secret store. Only share public identifiers.
 ```
 
 ```go
@@ -24,13 +24,13 @@ if err != nil {
 	log.Fatal(err)
 }
 fmt.Println(keys.ID())        // its name: 32 hex digits, what everyone sees it as
-fmt.Println(keys.ScalarHex()) // its secret: 64 hex digits. Whoever holds these is this name
+// Store private keys in a secret store. Only share public identifiers.
 ```
 
 ```dart
 final keys = Keys.generate();
 print(keys.id); // its name: 32 hex digits, what everyone sees it as
-print(keys.scalarHex); // its secret: 64 hex digits. Whoever holds these is this name
+// Store private keys in a secret store. Only share public identifiers.
 ```
 
 A key is a P-256 key pair. Its **id**, 32 hex digits made from its public key, is the name everyone else sees: in a message's `from`, in who is there, in the roster's roles and bans. Its **secret** (the scalar) is 64 hex digits, and is all there is to it: save that, and you can load the same key anywhere.
@@ -81,7 +81,9 @@ A space's link names its owner by this public key, so anyone can check that a ro
 | --- | --- | --- |
 | The owner's | Offline, or in a secret store few people can reach | Owns the space: names admins, and can sign any roster. |
 | A bot's or server's | On the server that runs it | Speaks in the space; made an admin by the owner when it moderates. |
-| A person's | Their own device | In Uplink, made by the app. With the library, one per person, kept in their browser or app, never on your server. |
+| Personal Uplink account | Only on the person’s device | Never pass a personal Uplink account key to a site or server. |
+| Device-only visitor | In that browser | The widget creates a chat identity for this site by default. |
+| Site-managed visitor | In the site’s protected store | Use a separate key per account. The site can act as that visitor. See [site-managed sign-in](https://uplinkmessenger.com/docs/sdk/web/#accounts). |
 
 > **A lost key is gone.** Nobody can give a key back, and there is no reset: Uplink's relays never see it. Lose the owner's key and nobody can name admins in its spaces again; leak it and someone else can. Keep a copy somewhere safe.
 

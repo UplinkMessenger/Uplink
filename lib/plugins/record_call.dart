@@ -40,6 +40,9 @@ import '../analytics/analytics.dart';
 /// Where a circle's recordings go: one of its Files spaces, and a folder in it.
 typedef RecordSaveTo = ({CircleSpace space, VoiceChannel channel, String folder});
 
+/// Only the label is sent to participants. Recheck the actual circle and its manifest before upload.
+typedef RecordDestination = ({String circle, String space, String folder, String manifest, String label});
+
 class RecordCallPlugin extends UplinkPlugin {
   const RecordCallPlugin()
       : super(
@@ -63,15 +66,30 @@ class RecordCallPlugin extends UplinkPlugin {
     return (space: chosen, channel: c.channelOf(chosen), folder: SpaceFile.cleanFolder(choices['folder']) ?? defaultFolder);
   }
 
-  /// Puts [r] into its circle's Files space, where it was made in a circle's space; says where it went, or why it
-  /// stayed on this device; null outside a circle.
-  static String? saveInCircle(Recording r) {
-    final circle = Circles.instance.all.where((c) => c.spaces.any((s) => s.seed == r.seed)).firstOrNull;
+  static RecordDestination? destinationIn(Circle? circle, {required bool Function(VoiceChannel) canUpload}) {
     if (circle == null) return null;
     final to = saveToIn(circle);
-    if (to == null) return 'Kept on this device: ${circle.name} has no Files space to save it in.';
+    if (to == null || to.channel.blend || !canUpload(to.channel)) return null;
+    final label = '${circle.name} › ${to.space.name} › ${to.folder}';
+    if (label.length > 512) return null;
+    return (circle: circle.seed, space: to.space.seed, folder: to.folder, manifest: circle.manifest.raw, label: label);
+  }
+
+  static RecordDestination? destinationFor(VoiceChannel from) {
+    if (from.circle == null || from.blend) return null;
+    final circle = Circles.instance.all.where((c) => c.seed == from.circle && c.spaces.any((s) => s.seed == from.seed)).firstOrNull;
+    return destinationIn(circle, canUpload: FilesStore.instance.canUpload);
+  }
+
+  /// Pin the audience to the one announced at start. Older clients can agree to capture only.
+  static String? saveInCircle(Recording r, RecordDestination? approved) {
+    if (approved == null) return 'Recording saved on this device only';
+    final circle = Circles.instance.all.where((c) => c.seed == approved.circle && c.spaces.any((s) => s.seed == r.seed)).firstOrNull;
     final files = FilesStore.instance;
-    if (!files.canUpload(to.channel)) return 'Kept on this device: you can\'t add files to ${to.space.name}.';
+    if (circle == null || destinationIn(circle, canUpload: files.canUpload) != approved) {
+      return 'Kept on this device because the circle or its recording destination changed.';
+    }
+    final to = saveToIn(circle)!;
     final why = tooBigFor(files.of(to.channel).info, File(r.path).existsSync() ? File(r.path).lengthSync() : 0, to.space.name);
     if (why != null) return why;
     files.upload(to.channel, [r.path], folder: to.folder);

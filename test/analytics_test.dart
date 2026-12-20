@@ -83,7 +83,7 @@ void main() {
     expect(e['uuid'], matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')), reason: 'PostHog tells an event sent twice by its id');
     final p = props(e);
     expect(p['distinct_id'], hasLength(32));
-    expect(p['distinct_id'], app.choice('analytics_install_id', ''), reason: 'the same id every time, kept');
+    expect(p['distinct_id'], app.choice('analytics_pseudonym_v1', ''), reason: 'the same id every time, kept');
     expect(e['distinct_id'], p['distinct_id']);
     expect(p[r'$screen_name'], 'conversation/friend');
     expect(p['screen_group'], 'conversation');
@@ -248,7 +248,7 @@ void main() {
       await analytics.flush();
       expect(names(), ['message_attempted', 'message_failed', 'message_attempted', 'message_failed', 'message_attempted', 'message_sent']);
       expect(jsonEncode(sent), isNot(contains('private message')));
-      expect(events().every((e) => props(e)['schema_version'] == 2), isTrue);
+      expect(events().every((e) => props(e)['schema_version'] == 3), isTrue);
       expect(events().where((e) => props(e)[r'$set_once'] != null).single, events().last);
       expect(props(events().last)[r'$set_once'], contains('first_message_at'));
     });
@@ -268,15 +268,17 @@ void main() {
       analytics.begin();
       analytics.capture(UsageEvent.messageSent);
       await analytics.flush();
-      expect(names().where((n) => n == r'$identify'), hasLength(1));
-      expect(app.choice('analytics_identified', ''), startsWith('one|'));
-      expect(app.choice('analytics_ack_first_message_at', ''), 'one');
+      expect(names(), isNot(contains(r'$identify')));
+      expect(app.choice('analytics_identified', ''), isEmpty);
+      final first = analytics.distinctId;
+      expect(app.choice('analytics_ack_first_message_at', ''), first);
       app.keep('me_username', 'two');
       analytics.usernameChanged();
       analytics.capture(UsageEvent.messageSent);
       await analytics.flush();
       expect(props(events().last)[r'$set_once'], contains('first_message_at'));
-      expect(app.choice('analytics_ack_first_message_at', ''), 'two');
+      expect(app.choice('analytics_ack_first_message_at', ''), analytics.distinctId);
+      expect(analytics.distinctId, isNot(first));
     });
 
     test('one malformed event cannot discard the rest of a batch', () async {
@@ -318,7 +320,8 @@ void main() {
       analytics.begin();
       await analytics.flush();
       expect(names(), containsAll(['app_installed', 'message_sent']));
-      expect(names().where((n) => n == r'$identify'), hasLength(1));
+      expect(names(), isNot(contains(r'$identify')));
+      expect(events().every((e) => e['distinct_id'] != 'one'), isTrue);
     });
 
     test('opt-in starts heartbeat without replay, opt-out cancels and clears pending events', () {
@@ -464,68 +467,61 @@ void main() {
       expect(names(), ['app_updated', 'app_opened']);
     });
 
-    test('a username claimed is tied to what the install did before, and the claim is the username\'s', () async {
+    test('first launch, account claim, switch and sign-out have separate pseudonyms and sessions', () async {
       final app = AppState();
-      Analytics.instance.useForTest(app, version: '1.0.0');
-      Analytics.instance.begin();
-      final install = app.choice('analytics_install_id', '');
-      expect(install, hasLength(32));
-
-      // lib/me/me.dart: the username is kept, then the claim is said.
-      app.keep('me_username', 'maya');
-      Analytics.instance.usernameChanged();
-      Analytics.instance.capture(UsageEvent.usernameClaimed);
-      await Analytics.instance.flush();
-
-      expect(names(), ['app_installed', 'app_opened', r'$identify', 'username_claimed']);
-      final identify = props(events()[2]);
-      expect(identify['distinct_id'], 'maya');
-      expect(identify[r'$anon_distinct_id'], install);
-      expect((identify[r'$set']! as Map)['username'], 'maya');
-      expect(props(events()[3])['distinct_id'], 'maya');
-      expect(props(events()[0])['distinct_id'], install);
+      final analytics = Analytics.instance..useForTest(app);
+      analytics.begin();
+      final ids = [analytics.distinctId];
+      for (final name in ['maya', 'noor', '']) {
+        app.keep('me_username', name);
+        analytics.usernameChanged();
+        analytics.capture(UsageEvent.tap);
+        ids.add(analytics.distinctId);
+      }
+      await analytics.flush();
+      expect(ids.toSet(), hasLength(4));
+      expect(ids.every((id) => RegExp(r'^[a-f0-9]{32}$').hasMatch(id)), isTrue);
+      expect(names(), ['app_installed', 'app_opened', 'tap', 'tap', 'signed_out', 'tap']);
+      expect(events().map((e) => e['distinct_id']), [ids[0], ids[0], ids[1], ids[2], ids[2], ids[3]]);
+      expect(events().map((e) => props(e)[r'$session_id']).toSet(), hasLength(4));
+      for (final forbidden in ['maya', 'noor', r'$identify', r'$anon_distinct_id']) {
+        expect(jsonEncode(sent), isNot(contains(forbidden)));
+      }
     });
 
-    test('an install whose tie to its username was never sent sends it at the next launch, and only once', () async {
-      // What a build before this left: a username, the id the install went by before it, and no word that they were
-      // tied (the `$identify` waited in memory and the app closed).
+    test('an upgrade drops named offline events and old identifiers before the first send', () async {
+      final old = 'b' * 32;
       final app = AppState()
         ..keep('me_username', 'maya')
-        ..keep('analytics_install_id', 'b' * 32)
-        ..keep('analytics_version', '1.0.0');
-      Analytics.instance.useForTest(app, version: '1.0.0');
-      Analytics.instance.begin();
-      await Analytics.instance.flush();
-      expect(names(), ['app_opened', r'$identify']);
-      expect(props(events().last)[r'$anon_distinct_id'], 'b' * 32);
-      expect(props(events().first)['distinct_id'], 'maya', reason: 'the username is known from the first event of a launch');
-
-      sent.clear();
-      Analytics.instance.useForTest(app, version: '1.0.0');
-      Analytics.instance.begin();
-      await Analytics.instance.flush();
+        ..keep('analytics_install_id', old)
+        ..keep('analytics_identified', 'maya|$old')
+        ..keep('analytics_version', '1.0.0')
+        ..keep('analytics_queue', jsonEncode([
+          {'event': r'$identify', 'uuid': '1', 'distinct_id': 'maya', 'properties': {r'$anon_distinct_id': old}},
+          {'event': 'tap', 'uuid': '2', 'distinct_id': 'maya', 'properties': {'schema_version': 2, 'distinct_id': 'maya'}},
+        ]));
+      final analytics = Analytics.instance..useForTest(app, version: '1.0.0');
+      analytics.begin();
+      analytics.capture(r'$identify', {r'$anon_distinct_id': old});
+      analytics.capture('tap', {r'$set': {'username': 'maya'}});
+      analytics.capture('tap', {'distinct_id': 'maya'});
+      await analytics.flush();
       expect(names(), ['app_opened']);
-    });
-
-    test('another account on the same install is never tied to the one before, and signing out starts a new id', () async {
-      final app = AppState()..keep('me_username', 'maya');
-      Analytics.instance.useForTest(app, version: '1.0.0');
-      Analytics.instance.begin();
-      app.keep('me_username', 'noor');
-      Analytics.instance.usernameChanged();
-      await Analytics.instance.flush();
-      final identify = events().lastWhere((e) => e['event'] == r'$identify');
-      expect(props(identify)['distinct_id'], 'noor');
-      expect(props(identify).containsKey(r'$anon_distinct_id'), isFalse, reason: 'two people are not one');
-
-      app.keep('me_username', '');
-      Analytics.instance.usernameChanged();
-      await Analytics.instance.flush();
-      expect(names().last, 'signed_out');
-      expect(props(events().last)['distinct_id'], 'noor');
-      Analytics.instance.capture(UsageEvent.tap);
-      await Analytics.instance.flush();
-      expect(props(events().last)['distinct_id'], hasLength(32));
+      expect(jsonEncode(sent), isNot(contains('maya')));
+      expect(jsonEncode(sent), isNot(contains(old)));
+      expect(app.choice('analytics_identified', ''), isEmpty);
+      expect(app.choice('analytics_install_id', ''), isEmpty);
+      final id = analytics.distinctId;
+      analytics.useForTest(app, version: '1.0.0');
+      analytics.begin();
+      expect(analytics.distinctId, id);
+      app.setFlag(Analytics.shareKey, false);
+      analytics.settingsChanged();
+      expect(app.choice('analytics_pseudonym_v1', ''), isEmpty);
+      expect(app.choice('analytics_queue', ''), isEmpty);
+      app.setFlag(Analytics.shareKey, true);
+      analytics.settingsChanged();
+      expect(analytics.distinctId, isNot(id));
     });
   });
 

@@ -49,7 +49,10 @@ const FROM = 'Chrome';
 /** What the popup sees about each service: its name, whether it is signed in in the browser, and what is synced. */
 async function status(): Promise<Reply> {
   const acct = await current();
-  const synced = acct ? await acct.entries().catch(() => ({} as Record<string, CaptureEntry>)) : {};
+  // The sign-in and unlock screens need no service data or browser permissions.
+  if (!acct) return { signedIn: false, locked: await Keeper.locked() };
+  const synced = await acct.entries().catch(() => ({} as Record<string, CaptureEntry>));
+  if (account !== acct) return { signedIn: false, locked: await Keeper.locked() };
   const services = await Promise.all(
     SERVICES.map(async (s) => {
       const cap = await capture(s);
@@ -57,9 +60,7 @@ async function status(): Promise<Reply> {
     }),
   );
   const google = { synced: !!synced[GOOGLE.id], syncedAt: synced[GOOGLE.id]?.at ?? null, open: google_ !== null, incognito: await chrome.extension.isAllowedIncognitoAccess() };
-  // A session kept under a PIN and not yet opened in this run of the browser: the popup asks for the PIN.
-  const locked = acct ? null : await Keeper.locked();
-  return { signedIn: !!acct, address: acct?.address ?? null, username: acct?.username ?? null, services, google, locked };
+  return { signedIn: true, address: acct.address, username: acct.username, services, google, locked: null };
 }
 
 /** Captures the ready services (or just `only`) and syncs them. Returns the updated status. */

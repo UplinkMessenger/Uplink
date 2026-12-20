@@ -12,12 +12,28 @@ import android.telephony.TelephonyManager
 
 /**
  * Android's own SMS/MMS database (the Telephony provider), read and written as the default SMS app. Every message
- * lives there, not in this app: another SMS app picked later, or this one reinstalled, sees the same conversations.
+ * lives there. LocalTexts keeps protected drafts and the original words of messages edited on this phone.
  *
  * What goes to Flutter is plain maps and lists (the MethodChannel's StandardMessageCodec).
  */
 class Store(private val context: Context) {
     private val resolver = context.contentResolver
+    private val localTexts by lazy { LocalTexts.onPhone(context, ::messageThread) }
+
+    /** Try again at the next read if the Keystore was unavailable during startup. */
+    internal fun protectLegacyTexts() {
+        try { localTexts.migrate() } catch (_: Exception) {
+            android.util.Log.w("GhostMessaging", "Protected text migration deferred")
+        }
+    }
+
+    private fun messageThread(kind: String, id: Long): Long? {
+        check(context.checkSelfPermission(android.Manifest.permission.READ_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        val all = if (kind == "mms") Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI
+        return checkNotNull(resolver.query(all, arrayOf("thread_id"), "_id = ?", arrayOf("$id"), null)).use {
+            if (it.moveToFirst()) it.getLong(0) else null
+        }
+    }
 
     // --- people ------------------------------------------------------------------------------------------------------
 
@@ -512,11 +528,14 @@ class Store(private val context: Context) {
     }
 
     /** Whether [thread] holds a text or a picture message at all. */
-    fun hasMessages(thread: Long): Boolean {
+    fun hasMessages(thread: Long, confirm: Boolean = false): Boolean {
         for (uri in listOf(Telephony.Sms.CONTENT_URI, Telephony.Mms.CONTENT_URI)) {
             val any = try {
-                resolver.query(uri, arrayOf("_id"), "thread_id = ?", arrayOf(thread.toString()), "_id LIMIT 1")?.use { it.count > 0 } ?: false
-            } catch (_: Exception) { false }
+                checkNotNull(resolver.query(uri, arrayOf("_id"), "thread_id = ?", arrayOf(thread.toString()), null)).use { it.moveToFirst() }
+            } catch (e: Exception) {
+                if (confirm) throw e
+                false
+            }
             if (any) return true
         }
         return false
@@ -671,7 +690,8 @@ class Store(private val context: Context) {
         // An RCS group's own, and what Google Messages keeps of it under its stand-in address (…@rcs.google.com): one
         // conversation (Matt, 2026-11-18: "These two came through separately but should habe come through inside the
         // group").
-        val threads = (listOf(thread) + standInsOf(thread)).joinToString(",")
+        val ids = setOf(thread) + standInsOf(thread)
+        val threads = ids.joinToString(",")
         val receipts = receipts()
         // The texts that came or went by the app's routes, between friends, not the phone network (Friends.kt).
         val net = Friends.netIds(context)
@@ -751,7 +771,8 @@ class Store(private val context: Context) {
             }
         }
         withBridgedMessages(thread, out, limit)
-        return finalizeMessagesPage(out, hiddenMessages(), originals(), limit, mmsSenders)
+        val originals = try { localTexts.originals(ids) } catch (_: Exception) { emptyMap() }
+        return finalizeMessagesPage(out, hiddenMessages(), originals, limit, mmsSenders)
     }
 
     /** The texts that arrived since [since], opened where they were sealed: their words and when, newest first. */
@@ -1328,17 +1349,25 @@ class Store(private val context: Context) {
             snippets.remove(thread)
             return
         }
-        try { GmBridge.Db.get(context).forget(thread) } catch (_: Exception) {}
-        // Only the bridge's (an RCS chat Google Messages showed): nothing of Android's to delete.
-        if (thread < 0) return
-        var gone = 0
-        try { gone += resolver.delete(Uri.parse("content://mms-sms/conversations/$thread"), null, null) } catch (e: Exception) { android.util.Log.w("GhostMessaging", "delete conversation", e) }
-        if (hasMessages(thread)) {
-            try { gone += resolver.delete(Telephony.Sms.CONTENT_URI, "thread_id = ?", arrayOf(thread.toString())) } catch (_: Exception) {}
-            try { gone += resolver.delete(Telephony.Mms.CONTENT_URI, "thread_id = ?", arrayOf(thread.toString())) } catch (_: Exception) {}
-            DevLog.add(context, "del", "a conversation was not deleted the usual way; asked for its messages by conversation instead ($gone gone)")
+        if (thread < 0) {
+            // Only the bridge has this chat. Confirm that its own database accepted the removal.
+            GmBridge.Db.get(context).forget(thread)
+            setDraft(thread, "")
+            snippets.remove(thread)
+            return
         }
-        if (hasMessages(thread)) throw IllegalStateException("Android did not delete it. Is Uplink still the default SMS app?")
+        localTexts.deleteThread(thread) {
+            check(context.checkSelfPermission(android.Manifest.permission.READ_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            var gone = 0
+            try { gone += resolver.delete(Uri.parse("content://mms-sms/conversations/$thread"), null, null) } catch (e: Exception) { android.util.Log.w("GhostMessaging", "delete conversation", e) }
+            if (hasMessages(thread, confirm = true)) {
+                try { gone += resolver.delete(Telephony.Sms.CONTENT_URI, "thread_id = ?", arrayOf(thread.toString())) } catch (_: Exception) {}
+                try { gone += resolver.delete(Telephony.Mms.CONTENT_URI, "thread_id = ?", arrayOf(thread.toString())) } catch (_: Exception) {}
+                DevLog.add(context, "del", "a conversation was not deleted the usual way; asked for its messages by conversation instead ($gone gone)")
+            }
+            !hasMessages(thread, confirm = true)
+        }
+        try { GmBridge.Db.get(context).forget(thread) } catch (_: Exception) {}
         snippets.remove(thread)
     }
 
@@ -1391,15 +1420,16 @@ class Store(private val context: Context) {
             return
         }
         if (!GmBridge.isDefault(context)) { hideMessage(kind, id); return }
-        val all = if (kind == "mms") Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI
-        var gone = try { resolver.delete(Uri.withAppendedPath(all, id.toString()), null, null) } catch (e: Exception) { android.util.Log.w("GhostMessaging", "delete message", e); 0 }
-        if (gone == 0) {
-            gone = try { resolver.delete(all, "_id = ?", arrayOf(id.toString())) } catch (_: Exception) { 0 }
-            if (gone > 0) DevLog.add(context, "del", "a message was not deleted by its address; deleted by its number instead")
+        require(kind == "sms" || kind == "mms")
+        localTexts.deleteMessage("$kind:$id") {
+            val all = if (kind == "mms") Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI
+            var gone = try { resolver.delete(Uri.withAppendedPath(all, id.toString()), null, null) } catch (e: Exception) { android.util.Log.w("GhostMessaging", "delete message", e); 0 }
+            if (gone == 0) {
+                gone = try { resolver.delete(all, "_id = ?", arrayOf(id.toString())) } catch (_: Exception) { 0 }
+                if (gone > 0) DevLog.add(context, "del", "a message was not deleted by its address; deleted by its number instead")
+            }
+            messageThread(kind, id) == null
         }
-        val still = try { resolver.query(all, arrayOf("_id"), "_id = ?", arrayOf(id.toString()), null)?.use { it.count > 0 } ?: false } catch (_: Exception) { false }
-        if (still) throw IllegalStateException("Android did not delete it. Is Uplink still the default SMS app?")
-        editsPrefs.edit().remove("$kind:$id").apply()
     }
 
     /** How many messages are unread, texts and picture messages together. */
@@ -1435,43 +1465,43 @@ class Store(private val context: Context) {
 
     // --- edits (this app's own record: SMS has no edit, so the original is kept here) ------------------------------
 
-    private val editsPrefs get() = context.getSharedPreferences("edits", Context.MODE_PRIVATE)
-
-    /** "sms:12" -> the text it had before its first edit. */
-    fun originals(): Map<String, String> = editsPrefs.all.mapValues { it.value.toString() }
-
-    /** Changes the text of one of your messages on this phone, keeping what it first said. */
+    /** Keep only the first original. A sealed SMS must open and seal again before the provider is touched. */
     fun editMessage(kind: String, id: Long, body: String) {
-        val key = "$kind:$id"
-        val before: String?
+        require(kind == "sms" || kind == "mms")
+        val ref = "$kind:$id"
         if (kind == "mms") {
-            var partId = -1L
-            var text: String? = null
-            resolver.query(Uri.parse("content://mms/part"), arrayOf("_id", "text"), "mid = ? AND ct = 'text/plain'", arrayOf(id.toString()), "seq ASC")?.use {
-                if (it.moveToFirst()) { partId = it.getLong(0); text = it.getString(1) }
+            val thread = checkNotNull(messageThread(kind, id)) { "Message no longer exists" }
+            val part = checkNotNull(resolver.query(Uri.parse("content://mms/part"), arrayOf("_id", "text"),
+                "mid = ? AND ct = 'text/plain'", arrayOf(id.toString()), "seq ASC")).use {
+                if (it.moveToFirst()) it.getLong(0) to it.getString(1) else null
             }
-            before = text
-            if (partId >= 0) {
-                resolver.update(Uri.parse("content://mms/part/$partId"), ContentValues().apply { put("text", body) }, null, null)
-            } else {
-                resolver.insert(Uri.parse("content://mms/$id/part"), ContentValues().apply {
-                    put("mid", id); put("seq", 0); put("ct", "text/plain"); put("chset", 106)
-                    put("cid", "<text0>"); put("cl", "text0.txt"); put("text", body)
-                })
+            localTexts.edit(thread, ref, part?.second.orEmpty()) {
+                if (part != null) {
+                    resolver.update(Uri.parse("content://mms/part/${part.first}"), ContentValues().apply { put("text", body) }, null, null) > 0
+                } else {
+                    resolver.insert(Uri.parse("content://mms/$id/part"), ContentValues().apply {
+                        put("mid", id); put("seq", 0); put("ct", "text/plain"); put("chset", 106)
+                        put("cid", "<text0>"); put("cl", "text0.txt"); put("text", body)
+                    }) != null
+                }
             }
         } else {
-            var text: String? = null
-            var address = ""
-            resolver.query(Uri.parse("content://sms/$id"), arrayOf("body", "address"), null, null, null)?.use {
-                if (it.moveToFirst()) { text = it.getString(0); address = it.getString(1) ?: "" }
+            val uri = Uri.parse("content://sms/$id")
+            val (text, address, thread) = checkNotNull(resolver.query(uri, arrayOf("body", "address", "thread_id"), null, null, null)).use {
+                check(it.moveToFirst()) { "Message no longer exists" }
+                Triple(it.getString(0).orEmpty(), it.getString(1).orEmpty(), it.getLong(2))
             }
-            // What it first said is kept as words; the row keeps a sealed text sealed.
-            val sealed = text != null && E2eCrypto.isSealed(text!!)
-            before = if (sealed) E2e.read(context, address, text!!).first else text
-            val stored = if (sealed) (E2e.wire(context, address, body) ?: body) else body
-            resolver.update(Uri.parse("content://sms/$id"), ContentValues().apply { put("body", stored) }, null, null)
+            val sealed = E2eCrypto.isSealed(text)
+            val original = if (sealed) {
+                val (words, status) = E2e.read(context, address, text)
+                check(status == "encrypted") { "Cannot open the original message" }
+                words
+            } else text
+            val stored = LocalTexts.smsReplacement(sealed, body) { E2e.wire(context, address, it) }
+            localTexts.edit(thread, ref, original) {
+                resolver.update(uri, ContentValues().apply { put("body", stored) }, null, null) > 0
+            }
         }
-        if (!editsPrefs.contains(key)) editsPrefs.edit().putString(key, before ?: "").apply()
     }
 
     // --- archive (this app's own, not the provider's) ----------------------------------------------------------------
@@ -1504,16 +1534,12 @@ class Store(private val context: Context) {
 
     // --- drafts: what was typed into a conversation and not sent ----------------------------------------------------
 
-    private val draftPrefs get() = context.getSharedPreferences("drafts", Context.MODE_PRIVATE)
+    fun drafts(): Map<String, String> = try { localTexts.drafts() } catch (_: Exception) { emptyMap() }
 
-    fun drafts(): Map<String, String> = draftPrefs.all.mapValues { it.value.toString() }
-
-    fun draft(thread: Long): String? = draftPrefs.getString(thread.toString(), null)
+    fun draft(thread: Long): String? = localTexts.draft(thread)
 
     /** Keeps what was typed into [thread] and not sent; nothing but spaces forgets it. */
-    fun setDraft(thread: Long, text: String) {
-        if (text.isBlank()) draftPrefs.edit().remove(thread.toString()).apply() else draftPrefs.edit().putString(thread.toString(), text).apply()
-    }
+    fun setDraft(thread: Long, text: String) = localTexts.setDraft(thread, text)
 
     /** Every number on Android's blocked list, with the contact it is, for Settings. */
     fun blockedNumbers(): List<Map<String, Any?>> {

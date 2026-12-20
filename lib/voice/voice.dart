@@ -330,7 +330,7 @@ enum JoinStep { room, microphone, relay, done }
 /// Someone in the call, as they said they are.
 @immutable
 class VoiceMember implements RecordedMember {
-  const VoiceMember(this.id, {this.name = '', this.muted = false, this.video = false, this.screen = false, this.guest = false, this.username, this.notices = false, this.recording, this.agreed = const {}, this.declined = const {}, this.captions = false, this.hand = false, this.recordsVideo = false, this.pictured = const {}});
+  const VoiceMember(this.id, {this.name = '', this.muted = false, this.video = false, this.screen = false, this.guest = false, this.username, this.notices = false, this.recording, this.agreed = const {}, this.declined = const {}, this.captions = false, this.hand = false, this.recordsVideo = false, this.pictured = const {}, this.recordingDestination, this.shareApproved = const {}});
   @override
   final String id;
   final String name;
@@ -344,6 +344,10 @@ class VoiceMember implements RecordedMember {
 
   /// The recording they are making of this call, by its id; null while they make none ('r').
   final String? recording;
+
+  /// Empty means local only. Older recorders do not announce a destination.
+  final String? recordingDestination;
+  final Set<String> shareApproved;
 
   /// The recordings of this call they said their voice may be in ('ry'), and those they said it may not ('rn').
   @override
@@ -379,11 +383,11 @@ class VoiceMember implements RecordedMember {
   /// Joined from a browser by the link, with no username: a guest.
   final bool guest;
   VoiceMember copyWith({String? name, bool? muted, bool? video, bool? screen, bool? guest, String? username, bool? hand}) =>
-      VoiceMember(id, name: name ?? this.name, muted: muted ?? this.muted, video: video ?? this.video, screen: screen ?? this.screen, guest: guest ?? this.guest, username: username ?? this.username, notices: notices, recording: recording, agreed: agreed, declined: declined, captions: captions, hand: hand ?? this.hand, recordsVideo: recordsVideo, pictured: pictured);
+      VoiceMember(id, name: name ?? this.name, muted: muted ?? this.muted, video: video ?? this.video, screen: screen ?? this.screen, guest: guest ?? this.guest, username: username ?? this.username, notices: notices, recording: recording, agreed: agreed, declined: declined, captions: captions, hand: hand ?? this.hand, recordsVideo: recordsVideo, pictured: pictured, recordingDestination: recordingDestination, shareApproved: shareApproved);
 
   /// With the recording and caption fields replaced whole (anything not given goes back to none).
-  VoiceMember withRecording({required bool notices, String? recording, Set<String> agreed = const {}, Set<String> declined = const {}, bool captions = false, bool recordsVideo = false, Set<String> pictured = const {}}) =>
-      VoiceMember(id, name: name, muted: muted, video: video, screen: screen, guest: guest, username: username, notices: notices, recording: recording, agreed: agreed, declined: declined, captions: captions, hand: hand, recordsVideo: recordsVideo && recording != null, pictured: pictured);
+  VoiceMember withRecording({required bool notices, String? recording, Set<String> agreed = const {}, Set<String> declined = const {}, bool captions = false, bool recordsVideo = false, Set<String> pictured = const {}, String? recordingDestination, Set<String> shareApproved = const {}}) =>
+      VoiceMember(id, name: name, muted: muted, video: video, screen: screen, guest: guest, username: username, notices: notices, recording: recording, agreed: agreed, declined: declined, captions: captions, hand: hand, recordsVideo: recordsVideo && recording != null, pictured: pictured, recordingDestination: recordingDestination, shareApproved: shareApproved);
 }
 
 /// Media that can say how its connection to someone stands, so a call can mend one that broke ([VoiceSession] looks
@@ -701,6 +705,12 @@ class VoiceSession extends ChangeNotifier {
 
   /// The recording this device is making, by its id; null while none.
   String? recording;
+  String? _recordingDestination;
+  final Set<String> _shareApproved = {};
+
+  String? destinationOf(String id) => id == recording
+      ? _recordingDestination
+      : members.values.where((m) => m.recording == id).firstOrNull?.recordingDestination;
 
   /// The recordings of this call this device's person said yes to, and no to.
   final Set<String> agreed = {}, declined = {};
@@ -725,8 +735,9 @@ class VoiceSession extends ChangeNotifier {
   bool takesVideo(String id) => recording == id ? recordingVideo : members.values.any((m) => m.recording == id && m.recordsVideo);
 
   /// Says this device is recording ([id]) or has stopped (null); [video]: it takes pictures as well as voices.
-  void setRecording(String? id, {bool video = false}) {
+  void setRecording(String? id, {bool video = false, String destination = ''}) {
     recording = id;
+    _recordingDestination = id == null ? null : destination;
     recordingVideo = id != null && video;
     _sayState();
     notifyListeners();
@@ -788,6 +799,8 @@ class VoiceSession extends ChangeNotifier {
     (yes ? agreed : declined).add(id);
     (yes ? declined : agreed).remove(id);
     yes && takesVideo(id) ? pictured.add(id) : pictured.remove(id);
+    // An older client consents to capture only. Sharing needs a separate acknowledgement.
+    yes && (destinationOf(id)?.isNotEmpty ?? false) ? _shareApproved.add(id) : _shareApproved.remove(id);
     _sayState();
     notifyListeners();
   }
@@ -1283,6 +1296,8 @@ class VoiceSession extends ChangeNotifier {
         'rs': 1,
         if (recording != null) 'r': recording,
         if (recording != null && recordingVideo) 'rv': 1,
+        if (recording != null) 'rd': _recordingDestination,
+        if (_shareApproved.isNotEmpty) 'ra': [..._shareApproved],
         if (agreed.isNotEmpty) 'ry': [...agreed],
         if (declined.isNotEmpty) 'rn': [...declined],
         if (pictured.isNotEmpty) 'rp': [...pictured],
@@ -1352,9 +1367,14 @@ class VoiceSession extends ChangeNotifier {
         final sharing = m['s'] == 1;
         if (joined && sharing != had.screen && (sharing || members.containsKey(from))) Sounds.instance.play(sharing ? UiSound.streamStarted : UiSound.streamEnded);
         Set<String> ids(Object? l) => {for (final x in (l is List ? l : const [])) if (x is String) x};
+        final destination = m['rd'] is String && (m['rd'] as String).length <= 512 ? m['rd'] as String : null;
+        // Changing where an active recording goes invalidates the previous answer.
+        if (had.recording != null && m['r'] == had.recording && had.recordingDestination != destination) {
+          if (agreed.contains(had.recording)) answerRecording(had.recording!, false);
+        }
         members[from] = had
             .copyWith(name: bareName('${m['n'] ?? ''}'), muted: m['m'] == true, video: m['v'] == true, screen: m['s'] == 1, guest: m['g'] == true, username: m['u'] is String ? m['u'] as String : null, hand: m['h'] == 1)
-            .withRecording(notices: m['rs'] == 1, recording: m['r'] is String ? m['r'] as String : null, agreed: ids(m['ry']), declined: ids(m['rn']), captions: m['cw'] == 1, recordsVideo: m['rv'] == 1, pictured: ids(m['rp']));
+            .withRecording(notices: m['rs'] == 1, recording: m['r'] is String ? m['r'] as String : null, agreed: ids(m['ry']), declined: ids(m['rn']), captions: m['cw'] == 1, recordsVideo: m['rv'] == 1, pictured: ids(m['rp']), recordingDestination: destination, shareApproved: ids(m['ra']));
         m['s'] == 1 && m['sa'] == 1 ? sharingSound.add(from) : sharingSound.remove(from);
         notifyListeners();
       case 'wt':

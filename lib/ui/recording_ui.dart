@@ -282,16 +282,26 @@ class _RecordingBannerState extends State<RecordingBanner> {
           final video = s.takesVideo(e.key);
           final what = (yes ? s.pictured.contains(e.key) : video) ? 'voice and video' : 'voice';
           final are = what == 'voice' ? 'is' : 'are', not = what == 'voice' ? 'isn\'t' : 'aren\'t';
+          final destination = s.destinationOf(e.key);
+          final sharing = destination == null
+              ? 'Sharing details are unavailable. Circle members may get a copy.'
+              : destination.isEmpty
+                  ? 'Saved on the recorder’s device only.'
+                  : 'The recording may be shared with current and future circle members in $destination.';
+          final prompt = yes ? '$who is recording · your $what $are in it' : no ? '$who is recording · your $what $not in it. $sharing' : '$who is recording this call. $sharing Include your $what?';
           final ask = !yes && !no;
           lines.insert(consentIndex++, Semantics(liveRegion: true, child: Container(
             key: ValueKey('recording-${ask ? 'ask' : 'other'}-${e.key}'),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(ask ? '$who is recording this call. Include your $what?' : '$who is recording · your $what ${yes ? are : not} in it',
+              Text(prompt,
                   style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
               const SizedBox(height: 8),
               wrap([
                 if (!no) button('Leave me out', Lucide.x, () => s.answerRecording(e.key, false)),
-                if (!yes) button('Include me', Lucide.check, () => s.answerRecording(e.key, true)),
+                if (!yes) button('Include me', Lucide.check, () {
+                  // Require a fresh prompt if the audience or the media changed while answering.
+                  if (s.destinationOf(e.key) == destination && s.takesVideo(e.key) == video) s.answerRecording(e.key, true);
+                }),
               ]),
             ]),
           )));

@@ -214,7 +214,7 @@ object Notifier {
         val strangers = people.all { val a = it["address"] as String; Groups.memberName(a) != null || store.contact(a)["name"] == null }
         if (!inBubble && NotifyHush.hushes(ui.getString(NotifyHush.PREF, null), thread, people.map { it["address"] as String }, people.size > 1, strangers, unread.last()["body"] as String)) return true
         // (Nor while the app's own lock is on: AppLock.kt, GMFB-46.)
-        val previews = ui.getString("notif_preview", "on") != "off" && !AppLock.hidesWords(ui)
+        val previews = AppLock.showWords(ui)
         // A group only the bridge has (its people named only as they write): still a group, under the name Google
         // Messages gave it, never titled as the one who wrote (Matt, 2026-11-18: "the notification comes through as a
         // message from jade not from the group chat").
@@ -434,7 +434,7 @@ object Notifier {
      */
     private fun wordsShown(context: Context): Boolean {
         val ui = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
-        return ui.getString("notif_preview", "on") != "off" && !AppLock.hidesWords(ui)
+        return AppLock.showWords(ui)
     }
 
     /** The tag a Signal or Telegram chat's notification is shown under, apart from the texts' (numbered by thread). */

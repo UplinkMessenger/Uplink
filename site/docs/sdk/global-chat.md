@@ -23,47 +23,43 @@ A global chat is one Uplink space that everyone on your platform shares: your pl
 
 1. **Make the key and the space, once**
 
-   On your own computer, not on a server: the key made here is the space's owner.
+   On your own computer, load the owner key from a secret store into `UPLINK_OWNER_KEY` for this step only. Keep it off the bot server.
 
    ```ts
    // Once, on your own computer: a key for your platform and a space it owns.
-   const owner = Keys.generate();
+   const owner = Keys.fromHex(process.env.UPLINK_OWNER_KEY!);
    const lobby = Space.create('Acme Lobby', owner);
-   console.log(`UPLINK_KEY=${owner.scalarHex}`); // into your secrets, never into your code
    console.log(`UPLINK_SPACE=${lobby.link}`); // into your site, your app, your config
    ```
 
    ```rust
    // Once, on your own computer: a key for your platform and a space it owns.
-   let owner = Keys::generate();
+   let owner = Keys::from_hex(&std::env::var("UPLINK_OWNER_KEY").expect("UPLINK_OWNER_KEY"))?;
    let lobby = Space::create("Acme Lobby", Some(&owner));
-   println!("UPLINK_KEY={}", owner.scalar_hex()); // into your secrets, never into your code
    println!("UPLINK_SPACE={}", lobby.link()); // into your site, your app, your config
    ```
 
    ```go
    // Once, on your own computer: a key for your platform and a space it owns.
-   owner, err := uplink.GenerateKeys()
+   owner, err := uplink.KeysFromHex(os.Getenv("UPLINK_OWNER_KEY"))
    if err != nil {
    	log.Fatal(err)
    }
    lobby := uplink.CreateSpace("Acme Lobby", owner)
-   fmt.Println("UPLINK_KEY=" + owner.ScalarHex()) // into your secrets, never into your code
    fmt.Println("UPLINK_SPACE=" + lobby.Link())    // into your site, your app, your config
    ```
 
    ```dart
    // Once, on your own computer: a key for your platform and a space it owns.
-   final owner = Keys.generate();
+   final owner = Keys.fromHex(Platform.environment['UPLINK_OWNER_KEY']!);
    final lobby = Space.create('Acme Lobby', owner);
-   print('UPLINK_KEY=${owner.scalarHex}'); // into your secrets, never into your code
    print('UPLINK_SPACE=${lobby.link}'); // into your site, your app, your config
    ```
 
-   Or, with the command line, `uplink new "Acme Lobby"`, which prints the same two lines.
+   Or run `uplink new "Acme Lobby" --key-file owner.key`. Back up the private file and copy the printed space link.
 2. **Keep the key secret, share the link**
 
-   `UPLINK_KEY` goes wherever you keep secrets: whoever holds it owns the space and can sign any roster for it. `UPLINK_SPACE` is the space's link: put it in your site, your app or your config. Anyone who has it can join and read, which for a global chat is the point.
+   `UPLINK_OWNER_KEY` belongs in your secret store: whoever holds it owns the space and can sign any roster for it. `UPLINK_SPACE` is the space's link: put it in your site, your app or your config. Anyone who has it can join and read, which for a global chat is the point.
 3. **Run a bot in it**
 
    A bot is a program with a key, in the space like anyone else. This one greets whoever comes in and answers `!rules`:
@@ -189,7 +185,7 @@ A global chat is one Uplink space that everyone on your platform shares: your pl
    The relay keeps a space's newest packets, up to a month old, and hands them to whoever joins (a library is handed the newest 300). In a busy space the roster falls out of those, and a newcomer would not know who the moderators are until someone told them. A keeper fixes that: it stays in the space, hands the history and the roster to whoever joins, and says the roster again now and then. On a server:
 
    ```
-   UPLINK_KEY=… UPLINK_SPACE=… uplink keep
+   UPLINK_SPACE=… uplink keep --key-file bot.key
    ```
 
    It comes back by itself when the connection drops. As a systemd service:

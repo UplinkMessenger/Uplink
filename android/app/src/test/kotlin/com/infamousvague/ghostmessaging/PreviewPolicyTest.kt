@@ -1,0 +1,28 @@
+package com.infamousvague.ghostmessaging
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class PreviewPolicyTest {
+    private fun show(lock: String, active: Boolean = false, enabled: Boolean = true, widget: Boolean = true, now: Long = 50L) =
+        AppLock.previewsAllowed(enabled, lock, active, widget, now)
+
+    @Test fun unlockedAndDisabledPreviews() {
+        for (widget in listOf(false, true)) {
+            assertTrue(show("", widget = widget))
+            assertTrue(show("open", active = true, widget = widget))
+            assertFalse(show("open", active = true, enabled = false, widget = widget))
+            assertFalse(show("on", active = true, widget = widget))
+            assertFalse(show("unknown", widget = widget))
+            assertFalse(show("open", active = false, widget = widget)) // restart
+        }
+    }
+
+    @Test fun launcherGetsNoWordsToCacheDuringTheGracePeriod() {
+        assertTrue(show("100", widget = false))
+        assertFalse(show("100", widget = false, now = 100))
+        assertFalse(show("100"))
+        assertFalse(show("100", now = 100))
+        assertTrue(show("open", active = true))
+    }
+}

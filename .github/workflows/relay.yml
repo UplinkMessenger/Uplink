@@ -162,9 +162,9 @@ jobs:
             ghost-relay-*.tar.gz.sha256
           if-no-files-found: error
 
-  release:
-    name: Release
-    needs: [check, program]
+  stage:
+    name: Stage verified release files
+    needs: [check, program, image]
     if: needs.check.outputs.publish == 'true' && !inputs.images_only
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -175,7 +175,13 @@ jobs:
         with:
           pattern: program-*
           merge-multiple: true
-      - run: sha256sum -c ghost-relay-*.tar.gz.sha256
+      - name: Verify both archives
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          for arch in x64 arm64; do
+            sha256sum -c "ghost-relay-$VERSION-linux-$arch.tar.gz.sha256"
+          done
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -192,14 +198,11 @@ jobs:
           How to run it, what it needs and what a relay of your own reaches: https://gogho.st/docs/self-hosting/
           EOF
           sed -i 's/^          //' notes.md
-          # Where this repository holds the app's own releases too (v<version>, tool/release-github.mjs), the latest
-          # release stays the app's: a relay's is never marked the latest there.
-          latest=()
-          if gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName --jq '.[].tagName' | grep -q '^v[0-9]'; then latest=(--latest=false); fi
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file notes.md "${latest[@]}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish > state.json 2>/dev/null; then
+            jq -e '.isDraft and .targetCommitish == env.GITHUB_SHA' state.json
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
           else
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Relay $VERSION" --notes-file notes.md "${latest[@]}"
+            gh release create "$tag" --draft --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Relay $VERSION" --notes-file notes.md
           fi
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber ghost-relay-*.tar.gz ghost-relay-*.tar.gz.sha256
 
@@ -250,15 +253,6 @@ jobs:
           mkdir -p relay/out/data
           tar -xzf "$name.tar.gz" -C relay/out --strip-components=1 "$name/ghost-relay"
           test -x relay/out/ghost-relay
-          # Replace only the compiler stage. Keep the real runtime's base
-          # image, certificates, user, data ownership and entrypoint.
-          {
-            echo 'FROM scratch AS build'
-            echo 'COPY out /out'
-            awk '/^FROM / { stages++ } stages >= 2 { print } END { if (stages < 2) exit 1 }' relay/Dockerfile
-          } > relay/Dockerfile.ci
-          grep -q '^COPY --from=build /out/ghost-relay ' relay/Dockerfile.ci
-          grep -q '^ENTRYPOINT ' relay/Dockerfile.ci
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
@@ -271,7 +265,8 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: relay
-          file: relay/Dockerfile.ci
+          file: relay/Dockerfile
+          build-args: PROGRAM_SOURCE=prebuilt
           platforms: ${{ matrix.platform }}
           labels: |
             org.opencontainers.image.title=Uplink relay
@@ -282,6 +277,21 @@ jobs:
             org.opencontainers.image.version=${{ needs.check.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
           outputs: type=image,name=${{ needs.check.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+      - name: Smoke-test the exact image on its native runner
+        env:
+          REF: ${{ needs.check.outputs.image }}@${{ steps.build.outputs.digest }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          docker pull "$REF"
+          test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$REF")" = "$PLATFORM"
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$REF")" = "$GITHUB_SHA"
+          test "$(docker image inspect -f '{{.Config.User}}' "$REF")" = '65532:65532'
+          docker run -d --name relay "$REF"
+          trap 'docker rm -fv relay' EXIT
+          docker exec relay sh -ec 'test "$(id -u)" = 65532 && test -s /etc/ssl/certs/ca-certificates.crt && curl --version | grep -qw HTTP2'
+          test "$(docker exec relay sha256sum /app/ghost-relay | cut -d' ' -f1)" = "$(sha256sum relay/out/ghost-relay | cut -d' ' -f1)"
+          docker exec relay curl -fsS --retry 20 --retry-connrefused --retry-delay 1 --max-time 4 http://127.0.0.1:8787/readyz | jq -e '.ready == true'
       - name: Note the digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -295,8 +305,13 @@ jobs:
           if-no-files-found: error
 
   names:
-    name: Image names
-    needs: [check, image]
+    name: Version the verified image pair
+    needs: [check, image, stage]
+    if: >-
+      !cancelled() && needs.check.result == 'success' && needs.image.result == 'success' &&
+      (needs.stage.result == 'success' || (inputs.images_only && needs.stage.result == 'skipped'))
+    outputs:
+      digest: ${{ steps.index.outputs.digest }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -314,28 +329,65 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: One name for both machines
+        id: index
         working-directory: digests
         env:
           IMAGE: ${{ needs.check.outputs.image }}
           VERSION: ${{ needs.check.outputs.version }}
         run: |
+          set -euo pipefail
           sources=()
           for digest in *; do
+            [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
             sources+=("$IMAGE@sha256:$digest")
           done
-          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" "${sources[@]}"
-          docker buildx imagetools inspect "$IMAGE:$VERSION"
-      # Run once as anyone would pull it: it starts, and says what it is.
-      - name: It runs
+          test "${#sources[@]}" = 2
+          docker buildx imagetools create -t "$IMAGE:$VERSION" --metadata-file ../image.json "${sources[@]}"
+          digest=$(jq -er '."containerimage.descriptor".digest | select(test("^sha256:[a-f0-9]{64}$"))' ../image.json)
+          docker buildx imagetools inspect "$IMAGE@$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Publish the staged release
+    needs: [check, names]
+    if: ${{ !inputs.images_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Publish only the matching draft
         env:
-          IMAGE: ${{ needs.check.outputs.image }}
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
         run: |
-          docker run -d --name relay -p 127.0.0.1:8787:8787 "$IMAGE:$VERSION"
-          for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8787/ > said.txt 2> /dev/null; then break; fi
-            sleep 1
-          done
-          cat said.txt
-          grep -qi "ghost messaging relay" said.txt
-          docker rm -f relay
+          set -euo pipefail
+          tag="relay-$VERSION"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets |
+            jq -e '.isDraft and .targetCommitish == env.GITHUB_SHA and (.assets | length == 4 and all(.[]; .state == "uploaded"))'
+          latest=()
+          if gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName --jq '.[].tagName' | grep -q '^v[0-9]'; then latest=(--latest=false); fi
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false "${latest[@]}"
+
+  latest:
+    name: Move latest after publication
+    needs: [check, names, release]
+    if: >-
+      !cancelled() && needs.check.result == 'success' && needs.names.result == 'success' &&
+      (needs.release.result == 'success' || (inputs.images_only && needs.release.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Promote the same index digest
+        env:
+          IMAGE: ${{ needs.check.outputs.image }}
+          DIGEST: ${{ needs.names.outputs.digest }}
+        run: docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE@$DIGEST"

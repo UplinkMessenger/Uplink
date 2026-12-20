@@ -3,13 +3,13 @@ import 'dart:io';
 import 'package:meta/meta.dart';
 
 import '../platform_info.dart';
-import 'platform.dart' show MacPlatform;
+import 'platform.dart' show KeychainUnavailable, MacPlatform;
 import 'private_file_writer.dart';
 
 export 'private_file_writer.dart';
 
-/// A secret kept in the computer's own place where it has one (the Keychain, or Windows' and Linux's: system_vault.dart),
-/// and in the app's folder only where it has none or it refuses. Where the vault holds it on Windows or Linux, the
+/// Production stores require the platform vault. Only an explicitly isolated development profile uses files.
+/// Where the vault holds a secret on Windows or Linux, the
 /// folder holds a [marker] in its place, so that a vault that can't be read later (a Linux keyring left locked) is told
 /// apart from a secret never kept, and nothing is made anew over it.
 class VaultFiles {
@@ -27,38 +27,46 @@ class VaultFiles {
   @visibleForTesting
   static bool? markersForTest;
 
-  /// The secret kept for [account], from the vault where [vault], else [file]. A file found as it is, where the vault
-  /// takes it now (one kept before the vault was), is moved in and the file left with the [marker] only. Throws
-  /// [VaultUnreadable] where the file says the vault holds it and the vault can't give it back.
+  /// A legacy file is retired only when the protected copy has been read back.
   static Future<String?> read(File file, String account, {required bool vault}) async {
     final kept = vault ? await MacPlatform.keyRead(account) : null;
     final inFile = file.existsSync() ? file.readAsStringSync() : null;
     final marked = inFile != null && inFile.trim() == marker;
     if (kept != null) {
-      // A copy left in the folder from before: the vault's is the one, and the folder's goes.
-      if (inFile != null && !marked && _markers) _leave(file);
+      if (!marked && inFile == kept) _retire(file);
       return kept;
     }
     if (inFile == null) return null;
     if (marked) throw VaultUnreadable(account);
-    if (vault && _markers && await MacPlatform.keyWrite(account, inFile)) _leave(file);
+    if (vault) {
+      await writeVerified(account, inFile);
+      _retire(file);
+    }
     return inFile;
   }
 
-  /// [value] kept for [account]: in the vault where [vault] and it takes it, the folder's file then holding only the
-  /// [marker] (Windows, Linux) or nothing (a Mac); else in [file], as only this person can read it, and no older copy
-  /// left in the vault to be read in its place.
+  /// A failed write must not delete a previous vault value or create a plaintext fallback.
+  static Future<void> writeVerified(String account, String value) async {
+    if (!await MacPlatform.keyWrite(account, value) || await MacPlatform.keyRead(account) != value) {
+      throw const KeychainUnavailable();
+    }
+  }
+
   static Future<void> keep(File file, String account, String value, {required bool vault}) async {
-    if (vault && await MacPlatform.keyWrite(account, value)) {
-      if (_markers) {
-        _leave(file);
-      } else if (file.existsSync()) {
-        _scrub(file);
-      }
+    if (!vault) {
+      PrivateFiles.writeSync(file, value);
       return;
     }
-    if (vault && _markers) await MacPlatform.keyDelete(account);
-    PrivateFiles.writeSync(file, value);
+    await writeVerified(account, value);
+    _retire(file);
+  }
+
+  static void _retire(File file) {
+    if (_markers) {
+      _leave(file);
+    } else if (file.existsSync()) {
+      _scrub(file);
+    }
   }
 
   /// What is kept for [account] deleted, in the vault and the folder.

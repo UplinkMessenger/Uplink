@@ -163,6 +163,52 @@ void main() {
   });
 
   group('the relay on a server', () {
+    test('missing credentials after a protected start block restart, and recovery restores service', () async {
+      final own = Directory('${root.path}/Uplink Relay');
+      await (await RelayPrefs.open(own)).secretKeep(HeadlessRelay.passKey, 'saved phrase');
+      final (first, _) = await start();
+      expect(first.running, isTrue);
+      await first.shutdown();
+      File('${own.path}/secrets.json').deleteSync();
+      final log = <String>[];
+      final (again, _) = await start(log: log);
+      expect(again.running, isFalse);
+      expect(again.handover.holding, isFalse);
+      expect(log.join(), contains('pass phrase unavailable'));
+      await again.shutdown();
+      await (await RelayPrefs.open(own)).secretKeep(HeadlessRelay.passKey, 'saved phrase');
+      final (restored, _) = await start();
+      expect(restored.running, isTrue);
+    });
+
+    test('malformed credential stores never mean no pass phrase', () async {
+      final own = Directory('${root.path}/Uplink Relay')..createSync();
+      for (final bad in ['{', '[]', '{"relay_host_pass":42}']) {
+        File('${own.path}/secrets.json').writeAsStringSync(bad);
+        final (relay, _) = await start();
+        expect(relay.running, isFalse);
+        await relay.shutdown();
+      }
+    });
+
+    test('a failed handover stays available until the receiving store commits', () async {
+      final app = RelayHandover(folder: () async => relayDir, side: RelaySide.app);
+      await app.give({}, 'transfer phrase');
+      final own = Directory('${root.path}/Uplink Relay')..createSync();
+      final file = File('${own.path}/secrets.json')..writeAsStringSync('bad');
+      final (blocked, _) = await start();
+      expect(blocked.running, isFalse);
+      expect(blocked.handover.holding, isFalse);
+      final pending = File('${relayDir.path}/handover.json');
+      expect(pending.existsSync(), isTrue);
+      await blocked.shutdown();
+      file.deleteSync();
+      final (again, _) = await start();
+      expect(again.running, isTrue);
+      expect(await (await RelayPrefs.open(own)).secretRead(HeadlessRelay.passKey), 'transfer phrase');
+      expect(pending.existsSync(), isFalse);
+    });
+
     test('runs on its own on a server with no Uplink, with the same key across restarts, and nothing listening', () async {
       final log = <String>[];
       final (relay, _) = await start(log: log);
@@ -590,7 +636,7 @@ void main() {
 
       final prefs = await RelayPrefs.open(ownDir);
       await expectLater(prefs.secretKeep(HeadlessRelay.passKey, 'NEVER-FOLLOW'), throwsA(isA<PrivateFileException>()));
-      expect(await prefs.secretRead(HeadlessRelay.passKey), isNull);
+      await expectLater(prefs.secretRead(HeadlessRelay.passKey), throwsA(isA<PrivateFileException>()));
       expect(victim.readAsStringSync(), '{"untouched":true}');
       expect(ownDir.listSync(followLinks: false).where((e) => e.path.endsWith('.tmp')), isEmpty);
     });

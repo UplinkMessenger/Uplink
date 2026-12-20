@@ -291,23 +291,32 @@ void main() {
     expect(maya.members['sam-id']!.notices, isTrue, reason: 'this build says it shows recordings and asks');
     expect(sam.recordingsByOthers, isEmpty);
 
-    maya.setRecording('rec1');
+    maya.setRecording('rec1', destination: 'Band › Takes › Recordings');
     maya.answerRecording('rec1', true);
     await _settle();
     expect(sam.members['maya-id']!.recording, 'rec1');
     expect(sam.recordingsByOthers, {'rec1': 'maya-id'});
+    expect(sam.destinationOf('rec1'), 'Band › Takes › Recordings');
     expect(sam.unanswered, ['rec1'], reason: 'asked, and not in it until answered');
     expect(maya.members['sam-id']!.agreed, isEmpty);
 
     sam.answerRecording('rec1', true);
     await _settle();
     expect(maya.members['sam-id']!.agreed, {'rec1'});
+    expect(maya.members['sam-id']!.shareApproved, {'rec1'});
     expect(sam.unanswered, isEmpty);
 
     sam.answerRecording('rec1', false);
     await _settle();
     expect(maya.members['sam-id']!.agreed, isEmpty, reason: 'taking it back takes the voice out');
     expect(maya.members['sam-id']!.declined, {'rec1'});
+    expect(maya.members['sam-id']!.shareApproved, isEmpty);
+    sam.answerRecording('rec1', true);
+    await _settle();
+    maya.setRecording('rec1', destination: 'Another circle › New folder');
+    await _settle();
+    expect(sam.agreed, isEmpty, reason: 'a wider audience needs new consent');
+    expect(maya.members['sam-id']!.shareApproved, isEmpty);
 
     maya.setRecording(null);
     await _settle();

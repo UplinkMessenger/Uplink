@@ -107,14 +107,44 @@ void main() {
     expect(await StandaloneFiles(dir, keychain: true).readSecret('account_words'), words);
   });
 
-  test('a vault that refuses: the file as before, and no older copy left in the vault to be read first', () async {
-    final files = StandaloneFiles(dir, keychain: true);
+  test('a refused vault write preserves the previous protected value through restart', () async {
+    final files = StandaloneFiles(dir);
     await files.writeSecret('account_words', 'old words');
     refuse = true;
+    await expectLater(files.writeSecret('account_words', words), throwsA(isA<KeychainUnavailable>()));
+    await expectLater(files.writeIdentity('ab' * 32), throwsA(isA<KeychainUnavailable>()));
+    expect(File('${dir.path}/identity.key').existsSync(), isFalse);
+    expect(File('${dir.path}/secret-account_words.key').readAsStringSync(), VaultFiles.marker);
+    expect(await StandaloneFiles(dir).readSecret('account_words'), 'old words');
+    refuse = false;
     await files.writeSecret('account_words', words);
-    expect(vault.containsKey('standalone-secret-account_words'), isFalse);
-    expect(File('${dir.path}/secret-account_words.key').readAsStringSync(), words);
-    expect(await files.readSecret('account_words'), words);
+    expect(await StandaloneFiles(dir).readSecret('account_words'), words);
+  });
+
+  test('a migration needs verified readback before removing the only legacy copy', () async {
+    final f = File('${dir.path}/secret-account_words.key')..writeAsStringSync(words);
+    SystemVault.writeForTest = (_, _) async => true;
+    await expectLater(StandaloneFiles(dir).readSecret('account_words'), throwsA(isA<KeychainUnavailable>()));
+    expect(f.readAsStringSync(), words);
+  });
+
+  test('Apple Keychain refusal cannot replace an old secret or create a file', () async {
+    MacPlatform.useSystemVaultForTest = false;
+    VaultFiles.markersForTest = false;
+    final files = StandaloneFiles(dir);
+    await files.writeSecret('account_words', 'old');
+    refuse = true;
+    await expectLater(files.writeSecret('account_words', words), throwsA(isA<KeychainUnavailable>()));
+    expect(await StandaloneFiles(dir).readSecret('account_words'), 'old');
+    expect(File('${dir.path}/secret-account_words.key').existsSync(), isFalse);
+  });
+
+  test('iOS updates in place and uses only this device for new and replaced items', () {
+    final native = File('ios/Runner/DeskChannels.swift').readAsStringSync().split('private static func keychain(write').last.split('private static func keychain(delete').first;
+    expect(native, contains('SecItemUpdate'));
+    expect(native, contains('kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly'));
+    expect(native, contains('errSecItemNotFound'));
+    expect(native, isNot(contains('SecItemDelete')));
   });
 
   test('a marker with nothing in the vault (a keyring locked) is said, not taken for no identity', () async {
@@ -158,9 +188,7 @@ void main() {
   test('plaintext pairing with both key and link migrates into the system vault and clears from vault', () async {
     final key = base64.encode(List.generate(32, (i) => i + 1));
     final link = base64.encode(List.generate(32, (i) => 200 - i));
-    File('${dir.path}/pairing.json').writeAsStringSync(
-      jsonEncode({'id': 'p2', 'name': 'Pixel', 'mode': 'both', 'relay': 'wss://r', 'since': 42, 'key': key, 'link': link}),
-    );
+    File('${dir.path}/pairing.json').writeAsStringSync(jsonEncode({'id': 'p2', 'name': 'Pixel', 'mode': 'both', 'relay': 'wss://r', 'since': 42, 'key': key, 'link': link}));
     final store = DeskStore(dir, keychain: true);
     final loaded = await store.load();
     expect(loaded, isNotNull);
@@ -221,9 +249,7 @@ void main() {
     final key = base64.encode(List.filled(32, 11));
     File('${dir.path}/pairing.json').writeAsStringSync(jsonEncode({'id': 'p5', 'name': 'Phone', 'mode': 'both', 'relay': '', 'since': 0, 'key': key}));
     final store = DeskStore(dir, keychain: true);
-    final loaded = await store.load();
-    expect(loaded, isNotNull);
-    expect(base64.encode(loaded!.key), key);
+    await expectLater(store.load(), throwsA(isA<KeychainUnavailable>()));
     final kept = jsonDecode(File('${dir.path}/pairing.json').readAsStringSync()) as Map;
     expect(kept['key'], key);
     expect(vault, isEmpty);

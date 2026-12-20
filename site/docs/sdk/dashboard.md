@@ -8,7 +8,7 @@
 
 ## Make a space
 
-Give it a name, and a relay of your own if it should live there ([Spaces and links](https://uplinkmessenger.com/docs/sdk/spaces/#relay)). The dashboard makes a new key and a space it owns, and shows both: the link, which goes on your pages, and the owner's key.
+Give it a name, and a relay of your own if it should live there ([Spaces and links](https://uplinkmessenger.com/docs/sdk/spaces/#relay)). The dashboard creates a key and shows the space link. In the self-hosted dashboard, choose **Reveal owner key**, save the key in a password manager and confirm before opening. Opening the space or choosing Discard clears the creation panel.
 
 > **Keep the owner's key safe.** Copy the key somewhere safe before you leave the page, such as a password manager. Whoever has it owns the space: they decide who may write, moderate and ban. Nobody can get it back for you, Uplink included.
 

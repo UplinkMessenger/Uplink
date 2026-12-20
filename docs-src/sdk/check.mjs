@@ -33,6 +33,7 @@ function run(cmd, args, cwd, env = {}) {
     process.exit(1);
   }
 }
+run(process.execPath, ['--test', 'key-guidance.test.mjs'], HERE);
 const tmp = mkdtempSync(join(tmpdir(), 'uplink-sdk-docs-'));
 const done = [];
 

@@ -14,7 +14,7 @@ import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/store_files.dart';
 
 /// Where a computer keeps its pairing with the phone and its choices between runs (lib/desktop/store.dart): the
-/// pairing's keys in the Keychain where it takes them, and in the file only where it doesn't; the file and the folder
+/// pairing's keys in the Keychain where it takes them, and in the file only for explicit development profiles; the file and the folder
 /// the person's alone; what was written read back the same; the choices written once for a run of changes, the newest
 /// kept. Losing a pairing here means pairing the phone again, and a key left readable is a pairing anyone could copy.
 void main() {
@@ -67,16 +67,16 @@ void main() {
   final key = Uint8List.fromList(List.generate(32, (i) => i));
   final link = Uint8List.fromList(List.generate(32, (i) => 255 - i));
   PairedPhone phone({Uint8List? withLink}) => PairedPhone(
-        id: 'pair-1',
-        name: 'Pixel 9',
-        key: key,
-        mode: 'both',
-        relay: 'wss://relay.example/ws',
-        since: DateTime.fromMillisecondsSinceEpoch(1765400000000),
-        host: '192.168.1.20',
-        port: 8765,
-        link: withLink,
-      );
+    id: 'pair-1',
+    name: 'Pixel 9',
+    key: key,
+    mode: 'both',
+    relay: 'wss://relay.example/ws',
+    since: DateTime.fromMillisecondsSinceEpoch(1765400000000),
+    host: '192.168.1.20',
+    port: 8765,
+    link: withLink,
+  );
 
   Map<String, Object?> file() => jsonDecode(File('${dir.path}/pairing.json').readAsStringSync()) as Map<String, Object?>;
 
@@ -258,14 +258,43 @@ void main() {
     expect(file()['linked'], isTrue);
     expect(keychain, {'pairing-key': base64.encode(key), 'pairing-link': base64.encode(link)});
     final back = (await DeskStore(dir).load())!;
-    expect([back.id, back.name, back.mode, back.relay, back.since.millisecondsSinceEpoch, back.host, back.port], ['pair-1', 'Pixel 9', 'both', 'wss://relay.example/ws', 1765400000000, '192.168.1.20', 8765]);
+    expect(
+      [back.id, back.name, back.mode, back.relay, back.since.millisecondsSinceEpoch, back.host, back.port],
+      ['pair-1', 'Pixel 9', 'both', 'wss://relay.example/ws', 1765400000000, '192.168.1.20', 8765],
+    );
     expect(back.key, key);
     expect(back.link, link);
   });
 
-  test('where the Keychain won\'t take them, they are in the file, which only the person can read', () async {
+  test('a refused pairing never creates a plaintext file', () async {
     keychainTakes = false;
-    final s = DeskStore(dir);
+    await expectLater(DeskStore(dir).save(phone(withLink: link)), throwsA(isA<KeychainUnavailable>()));
+    expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+  });
+
+  test('replacement link refusal leaves the old pair intact after restart', () async {
+    final store = DeskStore(dir);
+    await store.save(phone(withLink: link));
+    final before = Map.of(keychain);
+    keychainHook = (method, args) async {
+      if (method == 'keyWrite' && args['account'] == 'pairing-link-next') keychainTakes = false;
+    };
+    await expectLater(store.save(phone(withLink: key)..name = 'Replacement'), throwsA(isA<KeychainUnavailable>()));
+    expect(keychain, before);
+    final original = (await DeskStore(dir).load())!;
+    expect(original.name, 'Pixel 9');
+    expect(original.link, link);
+    keychainHook = null;
+    keychainTakes = true;
+    await store.save(phone(withLink: key)..name = 'Replacement');
+    expect((await DeskStore(dir).load())!.link, key);
+    expect(keychain.containsKey('pairing-key'), isFalse);
+    await store.clear();
+    expect(keychain, isEmpty);
+  });
+
+  test('a development profile explicitly configured without the vault uses a private file', () async {
+    final s = DeskStore(dir, keychain: false);
     await s.save(phone(withLink: link));
     expect(file()['key'], base64.encode(key));
     expect(file()['link'], base64.encode(link));
@@ -274,20 +303,20 @@ void main() {
       expect(File('${dir.path}/pairing.json').statSync().mode & 0x1ff, 0x180, reason: 'rw------- (600)');
       expect(dir.statSync().mode & 0x1ff, 0x1c0, reason: 'rwx------ (700)');
     }
-    final back = (await DeskStore(dir).load())!;
+    final back = (await s.load())!;
     expect(back.key, key);
     expect(back.link, link);
     // A build with no Keychain at all reads its own file the same.
     expect((await DeskStore(dir, keychain: false).load())!.key, key);
   });
 
-  test('a pairing with no link key yet has none read back; a key the Keychain lost is no pairing', () async {
+  test('a pairing with no link key yet has none read back; a missing protected key is reported', () async {
     final s = DeskStore(dir);
     await s.save(phone());
     expect(file().containsKey('linked'), isFalse);
     expect((await s.load())!.link, isNull);
     keychain.clear();
-    expect(await s.load(), isNull, reason: 'paired again, rather than a pairing with no key');
+    await expectLater(s.load(), throwsA(isA<KeychainUnavailable>()));
   });
 
   test('nothing kept, or a file that isn\'t a pairing, is no pairing', () async {
@@ -359,7 +388,7 @@ void main() {
     final writeStarted = Completer<void>();
     final releaseWrite = Completer<void>();
     keychainHook = (method, args) async {
-      if (method == 'keyWrite' && args['account'] == 'pairing-key' && !writeStarted.isCompleted) {
+      if (method == 'keyWrite' && args['account'] == 'pairing-key-next' && !writeStarted.isCompleted) {
         writeStarted.complete();
         await releaseWrite.future;
       }
@@ -391,14 +420,7 @@ void main() {
 
     final oldPhone = phone(withLink: link)..name = 'Old Phone';
     final newKey = Uint8List.fromList(List.generate(32, (i) => 100 + i));
-    final newPhone = PairedPhone(
-      id: 'pair-2',
-      name: 'New Phone',
-      key: newKey,
-      mode: 'local',
-      relay: '',
-      since: DateTime.fromMillisecondsSinceEpoch(1765500000000),
-    );
+    final newPhone = PairedPhone(id: 'pair-2', name: 'New Phone', key: newKey, mode: 'local', relay: '', since: DateTime.fromMillisecondsSinceEpoch(1765500000000));
 
     final slowOld = s.save(oldPhone);
     await writeStarted.future;
@@ -415,13 +437,11 @@ void main() {
     expect(loaded.link, isNull);
   });
 
-  test('unavailable Keychain (MissingPluginException) falls back to private file and clears cleanly', () async {
+  test('unavailable Keychain (MissingPluginException) refuses a new pairing', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(system, null);
     final s = DeskStore(dir, keychain: true);
-    await s.save(phone(withLink: link));
-    expect(file()['key'], base64.encode(key));
-    expect(file()['link'], base64.encode(link));
-    expect((await DeskStore(dir, keychain: true).load())?.id, 'pair-1');
+    await expectLater(s.save(phone(withLink: link)), throwsA(isA<KeychainUnavailable>()));
+    expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
     await s.clear();
     expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
     expect(await DeskStore(dir, keychain: true).load(), isNull);
@@ -573,7 +593,7 @@ void main() {
       final writeStarted = Completer<void>();
       final releaseWrite = Completer<void>();
       vaultHook = (op, account) async {
-        if (op == 'write' && account == 'pairing-key' && !writeStarted.isCompleted) {
+        if (op == 'write' && account == 'pairing-key-next' && !writeStarted.isCompleted) {
           writeStarted.complete();
           await releaseWrite.future;
         }
@@ -608,21 +628,15 @@ void main() {
         vault.remove(account);
         return true;
       };
-      await expectLater(
-        s.clear(),
-        throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'keychain_delete_failed')),
-      );
+      await expectLater(s.clear(), throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'keychain_delete_failed')));
       expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
     });
 
-    test('unavailable SystemVault falls back to private pairing.json and clears cleanly', () async {
+    test('unavailable SystemVault refuses a new pairing', () async {
       vaultUsable = false;
       final s = DeskStore(dir, keychain: true);
-      await s.save(phone(withLink: link));
-      expect(file()['key'], base64.encode(key));
-      expect(file()['link'], base64.encode(link));
-      expect(vault, isEmpty);
-      expect((await DeskStore(dir, keychain: true).load())?.id, 'pair-1');
+      await expectLater(s.save(phone(withLink: link)), throwsA(isA<KeychainUnavailable>()));
+      expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
       await s.clear();
       expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
       expect(await DeskStore(dir, keychain: true).load(), isNull);

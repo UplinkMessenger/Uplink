@@ -9,7 +9,7 @@ import 'store.dart';
 ///
 /// - `standalone.json` holds settings, friends and conversations, replaced atomically.
 /// - The identity's key is in the Keychain ([keychain]: a build for a device), or in `identity.key` (a test, a build
-///   signed to run on one Mac alone, a Keychain that would not take it).
+///   signed to run on one Mac alone).
 /// - A secret is in the Keychain as `standalone-secret-<name>`, or in `secret-<name>.key`. The names of the secrets
 ///   kept (never their values) are listed in `secret-names.json`, so that [wipe] can find every one in the Keychain,
 ///   which can't be asked what it holds.
@@ -56,10 +56,16 @@ class StandaloneFiles implements StandaloneStore, SplitHistory {
     final old = _misplaced;
     if (!File('${dir.path}/standalone.json').existsSync() && old.existsSync() && old.path != dir.path) {
       dir.createSync(recursive: true);
-      for (final name in ['standalone.json', 'identity.key']) {
-        final f = File('${old.path}/$name');
-        if (f.existsSync()) f.copySync('${dir.path}/$name');
+      final oldKey = File('${old.path}/identity.key');
+      if (oldKey.existsSync()) {
+        if (keychain) {
+          await VaultFiles.read(oldKey, _account, vault: true);
+        } else {
+          oldKey.copySync(_keyFile.path);
+        }
       }
+      final oldState = File('${old.path}/standalone.json');
+      if (oldState.existsSync()) oldState.copySync(_file.path);
     }
     dir.createSync(recursive: true);
   }
@@ -97,8 +103,7 @@ class StandaloneFiles implements StandaloneStore, SplitHistory {
 
   @override
   Future<void> writeIdentity(String hex, {bool imported = false}) async {
-    // The Keychain, or Windows' or Linux's own vault, where it takes it; else the app's own folder, in a file only this
-    // account can read. A key left in the folder from before is not left to be read in its place.
+    // A release build requires protected storage. A failure leaves the existing key intact.
     await VaultFiles.keep(_keyFile, _account, hex, vault: keychain);
   }
 
@@ -115,7 +120,6 @@ class StandaloneFiles implements StandaloneStore, SplitHistory {
         _namesFile.writeAsStringSync(jsonEncode([...names]), flush: true);
       } catch (_) {}
     }
-    // The Keychain where it takes it; else the app's own folder, as the identity's key itself is kept then.
     await VaultFiles.keep(_secretFile(name), 'standalone-secret-$name', value, vault: keychain);
   }
 

@@ -6,7 +6,7 @@ void main() {
   // #region make
   final keys = Keys.generate();
   print(keys.id); // its name: 32 hex digits, what everyone sees it as
-  print(keys.scalarHex); // its secret: 64 hex digits. Whoever holds these is this name
+  // Store private keys in a secret store. Only share public identifiers.
   // #endregion
 
   // #region load
