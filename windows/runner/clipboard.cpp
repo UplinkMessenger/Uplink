@@ -36,7 +36,7 @@ std::string Utf8(const std::wstring& wide) {
 // Whether [path] ends as a picture's file does, whatever its letters' case.
 bool IsImage(std::wstring path) {
   std::transform(path.begin(), path.end(), path.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
-  for (const wchar_t* end : {L".png", L".jpg", L".jpeg", L".gif", L".webp", L".heic", L".bmp"}) {
+  for (const wchar_t* end : {L".png", L".apng", L".jpg", L".jpeg", L".gif", L".webp", L".heic", L".bmp"}) {
     size_t n = wcslen(end);
     if (path.size() > n && path.compare(path.size() - n, n, end) == 0) return true;
   }
@@ -140,7 +140,7 @@ std::vector<std::string> Pick(int most, bool pictures) {
   if (most > 1) options |= FOS_ALLOWMULTISELECT;
   dialog->SetOptions(options);
   if (pictures) {
-    COMDLG_FILTERSPEC spec[] = {{L"Pictures", L"*.png;*.jpg;*.jpeg;*.gif;*.webp;*.heic;*.bmp"}};
+    COMDLG_FILTERSPEC spec[] = {{L"Pictures", L"*.png;*.apng;*.jpg;*.jpeg;*.gif;*.webp;*.heic;*.bmp"}};
     dialog->SetFileTypes(1, spec);
   }
   if (SUCCEEDED(dialog->Show(GetActiveWindow()))) {

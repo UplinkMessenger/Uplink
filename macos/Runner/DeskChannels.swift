@@ -192,7 +192,7 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
     panel.canChooseFiles = true
     panel.canChooseDirectories = false
     panel.allowsMultipleSelection = most > 1
-    panel.allowedContentTypes = [.image]
+    panel.allowedContentTypes = [.image, UTType(filenameExtension: "apng") ?? .png]
     guard panel.runModal() == .OK else { return [] }
     return panel.urls.prefix(max(1, most)).map { $0.path }
   }

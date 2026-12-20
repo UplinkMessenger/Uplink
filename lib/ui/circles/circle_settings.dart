@@ -578,24 +578,21 @@ class _SectionBody extends StatelessWidget {
       if (edit) ...[
         PaneSection(title: 'Circle', children: [
           SettingRow(key: const ValueKey('circle-rename'), icon: AppIcon(Lucide.pencil, size: 18), label: 'Name', value: Text(c.name), onPress: () => askCircleWords(context, title: 'Rename circle', initial: c.name, then: (n) => circles.edit(c, name: n))),
-          // Not in a browser, which can't choose a picture yet (Sms.browser).
-          if (!Sms.browser) SettingRow(
+          if (Sms.filesHere) SettingRow(
             key: const ValueKey('circle-picture'),
             icon: AppIcon(Lucide.imagePlus, size: 18),
             label: c.picture == null ? 'Choose a picture' : 'Change the picture',
-            hint: const Tr('Shown in the icon\'s place'),
+            hint: const Tr('Square image or animation (APNG, GIF or WebP)'),
             onPress: () async {
               await chooseCirclePicture(context, c);
             },
           ),
           if (c.picture != null) SettingRow(icon: AppIcon(Lucide.trash2, size: 18), label: 'Use the icon instead', onPress: () => circles.edit(c, clearPicture: true)),
-          // Behind the top of its sidebar, as a Discord server's banner (Matt, 2026-11-19). Not chosen in a browser
-          // either, which reads no file for it; one set elsewhere can still be taken away there.
-          if (!Sms.browser) SettingRow(
+          if (Sms.filesHere) SettingRow(
             key: const ValueKey('circle-banner'),
             icon: AppIcon(Lucide.imagePlus, size: 18),
             label: c.banner == null ? 'Choose a banner' : 'Change the banner',
-            hint: const Tr('A wide picture across the top of the circle\'s sidebar'),
+            hint: const Tr('Wide image or animation (APNG, GIF or WebP) · 3:1'),
             onPress: () async {
               await chooseCircleBanner(context, c);
             },

@@ -30,6 +30,7 @@ const List<ReleaseNotes> changelog = [
     'Choose Start private thread in a Discord text channel when you want to limit who can see the conversation.',
     'Open Archived threads in the channel menu to browse public threads and private threads you joined. You can also find archived forum posts in Threads & forums.',
     'Reopen an archived thread without sending a message. Moderators can reopen locked threads while keeping the lock in place.',
+    'Use animated PNG, GIF or WebP images for Circle pictures and banners. Turn off motion to see a still image.',
     'Outgoing messages appear dimmed while sending, and chat rows stay in place.',
   ]),
   ReleaseNotes('0.15.4', '2026-12-19', [

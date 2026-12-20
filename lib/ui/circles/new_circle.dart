@@ -283,7 +283,7 @@ List<Widget> _pictureRows(BuildContext context, {required String? picture, requi
         key: const ValueKey('circle-picture'),
         icon: AppIcon(Lucide.imagePlus, size: 18),
         label: picture == null ? 'Choose a picture' : 'Change the picture',
-        hint: const Tr('Shown in the icon\'s place'),
+        hint: const Tr('Square image or animation (APNG, GIF or WebP)'),
         onPress: () async {
           final p = await pickCirclePicture(context);
           if (p != null) onPicked(p);
@@ -435,8 +435,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
                 gap,
                 PaneSection(title: 'Icon', children: [SettingRowBox(child: CircleIconPicker(hue: _hue, value: _icon, onChanged: (i) => setState(() => _icon = i)))]),
                 gap,
-                // Not in a browser, which can't choose a picture yet (Sms.browser).
-                if (!Sms.browser) ...[
+                if (Sms.filesHere) ...[
                   _hued('purple', PaneSection(title: 'Picture', description: const Tr('Optional: a picture of your own on the circle\'s face.'), children: _pictureRows(context, picture: _picture, onPicked: (p) => setState(() { _picked = p; _picture = p.small; }), onCleared: () => setState(() { _picked = null; _picture = null; })))),
                   gap,
                 ],

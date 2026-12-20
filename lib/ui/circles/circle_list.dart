@@ -255,7 +255,7 @@ class CircleBanner extends StatefulWidget {
 
 class _CircleBannerState extends State<CircleBanner> {
   /// The full picture on this device, once it is here (Circle.bannerFile).
-  String? _full;
+  ImageProvider? _full;
   String? _asked, _failed;
 
   @override
@@ -271,32 +271,46 @@ class _CircleBannerState extends State<CircleBanner> {
   }
 
   /// Brings the full picture down once, where the circle has one and it isn't here yet; the stand-in shows meanwhile.
-  /// A page in a browser keeps no files (Files is not in a page): the stand-in, which came with the circle, is its
-  /// picture there.
+  /// On the web the relay file lives in a tab-local Blob, never a file path.
   void _fetch() {
     final c = widget.circle;
     final j = c.manifest.bannerFile;
-    final f = j == null || Sms.browser ? null : SpaceFile.fromJson(j, by: c.manifest.by ?? '');
-    if (f == null) {
+    final f = j == null || !Sms.filesHere ? null : SpaceFile.fromJson(j, by: c.manifest.by ?? '');
+    if (f == null || f.size > 32 * 1024 * 1024) {
       _asked = null;
       _full = null;
       return;
     }
-    final have = FilesStore.instance.cached(f);
-    if (have != null) {
-      _asked = null;
-      _full = have;
-      return;
-    }
-    if (_asked == f.id) return;
+    if (_asked == f.id && _failed == null) return;
+    final store = FilesStore.instance;
+    final have = store.cached(f);
+    if (_failed == f.id && have == null) return;
     _asked = f.id;
     _failed = null;
     _full = null;
-    FilesStore.instance.fetch(c.bannerChannel, f).then((path) {
-      if (mounted && _asked == f.id) setState(() => _full = path);
-    }, onError: (_) {
+    if (!store.browser && have != null) {
+      _full = FileImage(File(have));
+      return;
+    }
+    _load(c, f, store, have);
+  }
+
+  Future<void> _load(Circle circle, SpaceFile f, FilesStore store, String? have) async {
+    try {
+      final path = have ?? await store.fetch(circle.bannerChannel, f);
+      if (!mounted || _asked != f.id) return;
+      final ImageProvider provider;
+      if (store.browser) {
+        final bytes = await HeldFiles.bytes(path);
+        if (bytes == null) throw StateError('Banner is no longer in the tab');
+        provider = MemoryImage(bytes);
+      } else {
+        provider = FileImage(File(path));
+      }
+      if (mounted && _asked == f.id) setState(() => _full = provider);
+    } catch (_) {
       if (mounted && _asked == f.id) setState(() => _failed = f.id);
-    });
+    }
   }
 
   @override
@@ -304,16 +318,19 @@ class _CircleBannerState extends State<CircleBanner> {
     final t = context.tokens;
     final circle = widget.circle;
     final b = circle.banner;
-    final full = _full;
+    final name = circle.manifest.bannerFile?['n'];
+    final animated = name is String && const {'apng', 'gif', 'webp'}.contains(FileKind.endingOf(name));
+    final still = animated && UiMotion.of(context) == UiMotion.off;
+    final full = still ? null : _full;
     final bytes = b == null ? null : pictureBytes(b);
     final small = bytes == null ? null : Image.memory(bytes, fit: BoxFit.cover, filterQuality: FilterQuality.medium,
       cacheWidth: fillDecodeWidth(context), frameBuilder: SkeletonPicture.localFrame, errorBuilder: (_, _, _) => const SizedBox.shrink());
     final placeholder = small ?? const SkeletonPicture();
     final image = full != null
-        ? Image.file(File(full), fit: BoxFit.cover, filterQuality: FilterQuality.medium, cacheWidth: fillDecodeWidth(context),
+        ? Image(image: ResizeImage.resizeIfNeeded(fillDecodeWidth(context), null, full), fit: BoxFit.cover, filterQuality: FilterQuality.medium,
             frameBuilder: (_, child, frame, _) => frame == null ? placeholder : child,
             errorBuilder: (_, _, _) => small ?? const SizedBox.shrink())
-        : _asked != null && _asked != _failed ? placeholder : small;
+        : !still && _asked != null && _asked != _failed ? placeholder : small;
     // Set in from the edges with rounded corners, not edge to edge (Matt, 2026-11-19: "add just a bit of margin around
     // the sidebar banner header and add some border radius to them so it's not edge to edge").
     return Padding(
@@ -352,7 +369,7 @@ class _CircleBannerState extends State<CircleBanner> {
                       stops: [0, 0.35, 0.65],
                     ).createShader(r),
                     // Clipped to the banner: a blur draws past its own edges, and spilled over the list's first row.
-                    child: ClipRect(child: ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14, tileMode: TileMode.mirror), child: image)),
+                    child: ClipRect(child: ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14, tileMode: TileMode.mirror), child: animated ? small ?? image : image)),
                   ),
                   // And a subtle black under the words, gone by the middle; a touch at the foot against the list.
                   const DecoratedBox(

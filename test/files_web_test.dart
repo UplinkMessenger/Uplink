@@ -9,13 +9,13 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/files/files_api.dart';
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_http_fetch.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_relay/files.dart';
 import 'package:ghost_relay/relay.dart';
@@ -152,6 +152,17 @@ void main() {
       stores.add(s);
       return (s, fetch);
     }
+
+    test('a browser banner reaches another tab intact without listing the attachment', () async {
+      final (a, _) = page(maya, 'Maya');
+      final (b, _) = page(sam, 'Sam');
+      await a.start();
+      final bytes = File('art/banners/alpha-testers.apng').readAsBytesSync();
+      final f = OutgoingFile(path: '', name: 'banner.apng', size: bytes.length, mime: 'image/apng');
+      final up = await a.uploadForChat(space, f, byName: 'Maya', thumbMost: 0, moved: () {}, source: BytesSource(f.name, bytes));
+      expect(a.of(space).files, isEmpty);
+      expect(await HeldFiles.bytes(await b.fetch(space, up)), bytes);
+    });
 
     test('a file picked in one browser goes up a piece at a time, is listed in another, and comes down byte for byte; nothing is kept on disk', () async {
       final (a, aFetch) = page(maya, 'Maya');

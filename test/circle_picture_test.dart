@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_model.dart';
+import 'package:ghost_messaging/files/files_store.dart' show FilesStore, HeldFiles;
 import 'package:ghost_messaging/me/picture_make.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -277,6 +278,29 @@ void main() {
 
   // The whole of it, as a computer does it: the picture is the person's own file, read where it lies.
   group('choosing one on a computer', () {
+    test('a cropped animation keeps its timing, loop and only the selected pixels', () async {
+      final frames = img.Image(width: 60, height: 40, numChannels: 4)..frameDuration = 100;
+      frames.clear(img.ColorRgba8(255, 0, 0, 255));
+      final second = frames.addFrame()..frameDuration = 200;
+      second.clear(img.ColorRgba8(0, 0, 255, 255));
+      for (final frame in frames.frames) {
+        img.fillRect(frame, x1: 0, y1: 0, x2: 59, y2: 9, color: img.ColorRgba8(0, 255, 0, 255));
+      }
+      final bytes = img.encodePng(frames);
+      final cut = await cutPictureOf(bytes, crop: const Rect.fromLTWH(0, .25, 1, .5), shape: 3, mostAcross: 960, animate: true);
+      expect([cut!.kind, cut.width, cut.height], ['apng', 60, 20]);
+      final codec = await ui.instantiateImageCodec(cut.bytes);
+      addTearDown(codec.dispose);
+      expect([codec.frameCount, codec.repetitionCount], [2, -1]);
+      for (final ms in [100, 200]) {
+        final frame = await codec.getNextFrame();
+        expect(frame.duration.inMilliseconds, ms);
+        final data = await frame.image.toByteData();
+        frame.image.dispose();
+        expect(data!.getUint32(0), ms == 100 ? 0xff0000ff : 0x0000ffff);
+      }
+    });
+
     final circle = Circle(seed: '7' * 64, owner: '', manifest: CircleManifest.placeholder(owner: '', name: 'Book Club'));
 
     /// Real time and frames by turns, until [done]: a picture is read and squeezed off the page's own clock.
@@ -304,6 +328,100 @@ void main() {
       );
       await tester.tap(_key('ask'));
     }
+
+    testWidgets('a Circle APNG uploads intact and animates even as a small rail icon unless motion is off', (tester) async {
+      final source = File('art/avatars/alpha-testers.apng');
+      final original = source.readAsBytesSync();
+      Uint8List? uploaded;
+      Circle? saved;
+      await ask(tester, (context) async {
+        await chooseCirclePicture(
+          context,
+          circle,
+          choose: () async => [source.path],
+          up: (c, file, name) async {
+            expect(name, 'picture.apng');
+            uploaded = file.readAsBytesSync();
+            return {'id': 'ea' * 16, 'n': name, 'z': file.lengthSync(), 'm': 'image/apng',
+              'k': base64Encode(Uint8List(32)), 'p': base64Encode(Uint8List(8)), 'u': 'Alpha', 'at': 1};
+          },
+          change: (c, {picture, pictureFile, banner, bannerFile}) async {
+            saved = c.copyWith(manifest: c.manifest.next(picture: picture, extra: {
+              'pf': {...pictureFile!, 'of': CircleManifest.pictureMark(picture!)},
+            }));
+            return true;
+          },
+        );
+      });
+      await until(tester, () => _key('picture-crop').evaluate().isNotEmpty, 'crop');
+      await tester.tap(_key('picture-crop-use'));
+      await until(tester, () => saved != null, 'upload');
+      expect(uploaded, orderedEquals(original));
+      expect(CircleFace.sharpTo(saved!.picture!), greaterThan(44));
+      final old = FilesStore.instance;
+      final store = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: Directory.systemTemp, browser: true);
+      final sink = HeldFiles.sink()..add(uploaded!);
+      final url = sink.finish('image/apng');
+      store.putHeld(SpaceFile.fromJson(saved!.pictureFile, by: '')!, url);
+      FilesStore.instance = store;
+      addTearDown(() {
+        FilesStore.instance = old;
+        HeldFiles.release(url);
+      });
+      final sheet = await loadSheet(tester);
+      Future<void> showFace(bool reduced) => pumpScreen(tester, sheet, MediaQuery(
+        data: MediaQueryData(disableAnimations: reduced),
+        child: Center(child: CircleFace.of(saved!, size: 44)),
+      ), AppState(), size: const Size(400, 400), platform: 'desktop');
+      await showFace(false);
+      final raw = find.descendant(of: find.byType(CircleFace), matching: find.byType(RawImage));
+      final images = find.descendant(of: find.byType(CircleFace), matching: find.byType(Image));
+      expect(tester.widgetList<Image>(images).first.image, isA<ResizeImage>());
+      ui.Image? frame() => raw.evaluate().length == 1 ? tester.widget<RawImage>(raw).image : null;
+      // Some codecs return a full-resolution animation even when given a target width.
+      await until(tester, () => frame() != null && images.evaluate().length == 1, 'decoded APNG');
+      expect(tester.getSize(raw), const Size.square(44));
+      final first = frame();
+      await until(tester, () => frame() != null && frame() != first, 'next frame');
+      await showFace(true);
+      expect(tester.widgetList<Image>(images).first.image, isA<MemoryImage>());
+      await until(tester, () => frame()?.width == CircleFace.sharpTo(saved!.picture!), 'still preview');
+    });
+
+    testWidgets('the Alpha Testers APNG uploads intact with a still manifest preview', (tester) async {
+      final source = File('art/banners/alpha-testers.apng');
+      final original = source.readAsBytesSync();
+      Uint8List? uploaded;
+      String? poster;
+      bool? set;
+      await ask(tester, (context) async {
+        set = await chooseCircleBanner(
+          context,
+          circle,
+          choose: () async => [source.path],
+          up: (c, file, name) async {
+            expect(name, 'banner.apng');
+            uploaded = file.readAsBytesSync();
+            return {'id': 'ab' * 16, 'n': name, 'z': file.lengthSync()};
+          },
+          change: (c, {picture, pictureFile, banner, bannerFile}) async {
+            poster = banner;
+            return true;
+          },
+        );
+      });
+      await until(tester, () => _key('picture-crop').evaluate().isNotEmpty, 'crop');
+      await tester.tap(_key('picture-crop-use'));
+      await until(tester, () => set != null, 'upload');
+      expect(set, isTrue);
+      expect(uploaded, orderedEquals(original));
+      expect(img.decodeImage(base64Decode(poster!))!.numFrames, 1);
+      await tester.runAsync(() async {
+        final codec = await ui.instantiateImageCodec(uploaded!, targetWidth: 480);
+        expect([codec.frameCount, codec.repetitionCount], [144, -1]);
+        codec.dispose();
+      });
+    });
 
     testWidgets('a banner: positioned, sent whole from a copy of the app\'s own, and the picture chosen left as it was', (tester) async {
       final folder = (await tester.runAsync(() async => Directory.systemTemp.createTempSync('own-pictures-')))!;

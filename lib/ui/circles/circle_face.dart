@@ -6,9 +6,10 @@
 library;
 
 import 'dart:convert';
-import 'dart:io';
+import 'dart:ui' as ui;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -21,6 +22,7 @@ import '../../kit/settings_kit.dart';
 import '../../sms.dart' show Sms;
 import '../../voice/voice.dart';
 import '../dialup/bevel.dart';
+import '../interaction_motion.dart';
 import '../skeleton.dart' show SkeletonPicture;
 
 /// The icons offered when a circle is made or changed, by Lucide's name, as a grid of 24: people, making, places,
@@ -122,12 +124,12 @@ int? pictureWidthOf(Uint8List b) {
   return null;
 }
 
-/// Circles' pictures at full size on this device (Circle.pictureFile; Matt, 2026-11-27: "upload at full resolution"):
-/// the part of the picture chosen, cut at the picture's own resolution, kept on the relay under the circle's seed as
-/// its banner's is. A face drawn with more pixels than its stand-in has ([CircleFace.sharpTo]) asks for it here: it is
-/// brought down once, and the faces showing are told when it has come.
-class CircleFulls extends ChangeNotifier {
-  static final CircleFulls instance = CircleFulls();
+/// Full Circle pictures share Flutter's image cache by file ID and decode size.
+/// FilesStore combines concurrent requests for the same file across sizes.
+class CircleFulls extends ImageProvider<String> {
+  const CircleFulls(this.circle, this.file);
+  final Circle circle;
+  final SpaceFile file;
 
   /// Where a stand-in's own size can't be read, a face this many pixels across or fewer is drawn from it. Until
   /// 0.12.64 this was the rule for every face, whatever its stand-in: a stand-in is 256 pixels across at best, but
@@ -136,23 +138,20 @@ class CircleFulls extends ChangeNotifier {
   /// low resolution").
   static const fullFrom = 160;
 
-  final Set<String> _asked = {};
+  @override
+  Future<String> obtainKey(ImageConfiguration configuration) => SynchronousFuture('circle-face:${file.id}');
 
-  /// [c]'s full picture where it is on this device; null where the circle has none or it is still on its way (asked
-  /// for, once). Never in a browser, which keeps no files: the stand-in, which came with the circle, is its picture.
-  String? of(Circle c) {
-    final j = c.pictureFile;
-    final f = j == null || Sms.browser ? null : SpaceFile.fromJson(j, by: c.manifest.by ?? '');
-    if (f == null) return null;
-    final have = FilesStore.instance.cached(f);
-    if (have != null) return have;
-    if (_asked.add(f.id)) {
-      FilesStore.instance.fetch(c.bannerChannel, f).then((_) => notifyListeners(), onError: (_) {
-        // Asked again the next time a large face of it is drawn.
-        _asked.remove(f.id);
-      });
-    }
-    return null;
+  @override
+  ImageStreamCompleter loadImage(String key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(codec: _load(decode), scale: 1);
+
+  Future<ui.Codec> _load(ImageDecoderCallback decode) async {
+    final store = FilesStore.instance;
+    final path = await store.fetch(circle.bannerChannel, file);
+    if (!store.browser) return decode(await ui.ImmutableBuffer.fromFilePath(path));
+    final bytes = await HeldFiles.bytes(path);
+    if (bytes == null) throw StateError('Circle picture is no longer in the tab');
+    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
   }
 }
 
@@ -214,16 +213,21 @@ class CircleFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Drawn with more pixels than its stand-in has, and the circle has its picture at full size: drawn from that,
-    // and drawn again when it has come.
     final pixels = size * (MediaQuery.maybeDevicePixelRatioOf(context) ?? 1);
     final c = circle;
-    if (c == null || picture == null || c.pictureFile == null || pixels <= sharpTo(picture!)) return _face(context, null, pixels);
-    return ListenableBuilder(listenable: CircleFulls.instance, builder: (context, _) => _face(context, CircleFulls.instance.of(c), pixels));
+    final metadata = c?.pictureFile;
+    if (c == null || picture == null || metadata == null || !Sms.filesHere) return _face(context, null);
+    // Even a small rail icon needs the full file to animate. Static pictures keep
+    // using the manifest preview until the requested resolution exceeds it.
+    final name = metadata['n'];
+    final animated = name is String && const {'apng', 'gif', 'webp'}.contains(FileKind.endingOf(name));
+    if (animated ? UiMotion.of(context) == UiMotion.off : pixels <= sharpTo(picture!)) return _face(context, null);
+    final file = SpaceFile.fromJson(metadata, by: c.manifest.by ?? '');
+    if (file == null || file.size > 32 * 1024 * 1024) return _face(context, null);
+    return _face(context, ResizeImage.resizeIfNeeded(pixels.ceil(), null, CircleFulls(c, file)));
   }
 
-  /// The face, its picture drawn from the file at [full] where there is one, else from its stand-in.
-  Widget _face(BuildContext context, String? full, double pixels) => Semantics(
+  Widget _face(BuildContext context, ImageProvider? full) => Semantics(
         label: semanticLabel,
         image: true,
         child: GlacierScope(
@@ -241,7 +245,7 @@ class CircleFace extends StatelessWidget {
             Widget pictured(Uint8List standIn, {FilterQuality quality = FilterQuality.low, required Widget Function() none}) {
               final small = Image.memory(standIn, frameBuilder: SkeletonPicture.sized(size, size), width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: quality, errorBuilder: (_, _, _) => none());
               if (full == null) return small;
-              return Image.file(File(full), frameBuilder: (_, child, frame, _) => frame == null ? small : child, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium, cacheWidth: pixels.ceil(), errorBuilder: (_, _, _) => small);
+              return Image(image: full, frameBuilder: (_, child, frame, _) => frame == null ? small : child, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => small);
             }
 
             // A picture fills the round itself: clipped to it, a little zoomed so no edge of a square picture shows, with

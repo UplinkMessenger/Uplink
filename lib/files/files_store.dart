@@ -1424,7 +1424,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// token and a signature by the uploader's hub key (relay/lib/files.dart): who may send a file is whoever may write
   /// in the chat, which each device judges by the roster, as it does the message itself.
   @override
-  Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved}) {
+  Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved, FileSource? source}) {
     final had = f.handle;
     if (had is Transfer && had._chatFile != null) return Future.value(had._chatFile);
     final done = Completer<SpaceFile>();
@@ -1436,7 +1436,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         ..error = null
         ..tries = 0;
     } else {
-      t = Transfer._up(space: c, path: f.path, name: f.name, size: f.size, mime: f.mime, owned: f.owned)
+      t = (source == null
+          ? Transfer._up(space: c, path: f.path, name: f.name, size: f.size, mime: f.mime, owned: f.owned)
+          : Transfer._source(space: c, source: source, name: f.name, size: source.size, mime: f.mime))
         ..chat = true
         ..chatName = byName;
       transfers.add(t);

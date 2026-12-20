@@ -290,7 +290,7 @@ Future<String?> pictureStandIn(Uint8List bytes, {ui.Rect? crop, required double 
 }
 
 /// The part of a picture chosen, cut out of it at the picture's own resolution: what goes up as a circle's banner or
-/// picture in full. [kind] is its file's ending: `jpg`, or `png` where it can be seen through.
+/// picture in full. [kind] is its file's ending: `jpg`, `png` for transparency, or the animation format.
 class CutPicture {
   const CutPicture({required this.bytes, required this.kind, required this.width, required this.height});
   final Uint8List bytes;
@@ -302,9 +302,17 @@ class CutPicture {
 /// picture has there, and nothing made up, so never larger than it is. A picture larger than [mostAcross] pixels
 /// across the part is brought down to that (a phone's 12 million pixels as a banner 4000 across is more than any
 /// screen shows). A JPEG of quality [quality]; a PNG where it can be seen through. Null where it can't be read.
-Future<CutPicture?> cutPictureOf(Uint8List bytes, {ui.Rect? crop, required double shape, required int mostAcross, int quality = 90}) async {
+Future<CutPicture?> cutPictureOf(Uint8List bytes, {ui.Rect? crop, required double shape, required int mostAcross, int quality = 90, bool animate = false}) async {
   ui.Image? image;
   try {
+    if (animate) {
+      final codec = await ui.instantiateImageCodec(bytes);
+      try {
+        if (codec.frameCount > 1) return await _animatedCut(bytes, codec, crop, shape, mostAcross);
+      } finally {
+        codec.dispose();
+      }
+    }
     image = await _decodedFor(bytes, crop, shape, mostAcross.toDouble());
     final from = _kept(image.width.toDouble(), image.height.toDouble(), crop, shape);
     if (from.isEmpty) return null;
@@ -335,3 +343,63 @@ Future<CutPicture?> cutPictureOf(Uint8List bytes, {ui.Rect? crop, required doubl
 
 Uint8List _jpegOf(({Uint8List rgba, int width, int height, int quality}) of) =>
     img.encodeJpg(img.Image.fromBytes(width: of.width, height: of.height, bytes: of.rgba.buffer, bytesOffset: of.rgba.offsetInBytes, numChannels: 4, order: img.ChannelOrder.rgba), quality: of.quality);
+
+/// Keep a banner that already fits byte-for-byte, including its frame deltas and exact timing.
+/// For a crop, let the engine composite disposal/blending before cutting each frame. Only the
+/// selected pixels go to the relay. Stream into the encoder so only one frame is needed at a time.
+Future<CutPicture?> _animatedCut(Uint8List bytes, ui.Codec codec, ui.Rect? crop, double shape, int mostAcross) async {
+  const maxBytes = 32 * 1024 * 1024;
+  if (bytes.length > maxBytes || codec.frameCount > 600) return null;
+  final encoder = img.PngEncoder(level: 3)
+    ..start(codec.frameCount)
+    ..repeat = codec.repetitionCount + 1;
+  late int width, height;
+  late ui.Rect from;
+  for (var i = 0; i < codec.frameCount; i++) {
+    final frame = await codec.getNextFrame();
+    final image = frame.image;
+    try {
+      if (i == 0) {
+        final w = image.width.toDouble(), h = image.height.toDouble();
+        from = _kept(w, h, crop, shape);
+        if (from.isEmpty) return null;
+        final kind = switch (bytes.first) {
+          0x89 => 'apng',
+          0x47 => 'gif',
+          0x52 => 'webp',
+          _ => null,
+        };
+        if (kind != null && w <= mostAcross && w - from.width < 0.001 && h - from.height < 0.001) {
+          return CutPicture(bytes: bytes, kind: kind, width: image.width, height: image.height);
+        }
+        // Cap work and intermediate memory for animations that need transcoding.
+        width = from.width.round().clamp(1, mostAcross.clamp(1, 1200));
+        height = (width / shape).round().clamp(1, width);
+        if (width * height * codec.frameCount > 100000000) return null;
+      }
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawImageRect(image, from, ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.medium);
+      final picture = recorder.endRecording();
+      try {
+        final cut = await picture.toImage(width, height);
+        try {
+          final data = await cut.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+          if (data == null) return null;
+          encoder.addFrame(img.Image.fromBytes(
+            width: width, height: height, bytes: data.buffer, bytesOffset: data.offsetInBytes, numChannels: 4,
+            frameDuration: frame.duration.inMilliseconds.clamp(1, 65535),
+          ));
+          if (encoder.output!.length > maxBytes) return null;
+        } finally {
+          cut.dispose();
+        }
+      } finally {
+        picture.dispose();
+      }
+    } finally {
+      image.dispose();
+    }
+  }
+  final result = encoder.finish();
+  return result == null ? null : CutPicture(bytes: result, kind: 'apng', width: width, height: height);
+}

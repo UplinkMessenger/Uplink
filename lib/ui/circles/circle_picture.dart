@@ -105,8 +105,15 @@ Future<CirclePick?> _pick(
   Future<List<String>> Function()? choose,
 }) async {
   final List<String> picked;
+  ChosenPicture? web;
   try {
-    picked = await (choose ?? Sms.instance.pickImages)();
+    if (Sms.browser && choose == null) {
+      web = await _ownPicture();
+      if (web == null) return null;
+      picked = [web.name];
+    } else {
+      picked = await (choose ?? Sms.instance.pickImages)();
+    }
   } catch (e) {
     if (context.mounted) _say(context, 'The pictures couldn\'t be opened: {why}'.tf({'why': _why(e)}));
     return null;
@@ -118,9 +125,13 @@ Future<CirclePick?> _pick(
   try {
     final Uint8List bytes;
     try {
-      final path = await Sms.instance.cacheCopy(picked.first);
-      if (path != picked.first) copy = path;
-      bytes = await File(path).readAsBytes();
+      if (web != null) {
+        bytes = web.bytes;
+      } else {
+        final path = await Sms.instance.cacheCopy(picked.first);
+        if (path != picked.first) copy = path;
+        bytes = await File(path).readAsBytes();
+      }
     } catch (e) {
       if (context.mounted) _say(context, 'That picture couldn\'t be opened: {why}'.tf({'why': _why(e)}));
       return null;
@@ -138,7 +149,12 @@ Future<CirclePick?> _pick(
       if (context.mounted) _say(context, 'That picture couldn\'t be made ready. Try another one.'.t);
       return null;
     }
-    return CirclePick(small: standIn, lighter: await small(bytes, crop, most ~/ 3), cut: await cutPictureOf(bytes, crop: crop, shape: shape, mostAcross: mostAcross));
+    final cut = await cutPictureOf(bytes, crop: crop, shape: shape, mostAcross: mostAcross, animate: true);
+    if (cut == null) {
+      if (context.mounted) _say(context, 'This picture could not be prepared. Try a smaller image or a shorter animation.'.t);
+      return null;
+    }
+    return CirclePick(small: standIn, lighter: await small(bytes, crop, most ~/ 3), cut: cut);
   } finally {
     if (copy != null) {
       try {
@@ -163,8 +179,12 @@ const _upWait = Duration(minutes: 2);
 Future<Map<String, Object?>> _up(Circle c, File file, String name) async {
   // The app's own copy ([_fileOf]): moved into the files' cache once it is up, so the full picture is here at once.
   final out = OutgoingFile(path: file.path, name: name, size: file.lengthSync(), mime: FileKind.mimeOf(name), owned: true);
+  return _upload(c, out);
+}
+
+Future<Map<String, Object?>> _upload(Circle c, OutgoingFile out, {FileSource? source}) async {
   try {
-    final full = await FilesStore.instance.uploadForChat(c.bannerChannel, out, byName: c.name, thumbMost: 0, moved: () {}).timeout(_upWait);
+    final full = await FilesStore.instance.uploadForChat(c.bannerChannel, out, byName: c.name, thumbMost: 0, moved: () {}, source: source).timeout(_upWait);
     return full.withoutThumb().toJson();
   } on TimeoutException {
     // Still waiting on the relay (no connection, or it is away): let go of, with what it was waiting for.
@@ -199,6 +219,11 @@ Future<Map<String, Object?>?> _sendCut(Circle c, CirclePick pick, String name, C
   }
   File? file;
   try {
+    if (Sms.browser) {
+      final filename = '$name.${cut.kind}';
+      final out = OutgoingFile(path: '', name: filename, size: cut.bytes.length, mime: FileKind.mimeOf(filename));
+      return await _upload(c, out, source: BytesSource(filename, cut.bytes, mime: out.mime));
+    }
     file = _fileOf(cut, '$name.${cut.kind}');
     return await up(c, file, '$name.${cut.kind}');
   } catch (e) {

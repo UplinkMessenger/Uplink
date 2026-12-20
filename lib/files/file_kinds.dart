@@ -33,7 +33,7 @@ enum FileKind {
   /// The kind by a name's ending ([endingOf]): asked first, since a type is often missing or says only "octet-stream".
   static const _byEnding = <String, FileKind>{
     // Pictures
-    'jpg': image, 'jpeg': image, 'png': image, 'gif': image, 'webp': image, 'heic': image, 'heif': image, 'bmp': image, 'svg': image, 'tif': image, 'tiff': image, 'avif': image, 'ico': image,
+    'jpg': image, 'jpeg': image, 'png': image, 'apng': image, 'gif': image, 'webp': image, 'heic': image, 'heif': image, 'bmp': image, 'svg': image, 'tif': image, 'tiff': image, 'avif': image, 'ico': image,
     // Video
     'mp4': video, 'mov': video, 'm4v': video, 'mkv': video, 'webm': video, 'avi': video, '3gp': video, 'wmv': video,
     // Audio
@@ -55,7 +55,7 @@ enum FileKind {
 
   /// The type (MIME) of the common endings, for [mimeOf]; fewer than [_byEnding] knows a kind for.
   static const _types = <String, String>{
-    'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'gif': 'image/gif', 'webp': 'image/webp', 'heic': 'image/heic', 'heif': 'image/heif', 'svg': 'image/svg+xml', 'bmp': 'image/bmp',
+    'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'apng': 'image/apng', 'gif': 'image/gif', 'webp': 'image/webp', 'heic': 'image/heic', 'heif': 'image/heif', 'svg': 'image/svg+xml', 'bmp': 'image/bmp',
     'mp4': 'video/mp4', 'mov': 'video/quicktime', 'm4v': 'video/x-m4v', 'webm': 'video/webm', 'mkv': 'video/x-matroska',
     'mp3': 'audio/mpeg', 'm4a': 'audio/mp4', 'aac': 'audio/aac', 'wav': 'audio/wav', 'flac': 'audio/flac', 'ogg': 'audio/ogg', 'oga': 'audio/ogg', 'opus': 'audio/opus',
     'pdf': 'application/pdf', 'zip': 'application/zip', 'json': 'application/json', 'txt': 'text/plain', 'md': 'text/markdown', 'csv': 'text/csv', 'html': 'text/html',
