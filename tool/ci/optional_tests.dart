@@ -18,7 +18,14 @@ const optionalSuites = [
   'test/qwen_real_test.dart',
 ];
 
-List<String> checkOptional(List<String> lines, {required String root}) {
+const macSuites = [
+  'test/file_platform_test.dart',
+  'test/desk_voice_test.dart',
+  'test/inbox_telegram_test.dart',
+  'test/td_shutdown_test.dart',
+];
+
+List<String> checkOptional(List<String> lines, {required String root, List<String> expected = optionalSuites}) {
   final results = readLog(lines, root: root);
   final passed = {
     for (final result in results)
@@ -35,7 +42,7 @@ List<String> checkOptional(List<String> lines, {required String root}) {
   });
   return [
     if (!complete) 'The runner did not report a successful finish.',
-    for (final path in optionalSuites)
+    for (final path in expected)
       if (!passed.contains(path)) 'Missing passing suite $path',
     for (final r in results)
       if (r.outcome != 'passed') '${r.outcome} ${r.file} ${r.name} ${r.error}',
@@ -43,8 +50,31 @@ List<String> checkOptional(List<String> lines, {required String root}) {
 }
 
 Future<void> main(List<String> args) async {
+  if (args.length == 1 && args.first == '--mac-ci') {
+    if (!Platform.isMacOS || !File('build/tdlib/mac/libtdjson.dylib').existsSync()) {
+      throw StateError('Run tool/ci/prepare_tdlib_test.dart on macOS first.');
+    }
+    final folder = Directory('build/qa/reports')..createSync(recursive: true);
+    final log = File('${folder.path}/mac.jsonl');
+    final proc = await Process.start(
+      'flutter',
+      ['test', '--no-pub', '--machine', '--coverage', '--coverage-path=${folder.path}/mac.info', ...macSuites],
+      environment: {'UPLINK_LIVE': '0'},
+    );
+    final errors = stderr.addStream(proc.stderr);
+    await proc.stdout.pipe(log.openWrite());
+    await errors;
+    final lines = log.readAsLinesSync();
+    final problems = checkOptional(lines, root: Directory.current.path, expected: macSuites);
+    for (final problem in problems) {
+      stderr.writeln(problem);
+    }
+    stdout.writeln('${readLog(lines, root: Directory.current.path).length} Mac cases, ${problems.length} issues');
+    if (await proc.exitCode != 0 || problems.isNotEmpty) exitCode = 1;
+    return;
+  }
   if (args.length != 1 || args.first != '--with-published-helpers') {
-    throw ArgumentError('Usage: dart tool/ci/optional_tests.dart --with-published-helpers');
+    throw ArgumentError('Usage: dart tool/ci/optional_tests.dart --mac-ci or --with-published-helpers');
   }
   final env = Platform.environment;
   final value = env['UPLINK_TEST_OLLAMA_PORT'];
