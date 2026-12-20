@@ -25,7 +25,7 @@ const Map<String, HelperPin> helperPins = {
   'mac-x64/discord': HelperPin(file: 'discord-sidecar', version: 'dbf590cbdcde', sha256: 'f65809cc64d31edde2face1838f576ceb2766ae2eb52b415fd6ff9bad8150bde', bytes: 19725872),
   'mac-x64/gm': HelperPin(file: 'gmsidecar', version: '90c0e520a570', sha256: '8c31c6a8ad220fe0dfd56bf529ba73ce79b6ef3da010524bef64869a04125a33', bytes: 9785296),
   'mac-x64/slack': HelperPin(file: 'slack-sidecar', version: 'b82835b830e4', sha256: '77dff4691003594ffe5330bbf3dd670b2b5f7508ec30ff05789a8fac66d2a888', bytes: 8357344),
-  'windows-x64/discord': HelperPin(file: 'discord-sidecar.exe', version: 'dbf590cbdcde', sha256: '341cd56e20ac365b172a17ef17cbf61e0eaca6def605fc57e3966b0c29985465', bytes: 19514672),
+  'windows-x64/discord': HelperPin(file: 'discord-sidecar.exe', version: '506775950349', sha256: '531e6cdb1b7c6656724846a25a9fedc3915a213cbf8fc4b0123ce7064b627f58', bytes: 19517744),
   'windows-x64/gm': HelperPin(file: 'gmsidecar.exe', version: '90c0e520a570', sha256: 'a4a97599ffa9ae74e02753fe7d892ae0b2840b26cfbdf3d5591b00ff66df73a7', bytes: 9820464),
   'windows-x64/instagram': HelperPin(file: 'instagram-sidecar.exe', version: '68202947b0fb', sha256: '3932e89aaf60975bf46451881110e4e926b071a9354e0fd646dc5de0e3b5d0f1', bytes: 16851248),
   'windows-x64/messenger': HelperPin(file: 'messenger-sidecar.exe', version: '60dfb0ecd40c', sha256: '46f1ac8c250c285b8cda296e9d4d480536919c489676317df1aa09965122411d', bytes: 26774832),
