@@ -39,6 +39,7 @@ import 'ui/text_scale.dart';
 import 'backgrounds.dart';
 import 'bubble.dart';
 import 'desktop/links.dart' show DeskLinks;
+import 'friends/pending_add_link.dart';
 import 'desktop/main.dart';
 import 'desktop/notices.dart';
 import 'desktop/store.dart' show DeskStore;
@@ -628,6 +629,10 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     final kind = req.inbox == strangerKey ? 'device' : req.kind;
     final notification = req.inbox != null || req.thread != null || req.computers;
     Analytics.instance.capture(notification ? UsageEvent.notificationOpened : UsageEvent.externalOpened, {'kind': kind});
+    if (req.add != null && _shell.currentState == null) {
+      await PendingAddLink.hold(req.add!);
+      return;
+    }
     // A circle's link opened before the app is set up: held, and the circle opened once it is (lib/circles/pending_link.dart).
     if (req.circle != null && (_isDefault != true || usernameDue(AppState.of(context), named: Me.instance.username != null) || (Sms.standalone && Me.instance.username == null))) {
       if (!await PendingCircleLink.hold(req.circle!) && mounted) toast(context, 'That circle link isn\'t complete. Ask for it again.');

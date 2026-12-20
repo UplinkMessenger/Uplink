@@ -48,7 +48,6 @@ import 'stardust_move.dart';
 import '../circles/circle_paid.dart' show PostBalancesSection;
 import '../dialup/bevel.dart' show isBevelChrome;
 import '../settings.dart' show settingsWaiting;
-import '../souls.dart' show stardustGold;
 
 /// Copies [text] and says [said].
 void walletCopy(BuildContext context, String text, String said) {
@@ -217,7 +216,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
           else if (v2 != null)
             SettingRow(
               key: const ValueKey('wallet-own-stardust'),
-              icon: AppIcon(Lucide.sparkles, size: 18, color: stardustGold(t)),
+              icon: const StardustIcon(),
               label: 'Stardust',
               hint: v2Here ? null : const Tr('Another wallet is linked to your account, so Stardust can\'t be spent from here.'),
               value: v2Page == null ? v2Held : _toExplorer(t, v2Held),
@@ -226,7 +225,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
           else if (stardust != null) ...[
             SettingRow(
               key: const ValueKey('wallet-own-stardust'),
-              icon: AppIcon(Lucide.sparkles, size: 18, color: stardustGold(t)),
+              icon: const StardustIcon(),
               label: 'Stardust',
               value: explorer == null ? _held(t, stardust) : _toExplorer(t, _held(t, stardust)),
               onPress: explorer == null ? _readAgain : () => _go(explorer),
@@ -250,7 +249,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
               ),
             ],
           ] else
-            SettingRow(key: const ValueKey('wallet-own-stardust'), icon: AppIcon(Lucide.sparkles, size: 18, color: stardustGold(t)), label: 'Stardust', hint: Text('Not on {network} yet. Your Stardust is kept by Uplink until it is.'.tf({'network': chain.name})), value: Text('—', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
+            SettingRow(key: const ValueKey('wallet-own-stardust'), icon: const StardustIcon(), label: 'Stardust', hint: Text('Not on {network} yet. Your Stardust is kept by Uplink until it is.'.tf({'network': chain.name})), value: Text('—', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
         ],
       ),
       // Stardust put aside for posts in paid circles, and taking it back (lib/ui/circles/circle_paid.dart).

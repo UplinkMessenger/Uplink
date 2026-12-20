@@ -91,6 +91,9 @@ abstract class Browser {
   /// The note the page was loaded again with ([reload]), taken off the address so it is said once; null where none.
   String? takeNote();
 
+  /// The download page passes the full invite in the fragment only.
+  String? takeInvite();
+
   /// [url] opened in a tab beside this one, with no way back to this page from it; whether the browser did.
   bool openTab(String url);
 
@@ -145,7 +148,7 @@ class MemoryBrowser implements Browser {
         profile = profile ?? MemoryBrowserProfile();
 
   @override
-  final Uri address;
+  Uri address;
   @override
   final String? unfit;
   @override
@@ -208,6 +211,13 @@ class MemoryBrowser implements Browser {
     final n = note;
     note = null;
     return n != null && pageNotes.contains(n) ? n : null;
+  }
+
+  @override
+  String? takeInvite() {
+    final invite = inviteFromFragment(address.fragment);
+    if (invite != null) address = address.removeFragment();
+    return invite;
   }
 
   @override
@@ -315,4 +325,15 @@ class MemoryBrowserStore implements BrowserStore {
 
   @override
   void close() => closed = true;
+}
+
+String? inviteFromFragment(String fragment) {
+  if (!fragment.startsWith('invite=') || fragment.length > 1536) return null;
+  try {
+    return Uri.decodeComponent(fragment.substring('invite='.length));
+  } on ArgumentError {
+    return null;
+  } on FormatException {
+    return null;
+  }
 }

@@ -1,4 +1,10 @@
 {
+  "applinks": {
+    "apps": [],
+    "details": [
+      { "appID": "F6ZAL7ANAD.com.infamousvague.ghostmessaging", "paths": ["/add/*"] }
+    ]
+  },
   "webcredentials": {
     "apps": [
       "F6ZAL7ANAD.com.infamousvague.ghostmessaging",

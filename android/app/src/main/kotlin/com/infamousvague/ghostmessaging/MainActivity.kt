@@ -920,8 +920,8 @@ open class MainActivity : FlutterActivity() {
     }
 
     /** What the intent asks to open: a conversation (a notification), or a new message to someone (sms: links, shares). */
-    /** Whether [host] is Uplink's site: satellite.im, or gogho.st, whose links from before the move still open here. */
-    private fun ownHost(host: String?): Boolean = host == "satellite.im" || host == "gogho.st"
+    /** Keep in step with the App Links hosts in AndroidManifest.xml. */
+    private fun ownHost(host: String?): Boolean = host == "uplinkmessenger.com" || host == "satellite.im" || host == "gogho.st"
 
     private fun openRequest(intent: Intent?, fresh: Boolean = false): Map<String, Any?>? {
         intent ?: return null

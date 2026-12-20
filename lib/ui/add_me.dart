@@ -10,13 +10,18 @@ import '../art/lucide_more.dart';
 import '../desktop/ui/qr.dart';
 import '../friends/add_link.dart';
 import '../friends/buddies.dart';
+import '../friends/pending_add_link.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../net/net.dart';
 import '../net/relay_choice.dart';
 import '../sms.dart';
+import '../store_build.dart';
 import 'common.dart';
+import 'referral_page.dart' show ReferralPage;
+import 'souls.dart' show soulsCount;
+import 'stardust_pass.dart';
 import '../l10n/words.dart';
 
 /// Profile › Your add-me link (GMFB-34: "A gogho.st/add/USERNAME link and QR code that opens a friend request"):
@@ -85,14 +90,17 @@ String addMeOtherRelayWords(String theirs, String name) =>
 const ghostRelayHost = 'satellite.im';
 
 /// Someone's add-me link was opened: asked whether to send them a friend request, then sent.
-void askToAdd(BuildContext context, String link) {
+void askToAdd(BuildContext context, String link, {String? acceptedCode}) {
   final name = addLinkUsername(link);
   if (name == null) return toast(context, 'That add-me link isn\'t complete. Ask for it again.', tone: GlacierToastTone.danger);
   final me = Me.instance;
   if (me.username == name) return toast(context, 'That\'s your own add-me link.');
   final b = Buddies.instance;
   final had = b.all.where((x) => x.username == name).firstOrNull;
-  if (had?.state == 'yes') return toast(context, 'You and @$name are friends already.');
+  final code = StoreBuild.on ? null : PendingAddLink.localCode(link);
+  final accepted = code != null && code == acceptedCode;
+  final friends = had?.state == 'yes';
+  if (friends && code == null) return toast(context, 'You and @$name are friends already.');
   if (me.username == null) return toast(context, 'Choose a username first (Settings › Me › Profile), then open the link again.');
   // An add-me link names a username, and usernames are kept on each relay apart (GMFB-25): on a relay of one's own the
   // name is looked up there, which may be someone else than whoever shared the link. Since relays talk to each other
@@ -102,8 +110,19 @@ void askToAdd(BuildContext context, String link) {
   final key = addLinkKey(link);
   // Which relay the link says they are on (lib/friends/add_link.dart): none named is Uplink's own.
   final plan = addPlan(name, theirs: addLinkRelay(link), mine: relayHostForLinks(net.hubUrl), onDefault: net.onDefaultHub, hubUrl: net.hubUrl, hasKey: key != null, here: (host) => net.homes?.isHere(host) ?? false);
-  showChoices(context, title: 'Send @$name a friend request?', header: plan.note == null ? null : Text(plan.note!), choices: [
-    Choice('Send a friend request', Lucide.userPlus, () async {
+  final welcome = me.locked;
+  showChoices(context, title: friends ? 'You and @$name are friends already.' : 'Send @$name a friend request?', header: accepted
+      ? StardustPass(
+          compact: true,
+          headline: 'Invite accepted'.t,
+          detail: welcome != null && welcome.grownN > 0
+              ? 'Your {amount} Stardust unlocks when your account and verified number are both {days} days old.'.tf({'amount': soulsCount(welcome.grownN), 'days': '${welcome.age}'})
+              : 'Your friend’s code is in.'.t,
+        )
+      : plan.note == null ? null : Text(plan.note!), choices: [
+    if (code != null && !accepted)
+      Choice('Review invite'.t, Lucide.ticket, () => unawaited(push<void>(context, (_) => ReferralPage(initialCode: code))), hint: 'Use this code in your first week.'.t),
+    if (!friends) Choice('Send a friend request', Lucide.userPlus, () async {
       try {
         Buddy got;
         try {

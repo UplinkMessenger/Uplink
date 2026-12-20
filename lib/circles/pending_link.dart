@@ -45,23 +45,28 @@ class PendingCircleLink {
     return true;
   }
 
+  /// Signup and the shell share one install handoff. Never read unrelated
+  /// clipboard text again, or let it override a link opened directly.
+  static Future<String?> installInvite(Map<String, String> prefs, {required bool fresh}) async {
+    if (prefs[_clipKey] == '1') return null;
+    await writePref(_clipKey, '1');
+    if (!fresh || _held != null || prefs[_key]?.isNotEmpty == true) return null;
+    try {
+      return await readClipboard();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The link held, and forgotten: null where none is. On a new install's first setup, a circle's link on the
   /// clipboard (the invite page copies it) where none is held; the clipboard is looked at only that once, and only
   /// where this install is in no circle yet ([fresh]).
   static Future<String?> take({required bool fresh}) async {
     final prefs = await readPrefs();
-    var link = _held ?? (prefs[_key]?.isNotEmpty == true ? prefs[_key] : null);
+    final clip = await installInvite(prefs, fresh: fresh);
+    final link = _held ?? (prefs[_key]?.isNotEmpty == true ? prefs[_key] : null);
     _held = null;
     if (link != null) await writePref(_key, '');
-    if (prefs[_clipKey] != '1') {
-      await writePref(_clipKey, '1');
-      if (link == null && fresh) {
-        try {
-          final clip = await readClipboard();
-          link = Circles.linkIn(clip) ?? BlendInvite.linkIn(clip);
-        } catch (_) {}
-      }
-    }
-    return link;
+    return link ?? Circles.linkIn(clip) ?? BlendInvite.linkIn(clip);
   }
 }

@@ -423,6 +423,7 @@ class Me extends ChangeNotifier {
     _hints.clear();
     _wireCache.clear();
     _curlReading = null;
+    _readingReferral = null;
     syncV2 = false;
     for (final c in _waiting.values.toList()) {
       if (!c.isCompleted) c.completeError(MeError('The relay connection changed.'));
@@ -2227,7 +2228,17 @@ class Me extends ChangeNotifier {
   final stardustSpent = StreamController<Map<String, dynamic>>.broadcast();
 
   /// Referring a friend (relay/lib/referrals.dart): this person's code, the friends it brought and what they brought.
-  Future<Map<String, dynamic>> referral() => _ask({'dir': 'referral?'}, 'referral', key: 'referral:');
+  // A drawer can open over Friends. Both need the same reply and the
+  // directory has just one 'referral:' slot for it.
+  Future<Map<String, dynamic>>? _readingReferral;
+  Future<Map<String, dynamic>> referral() => _readingReferral ??= () async {
+    final generation = _generation;
+    try {
+      return await _ask({'dir': 'referral?'}, 'referral', key: 'referral:');
+    } finally {
+      if (generation == _generation) _readingReferral = null;
+    }
+  }();
 
   /// Enters the code of the friend who referred this person: the relay's answer, `claimed` and `err` in it.
   Future<Map<String, dynamic>> claimReferral(String code) => _ask({'dir': 'referral-claim', 'code': code}, 'referral', key: 'referral:');

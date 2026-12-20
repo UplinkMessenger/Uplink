@@ -19,6 +19,7 @@ import '../stardust/tips.dart' show newTipId;
 import '../store_build.dart';
 import 'common.dart';
 import 'profile.dart' show chainWarning;
+import 'referral_page.dart' show InviteCodeCard, ReferralPage;
 import '../kit/semantic_colors.dart';
 import '../l10n/words.dart';
 
@@ -231,7 +232,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
                 listenable: Listenable.merge([_buddies, _me]),
                 builder: (context, _) => Padding(
                   padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(4), t.space(4), t.space(4)),
-                  child: _me.username == null ? _username(t) : _search(t),
+                  child: SingleChildScrollView(child: _me.username == null ? _username(t) : _search(t)),
                 ),
               ),
             ),
@@ -330,7 +331,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
                     key: const ValueKey('pay-to-reach-hint'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'), height: 1.4)),
               ),
               SizedBox(width: t.space(2)),
-              _Button(key: const ValueKey('pay-to-reach'), label: _busy ? 'Paying…' : payToReachLabel(_price), icon: Lucide.sparkles, onPress: _busy ? null : () => _payAndAsk(name)),
+              _Button(key: const ValueKey('pay-to-reach'), label: _busy ? 'Paying…' : payToReachLabel(_price), mark: const StardustIcon(size: 16), onPress: _busy ? null : () => _payAndAsk(name)),
             ]),
           ),
         ]);
@@ -350,6 +351,12 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       ),
       ?result,
       ?_problemLine(t),
+      if (!StoreBuild.on && (name == null || _found == BuddyLookup.nobody))
+        InviteCodeCard(onOpenPass: () {
+          final nav = Navigator.of(context);
+          nav.pop();
+          unawaited(pushOn<void>(nav, nav.context, (_) => const ReferralPage()));
+        }),
     ]);
   }
 }
@@ -370,9 +377,10 @@ String addFriendWords(String mine) => 'Type their username. For someone on anoth
 String addUnreachedWords(String username, [String? why]) => 'Found @$username, but ${why ?? 'your relay doesn\'t pass messages to theirs yet'}. The request is kept, and sent again by itself for two weeks.';
 
 class _Button extends StatelessWidget {
-  const _Button({super.key, required this.label, this.icon, this.filled = false, this.onPress});
+  const _Button({super.key, required this.label, this.icon, this.mark, this.filled = false, this.onPress});
   final String label;
   final LucideIcon? icon;
+  final Widget? mark;
   final bool filled;
   final VoidCallback? onPress;
 
@@ -394,7 +402,7 @@ class _Button extends StatelessWidget {
             decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(t.lenOf('2.5rem'))),
             alignment: Alignment.center,
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (icon != null) ...[AppIcon(icon!, size: 16, color: ink), SizedBox(width: t.space(1) + 2)],
+              if (mark != null || icon != null) ...[mark ?? AppIcon(icon!, size: 16, color: ink), SizedBox(width: t.space(1) + 2)],
               Text(label, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
             ]),
           ),

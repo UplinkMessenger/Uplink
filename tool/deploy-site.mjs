@@ -484,6 +484,12 @@ ${RENAMES}
 			}
 		}
 	}
+	@applelinks path /.well-known/apple-app-site-association
+	handle @applelinks {
+		root * ${SITE}
+		header Content-Type application/json
+		file_server
+	}
 	@main path /app /app/* /join /join/* /add /add/* /c /c/* /pair /pair/* /d /d/*
 	handle @main {
 		redir https://${DOMAIN}{uri}

@@ -21,7 +21,7 @@ import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
-import '../friends/add_link.dart' show addMeLink;
+import '../friends/add_link.dart' show referralLink;
 import '../me/me.dart';
 import '../net/net.dart';
 import '../net/relay_choice.dart' show relayHostForLinks;
@@ -29,7 +29,9 @@ import '../platform_info.dart';
 import '../sms.dart' show Sms;
 import 'common.dart';
 import 'market/market_forms.dart' show openSettingsMe;
-import 'souls.dart' show stardustGold;
+import 'stardust_pass.dart';
+
+export '../friends/add_link.dart' show referralLink;
 
 /// The words a refusal of a code is said in (relay/lib/referrals.dart's claim).
 String referralErrorWords(String? code) => switch (code) {
@@ -41,18 +43,33 @@ String referralErrorWords(String? code) => switch (code) {
   _ => 'That code couldn\'t be used.'.t,
 };
 
-/// What a friend's code is shared with.
-String referralShareWords(String code) => 'Join me on Uplink, the private messenger: https://uplinkmessenger.com. When you sign up, enter my invite code: {code}'.tf({'code': code});
+String? _myReferralLink(String code) {
+  final name = Me.instance.username;
+  return name == null ? null : referralLink(name, code, id: Net.instance.id, relay: relayHostForLinks(Net.instance.hubUrl));
+}
+
+String referralShareWords(String code) {
+  final link = _myReferralLink(code);
+  if (link == null) return 'My Uplink invite code is {code}.'.tf({'code': code});
+  return 'Join me on Uplink and we can both earn Stardust! Open my invite and choose a username. My invite code is {code}.\n{link}'.tf({'code': code, 'link': link});
+}
+
+int _referralTotal(Map standing) {
+  final a = standing['amounts'] is Map ? standing['amounts'] as Map : const {};
+  int amount(String field, int fallback) => a[field] is int ? a[field] as int : fallback;
+  return amount('join', 50) + amount('phone', 500) + amount('active', 200);
+}
 
 class ReferralPage extends StatefulWidget {
-  const ReferralPage({super.key});
+  const ReferralPage({super.key, this.initialCode});
+  final String? initialCode;
 
   @override
   State<ReferralPage> createState() => _ReferralPageState();
 }
 
 class _ReferralPageState extends State<ReferralPage> {
-  final _code = TextEditingController();
+  late final _code = TextEditingController(text: widget.initialCode);
   Map<String, dynamic>? _standing;
   String? _problem;
   bool _busy = false;
@@ -61,11 +78,20 @@ class _ReferralPageState extends State<ReferralPage> {
   @override
   void initState() {
     super.initState();
+    Me.instance.addListener(_phoneChanged);
+    unawaited(_load());
+  }
+
+  bool _verified = Me.instance.number != null;
+  void _phoneChanged() {
+    if (_verified == (Me.instance.number != null)) return;
+    _verified = !_verified;
     unawaited(_load());
   }
 
   @override
   void dispose() {
+    Me.instance.removeListener(_phoneChanged);
     _code.dispose();
     super.dispose();
   }
@@ -81,7 +107,7 @@ class _ReferralPageState extends State<ReferralPage> {
 
   Future<void> _claim() async {
     final typed = _code.text.trim();
-    if (typed.isEmpty) return;
+    if (typed.isEmpty || _busy) return;
     setState(() {
       _busy = true;
       _problem = null;
@@ -143,56 +169,9 @@ class _ReferralPageState extends State<ReferralPage> {
     }
     final amounts = s['amounts'] is Map ? s['amounts'] as Map : const {};
     final join = amounts['join'] ?? 50, active = amounts['active'] ?? 200, phone = amounts['phone'] ?? 500, days = amounts['days'] ?? 15;
-    final code = s['code'] as String?;
     final friends = [for (final f in (s['friends'] as List? ?? const [])) if (f is Map) f];
-    return [
-      PaneSection(
-        title: 'Invite friends, get Stardust',
-        description: Text(
-          'When a friend joins with your code you get {join} Stardust, {active} more once they\'ve been active for {days} days, and {phone} more when they verify their phone number. It stays locked until they verify their number, and it spends in the app.'.tf({
-            'join': '$join',
-            'active': '$active',
-            'days': '$days',
-            'phone': '$phone',
-          }),
-        ),
-        children: [
-          if (code == null)
-            SettingRow(
-              key: const ValueKey('referral-need-phone'),
-              icon: AppIcon(Lucide.phone, size: 18),
-              label: 'Verify your phone number to get your code',
-              hint: const Tr('One number, one code: it keeps the rewards for real people.'),
-              onPress: () => openSettingsMe(context),
-            )
-          else ...[
-            SettingRow(
-              key: const ValueKey('referral-code'),
-              icon: AppIcon(Lucide.ticket, size: 18, color: stardustGold(t)),
-              label: 'Your code',
-              value: Text(code, key: const ValueKey('referral-code-value'), style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
-            ),
-            SettingRow(
-              key: const ValueKey('referral-copy'),
-              icon: AppIcon(Lucide.copy, size: 18),
-              label: 'Copy the invite',
-              onPress: () {
-                unawaited(Clipboard.setData(ClipboardData(text: referralShareWords(code))));
-                toast(context, 'Copied.'.t);
-              },
-            ),
-            if (PlatformInfo.isAndroid || PlatformInfo.isIOS)
-              SettingRow(
-                key: const ValueKey('referral-share'),
-                icon: AppIcon(Lucide.share2, size: 18),
-                label: 'Share the invite',
-                onPress: () => unawaited(Sms.instance.shareText('Uplink', referralShareWords(code)).catchError((_) {})),
-              ),
-          ],
-        ],
-      ),
+    final claim = <Widget>[
       if (s['canClaim'] == true) ...[
-        gap,
         PaneSection(
           title: 'Were you invited?',
           description: const Tr('Enter your friend\'s code in your first week, and they get Stardust for bringing you.'),
@@ -203,7 +182,7 @@ class _ReferralPageState extends State<ReferralPage> {
                 controller: _code,
                 placeholder: 'ABCD2345',
                 ariaLabel: 'Your friend\'s code'.t,
-                maxLength: 80,
+                maxLength: 512,
                 disabled: _busy,
                 onSubmitted: (_) => unawaited(_claim()),
               ),
@@ -219,7 +198,6 @@ class _ReferralPageState extends State<ReferralPage> {
           ],
         ),
       ] else if (s['by'] is String) ...[
-        gap,
         PaneSection(children: [
           SettingRow(
             key: const ValueKey('referral-by'),
@@ -228,6 +206,28 @@ class _ReferralPageState extends State<ReferralPage> {
           ),
         ]),
       ],
+      if (widget.initialCode != null && s['canClaim'] != true && s['by'] == null)
+        Text(referralErrorWords('late'), style: style),
+    ];
+    return [
+      if (claim.isNotEmpty && widget.initialCode != null) ...[...claim, gap],
+      ReferralPass(standing: s),
+      SizedBox(height: t.space(4)),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final (amount, label) in [
+          (join, 'Joined'.t),
+          (phone, 'Phone verified'.t),
+          (active, '{days} active days'.tf({'days': '$days'})),
+        ])
+          Expanded(child: Column(children: [
+            Text('+$amount', style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink'))),
+            const SizedBox(height: 3),
+            Text(label, textAlign: TextAlign.center, style: style),
+          ])),
+      ]),
+      SizedBox(height: t.space(3)),
+      Text('Rewards unlock when your friend verifies a new number within {days} days. Sending a message counts as an active day. Use these rewards in Uplink.'.tf({'days': '${amounts['within'] ?? 90}'}), style: style),
+      if (claim.isNotEmpty && widget.initialCode == null) ...[gap, ...claim],
       gap,
       PaneSection(
         title: 'Your friends',
@@ -235,7 +235,7 @@ class _ReferralPageState extends State<ReferralPage> {
         children: [
           SettingRow(
             key: const ValueKey('referral-earned'),
-            icon: AppIcon(Lucide.sparkles, size: 18, color: stardustGold(t)),
+            icon: const StardustIcon(),
             label: 'Stardust from friends',
             value: Text('${s['earned'] ?? 0}', style: style),
           ),
@@ -287,20 +287,14 @@ class _ReferralPageState extends State<ReferralPage> {
   }
 }
 
-/// The invite link: this person's add-me link (lib/friends/add_link.dart) carrying their invite code, so a friend who
-/// opens it is asked to add them, and the same link pasted where a code goes is the code ([Referrals.tidyCode] reads
-/// `?ref=`).
-String referralLink(String username, String code, {String? id, String? relay}) {
-  final link = addMeLink(username, id: id, relay: relay);
-  final hash = link.indexOf('#');
-  return hash < 0 ? '$link?ref=$code' : '${link.substring(0, hash)}?ref=$code${link.substring(hash)}';
-}
-
 /// The Friends page's card (Matt, 2026-12-08: "on the friends page show a card for your affiliate code and the invite
 /// link"): your invite code and invite link, each to copy, the way to share them, and Invite friends for the rest.
 /// Until a phone number is verified, the way to get a code.
 class InviteCodeCard extends StatefulWidget {
-  const InviteCodeCard({super.key, this.standing});
+  const InviteCodeCard({super.key, this.standing, this.onOpenPass});
+
+  /// In small drawers, open the full pass instead of showing all its actions.
+  final VoidCallback? onOpenPass;
 
   /// For a test: what the relay said; asked of it otherwise.
   final Map<String, dynamic>? standing;
@@ -317,20 +311,40 @@ class _InviteCodeCardState extends State<InviteCodeCard> {
   static String? _lastFor;
   bool _failed = false;
 
+  String? _owner;
   @override
   void initState() {
     super.initState();
     _s = widget.standing;
-    if (_s == null) {
-      if (_lastFor == Me.instance.username) _s = _last;
-      unawaited(Me.instance.referral().then((s) {
-        _last = s;
-        _lastFor = Me.instance.username;
-        if (mounted) setState(() => _s = s);
-      }, onError: (_) {
-        if (mounted) setState(() => _failed = true);
-      }));
-    }
+    if (_s != null) return;
+    Me.instance.addListener(_refresh);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    Me.instance.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    final me = Me.instance;
+    final owner = '${me.username}@${Net.instance.hubUrl}/${me.number != null}/${me.ready}';
+    if (_owner == owner) return;
+    _owner = owner;
+    setState(() {
+      _failed = false;
+      _s = _lastFor == owner ? _last : null;
+    });
+    if (me.username == null) return;
+    unawaited(me.referral().then((s) {
+      if (!mounted || owner != _owner) return;
+      _last = s;
+      _lastFor = owner;
+      setState(() => _s = s);
+    }, onError: (_) {
+      if (mounted && owner == _owner) setState(() => _failed = true);
+    }));
   }
 
   @override
@@ -342,63 +356,142 @@ class _InviteCodeCardState extends State<InviteCodeCard> {
     if (username == null || _s?['off'] == true || (_s == null && _failed)) return const SizedBox.shrink();
     final waiting = _s == null;
     final s = _s ?? _ReferralPageState._standIn;
-    final code = s['code'] as String?;
-    final link = code == null ? null : referralLink(username, code, id: Net.instance.id, relay: relayHostForLinks(Net.instance.hubUrl));
-    final a = s['amounts'] is Map ? s['amounts'] as Map : const {};
-    void copy(String text) {
-      unawaited(Clipboard.setData(ClipboardData(text: text)));
-      toast(context, 'Copied.'.t);
+    if (widget.onOpenPass case final open?) {
+      final label = 'Invite friends and earn up to {total} Stardust'.tf({'total': '${_referralTotal(s)}'});
+      final pass = GlacierPressable(
+        onPressed: open,
+        semanticLabel: label,
+        builder: (context, state) => DecoratedBox(
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: state.focused ? t.color('app-ink') : const Color(0x00000000), width: 2)),
+          child: StardustPass(compact: true, headline: label),
+        ),
+      );
+      return Padding(padding: EdgeInsets.only(top: t.space(3)), child: waiting ? Boned(child: pass) : pass);
     }
-
     final card = Padding(
       key: ValueKey(waiting ? 'invite-card-waiting' : 'invite-card'),
       padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), t.space(3)),
-      child: PaneSection(
-        title: 'Invite friends',
-        description: Text(
-          'Friends who join with your code bring you up to {total} Stardust each.'.tf({'total': '${(a['join'] ?? 50) + (a['active'] ?? 200) + (a['phone'] ?? 500)}'}),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ReferralPass(standing: s, inFriends: true),
+        SettingRow(
+          key: const ValueKey('invite-card-open'),
+          icon: AppIcon(Lucide.userPlus, size: 18),
+          label: 'Friends you’ve invited'.t,
+          hint: Text('{earned} earned · {locked} locked'.tf({'earned': '${s['earned'] ?? 0}', 'locked': '${s['locked'] ?? 0}'})),
+          onPress: () => unawaited(push<void>(context, (_) => const ReferralPage())),
         ),
-        children: [
-          if (code == null || link == null)
-            SettingRow(
-              key: const ValueKey('invite-card-need-phone'),
-              icon: AppIcon(Lucide.phone, size: 18),
-              label: 'Verify your phone number to get your code',
-              onPress: () => openSettingsMe(context),
-            )
-          else ...[
-            SettingRow(
-              key: const ValueKey('invite-card-code'),
-              icon: AppIcon(Lucide.ticket, size: 18, color: stardustGold(t)),
-              label: 'Your invite code',
-              value: Text(code, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
-              onPress: () => copy(code),
-            ),
-            SettingRow(
-              key: const ValueKey('invite-card-link'),
-              icon: AppIcon(Lucide.link, size: 18),
-              label: 'Your invite link',
-              hint: Text(link, maxLines: 1, overflow: TextOverflow.ellipsis),
-              value: const Tr('Copy'),
-              onPress: () => copy(link),
-            ),
-            if (PlatformInfo.isAndroid || PlatformInfo.isIOS)
-              SettingRow(
-                key: const ValueKey('invite-card-share'),
-                icon: AppIcon(Lucide.share2, size: 18),
-                label: 'Share the invite',
-                onPress: () => unawaited(Sms.instance.shareText('Uplink', '${referralShareWords(code)}\n$link').catchError((_) {})),
-              ),
-          ],
-          SettingRow(
-            key: const ValueKey('invite-card-open'),
-            icon: AppIcon(Lucide.userPlus, size: 18),
-            label: 'Friends you\'ve invited',
-            onPress: () => unawaited(push<void>(context, (_) => const ReferralPage())),
-          ),
-        ],
-      ),
+      ]),
     );
     return waiting ? Boned(label: 'Loading…'.t, child: card) : card;
+  }
+}
+
+/// Use the same link everywhere someone can copy or share a pass.
+class ReferralPass extends StatelessWidget {
+  const ReferralPass({super.key, required this.standing, this.inFriends = false});
+
+  final Map<String, dynamic> standing;
+  final bool inFriends;
+
+  Future<void> _copy(BuildContext context, String text) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (context.mounted) toast(context, 'Copied.'.t);
+    } catch (_) {
+      if (context.mounted) toast(context, 'Couldn’t copy. Try again.'.t);
+    }
+  }
+
+  Future<void> _share(BuildContext context, String code) async {
+    try {
+      await Sms.instance.shareText('Uplink', referralShareWords(code));
+    } catch (_) {
+      if (context.mounted) toast(context, 'Couldn’t open sharing. Try copying the link.'.t);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final code = standing['code'] as String?;
+    final link = code == null ? null : _myReferralLink(code);
+    final prefix = inFriends ? 'invite-card' : 'referral';
+    final native = PlatformInfo.isIOS || PlatformInfo.isAndroid;
+
+    Widget button(String id, String label, LucideIcon icon, VoidCallback action, {bool solid = false, bool iconOnly = false}) => GlacierPressable(
+      key: ValueKey('$prefix-$id'),
+      semanticLabel: label,
+      onPressed: action,
+      builder: (context, state) {
+        final ink = solid ? passInk : const Color(0xfffff8e8);
+        return Container(
+          constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+          alignment: Alignment.center,
+          padding: EdgeInsets.symmetric(vertical: 9, horizontal: iconOnly ? 10 : 13),
+          decoration: BoxDecoration(
+            gradient: solid && !state.hovered ? const LinearGradient(colors: [Color(0xffffc86f), Color(0xffffe9a6), Color(0xffffcf78)]) : null,
+            color: solid ? (state.hovered ? const Color(0xffffebba) : passGold) : Color(state.hovered ? 0x30ffffff : 0x11ffffff),
+            border: Border.all(color: state.focused ? const Color(0xffffffff) : solid ? passGold : const Color(0x44ffffff), width: 1.5),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+            AppIcon(icon, color: ink, size: 18, wash: false),
+            if (!iconOnly) ...[
+              const SizedBox(width: 8),
+              Flexible(child: Text(label, textAlign: TextAlign.center, style: pageText(t, 14, weight: 'bold', color: ink))),
+            ],
+          ]),
+        );
+      },
+    );
+
+    return StardustPass(
+      headline: 'Earn up to'.t,
+      reward: '{total} Stardust'.tf({'total': '${_referralTotal(standing)}'}),
+      detail: code == null
+          ? 'Verify your number to get your invite link.'.t
+          : 'For each friend who joins, verifies their number and stays active.'.t,
+      actions: code == null
+          ? button('need-phone', 'Verify my number'.t, Lucide.phone, () => openSettingsMe(context, 'Verify your number'), solid: true)
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Expanded(child: native && link != null
+                    ? button('share', 'Invite a friend'.t, Lucide.share2, () => _share(context, code), solid: true)
+                    : button(inFriends ? 'link' : 'copy', link == null ? 'Copy invite code'.t : 'Copy invite link'.t, Lucide.link, () => _copy(context, link ?? code), solid: true)),
+                if (native && link != null) ...[
+                  const SizedBox(width: 8),
+                  button(inFriends ? 'link' : 'copy', 'Copy invite link'.t, Lucide.link, () => _copy(context, link), iconOnly: true),
+                ],
+              ]),
+              const SizedBox(height: 6),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Flexible(child: !inFriends || link == null
+                    ? Text('Your invite code'.t, style: pageText(t, 13, color: const Color(0xffcdc9db)))
+                    : GlacierPressable(
+                        semanticLabel: 'Copy invite link'.t,
+                        onPressed: () => _copy(context, link),
+                        builder: (context, state) => Text(link, maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr,
+                            style: pageText(t, 12, color: state.hovered || state.focused ? passGold : const Color(0xffcdc9db))),
+                      )),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: GlacierPressable(
+                    key: ValueKey('$prefix-code'),
+                    semanticLabel: 'Copy invite code {code}'.tf({'code': code}),
+                    onPressed: () => _copy(context, code),
+                    builder: (context, state) => ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 38),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Flexible(child: Text(code, key: ValueKey('$prefix-code-value'), style: pageText(t, 14, weight: 'bold', mono: true, color: passGold, tracking: 1)
+                            .copyWith(decoration: state.focused || state.hovered ? TextDecoration.underline : null))),
+                        const SizedBox(width: 6),
+                        const AppIcon(Lucide.copy, size: 14, color: passGold, wash: false),
+                      ]),
+                    ),
+                  ),
+                ),
+              ]),
+            ]),
+    );
   }
 }

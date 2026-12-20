@@ -21,7 +21,6 @@ import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart' show Sms;
 import '../../stardust/stardust_chain.dart';
-import '../souls.dart' show stardustGold;
 
 /// Opens [url] in the browser: the app's own way unless a test says.
 typedef OpenUrl = Future<bool> Function(String url);
@@ -58,7 +57,7 @@ class StardustChainLinks extends StatelessWidget {
         if (held != null && holdings != null)
           SettingRow(
             key: const ValueKey('stardust-link-held'),
-            icon: AppIcon(Lucide.sparkles, size: 18, color: stardustGold(t)),
+            icon: const StardustIcon(),
             label: 'Stardust',
             hint: hex(address!),
             value: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -89,7 +88,7 @@ class StardustChainLinks extends StatelessWidget {
         if (tokenPage != null)
           SettingRow(
             key: const ValueKey('stardust-link-token'),
-            icon: AppIcon(Lucide.sparkles, size: 18),
+            icon: const StardustIcon(),
             label: 'Stardust token contract',
             hint: hex(chain.token!),
             value: link,

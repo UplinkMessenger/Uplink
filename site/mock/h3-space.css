@@ -25,14 +25,14 @@
   --h3s-lh-sm: 16px;
   --h3s-lh-md: 20px;
   --h3s-lh-lg: 25px;
-  /* The souls' flame (souls.dart soulsFlame): pale on the dark page, a deeper mint on the light one. */
-  --h3s-flame: #c9ffe6;
+  /* Stardust glow, matching souls.dart. */
+  --h3s-flame: #ffd978;
   /* An admin's name (lib/voice/roles.dart Role.defaultColor), which the owner's is drawn in on either page. */
   --h3s-admin: #e74c3c;
 }
 html[data-theme='light'] .gm.h3-pane[data-view='space']:not(.gm-dark),
 .gm.gm-light.h3-pane[data-view='space'] {
-  --h3s-flame: #3dbf8f;
+  --h3s-flame: #d69a1e;
 }
 
 /* ================================================= the list ==================================================== */
@@ -54,10 +54,9 @@ html[data-theme='light'] .gm.h3-pane[data-view='space']:not(.gm-dark),
 }
 .gm .h3s-souls:active { background: var(--paper-3); }
 .h3s-souls__count { font-size: var(--fs-sm); font-weight: 700; line-height: var(--h3s-lh-sm); color: var(--ink); }
-/* The flame (SoulFlame): washed in its own colour, and on the dark page a soft glow behind it (a round 0.55 of its
-   size, spread 0.05 and blurred 0.6 of it: a blur of 6.04px here). */
+/* Keep the glow behind the full-colour Stardust mark. */
 .h3s-flame { position: relative; flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--h3s-flame); }
-.h3s-flame > .gm-i { position: relative; width: 16px; height: 16px; }
+.h3s-flame > img { position: relative; width: 16px; height: 16px; }
 .h3s-flame::before { content: ''; position: absolute; left: 2.8px; top: 2.8px; width: 10.4px; height: 10.4px; border-radius: 50%; background: color-mix(in srgb, var(--h3s-flame) 55%, transparent); filter: blur(6.04px); }
 html[data-theme='light'] .gm:not(.gm-dark) .h3s-flame::before, .gm.gm-light .h3s-flame::before { content: none; }
 

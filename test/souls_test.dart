@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/market/admin_sign_in.dart';
@@ -147,16 +146,19 @@ void main() {
     Me.instance.seedSouls(0);
   });
 
-  testWidgets('stardust\'s mark is the icon pack\'s sparkles in gold, twinkling now and then and at rest between (Matt, 2026-11-30: "use an icon from the icon pack we\'re using instead of the emoji and do some effects to the icon subtly")', (tester) async {
+  testWidgets('the Jewel balance icon keeps its colours and twinkles on an increase', (tester) async {
     final h = await SpaceHarness.load(tester);
     Me.instance.seedSouls(1250);
     await h.shoot(tester, GhostPage(title: 'Messages', actions: const [SoulsChip()], body: const SizedBox.expand()), 'souls-chip', dark: true);
     final mark = find.byType(SoulFlame);
     expect(tester.widget<SoulFlame>(mark).size, 16);
-    final icon = tester.widget<AppIcon>(find.descendant(of: mark, matching: find.byType(AppIcon)));
-    expect(icon.icon, Lucide.sparkles);
+    final icon = tester.widget<Image>(find.descendant(of: mark, matching: find.byType(Image)));
+    expect(icon.image, StardustIcon.image);
+    expect(icon.color, isNull);
+    expect(icon.width, 16);
+    final shine = tester.widget<ShaderMask>(find.descendant(of: mark, matching: find.byType(ShaderMask)));
+    expect(shine.blendMode, BlendMode.srcATop);
     final t = tester.element(mark).tokens;
-    expect(icon.color, stardustGold(t));
     expect(stardustGold(t).r, greaterThan(stardustGold(t).b), reason: 'gold');
     expect(find.text('✨'), findsNothing, reason: 'not the emoji');
     expect(find.bySemanticsLabel('1,250 stardust'), findsOneWidget);

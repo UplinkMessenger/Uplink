@@ -10,6 +10,7 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>webcredentials:satellite.im</string>
+		<string>applinks:uplinkmessenger.com</string>
 	</array>
 </dict>
 </plist>

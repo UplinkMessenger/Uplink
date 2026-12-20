@@ -20,6 +20,20 @@ Studio uses the app widgets in `lib/` and local sample data in `test/studio/`.
 The desktop layout runs in Flutter web. The device list and mic meter use simulated inputs.
 Use a native build to check hardware, calls, or OS integration.
 
+## Stardust for Two
+
+Build the [offline animation preview](../../build/stardust/index.html) from the repository root.
+
+```sh
+flutter test tool/design-studio/stardust/render_test.dart
+node tool/design-studio/stardust/pack.mjs
+```
+
+**View current** shows Jewel with Float. The three pieces drift independently.
+Move the pointer around the card to tilt it and steer its reflection.
+**Back to Gemini** restores the selection. Drag the timeline to pause or tap the artwork
+to replay. The preview uses Flutter renders with sample data and never sends or copies an invite.
+
 ## Motion studies
 
 Open **Motion** in Studio or start at [Daily sweep](http://127.0.0.1:7358/?motion=metrics).

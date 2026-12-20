@@ -1,6 +1,7 @@
 /// The coins' and networks' own faces, for the wallet's pages, panel and cards (Matt, 2026-11-28: "Add icons for all the
 /// currencies"). Each is a disc in the coin's colour with its mark on it, drawn here (no picture is fetched):
 ///
+/// - **SDUST** uses the same two stars as the balance.
 /// - **MON**: Monad's hollow diamond, on its purple.
 /// - **USDC**: a dollar sign between two arcs, on USDC's blue, with a small badge of its network (Monad's) at its foot.
 ///
@@ -11,6 +12,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../art/stardust_icon.dart';
 import '../../wallet/chains.dart';
 import '../boned.dart' show BoneWhole;
 
@@ -20,7 +22,7 @@ abstract final class CoinColors {
   static const usdc = Color(0xFF2775CA);
 
   static Color ofChain(WalletChain chain) => monad;
-  static Color of(WalletAsset asset) => asset.native ? ofChain(asset.chain) : usdc;
+  static Color of(WalletAsset asset) => asset == WalletAsset.stardust ? const Color(0xffffbd65) : asset.native ? ofChain(asset.chain) : usdc;
 }
 
 /// [asset]'s face, [size] across. [badge]: USDC wears its network's at its foot (on by default).
@@ -32,6 +34,9 @@ class CoinIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (asset == WalletAsset.stardust) {
+      return Semantics(label: asset.label, child: BoneWhole.round(child: StardustIcon(size: size)));
+    }
     final coin = BoneWhole.round(child: SizedBox.square(dimension: size, child: CustomPaint(painter: _CoinPainter(asset.native ? _Mark.monad : _Mark.usdc, CoinColors.of(asset)))));
     if (asset.native || !badge) return Semantics(label: asset.label, child: coin);
     final small = size * 0.46;

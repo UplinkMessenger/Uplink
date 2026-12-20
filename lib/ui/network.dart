@@ -814,7 +814,7 @@ PaneSection relaySection(BuildContext context, Net net) {
       // Stardust for keeping a relay of one's own linked with Uplink's (lib/ui/community_relays.dart).
       SettingRow(
         key: const ValueKey('relay-earn'),
-        icon: icon(Lucide.sparkles),
+        icon: const StardustIcon(),
         label: 'Run a relay, earn Stardust',
         hint: const Tr('Keep a relay of your own on a server, and it\'s paid in Stardust each day for being up and for what it carries.'),
         onPress: () => push<void>(context, (_) => const CommunityRelaysScreen()),

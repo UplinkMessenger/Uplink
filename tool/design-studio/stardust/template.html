@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Stardust for Two · Uplink Studio</title>
+  <link rel="icon" href="{{logo}}">
+  <style>{{css}}</style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>{{symbols}}</defs></svg>
+  <header>
+    <div class="brand"><img src="{{logo}}" width="32" height="32" alt="Uplink"><h1>Stardust for Two</h1></div>
+    <div class="tools">
+      <button id="compare" aria-pressed="false" title="Switch between this design and the current in-app animation">
+        <svg aria-hidden="true"><use href="#i-eye"/></svg><span>View current</span>
+      </button>
+      <a id="save" download aria-label="Download selected icon">
+        <svg aria-hidden="true"><use href="#i-download"/></svg><span>Save icon</span>
+      </a>
+    </div>
+  </header>
+  <main>
+    <section id="preview" aria-label="Animation preview">
+      <nav class="segments" id="layouts" aria-label="Preview layout"></nav>
+      <div id="stage">
+        <button id="canvasButton" class="stardust-area" aria-label="Replay animation">
+          <span class="stardust-face">
+            <canvas id="frame" aria-hidden="true"></canvas>
+            <span class="stardust-shine" aria-hidden="true"></span>
+          </span>
+        </button>
+      </div>
+      <div class="transport">
+        <div id="caption" aria-live="polite"></div>
+        <div id="player">
+          <button id="play" title="Play or pause (Space)" aria-label="Play"><svg aria-hidden="true"><use href="#i-play"/></svg></button>
+          <button id="restart" title="Replay (R)" aria-label="Replay"><svg aria-hidden="true"><use href="#i-rotateCcw"/></svg></button>
+          <time id="time">0.00</time>
+          <input id="progress" type="range" aria-label="Animation timeline" min="0" max="36000" step="1" value="0">
+          <time id="duration">36.00</time>
+          <label id="rate">
+            <select id="speed" aria-label="Playback speed">
+              <option value=".25">0.25×</option><option value=".5">0.5×</option>
+              <option selected value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+            </select>
+            <svg aria-hidden="true"><use href="#i-chevronDown"/></svg>
+          </label>
+        </div>
+      </div>
+    </section>
+    <aside>
+      <section>
+        <h2>Animation</h2>
+        <div id="motions" role="group" aria-label="Animation"></div>
+      </section>
+      <section>
+        <div class="heading"><h2>Gemini</h2><span id="design"></span></div>
+        <div id="designs" role="group" aria-label="Gemini designs"></div>
+        <div class="sample">
+          <div id="balance"><img alt="" width="20" height="20">1,750</div>
+          <div class="segments" id="sizes" role="group" aria-label="Balance icon size"></div>
+        </div>
+      </section>
+    </aside>
+  </main>
+  <script>
+    'use strict';
+    const {layouts,designs,current} = {{assets}};
+    {{script}}
+  </script>
+  <!-- {{licenses}} -->
+</body>
+</html>

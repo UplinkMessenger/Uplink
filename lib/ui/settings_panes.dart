@@ -500,7 +500,7 @@ List<SettingsSection> _sectionsEach() => [
   SettingsSection(
     id: 'pay-to-dm',
     label: 'Pay to DM me',
-    icon: _icon(Lucide.sparkles),
+    icon: const StardustIcon(),
     hue: 'amber',
     group: 'privacy',
     when: (m) => payToDmHere,

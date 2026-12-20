@@ -62,8 +62,9 @@ class RetroIcons extends InheritedWidget {
 /// An IconTap under Dial-Up, away from [RetroIcons]: a flat square the size of a press, its icon in the page's ink,
 /// that sinks into a bevel while held. Off, its icon is faint.
 class DialupTool extends StatelessWidget {
-  const DialupTool({super.key, required this.icon, required this.label, required this.onPressed, this.size = 20, this.color, this.box = 44});
+  const DialupTool({super.key, required this.icon, required this.label, required this.onPressed, this.mark, this.size = 20, this.color, this.box = 44});
 
+  final Widget? mark;
   final LucideIcon icon;
   final String label;
   final VoidCallback? onPressed;
@@ -82,7 +83,7 @@ class DialupTool extends StatelessWidget {
         final off = onPressed == null;
         final held = state.pressed && !off;
         final ink = color ?? t.color('app-ink');
-        final mark = Opacity(opacity: off ? 0.4 : 1, child: AppIcon(icon, size: size, color: ink));
+        final mark = Opacity(opacity: off ? 0.4 : 1, child: this.mark ?? AppIcon(icon, size: size, color: ink));
         return GlacierFocusRing(
           visible: state.focused,
           radius: 0,

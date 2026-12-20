@@ -9,6 +9,9 @@ import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
+import '../circles/circles.dart';
+import '../friends/add_link.dart';
+import '../friends/pending_add_link.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../me/me.dart';
@@ -20,6 +23,7 @@ import '../ui/computers.dart' show PairButton;
 import '../ui/orbit_scene.dart';
 import '../ui/referral_page.dart' show referralErrorWords;
 import '../ui/signal_entry.dart';
+import '../ui/stardust_pass.dart';
 import '../ui/secure_reminder.dart' show startSecureReminder;
 import '../kit/semantic_colors.dart';
 import 'standalone.dart' show StandaloneCalls;
@@ -83,6 +87,7 @@ Future<({bool ok, String words})?> sendSignupReferral(String typed, Future<Map<S
   final later = 'You can enter it on the Invite friends page in your first week.'.t;
   try {
     final s = await claim(code).timeout(const Duration(seconds: 10));
+    if (s['off'] == true) return (ok: false, words: 'Inviting friends for Stardust isn’t available on this relay.'.t);
     if (s['claimed'] == true) return (ok: true, words: 'Your friend\'s code is in.'.t);
     return (ok: false, words: '${referralErrorWords(s['err'] as String?)} $later');
   } catch (_) {
@@ -97,6 +102,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
   /// A friend's invite code, where one sent them here: optional.
   final _referral = TextEditingController();
   bool _showReferral = false;
+  String? _pass;
   bool _signingIn = false;
 
   /// What is wrong with what was typed, or why the username could not be had; and what is being done now, in
@@ -111,10 +117,25 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     super.initState();
     // The directory is the relay server's: dialled now, so it is answering by the time a username is typed.
     Me.instance.wake();
+    if (StoreBuild.on) return;
+    PendingAddLink.link.addListener(_inviteArrived);
+    _inviteArrived();
+    unawaited(PendingAddLink.prepare(fresh: Circles.instance.all.isEmpty));
+  }
+
+  void _inviteArrived() {
+    final link = PendingAddLink.link.value;
+    final code = PendingAddLink.localCode(link);
+    if (!mounted || _busy != null || _showReferral) return;
+    setState(() {
+      _pass = code == null ? null : link;
+      _referral.text = code ?? '';
+    });
   }
 
   @override
   void dispose() {
+    PendingAddLink.link.removeListener(_inviteArrived);
     if (_attempts > 0 && !_completed && _busy == null) {
       Analytics.instance.capture(UsageEvent.signupExited, {'attempts': _attempts});
     }
@@ -157,9 +178,11 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       return;
     }
     // The friend's code, now there is a username for it to belong to.
-    if (!StoreBuild.on && _referral.text.trim().isNotEmpty) {
+    final code = _referral.text.trim();
+    if (!StoreBuild.on && code.isNotEmpty) {
       if (mounted) setState(() => _busy = 'Adding your friend\'s code…'.t);
-      final said = await sendSignupReferral(_referral.text, Me.instance.claimReferral);
+      final said = await sendSignupReferral(code, Me.instance.claimReferral);
+      if (said?.ok == true) PendingAddLink.acceptedCode = code.toUpperCase();
       Analytics.instance.capture(UsageEvent.onboardingStep, {'step': 'referral', 'choice': said == null ? 'none' : (said.ok ? 'added' : 'refused')});
       if (said != null && mounted) toast(context, said.words);
     }
@@ -199,6 +222,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     final busy = _busy;
     final note = welcomeNote(AppState.maybeOf(context)?.choice(StandaloneCalls.noteKey, '') ?? '');
     return SignalEntry(
+      compact: _pass != null,
       title: 'Choose a username'.t,
       action: Account.instance.signedIn ? null : SignalLink(
         key: const ValueKey('welcome-sign-in'),
@@ -265,7 +289,31 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
           Semantics(liveRegion: true, child: Text(_problem!, style: pageText(t, t.fontSize('sm'), color: t.danger))),
         ],
         SizedBox(height: t.space(2)),
-        if (!StoreBuild.on && !_showReferral)
+        if (!StoreBuild.on && _pass != null) ...[
+          StardustPass(
+            key: const ValueKey('welcome-pass'),
+            compact: true,
+            headline: 'Invited by @{name}'.tf({'name': addLinkUsername(_pass)!}),
+            detail: addLinkRelay(_pass) == null
+                ? 'New accounts get 1,000 locked Stardust. Your friend earns Stardust too.'.t
+                : 'Using this invite rewards your friend with Stardust.'.t,
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SignalLink(
+              key: const ValueKey('welcome-edit-pass'),
+              label: 'Change or remove {code}'.tf({'code': _referral.text}),
+              onPressed: busy != null ? null : () {
+                PendingAddLink.take();
+                setState(() {
+                  _pass = null;
+                  _showReferral = true;
+                  _referral.clear();
+                });
+              },
+            ),
+          ),
+        ] else if (!StoreBuild.on && !_showReferral)
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: SignalLink(

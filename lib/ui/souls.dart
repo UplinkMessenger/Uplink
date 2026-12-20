@@ -28,7 +28,7 @@ import 'dialup/bevel.dart' show isBevelChrome;
 import 'feedback_screen.dart' show FeedbackButton;
 import 'market/market_forms.dart' show openSettingsMe;
 import 'nav_bar.dart' show HoverTip;
-import 'referral_page.dart' show ReferralPage;
+import 'referral_page.dart' show InviteCodeCard, ReferralPage;
 import 'shop_page.dart' show ShopPage;
 import 'special_badges.dart';
 import 'stardust_guide.dart' show showStardustGuide;
@@ -37,12 +37,8 @@ import 'stardust_onchain.dart';
 /// Stardust's colour: a warm star-gold, pale and glowing on a dark look, deeper on a light one so it reads on white.
 Color stardustGold(Tokens t) => t.isDark ? const Color(0xFFFFD978) : const Color(0xFFD69A1E);
 
-/// Stardust's mark (Matt, 2026-11-30: "Rename "Souls" to Stardust and update the icon to be a twinkling star", then
-/// "use an icon from the icon pack we're using instead of the emoji and do some effects to the icon subtly"): the
-/// icon pack's sparkles in [stardustGold], washed from a paler gold at the top, with a soft glow behind it on a dark
-/// look. Now and then it twinkles: a little lift and turn, the glow brightening for a moment and a glint of white
-/// passing over it. Once three seconds after it is first shown (after any picture of the page is taken), then every
-/// [_rest] or so, at random, and at once when the count goes up ([twinkleOn]). Never where motion is turned down, and never while it is off screen.
+/// A balance uses Jewel with a soft glow and a glint when the amount increases.
+/// Static rows use [StardustIcon] directly.
 class SoulFlame extends StatefulWidget {
   const SoulFlame({super.key, this.size = 16, this.twinkleOn});
   final double size;
@@ -114,6 +110,7 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: _twinkle,
+        child: StardustIcon(size: size),
         builder: (context, child) {
           // 0 at rest, up to 1 and back in the middle of a twinkle.
           final v = math.sin(Curves.easeInOut.transform(_twinkle.value) * math.pi);
@@ -125,8 +122,8 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
               // A soft glow round the big star (the icon's lower left), fading to nothing: drawn as a gradient, not a
               // shadow, so it is as soft on every renderer.
               Positioned(
-                left: size * (0.44 - 0.6 - v * 0.1),
-                top: size * (0.56 - 0.6 - v * 0.1),
+                left: size * (0.41 - 0.6 - v * 0.1),
+                top: size * (0.54 - 0.6 - v * 0.1),
                 width: size * (1.2 + v * 0.2),
                 height: size * (1.2 + v * 0.2),
                 child: IgnorePointer(
@@ -143,19 +140,18 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
                 child: Transform.scale(
                   scale: 1 + v * 0.15,
                   child: ShaderMask(
-                    blendMode: BlendMode.srcIn,
+                    blendMode: BlendMode.srcATop,
                     shaderCallback: (r) {
-                      // A glint of white crossing from the top left as it twinkles, over a gold paler at the top.
+                      // Sweep white over the facets without recolouring them at rest.
                       final at = -0.4 + _twinkle.value * 1.8;
-                      final top = Color.lerp(gold, const Color(0xFFFFF6D8), t.isDark ? 0.55 : 0.35)!;
                       return LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
-                        colors: [top, gold, Color.lerp(gold, const Color(0xFFFFFFFF), v * 0.8)!, gold],
-                        stops: [0, (at - 0.12).clamp(0.01, 0.97), at.clamp(0.02, 0.98), (at + 0.12).clamp(0.03, 0.99)],
+                        colors: [const Color(0x00ffffff), const Color(0xffffffff).withValues(alpha: v * .8), const Color(0x00ffffff)],
+                        stops: [(at - .15).clamp(0.0, 1.0), at.clamp(0.0, 1.0), (at + .15).clamp(0.0, 1.0)],
                       ).createShader(r);
                     },
-                    child: AppIcon(Lucide.sparkles, size: size, color: gold),
+                    child: child,
                   ),
                 ),
               ),
@@ -243,7 +239,7 @@ class _SoulsChipState extends State<SoulsChip> {
         final label = locked > 0 ? '{n} stardust locked'.tf({'n': soulsCount(locked)}) : '${soulsCount(n)} stardust';
         void open() => widget.onOpen != null ? widget.onOpen!() : showSouls(context);
         if (isBevelChrome(t)) {
-          return IconTap(key: const ValueKey('souls'), icon: Lucide.sparkles, label: label, onPressed: open);
+          return IconTap(key: const ValueKey('souls'), icon: Lucide.sparkles, mark: const StardustIcon(size: 20), label: label, onPressed: open);
         }
         final side = widget.side ?? t.len('glacier-control-height-md');
         return HoverTip(
@@ -329,7 +325,7 @@ Future<void> showSoulsGifts(BuildContext context, List<SoulsGift> gifts) {
           ),
       ]),
     ),
-    choices: [Choice('See your stardust', Lucide.sparkles, () => unawaited(showSouls(context)))],
+    choices: [Choice('See your stardust', Lucide.sparkles, () => unawaited(showSouls(context)), mark: const StardustIcon())],
   );
 }
 
@@ -372,7 +368,9 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
                 nav.pop();
                 go(nav);
               }
-              return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              void invite() => then((nav) => unawaited(pushOn<void>(nav, nav.context, (_) => const ReferralPage())));
+              final showPass = !StoreBuild.on && Me.instance.username != null;
+              return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [
                   SoulFlame(size: 30, twinkleOn: n),
                   SizedBox(width: t.space(2)),
@@ -404,6 +402,10 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
                   LockedSoulsCard(locked: locked, onVerify: () => then((nav) => openSettingsMe(nav.context))),
                 ],
                 SizedBox(height: t.space(4)),
+                if (showPass) ...[
+                  InviteCodeCard(key: const ValueKey('souls-invite'), onOpenPass: invite),
+                  SizedBox(height: t.space(4)),
+                ],
                 // Earned by reporting bugs and inviting friends, sent to a friend from a chat, spent in the shop
                 // (Matt, 2026-11-30: "also show the CTA for the shop where stardust is rendered"; none in the App Store
                 // build, lib/store_build.dart).
@@ -417,13 +419,13 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
                       onPressed: () => then((nav) => FeedbackButton.open(nav.context)),
                     ),
                   ),
-                  Expanded(
+                  if (!showPass) Expanded(
                     child: SoulsWay(
                       key: const ValueKey('souls-invite'),
                       icon: Lucide.userPlus,
                       label: 'Invite'.t,
                       tip: 'Invite friends'.t,
-                      onPressed: () => then((nav) => unawaited(pushOn<void>(nav, nav.context, (_) => const ReferralPage()))),
+                      onPressed: invite,
                     ),
                   ),
                   // Since GMFB-39 some can be sent to a friend (lib/ui/souls_send.dart), from + in a chat with them.

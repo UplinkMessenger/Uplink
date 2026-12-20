@@ -6,6 +6,7 @@ import '../analytics/analytics.dart' show AnalyticsWatch, UsageLayer;
 import '../circles/circles.dart';
 import '../circles/pending_link.dart';
 import '../desktop/links.dart' show DeskLinks;
+import '../friends/pending_add_link.dart';
 import '../desktop/platform.dart' show MacPlatform;
 import 'add_me.dart' show askToAdd;
 import 'circle_fallback_ui.dart' show askCircleRelayDirect;
@@ -778,11 +779,13 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) maybePromptUsername(context);
     });
-    // And someone's add-me link that started the app on a computer or an iPhone before the frame was up (GMFB-34,
-    // lib/desktop/links.dart): asked about now.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // A pass can credit a signup, but sending its friend request is always a separate choice.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (PendingAddLink.link.value == null) await PendingAddLink.prepare(fresh: false);
+      if (!mounted) return;
+      final accepted = PendingAddLink.acceptedCode;
       final add = DeskLinks.takeHeldAdd();
-      if (add != null && mounted) askToAdd(context, add);
+      if (add != null) askToAdd(context, add, acceptedCode: accepted);
     });
     // What's new, once after an update (Matt, 2026-11-19: "Implement a changelog that pops up ever time a new update is
     // released with release notes"): a moment after the frame is up, over it.

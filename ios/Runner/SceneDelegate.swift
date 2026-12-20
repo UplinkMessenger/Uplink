@@ -10,6 +10,14 @@ class SceneDelegate: FlutterSceneDelegate {
       super.scene(scene, willConnectTo: session, options: connectionOptions)
     }
     for context in connectionOptions.urlContexts { DeskLinks.shared.opened(context.url) }
+    for activity in connectionOptions.userActivities { DeskLinks.shared.browsing(activity) }
+  }
+
+  override func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+    if DeskLinks.shared.browsing(userActivity) { return }
+    if FlutterSceneDelegate.instancesRespond(to: #selector(UISceneDelegate.scene(_:continue:))) {
+      super.scene(scene, continue: userActivity)
+    }
   }
 
   /// A link opened while the app runs, in front or behind.
@@ -44,9 +52,21 @@ final class DeskLinks {
     channel = c
   }
 
-  /// A link was opened into the app: one of its own handed over or held; any other is not this channel's.
+  @discardableResult
+  func browsing(_ activity: NSUserActivity) -> Bool {
+    guard activity.activityType == NSUserActivityTypeBrowsingWeb,
+          let url = activity.webpageURL, url.scheme == "https",
+          url.host == "uplinkmessenger.com", url.path.hasPrefix("/add/") else { return false }
+    deliver(url)
+    return true
+  }
+
   func opened(_ url: URL) {
     guard url.scheme?.lowercased() == "ghostmsg" else { return }
+    deliver(url)
+  }
+
+  private func deliver(_ url: URL) {
     let link = url.absoluteString
     if taken, let channel {
       channel.invokeMethod("open", arguments: link)

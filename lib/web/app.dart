@@ -31,6 +31,8 @@ import '../sms.dart';
 import '../standalone/standalone.dart';
 import '../standalone/store.dart' show StoreLost;
 import '../standalone/welcome.dart';
+import '../friends/add_link.dart';
+import '../friends/pending_add_link.dart';
 import '../ui/settings.dart' show SettingsSources;
 import '../ui/shell.dart';
 import '../voice/space_groups.dart';
@@ -239,6 +241,8 @@ Future<void> _start(Browser b) async {
   // Usage events to PostHog under a pseudonym (lib/analytics), as the app's own start does (lib/main.dart).
   Analytics.instance.start(state, appVersion: appVersion);
   usernamePromptLive = true;
+  final invite = b.takeInvite();
+  if (invite != null && addLinkReferral(invite) != null) await PendingAddLink.hold(invite);
   runApp(WebApp(state: state, accents: accents));
   Analytics.instance.measureFirstFrame();
 }

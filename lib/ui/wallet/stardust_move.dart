@@ -30,7 +30,6 @@ import '../../wallet/chains.dart';
 import '../../wallet/wallet.dart';
 import '../common.dart';
 import '../network.dart' show dayWords;
-import '../souls.dart' show stardustGold;
 import 'own_approve.dart';
 import 'stardust_links.dart';
 
@@ -202,7 +201,7 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
         children: [
           SettingRow(
             key: const ValueKey('stardust-move-in-app'),
-            icon: AppIcon(Lucide.sparkles, size: 18, color: stardustGold(t)),
+            icon: const StardustIcon(),
             label: 'Free to withdraw',
             hint: const Tr('Gifts stay in the app, and earnings wait 30 days.'),
             value: s == null && !_read ? BonedText('1,250', label: null, style: style) : Text(s == null ? '—' : '${s.free}', style: style),

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/stardust_icon.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/net/crypto.dart';
@@ -14,6 +15,7 @@ import 'package:ghost_messaging/plugins/wallet.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/ui/wallet/coin_icon.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_cards.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_panel.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart';
@@ -56,6 +58,14 @@ class _NoBuddies implements BuddiesPort {
 }
 
 void main() {
+  testWidgets('wallet payments use Jewel for SDUST', (tester) async {
+    final asset = WalletAsset.stardust;
+    if (asset == null) return;
+    await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: Center(child: CoinIcon(asset, size: 26))));
+    expect(tester.widget<StardustIcon>(find.byType(StardustIcon)).size, 26);
+    expect(tester.widget<Image>(find.byType(Image)).image, StardustIcon.image);
+    expect(find.byType(NetworkIcon), findsNothing);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late FakeWcRelay relay;

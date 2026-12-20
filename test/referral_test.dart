@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/art/stardust_icon.dart';
 import 'package:ghost_messaging/me/locked_souls.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
@@ -89,6 +90,11 @@ void main() {
     };
     addTearDown(() => Me.instance.asking = null);
     await h.shoot(tester, const ReferralPage(), 'referral');
+    expect(find.text('Stardust for Two'), findsOneWidget);
+    final art = find.descendant(of: find.byType(ReferralPass), matching: find.byType(StardustIcon));
+    expect(art, findsNWidgets(2));
+    expect(tester.widget<StardustIcon>(art.first).size, 16);
+    expect(tester.widget<StardustIcon>(art.last).size, greaterThan(80));
     expect(find.text('K7PQ2MXR'), findsOneWidget);
     expect(find.text('Joined, active 6 of 15 days, number not verified yet'), findsOneWidget);
     expect(find.text('Joined, active for 15 days, number verified'), findsOneWidget);
@@ -128,10 +134,14 @@ void main() {
     const standing = {'dir': 'referral', 'code': 'K7PQ2MXR', 'needPhone': false, 'canClaim': false, 'friends': [], 'earned': 0, 'locked': 0, 'amounts': {'join': 50, 'active': 200, 'phone': 500, 'days': 15}};
     await h.shoot(tester, const SingleChildScrollView(child: InviteCodeCard(standing: standing)), 'invite-card');
     expect(find.text('K7PQ2MXR'), findsOneWidget);
-    expect(find.textContaining('up to 750 Stardust each'), findsOneWidget);
+    expect(find.text('Earn up to'), findsOneWidget);
+    expect(find.text('750 Stardust'), findsOneWidget);
+    expect(find.text('Copy invite link'), findsOneWidget);
     final link = referralLink('matt', 'K7PQ2MXR');
     expect(link, endsWith('/add/matt?ref=K7PQ2MXR'));
     expect(find.text(link), findsOneWidget);
+    expect(referralShareWords('K7PQ2MXR'), contains(link));
+    expect(referralShareWords('K7PQ2MXR'), contains('both earn Stardust'));
     expect(referralLink('matt', 'K7PQ2MXR', id: 'ab' * 16), contains('/add/matt?ref=K7PQ2MXR#'));
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {

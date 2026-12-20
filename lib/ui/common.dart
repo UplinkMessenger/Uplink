@@ -672,8 +672,9 @@ Widget insetRow(Tokens t, PressState state, {required double vertical, bool rais
 /// A round icon button with the kit's press and focus ring; [label] is what a screen reader says. Under Dial-Up it
 /// is that look's own button instead.
 class IconTap extends StatelessWidget implements UsageLabeled {
-  const IconTap({super.key, required this.icon, required this.label, required this.onPressed, this.size = 20, this.color, this.filled = false, this.box});
+  const IconTap({super.key, required this.icon, required this.label, required this.onPressed, this.mark, this.size = 20, this.color, this.filled = false, this.box});
 
+  final Widget? mark;
   final LucideIcon icon;
   final String label;
   final VoidCallback? onPressed;
@@ -699,8 +700,8 @@ class IconTap extends StatelessWidget implements UsageLabeled {
     // up as raised squares (RetroIcons); every other is a flat tool button that sinks while held.
     if (isBevelChrome(t)) {
       if (filled) return DialupSendButton(onPressed: onPressed, label: DialupSendButton.wordFor(label), semanticLabel: label);
-      if (RetroIcons.of(context)) return RetroButton(onPressed: onPressed, icon: icon, semanticLabel: label, padding: EdgeInsets.zero);
-      return DialupTool(icon: icon, label: label, onPressed: onPressed, size: size, color: color, box: box);
+      if (RetroIcons.of(context)) return RetroButton(onPressed: onPressed, icon: mark == null ? icon : null, semanticLabel: label, padding: EdgeInsets.zero, child: mark);
+      return DialupTool(icon: icon, mark: mark, label: label, onPressed: onPressed, size: size, color: color, box: box);
     }
     final motion = UiMotion.of(context);
     // A generous tap target can surround a smaller tool. Keep the wash inside
@@ -743,9 +744,9 @@ class IconTap extends StatelessWidget implements UsageLabeled {
                 alignment: Alignment.center,
                 child: Opacity(
                   opacity: off && !filled ? 0.4 : 1,
-                  child: icon == Lucide.mic || icon == LucideMore.micOff
+                  child: mark ?? (icon == Lucide.mic || icon == LucideMore.micOff
                       ? MotionCue(cue: Cue.swap, value: icon, ms: 180, child: AppIcon(icon, size: size, color: ink))
-                      : AppIcon(icon, size: size, color: ink),
+                      : AppIcon(icon, size: size, color: ink)),
                 ),
               ),
             ),
@@ -1772,7 +1773,7 @@ class Choice {
 
 class StardustTipChoice extends Choice {
   const StardustTipChoice(VoidCallback onPress)
-      : super('Tip stardust', Lucide.sparkles, onPress, hint: 'A tip for this message');
+      : super('Tip stardust', Lucide.sparkles, onPress, mark: const StardustIcon(), hint: 'A tip for this message');
 }
 
 /// Keep consecutive reminder choices together wherever a message menu opens.

@@ -198,6 +198,16 @@ class _PageBrowser implements Browser {
   }
 
   @override
+  String? takeInvite() {
+    final invite = inviteFromFragment(address.fragment);
+    if (invite != null) {
+      final here = web.window.location;
+      web.window.history.replaceState(null, '', '${here.pathname}${here.search}');
+    }
+    return invite;
+  }
+
+  @override
   void onVisible(void Function() then) {
     web.document.addEventListener(
       'visibilitychange',

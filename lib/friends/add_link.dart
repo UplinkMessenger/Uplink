@@ -38,10 +38,31 @@ String addMeLink(String username, {String? id, String? relay}) {
 /// anything else, or a name that cannot be a username.
 String? addLinkUsername(String? text) {
   if (text == null) return null;
-  final m = RegExp('(?:https?://(?:www\\.)?$linkHostPattern/add/|ghostmsg://add/)' r'@?([A-Za-z0-9._]+)/?(?:[?#].*)?$').firstMatch(text.trim());
+  final m = RegExp('^(?:https?://(?:www\\.)?$linkHostPattern/add/|ghostmsg://add/)' r'@?([A-Za-z0-9._]+)/?(?:[?#].*)?$').firstMatch(text.trim());
   if (m == null) return null;
   final name = m.group(1)!.toLowerCase();
   return Me.goodUsername(name) ? name : null;
+}
+
+/// Keep the identity pin and relay in the fragment, including when sharing a pass.
+String referralLink(String username, String code, {String? id, String? relay}) =>
+    Uri.parse(addMeLink(username, id: id, relay: relay)).replace(queryParameters: {'ref': code}).toString();
+
+/// Only an actual Uplink invite can prefill signup. Manual code entry stays
+/// more permissive and is checked by the relay.
+String? addLinkReferral(String? link) {
+  if (link == null || link.length > 512 || addLinkUsername(link) == null) return null;
+  final uri = Uri.tryParse(link.trim());
+  if (uri == null || (uri.scheme != 'https' && uri.scheme != 'ghostmsg')) return null;
+  if (uri.hasFragment && (addLinkKey(link) == null || (uri.fragment.contains('@') && addLinkRelay(link) == null))) return null;
+  try {
+    final codes = uri.queryParametersAll['ref'];
+    if (codes == null || codes.length != 1) return null;
+    final code = codes.single.toUpperCase();
+    return RegExp(r'^[A-HJKMNP-Z2-9]{8}$').hasMatch(code) ? code : null;
+  } on FormatException {
+    return null;
+  }
 }
 
 /// The key digits an add-me link carries after `#` (lower case): [fewestKeyDigits] to [keyDigits] hex digits; null

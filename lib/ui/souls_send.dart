@@ -105,7 +105,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
     final ask = 'Send ${soulsWords(n)} to ${widget.name}? They can\'t be taken back.';
     final note = '{name}\'s app hasn\'t confirmed which wallet is theirs yet, so Uplink has only the relay\'s word for where this goes.'.tf({'name': widget.name});
     showChoices(context, title: unsure ? '$ask\n\n$note' : ask, choices: [
-      Choice('Send ${soulsWords(n)}', Lucide.sparkles, () => unawaited(_send(n))),
+      Choice('Send ${soulsWords(n)}', Lucide.sparkles, () => unawaited(_send(n)), mark: const StardustIcon()),
     ]);
   }
 
@@ -239,7 +239,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
             PaneSection(children: [
               SettingRow(
                 key: const ValueKey('send-souls-send'),
-                icon: AppIcon(Lucide.sparkles, size: 18),
+                icon: const StardustIcon(),
                 label: _sending ? 'Sending…' : (why == null && n != null ? 'Send ${soulsWords(n)} to ${widget.name}' : 'Send'),
                 hint: Text(_problem ?? why ?? 'A card in the chat tells ${widget.name}.', key: const ValueKey('send-souls-hint')),
                 disabled: why != null || _sending,
@@ -335,7 +335,7 @@ class _SoulsSentCardState extends State<SoulsSentCard> {
           child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(
               padding: const EdgeInsets.only(top: 1),
-              child: real ? const SoulFlame(size: 20) : AppIcon(Lucide.sparkles, size: 20, color: t.color('app-ink-3')),
+              child: real ? const SoulFlame(size: 20) : const Opacity(opacity: .45, child: StardustIcon(size: 20)),
             ),
             SizedBox(width: t.space(2)),
             Flexible(

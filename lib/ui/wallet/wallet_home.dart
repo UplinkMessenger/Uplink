@@ -94,6 +94,8 @@ enum WalletPlace {
   final String hint;
   final LucideIcon icon;
 
+  Widget mark(double size, {Color? color}) => this == stardust ? StardustIcon(size: size) : AppIcon(icon, size: size, color: color);
+
   /// Its colour: the drawer's for the things it has, Stardust's gold, Settings in the ink.
   Color hue(Tokens t) => switch (this) {
         overview => WalletHues.wallet,
@@ -262,12 +264,12 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   double _r(Tokens t, [String size = 'lg']) => isBevelChrome(t) ? 0 : t.radius(size);
 
   /// [icon] in a round of [hue], a little of it under the picture.
-  Widget _disc(LucideIcon icon, Color hue, {double size = 40, double? iconSize}) => Container(
+  Widget _disc(LucideIcon icon, Color hue, {double size = 40, Widget? mark}) => Container(
         width: size,
         height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(shape: BoxShape.circle, color: hue.withValues(alpha: 0.15)),
-        child: AppIcon(icon, size: iconSize ?? size * 0.5, color: hue),
+        child: mark ?? AppIcon(icon, size: size * 0.5, color: hue),
       );
 
   /// A card on the page's ground; washed with [hue] at its head where given.
@@ -422,8 +424,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       );
 
   /// A line with its small icon: a card's note.
-  Widget _note(Tokens t, LucideIcon icon, String words, {Color? hue, Key? key}) => Row(key: key, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.only(top: 1), child: AppIcon(icon, size: 15, color: hue ?? t.color('app-ink-3'))),
+  Widget _note(Tokens t, LucideIcon icon, String words, {Color? hue, Key? key, Widget? mark}) => Row(key: key, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.only(top: 1), child: mark ?? AppIcon(icon, size: 15, color: hue ?? t.color('app-ink-3'))),
         SizedBox(width: t.space(2)),
         Expanded(child: Text(words, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'), height: 1.4))),
       ]);
@@ -513,7 +515,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       return SettingsSectionRow(
         key: ValueKey('wallet-home-place-${p.name}'),
         flat: true, chevron: false, selected: shown,
-        label: p.label.t, icon: AppIcon(p.icon, size: 17), accent: hue,
+        label: p.label.t, icon: p.mark(17), accent: hue,
         hue: 'graphite', summary: null, index: p.index, badge: count,
         onPress: () => choose(p),
       );
@@ -534,7 +536,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
               borderRadius: BorderRadius.circular(_r(t, 'md')),
             ),
             child: Row(children: [
-              _disc(p.icon, hue, size: 30, iconSize: 16),
+              _disc(p.icon, hue, size: 30, mark: p.mark(16, color: hue)),
               SizedBox(width: t.space(2) + 2),
               Expanded(child: Text(p.label.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: shown ? 'semibold' : 'medium', color: t.color(shown ? 'app-ink' : 'app-ink-2')))),
               if (count != null)
@@ -600,7 +602,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                         border: Border.all(color: shown ? hue.withValues(alpha: 0.55) : t.color('app-rule')),
                       ),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        AppIcon(p.icon, size: 15, color: hue),
+                        p.mark(15, color: hue),
                         SizedBox(width: t.space(2) - 2),
                         Text(p.label.t, style: pageText(t, t.fontSize('sm'), weight: shown ? 'semibold' : 'medium', color: t.color(shown ? 'app-ink' : 'app-ink-2'))),
                       ]),
@@ -616,8 +618,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   Widget _placeHead(Tokens t, WalletPlace p) => Padding(
         padding: EdgeInsets.only(bottom: t.space(5)),
         child: Row(key: const ValueKey('wallet-home-head'), children: [
-          if (!settingsDesktop(t)) _disc(p.icon, p.hue(t), size: 52, iconSize: 26)
-          else _disc(p.icon, p.hue(t), size: 38, iconSize: 19),
+          if (!settingsDesktop(t)) _disc(p.icon, p.hue(t), size: 52, mark: p.mark(26, color: p.hue(t)))
+          else _disc(p.icon, p.hue(t), size: 38, mark: p.mark(19, color: p.hue(t))),
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -731,11 +733,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   /// What is locked: shown, not spendable yet (LockedSoulsCard), and what waits on chain for a wallet to be linked.
   int get _locked => (Me.instance.locked?.n ?? 0) + (Me.instance.chain?.locked ?? 0);
 
-  /// A coin's face: its own (CoinIcon), and Stardust's token as Stardust is drawn everywhere, its sparkles in gold.
-  Widget _face(Tokens t, WalletAsset a, double size) => a == WalletAsset.stardust
-      ? Container(width: size, height: size, alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle, color: stardustGold(t).withValues(alpha: 0.18)), child: AppIcon(Lucide.sparkles, size: size * 0.55, color: stardustGold(t)))
-      : CoinIcon(a, size: size);
-
   /// A coin on Overview: its face, its symbol and network, and what is held, large.
   Widget _coinTile(Tokens t, WalletAsset a) => Container(
         key: ValueKey('wallet-home-coin-${a.id}'),
@@ -743,7 +740,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(_r(t, 'md'))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            _face(t, a, 34),
+            CoinIcon(a, size: 34),
             SizedBox(width: t.space(2)),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -873,7 +870,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 for (final (i, a) in [..._coinsOn(c), if (_movesStardust && WalletAsset.stardust?.chain == c) WalletAsset.stardust!].indexed) ...[
                   if (i > 0) Container(height: t.len('glacier-hairline'), margin: EdgeInsets.symmetric(vertical: t.space(2)), color: t.color('app-rule')),
                   Row(key: ValueKey('wallet-home-balance-${a.id}'), children: [
-                    _face(t, a, 40),
+                    CoinIcon(a, size: 40),
                     SizedBox(width: t.space(3)),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1054,7 +1051,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         _rowTile(t, key: const ValueKey('wallet-home-deposit-stardust'), icon: Lucide.arrowUpToLine, hue: stardustGold(t), label: 'Deposit Stardust into Uplink'.t, hint: 'Tokens in this wallet, back as Stardust to spend in the app.'.t, onPressed: () => _moveStardust(deposit: true)),
       ] else if (Me.instance.chain != null) ...[
         _gap,
-        _note(t, Lucide.sparkles, 'Your Stardust is in your wallet already.'.t, hue: stardustGold(t), key: const ValueKey('wallet-home-stardust-here')),
+        _note(t, Lucide.sparkles, 'Your Stardust is in your wallet already.'.t, mark: const StardustIcon(size: 15), key: const ValueKey('wallet-home-stardust-here')),
       ],
     ];
   }
@@ -1491,7 +1488,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
             Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
             SizedBox(height: t.space(3)),
             Row(key: const ValueKey('wallet-home-stardust-tokens'), children: [
-              _face(t, WalletAsset.stardust!, 26),
+              CoinIcon(WalletAsset.stardust!, size: 26),
               SizedBox(width: t.space(2)),
               Expanded(child: Text('Tokens in your Uplink wallet'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
               _holding(t, WalletAsset.stardust!, size: t.fontSize('lg')),

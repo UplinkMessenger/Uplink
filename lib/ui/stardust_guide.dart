@@ -34,7 +34,6 @@ import '../wallet/wallet.dart';
 import 'common.dart';
 import 'network.dart' show dayWords;
 import 'referral_page.dart';
-import 'souls.dart' show stardustGold;
 import 'wallet/stardust_links.dart' show OpenUrl;
 import 'wallet/stardust_move.dart';
 import 'wallet/wallet_screen.dart';
@@ -203,6 +202,7 @@ class _StardustGuideState extends State<StardustGuide> {
 
   List<Widget> _invite(Tokens t) {
     final s = _referral;
+    if (s?['off'] == true) return [const Tr('Inviting friends for Stardust isn\'t on for this relay server.')];
     final a = s?['amounts'] is Map ? s!['amounts'] as Map : const {};
     final join = '${a['join'] ?? 50}', active = '${a['active'] ?? 200}', phone = '${a['phone'] ?? 500}', days = '${a['days'] ?? 15}';
     final code = s?['code'] as String?;
@@ -217,7 +217,7 @@ class _StardustGuideState extends State<StardustGuide> {
             : (needPhone ? 'Verify your phone number in Settings › Me first: one number, one code.'.t : 'It\'s on the Invite friends page once your phone number is verified.'.t),
         key: const ValueKey('guide-step-code'),
       )),
-      _step(t, 2, 'Share it'.t, 'Send the invite to friends who aren\'t on Uplink yet. They enter your code in their first week.'.t),
+      _step(t, 2, 'Share your invite'.t, 'Send your link to a friend. They open it, get Uplink and choose a username. If the code is missing, they can enter it in their first week.'.t),
       _step(t, 3, 'Earn as they settle in'.t, '{join} Stardust when they join, {active} more once they\'ve been active for {days} days, and {phone} more when they verify their phone number.'.tf({'join': join, 'active': active, 'days': days, 'phone': phone})),
       _step(t, 4, 'It unlocks with their number'.t, 'What a friend brings stays locked until they verify a phone number of their own. Stardust from friends spends in the app on name effects and VPN data.'.t),
       SizedBox(height: t.space(1)),
@@ -286,7 +286,7 @@ class _StardustGuideState extends State<StardustGuide> {
       padding: EdgeInsets.fromLTRB(t.space(2), t.space(2), t.space(2), t.space(2)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          AppIcon(Lucide.sparkles, size: 22, color: stardustGold(t)),
+          const StardustIcon(size: 22),
           SizedBox(width: t.space(2)),
           Flexible(child: Tr('Earn Stardust', textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink')))),
         ]),

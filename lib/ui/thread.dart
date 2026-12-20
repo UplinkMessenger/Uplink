@@ -1555,7 +1555,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (room && FilePlatform.canPick) Choice('Files', Lucide.file, _attachFiles, hint: 'Sealed, as your messages are'),
       // No Stardust in the App Store build (lib/store_build.dart), and none sent from an iPhone
       // (lib/stardust/stardust_here.dart). Not to yourself, in Notes to self.
-      if (!StoreBuild.on && StardustHere.spends && !_notes) Choice('Send stardust', Lucide.sparkles, _sendSouls, hint: 'A little stardust to say thanks'),
+      if (!StoreBuild.on && StardustHere.spends && !_notes) Choice('Send stardust', Lucide.sparkles, _sendSouls, mark: const StardustIcon(), hint: 'A little stardust to say thanks'),
       // With the Wallet plugin added: coins from the person's own wallet, and their address for a friend to send to.
       if (_walletFriend case final friend? when !_notes) ...walletChoices(context, friend),
       if (_soulsFriend case final buddy? when !_notes && transferPlugin(AppState.of(context)) != null)

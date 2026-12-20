@@ -255,7 +255,7 @@ class _TipScreenState extends State<TipScreen> {
             PaneSection(children: [
               bonedWhile(h == null && !_asked, label: 'Asking the relay…', SettingRow(
                 key: const ValueKey('tip-send'),
-                icon: AppIcon(Lucide.sparkles, size: 18),
+                icon: const StardustIcon(),
                 label: _sending ? 'Tipping…'.t : (why == null && n != null ? 'Tip {n} to {name}'.tf({'n': soulsCount(n), 'name': widget.name}) : 'Tip'.t),
                 hint: Text(
                   _problem ?? why ?? '{name} gets {got}; Uplink keeps {fee}%.'.tf({'name': widget.name, 'got': soulsCount(h!.afterFee(n!)), 'fee': _percent(h.feeBps)}),
@@ -283,7 +283,7 @@ Future<void> showTippers(BuildContext context, {required List<StardustTipPaid> p
   }
   final rows = by.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
   return showChoices(context, title: 'Tips'.t, choices: [
-    for (final r in rows) Choice('{name} · {n} stardust'.tf({'name': nameOf(r.key), 'n': soulsCount(r.value)}), Lucide.sparkles, () {}),
+    for (final r in rows) Choice('{name} · {n} stardust'.tf({'name': nameOf(r.key), 'n': soulsCount(r.value)}), Lucide.sparkles, () {}, mark: const StardustIcon()),
   ]);
 }
 
@@ -348,7 +348,7 @@ class _PayToDmPaneState extends State<PayToDmPane> {
             children: [
               SettingRow(
                 key: const ValueKey('pay-to-dm'),
-                icon: AppIcon(Lucide.sparkles, size: 18),
+                icon: const StardustIcon(),
                 label: 'Pay to DM me',
                 hint: const Tr('What someone who isn\'t your friend pays for their request to reach Messages.'),
                 layout: SettingRowLayout.stacked,

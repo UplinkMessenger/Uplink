@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import '../analytics/analytics.dart';
 import '../circles/pending_link.dart';
 import '../friends/add_link.dart' show addLinkUsername;
+import '../friends/pending_add_link.dart';
 import '../ui/add_me.dart' show askToAdd;
 import '../ui/circles/circle_invite_card.dart' show openCircleLink;
 import '../ui/common.dart' show toast;
@@ -43,16 +44,9 @@ class DeskLinks {
   /// Whether [url] is someone's add-me link (lib/friends/add_link.dart), in the app's own scheme or the site's.
   static bool isAddLink(String url) => !url.trim().toLowerCase().startsWith('ghostmsg://join') && addLinkUsername(url) != null;
 
-  /// An add-me link that came before the frame was up, the last one; for this run only.
-  static String? _heldAdd;
-
   /// The add-me link held from before the frame was up, and forgotten; null where none is. The frame asks once it is
   /// on the screen (lib/ui/shell.dart), and asks to add them then.
-  static String? takeHeldAdd() {
-    final link = _heldAdd;
-    _heldAdd = null;
-    return link;
-  }
+  static String? takeHeldAdd() => PendingAddLink.take();
 
   /// Listens for links, and takes any the app was started with.
   static Future<void> start() async {
@@ -92,7 +86,7 @@ class DeskLinks {
       if (shell != null && shell.mounted) {
         askToAdd(shell.context, url.trim());
       } else {
-        _heldAdd = url.trim();
+        await PendingAddLink.hold(url);
       }
       return;
     }
