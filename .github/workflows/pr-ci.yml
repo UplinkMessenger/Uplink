@@ -364,7 +364,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: macos-26
-    timeout-minutes: 20
+    # The pinned universal player now builds both architectures from source
+    # before the native suites and their coverage upload.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -494,11 +496,13 @@ jobs:
         run: |
           mkdir -p build/qa
           (cd build/previous && flutter pub get --enforce-lockfile)
+          # Use the same order on both sides without replacing either suite.
+          cp test/support/ci_benchmark.dart build/previous/test/support/ci_benchmark.dart
           # Fixed, counterbalanced measurements. A failed process stops the job.
           measure() {
             local dir="$1" label="$2"
-            (cd "$dir" && UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/build/qa/$label.json" \
-              flutter test --no-pub -j 1 test/release_ui_test.dart)
+            (cd "$dir" && UPLINK_BENCH_BLOCK="${label##*-}" UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/build/qa/$label.json" \
+              flutter test --no-pub -j 1 test/support/ci_benchmark.dart)
           }
           measure build/previous base-1
           measure . current-1
