@@ -1,5 +1,5 @@
 name: Live relays
-run-name: ${{ inputs.include_files && 'Full 152-case live qualification' || '131 live cases, Files deferred' }}
+run-name: ${{ (github.event_name == 'schedule' || inputs.include_files) && 'Full 152-case live qualification' || '131 live cases, Files deferred' }}
 
 on:
   schedule:
@@ -9,7 +9,7 @@ on:
       include_files:
         description: Include the 21 Files cases that consume the daily space quota
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -59,7 +59,7 @@ jobs:
       - name: Run the selected inventory once on all 20 official relays
         env:
           UPLINK_LIVE: '1'
-          INCLUDE_FILES: ${{ inputs.include_files }}
+          INCLUDE_FILES: ${{ github.event_name == 'schedule' || inputs.include_files }}
           GHOST_P2P_LIB: ${{ github.workspace }}/native/p2p/target/release/libghost_p2p.so
           UPLINK_SDK: ${{ github.workspace }}/build/live-sdk
           STREAM_FFMPEG: ${{ github.workspace }}/build/stream-check.mkv

@@ -24,6 +24,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/deal_link.dart';
 import 'package:ghost_messaging/files/drive.dart';
@@ -510,15 +511,22 @@ void main() {
       await a.open(space);
       final memo = Uint8List.fromList(utf8.encode([for (var i = 1; i <= 2000; i++) '$i. Uplink keeps files sealed end to end.'].join('\n')));
       final picture = bytesOf(300 * 1000, 5);
-      a.upload(space, [fileOf('Seed memo.txt', memo).path, fileOf('Logo.png', picture).path]);
-      final m = await uploaded(a, space, 'Seed memo.txt');
-      final p = await uploaded(a, space, 'Logo.png');
+      // Include a real two-frame image so the public manifest and download
+      // exercise APNG handling without consuming another space.
+      final frames = img.Image(width: 16, height: 16, numChannels: 4)..frameDuration = 100;
+      frames.clear(img.ColorRgba8(25, 80, 230, 255));
+      frames.addFrame().clear(img.ColorRgba8(225, 85, 18, 255));
+      final animation = img.encodePng(frames);
+      expect(img.decodePng(animation)!.numFrames, 2);
+      const names = ['Seed memo.txt', 'Logo.png', 'Banner.apng'];
+      a.upload(space, [fileOf(names[0], memo).path, fileOf(names[1], picture).path, fileOf(names[2], animation).path]);
+      final shared = [for (final name in names) await uploaded(a, space, name)];
       final other = bytesOf(1000, 6);
       a.upload(space, [fileOf('not shared.bin', other).path]);
       final notShared = await uploaded(a, space, 'not shared.bin');
       final access = a.dealAccess(space)!;
       final rooms = DealRooms(vault: _MemoryVault());
-      final link = await rooms.make(filesBase: access.base, space: access.space, token: access.token, signer: access.signer, life: DealLife.day, manifest: DealManifest(title: 'Project Lantern', from: 'Maya', files: [m, p], watermark: true, downloads: false));
+      final link = await rooms.make(filesBase: access.base, space: access.space, token: access.token, signer: access.signer, life: DealLife.day, manifest: DealManifest(title: 'Project Lantern', from: 'Maya', files: shared, watermark: true, downloads: false));
       var removed = false;
       addTearDown(() async {
         if (!removed) await rooms.remove(link, filesBase: access.base, signer: access.signer);
@@ -539,8 +547,9 @@ void main() {
       final manifest = jsonDecode(utf8.decode(dealOpen(view.key, opened.json!['manifest'] as String)!)) as Map;
       expect([manifest['t'], manifest['from'], manifest['wm'], manifest['dl']], ['Project Lantern', 'Maya', true, false]);
       final files = (manifest['f'] as List).cast<Map>();
-      expect(files.map((f) => f['n']), ['Seed memo.txt', 'Logo.png']);
-      for (final (i, want) in [memo, picture].indexed) {
+      expect(files.map((f) => f['n']), names);
+      expect(files.last['m'], 'image/apng');
+      for (final (i, want) in [memo, picture, animation].indexed) {
         final got = await plain('GET', view.base.replace(path: '${view.base.path}/blob/${files[i]['b']}'));
         expect(got.status, 200);
         expect(openDealFile(files[i], got.bytes), want, reason: '${files[i]['n']} opened whole');
@@ -562,7 +571,7 @@ void main() {
       }
       final mineNow = await rooms.refresh(filesBase: access.base, signer: access.signer);
       final listed = mineNow.singleWhere((l) => l.id == link.id);
-      expect([listed.views, listed.open, listed.title, listed.files.map((f) => f.name).toList()], [2, true, 'Project Lantern', ['Seed memo.txt', 'Logo.png']]);
+      expect([listed.views, listed.open, listed.title, listed.files.map((f) => f.name).toList()], [2, true, 'Project Lantern', names]);
       final views = await rooms.views(listed, filesBase: access.base, signer: access.signer);
       expect(views.map((v) => (v.who, v.file, v.browser)).toList(), [('Ada Live · ada@example.com', 0, 'Chrome on Mac'), ('Ada Live · ada@example.com', null, 'Chrome on Mac')]);
       // Only its maker: a member of the space on another relay can't read its views or turn it off.
@@ -598,7 +607,7 @@ void main() {
       removed = true;
       expect((await plain('GET', view.base)).status, HttpStatus.notFound);
       expect((await rooms.refresh(filesBase: access.base, signer: access.signer)).where((l) => l.id == link.id), isEmpty);
-      for (final f in [m, p, notShared]) {
+      for (final f in [...shared, notShared]) {
         expect(await a.delete(space, a.of(space).files[f.id]!), isTrue);
       }
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
