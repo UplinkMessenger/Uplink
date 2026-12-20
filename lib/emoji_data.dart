@@ -31,7 +31,15 @@ class EmojiEntry {
 }
 
 class EmojiData {
-  EmojiData._(this.all);
+  EmojiData._(this.all) {
+    final byGroup = <int, List<EmojiEntry>>{};
+    for (final entry in all) {
+      (byGroup[entry.group] ??= []).add(entry);
+    }
+    _byGroup = byGroup.map((id, entries) => MapEntry(id, List<EmojiEntry>.unmodifiable(entries)));
+  }
+
+  late final Map<int, List<EmojiEntry>> _byGroup;
 
   /// The newest Emoji version shown.
   static const newest = 15.0;
@@ -76,11 +84,11 @@ class EmojiData {
       List<String> words(String s) => [for (final w in s.split(' ')) if (w.isNotEmpty) w];
       out.add(EmojiEntry(f[0], int.tryParse(f[1]) ?? 0, version, f[3], [for (final w in words(f[4])) w.replaceAll('_', ' ')], words(f[5]), words(f[6].trim())));
     }
-    return EmojiData._(out);
+    return EmojiData._(List.unmodifiable(out));
   }
 
-  /// The emoji in [group], in order.
-  List<EmojiEntry> inGroup(int group) => [for (final e in all) if (e.group == group) e];
+  /// Shared read-only groups in asset order, indexed once when the data loads.
+  List<EmojiEntry> inGroup(int group) => _byGroup[group] ?? const [];
 
   /// Emoji for a search, best first: a shortcode or name that is the query, then ones that start with it, then
   /// keywords that do, then names that contain it. Every word of a query of several must match.
