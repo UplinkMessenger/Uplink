@@ -25,6 +25,9 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.9', '2026-12-20', [
+    'All 27 languages now include the remaining interface translations, from saved searches and summary controls to privacy notices and connection messages.',
+  ]),
   ReleaseNotes('0.15.8', '2026-12-19', [
     'Customize your TL;DR dashboard with ten new widgets, including Needs a reply, Decisions and custom feeds. Filter each widget separately.',
     'Automatic summaries use only built-in AI. On desktop, you can still choose a downloaded model for summaries. Uplink warns you before you select a larger one.',
