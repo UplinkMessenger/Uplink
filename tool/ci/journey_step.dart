@@ -1,0 +1,18 @@
+// Only these fixed labels may be copied from a private test log to Actions.
+enum JourneyStep {
+  startSender,
+  startReceiver,
+  lookup,
+  sendRequest,
+  acceptRequest,
+  verifyContacts,
+  outboundMessageAndReceipt,
+  replyAndReceipt,
+  dial,
+  ringCard,
+  decline,
+  releaseNames;
+
+  String get marker => 'UPLINK_JOURNEY_STEP/$name';
+  static final byMarker = {for (final step in values) step.marker: step};
+}

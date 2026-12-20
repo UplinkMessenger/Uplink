@@ -6,6 +6,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/username_friends.dart';
 
+import '../../tool/ci/journey_step.dart';
 import 'list_harness.dart';
 
 /// Network callbacks use wall time. Flutter's debounce, animation and toast
@@ -30,6 +31,7 @@ Future<void> requestThroughUi(
   required String address,
   required String receivedAs,
   bool decline = false,
+  void Function(JourneyStep)? recordStep,
   TextDirection direction = TextDirection.ltr,
   Size size = const Size(390, 844),
 }) async {
@@ -52,6 +54,7 @@ Future<void> requestThroughUi(
   await tester.enterText(find.byType(EditableText), '@$address');
   await tester.pump(const Duration(milliseconds: 400));
   await waitForUi(tester, 'lookup of @$address', () => add.hitTestable().evaluate().isNotEmpty);
+  recordStep?.call(JourneyStep.sendRequest);
   await tester.tap(add);
   await waitForUi(
     tester,
@@ -70,6 +73,7 @@ Future<void> requestThroughUi(
     size: size,
     direction: direction,
   );
+  recordStep?.call(JourneyStep.acceptRequest);
   final row = find.byKey(ValueKey('request-$receivedAs'));
   expect(row, findsOneWidget);
   final action = find.byKey(ValueKey('${decline ? 'decline' : 'accept'}-$receivedAs'));

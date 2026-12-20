@@ -75,10 +75,13 @@ jobs:
             echo 'Live qualification did not finish.' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          jq -r '"### Live relay results\n\n\(.passed)/\(.expected) selected cases passed across \(.relays | length) relays.\n\n" +
+          jq -r '"### Live relay results\n\n\(.passed)/\(.expected) selected cases passed. \(.relays | length) relays selected.\n\n" +
             (if .clean then "Complete 152-case qualification passed."
              elif (.deferred | length) > 0 then "21 Files cases deferred. Partial run only."
-             else "Full qualification failed." end)' build/qa/live/result.json >> "$GITHUB_STEP_SUMMARY"
+             else "Full qualification failed." end) +
+            (if .selectedPassed then "" else "\n\nCoverage or test checks failed. See the live-results artifact." end),
+            (.tests[] | select(.outcome != "passed") |
+              "\n- \(.file)\(if .failedAt then ":\(.failedAt)" else "" end) · \(.name)\(if .step then " · step \(.step)" else "" end)")' build/qa/live/result.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

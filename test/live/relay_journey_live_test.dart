@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrintSynchronously;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -15,11 +16,14 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/friend_calls.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../tool/ci/journey_step.dart';
 import '../support/list_harness.dart';
 import '../support/relay_pairs.dart';
 import '../support/request_journey.dart';
 import 'friends_live_kit.dart';
 import 'live_kit.dart';
+
+void _step(JourneyStep step) => debugPrintSynchronously(step.marker);
 
 void main() {
   setUp(friendsSetUpAll);
@@ -27,10 +31,14 @@ void main() {
     testWidgets(
       '${left.code} ↔ ${right.code} request, accept, DMs, receipts and video call declined from the ring card',
       (tester) async {
+        _step(JourneyStep.startSender);
         final a = await networkStep(tester, () => LiveFriend.up(left));
+        _step(JourneyStep.startReceiver);
         final b = await networkStep(tester, () => LiveFriend.up(right));
         try {
-          await requestThroughUi(tester, a: a.buddies, b: b.buddies, from: a.username, to: b.username, address: b.username, receivedAs: a.username);
+          _step(JourneyStep.lookup);
+          await requestThroughUi(tester, a: a.buddies, b: b.buddies, from: a.username, to: b.username, address: b.username, receivedAs: a.username, recordStep: _step);
+          _step(JourneyStep.verifyContacts);
           expect(a.buddies.friends.single.id, b.id);
           expect(b.buddies.friends.single.id, a.id);
           await networkStep(tester, () async {
@@ -39,6 +47,7 @@ void main() {
               () => 'DM service missed the accepted request',
             );
             for (final (sender, receiver) in [(a, b), (b, a)]) {
+              _step(sender == a ? JourneyStep.outboundMessageAndReceipt : JourneyStep.replyAndReceipt);
               final words = 'A/B ${sender.relay.code} → ${receiver.relay.code} 🌍';
               final to = '@${receiver.username}', from = '@${sender.username}';
               expect(await sender.friends.sendText(to, words), isTrue);
@@ -51,7 +60,9 @@ void main() {
             expect(b.rows('@${a.username}'), hasLength(2));
           });
           debugPrint('${left.code} ↔ ${right.code}: both messages delivered');
+          _step(JourneyStep.dial);
           await _ringAndDecline(tester, a, b);
+          _step(JourneyStep.releaseNames);
         } finally {
           await tester.pumpWidget(const SizedBox());
           await tester.runAsync(() async {
@@ -120,6 +131,7 @@ Future<void> _ringAndDecline(WidgetTester tester, LiveFriend a, LiveFriend b) as
     );
     expect(sent, isTrue);
     await waitForUi(tester, 'incoming call', () => incoming.isNotEmpty);
+    _step(JourneyStep.ringCard);
     Buddies.instance = b.buddies;
     FriendCalls.instance = callee;
     expect(callee.received(incoming.single, mine: false), isTrue);
@@ -128,6 +140,7 @@ Future<void> _ringAndDecline(WidgetTester tester, LiveFriend a, LiveFriend b) as
     debugPrint('${b.relay.code}: incoming call received');
     await pumpScreen(tester, sheet, const RingCard(), AppState());
     expect(find.text('Video call'), findsOneWidget);
+    _step(JourneyStep.decline);
     await tester.tap(find.byKey(const ValueKey('ring-decline')));
     await waitForUi(tester, 'decline returned to caller', () => replies.isNotEmpty && find.text('Video call').evaluate().isEmpty);
     expect(voice.ringing, isNull);

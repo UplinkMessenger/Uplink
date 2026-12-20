@@ -3,8 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import '../tool/ci/journey_step.dart';
 import '../tool/ci/live_e2e.dart' show Went, mediaPath, relaysIn;
-import '../tool/ci/live_once.dart' show cases, cleanStream, exactNames, problems, withoutFiles;
+import '../tool/ci/live_once.dart' show cases, cleanStream, exactNames, journeySteps, problems, withoutFiles;
 
 void main() {
   final inventory = cases();
@@ -46,6 +47,23 @@ void main() {
     expect(problems(selected, fleet, [...results, results.first], deferFiles: true), isNotEmpty);
     expect(() => withoutFiles({...inventory, 'test/live/files_live_test.dart': []}), throwsStateError);
     expect(inventory, hasLength(21));
+  });
+
+  test('journey diagnostics retain only the latest fixed step for each case', () {
+    final log = [
+      for (final id in [1, 2])
+        {
+          'type': 'testStart',
+          'test': {'id': id, 'name': 'case $id'},
+        },
+      {'type': 'print', 'testID': 1, 'message': JourneyStep.startSender.marker},
+      {'type': 'print', 'testID': 2, 'message': JourneyStep.lookup.marker},
+      {'type': 'print', 'testID': 1, 'message': JourneyStep.dial.marker},
+      {'type': 'print', 'testID': 1, 'message': '${JourneyStep.decline.marker} private data'},
+      {'type': 'print', 'testID': 3, 'message': JourneyStep.decline.marker},
+      {'type': 'error', 'testID': 1, 'error': 'private data'},
+    ];
+    expect(journeySteps(log.map(jsonEncode)), {'case 1': JourneyStep.dial, 'case 2': JourneyStep.lookup});
   });
 
   test('a successful footer cannot conceal errors, hidden skips or a second run', () {

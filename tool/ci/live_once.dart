@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'journey_step.dart';
 import 'live_e2e.dart' show Went, completePairs, firstWithin, mediaPath, pairedSuites, relaysIn, runBatch;
 
 Map<String, List<String>> cases() {
@@ -53,6 +54,25 @@ List<String> problems(Map<String, List<String>> manifest, Set<String> fleet, Lis
     }
   }
   return [...issues, for (final key in remaining) 'Missing: $key'];
+}
+
+// Match whole, fixed phase markers. Never publish arbitrary print messages,
+// stack traces, account identifiers, payloads or transport errors.
+Map<String, JourneyStep> journeySteps(Iterable<String> lines) {
+  final names = <int, String>{};
+  final steps = <String, JourneyStep>{};
+  for (final line in lines) {
+    if (!line.startsWith('{')) continue;
+    final event = jsonDecode(line) as Map;
+    if (event['type'] == 'testStart') {
+      names[event['test']['id'] as int] = event['test']['name'] as String;
+    } else if (event['type'] == 'print') {
+      final step = JourneyStep.byMarker[event['message']];
+      final name = names[event['testID']];
+      if (name != null && step != null) steps[name] = step;
+    }
+  }
+  return steps;
 }
 
 // Check the machine stream too. A hidden skipped setup, an error before a
@@ -123,6 +143,7 @@ Future<void> main(List<String> args) async {
     }
   }
   final passed = results.where((w) => !w.hidden && w.outcome == 'passed').length;
+  final steps = journeySteps(vmLog.readAsLinesSync());
   final report = {
     'started': started.toIso8601String(),
     'ended': DateTime.now().toUtc().toIso8601String(),
@@ -134,7 +155,16 @@ Future<void> main(List<String> args) async {
     'clean': !deferFiles && issues.isEmpty,
     'issues': issues,
     'tests': [
-      for (final w in results) {'file': w.file, 'name': w.name, 'outcome': w.outcome, 'ms': w.ms, 'hidden': w.hidden},
+      for (final w in results)
+        {
+          'file': w.file,
+          'name': w.name,
+          'outcome': w.outcome,
+          'ms': w.ms,
+          'hidden': w.hidden,
+          if (w.failed && w.failedAt != null) 'failedAt': w.failedAt,
+          if (w.failed && steps.containsKey(w.name)) 'step': steps[w.name]!.name,
+        },
     ],
   };
   File('${folder.path}/result.json').writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
