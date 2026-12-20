@@ -10,6 +10,7 @@ import '../perf/profile.dart';
 class SummaryPacer {
   static final instance = SummaryPacer();
   static const key = 'pace_summaries';
+  static const maxBackgroundRest = Duration(seconds: 20);
   bool Function() paced = () => true;
 
   final _pending = Queue<_Request>();
@@ -19,8 +20,12 @@ class SummaryPacer {
   Duration _rest = Duration.zero;
 
   // No tail timer. Time between requests already counts toward the break.
-  static Duration rest(Duration work) =>
-      work < const Duration(milliseconds: 32) ? Duration.zero : Duration(milliseconds: (work.inMilliseconds ~/ 2).clamp(50, 2000));
+  // Background generation targets about a third of the available time.
+  static Duration rest(Duration work, {bool background = false}) {
+    if (work < const Duration(milliseconds: 32)) return Duration.zero;
+    if (background) return Duration(milliseconds: (work.inMilliseconds * 2).clamp(1000, maxBackgroundRest.inMilliseconds));
+    return Duration(milliseconds: (work.inMilliseconds ~/ 2).clamp(50, 2000));
+  }
 
   Future<String?> run(ProfileTask task, Future<String?> Function() generate, {bool Function()? wanted}) {
     final request = _Request(task, generate, wanted);
@@ -70,7 +75,8 @@ class SummaryPacer {
       } finally {
         ProfileSession.summaryChanged(null);
         span?.end(empty: answer == null);
-        _rest = paced() ? rest(watch.elapsed) : Duration.zero;
+        final background = request.task == ProfileTask.dashboard || request.task == ProfileTask.prefetch;
+        _rest = paced() ? rest(watch.elapsed, background: background) : Duration.zero;
         _idle = _rest == Duration.zero ? null : (watch..reset());
       }
     } catch (error, stack) {

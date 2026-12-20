@@ -261,6 +261,30 @@ void main() {
     });
   });
 
+  test('background summaries rest for twice their work, with a cap, and manual work still starts immediately', () {
+    fakeAsync((time) {
+      final queue = SummaryPacer();
+      final starts = <(ProfileTask, int)>[];
+      void submit(ProfileTask task) {
+        unawaited(queue.run(task, () async {
+          starts.add((task, time.elapsed.inSeconds));
+          await Future<void>.delayed(const Duration(seconds: 6));
+          return 'done';
+        }));
+      }
+      submit(ProfileTask.dashboard);
+      submit(ProfileTask.prefetch);
+      time.elapse(const Duration(seconds: 19));
+      expect(starts, [(ProfileTask.dashboard, 0), (ProfileTask.prefetch, 18)]);
+      time.elapse(const Duration(seconds: 6));
+      submit(ProfileTask.manual);
+      expect(starts.last, (ProfileTask.manual, 25));
+      time.elapse(const Duration(seconds: 6));
+      expect(time.nonPeriodicTimerCount, 0);
+      expect(SummaryPacer.rest(const Duration(minutes: 1), background: true), const Duration(seconds: 20));
+    });
+  });
+
   test('limited Qwen keeps the context and uses fewer workers and smaller evaluation batches', () {
     final original = Qwen.modelParams(paced: false);
     final paced = Qwen.modelParams(paced: true);

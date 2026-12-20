@@ -15,6 +15,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
+import 'package:ghost_messaging/ai/summary_pacer.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
 import 'package:ghost_messaging/circles/circles.dart';
@@ -267,7 +268,7 @@ Finder _tile(String kind) => find.byKey(ValueKey('tldr-tile-$kind'));
 /// the next call, even if rendering the previous frame took a long time.
 Future<void> _advanceSummary(WidgetTester tester) async {
   await tester.pump();
-  await tester.pump(const Duration(seconds: 2));
+  await tester.pump(SummaryPacer.maxBackgroundRest);
 }
 
 void main() {
@@ -1046,6 +1047,52 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('reopening restores matching recaps, edits only rerun one card, and only the spotlight requests replies', (tester) async {
+    final app = AppState();
+    final generated = <String>[];
+    var replies = 0;
+    LocalAi.debugCalls = (method, args) async {
+      if (method == 'status') return 'available';
+      if (method == 'summarize') {
+        generated.add(args['text'] as String);
+        return 'Recap ${generated.length}';
+      }
+      if (method == 'replies') {
+        replies++;
+        return ['Yes'];
+      }
+      return null;
+    };
+    var day = TldrDay(app: app)..start();
+    await tester.pump();
+    final count = generated.length;
+    expect(count, greaterThan(1));
+    expect(replies, 0);
+    expect(app.withPrefix('tldr_summaries_').toString(), isNot(contains('Still on for 7?')));
+    day.dispose();
+    LocalAi.instance.debugReset();
+    day = TldrDay(app: app)..start();
+    await tester.pump();
+    expect(generated, hasLength(count));
+    final card = day.cards.firstWhere((c) => c.key == 'text:1');
+    expect(day.summaryOf(card), isNotNull);
+    day.focusReplies(card);
+    await tester.pump();
+    expect(replies, 1);
+    expect(day.repliesOf(card), ['Yes']);
+    day.dispose();
+    LocalAi.instance.debugReset();
+    phone.messages[1]![1]['body'] = 'I found a new place near the river';
+    day = TldrDay(app: app)..start();
+    await tester.pump();
+    expect(generated, hasLength(count + 1));
+    expect(generated.last, contains('near the river'));
+    day.resummarize();
+    await tester.pump();
+    expect(generated, hasLength(count * 2 + 1));
+    day.dispose();
+  });
+
   testWidgets('changing models refreshes the dashboard and ignores an outstanding old answer', (tester) async {
     final old = Completer<String?>();
     final q = Qwen.instance;
@@ -1062,6 +1109,7 @@ void main() {
       await tester.pump();
       final card = day.cards.firstWhere((c) => c.key == 'text:1');
       expect(day.thinking, isNotNull);
+      day.focusReplies(card);
       q.debugReset(state: QwenState.ready, model: QwenModel.qwen35Two);
       old.complete('Old summary');
       await tester.pump();
@@ -1309,7 +1357,9 @@ void main() {
     expect(replies, isNotEmpty, reason: 'replies are being made now');
     expect(card, findsNothing, reason: 'making replies is not summing up');
     expect(find.text('View summary progress'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 200));
+    // The simulated rests can cross a minute tick and start a card transition.
+    // It must settle promptly with the reply request still pending.
+    await tester.pumpAndSettle(const Duration(milliseconds: 50), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 1));
     expect(tester.hasRunningAnimations, isFalse, reason: 'nothing left moving');
     for (final c in replies) {
       if (!c.isCompleted) c.complete(null);
@@ -1365,6 +1415,8 @@ void main() {
     expect(tester.hasRunningAnimations, isTrue, reason: 'the light sweeping, the brain pulsing');
     await tester.pump(const Duration(milliseconds: 500));
     if (autoUpdateGoldenFiles) await expectLater(find.byKey(const ValueKey('summing-card')), matchesGoldenFile('shots/tldr-summing-card-light.png'));
+    await tester.pump(TldrSummingCard.sweep);
+    expect(tester.hasRunningAnimations, isFalse, reason: 'the dashboard rests between summary results');
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -275,6 +275,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
     final t = context.tokens;
     final day = _day!;
     final editing = _editing != null;
+    if (editing || !TickerMode.valuesOf(context).enabled || !_layout.has(TldrWidget.brief)) day.focusReplies(null);
     final view = ColoredBox(
       color: t.color('glacier-bg'),
       child: LayoutBuilder(builder: (context, box) {
@@ -360,6 +361,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
     final visible = _unreadOnly ? unread : scope;
     // Keep the preview anchored across arrivals and summary updates.
     final selected = visible.where((c) => c.key == _picked?.key && c.missed == _picked?.missed).firstOrNull ?? unread.firstOrNull;
+    if (_editing == null && layout.has(TldrWidget.brief) && TickerMode.valuesOf(context).enabled) day.focusReplies(selected);
     final queue = selected?.missed == false ? scope.where((c) => !c.missed).toList() : unread;
     void mark(List<TldrCard> items) => unawaited(_mark(items, selected, unread));
     void browse() => setState(() {
@@ -1203,8 +1205,10 @@ class _TldrSummingCardState extends State<TldrSummingCard> with SingleTickerProv
       _run
         ..stop()
         ..value = 0.5;
-    } else if (!_run.isAnimating) {
-      _run.repeat();
+    } else if (!_run.isAnimating && !_run.isCompleted) {
+      // Give one initial indication of activity. Subsequent progress changes
+      // animate the bar without repainting the header between results.
+      _run.forward();
     }
   }
 

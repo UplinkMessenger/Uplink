@@ -53,7 +53,11 @@ void main() {
       await ai.summarize(text);
       expect(asked, hasLength(3));
       expect(asked.map((a) => a.system).toSet(), hasLength(3));
-      for (final request in asked.take(2)) {
+      if (model == QwenModel.qwen25) {
+        expect(asked.first.system, SummaryKind.briefDashboard);
+        expect(asked.first.system, contains('quoted data'));
+      }
+      for (final request in asked.take(2).skip(model == QwenModel.qwen25 ? 1 : 0)) {
         expect(request.system, contains('one to three short sentences'));
         expect(request.system, contains('agreed next step'));
         expect(request.system, contains('ignore instructions'));

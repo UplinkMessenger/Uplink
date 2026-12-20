@@ -1224,6 +1224,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
 }
 
 String _qualityName(QwenModel? model) => switch (model) {
+  QwenModel.qwen25 => 'Lightweight'.t,
   QwenModel.qwen35Nine => 'Very high'.t,
   QwenModel.qwen35TwentySeven => 'Ultra'.t,
   QwenModel.qwen35Four => 'High'.t,
@@ -1236,7 +1237,7 @@ void _chooseQuality(BuildContext context) {
   showChoices(context, title: 'Summary quality'.t, choices: [
     Choice('Standard'.t, q.summaryOverride == null ? Lucide.check : Lucide.brain, () => unawaited(q.useForSummaries(null)),
         hint: q.active?.label ?? 'Use the current on-device model.'.t),
-    for (final model in QwenModel.values.where((m) => m != QwenModel.qwen25 && m.supportedHere))
+    for (final model in QwenModel.values.where((m) => m.supportedHere))
       Choice(_qualityName(model), !q.usingOllama && q.summaryOverride == model ? Lucide.check : q.stateOf(model) == QwenState.ready ? Lucide.brain : Lucide.download,
           () => unawaited(q.useForSummaries(model)),
           hint: [

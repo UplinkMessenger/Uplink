@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'ai/qwen.dart';
 import 'ai/summary_sync.dart';
+import 'ai/tldr_cache.dart';
 import 'app_state.dart';
 import 'circles/circle.dart' show Circle;
 import 'circles/circles.dart' show Circles;
@@ -284,6 +285,22 @@ class TldrDay extends ChangeNotifier {
   /// Up to three replies the device's model suggests for [c] where someone else wrote last; null where there are none
   /// (yet).
   List<String>? repliesOf(TldrCard c) => _replies[_replyKey(c)];
+
+  String? _focusedReply;
+
+  /// The spotlight is the only card that can display suggestions. Avoid
+  /// switching engines to prepare replies for a hidden or empty spotlight.
+  void focusReplies(TldrCard? card) {
+    final next = card == null || !_wantsReplies(card) ? null : _replyKey(card);
+    if (next == _focusedReply) return;
+    _focusedReply = next;
+    if (next != null && !_replies.containsKey(next)) {
+      // A card can become selected during build.
+      scheduleMicrotask(() {
+        if (!_gone && _focusedReply == next) unawaited(_sum());
+      });
+    }
+  }
 
   /// How far the device's model has got through the cards it sums up, while it is making one's sentence; null at any
   /// other time: no model, nothing to sum up, only replies being made, all done or failed (Matt, 2026-12-10: "Only
@@ -855,10 +872,8 @@ class TldrDay extends ChangeNotifier {
     unawaited(_sum());
   }
 
-  /// Has the device's model go through the cards, one at a time, the missed first: first a sentence for each where
-  /// there is enough to sum up, then replies where someone else wrote last (Matt, 2026-12-09: "gives suggested
-  /// messages this will be used on the TL;DR page"). The sentences come first and together, so [thinking] holds from
-  /// the first to the last of them and not while replies are made.
+  /// Summarize cards in order, missed first. Only the selected conversation
+  /// gets suggestions after the summary queue drains.
   Future<void> _sum() async {
     if (_summing || _gone || !Summaries.chosen(app)) return;
     _summing = true;
@@ -874,6 +889,14 @@ class TldrDay extends ChangeNotifier {
         final sentence = _cards.where(_needsSentence).firstOrNull;
         if (sentence != null) {
           final key = _summaryKey(sentence);
+          final cache = TldrCache(app, sentence.key, _input(sentence));
+          final saved = _refresh.contains(key) ? null : cache.read();
+          if (saved != null) {
+            ProfileSession.cacheHit();
+            _summaries[key] = saved;
+            SummarySync.instance.publish(SummaryKind.tldr, sentence.transcript(), saved);
+            continue;
+          }
           final shown = _making != null;
           _making = key;
           if (!shown) notifyListeners();
@@ -890,6 +913,7 @@ class TldrDay extends ChangeNotifier {
           if (!wanted()) continue;
           _refresh.remove(key);
           _summaries[key] = said;
+          cache.save(said);
           SummarySync.instance.publish(SummaryKind.tldr, sentence.transcript(), said);
           // Still [_making] while another card waits for its sentence, so the card at the top doesn't blink.
           if (!_cards.any(_needsSentence)) _making = null;
@@ -907,7 +931,7 @@ class TldrDay extends ChangeNotifier {
           replies = null;
         }
         if (_gone) return;
-        if (generation != _generation) continue;
+        if (generation != _generation || _focusedReply != key) continue;
         _replies[key] = replies;
         notifyListeners();
       }
@@ -922,7 +946,7 @@ class TldrDay extends ChangeNotifier {
   bool _needsSentence(TldrCard c) => _worthSumming(c) && !_summaries.containsKey(_summaryKey(c)) && _desktopAnswer(c) == null;
 
   /// [c] wants replies and has none for its messages as they stand.
-  bool _needsReplies(TldrCard c) => _wantsReplies(c) && !_replies.containsKey(_replyKey(c));
+  bool _needsReplies(TldrCard c) => _focusedReply != null && _replyKey(c) == _focusedReply && !_replies.containsKey(_focusedReply);
 
   /// Replies are suggested where someone else wrote last, in a conversation the person can write in from the card.
   static bool _wantsReplies(TldrCard c) => c.replyLines.isNotEmpty && !c.replyLines.last.mine;

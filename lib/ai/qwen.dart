@@ -377,12 +377,14 @@ class Qwen extends ChangeNotifier {
   /// One recap of a conversation or a single long message.
   Future<String?> summarize(String transcript, {SummaryKind kind = SummaryKind.conversation, bool Function()? wanted}) async {
     final message = kind == SummaryKind.message;
+    final brief = summaryModel == QwenModel.qwen25 && kind == SummaryKind.tldr;
     final said = await _ask(
-      kind.instructions(transcript) ?? (message
+      brief ? SummaryKind.briefDashboard : kind.instructions(transcript) ?? (message
           ? 'Summarize the message below for me in one sentence of at most 25 words. Only use facts from the message. No preamble.'
           : 'Summarize the chat below for me in one sentence of at most 25 words. Each line is "name: message". Lines starting "You:" are mine; everyone else is someone else. Say who said what by name, and say plainly if anyone asked me for something. Only use facts from the chat. No preamble.'),
       '${message ? 'Message' : 'Chat'}:\n$transcript',
       recap: kind.isRecap,
+      brief: brief,
       summary: true,
       wanted: wanted,
     );
@@ -442,7 +444,7 @@ class Qwen extends ChangeNotifier {
   };
 
   /// Asks the model, one question at a time, loading it where it isn't; null where it isn't here or fails.
-  Future<String?> _ask(String system, String user, {bool json = false, bool recap = false, bool summary = false, bool Function()? wanted}) {
+  Future<String?> _ask(String system, String user, {bool json = false, bool recap = false, bool brief = false, bool summary = false, bool Function()? wanted}) {
     if (!deviceRunsIt) return Future.value(null);
     final test = debugAsk;
     if (test != null) return test(system, user, json: json);
@@ -478,7 +480,7 @@ class Qwen extends ChangeNotifier {
               // Qwen3.5 must spend the short output budget on the answer.
               enableThinking: false,
               params: recap
-                  ? GenerationParams(maxTokens: 160, temp: 0, penalty: 1.05)
+                  ? GenerationParams(maxTokens: brief ? 80 : 160, temp: 0, penalty: 1.05)
                   : GenerationParams(maxTokens: json ? 90 : 70, temp: json ? 0.5 : 0.2),
               responseFormat: json ? _repliesFormat : null,
             )
