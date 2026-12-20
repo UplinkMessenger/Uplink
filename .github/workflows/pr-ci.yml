@@ -329,8 +329,7 @@ jobs:
 
       - name: Prepare compiled adapters and a synthetic seek fixture
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg libmpv2
+          bash tool/ci/ubuntu-packages.sh ffmpeg libmpv2
           python3 -c 'import ctypes; ctypes.CDLL("libmpv.so.2")'
           mkdir -p build/adapters
           for service in teams googlechat; do
@@ -361,7 +360,7 @@ jobs:
           retention-days: 14
 
   mac-native:
-    name: Mac file channels, audio, TDLib and CommonCrypto
+    name: Mac file channels, media, TDLib and CommonCrypto
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: macos-26
@@ -378,7 +377,11 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Verify the published library against the app's pin
         run: flutter test --no-pub tool/ci/prepare_tdlib_test.dart
+      - name: Verify the bundled media frameworks
+        run: bash tool/ci/prepare_mpv.sh
       - name: Run native suites and fail on skipped cases
+        env:
+          UPLINK_MPV_FRAMEWORKS: ${{ github.workspace }}/build/qa/player/Frameworks
         run: dart tool/ci/optional_tests.dart --mac-ci
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -584,8 +587,7 @@ jobs:
       - name: Install Linux desktop headers (relay-window)
         if: matrix.name == 'relay-window'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libgtk-3-dev libx11-dev libxi-dev
+          bash "$GITHUB_WORKSPACE/tool/ci/ubuntu-packages.sh" pkg-config libgtk-3-dev libx11-dev libxi-dev
 
       - name: Resolve dependencies
         run: flutter pub get --enforce-lockfile

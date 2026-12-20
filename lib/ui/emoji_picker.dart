@@ -5,6 +5,7 @@
 /// press outside it, or Escape, puts it away. The data is lib/emoji_data.dart.
 library;
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -135,10 +136,14 @@ class _EmojiSheetState extends State<EmojiSheet> {
           ),
         );
 
-    SliverGrid grid(List<(String, String)> items) => SliverGrid(
+    SliverGrid grid(int count, Widget Function(int) buildCell) => SliverGrid(
           gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: cell, mainAxisSpacing: 2, crossAxisSpacing: 2),
-          delegate: SliverChildBuilderDelegate((context, i) => emojiCell(items[i].$1, items[i].$2), childCount: items.length),
+          delegate: SliverChildBuilderDelegate((context, i) => buildCell(i), childCount: count),
         );
+
+    // Apply the tone as cells enter the viewport. The same group index
+    // serves every tone, including changes while the sheet stays open.
+    SliverGrid entries(List<EmojiEntry> items) => grid(items.length, (i) => emojiCell(items[i].toned(tone), items[i].label));
 
     Widget heading(int section, String words) => SliverToBoxAdapter(
           child: Padding(
@@ -159,18 +164,18 @@ class _EmojiSheetState extends State<EmojiSheet> {
           ),
         ));
       } else {
-        slivers.add(grid([for (final e in found) (e.toned(tone), e.label)]));
+        slivers.add(entries(found));
       }
     } else if (data != null) {
       if (recent.isNotEmpty) {
         slivers
           ..add(heading(-1, 'Recent'))
-          ..add(grid([for (final e in recent) (e, e)]));
+          ..add(grid(recent.length, (i) => emojiCell(recent[i], recent[i])));
       }
       for (final (group, _, name) in EmojiData.groups) {
         slivers
           ..add(heading(group, name))
-          ..add(grid([for (final e in data.inGroup(group)) (e.toned(tone), e.label)]));
+          ..add(entries(data.inGroup(group)));
       }
     }
 
@@ -178,7 +183,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
     if (data == null) {
       slivers
         ..add(heading(-2, EmojiData.groups.first.$3))
-        ..add(grid([for (var i = 0; i < 120; i++) ('😀', '')]));
+        ..add(grid(120, (_) => emojiCell('😀', '')));
     }
 
     // The tabs: recent (where there are any), then each group by its emoji.
@@ -285,6 +290,8 @@ class _EmojiSheetState extends State<EmojiSheet> {
                       data == null,
                       CustomScrollView(
                             controller: data == null ? null : _scroll,
+                            // Keep one row warm beyond the visible grid.
+                            scrollCacheExtent: ScrollCacheExtent.pixels(cell),
                             slivers: [for (final s in slivers) SliverPadding(padding: EdgeInsets.symmetric(horizontal: t.space(2)), sliver: s), SliverToBoxAdapter(child: SizedBox(height: t.space(2)))],
                           ),
                     ),

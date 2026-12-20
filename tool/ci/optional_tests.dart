@@ -24,6 +24,7 @@ const macSuites = [
   'test/inbox_telegram_test.dart',
   'test/td_shutdown_test.dart',
   'test/web_no_ffi_test.dart',
+  'test/media_player_test.dart',
 ];
 
 List<String> checkOptional(List<String> lines, {required String root, List<String> expected = optionalSuites}) {
