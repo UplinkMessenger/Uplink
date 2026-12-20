@@ -170,7 +170,7 @@ Then the network is set up, the routes start, and the screens draw.
 - The network layer sits at the bottom: features hand it envelopes; it seals, routes and opens them.
 
 [^1]: The core's own README lists what it never does: no address lookups, no DHT, no talking to servers the app did not name. The Direct route itself is covered in Part Three.
-[^2]: All of Uplink's repositories have been MIT-licensed since 2026-12-10, except most of the bridges repository, which is AGPL because it is built on mautrix. Its Matrix and WhatsApp helpers are MIT, built on MPL-2.0 libraries.
+[^2]: Uplink and its Matrix helper use the MIT License. Most other chat helpers, including WhatsApp, use GNU AGPL v3.
 [^3]: Uplink Admin is offered from a page of the documentation, with downloads for each system, and at satellite.im/app/admin. It doesn't update itself yet: a newer version is downloaded again.
 [^4]: By default the extension holds its keys only in the browser's session storage, gone when the browser closes; "Stay signed in" keeps them on disk, sealed under a PIN the browser asks for once each time it starts. It never keeps your password.
 [^5]: The public repositories are under github.com/UplinkMessenger (formerly Satellite-im). The first parts were split out on 2026-12-05; the cryptography, the offline routes, the plugin kit and the voice engine followed on 2026-12-10, and the plugin packs on 2026-12-11. The Discord voice bot, which once had a repository here too, was retired on 2026-12-10.

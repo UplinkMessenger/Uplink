@@ -179,7 +179,7 @@ if (existsSync(join(ROOT, 'sidecar/signal/SOURCE_URL'))) {
   say('> Building the Signal helper for the phone');
   run('sh', [join(ROOT, 'tool/build-signalsidecar.sh'), 'android'], { cwd: ROOT });
 }
-// The WhatsApp helper for the phone (sidecar/whatsapp, on whatsmeow, MPL-2.0; lib/inbox/whatsapp.dart), into jniLibs.
+// The WhatsApp helper for the phone (sidecar/whatsapp, AGPL-3.0-only, on whatsmeow, MPL-2.0), into jniLibs.
 if (existsSync(join(ROOT, 'sidecar/whatsapp/SOURCE_URL'))) {
   say('> Building the WhatsApp helper for the phone');
   run('sh', [join(ROOT, 'tool/build-whatsappsidecar.sh'), 'android'], { cwd: ROOT });

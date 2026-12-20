@@ -133,10 +133,9 @@ Uplink is open source so that anyone can check what it does with their messages.
 Mac, Windows and Linux apps, the app in a browser, the relay server that carries sealed messages between devices, the
 call's sound processing, and the helpers that speak to other chat networks.
 
-- **Licence.** The MIT License ([LICENSE](LICENSE)): use, change and give out any of it, in anything, open or closed,
-  keeping the licence notice. Most of the helpers that speak to other chat networks (`sidecar/`,
-  UplinkMessenger/uplink-bridges) are the exception: they are built on mautrix's libraries, under the GNU Affero General
-  Public License v3, and stay under it (the Matrix and WhatsApp helpers are MIT); the app runs them as separate programs. Third-party parts keep their own licences.
+- Uplink and the Matrix helper use the [MIT License](LICENSE). The app runs the [chat helpers](sidecar/) as
+  separate programs. Most of them, including the [WhatsApp helper](sidecar/whatsapp/LICENSE), use the GNU
+  Affero General Public License v3. Third-party components retain their own licences.
 - **What is not here.** The keys releases are signed with, and the server's own credentials. A build made from this
   source is not signed as a release is, so it installs as a separate app.
 

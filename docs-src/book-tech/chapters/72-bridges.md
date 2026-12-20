@@ -46,7 +46,7 @@ Each helper is its own small Go program, built on the open-source client librari
 | Network | Built on | Licence of what it is built on | Signs in by |
 |---|---|---|---|
 | Signal | signalmeow (from mautrix-signal) and Signal's libsignal | AGPL-3.0 | A QR code scanned in Signal's Linked devices |
-| WhatsApp | whatsmeow | MPL-2.0 | A QR code, or an eight-character code typed in WhatsApp |
+| WhatsApp | whatsmeow and go.mau.fi/libsignal | MPL-2.0 and GPLv3 | A QR code, or an eight-character code typed in WhatsApp |
 | Matrix | mautrix-go, with its pure-Go Olm and Megolm | MPL-2.0 | Single sign-on in the browser, or a password where the server takes one |
 | Google Messages | libgm (from mautrix-gmessages) | AGPL-3.0 | A QR code in Google Messages, or a Google account sign-in |
 | Messenger | mautrix-meta's Messenger client, and whatsmeow for encrypted chats | AGPL-3.0 | A browser's cookies |
@@ -231,6 +231,6 @@ A few details:
 - Slack workspaces and Discord servers open as circles on the rail, but those helpers haven't yet met a real account. There is no Discord voice: the server-side voice bot was retired.
 
 [^1]: Telegram needs Uplink's own API id from Telegram, one per developer, passed in at build time; a build without it says Telegram isn't in it. The library is under the Boost licence. Teams and Google Chat ask for new messages on a timer, since neither offers the app a push.
-[^2]: Each helper folder carries its own licence and the address where its source is published. The app has been MIT since December 2026; most of the bridges are AGPL because the libraries they're built on are. The Matrix and WhatsApp helpers are MIT, since theirs are MPL-2.0. The public repositories are under github.com/UplinkMessenger.
+[^2]: Each helper folder includes its licence and the address of its public source. Uplink and the Matrix helper use the MIT License. The WhatsApp helper and most other bridges use GNU AGPL v3. The public repositories are under github.com/UplinkMessenger.
 [^3]: The shared protocol, and each helper's particulars and "Not yet" list, are documented beside the helpers in the bridges' repository.
 [^4]: Messenger's helper loads the site afresh with the cookies at each start, as opening messenger.com does, and again every 20 hours, then holds one live connection (and a second for encrypted chats).

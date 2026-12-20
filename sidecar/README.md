@@ -22,8 +22,7 @@ shared protocol is in `ACCOUNT_HELPERS.md`. Uplink builds them with its `tool/bu
 
 ## Licence
 
-Uplink is under the MIT License, and so are `matrix/` and `whatsapp/`, which are built on MPL-2.0 libraries. The other
-helpers are built on mautrix's libraries (libgm, signalmeow, messagix, instameow, linkedingo, twittermeow, mautrix-slack,
-mautrix-discord's transport), which are under the GNU Affero General Public License v3, and so they are under it too
-(`LICENSE` here and in their folders): whoever is given one can have its source (its `SOURCE_URL`). Uplink starts each
-helper as a separate program and talks to it over its standard input and output.
+Uplink and the Matrix helper use the MIT License. The [WhatsApp helper](whatsapp/LICENSE) uses
+GNU AGPL version 3 only. It uses whatsmeow (MPL-2.0) and go.mau.fi/libsignal (GPLv3). The other Go helpers
+also use GNU AGPL v3. Each helper runs as a separate program and communicates with Uplink over standard
+input and output. Each folder includes the helper's licence and a link to its source.

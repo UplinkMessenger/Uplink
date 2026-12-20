@@ -1,9 +1,9 @@
 #!/bin/sh
-# Builds the WhatsApp helper (sidecar/whatsapp, on whatsmeow, MPL-2.0):
+# Builds the WhatsApp helper (AGPL-3.0-only, on whatsmeow, MPL-2.0):
 #   build/whatsapp-sidecar/mac/whatsapp-sidecar             Apple silicon
 #   build/whatsapp-sidecar/android/libwhatsappsidecar.so    the phone's (an executable named as a library, as libsignalsidecar.so is)
 # whatsmeow is pure Go; only SQLite (mattn/go-sqlite3) is C, built by cgo with the system compiler on a Mac and the
-# NDK's clang for the phone. No Rust, no libsignal, no C++ library to carry.
+# NDK's clang for the phone. It uses the Go libsignal module and needs no Rust or C++ library.
 #
 # WhatsApp is not yet in a release, so the phone's copy goes to build/, not android/.../jniLibs, which would pack it
 # into every APK; `android --ship` puts it there for a build that is to carry it.

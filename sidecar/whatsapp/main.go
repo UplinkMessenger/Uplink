@@ -1,4 +1,5 @@
-// Uplink's WhatsApp helper (README.md, PROTOCOL.md). MPL-2.0, as whatsmeow, on which it is built.
+// SPDX-License-Identifier: AGPL-3.0-only
+// Uplink's WhatsApp helper (README.md, PROTOCOL.md). Built on whatsmeow (MPL-2.0).
 //
 // Matt, 2026-11-17: "enable whatsapp but warn the user that it's unsupported by whatsapp". It links to the person's
 // WhatsApp account as a linked device, as WhatsApp Web does, and speaks JSON lines over standard input and output, in
