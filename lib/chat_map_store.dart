@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import 'ai/qwen.dart';
+import 'ai/summary_language.dart';
 import 'app_state.dart';
 
 abstract final class ChatMapStore {
@@ -14,6 +15,7 @@ abstract final class ChatMapStore {
   // A new prompt or summarization format can invalidate this version.
   static String _key(String chat, String lines) => sha256.convert(utf8.encode(jsonEncode([
     'chatMap-v3', Qwen.instance.summaryModel?.name ?? 'system', chat, lines,
+    if (Qwen.instance.usingOllama) 'ollama', if (SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
   ]))).toString();
 
   // Keep at most 512 answers across 16 small preference values. Writing one

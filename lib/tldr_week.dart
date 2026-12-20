@@ -144,12 +144,12 @@ class TldrWeek extends ChangeNotifier {
     if (on) {
       app.addListener(_access);
       Buddies.instance.addListener(_access);
-      Qwen.instance.summarySelection.addListener(_invalidate);
+      Qwen.instance.summaryChanges.addListener(_invalidate);
       SummarySync.instance.addListener(_remote);
     } else {
       app.removeListener(_access);
       Buddies.instance.removeListener(_access);
-      Qwen.instance.summarySelection.removeListener(_invalidate);
+      Qwen.instance.summaryChanges.removeListener(_invalidate);
       SummarySync.instance.removeListener(_remote);
     }
   }
@@ -245,7 +245,7 @@ class TldrWeek extends ChangeNotifier {
       unavailable = !available;
       model = Qwen.instance.usingOllama
           ? 'Qwen 3.5 · 27B · Ollama'
-          : Qwen.instance.summaryModel?.label ?? (available ? 'On this device'.t : 'Desktop summaries'.t);
+          : Qwen.instance.summaryModel?.label ?? (available ? LocalAi.providerName : 'Desktop summaries'.t);
       notifyListeners();
       for (final chat in chats.toList()) {
         for (final batch in chat.batches) {
@@ -306,11 +306,14 @@ class _WeekSources {
   final void Function(WeekChat) add;
   bool _inside(DateTime at) => !at.isBefore(from) && !at.isAfter(until);
 
+  Future<bool> _ready() => SummaryPacer.instance.mayPrepare(ProfileTask.week, active);
+
   Future<void> read(List<InboxNetwork> networks) async {
+    if (!await _ready() || !active()) return;
     _spaces();
     await _texts();
     for (final n in networks) {
-      if (!active()) return;
+      if (!await _ready() || !active()) return;
       try {
         await _network(n);
       } catch (_) {
@@ -380,6 +383,7 @@ class _WeekSources {
     while (active()) {
       final ConversationPage page;
       try {
+        if (!await _ready() || !active()) return;
         page = await Sms.instance.conversationsPage(limit: 80, offset: offset, pinned: offset == 0);
       } catch (_) {
         gap('Phone messages'.t);
@@ -517,7 +521,7 @@ class _WeekSources {
     }
 
     for (final c in chats.values) {
-      if (!active()) return;
+      if (!await _ready() || !active()) return;
       if (!allowed(c)) continue;
       final workspace = locations[c.id] ?? ws?.workspaceOf(c.id)?.name;
       final place = workspace ?? (c.group ? 'Group'.t : 'Direct message'.t);
@@ -563,6 +567,7 @@ class _WeekSources {
               take(m);
             }
             if (rows.isEmpty || rows.first.date.isBefore(from) || !seen.add(rows.first.id)) break;
+            if (!await _ready() || !active()) return;
             await n.load(c.id, older: true);
           }
           if (messages.isEmpty && _inside(c.date)) gap(label);

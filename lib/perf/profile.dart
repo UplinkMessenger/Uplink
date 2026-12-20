@@ -12,6 +12,8 @@ import 'cpu_reading.dart';
 
 /// Only fixed categories and numbers enter the profile. In particular, never
 /// use a route name, message, cache key, exception or thread name as a label.
+enum SummaryEvent { savedUnread, savedMap, desktopMatch, shortInput, unreadFailure, mapFailure, backgroundPause, staleRequest }
+
 enum ProfileTask { unread, dashboard, week, map, prefetch, manual, trial, summaryWait, replies, engineWait, load, generate, mapPrep, dashboardRefresh, desktopWait, systemSummary }
 
 enum ProfileEnd { completed, stopped, hidden, timeout, unavailable, failed, changedModel }
@@ -57,6 +59,12 @@ class ProfileSession {
     return session == null ? null : ProfileSpan._(session, task, model);
   }
 
+  // Only fixed categories enter the report. No conversation or content IDs.
+  static void summaryEvent(SummaryEvent event) {
+    _active?._summaryEvents.update(event, (count) => count + 1, ifAbsent: () => 1);
+  }
+
+  final _summaryEvents = <SummaryEvent, int>{};
   static void cacheHit() => _active?._hits++;
 
   // The pacer only runs one summary at a time. Remember its category so a
@@ -298,6 +306,7 @@ class ProfileSession {
         'frameMs_p50_p95_p99_max': {'build': _distribution(_build), 'raster': _distribution(_raster), 'span': _distribution(_span)},
       'timerLag': {'over50ms': _stalls, 'maxMs': _maxLag},
       'summaryCacheHits': _hits,
+      if (_summaryEvents.isNotEmpty) 'summaryEvents': {for (final e in _summaryEvents.entries) e.key.name: e.value},
       'summaryBusyMs': _summaryMs,
       'modelSwitches': _switches,
       if (_loads.isNotEmpty) 'loads_count_totalMs_maxMs_failed': {for (final e in _loads.entries) e.key.label: e.value.row},

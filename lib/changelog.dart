@@ -25,6 +25,13 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.10', '2026-12-20', [
+    'Choose a language once for unread summaries, TL;DR, weekly catch-ups and chat maps.',
+    'Background summaries wait when your computer is busy. The progress button shows which model is working.',
+    'On supported Macs, Apple Intelligence handles summaries and other built-in AI features. You can still choose a separate model for local AI chat.',
+    'Phones reuse saved summaries more reliably, retry temporary failures and pause automatic work while Uplink is in the background.',
+    'Uplink uses less CPU for small animated icons, spreads out connection startup and writes less data when messages arrive.',
+  ]),
   ReleaseNotes('0.15.9', '2026-12-20', [
     'All 27 languages now include the remaining interface translations, from saved searches and summary controls to privacy notices and connection messages.',
   ]),

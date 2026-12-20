@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'ai/qwen.dart';
+import 'ai/summary_language.dart';
+import 'ai/summary_pacer.dart';
 import 'ai/summary_sync.dart';
 import 'ai/tldr_cache.dart';
 import 'app_state.dart';
@@ -308,8 +310,15 @@ class TldrDay extends ChangeNotifier {
   /// [c]'s sentence by the device's model, for its messages as they stand; null where there is none (yet).
   // A refresh can edit a line without changing the date or line count.
   // Hash once per immutable card, including during progress repaints.
-  static final _inputs = Expando<String>();
-  static String _input(TldrCard c) => _inputs[c] ??= SummarySync.key(SummaryKind.tldr, c.transcript());
+  static final _inputs = Expando<({String language, String digest})>();
+  static String _input(TldrCard c) {
+    final cached = _inputs[c];
+    final language = SummaryLanguage.code;
+    if (cached != null && cached.language == language) return cached.digest;
+    final digest = SummarySync.key(SummaryKind.tldr, c.transcript());
+    _inputs[c] = (language: language, digest: digest);
+    return digest;
+  }
 
   String? _desktopAnswer(TldrCard c) => SummarySync.instance.hasReceived && _worthSumming(c)
       ? SummarySync.instance.byKey(SummaryKind.tldr, _input(c)) : null;
@@ -346,9 +355,13 @@ class TldrDay extends ChangeNotifier {
   /// show the summarizing bar when the messages are actually being summarized"). TL;DR's card draws it.
   ({int done, int of})? get thinking {
     if (_making == null || _model != true) return null;
-    final work = [for (final c in _cards) if (_worthSumming(c)) _summaryKey(c)];
-    final done = _cards.where((c) => _worthSumming(c) && !_needsSentence(c)).length;
-    return done >= work.length ? null : (done: done, of: work.length);
+    var work = 0, done = 0;
+    for (final c in _cards) {
+      if (!_worthSumming(c)) continue;
+      work++;
+      if (_summaries.containsKey(_summaryKey(c)) || _desktopAnswer(c) != null) done++;
+    }
+    return done >= work ? null : (done: done, of: work);
   }
 
   /// The device's model has gone through every card there was something to do for.
@@ -475,7 +488,7 @@ class TldrDay extends ChangeNotifier {
     }
     _tick = Timer.periodic(every, (_) => _count(force: clockSensitive));
     Qwen.instance.selection.addListener(_modelChanged);
-    Qwen.instance.summarySelection.addListener(_summaryChanged);
+    Qwen.instance.summaryChanges.addListener(_summaryChanged);
     SummarySync.instance.addListener(_syncChanged);
     _count();
     if (scope == null) _queue(_readTexts);
@@ -488,7 +501,7 @@ class TldrDay extends ChangeNotifier {
     _reads?.cancel();
     if (_started) {
       Qwen.instance.selection.removeListener(_modelChanged);
-      Qwen.instance.summarySelection.removeListener(_summaryChanged);
+      Qwen.instance.summaryChanges.removeListener(_summaryChanged);
       SummarySync.instance.removeListener(_syncChanged);
       if (scope?.network == null) {
         Voice.instance.removeListener(_soon);

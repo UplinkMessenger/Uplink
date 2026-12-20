@@ -80,22 +80,86 @@ class DeskStore implements LinkStore {
     return next;
   }
 
-  /// Written whole to a file beside it and moved into place, one write after another: two choices changed at once
-  /// are two writes, and the later is what is kept.
-  Future<void> _writePrefs(Map<String, String> value) {
-    final text = jsonEncode(value);
-    final next = _prefsOp.catchError((_) {}).then((_) async {
-      await closeFolder();
-      final tmp = File('${_prefs.path}.${_writes++}.tmp');
+  // The large snapshot rarely changes. A single atomic overlay holds only
+  // activity changed since that snapshot. Never split one save across files.
+  // A new snapshot invalidates the old overlay *at the rename*, even if
+  // the process dies before the obsolete file can be unlinked.
+  static const _revisionKey = '__uplink_activity_base_v1';
+  File get _activity => File('${dir.path}/prefs.activity.json');
+  String? _revision;
+  Map<String, String>? _snapshot;
+  Map<String, String>? _committed;
+  Map<String, String>? _writing;
+
+  static bool _frequent(String key) =>
+      key == 'fs_seen' || key.startsWith('seen_env_') ||
+      key.startsWith('map_summaries_') || key.startsWith('tldr_summaries_') ||
+      key.startsWith('tldr_week_') || key.startsWith('summary_outbox_') ||
+      key.startsWith('summary_inbox_') || _unread.hasMatch(key);
+
+  static final _unread = RegExp(r'^summary_[0-9]+$');
+
+  Future<void> _replace(File target, String text) async {
+    await closeFolder();
+    final tmp = File('${target.path}.$pid.${_writes++}.tmp');
+    await tmp.create(exclusive: true);
+    try {
+      await tmp.writeAsString(text, flush: true);
+      await tmp.rename(target.path);
+    } catch (_) {
       try {
-        await tmp.writeAsString(text, flush: true);
-        await tmp.rename(_prefs.path);
-      } catch (_) {
-        try {
-          if (await tmp.exists()) await tmp.delete();
-        } catch (_) {}
-        rethrow;
+        await tmp.delete();
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
+  Future<void> _persist(Map<String, String> value) async {
+    final previous = _committed;
+    if (previous != null && previous.length == value.length &&
+        value.keys.every((key) => previous[key] == value[key])) {
+      return;
+    }
+
+    final base = _snapshot;
+    final revision = _revision;
+    // Deletions and settings changes checkpoint the complete, newest map.
+    if (base != null && revision != null && base.keys.every(value.containsKey) &&
+        previous != null && previous.keys.every(value.containsKey)) {
+      final delta = <String, String>{};
+      var onlyActivity = true;
+      for (final entry in value.entries) {
+        if (base[entry.key] == entry.value) continue;
+        if (!_frequent(entry.key)) {
+          onlyActivity = false;
+          break;
+        }
+        delta[entry.key] = entry.value;
       }
+      if (onlyActivity) {
+        await _replace(_activity, jsonEncode({'base': revision, 'changes': delta}));
+        _committed = value;
+        return;
+      }
+    }
+
+    final next = value.keys.any(_frequent) ? '${DateTime.now().microsecondsSinceEpoch}-$pid-$_writes' : null;
+    await _replace(_prefs, jsonEncode({...value, _revisionKey: ?next}));
+    _revision = next;
+    _snapshot = _committed = value;
+    if (revision != null) {
+      try {
+        await _activity.delete();
+      } on FileSystemException {
+        // No overlay yet, or a stale one that the new revision already excludes.
+      }
+    }
+  }
+
+  Future<void> _writePrefs(Map<String, String> value) {
+    _writing = value;
+    final next = _prefsOp.then((_) => _persist(value)).whenComplete(() {
+      if (identical(_writing, value)) _writing = null;
     });
     _prefsOp = next.then<void>((_) {}, onError: (_) {});
     return next;
@@ -268,15 +332,33 @@ class DeskStore implements LinkStore {
 
   /// The person's choices on this Mac, by name.
   Future<Map<String, String>> prefs() async {
-    // The choices waiting to be written are the choices: read before their write, they are not the file's older ones.
-    final waiting = _prefsNext;
-    if (waiting != null) return Map.of(waiting);
+    final latest = _prefsNext ?? _writing ?? _committed;
+    if (latest != null) return Map.of(latest);
+    final base = <String, String>{};
     try {
       if (!await _prefs.exists()) return {};
-      return {for (final e in (jsonDecode(await _prefs.readAsString()) as Map).entries) '${e.key}': '${e.value}'};
+      final raw = jsonDecode(await _prefs.readAsString()) as Map;
+      base.addAll({for (final e in raw.entries) '${e.key}': '${e.value}'});
     } catch (_) {
       return {};
     }
+    final revision = base.remove(_revisionKey);
+    final merged = Map.of(base);
+    if (revision != null && await _activity.exists()) {
+      final patch = jsonDecode(await _activity.readAsString());
+      if (patch is! Map || patch['base'] is! String) throw const FormatException('Invalid activity snapshot');
+      if (patch['base'] == revision) {
+        final changes = Map<String, String>.from(patch['changes'] as Map);
+        if (!changes.keys.every(_frequent)) throw const FormatException('Invalid activity keys');
+        merged.addAll(changes);
+      }
+    }
+    final newer = _prefsNext ?? _writing ?? _committed;
+    if (newer != null) return Map.of(newer);
+    _revision = revision;
+    _snapshot = base;
+    _committed = merged;
+    return Map.of(merged);
   }
 
   /// Keeps the choices, all of them: the newest map given is what the next write holds.

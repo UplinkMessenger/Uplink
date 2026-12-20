@@ -31,6 +31,7 @@ import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import '../local_ai.dart';
+import '../ai/summary_language.dart';
 import '../sms.dart';
 import '../summaries.dart';
 import '../ui/dialup/dialup.dart';
@@ -298,6 +299,7 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
   @override
   void initState() {
     super.initState();
+    SummaryLanguage.changes.addListener(_languageChanged);
     if (widget.recent.isNotEmpty) {
       unawaited(_ai.replies(widget.recent).then((r) {
         if (mounted && r != null && r.isNotEmpty) setState(() => _smart = r);
@@ -310,7 +312,18 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
     }
   }
 
+  void _languageChanged() {
+    if (_summary != null) setState(() => _summary = null);
+  }
+
+  @override
+  void dispose() {
+    SummaryLanguage.changes.removeListener(_languageChanged);
+    super.dispose();
+  }
+
   Future<void> _sum() async {
+    final target = SummaryLanguage.code;
     final c = widget.catchUp;
     if (c == null || _summing) return;
     setState(() => _summing = true);
@@ -320,7 +333,7 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
       _summing = false;
       _summary = said;
     });
-    if (said == null) toast(context, 'Couldn\'t sum that up');
+    if (said == null && target == SummaryLanguage.code) toast(context, 'Couldn\'t sum that up');
   }
 
   @override

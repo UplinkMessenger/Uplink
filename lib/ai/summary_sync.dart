@@ -17,6 +17,7 @@ import '../net/switchboard.dart' show Received;
 import '../platform_info.dart';
 import '../sms.dart';
 import 'qwen.dart';
+import 'summary_language.dart';
 import 'summary_prompt.dart';
 
 class SummarySync extends ChangeNotifier {
@@ -64,6 +65,7 @@ class SummarySync extends ChangeNotifier {
 
   Future<String?> waitForDesktop(SummaryKind kind, String lines) async {
     if (!receiving || (kind == SummaryKind.chatMap && !_map)) return null;
+    final target = SummaryLanguage.code;
     final id = key(kind, lines);
     final known = byKey(kind, id);
     if (known != null) return known;
@@ -78,25 +80,30 @@ class SummarySync extends ChangeNotifier {
     final result = Completer<String?>();
     void check() {
       if (result.isCompleted) return;
-      if (!receiving || owner != _owner || (kind == SummaryKind.chatMap && !_map)) {
+      if (!receiving || target != SummaryLanguage.code || owner != _owner || (kind == SummaryKind.chatMap && !_map)) {
         result.complete(null);
       } else if (byKey(kind, id) case final text?) {
         result.complete(text);
       }
     }
     addListener(check);
+    SummaryLanguage.changes.addListener(check);
     final timer = Timer(timeLeft, () => result.complete(null));
     try {
       return await result.future;
     } finally {
       timer.cancel();
       removeListener(check);
+      SummaryLanguage.changes.removeListener(check);
     }
   }
 
   // Some devices use different local thread ids, even for the same texts.
   // The kind and exact speaker-labelled input must both agree.
-  static String key(SummaryKind kind, String lines) => sha256.convert(utf8.encode(jsonEncode(['recap-v1', kind.name, lines]))).toString();
+  static String key(SummaryKind kind, String lines) => sha256.convert(utf8.encode(jsonEncode([
+    'recap-v1', kind.name, lines,
+    if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
+  ]))).toString();
 
   void start(AppState app) {
     if (identical(_app, app) || PlatformInfo.isWeb) return;

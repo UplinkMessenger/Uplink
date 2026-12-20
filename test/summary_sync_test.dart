@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
+import 'package:ghost_messaging/ai/summary_language.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/app_seen.dart';
 import 'package:ghost_messaging/chat_topics.dart';
@@ -66,14 +67,29 @@ void main() {
     LocalAi.instance.debugReset();
   });
 
+  test('a phone ignores a synced chat map in another output language', () async {
+    desk.setFlag(SummarySync.sendKey, true);
+    SummaryLanguage.bind(desk);
+    desk.set(SummaryLanguage.key, 'fr');
+    sender.publish(map, lines, text);
+    await sender.flush();
+    SummaryLanguage.bind(mobile);
+    phone.heard(from(packets.single));
+    expect(phone.lookup(map, lines), isNull);
+    mobile.set(SummaryLanguage.key, 'en');
+    expect(phone.lookup(map, lines), isNull);
+    mobile.set(SummaryLanguage.key, 'fr');
+    expect(phone.lookup(map, lines), text);
+    mobile.set(SummaryLanguage.key, SummaryLanguage.original);
+  });
+
   test('only supported desktops run downloaded models', () {
-    for (final os in ['android', 'ios', 'web']) {
-      expect(Qwen.supportsInference(os, 'Version 26.0'), isFalse);
+    for (final os in ['android', 'ios', 'macos', 'web']) {
+      expect(Qwen.supportsInference(os), isFalse);
     }
-    for (final os in ['macos', 'linux', 'windows']) {
-      expect(Qwen.supportsInference(os, 'Version 26.0'), isTrue);
+    for (final os in ['linux', 'windows']) {
+      expect(Qwen.supportsInference(os), isTrue);
     }
-    expect(Qwen.supportsInference('macos', 'Version 12.0'), isFalse);
   });
 
   testWidgets('a matching desktop result wins during the grace period and stays out of the local cache', (tester) async {
@@ -306,5 +322,87 @@ void main() {
     expect(summaries.of(c), isNull);
     expect(ChatTopics.on, isFalse);
     day.dispose();
+  });
+
+  // Simulate a restart with a valid, saved local result. The desktop packet
+  // is about an entirely different transcript, and only arrives in case 2.
+  for (final seed in [false, true]) {
+    testWidgets('cold cache, unrelated synced card present = $seed', (
+      tester,
+    ) async {
+      SummarySync.debugInstance = phone;
+      if (seed) {
+        desk.setFlag(SummarySync.sendKey, true);
+        sender.publish(map, lines, text);
+        await sender.flush();
+        phone.heard(from(packets.single));
+      }
+      expect(phone.hasReceived, seed);
+      var nativeCalls = 0;
+      LocalAi.debugCalls = (method, args) async {
+        if (method == 'summarize') {
+          nativeCalls++;
+          return 'Regenerated result';
+        }
+        return 'available';
+      };
+      await Summaries.instance.start(mobile);
+      expect(Summaries.instance.status, 'available');
+      final c = Conversation.from({
+        'id': 519,
+        'date': 2000,
+        'people': [
+          {'address': '123', 'name': 'Maya'},
+        ],
+        'snippet': 'Bring the cable',
+        'unread': true,
+      });
+      mobile.keep('summary_519', '2000\tExisting result');
+      expect(Summaries.instance.of(c), 'Existing result');
+      Summaries.instance.want(c);
+      await tester.pump();
+      await tester.pump(SummarySync.desktopGrace + const Duration(seconds: 1));
+      await tester.pump();
+      expect(nativeCalls, 0);
+      expect(Summaries.instance.of(c), 'Existing result');
+    });
+  }
+  testWidgets('temporary provider failure and a second unread request', (
+    tester,
+  ) async {
+    SummarySync.debugInstance = phone;
+    mobile.setFlag(SummarySync.receiveKey, false);
+    int n = 0;
+    LocalAi.debugCalls = (method, args) async {
+      if (method == 'summarize') {
+        n++;
+        return n == 1 ? null : 'Recovered';
+      }
+      return 'available';
+    };
+    await Summaries.instance.start(mobile);
+    final c = Conversation.from({
+      'id': 521,
+      'date': 2000,
+      'people': [
+        {'address': '123', 'name': 'Maya'},
+      ],
+      'snippet': 'Bring the cable',
+      'unread': true,
+    });
+    Summaries.instance.want(c);
+    await tester.pump();
+    expect(n, 1);
+    expect(Summaries.instance.of(c), isNull);
+    expect(mobile.choice('summary_521', ''), isEmpty);
+    Summaries.instance.want(c);
+    await tester.pump();
+    expect(n, 1, reason: 'a rebuild should not retry immediately');
+    await tester.pump(const Duration(minutes: 5));
+    Summaries.instance.want(c);
+    await tester.pump();
+    expect(n, 2);
+    expect(Summaries.instance.of(c), 'Recovered');
+    expect(mobile.choice('summary_521', ''), endsWith('\tRecovered'));
   });
 }

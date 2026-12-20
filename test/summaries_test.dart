@@ -86,10 +86,13 @@ void main() {
     });
 
     test('switching models invalidates both the live and saved unread summary', () async {
-      final app = AppState();
+      // Model invalidation should not depend on elapsed wall time under load.
+      final app = AppState()..setFlag('pace_summaries', false);
       final q = Qwen.instance;
       final summaries = Summaries.instance;
       final c = Conversation.from({'id': 71, 'date': 3000, 'people': [{'address': '+15551230001', 'name': 'Maya Chen'}], 'snippet': 'bring the cable', 'unread': true});
+      Qwen.debugInference = true;
+      addTearDown(() => Qwen.debugInference = null);
       Qwen.debugAsk = (_, _, {json = false}) async => 'Answer from ${q.active!.label}';
       addTearDown(() async {
         Qwen.debugAsk = null;

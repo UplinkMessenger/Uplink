@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../ai/qwen.dart';
+import '../ai/summary_pacer.dart';
+import 'summary_cpu.dart';
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
@@ -135,7 +137,12 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // The device's own model is kept beside everything else (lib/ai/qwen.dart).
   Qwen.folder = store.dir.path;
   final envPeers = peers ?? [for (final p in (env['GHOST_DESK_PEERS'] ?? '').split(',')) ?Peer.parse(p)];
-  final prefs = await store.prefs();
+  final Map<String, String> prefs;
+  try {
+    prefs = await store.prefs();
+  } catch (_) {
+    return runApp(const StoreUnreadableNotice(device: 'computer'));
+  }
   final link = PhoneLink(
     store: store,
     name: await MacPlatform.computerName(),
@@ -215,9 +222,6 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   final accents = loaded[0]! as AccentSheets;
   final sheet = accents.base;
   installSettingsStyles(sheet);
-  // The resource packs (lib/packs/resource_pack.dart): no look draws with one since Runestone went; read as the app
-  // goes on, for what is kept of them.
-  unawaited(ResourcePacks.instance.start(state));
   // The app's lock (GMFB-46, lib/app_lock), read before the app is drawn: with a PIN set it opens locked, once the
   // splash is done. Its record uses the same storage as the pairing's key.
   await lock;
@@ -247,6 +251,9 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // The interface sounds (lib/sounds.dart) read the person's choices from here.
   Sounds.instance.start(state);
   // Read this computer's model choice and the chat map switches before the first chat opens.
+  if (PlatformInfo.isMacOS || PlatformInfo.isLinux || PlatformInfo.isWindows) {
+    SummaryPacer.instance.cpuDelay = SummaryCpu(startup: const Duration(seconds: 5)).delay;
+  }
   unawaited(Summaries.instance.start(state));
   ChatMapWarmup.instance.start(state);
   // A Mac's own notifications (lib/desktop/notices.dart; Matt, 2026-12-07: "I'd like to have better notifications in
@@ -255,8 +262,6 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   DeskNotices.start(state);
   // The keyboard's commands and push to talk (lib/keys.dart).
   Keys.instance.start(state);
-  // What game runs on this computer, told to friends and spaces while Game activity is added (lib/games).
-  GamePresence.instance.start(state);
   // Register linked chats before startPeople can receive the relay hello.
   // Other inbox lists remain local on desktop.
   ChatLinks.instance.app = state;
@@ -290,9 +295,6 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // on the window with no Files space showing are offered to one (lib/ui/files_space/share_in.dart; Matt, 2026-11-17:
   // "Finish the missing pieces that went unfinished").
   unawaited(FilesStore.instance.start());
-  // The folder this computer keeps in step with My files, looked at every few minutes (lib/files/folder_sync.dart;
-  // GMFB-38). Nothing where none is chosen.
-  FolderSync.instance.start();
   FilesShareIn.attach();
   // A new device asking to sign in to this account with its password: Approve or Refuse (lib/ui/sign_in_asks.dart).
   SignInAsks.attach();
@@ -301,7 +303,8 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   addInboxSettings();
   // Settings › Claude, while the Claude plugin is on (lib/ui/claude_settings.dart).
   addClaudeSettings();
-  final networksUp = Inbox.instance.start(state);
+  final networksUp = Inbox.instance.start(state,
+      launchSpacing: PlatformInfo.isIOS ? Duration.zero : const Duration(milliseconds: 300));
   unawaited(networksUp);
   // First messages from someone new on the networks the Human check guards, held until they answer its question, as
   // on the phone (lib/inbox/human_check.dart; GMFB-23).
@@ -353,6 +356,12 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   final desktop = DesktopApp(review: alone ? review : null, sheet: sheet, state: state, link: link, calls: calls, store: store, envPeers: envPeers, updates: macUpdates, accents: accents);
   runApp(expand ? LaunchHandoff(splash: splash, app: desktop, onRevealed: leaveSplashWindow) : desktop);
   Analytics.instance.measureFirstFrame();
+  // Keep optional disk scans and process enumeration out of the first frame.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    Timer(const Duration(seconds: 1), () => GamePresence.instance.start(state));
+    Timer(const Duration(seconds: 3), () => FolderSync.instance.start());
+    Timer(const Duration(seconds: 5), () => unawaited(ResourcePacks.instance.start(state)));
+  });
 }
 
 /// While linked: the phone's identity asked for once (then the app opens again on it, with friends of its own), and

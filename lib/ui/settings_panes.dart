@@ -32,6 +32,7 @@ import '../effects.dart';
 import '../emoticons.dart';
 import '../emoji_sets.dart';
 import '../ai/qwen.dart';
+import '../ai/summary_language.dart';
 import '../ai/summary_pacer.dart';
 import '../ai/summary_sync.dart';
 import '../files/file_kinds.dart' show fileSize;
@@ -697,7 +698,7 @@ String sealedWords(String hubUrl) {
 /// The version this build is, where Android has not said (the screens drawn in tests). What's New is shown once this
 /// differs from the last version seen (lib/ui/whats_new.dart), so it goes with pubspec.yaml's version: a release
 /// refuses one where they differ (tool/lib/notes.mjs; 0.12.55 and 0.12.56 went out still saying 0.12.54).
-const appVersion = '0.15.9';
+const appVersion = '0.15.10';
 
 // --- Language ---------------------------------------------------------------------------------------------------------
 
@@ -1151,11 +1152,12 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
           disabledReason: canSummarize ? null : Qwen.deviceRunsIt ? 'Choose Lightweight under Summary quality' : Sms.remote ? 'Not on this device' : 'Not on this phone',
           control: GlacierSwitch(checked: Summaries.chosen(app), onCheckedChange: (v) => app.setFlag('summaries', v), ariaLabel: 'Summarize unread conversations'),
         ),
+        _summaryLanguageRow(context, app),
         SettingRow(
           key: const ValueKey('summary-pacing'),
           icon: _icon(Lucide.gauge),
           label: 'Pace summaries',
-          hint: desktop
+          hint: Qwen.deviceRunsIt
               ? const Tr('Pause between automatic summaries to keep the app responsive. Qwen uses smaller batches and up to two CPU threads, including for replies that share the model.')
               : const Tr('Pause between automatic summaries to keep the app responsive.'),
           control: GlacierSwitch(checked: app.flag(SummaryPacer.key, fallback: true), onCheckedChange: (v) => app.setFlag(SummaryPacer.key, v), ariaLabel: 'Pace summaries'),
@@ -1210,10 +1212,12 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
         footer: const Tr('Models process messages on this device. Larger models use more memory and may take longer to respond.'),
         children: [for (final model in QwenModel.values) if (!model.summaryOnly) _modelRow(context, model)],
       )
-    else if (PlatformInfo.isAndroid && QwenModel.values.any((m) => q.stateOf(m) == QwenState.ready || q.partialBytes(m) > 0))
+    else if (Qwen.canManageFiles && QwenModel.values.any((m) => q.stateOf(m) == QwenState.ready || q.partialBytes(m) > 0))
       PaneSection(
         title: 'Previous downloads',
-        description: const Tr('This phone now uses built-in AI. You can remove these unused models to free space.'),
+        description: PlatformInfo.isMacOS
+            ? const Tr('Apple Intelligence handles summaries and suggested replies. You can remove these unused downloads.')
+            : const Tr('This phone now uses built-in AI. You can remove these unused models to free space.'),
         children: [for (final model in QwenModel.values) if (q.stateOf(model) == QwenState.ready || q.partialBytes(model) > 0) _modelRow(context, model)],
       ),
     if (!Sms.remote && !StoreBuild.on)
@@ -1258,6 +1262,26 @@ void _selectSummary(BuildContext context, QwenModel model, {bool ollama = false}
       }
     }),
   ]);
+}
+
+SettingRow _summaryLanguageRow(BuildContext context, AppState app) {
+  final labels = {
+    SummaryLanguage.original: 'Conversation language'.t,
+    SummaryLanguage.appLanguage: 'App language'.t,
+    ...Words.languages,
+  };
+  final choice = app.choice(SummaryLanguage.key, SummaryLanguage.original);
+  return SettingRow(
+    key: const ValueKey('summary-language'),
+    label: 'Summary language',
+    icon: _icon(Lucide.globe),
+    value: Text(labels[choice] ?? labels[SummaryLanguage.original]!),
+    hint: const Tr('Applies to TL;DR, unread messages, chat maps and new call summaries. Available languages depend on your device.'),
+    onPress: () => showChoices(context, title: 'Summary language'.t, choices: [
+      for (final e in labels.entries)
+        Choice(e.value, Lucide.globe, () => app.set(SummaryLanguage.key, e.key), selected: choice == e.key),
+    ]),
+  );
 }
 
 void _chooseQuality(BuildContext context) {

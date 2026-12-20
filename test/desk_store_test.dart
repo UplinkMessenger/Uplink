@@ -80,6 +80,48 @@ void main() {
 
   Map<String, Object?> file() => jsonDecode(File('${dir.path}/pairing.json').readAsStringSync()) as Map<String, Object?>;
 
+  test('frequent updates persist separately, restart and fold into the next ordinary save', () async {
+    final store = DeskStore(dir);
+    final prefs = File('${dir.path}/prefs.json');
+    final activity = File('${dir.path}/prefs.activity.json');
+    final first = {'theme': 'dark', 'cold': 'a' * 2000000, 'fs_seen': 'a'};
+    await store.savePrefs(first);
+    final size = prefs.lengthSync();
+    final stamp = prefs.lastModifiedSync();
+    final second = {...first, 'fs_seen': 'b', 'summary_42': 'cached'};
+    await store.savePrefs(second);
+    expect(activity.lengthSync(), lessThan(200));
+    expect(prefs.lastModifiedSync(), stamp);
+    expect(prefs.lengthSync(), size);
+    final stale = activity.readAsStringSync();
+    final restarted = DeskStore(dir);
+    expect(await restarted.prefs(), second);
+    final original = activity.lastModifiedSync();
+    await restarted.savePrefs(second);
+    expect(activity.lastModifiedSync(), original);
+    await restarted.savePrefs({...second, 'fs_seen': 'a'});
+    expect(await DeskStore(dir).prefs(), {...second, 'fs_seen': 'a'});
+    final third = {...second, 'theme': 'light', 'fs_seen': 'c'}..remove('summary_42');
+    await restarted.savePrefs(third);
+    expect(activity.existsSync(), isFalse);
+    activity.writeAsStringSync(stale);
+    expect(await DeskStore(dir).prefs(), third, reason: 'a crash during cleanup cannot replay an older overlay');
+  });
+
+  test('a legacy snapshot upgrades on the first write and rejects invalid activity keys', () async {
+    final prefs = File('${dir.path}/prefs.json')..writeAsStringSync('{"theme":"dark"}');
+    final store = DeskStore(dir);
+    final base = await store.prefs();
+    await store.savePrefs({...base, 'fs_seen': 'a'});
+    await store.savePrefs({...base, 'fs_seen': 'b'});
+    final update = File('${dir.path}/prefs.activity.json');
+    final patch = jsonDecode(update.readAsStringSync()) as Map;
+    patch['changes']['theme'] = 'light';
+    update.writeAsStringSync(jsonEncode(patch));
+    await expectLater(DeskStore(dir).prefs(), throwsFormatException);
+    expect(jsonDecode(prefs.readAsStringSync())['theme'], 'dark');
+  });
+
   test('a Mac release needs a signing team to share the installed profile and Keychain', () async {
     signingTeam = true;
     final installed = await DeskStore.forLaunch(macOS: true, keychain: true);

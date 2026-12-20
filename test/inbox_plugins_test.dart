@@ -83,6 +83,24 @@ void main() {
 
   // Matt, 2026-11-20: "I don't see instagram and others listed as plugins in the marketplace"; "i want all of them to
   // be in the marketplace" (lib/plugins/networks.dart).
+  testWidgets('only enabled connections take a startup slot and switching off cancels a delayed launch', (tester) async {
+    final a = _Net('telegram'), b = _Net('instagram'), c = _Net('messenger');
+    Inbox.instance = Inbox.of([a, b, c]);
+    final app = AppState()
+      ..set('inbox_on_telegram', 'off')
+      ..set('inbox_on_instagram', 'on')
+      ..set('inbox_on_messenger', 'on');
+    final launched = Inbox.instance.start(app, launchSpacing: const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(a.starts, 0);
+    expect(b.starts, 1);
+    expect(c.starts, 0);
+    app.set('inbox_on_messenger', 'off');
+    await tester.pump(const Duration(milliseconds: 301));
+    await launched;
+    expect(c.starts, 0);
+  });
+
   test('every network that is a plugin is a plugin in the Marketplace, on its own shelf, off until added', () {
     final ids = [for (final p in shippedPlugins.whereType<NetworkPlugin>()) p.network];
     expect(ids, ['telegram', 'signal', 'whatsapp', 'matrix', 'teams', 'googlechat', 'messenger', 'instagram', 'discord', 'twitter', 'slack']);

@@ -346,6 +346,29 @@ void main() {
       expect(ChatTopics.instance.topicsFor('group', marks), hasLength(4));
     });
 
+    testWidgets('temporary map failures cool down and retry only missing sections on demand', (tester) async {
+      final marks = topicMarks(_now);
+      final model = ChatTopics.instance;
+      final provider = LocalAi.debugCalls!;
+      var calls = 0;
+      LocalAi.debugCalls = (method, args) async {
+        calls++;
+        if (calls == 1) return null;
+        return provider(method, args);
+      };
+      model.ask('map', marks);
+      await tester.pump(const Duration(seconds: 2));
+      final first = calls;
+      expect(first, greaterThan(1));
+      model.ask('map', marks);
+      await tester.pump(const Duration(minutes: 2));
+      expect(calls, first, reason: 'no background timer or immediate retry');
+      model.ask('map', marks);
+      await tester.pump(const Duration(seconds: 2));
+      expect(calls, first + 1);
+      expect(model.topicsFor('map', marks), hasLength(4));
+    });
+
     testWidgets('successive answers use the groups already on the map without rereading excerpts', (tester) async {
       final model = ChatTopics.instance;
       var reads = 0;

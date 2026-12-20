@@ -91,3 +91,45 @@ class IoCpuSource implements CpuSource {
 
 /// This device's own.
 CpuSource makeCpuSource() => IoCpuSource();
+
+final _lib = DynamicLibrary.process();
+// One process-lifetime host port, reused across every reading.
+final _host = _lib.lookupFunction<Uint32 Function(), int Function()>('mach_host_self')();
+final _statistics = _lib.lookupFunction<
+    Int32 Function(Uint32, Int32, Pointer<Uint32>, Pointer<Uint32>),
+    int Function(int, int, Pointer<Uint32>, Pointer<Uint32>)>('host_statistics');
+final _times = DynamicLibrary.open('kernel32.dll').lookupFunction<
+    Int32 Function(Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>),
+    int Function(Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>)>('GetSystemTimes');
+
+({int busy, int total})? systemCpuTicks() {
+  if (PlatformInfo.isMacOS) {
+    final ticks = calloc<Uint32>(5);
+    try {
+      // HOST_CPU_LOAD_INFO counts user, system, idle and nice ticks.
+      ticks[4] = 4;
+      if (_statistics(_host, 3, ticks, ticks + 4) != 0 || ticks[4] != 4) return null;
+      final busy = ticks[0] + ticks[1] + ticks[3];
+      return (busy: busy, total: busy + ticks[2]);
+    } finally {
+      calloc.free(ticks);
+    }
+  }
+  if (PlatformInfo.isWindows) {
+    final ticks = calloc<Uint64>(3);
+    try {
+      if (_times(ticks, ticks + 1, ticks + 2) == 0) return null;
+      final total = ticks[1] + ticks[2]; // kernel time includes idle
+      return (busy: total - ticks[0], total: total);
+    } finally {
+      calloc.free(ticks);
+    }
+  }
+  if (PlatformInfo.isLinux) {
+    final line = File('/proc/stat').readAsStringSync().split('\n').first;
+    final fields = line.trim().split(RegExp(r'\s+')).skip(1).take(8).map(int.parse).toList();
+    final total = fields.fold<int>(0, (a, b) => a + b);
+    return (busy: total - fields[3] - fields[4], total: total);
+  }
+  return null;
+}

@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'ai/qwen.dart';
+import 'ai/summary_language.dart';
 import 'ai/summary_pacer.dart';
 import 'ai/summary_sync.dart';
 import 'ai/summary_prompt.dart';
 import 'chat_topics.dart' show topicFromSummary;
 import 'perf/profile.dart';
+import 'l10n/words.dart';
+import 'platform_info.dart';
 import 'sms.dart';
 
 export 'ai/summary_prompt.dart' show SummaryKind;
@@ -22,10 +25,10 @@ typedef AiLine = ({bool mine, String who, String text, int at});
 ///   app, on every phone, English only) and summaries by Gemini Nano where the phone has it (Summaries.kt).
 /// - On a Mac or an iPhone, both by Apple Intelligence's own model (macos/Runner/LocalAi.swift, macOS and iOS 26 on,
 ///   where Apple Intelligence is on).
-/// - Elsewhere (Windows, Linux, a browser, a device without one) nothing: [replies] and [summarize] answer null and
+/// - Without an available provider: [replies] and [summarize] answer null and
 ///   lib/plugins/replies.dart keeps to its own replies, worked out from the words.
 ///
-/// - Qwen runs locally via llama.cpp on supported devices. Summary quality can
+/// - Windows and Linux can use Qwen via llama.cpp. Summary quality can
 ///   override just the summarizer while replies keep their own selection.
 ///   SummarySync handles optional sharing of finished automatic summaries.
 ///
@@ -33,12 +36,30 @@ typedef AiLine = ({bool mine, String who, String text, int at});
 class LocalAi {
   LocalAi._() {
     Qwen.instance.selection.addListener(_replies.clear);
-    Qwen.instance.summarySelection.addListener(_summaries.clear);
+    Qwen.instance.summaryChanges.addListener(_summaries.clear);
   }
   static final LocalAi instance = LocalAi._();
 
   /// Stands in for the device in tests: each call by its method name and arguments.
   static Future<Object?> Function(String method, Map<String, Object?> args)? debugCalls;
+
+  static bool get appleDevice => PlatformInfo.isIOS || PlatformInfo.isMacOS;
+
+  static String get providerName {
+    final qwen = Qwen.instance;
+    if (qwen.usingOllama) return 'Qwen 3.5 · 27B · Ollama';
+    if (qwen.summaryModel != null) return qwen.summaryModel!.label;
+    if (appleDevice) return 'Apple Intelligence';
+    return PlatformInfo.isAndroid ? 'Gemini Nano' : 'On this device'.t;
+  }
+
+  // Android owns the SMS method channel. Both Apple apps install a desktop
+  // (remote SMS) transport, even when paired with an Android phone.
+  bool get _useApple => appleDevice && Sms.remote;
+
+  // Replies and automatic recaps can arrive together. Keep a single Apple
+  // generation in flight, rechecking stale requests when their turn arrives.
+  Future<void> _turn = Future.value();
 
   static const _apple = MethodChannel('ghost/local_ai');
 
@@ -69,6 +90,15 @@ class LocalAi {
     // A phone whose own model only sums up (Gemini Nano): the topic is drawn from its summary. (A Mac's or an iPhone's
     // Apple Intelligence is asked for it itself, below.)
     if (method == 'topic' && !Sms.remote) return _topicFromSummary(args);
+    if (_useApple && method != 'status') {
+      final next = _turn.then((_) => wanted?.call() == false ? Future<Object?>.value() : _profileSystem(method, args));
+      _turn = next.then<void>((_) {}, onError: (Object _) {});
+      return next;
+    }
+    return _profileSystem(method, args);
+  }
+
+  Future<Object?> _profileSystem(String method, Map<String, Object?> args) async {
     final native = method == 'summarize' ? ProfileSession.begin(ProfileTask.systemSummary) : null;
     Object? answer;
     try {
@@ -84,7 +114,7 @@ class LocalAi {
       // The Android phone's own channel.
       return switch (method) {
         'replies' => Sms.instance.smartReplies(args['messages'] as List),
-        'summarize' => Sms.instance.summarize(args['text'] as String),
+        'summarize' => _androidSummary(args),
         _ => Sms.instance.summaryStatus(),
       };
     }
@@ -103,9 +133,28 @@ class LocalAi {
     }
   }
 
+  // Gemini Nano's summarization API takes a transcript only. Translate
+  // its short result with installed phone packs, never fetching a model here.
+  Future<String?> _androidSummary(Map<String, Object?> args) async {
+    final answer = await Sms.instance.summarize(args['text'] as String);
+    final target = args['language'] as String?;
+    if (answer == null || target == null) return answer;
+    final result = await Sms.instance.translate(answer, to: target, fetch: false);
+    return switch (result['state']) {
+      'same' => answer,
+      'done' => result['text'] as String?,
+      _ => null,
+    };
+  }
+
+  Future<String?> review(String instructions, String text) async {
+    if (!appleDevice) return null;
+    return await _call('review', {'instructions': instructions, 'text': text}) as String?;
+  }
+
   Future<String?> _topicFromSummary(Map<String, Object?> args) async {
     final text = args['text'] as String;
-    final said = await _call('summarize', {'text': text, 'kind': 'conversation'}) as String?;
+    final said = await _call('summarize', {'text': text, 'kind': 'conversation', if (SummaryLanguage.code.isNotEmpty) 'language': SummaryLanguage.code}) as String?;
     return said == null ? null : topicFromSummary(said, text, earlier: (args['earlier'] as List).cast<String>());
   }
 
@@ -131,31 +180,41 @@ class LocalAi {
   /// Keep an independent answer for each use of the same transcript.
   Future<String?> summarize(String text, {SummaryKind kind = SummaryKind.conversation, bool refresh = false, ProfileTask task = ProfileTask.manual, bool Function()? wanted}) {
     if (text.trim().isEmpty || (kind.isRecap && !SummaryKind.hasContent(text))) return Future.value(null);
-    final key = '${kind.name}:$text';
+    final target = kind == SummaryKind.actions ? '' : SummaryLanguage.code;
+    bool current() => (kind == SummaryKind.actions || target == SummaryLanguage.code) && (wanted?.call() ?? true);
+    final key = '$target:${kind.name}:$text';
     if (refresh) _summaries.remove(key);
     Future<String?> local() {
       if (_summaries.containsKey(key)) ProfileSession.cacheHit();
-      return _keep(_summaries, key, () => _generate(text, kind, task, wanted));
+      return _keep(_summaries, key, () async {
+        final answer = await _generate(text, kind, task, current);
+        return current() ? answer : null;
+      });
     }
     final automatic = task == ProfileTask.unread || task == ProfileTask.dashboard || task == ProfileTask.map || task == ProfileTask.prefetch || task == ProfileTask.week;
     if (refresh || !automatic || _summaries.containsKey(key) || !SummarySync.instance.receiving) return local();
     // Keep network waiting out of the model queue. Manual work stays
     // responsive, and a remote answer never enters the local answer cache.
-    return _waitForDesktop(kind, text, wanted, local);
+    return _waitForDesktop(kind, text, current, local);
   }
 
   Future<String?> _waitForDesktop(SummaryKind kind, String text, bool Function()? wanted, Future<String?> Function() local) async {
     final span = ProfileSession.begin(ProfileTask.desktopWait);
     final answer = await SummarySync.instance.waitForDesktop(kind, text);
     span?.end(empty: answer == null);
-    if (answer != null) return answer;
     if (wanted?.call() == false) return null;
+    if (answer != null) return answer;
     return local();
   }
 
   Future<String?> _generate(String text, SummaryKind kind, ProfileTask task, bool Function()? wanted) =>
     SummaryPacer.instance.run(task, () async {
-      final r = await _call('summarize', {'text': text, 'kind': kind.name, if (kind.isRecap) 'instructions': kind.instructions(text)}, wanted: wanted);
+      final r = await _call('summarize', {
+        'text': text,
+        'kind': kind.name,
+        if (kind.isRecap) 'instructions': kind.instructions(text),
+        if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) 'language': SummaryLanguage.code,
+      }, wanted: wanted);
       if (kind.isRecap) return SummaryKind.clean(r as String?);
       final s = (r as String?)?.trim();
       return s == null || s.isEmpty ? null : s;
@@ -185,7 +244,9 @@ class LocalAi {
   Future<String?> topic(String text, {List<String> earlier = const []}) async {
     if (text.trim().isEmpty) return null;
     try {
-      final r = await _call('topic', {'text': text, 'earlier': earlier});
+      final target = SummaryLanguage.code;
+      final r = await _call('topic', {'text': text, 'earlier': earlier, if (target.isNotEmpty) 'language': target});
+      if (target != SummaryLanguage.code) return null;
       final s = (r as String?)?.trim();
       return s == null || s.isEmpty ? null : s;
     } catch (_) {
@@ -219,5 +280,6 @@ class LocalAi {
   void debugReset() {
     _clearAnswers();
     _here = null;
+    _turn = Future.value();
   }
 }

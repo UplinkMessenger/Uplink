@@ -18,6 +18,8 @@ class _Desktop extends Fake implements SmsCalls {}
 /// Nothing is fetched from Hugging Face: the model's address is stood in for by a server on this machine
 /// ([_ToHere]), which serves a few bytes that are not the model, so the SHA-256 check is seen to refuse them.
 void main() {
+  setUp(() => Qwen.debugInference = true);
+  tearDown(() => Qwen.debugInference = null);
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null; // Exercise the loopback model server below.
   late Directory dir;

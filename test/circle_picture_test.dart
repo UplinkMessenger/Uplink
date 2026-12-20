@@ -329,7 +329,7 @@ void main() {
       await tester.tap(_key('ask'));
     }
 
-    testWidgets('a Circle APNG uploads intact and animates even as a small rail icon unless motion is off', (tester) async {
+    testWidgets('a small Circle APNG stays still at rest and animates on interaction unless motion is off', (tester) async {
       final source = File('art/avatars/alpha-testers.apng');
       final original = source.readAsBytesSync();
       Uint8List? uploaded;
@@ -369,13 +369,15 @@ void main() {
         HeldFiles.release(url);
       });
       final sheet = await loadSheet(tester);
-      Future<void> showFace(bool reduced) => pumpScreen(tester, sheet, MediaQuery(
+      Future<void> showFace(bool reduced, {bool? playing}) => pumpScreen(tester, sheet, MediaQuery(
         data: MediaQueryData(disableAnimations: reduced),
-        child: Center(child: CircleFace.of(saved!, size: 44)),
+        child: Center(child: CircleFace.of(saved!, size: 44, playAnimation: playing)),
       ), AppState(), size: const Size(400, 400), platform: 'desktop');
       await showFace(false);
       final raw = find.descendant(of: find.byType(CircleFace), matching: find.byType(RawImage));
       final images = find.descendant(of: find.byType(CircleFace), matching: find.byType(Image));
+      expect(tester.widgetList<Image>(images).first.image, isA<MemoryImage>());
+      await showFace(false, playing: true);
       expect(tester.widgetList<Image>(images).first.image, isA<ResizeImage>());
       ui.Image? frame() => raw.evaluate().length == 1 ? tester.widget<RawImage>(raw).image : null;
       // Some codecs return a full-resolution animation even when given a target width.
@@ -383,7 +385,9 @@ void main() {
       expect(tester.getSize(raw), const Size.square(44));
       final first = frame();
       await until(tester, () => frame() != null && frame() != first, 'next frame');
-      await showFace(true);
+      await showFace(false, playing: false);
+      expect(tester.widgetList<Image>(images).first.image, isA<MemoryImage>());
+      await showFace(true, playing: true);
       expect(tester.widgetList<Image>(images).first.image, isA<MemoryImage>());
       await until(tester, () => frame()?.width == CircleFace.sharpTo(saved!.picture!), 'still preview');
     });

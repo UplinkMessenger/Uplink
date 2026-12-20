@@ -9,6 +9,7 @@ import '../platform_info.dart';
 import 'qwen_files_io.dart' if (dart.library.js_interop) 'qwen_files_web.dart' as files;
 import 'summary_pacer.dart';
 import 'summary_prompt.dart';
+import 'summary_language.dart';
 
 /// The fetch the model's own file is brought in by, for whatever else is fetched whole and believed only by its
 /// SHA-256 (the other networks' helpers, lib/inbox/helper_store.dart): into [path]`.part`, going on from what an
@@ -139,6 +140,8 @@ class Qwen extends ChangeNotifier {
   }
   static Future<bool> hasOllamaModel() => files.hasOllamaModel();
   ValueListenable<QwenModel?> get summarySelection => _summarySelection;
+  // All consumers must discard an old answer when either input changes.
+  late final Listenable summaryChanges = Listenable.merge([summarySelection, SummaryLanguage.changes]);
   QwenModel? get summaryModel => _summarySelection.value;
   bool get summaryReady => debugAsk != null || summaryModel != null;
 
@@ -197,24 +200,16 @@ class Qwen extends ChangeNotifier {
   Timer? _letGo;
   Future<void> _turn = Future.value();
 
-  /// Phones use the system provider even if an older version selected a GGUF.
-  static bool get deviceRunsIt => !PlatformInfo.isWeb && supportsInference(PlatformInfo.operatingSystem, PlatformInfo.operatingSystemVersion);
+  // Local AI chat owns a separate Ollama client. Apple's background features
+  // never select a downloaded weight, including on Macs with old choices.
+  @visibleForTesting
+  static bool? debugInference;
+  static bool get deviceRunsIt => debugInference ?? supportsInference(PlatformInfo.operatingSystem);
 
   @visibleForTesting
-  static bool supportsInference(String os, String version) =>
-      os == 'windows' || os == 'linux' || (os == 'macos' && macRunsIt(version));
+  static bool supportsInference(String os) => os == 'windows' || os == 'linux';
 
-  // Keep the delete controls for old Android downloads without selecting them.
-  static bool get canManageFiles => deviceRunsIt || PlatformInfo.isAndroid;
-
-  /// A Mac saying [version] of itself ("Version 14.5 (Build 23F79)") is macOS 13.3 or newer.
-  @visibleForTesting
-  static bool macRunsIt(String version) {
-    final m = RegExp(r'(\d+)\.(\d+)').firstMatch(version);
-    if (m == null) return false;
-    final major = int.parse(m[1]!), minor = int.parse(m[2]!);
-    return major > 13 || (major == 13 && minor >= 3);
-  }
+  static bool get canManageFiles => deviceRunsIt || PlatformInfo.isAndroid || PlatformInfo.isMacOS;
 
   /// Concurrent callers all wait for the same selection and file checks.
   Future<void> look() => _scan ??= _discover();
@@ -284,7 +279,7 @@ class Qwen extends ChangeNotifier {
   /// An explicit choice to reuse the copy managed by Local AI. Never pull a
   /// model automatically or remove Ollama files through the GGUF manager.
   Future<void> useOllamaForSummaries() => _manage(QwenModel.qwen35TwentySeven, () async {
-    if (!QwenModel.qwen35TwentySeven.supportedHere || !await hasOllamaModel()) return;
+    if (!deviceRunsIt || !QwenModel.qwen35TwentySeven.supportedHere || !await hasOllamaModel()) return;
     await files.selectFile(_directory!, _ollamaChoice, summaries: true);
     await _switchTo(active, summaries: QwenModel.qwen35TwentySeven, ollama: true);
   }, 'Couldn’t select Ollama');
@@ -376,10 +371,11 @@ class Qwen extends ChangeNotifier {
   Future<String?> summarize(String transcript, {SummaryKind kind = SummaryKind.conversation, bool Function()? wanted}) async {
     final message = kind == SummaryKind.message;
     final brief = summaryModel == QwenModel.qwen25 && kind == SummaryKind.tldr;
-    final said = await _ask(
-      brief ? SummaryKind.briefDashboard : kind.instructions(transcript) ?? (message
+    final instruction = brief ? SummaryKind.briefDashboard : kind.instructions(transcript) ?? (message
           ? 'Summarize the message below for me in one sentence of at most 25 words. Only use facts from the message. No preamble.'
-          : 'Summarize the chat below for me in one sentence of at most 25 words. Each line is "name: message". Lines starting "You:" are mine; everyone else is someone else. Say who said what by name, and say plainly if anyone asked me for something. Only use facts from the chat. No preamble.'),
+          : 'Summarize the chat below for me in one sentence of at most 25 words. Each line is "name: message". Lines starting "You:" are mine; everyone else is someone else. Say who said what by name, and say plainly if anyone asked me for something. Only use facts from the chat. No preamble.');
+    final said = await _ask(
+      kind.isRecap ? instruction : '$instruction Write in ${SummaryLanguage.output}.',
       '${message ? 'Message' : 'Chat'}:\n$transcript',
       recap: kind.isRecap,
       brief: brief,
@@ -415,7 +411,7 @@ class Qwen extends ChangeNotifier {
   Future<String?> topic(String transcript, {List<String> earlier = const []}) => _ask(
         'Name the topic of the chat below in one to three words, like a short heading (for example: New game, Sam\'s dog, Money). '
         '${earlier.isEmpty ? '' : 'Topics earlier in this chat: ${earlier.join(', ')}. If the chat below is about one of them, answer with that topic exactly. '}'
-        'Answer with the topic only, no punctuation.',
+        'Answer with the topic only, in ${SummaryLanguage.output}, no punctuation.',
         'Chat:\n$transcript',
       );
 
@@ -536,6 +532,7 @@ class Qwen extends ChangeNotifier {
   /// Puts it back as it was before anything was asked, for tests.
   @visibleForTesting
   void debugReset({QwenState state = QwenState.unsupported, int got = 0, QwenModel model = QwenModel.qwen25}) {
+    _turn = Future.value();
     _supported = state != QwenState.unsupported;
     _scan = _supported ? Future.value() : null;
     _installed.clear();

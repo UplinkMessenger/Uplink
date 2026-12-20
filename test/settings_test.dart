@@ -23,8 +23,23 @@ void main() {
   // Android is not there: every call is answered with nothing, as a phone that knows nothing would.
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null));
 
+  testWidgets('Messages sets the output language separately from the interface', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    await h.shoot(tester, const SettingsSectionScreen('conversations'), 'summary-language', size: const Size(390, 950), dir: '../build/settings');
+    final row = find.byKey(const ValueKey('summary-language'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('English').last);
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: row, matching: find.text('English')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Messages lists the three local models and lets you use another download', (tester) async {
-    if (!Qwen.deviceRunsIt) return;
+    Qwen.debugInference = true;
+    addTearDown(() => Qwen.debugInference = null);
     final h = await SpaceHarness.load(tester);
     final q = Qwen.instance;
     final dir = Directory.systemTemp.createTempSync('qwen-settings-');

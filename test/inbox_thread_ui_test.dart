@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat_map_data.dart';
 import 'package:ghost_messaging/chat_map_warmup.dart';
@@ -253,6 +254,33 @@ void main() {
       ChatTopics.instance.debugReset();
       LocalAi.instance.debugReset();
       Inbox.instance = null;
+    });
+
+    testWidgets('phone warms only visible cached history, never fetching or running in the background', (tester) async {
+      await networks.first.load('c');
+      networks.first.loads.clear();
+      warmup = ChatMapWarmup(phone: true)..start(app);
+      final front = AppSeen.front.value;
+      addTearDown(() {
+        warmup.dispose();
+        AppSeen.front.value = front;
+      });
+      AppSeen.front.value = true;
+      await tester.pump(const Duration(seconds: 4));
+      expect(prompts, isEmpty);
+      warmup.inboxInView('slack', 'c');
+      warmup.inboxInView('discord', 'c');
+      AppSeen.front.value = false;
+      await tester.pump(const Duration(seconds: 5));
+      expect(prompts, isEmpty);
+      AppSeen.front.value = true;
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      expect(prompts, isNotEmpty);
+      expect(prompts.join(), isNot(contains('discord')));
+      expect(networks.expand((n) => n.loads), isEmpty);
+      expect(networks.every((n) => n.reads == 0 && n.opens == 0), isTrue);
     });
 
     testWidgets('Discord and Slack preload distinct channel and reply summaries without reading chats', (tester) async {

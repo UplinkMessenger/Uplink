@@ -89,6 +89,7 @@ void main() {
     reply.complete('Private answer');
     await pending;
     await LocalAi.instance.summarize(chat);
+    ProfileSession.summaryEvent(SummaryEvent.savedMap);
     device.spent = const Duration(seconds: 2);
     device.mib = 170;
     now = epoch.add(const Duration(seconds: 2));
@@ -117,6 +118,7 @@ void main() {
     expect(data['appCpuPctOutsideSummaries'], 21);
     expect(data['rssMiB'], {'start': 150, 'peak': 170, 'end': 170});
     expect(data['summaryCacheHits'], 1);
+    expect(data['summaryEvents'], {'savedMap': 1});
     expect(data['frames'], 2);
     expect(data['overBudget'], 1);
     expect(data['frameMs_p50_p95_p99_max']['build'], [4, 10, 10, 10]);

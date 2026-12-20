@@ -6,6 +6,8 @@ import 'package:ghost_messaging/local_ai.dart';
 /// (lib/local_ai.dart) goes to it once it is here. The model itself is stood in for by [Qwen.debugAsk]; it was tried
 /// for real by hand (see lib/ai/qwen.dart).
 void main() {
+  setUp(() => Qwen.debugInference = true);
+  tearDown(() => Qwen.debugInference = null);
   final asked = <({String system, String user, bool json})>[];
   setUp(() {
     asked.clear();
@@ -147,13 +149,5 @@ void main() {
     final error = StateError('model requires 18.4 GiB but only 17.3 GiB are available. Sensitive prompt');
     expect(Qwen.failureMessage(error, ollama: true), contains('smaller model'));
     expect(Qwen.failureMessage(error, ollama: true), isNot(contains('Sensitive')));
-  });
-
-  test('a Mac older than macOS 13.3 is not offered it', () {
-    expect(Qwen.macRunsIt('Version 12.7.6 (Build 21H1320)'), isFalse);
-    expect(Qwen.macRunsIt('Version 13.2.1 (Build 22D68)'), isFalse);
-    expect(Qwen.macRunsIt('Version 13.3 (Build 22E252)'), isTrue);
-    expect(Qwen.macRunsIt('Version 26.1 (Build 25B78)'), isTrue);
-    expect(Qwen.macRunsIt('unknown'), isFalse);
   });
 }

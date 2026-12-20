@@ -5,7 +5,7 @@
 // The automod stands on its own; this only advises. Its answer is one of [AutomodAiCall]'s, with a reason, shown beside
 // a held message in the review list. Where a space's rules say `act`, a moderator's device that has a model lets
 // through what it calls fine; it never takes anything away, so what the automod blocked stays out of sight unless a
-// person says otherwise. The model runs where the moderator is: the app's own Qwen (lib/ai/qwen.dart), or any server
+// person says otherwise. Apple devices use Apple Intelligence. Other desktops use Qwen or a server
 // on this computer that speaks OpenAI's chat completions (Ollama, llama.cpp's llama-server, LM Studio). Nothing leaves
 // the computer: a server elsewhere is refused.
 import 'dart:async';
@@ -15,6 +15,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../ai/qwen.dart';
+import '../local_ai.dart';
 import '../voice/hangout.dart';
 import 'automod.dart';
 
@@ -84,6 +85,15 @@ abstract class AutomodReviewer {
 }
 
 /// The app's own model, where this device has it downloaded (Settings › AI).
+class AppleReviewer implements AutomodReviewer {
+  const AppleReviewer();
+  @override
+  String get label => 'Apple Intelligence';
+  @override
+  Future<AutomodAiReview?> review(String text, AutomodVerdict v) async => automodAiRead(
+      await LocalAi.instance.review(automodAiQuestion, automodAiPrompt(text, v)));
+}
+
 class QwenReviewer implements AutomodReviewer {
   const QwenReviewer();
   @override
@@ -173,7 +183,8 @@ class AutomodAssistant extends ChangeNotifier {
   /// Asks nothing, the app's own model, or a server on this computer ([url] and [model]); a server elsewhere is refused.
   bool choose(String kind, {Uri? url, String? model}) {
     final set = _set;
-    if (set == null || !const {'off', 'qwen', 'server'}.contains(kind)) return false;
+    if (set == null || !const {'off', 'apple', 'qwen', 'server'}.contains(kind)) return false;
+    if (kind != 'off' && (kind == 'apple') != LocalAi.appleDevice) return false;
     if (kind == 'server' && (url == null || !LocalServerReviewer.local(url) || (model ?? '').isEmpty)) return false;
     set('automod_ai', kind);
     if (url != null) set('automod_ai_url', '$url');
@@ -185,6 +196,8 @@ class AutomodAssistant extends ChangeNotifier {
 
   /// The model asked; null where none is chosen, or the one chosen isn't on this device.
   AutomodReviewer? get reviewer => switch (kind) {
+        // Preserve opt-in across upgrades without starting a legacy local server.
+        'apple' || 'qwen' || 'server' when LocalAi.appleDevice => const AppleReviewer(),
         'qwen' when Qwen.deviceRunsIt => const QwenReviewer(),
         'server' when model.isNotEmpty && LocalServerReviewer.local(server) => LocalServerReviewer(server, model),
         _ => null,

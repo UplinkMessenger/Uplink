@@ -1,12 +1,16 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 import 'ai/qwen.dart';
+import 'ai/summary_language.dart';
 import 'ai/summary_pacer.dart';
 import 'ai/summary_sync.dart';
+import 'app_seen.dart';
 import 'app_state.dart';
+import 'platform_info.dart';
 import 'friends/buddies.dart' show Buddies;
 import 'local_ai.dart';
 import 'perf/profile.dart';
@@ -33,14 +37,24 @@ class Summaries extends ChangeNotifier {
 
   /// Each conversation's summary and the time of the newest text it was made for (milliseconds); a null text is
   /// one tried and not worth making, so it is not tried again for the same texts.
-  final Map<int, ({int at, String? text})> _made = {};
+  final Map<int, ({int at, String? text, String? digest})> _made = {};
   // The desktop may use a different thread ID. Match the actual unread
   // run once per change and keep imported answers out of the local cache.
+  // Retry only when the row is requested again, never from a background timer.
+  final _retry = <int, ({int at, DateTime after, int seconds})>{};
+  void _failed(int thread, int at) {
+    ProfileSession.summaryEvent(SummaryEvent.unreadFailure);
+    final previous = _retry[thread];
+    final delay = previous?.at == at ? (previous!.seconds * 2).clamp(30, 300) : 30;
+    _retry[thread] = (at: at, after: clock.now().add(Duration(seconds: delay)), seconds: delay);
+    if (_retry.length > 256) _retry.remove(_retry.keys.first);
+  }
+
   final _inputs = <int, ({int at, String? key})>{};
 
   /// The conversations waiting for a summary, and their ids, so none waits twice. One is made at a time.
   final Queue<Conversation> _queue = Queue();
-  final Set<int> _queued = {};
+  final _queued = <int, Conversation>{};
   bool _working = false;
 
   /// The fewest unread texts in a row that are summed up, and the length of one text alone that is.
@@ -62,16 +76,26 @@ class Summaries extends ChangeNotifier {
   Future<void> start(AppState app) async {
     if (_app != app) {
       _inputs.clear();
+      _retry.clear();
+      _queue.clear();
+      _queued.clear();
       _made.clear();
     }
     _app = app;
+    SummaryLanguage.bind(app);
     SummaryPacer.instance.paced = () => app.flag(SummaryPacer.key, fallback: true);
     if (!_heard) {
       _heard = true;
+      if (PlatformInfo.isAndroid || PlatformInfo.isIOS) {
+        AppSeen.front.addListener(() {
+          if (AppSeen.front.value) notifyListeners();
+        });
+      }
       SummarySync.instance.addListener(notifyListeners);
-      Qwen.instance.summarySelection.addListener(() {
+      Qwen.instance.summaryChanges.addListener(() {
         _made.clear();
         _inputs.clear();
+        _retry.clear();
         _queue.clear();
         _queued.clear();
         status = Qwen.instance.summaryReady ? 'available' : 'unknown';
@@ -111,24 +135,34 @@ class Summaries extends ChangeNotifier {
   }
 
   /// Keep one answer per conversation. Only reuse it with the same model.
-  /// The system model retains the original timestamp-only format.
-  String get _prefix => Qwen.instance.summaryModel == null ? '' : '${Qwen.instance.summaryModel!.name}@';
+  /// Legacy system answers have only the timestamp and text.
+  String get _prefix {
+    final target = SummaryLanguage.code;
+    final model = Qwen.instance.summaryModel;
+    return '${target.isEmpty ? '' : '$target@'}${model == null ? '' : '${model.name}@'}';
+  }
 
-  ({int at, String? text})? _kept(AppState app, int thread) {
+  ({int at, String? text, String? digest})? _kept(AppState app, int thread) {
     final raw = app.choice('summary_$thread', '');
     final tab = raw.indexOf('\t');
     final prefix = _prefix;
     if (tab <= prefix.length || !raw.startsWith(prefix)) return null;
     final at = int.tryParse(raw.substring(prefix.length, tab));
     if (at == null) return null;
-    final text = raw.substring(tab + 1);
-    return _made[thread] = (at: at, text: text.isEmpty ? null : text);
+    final entry = raw.substring(tab + 1);
+    // Legacy empty entries could be failed generations. Don't make them permanent.
+    if (entry.isEmpty) return null;
+    final tagged = entry.length > 65 && entry[64] == '\t' &&
+        RegExp(r'^[a-f0-9]{64}$').hasMatch(entry.substring(0, 64));
+    ProfileSession.summaryEvent(SummaryEvent.savedUnread);
+    return _made[thread] = (at: at, text: tagged ? entry.substring(65) : entry,
+        digest: tagged ? entry.substring(0, 64) : null);
   }
 
   /// [c] is on the screen: its summary is made, in turn, where it has none for its newest text.
   void want(Conversation c) {
     final app = _app;
-    if (app == null || !c.unread || ignored(c) || !chosen(app)) return;
+    if (app == null || !c.unread || ignored(c) || !chosen(app) || !SummaryPacer.instance.mayRunAutomatic) return;
     final sync = SummarySync.instance;
     final local = status == 'available';
     if (!local && !sync.hasReceived) return;
@@ -136,7 +170,10 @@ class Summaries extends ChangeNotifier {
     final made = _made[c.id] ?? _kept(app, c.id);
     final needsInput = (sync.hasReceived || sync.sending) && _inputs[c.id]?.at != at;
     if (!needsInput && (!local || made?.at == at || _desktop(c.id, at) != null)) return;
-    if (!_queued.add(c.id)) return;
+    final retry = _retry[c.id];
+    if (retry?.at == at && clock.now().isBefore(retry!.after)) return;
+    if (_queued[c.id]?.date == c.date) return;
+    _queued[c.id] = c;
     _queue.add(c);
     unawaited(_work());
   }
@@ -148,43 +185,79 @@ class Summaries extends ChangeNotifier {
     try {
       while (_queue.isNotEmpty) {
         final c = _queue.removeFirst();
-        final app = _app;
-        final prefix = _prefix;
-        final at = c.date.millisecondsSinceEpoch;
-        final lines = await _read(c);
-        _queued.remove(c.id);
-        if (app == null || app != _app || prefix != _prefix || ignored(c) || !chosen(app)) continue;
-        final sync = SummarySync.instance;
-        // The first desktop result can arrive while this very request waits.
-        if (sync.receiving || sync.sending) {
-          _inputs[c.id] = (at: at, key: lines == null ? null : SummarySync.key(SummaryKind.conversation, lines));
-          if (_desktop(c.id, at) != null) {
-            notifyListeners();
+        bool current() => identical(_queued[c.id], c);
+        if (!current()) continue;
+        try {
+          final app = _app;
+          final prefix = _prefix;
+          final at = c.date.millisecondsSinceEpoch;
+          if (!SummaryPacer.instance.mayRunAutomatic) continue;
+          final read = await _read(c);
+          if (!current() || app == null || app != _app || prefix != _prefix || ignored(c) || !chosen(app)) continue;
+          if (read == null) {
+            _failed(c.id, at);
             continue;
           }
+          final lines = read.lines;
+          final digest = lines == null ? null : SummarySync.key(SummaryKind.conversation, lines);
+          final sync = SummarySync.instance;
+          // The first desktop result can arrive while this very request waits.
+          if (sync.receiving || sync.sending) {
+            _inputs[c.id] = (at: at, key: digest);
+            if (_desktop(c.id, at) != null) {
+              ProfileSession.summaryEvent(SummaryEvent.desktopMatch);
+              notifyListeners();
+              continue;
+            }
+          }
+          // Reading the transcript for desktop matching is not a cache miss.
+          final saved = _made[c.id] ?? _kept(app, c.id);
+          if (saved != null && saved.at == at && (saved.digest == null || saved.digest == digest)) {
+            if (lines != null) sync.publish(SummaryKind.conversation, lines, saved.text);
+            continue;
+          }
+          if (saved?.at == at) {
+            _made.remove(c.id);
+            app.keep('summary_${c.id}', '');
+            notifyListeners();
+          }
+          if (status != 'available') continue;
+          if (lines == null) {
+            ProfileSession.summaryEvent(SummaryEvent.shortInput);
+            // Too little text. Skip in memory without persisting a provider failure.
+            _made[c.id] = (at: at, text: null, digest: null);
+            _retry.remove(c.id);
+            continue;
+          }
+          bool wanted() => current() && app == _app && prefix == _prefix && !ignored(c) && chosen(app) && _desktop(c.id, at) == null;
+          final text = await LocalAi.instance.summarize(lines, task: ProfileTask.unread, wanted: wanted);
+          if (!wanted()) continue;
+          if (text == null || text.trim().isEmpty) {
+            _failed(c.id, at);
+            continue;
+          }
+          _retry.remove(c.id);
+          _made[c.id] = (at: at, text: text, digest: digest);
+          app.keep('summary_${c.id}', '$prefix$at\t$digest\t$text');
+          sync.publish(SummaryKind.conversation, lines, text);
+          notifyListeners();
+        } finally {
+          if (current()) _queued.remove(c.id);
         }
-        if (status != 'available') continue;
-        bool wanted() => app == _app && prefix == _prefix && !ignored(c) && chosen(app) && _desktop(c.id, at) == null;
-        final text = lines == null ? null : await LocalAi.instance.summarize(lines, task: ProfileTask.unread, wanted: wanted);
-        if (!wanted()) continue;
-        _made[c.id] = (at: at, text: text);
-        app.keep('summary_${c.id}', '$prefix$at\t${text ?? ''}');
-        if (lines != null) sync.publish(SummaryKind.conversation, lines, text);
-        if (text != null) notifyListeners();
       }
     } finally {
       _working = false;
     }
   }
 
-  Future<String?> _read(Conversation c) async {
+  Future<({String? lines})?> _read(Conversation c) async {
     final List<Message> recent;
     try {
       recent = await Sms.instance.messages(c.id, limit: most);
     } catch (_) {
       return null;
     }
-    return conversationFor(recent, c.people);
+    return (lines: conversationFor(recent, c.people));
   }
 
   /// The unread run of [recent] (newest first, as the phone gives them: the texts since the person last wrote, among

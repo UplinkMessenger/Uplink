@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
@@ -132,7 +133,7 @@ class RailTopic {
 class ChatTopics extends ChangeNotifier {
   ChatTopics._() {
     SummarySync.instance.addListener(_syncChanged);
-    Qwen.instance.summarySelection.addListener(() {
+    Qwen.instance.summaryChanges.addListener(() {
       _soon?.cancel();
       _soon = null;
       // In-flight answers are discarded by the identity check in _work.
@@ -528,7 +529,7 @@ class ChatTopics extends ChangeNotifier {
     n.restore(app, chat, recent);
     n.waiting = [
       for (final c in recent.reversed)
-        if (canGenerate && c.worthSummarizing && !n.answers.containsKey(c.key) && _desktopAnswer(c) == null) c,
+        if (canGenerate && c.worthSummarizing && n.needsAnswer(c.key) && _desktopAnswer(c) == null) c,
     ];
     if (n.waiting.isEmpty) return;
     _schedule();
@@ -551,7 +552,7 @@ class ChatTopics extends ChangeNotifier {
     n.warmKeys = {for (final c in recent) c.key};
     n.prune();
     n.restore(app, chat, recent);
-    n.background = [for (final c in recent) if (!n.answers.containsKey(c.key) && !n.keys.contains(c.key)) c];
+    n.background = [for (final c in recent) if (n.needsAnswer(c.key) && !n.keys.contains(c.key)) c];
     if (n.background.isNotEmpty) _schedule();
   }
 
@@ -582,12 +583,21 @@ class ChatTopics extends ChangeNotifier {
           n.background = const [];
           continue;
         }
-        if (!canGenerate || n.answers.containsKey(c.key) || _desktopAnswer(c) != null) continue;
+        if (!canGenerate || !n.needsAnswer(c.key) || _desktopAnswer(c) != null) continue;
         bool wanted() => canGenerate && _chats[entry.key] == n && _desktopAnswer(c) == null &&
             (n.keys.contains(c.key) || (background && n.warmKeys.contains(c.key) && n.allowed?.call() == true));
-        final name = recap(await LocalAi.instance.summarize(c.lines, kind: SummaryKind.chatMap,
-            task: background ? ProfileTask.prefetch : ProfileTask.map, wanted: wanted), c.lines);
+        final response = await LocalAi.instance.summarize(c.lines, kind: SummaryKind.chatMap,
+            task: background ? ProfileTask.prefetch : ProfileTask.map, wanted: wanted);
         if (!wanted()) continue;
+        if (response == null) {
+          ProfileSession.summaryEvent(SummaryEvent.mapFailure);
+          n.retryAfter[c.key] = clock.now().add(const Duration(minutes: 1));
+          continue;
+        }
+        n.retryAfter.remove(c.key);
+        // Keep intentional quality rejections in memory. A temporary provider
+        // failure can be retried when this section next appears after cooldown.
+        final name = recap(response, c.lines);
         n.answers[c.key] = name;
         SummarySync.instance.publish(SummaryKind.chatMap, c.lines, name);
         final app = n.app;
@@ -620,6 +630,7 @@ class _Named {
       if (!c.worthSummarizing || answers.containsKey(c.key)) continue;
       final saved = ChatMapStore.summary(state, chat, c.lines);
       if (saved != null) {
+        ProfileSession.summaryEvent(SummaryEvent.savedMap);
         answers[c.key] = saved;
         SummarySync.instance.publish(SummaryKind.chatMap, c.lines, saved);
       }
@@ -628,7 +639,19 @@ class _Named {
 
   final Map<String, String?> answers = {};
 
-  void prune() => answers.removeWhere((key, _) => !keys.contains(key) && !warmKeys.contains(key));
+  final retryAfter = <String, DateTime>{};
+
+  bool needsAnswer(String key) {
+    if (answers.containsKey(key)) return false;
+    final after = retryAfter[key];
+    return after == null || !clock.now().isBefore(after);
+  }
+
+  void prune() {
+    bool unused(String key, Object? _) => !keys.contains(key) && !warmKeys.contains(key);
+    answers.removeWhere(unused);
+    retryAfter.removeWhere(unused);
+  }
 
   Set<String> keys = {};
   Set<String> warmKeys = const {};

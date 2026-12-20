@@ -16,7 +16,7 @@ import '../platform_info.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../sms.dart';
+import '../local_ai.dart';
 import 'recorder.dart';
 
 /// One line someone said.
@@ -147,10 +147,10 @@ class CallScribe extends ChangeNotifier {
         notifyListeners();
       }
       final lines = mergeLines(per);
-      // Only the Android phone has a summary model of its own.
+      // Newly transcribed calls use the same on-device language as message recaps.
       String? summary;
-      if (lines.isNotEmpty && !kIsWeb && PlatformInfo.isAndroid) {
-        summary = await Sms.instance.summarize([for (final l in lines) '${l.who}: ${l.text}'].join('\n'));
+      if (lines.isNotEmpty && (PlatformInfo.isAndroid || LocalAi.appleDevice)) {
+        summary = await LocalAi.instance.summarize([for (final l in lines) '${l.who}: ${l.text}'].join('\n'));
       }
       final t = Transcript(lines: lines, summary: summary);
       _file(r, 'transcript.json').writeAsStringSync(jsonEncode(t.toJson()));

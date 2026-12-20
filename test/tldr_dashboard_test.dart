@@ -23,6 +23,7 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/perf/profile.dart' show ProfileTask;
 import 'package:ghost_messaging/mentions.dart' show Mention;
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
@@ -411,6 +412,8 @@ void main() {
       await tester.tap(button);
       await settle(tester);
       expect(phone.lots.length, reads);
+      await tester.tap(find.text('Weekly catch-up'));
+      await settle(tester);
       await tester.tap(details);
       await settle(tester);
       final badge = find.descendant(of: find.byKey(const ValueKey('week-model')), matching: find.byType(AppIcon));
@@ -427,7 +430,7 @@ void main() {
       await settle(tester);
       expect(panel, findsNothing);
       final progress = find.descendant(of: button, matching: find.byType(TldrSummingCard));
-      expect(tester.widget<TldrSummingCard>(progress).words, 'Weekly catch-up');
+      expect(tester.widget<TldrSummingCard>(progress).words, 'Summarizing with ${LocalAi.providerName}');
       expect(tester.widget<TldrSummingCard>(progress).count, isNotNull);
       expect(width - tester.getRect(button).right, closeTo(width > 400 ? 40 : 16, .01));
       (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/progress-$width.png');
@@ -1525,6 +1528,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a chat map alone shows CPU waiting and the active provider without starting a weekly scan', (tester) async {
+    LocalAi.debugCalls = (method, args) async => method == 'status' ? 'unavailable' : null;
+    await open(tester, choices: {tldrChoice: 'on'});
+    final queue = SummaryPacer.instance;
+    var busy = true;
+    queue.cpuDelay = () => busy ? const Duration(seconds: 8) : null;
+    addTearDown(() => queue.cpuDelay = null);
+    final held = Completer<String?>();
+    final request = queue.run(ProfileTask.prefetch, () => held.future);
+    await tester.pump();
+    await tester.pump();
+    final progress = find.byKey(const ValueKey('tldr-ai-thinking'));
+    expect(tester.widget<TldrSummingCard>(progress).words, 'Waiting for lower CPU use');
+    expect(tester.widget<TldrSummingCard>(progress).count, 'Chat map');
+    busy = false;
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pump();
+    expect(tester.widget<TldrSummingCard>(progress).words, 'Summarizing with ${LocalAi.providerName}');
+    await tester.tap(find.byKey(const ValueKey('tldr-week')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('week-inspector')), findsNothing);
+    expect(find.text('Start weekly catch-up'), findsOneWidget);
+    held.complete('A short summary.');
+    await tester.pump();
+    expect(await request, 'A short summary.');
+    await tester.pump();
+    expect(progress, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the header button shows progress in place and opens the inspector while running', (tester) async {
     final hold = <Completer<String?>>[];
     LocalAi.debugCalls = (method, args) async {
@@ -1571,7 +1604,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('week-back')));
     await settle(tester);
-    expect(tester.widget<TldrSummingCard>(progress).words, 'Summarizing on this device');
+    expect(tester.widget<TldrSummingCard>(progress).words, 'Summarizing with ${LocalAi.providerName}');
 
     // Let the remaining daily summaries finish.
     LocalAi.debugCalls = (method, args) async => method == 'status' ? 'available' : null;
@@ -1608,7 +1641,7 @@ void main() {
       expect(barFinder, findsOneWidget);
       final pane = tester.getRect(_dashboard);
       final bar = tester.getRect(barFinder);
-      final words = tester.getRect(find.textContaining(RegExp(r'^Summarizing on this device')));
+      final words = tester.getRect(find.textContaining(RegExp(r'^Summarizing with ')));
       expect(bar.top, greaterThanOrEqualTo(pane.top + status), reason: 'the card clear of the wifi and battery, the page\'s ground behind them');
       expect(words.top, greaterThanOrEqualTo(pane.top + status), reason: 'its words clear of the wifi and battery');
       final icon = tester.getRect(find.descendant(of: barFinder, matching: find.byType(AppIcon)));

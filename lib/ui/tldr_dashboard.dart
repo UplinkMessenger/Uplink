@@ -12,6 +12,7 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import 'interaction_motion.dart';
 import '../ai/qwen.dart';
+import '../ai/summary_pacer.dart';
 import '../ai/summary_sync.dart';
 import '../ai/tldr_cache.dart';
 import '../app_state.dart';
@@ -128,16 +129,10 @@ class _TldrDashboardState extends State<TldrDashboard> {
   void _progress() {
     final week = _week;
     final needsScan = week == null || (!week.running && week.until.isBefore((widget.clock ?? DateTime.now)().subtract(const Duration(days: 1))));
-    if (!needsScan) {
-      unawaited(_showWeek());
-      return;
-    }
-    // Inspecting the daily queue must never start seven days of inference.
-    final thinking = _day?.thinking;
-    showChoices(context, title: thinking == null ? 'Daily brief'.t :
-        'Summarizing on this device · {done} of {of}'.tf({'done': thinking.done + 1, 'of': thinking.of}), choices: [
-      Choice('Start weekly catch-up'.t, Lucide.calendarDays, () {
-        if (mounted) unawaited(_showWeek(scan: true));
+    // Checking background work must never start an unrelated weekly scan.
+    showChoices(context, title: 'Summary progress'.t, header: _SummaryStatus(day: _day, week: week), choices: [
+      Choice(needsScan ? 'Start weekly catch-up'.t : 'Weekly catch-up'.t, Lucide.calendarDays, () {
+        if (mounted) unawaited(_showWeek(scan: needsScan));
       }),
       Choice('Close'.t, Lucide.x, () {}),
     ]);
@@ -1289,6 +1284,62 @@ void openTldrCard(BuildContext context, TldrCard c, {String? write}) {
   }
 }
 
+String _summaryStatus(SummaryActivity activity) {
+  if (activity.waitingForCpu) return 'Waiting for lower CPU use'.t;
+  if (activity.resting) return 'Between summaries'.t;
+  return 'Summarizing with {model}'.tf({'model': LocalAi.providerName});
+}
+
+String _taskName(ProfileTask? task) => switch (task) {
+  ProfileTask.map || ProfileTask.prefetch => 'Chat map'.t,
+  ProfileTask.week => 'Weekly catch-up'.t,
+  ProfileTask.unread => 'Unread messages'.t,
+  ProfileTask.dashboard => 'Daily brief'.t,
+  ProfileTask.trial => 'Benchmark'.t,
+  _ => 'Summarize'.t,
+};
+
+/// A live snapshot of the shared queue. Daily counts are conversations,
+/// weekly counts are messages and the queue counts only submitted jobs.
+class _SummaryStatus extends StatelessWidget {
+  const _SummaryStatus({required this.day, required this.week});
+  final TldrDay? day;
+  final TldrWeek? week;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final activity = SummaryPacer.instance.activity;
+    return ListenableBuilder(
+      listenable: Listenable.merge([activity, day, week]),
+      builder: (context, _) {
+        final state = activity.value;
+        final daily = day?.thinking;
+        final scan = week;
+        final lines = [
+          if (state.task != null) _taskName(state.task),
+          if (state.queued > 0) '{n} queued'.tf({'n': state.queued}),
+        ];
+        return Padding(
+          padding: EdgeInsets.all(t.space(3)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(state.task == null ? LocalAi.providerName : _summaryStatus(state),
+                style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
+            for (final line in [
+              if (lines.isNotEmpty) lines.join(' · '),
+              if (daily != null) ['Daily brief'.t, '{n} of {total}'.tf({'n': daily.done, 'total': daily.of})].join(' · '),
+              if (scan != null && scan.running) ['Weekly catch-up'.t, '{n} of {total}'.tf({'n': scan.summarized, 'total': scan.total})].join(' · '),
+              if (SummaryPacer.instance.cpuDelay != null) 'Automatic summaries wait for low CPU use on this computer.'.t,
+            ])
+              Padding(padding: EdgeInsets.only(top: t.space(1)),
+                  child: Text(line, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2')))),
+          ]),
+        );
+      },
+    );
+  }
+}
+
 /// The day counts conversations. A weekly scan can continue after the inspector
 /// closes, and counts messages instead. Community dashboards only show the day.
 class _SummaryProgress extends StatelessWidget {
@@ -1301,7 +1352,7 @@ class _SummaryProgress extends StatelessWidget {
   Widget build(BuildContext context) {
     final visible = TickerMode.valuesOf(context).enabled && Summaries.chosen(day.app);
     return ListenableBuilder(
-      listenable: Listenable.merge(visible ? [week] : const []),
+      listenable: Listenable.merge(visible ? [week, SummaryPacer.instance.activity] : const []),
       builder: (context, _) {
         // The header already listens to the day. Keep the pressable mounted as
         // its content changes so keyboard focus stays on the same control.
@@ -1310,17 +1361,17 @@ class _SummaryProgress extends StatelessWidget {
         final action = 'View summary progress'.t;
         String? words, count;
         double share = 0;
-        if (thinking != null) {
-          // A pending first answer can be waiting for a desktop result or the
-          // shared queue. Zero completions do not mean the model is loading.
-          final parts = 'Summarizing on this device · {done} of {of}'.tf({
-            'done': thinking.done + 1, 'of': thinking.of,
-          }).split(' · ');
-          words = parts.first;
-          if (parts.length > 1) count = parts.last;
+        final activity = SummaryPacer.instance.activity.value;
+        final task = visible ? activity.task : null;
+        if (task != null) words = _summaryStatus(activity);
+        if (task == ProfileTask.prefetch || task == ProfileTask.map || task == ProfileTask.unread || task == ProfileTask.manual || task == ProfileTask.trial) {
+          count = _taskName(task);
+        } else if (thinking != null && task != ProfileTask.week) {
+          words ??= 'Daily brief'.t;
+          count = '{n} of {total}'.tf({'n': thinking.done + 1, 'total': thinking.of});
           share = thinking.done / thinking.of;
         } else if (visible && scan != null && scan.running) {
-          words = 'Weekly catch-up'.t;
+          words ??= 'Weekly catch-up'.t;
           final total = scan.collecting ? 0 : scan.total;
           if (total > 0) {
             final done = scan.summarized;
@@ -1328,7 +1379,6 @@ class _SummaryProgress extends StatelessWidget {
             share = done / total;
           }
         }
-
         final label = words;
         Widget face(BuildContext context, PressState state) {
           final ink = _accent(context.tokens, TldrKind.circle);
@@ -1415,7 +1465,7 @@ class _TldrSummingCardState extends State<TldrSummingCard> with SingleTickerProv
         child: CustomPaint(
           foregroundPainter: _Rim(run: _run, ink: ink, rule: t.color('app-rule'), corner: corner, rtl: rtl),
           child: Container(
-            width: 268,
+            width: 320,
             constraints: const BoxConstraints(minHeight: 36),
             decoration: BoxDecoration(
               color: ink.withValues(alpha: widget.highlighted ? .16 : .08),
@@ -1435,7 +1485,7 @@ class _TldrSummingCardState extends State<TldrSummingCard> with SingleTickerProv
                 Expanded(
                   child: AnimatedBuilder(
                     animation: _run,
-                    child: Text(widget.words, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+                    child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(widget.words, maxLines: 1, style: style)),
                     builder: (context, child) => ShaderMask(
                       blendMode: BlendMode.srcIn,
                       shaderCallback: (box) => _light(box, _run.value, rtl, [ink, ink, t.color('app-ink'), ink, ink]),

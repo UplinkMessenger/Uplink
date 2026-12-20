@@ -7,7 +7,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'ai/qwen.dart';
+import 'ai/summary_pacer.dart';
+import 'perf/profile.dart';
 import 'app_state.dart';
+import 'app_seen.dart';
+import 'platform_info.dart';
 import 'chat_map_data.dart';
 import 'chat_topics.dart';
 import 'claude/claude_network.dart' show ClaudeNetwork;
@@ -29,7 +33,8 @@ import 'voice/hangout.dart' show HangoutMessage;
 import 'voice/voice.dart' show VoiceChannel;
 
 class ChatMapWarmup {
-  ChatMapWarmup();
+  ChatMapWarmup({bool? phone}) : _phone = phone ?? (PlatformInfo.isAndroid || PlatformInfo.isIOS);
+  final bool _phone;
   static final instance = ChatMapWarmup();
 
   AppState? _app;
@@ -53,6 +58,10 @@ class ChatMapWarmup {
     if (identical(_app, app)) return;
     if (_app != null) dispose();
     _app = app;
+    if (_phone) {
+      AppSeen.follow();
+      AppSeen.front.addListener(_settings);
+    }
     // MergedChats also forwards Inbox changes and changes to linked accounts.
     _changes = Listenable.merge([MergedChats.instance, ...ClaudeNetwork.visible, Voice.instance, Snoozed.instance])
       ..addListener(_schedule);
@@ -60,16 +69,17 @@ class ChatMapWarmup {
     Buddies.instance.addListener(_friendsChanged);
     app.addListener(_settings);
     Summaries.instance.addListener(_settings);
-    Qwen.instance.summarySelection.addListener(_resetModel);
+    Qwen.instance.summaryChanges.addListener(_resetModel);
     _settings();
   }
 
   void dispose() {
+    if (_phone) AppSeen.front.removeListener(_settings);
     _changes?.removeListener(_schedule);
     Buddies.instance.removeListener(_friendsChanged);
     _app?.removeListener(_settings);
     Summaries.instance.removeListener(_settings);
-    Qwen.instance.summarySelection.removeListener(_resetModel);
+    Qwen.instance.summaryChanges.removeListener(_resetModel);
     _enabled = false;
     _app = null;
     _texts = const [];
@@ -108,7 +118,7 @@ class ChatMapWarmup {
 
   void _settings() {
     final app = _app;
-    final enabled = app != null && ChatTopics.canGenerate && Summaries.chosen(app) && Summaries.mapChosen(app);
+    final enabled = (!_phone || AppSeen.front.value) && app != null && ChatTopics.canGenerate && Summaries.chosen(app) && Summaries.mapChosen(app);
     if (enabled == _enabled) return;
     _enabled = enabled;
     _cancel();
@@ -143,6 +153,7 @@ class ChatMapWarmup {
 
   /// Slack and Discord also list joined channels with no local chat yet.
   void workspace(InboxNetwork network, String id, List<WorkspaceChannel> channels) {
+    if (_phone) return;
     final recent = channels.where((c) => c.member && !c.archived && !c.muted).toList()
       ..sort((a, b) => (b.last?.millisecondsSinceEpoch ?? 0).compareTo(a.last?.millisecondsSinceEpoch ?? 0));
     _joined[network.id] = (id, recent.take(8).toList());
@@ -153,6 +164,15 @@ class ChatMapWarmup {
     if (!_enabled) return;
     _timer ??= Timer(ChatTopics.settle, () {
       _timer = null;
+      if (!_enabled) return;
+      final delay = SummaryPacer.instance.cpuDelay?.call();
+      if (delay != null) {
+        _timer = Timer(delay, () {
+          _timer = null;
+          _schedule();
+        });
+        return;
+      }
       _collect();
     });
   }
@@ -180,14 +200,14 @@ class ChatMapWarmup {
     ];
     // Give the workspace just visited a few places even when its channel
     // directory has no activity timestamps. Fill the rest by recency.
-    final joined = <(InboxNetwork, InboxChat)>[
+    final joined = _phone ? <(InboxNetwork, InboxChat)>[] : <(InboxNetwork, InboxChat)>[
       for (final n in networks)
         if (_joined[n.id] case (final id, final channels))
           for (final channel in channels)
             if (workspacesOf(n)?.workspaceOf(channel.chatId)?.id == id)
               if (_channel(n, channel.chatId) case final c?) (n, c),
     ];
-    final chats = <(InboxNetwork, InboxChat)>[
+    final chats = _phone ? <(InboxNetwork, InboxChat)>[] : <(InboxNetwork, InboxChat)>[
       ...joined,
       for (final n in networks)
         for (final c in n.shownChats.take(12)) (n, c),
@@ -197,7 +217,7 @@ class ChatMapWarmup {
     final seen = <String>{};
     for (final (n, c) in [...visible, ...joined.take(4), ...chats]) {
       final key = ChatMapData.inboxKey(n.id, c.id);
-      if (seen.length >= 16) break;
+      if (seen.length >= (_phone ? 4 : 16)) break;
       if (seen.contains(key) || !_canRead(n, c)) continue;
       seen.add(key);
       final account = n.account;
@@ -218,7 +238,7 @@ class ChatMapWarmup {
         // Keep slow history requests off the path for locally held chats.
         // Linked chats share their members' history. Loading the composite
         // would issue duplicate requests for all of its members.
-        if (n is ClaudeNetwork || n is MergedChats || _requested.containsKey(key)) return;
+        if (_phone || n is ClaudeNetwork || n is MergedChats || _requested.containsKey(key)) return;
         _history[key] = () async {
           if (!allowed() || _requested.containsKey(key)) return;
           _requested[key] = DateTime.now();
@@ -236,7 +256,7 @@ class ChatMapWarmup {
     final voice = Voice.instance;
     final spaces = <(VoiceChannel, int)>[];
     for (final v in voice.channels) {
-      if (!v.hangout || voice.archived(v)) continue;
+      if (!v.hangout || voice.archived(v) || (_phone && !_nearbySpaces.contains(v.room))) continue;
       final last = voice.lastMessage(v);
       if (last != null) spaces.add((v, last.at));
     }
@@ -270,7 +290,7 @@ class ChatMapWarmup {
     }
     final app = _app!;
     _readTexts.removeWhere((id, _) => !_texts.any((c) => c.id == id));
-    for (final c in _texts) {
+    for (final c in _texts.take(_phone ? 4 : 12)) {
       final key = 'sms:${c.id}';
       bool allowed() => current() && _texts.any((x) => x.id == c.id && !Summaries.ignored(x) && !x.archived) &&
           !Snoozed.instance.hides(Snoozed.text(c.id));
@@ -280,7 +300,7 @@ class ChatMapWarmup {
         if (!allowed()) return;
         // Match the opening page. Only whole sections inside the newest
         // twenty messages are eligible to go to the model.
-        final page = await Sms.instance.messages(c.id, limit: 120);
+        final page = await Sms.instance.messages(c.id, limit: _phone ? Summaries.most : 120);
         if (!allowed()) return;
         _readTexts[c.id] = stamp;
         var messages = foldCorrections(page).messages;
@@ -300,7 +320,12 @@ class ChatMapWarmup {
     if (_fetching) return;
     _fetching = true;
     try {
-      while (_enabled && _history.isNotEmpty) {
+      bool wanted() => _enabled && _history.isNotEmpty;
+      while (wanted()) {
+        if (SummaryPacer.instance.cpuDelay != null &&
+            (!await SummaryPacer.instance.mayPrepare(ProfileTask.prefetch, wanted) || !wanted())) {
+          break;
+        }
         final task = _history.remove(_history.keys.first)!;
         try {
           await task();
@@ -357,7 +382,12 @@ class ChatMapWarmup {
     if (_running) return;
     _running = true;
     try {
-      while (_enabled && _pending.isNotEmpty) {
+      bool wanted() => _enabled && _pending.isNotEmpty;
+      while (wanted()) {
+        if (SummaryPacer.instance.cpuDelay != null &&
+            (!await SummaryPacer.instance.mayPrepare(ProfileTask.prefetch, wanted) || !wanted())) {
+          break;
+        }
         final task = _pending.remove(_pending.keys.first)!;
         try {
           await task();

@@ -558,7 +558,7 @@ class _SectionBody extends StatelessWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(14, c.banner == null ? 14 : 4, 14, 14),
             child: Row(children: [
-              CircleFace.of(c, size: 50, selected: c.picture == null),
+              CircleFace.of(c, size: 50, selected: c.picture == null, playAnimation: true),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(c.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 18, weight: 'semibold')),

@@ -838,7 +838,7 @@ class Inbox {
   /// network slow to start (no connection, a helper that doesn't answer) once held up every one after it, and until
   /// its turn came a later one had no choices to read its switch from — so it showed as switched off, in Settings and
   /// in the Marketplace, and couldn't be switched on.
-  Future<void> start(AppState app) async {
+  Future<void> start(AppState app, {Duration launchSpacing = Duration.zero}) async {
     for (final n in networks) {
       if (!n.soon) n.listStore = app;
     }
@@ -847,11 +847,14 @@ class Inbox {
       app.set('inbox_on_linkedin', '');
       unawaited(AccountHelper.forget(linkedInService));
     }
-    await Future.wait([for (final n in networks) if (!n.soon) _startOne(n, app)]);
+    // Only enabled networks take a slot. No adapter waits for another to connect.
+    var slot = 0;
+    Duration stagger() => launchSpacing * (slot++).clamp(0, 4);
+    await Future.wait([for (final n in networks) if (!n.soon) _startOne(n, app, stagger)]);
   }
 
   /// Starts one network where its switch allows, and settles a switch never set.
-  Future<void> _startOne(InboxNetwork n, AppState app) async {
+  Future<void> _startOne(InboxNetwork n, AppState app, Duration Function() stagger) async {
     await n.clearLeft(app);
     final key = 'inbox_on_${n.id}';
     final unset = !n.official && app.choice(key, '').isEmpty;
@@ -866,6 +869,12 @@ class Inbox {
         return;
       }
       app.set(key, 'on');
+    }
+    final delay = stagger();
+    if (delay > Duration.zero) {
+      await Future<void>.delayed(delay);
+      if (n.listStore != app || _stops.containsKey(n) || (!n.official && app.choice(key, '') == 'off')) return;
+      if (n.state == InboxState.ready || n.state == InboxState.signingIn) return;
     }
     await _launch(n, app);
     if (unset && app.choice(key, '').isEmpty) app.set(key, (n.state == InboxState.ready || n.state == InboxState.signingIn) ? 'on' : 'off');

@@ -158,11 +158,11 @@ class CircleFulls extends ImageProvider<String> {
 /// A circle's face: its picture, or its icon on a wash of its colour; filled with the colour when [selected]. Round,
 /// as its name says, and drawn in [hue] through the app's hue tokens, so each look settles it into its own page.
 class CircleFace extends StatelessWidget {
-  const CircleFace({super.key, required this.hue, required this.icon, this.picture, this.circle, this.size = 44, this.selected = false, this.semanticLabel, this.ringed = true});
+  const CircleFace({super.key, required this.hue, required this.icon, this.picture, this.circle, this.size = 44, this.selected = false, this.playAnimation, this.semanticLabel, this.ringed = true});
 
   /// Drawn for [circle].
-  factory CircleFace.of(Circle circle, {Key? key, double size = 44, bool selected = false, bool ringed = true}) =>
-      CircleFace(key: key, hue: circle.hue, icon: circle.icon, picture: circle.picture, circle: circle, size: size, selected: selected, semanticLabel: circle.name, ringed: ringed);
+  factory CircleFace.of(Circle circle, {Key? key, double size = 44, bool selected = false, bool? playAnimation, bool ringed = true}) =>
+      CircleFace(key: key, hue: circle.hue, icon: circle.icon, picture: circle.picture, circle: circle, size: size, selected: selected, playAnimation: playAnimation, semanticLabel: circle.name, ringed: ringed);
 
   final String hue;
   final String icon;
@@ -175,6 +175,10 @@ class CircleFace extends StatelessWidget {
   final Circle? circle;
   final double size;
   final bool selected;
+
+  /// Small list and rail pictures already have a static manifest preview.
+  /// Only request the animated original during interaction or in a large view.
+  final bool? playAnimation;
   final String? semanticLabel;
 
   /// Chosen, it wears a ring of its colour at its edge. Not in the rail, which draws its own halo round it a little apart
@@ -217,11 +221,15 @@ class CircleFace extends StatelessWidget {
     final c = circle;
     final metadata = c?.pictureFile;
     if (c == null || picture == null || metadata == null || !Sms.filesHere) return _face(context, null);
-    // Even a small rail icon needs the full file to animate. Static pictures keep
-    // using the manifest preview until the requested resolution exceeds it.
     final name = metadata['n'];
     final animated = name is String && const {'apng', 'gif', 'webp'}.contains(FileKind.endingOf(name));
-    if (animated ? UiMotion.of(context) == UiMotion.off : pixels <= sharpTo(picture!)) return _face(context, null);
+    if (animated) {
+      if (!(playAnimation ?? size >= 64) || !TickerMode.valuesOf(context).enabled || UiMotion.of(context) == UiMotion.off) {
+        return _face(context, null);
+      }
+    } else if (pixels <= sharpTo(picture!)) {
+      return _face(context, null);
+    }
     final file = SpaceFile.fromJson(metadata, by: c.manifest.by ?? '');
     if (file == null || file.size > 32 * 1024 * 1024) return _face(context, null);
     return _face(context, ResizeImage.resizeIfNeeded(pixels.ceil(), null, CircleFulls(c, file)));

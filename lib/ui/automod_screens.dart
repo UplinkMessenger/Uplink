@@ -13,6 +13,7 @@ import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../automod/automod.dart';
 import '../automod/automod_ai.dart';
+import '../local_ai.dart';
 import '../circles/circles.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
@@ -159,7 +160,9 @@ class AutomodSettings extends StatelessWidget {
       gap,
       PaneSection(
         title: 'Second look',
-        description: const Tr('A moderator\'s own model, on their computer, can look at what is held: the app\'s Qwen, or one served there by Ollama or llama-server. It never removes anything.'),
+        description: LocalAi.appleDevice
+            ? const Tr('Apple Intelligence can review held messages on this device. It never removes anything.')
+            : const Tr('A moderator\'s own model, on their computer, can look at what is held: the app\'s Qwen, or one served there by Ollama or llama-server. It never removes anything.'),
         children: [
           for (final a in AutomodAi.values)
             SettingRow(
@@ -200,9 +203,13 @@ class AutomodModelRow extends StatelessWidget {
         value: Text(a.reviewer?.label ?? (a.kind == 'off' ? 'None'.t : 'Not here'.t)),
         onPress: () => showChoices(context, title: 'Which model looks at what is held?'.t, choices: [
           Choice('None'.t, Lucide.circleX, () => a.choose('off')),
-          Choice('Qwen on this device'.t, Lucide.laptop, () => a.choose('qwen'), hint: 'Download it in Settings › Messages.'.t),
-          Choice('Ollama on this computer'.t, Lucide.hardDrive, () => _askModel(context, LocalServerReviewer.ollama)),
-          Choice('llama-server on this computer'.t, Lucide.hardDrive, () => _askModel(context, LocalServerReviewer.llamaServer)),
+          if (LocalAi.appleDevice)
+            Choice('Apple Intelligence', Lucide.sparkles, () => a.choose('apple'))
+          else ...[
+            Choice('Qwen on this device'.t, Lucide.laptop, () => a.choose('qwen'), hint: 'Download it in Settings › Messages.'.t),
+            Choice('Ollama on this computer'.t, Lucide.hardDrive, () => _askModel(context, LocalServerReviewer.ollama)),
+            Choice('llama-server on this computer'.t, Lucide.hardDrive, () => _askModel(context, LocalServerReviewer.llamaServer)),
+          ],
         ]),
       ),
     );

@@ -91,7 +91,10 @@ class _WeekViewState extends State<_WeekView> {
               ))),
               if (enabled) ...[
                 const SizedBox(width: 6),
-                _progress(context, compact),
+                ListenableBuilder(
+                  listenable: SummaryPacer.instance.activity,
+                  builder: (context, _) => _progress(context, compact),
+                ),
               ],
               IconTap(key: const ValueKey('week-back'), icon: Lucide.x, box: 40, size: 19,
                 label: 'Close'.t, onPressed: widget.back),
@@ -173,7 +176,9 @@ class _WeekViewState extends State<_WeekView> {
     final share = total == 0 ? 0.0 : done / total;
     final percent = total == 0 ? null : '${done == total ? 100 : (share * 100).round().clamp(0, 99)}%';
     final issue = week.gaps.isNotEmpty || Qwen.instance.summaryFailure != null || week.unavailable && done < total;
-    final label = week.collecting ? 'Reading history…'.t
+    final activity = SummaryPacer.instance.activity.value;
+    final label = week.running && activity.waitingForCpu ? 'Waiting for lower CPU use'.t
+        : week.collecting ? 'Reading history…'.t
         : week.running ? 'Summarizing'.t
         : week.stopped ? 'Stopped'.t : 'Progress'.t;
     final status = [label, ?percent].join('  ');

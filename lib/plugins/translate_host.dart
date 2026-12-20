@@ -30,31 +30,25 @@ class DeviceTextHost implements TextHost {
 
   @override
   Future<DeviceTranslation> translate(String text, {required String to, List<String> known = const [], bool fetch = true, bool wifiOnly = true}) async {
-    DeviceTranslation? phone;
-    if (Sms.texts) {
-      phone = DeviceTranslation.from(await Sms.instance.translate(text, to: to, known: known, fetch: fetch, wifiOnly: wifiOnly));
-      if (!const {'offline', 'unavailable', 'failed'}.contains(phone.state)) return phone;
-    }
     if (_appleDevice) {
       try {
-        final answer = DeviceTranslation.from(await _apple.invokeMethod<Map>('translate', {'text': text, 'to': to, 'known': known}));
-        // Keep the retry when a linked phone can translate once it reconnects.
-        if (phone == null || answer.state == 'done' || answer.state == 'same') return answer;
+        return DeviceTranslation.from(await _apple.invokeMethod<Map>('translate', {'text': text, 'to': to, 'known': known}));
       } on MissingPluginException {
-        return phone ?? const DeviceTranslation('unsupported');
+        return const DeviceTranslation('unsupported');
       } on PlatformException {
-        return phone ?? const DeviceTranslation('failed');
+        return const DeviceTranslation('failed');
       }
     }
-    return phone ?? const DeviceTranslation('unavailable');
+    if (!Sms.texts) return const DeviceTranslation('unavailable');
+    return DeviceTranslation.from(await Sms.instance.translate(text, to: to, known: known, fetch: fetch, wifiOnly: wifiOnly));
   }
 
   @override
   Future<List<DeviceLanguage>> languages() async => [
-        for (final l in await Sms.instance.translateLanguages())
+        if (!_appleDevice) for (final l in await Sms.instance.translateLanguages())
           if (l['tag'] is String) DeviceLanguage(l['tag'] as String, downloaded: l['downloaded'] == true, fetching: l['fetching'] == true),
       ];
 
   @override
-  Future<bool> model(String tag, {bool delete = false, bool wifiOnly = true}) => Sms.instance.translateModel(tag, delete: delete, wifiOnly: wifiOnly);
+  Future<bool> model(String tag, {bool delete = false, bool wifiOnly = true}) => _appleDevice ? Future.value(false) : Sms.instance.translateModel(tag, delete: delete, wifiOnly: wifiOnly);
 }

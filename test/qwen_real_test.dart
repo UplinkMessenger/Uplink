@@ -10,6 +10,8 @@ import 'package:ghost_messaging/local_ai.dart';
 ///
 /// Accepts any of the supported GGUFs. Checks the plumbing and shape of the answers.
 void main() {
+  setUp(() => Qwen.debugInference = true);
+  tearDown(() => Qwen.debugInference = null);
   test('Ollama summarizes a synthetic conversation using the installed local 27B without a second download', () async {
     final dir = await Directory.systemTemp.createTemp('uplink-ollama-test');
     final q = Qwen.instance;

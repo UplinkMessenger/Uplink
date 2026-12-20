@@ -11,3 +11,5 @@ class _None implements CpuSource {
 }
 
 CpuSource makeCpuSource() => _None();
+
+({int busy, int total})? systemCpuTicks() => null;

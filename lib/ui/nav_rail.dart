@@ -564,7 +564,10 @@ class _CircleRing extends StatelessWidget {
                     scale: t.graphite ? 1 : state.pressed ? 0.94 : (lit && !open ? 1.05 : 1),
                     duration: fast,
                     curve: ease,
-                    child: CircleFace.of(circle, size: ring, selected: open, ringed: false),
+                    child: RepaintBoundary(
+                      child: CircleFace.of(circle, size: ring, selected: open, ringed: false,
+                          playAnimation: state.hovered || state.pressed),
+                    ),
                   ),
                 ),
                 // How many are unread there, in a badge as the rings' counts are (GMFB-17, Matt: "the message bubble
