@@ -121,20 +121,29 @@ class _EmojiSheetState extends State<EmojiSheet> {
     final cell = t.lenOf('2.75rem');
     final face = pageText(t, t.lenOf('1.6rem'), color: t.color('app-ink'), height: 1.15);
 
-    Widget emojiCell(String e, String label) => GlacierPressable(
-          key: ValueKey('emoji-$e'),
-          onPressed: () => _pick(e, choices),
-          semanticLabel: label,
-          builder: (context, state) => AnimatedScale(
-            scale: state.pressed ? 0.86 : 1,
+    final highlight = BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('md')));
+    Widget emojiCell(String e, String label) {
+      final glyph = Center(child: Text(e, style: face, textScaler: TextScaler.noScaling));
+      // Only a cell that has been pressed needs a ticker. Keep the tween
+      // mounted through release so the return to full size is animated too.
+      var animated = false;
+      return GlacierPressable(
+        key: ValueKey('emoji-$e'),
+        onPressed: () => _pick(e, choices),
+        semanticLabel: label,
+        builder: (context, state) {
+          final child = state.hovered || state.pressed ? DecoratedBox(decoration: highlight, child: glyph) : glyph;
+          if (!animated && !state.pressed) return child;
+          animated = true;
+          return TweenAnimationBuilder<double>(
+            tween: Tween(begin: 1, end: state.pressed ? 0.86 : 1),
             duration: const Duration(milliseconds: 100),
-            child: Container(
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : const Color(0x00000000), borderRadius: BorderRadius.circular(t.radius('md'))),
-              child: Text(e, style: face, textScaler: TextScaler.noScaling),
-            ),
-          ),
-        );
+            builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
+            child: child,
+          );
+        },
+      );
+    }
 
     SliverGrid grid(int count, Widget Function(int) buildCell) => SliverGrid(
           gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: cell, mainAxisSpacing: 2, crossAxisSpacing: 2),
