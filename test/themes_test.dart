@@ -938,11 +938,10 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
       Voice.instance.own = [];
       Voice.instance.clearHangouts();
     });
-    // A long sequence of repeated mounts makes a single GC or scheduling
-    // burst dominate whichever fixtures happen to run together. Spread the
-    // 15 observations across three positions in the run. Each block has
-    // its own warm-up and teardown. Retain every measured sample.
-    const rounds = 3, perRound = 5;
+    // A p90 of 15 samples is the second slowest mount. Consecutive mounts
+    // can both catch the same pause. Record just one per pass, rotating the
+    // starting screen to spread out the cost of setup and garbage collection.
+    const rounds = 15;
     final names = themeScreens.map((s) => s.name).toSet();
     if (names.length != themeScreens.length) throw StateError('Duplicate benchmark fixture');
     for (var round = 0; round < rounds; round++) {
@@ -959,8 +958,11 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
           final sheet = (await tester.runAsync(_loadSheet))!;
           final name = 'ghost-light/${screen.name}';
           final times = samples.putIfAbsent(name, () => <int>[]);
-          expect(times, hasLength(block * perRound), reason: 'Incomplete benchmark $name');
-          for (var i = -3; i < perRound; i++) {
+          expect(times, hasLength(block), reason: 'Incomplete benchmark $name');
+          // Warm up the first visit three times and remount once before
+          // every subsequent sample. Keep all 15 measured mounts.
+          final warmups = block == 0 ? 3 : 1;
+          for (var i = -warmups; i <= 0; i++) {
             try {
               final page = await _lookPage(tester, sheet, Look.ghost, 'light', screen);
               final watch = Stopwatch()..start();
@@ -968,7 +970,7 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
               await tester.pump(const Duration(milliseconds: 16));
               await tester.pump(const Duration(milliseconds: 16));
               watch.stop();
-              if (i >= 0) times.add(watch.elapsedMicroseconds);
+              if (i == 0) times.add(watch.elapsedMicroseconds);
               expect(find.byKey(ValueKey('ghost-light-${screen.name}'), skipOffstage: false), findsOneWidget);
               expect(tester.takeException(), isNull, reason: name);
             } finally {
@@ -977,7 +979,7 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
               await screen.after?.call();
             }
           }
-          expect(times, hasLength((block + 1) * perRound), reason: name);
+          expect(times, hasLength(block + 1), reason: name);
         }, timeout: const Timeout(Duration(minutes: 3)));
       }
     }

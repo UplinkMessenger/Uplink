@@ -129,9 +129,10 @@ dart tool/perf/compare.dart build/qa/screen-times.json build/qa/previous-times.j
 
 Use a quiet runner without coverage instrumentation. Each screen produces 15 measured mounts in microseconds.
 The core layouts rotate through all screens for three warm-up circuits and 15 timed circuits.
-Theme fixtures run in three blocks, each with three warm-ups and five
-measurements, rotating the starting fixture by a third of the list each time. This spreads a pause or a change
-in load across different positions. Every timed sample counts. The timed interval includes three pumped frames.
+Theme fixtures run in 15 passes, rotating the starting fixture each time. Each fixture has three warm-up
+mounts on its first visit and one on later visits. Each visit contributes one timed mount so a short pause
+is less likely to affect two samples for the same screen. Every timed sample counts. The timed interval
+includes three pumped frames.
 Assertions, fixture setup and cleanup occur outside it.
 The compact RTL and desktop LTR runs cover contacts, add friend, compose, group and circle creation, 1,000 files,
 emoji, chat, a call, Home with eight unread conversations and available settings. The benchmark also picks up every entry in the
