@@ -25,6 +25,7 @@ Lock the app with a PIN, and your fingerprint or face where the device has one, 
 
 - The app shows **Uplink is locked** and asks for your PIN, or your fingerprint or face.
 - Notifications still arrive, but say **New message** without the words.
+- On Android, the Chats widget hides message text whenever previews are off. With a PIN, it hides text as soon as you leave Uplink, even if you chose a lock delay. Sender names remain visible.
 - On Android, while a PIN is set, the app switcher shows nothing of the app and screenshots of it are off.
 - A friend's call can still be answered or declined from the lock screen.
 - After five wrong tries you wait before trying again: 30 seconds, then a minute, 5 minutes, 15 minutes, and an hour from the ninth.

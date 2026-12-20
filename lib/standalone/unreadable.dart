@@ -26,9 +26,9 @@ class StoreUnreadableNotice extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(32),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(keychain ? 'Uplink couldn’t access your login keychain.' : 'Uplink couldn\'t read what it keeps on this $device just now.', textAlign: TextAlign.center, style: face.copyWith(fontSize: 20, height: 1.35, fontWeight: FontWeight.w600)),
+                Text(keychain ? (device != 'iPhone' ? 'Uplink couldn’t access your login keychain.' : 'Uplink couldn’t access secure storage.') : 'Uplink couldn\'t read what it keeps on this $device just now.', textAlign: TextAlign.center, style: face.copyWith(fontSize: 20, height: 1.35, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 10),
-                Text(keychain ? 'Quit Uplink and reopen it when you’re ready to allow access. Uplink won’t replace your saved keys.' : 'Nothing was changed. Quit it and open it again; if this keeps happening, the $device may be short of space.', textAlign: TextAlign.center, style: face.copyWith(fontSize: 15, height: 1.45, color: soft)),
+                Text(keychain ? (device == 'iPhone' ? 'Unlock your iPhone, then reopen Uplink. Uplink won’t replace your saved keys.' : 'Unlock your keyring and reopen Uplink. Uplink won’t replace your saved keys. On Linux, enable a Secret Service keyring such as GNOME Keyring or KWallet.') : 'Nothing was changed. Quit it and open it again; if this keeps happening, the $device may be short of space.', textAlign: TextAlign.center, style: face.copyWith(fontSize: 15, height: 1.45, color: soft)),
               ]),
             ),
           ),

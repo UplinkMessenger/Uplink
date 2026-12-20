@@ -19,28 +19,40 @@ import android.view.WindowManager
  * - FLAG_SECURE on the app's window while a PIN is set, so the app switcher's picture of the app is blank (and
  *   screenshots of it are off). It has to be on before the app leaves the screen, which is when Android takes that
  *   picture, so it follows "a PIN is set", not "locked now".
- * - notifications without their words while the app is locked ([hidesWords]).
+ * - notifications and widgets without their words while the app is locked ([showWords]).
  *
  * How the lock stands is read from the choice Dart writes ([PREF]): nothing with no PIN, "on" locked, "open" in use,
  * or the time in milliseconds at which the app, away now, counts as locked.
  */
 object AppLock {
     const val PREF = "app_lock_hide"
+    const val PREVIEWS = "notif_preview"
+
+    // A prior process's saved "open" is not an unlock in this process.
+    @Volatile private var activeUnlock = false
+
+    fun preferenceChanged(context: Context, name: String, value: String?) {
+        if (name != PREF && name != PREVIEWS) return
+        if (name == PREF) activeUnlock = value == "open"
+        GhostWidgets.refresh(context)
+    }
 
     private fun state(ui: SharedPreferences): String = ui.getString(PREF, "") ?: ""
 
     /** A PIN is set. */
     fun isSet(context: Context): Boolean = state(context.getSharedPreferences("ui", Context.MODE_PRIVATE)).isNotEmpty()
 
-    /**
-     * The app is locked, or has been away long enough to be when it is next opened: a notification says "New message"
-     * in place of the message's words (Notifier.kt). Who it is from is still said.
-     */
-    fun hidesWords(ui: SharedPreferences, now: Long = System.currentTimeMillis()): Boolean {
-        val s = state(ui)
-        if (s == "on") return true
-        val at = s.toLongOrNull() ?: return false
-        return now >= at
+    fun showWords(ui: SharedPreferences, widget: Boolean = false): Boolean =
+        previewsAllowed(ui.getString(PREVIEWS, "on") == "on", state(ui), activeUnlock, widget, System.currentTimeMillis())
+
+    /** A launcher can keep an old RemoteViews row after this process dies. Redact its copy as soon as
+     * the app goes away, so a delayed lock never relies on a callback at an exact time. */
+    internal fun previewsAllowed(enabled: Boolean, lock: String, unlocked: Boolean, widget: Boolean, now: Long): Boolean {
+        if (!enabled) return false
+        if (lock.isEmpty()) return true
+        if (lock == "open") return unlocked
+        val deadline = lock.toLongOrNull() ?: return false
+        return !widget && now < deadline
     }
 
     /** FLAG_SECURE on [activity]'s window, or off it. */

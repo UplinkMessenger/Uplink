@@ -297,6 +297,22 @@ void main() {
     final shared = CircleSpace.make('Shared', kind: SpaceKind.files, order: 1);
     final takes = CircleSpace.make('Takes', kind: SpaceKind.files, order: 2);
 
+    test('consent shows only a permitted destination and changes with the circle', () {
+      final c = circle([chat, shared, takes]);
+      RecordDestination? target(Circle? circle, {bool allow = true}) => RecordCallPlugin.destinationIn(circle, canUpload: (_) => allow);
+      expect(target(null), isNull);
+      expect(target(circle([chat])), isNull);
+      expect(target(c, allow: false), isNull);
+      final announced = target(c)!;
+      expect(announced.label, 'Band › Shared › Recordings');
+      final changed = circle([chat, shared, takes], extra: c.manifest.withPlugin('recordcall', on: true, choices: {'space': takes.seed, 'folder': 'Sessions/2026'}));
+      expect(target(changed)!.label, 'Band › Takes › Sessions/2026');
+      expect(target(changed), isNot(announced));
+      final expanded = circle([chat, shared, takes], extra: const {'audience': 'expanded'});
+      expect(target(expanded)!.label, announced.label);
+      expect(target(expanded), isNot(announced), reason: 'changing access invalidates the original approval');
+    });
+
     test('until the circle chooses: its first Files space, in a folder named Recordings', () {
       final to = RecordCallPlugin.saveToIn(circle([chat, shared, takes]))!;
       expect(to.space.seed, shared.seed);
@@ -384,6 +400,51 @@ void main() {
       s.members[id] = VoiceMember(id, name: id, notices: true, agreed: yes ? {r} : const {}, declined: yes ? const {} : {r});
       // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
       s.notifyListeners();
+    }
+
+    test('interrupted raw media is retired on restart without deleting active takes or saved files', () async {
+      final root = Directory('${dir.path}/uplink-recording-work')..createSync();
+      final stale = Directory('${root.path}/rec1234.parts')..createSync();
+      File('${stale.path}/me.pcm').writeAsBytesSync([0, 0]);
+      final legacy = Directory('${dir.path}/recabc.parts')..createSync();
+      final saved = File('${dir.path}/recabc.mp4')..writeAsStringSync('saved');
+      final other = Directory('${root.path}/unrelated.parts')..createSync();
+      if (CallRecorder.supported) expect(await CallRecorder.instance.start(), isNull);
+      CallRecorder.reconcileWork();
+      expect(stale.existsSync(), isFalse);
+      expect(legacy.existsSync(), isFalse);
+      expect(saved.existsSync(), isTrue);
+      expect(other.existsSync(), isTrue);
+      if (!CallRecorder.supported) return;
+      final active = Directory('${root.path}/${CallRecorder.instance.recording}.parts');
+      expect(active.existsSync(), isTrue);
+      expect(await CallRecorder.instance.stop(), isNull);
+      expect(active.existsSync(), isFalse, reason: 'even an empty stop retires its raw directory');
+    });
+
+    for (final failure in ['start', 'stop', 'mux']) {
+      test('raw files are removed if $failure fails', () async {
+        if (!CallRecorder.supported) return;
+        late File mic;
+        final invoked = <String>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) async {
+          invoked.add(c.method);
+          if (c.method == 'start') {
+            mic = File((c.arguments as Map)['mic'] as String)..writeAsBytesSync(List.filled(960, 0));
+          }
+          if (c.method == failure || (failure == 'mux' && c.method == 'encode')) throw PlatformException(code: 'cancelled');
+          return c.method == 'stop' ? <String, int>{'me': 480} : true;
+        });
+        final error = await CallRecorder.instance.start();
+        if (failure == 'start') {
+          expect(error, isNotNull);
+        } else {
+          expect(error, isNull);
+          expect(await CallRecorder.instance.stop(), isNull);
+        }
+        expect(invoked, contains(failure == 'mux' && Platform.isWindows ? 'encode' : failure));
+        expect(mic.parent.existsSync(), isFalse);
+      });
     }
 
     test('someone who says yes after the recording began is tapped, and is in the mixer', () async {

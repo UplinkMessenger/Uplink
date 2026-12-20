@@ -6,9 +6,8 @@ use uplink_core::{ChatEvent, Hub, Keys, Space, SpaceChat};
 async fn main() -> Result<(), uplink_core::Error> {
     // #region make
     // Once, on your own computer: a key for your platform and a space it owns.
-    let owner = Keys::generate();
+    let owner = Keys::from_hex(&std::env::var("UPLINK_OWNER_KEY").expect("UPLINK_OWNER_KEY"))?;
     let lobby = Space::create("Acme Lobby", Some(&owner));
-    println!("UPLINK_KEY={}", owner.scalar_hex()); // into your secrets, never into your code
     println!("UPLINK_SPACE={}", lobby.link()); // into your site, your app, your config
     // #endregion
 

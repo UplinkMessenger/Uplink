@@ -140,7 +140,7 @@ Unless you turn it off, the app tells PostHog, an analytics service, how it is u
 - the first time you sent a message, made a friend, were in a call or joined a circle;
 - where something goes wrong, the kind of error and the place in the app's code, never its words;
 - with each, your device type, its system version, the app's version, its language, the country your device's region is set to (such as US) and its time zone's offset; never your address or where you are;
-- all of it under your username, or before you have one, an id made for your device.
+- a random ID that changes when you claim a username, switch accounts, sign out or turn off sharing. Reports exclude your username and are never merged with an account.
 
 What never goes: what you write, your files, your contacts, phone numbers, or anyone else's name or username. A page or button named for a person or a circle is sent as its kind only ("a conversation", "a circle").
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../desktop/private_file_writer.dart';
 import '../platform_info.dart';
 
 /// Which of the two runs a relay hosted on this computer: Uplink itself (Settings › Host Relay), or Uplink Relay, the
@@ -188,20 +189,37 @@ class RelayHandover {
         if (pass != null && pass.isNotEmpty) 'pass': pass,
       });
 
-  /// What the other side handed this one, read and deleted: null where nothing waits for this side.
-  Future<Handed?> receive() async {
-    final j = await _readJson(handedName);
-    if (j == null || RelaySide.parse(j['to']) != side) return null;
-    final from = RelaySide.parse(j['from']);
-    await _delete(handedName);
-    if (from == null) return null;
-    final s = j['settings'];
-    return Handed(
-      from: from,
-      settings: {if (s is Map) for (final e in s.entries) if (e.key is String && e.value is String) e.key as String: e.value as String},
-      pass: j['pass'] is String ? j['pass'] as String : null,
-      at: DateTime.fromMillisecondsSinceEpoch((j['at'] as num?)?.toInt() ?? 0),
-    );
+  /// Keep the transfer until the receiver has durably saved it. Invalid data
+  /// must never be interpreted as an intentional absence of a pass phrase.
+  Future<Handed?> receive({required Future<void> Function(Handed) commit}) async {
+    final file = await _file(handedName);
+    if (file == null) return null;
+    late final String text;
+    try {
+      if (await FileSystemEntity.isLink(file.path)) throw const FileSystemException('Unexpected relay handover link');
+      text = await file.readAsString();
+    } on PathNotFoundException {
+      return null;
+    }
+    late final Handed handed;
+    try {
+      final j = jsonDecode(text) as Map;
+      final to = RelaySide.parse(j['to']);
+      final settings = Map<String, String>.from(j['settings'] as Map);
+      final pass = j['pass'] as String?;
+      if (j['v'] != 1 || to == null || RelaySide.parse(j['from']) != to.other ||
+          (j.containsKey('pass') && (pass == null || pass.trim().isEmpty))) {
+        throw const FormatException();
+      }
+      if (to != side) return null;
+      handed = Handed(from: side.other, settings: settings, pass: pass, at: DateTime.fromMillisecondsSinceEpoch(j['at'] as int));
+    } catch (_) {
+      throw StateError('Restore the damaged relay handover file and retry.');
+    }
+    await commit(handed);
+    if (await file.readAsString() != text) throw StateError('Relay handover changed. Retry the transfer.');
+    await file.delete();
+    return handed;
   }
 
   static Future<void> _close(RandomAccessFile? raf) async {
@@ -229,6 +247,10 @@ class RelayHandover {
   Future<void> _writeJson(String name, Map<String, Object?> value) async {
     final f = await _file(name);
     if (f == null) return;
+    if (name == handedName) {
+      await const PrivateFileWriter().writePrivateFile(f, jsonEncode(value));
+      return;
+    }
     await f.parent.create(recursive: true);
     final tmp = File('${f.path}.$pid.${_writes++}.tmp');
     await tmp.writeAsString(jsonEncode(value), flush: true);

@@ -1,0 +1,62 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../desktop/private_file_writer.dart';
+
+/// A non-secret requirement in the relay's shared directory survives a lost
+/// credential store and moves between the app, tray and headless host.
+class RelayPassPolicy {
+  const RelayPassPolicy(this.dir);
+  final Directory? dir;
+  static const fileName = 'pass-policy.json';
+  static const unavailable = 'Relay pass phrase unavailable. Restore the saved pass phrase and its file permissions, then retry.';
+  File get _file => File('${dir!.path}${Platform.pathSeparator}$fileName');
+
+  Future<bool?> _required() async {
+    if (dir == null) return null;
+    try {
+      if (await FileSystemEntity.isLink(_file.path)) throw const FormatException();
+      final j = jsonDecode(await _file.readAsString());
+      if (j is Map && j['v'] == 1 && j['required'] is bool) return j['required'] as bool;
+      throw const FormatException();
+    } on PathNotFoundException {
+      // Before the policy file, a log of successful pass checks was evidence
+      // that this relay required a phrase.
+      if (await File('${dir!.path}${Platform.pathSeparator}hub-pass.json').exists()) return true;
+      return null;
+    }
+  }
+
+  Future<void> _mark(bool required) async {
+    if (dir == null) return;
+    await const PrivateFileWriter().writePrivateFile(_file, jsonEncode({'v': 1, 'required': required}));
+  }
+
+  Future<String?> load(Future<String?> Function() read) async {
+    try {
+      final required = await _required();
+      final pass = await read();
+      final present = pass != null && pass.isNotEmpty;
+      if (required == true && !present) throw StateError(unavailable);
+      // Adopt legacy credentials on the first successful read.
+      if (required != present) await _mark(present);
+      return present ? pass : null;
+    } catch (_) {
+      throw StateError(unavailable);
+    }
+  }
+
+  /// A partial write may require recovery, but never downgrades protection.
+  /// Only explicit removal may clear the requirement.
+  Future<void> save(String pass, Future<void> Function(String) write, Future<String?> Function() read, {bool transfer = false}) async {
+    try {
+      if (transfer && pass.isEmpty && await _required() == true) throw StateError(unavailable);
+      if (pass.isNotEmpty) await _mark(true);
+      await write(pass);
+      if ((await read() ?? '') != pass) throw StateError(unavailable);
+      if (pass.isEmpty) await _mark(false);
+    } catch (_) {
+      throw StateError(unavailable);
+    }
+  }
+}

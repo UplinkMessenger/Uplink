@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/relay_host/handover.dart';
+import 'package:ghost_messaging/relay_host/pass_policy.dart';
 import 'package:ghost_messaging/relay_host/manage.dart';
 import 'package:ghost_messaging/relay_host/relay_stats.dart';
 import 'package:ghost_relay/circle_relays.dart' show CircleStore;
@@ -153,23 +154,20 @@ class HeadlessRelay extends ManagedRelay {
       _log('Uplink still runs the relay; trying again.');
       return;
     }
-    final handed = await handover.receive();
-    if (handed != null) {
-      for (final k in movedKeys) {
-        final v = handed.settings[k];
-        if (v != null) prefs.write(k, v);
-      }
-      await prefs.secretKeep(passKey, (handed.pass ?? '').trim());
-      _log('Took the relay over from ${handed.from.words}, with its choices.');
-    }
     try {
+      final policy = RelayPassPolicy(relayDir);
+      final handed = await handover.receive(commit: (h) async {
+        await prefs.commitChoices({for (final k in movedKeys) if (h.settings.containsKey(k)) k: h.settings[k]!});
+        await policy.save(h.pass ?? '', (p) => prefs.secretKeep(passKey, p), () => prefs.secretRead(passKey), transfer: true);
+      });
+      if (handed != null) _log('Took the relay over from ${handed.from.words}, with its choices.');
       final paused = this.paused;
       final limits = paused ? null : _limits();
       _place = RelayPlace.fromEnvironment(_env);
       final data = limits == null ? null : (limits.drive.isEmpty ? relayDir : Directory(limits.drive));
       if (data != null) await data.create(recursive: true);
       final traffic = limits == null ? null : Traffic(limits: limits, usageFile: _at('usage.json'), drivePath: data?.path);
-      final pass = await prefs.secretRead(passKey);
+      final pass = await policy.load(() => prefs.secretRead(passKey));
       final fed = Federation(
         dataDir: relayDir,
         // Its circles' grants, as a paired device sends them ([setGrants]) or Uplink on the same computer writes them.

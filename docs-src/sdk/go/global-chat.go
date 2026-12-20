@@ -14,12 +14,11 @@ func main() {
 
 	// #region make
 	// Once, on your own computer: a key for your platform and a space it owns.
-	owner, err := uplink.GenerateKeys()
+	owner, err := uplink.KeysFromHex(os.Getenv("UPLINK_OWNER_KEY"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	lobby := uplink.CreateSpace("Acme Lobby", owner)
-	fmt.Println("UPLINK_KEY=" + owner.ScalarHex()) // into your secrets, never into your code
 	fmt.Println("UPLINK_SPACE=" + lobby.Link())    // into your site, your app, your config
 	// #endregion
 

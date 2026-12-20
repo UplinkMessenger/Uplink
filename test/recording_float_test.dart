@@ -486,20 +486,22 @@ void main() {
     final v = Voice.instance;
     final s = v.session = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: _NoMedia(), name: 'Matt');
     addTearDown(() => v.session = null);
-    s.members['kev'] = const VoiceMember('kev', name: 'Kevin', notices: true, recording: 'rec-1');
+    s.members['kev'] = const VoiceMember('kev', name: 'Kevin', notices: true, recording: 'rec-1', recordingDestination: '');
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const Align(alignment: Alignment.topCenter, child: RecordingBanner()), AppState());
     expect(find.textContaining('Include your voice?'), findsOneWidget);
+    expect(find.textContaining('recorder’s device only'), findsOneWidget);
     await tester.tap(find.text('Include me'));
     await tester.pump();
     expect(find.textContaining('your voice is in it'), findsOneWidget);
     expect(s.pictured, isEmpty, reason: 'a yes to the voice is not one to the picture');
 
-    s.members['kev'] = const VoiceMember('kev', name: 'Kevin', notices: true, recording: 'rec-2', recordsVideo: true);
+    s.members['kev'] = const VoiceMember('kev', name: 'Kevin', notices: true, recording: 'rec-2', recordsVideo: true, recordingDestination: 'Band › Takes › Recordings');
     // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
     s.notifyListeners();
     await tester.pump();
     expect(find.textContaining('Include your voice and video?'), findsOneWidget);
+    expect(find.textContaining('current and future circle members in Band › Takes › Recordings'), findsOneWidget);
     await tester.tap(find.text('Include me'));
     await tester.pump();
     expect(find.textContaining('your voice and video are in it'), findsOneWidget);
@@ -507,6 +509,8 @@ void main() {
     await tester.tap(find.text('Leave me out'));
     await tester.pump();
     expect(find.textContaining('your voice and video aren\'t in it'), findsOneWidget);
+    expect(find.textContaining('Band › Takes › Recordings'), findsOneWidget, reason: 'the audience stays visible before opting back in');
+    expect(find.text('Include me'), findsOneWidget);
     expect(s.pictured, isEmpty);
   });
 

@@ -75,16 +75,16 @@ void main() {
       final d = folder();
       final app = seat(d, RelaySide.app), window = seat(d, RelaySide.window);
       await app.give({'relay_host_port': '7790'}, 'a phrase');
-      expect(await app.receive(), isNull, reason: 'not handed to itself');
+      expect(await app.receive(commit: (_) async {}), isNull, reason: 'not handed to itself');
       expect(File('${d.path}/handover.json').existsSync(), isTrue);
-      final h = await window.receive();
+      final h = await window.receive(commit: (_) async {});
       expect(h!.from, RelaySide.app);
       expect(h.settings, {'relay_host_port': '7790'});
       expect(h.pass, 'a phrase');
-      expect(await window.receive(), isNull);
+      expect(await window.receive(commit: (_) async {}), isNull);
       expect(File('${d.path}/handover.json').existsSync(), isFalse);
       await window.give(const {}, '');
-      expect((await app.receive())!.pass, isNull, reason: 'no phrase is none');
+      expect((await app.receive(commit: (_) async {}))!.pass, isNull, reason: 'no phrase is none');
     });
 
     test('with no folder there is nothing to share: it always runs', () async {
@@ -130,6 +130,60 @@ Future<void> main(List<String> a) async {
   });
 
   group('the relay moved between Uplink and Uplink Relay', () {
+    test('the app refuses unavailable credentials and persists explicit removal', () async {
+      final dir = folder();
+      final k = Kept();
+      final app = makeHost(k, folder: dir);
+      addTearDown(app.shutdown);
+      await app.setOn(true);
+      expect(app.hub!.asksPass, isFalse);
+      await app.setPass('saved');
+      expect(app.hub!.asksPass, isTrue);
+      await app.shutdown();
+      k.secrets.clear();
+      final again = makeHost(k, folder: dir);
+      addTearDown(again.shutdown);
+      await again.startIfOn();
+      expect(again.state, HostState.failed);
+      expect(again.problem, contains('pass phrase unavailable'));
+      await again.setPass(null);
+      await again.startIfOn();
+      expect(again.hub!.asksPass, isFalse);
+    });
+
+    test('a denied read fails startup even without a previous policy', () async {
+      final dir = folder();
+      final host = RelayHost(
+        folder: () async => dir,
+        read: (_) => 'on',
+        write: (_, _) {},
+        secretRead: (_) => throw const FileSystemException('denied'),
+      );
+      addTearDown(host.shutdown);
+      await host.startIfOn();
+      expect(host.state, HostState.failed);
+      expect(host.problem, contains('pass phrase unavailable'));
+    });
+
+    test('handover remains pending when the receiving host cannot save it', () async {
+      final d = folder();
+      final app = seat(d, RelaySide.app), window = seat(d, RelaySide.window);
+      await app.setHome(RelaySide.window);
+      await app.give({}, 'protected');
+      final host = RelayHost(
+        folder: () async => d,
+        handover: window,
+        read: (_) => 'on',
+        write: (_, _) {},
+        secretKeep: (_, _) async => throw const FileSystemException('denied'),
+      );
+      addTearDown(host.shutdown);
+      await host.startIfOn();
+      expect(host.state, HostState.failed);
+      expect(window.holding, isFalse);
+      expect(File('${d.path}/handover.json').existsSync(), isTrue);
+    });
+
     test('moved to its own window and back: same name, choices and phrase, never both running', () async {
       final d = folder();
       final ka = Kept(), kw = Kept();
@@ -237,11 +291,12 @@ Future<void> main(List<String> a) async {
       await app.shutdown();
       expect(ka.choices[RelayHost.idKey], isNotEmpty);
 
-      // Moved to the window while Uplink was closed: it starts with no phrase.
+      // While Uplink is closed the protected relay waits for the transfer.
       await window.handover!.setHome(RelaySide.window);
       await window.setOn(true);
-      expect(window.state, HostState.up);
-      expect(window.hasPass, isFalse);
+      expect(window.state, HostState.failed);
+      expect(window.hub, isNull);
+      expect(window.problem, contains('pass phrase unavailable'));
 
       // Uplink opens, doesn't run it, and hands its choices over; the window takes them at its next look.
       await app.startIfOn();

@@ -83,6 +83,27 @@ const signIn = (more: object = {}) => ask({ type: 'signInPassword', username: 'm
 const held = () => session.get('signin-identity') as string;
 
 describe('a password sign-in that waits for a device', () => {
+  it('does not read service cookies for a signed-out or PIN-locked popup', async () => {
+    const signedOut = vi.spyOn(chrome.cookies, 'getAll');
+    expect(await ask({ type: 'status-note' })).toMatchObject({ signedIn: false, locked: null });
+    expect(signedOut).not.toHaveBeenCalled();
+    const { GhostAccount } = await import('../src/ghost/account.ts');
+    vi.spyOn(GhostAccount, 'signInWithPassword').mockResolvedValue(GhostAccount.fromSession(SESSION));
+    await signIn({ stay: true, pin: 'a long pin 123' });
+    session.clear();
+    await startWorker();
+    const reads = vi.spyOn(chrome.cookies, 'getAll');
+    expect(await ask({ type: 'status-note' })).toMatchObject({ signedIn: false, locked: { username: SESSION.username } });
+    await ask({ type: 'unlock', pin: 'an invalid pin' });
+    expect(reads).not.toHaveBeenCalled();
+    expect(await ask({ type: 'unlock', pin: 'a long pin 123' })).toMatchObject({ signedIn: true });
+    expect(reads).toHaveBeenCalled();
+    await ask({ type: 'signOut' });
+    reads.mockClear();
+    await ask({ type: 'status' });
+    expect(reads).not.toHaveBeenCalled();
+  });
+
   it('says it can wait and what it is, and shows the code the approving device shows; asked again, it is the same identity', async () => {
     got = { wait: true, req: REQ, online: 1 };
     const first = await signIn();

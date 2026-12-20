@@ -22,10 +22,13 @@ String get computerWord => Sms.browser ? 'browser' : PlatformInfo.isWindows ? 'P
 /// What the desktop app is for, in its name: "the Mac", or "Windows".
 String get desktopName => Sms.browser ? 'a browser' : PlatformInfo.isWindows ? 'Windows' : PlatformInfo.isIOS ? 'the iPhone' : PlatformInfo.isLinux ? 'Linux' : 'the Mac';
 
-/// A Mac refused access. Treating this as a missing item could replace the
+/// The platform vault refused access. Treating this as a missing item could replace the
 /// identity, or let the app open without its configured lock.
 class KeychainUnavailable implements Exception {
   const KeychainUnavailable();
+
+  @override
+  String toString() => 'Secure storage is unavailable. Unlock your device or keyring and retry.';
 }
 
 /// What the app asks of the system it runs on, over the "ghost_desktop/system" channel (on a Mac and an iPhone,

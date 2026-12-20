@@ -158,10 +158,14 @@ chat.renderEmbed = (embed, message, index) => (embed.kind === 'trade' ? tradeCar
 
 ## Your own accounts
 
-A site with its own sign-in can have each person write as the same key wherever they sign in, rather than one key in each browser. Keep a key for each account on your server, and hand it to the element, before or after `space`:
+By default, let the widget create a device-only visitor identity in each browser. No key needs to come from your server.
+
+For a site-managed visitor who uses several devices, create a separate chat key per account exclusively for this site. The site can act as that visitor. Keep the key in a protected server store and release it only to that signed-in account. Scripts on the page can access it.
+
+> **Visitor keys only.** Never supply a personal Uplink account key, owner key or administrator key to the widget.
 
 ```
-chat.keys = UplinkChat.Keys.fromHex(keyFromYourServer);  // or the hex as it is
+chat.keys = UplinkChat.Keys.fromHex(siteVisitorKey);  // or the hex as it is
 chat.setAttribute('name', account.displayName);
 ```
 

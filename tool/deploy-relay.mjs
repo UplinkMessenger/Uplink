@@ -12,6 +12,9 @@
  *   node tool/deploy-relay.mjs --keep-connection  the same, and leaves the login open for the next script
  *   node tool/deploy-relay.mjs --print            the script the box would run, and nothing sent
  *   node tool/deploy-relay.mjs --env <file>       the same, and puts <file> on the box as /etc/ghost-relay/env
+ *   --role account (default), regional or private. Public roles require hub names. Account hosts require approval.
+ *   --clients-ready confirms v2 and approval support before enabling either check on an existing installation.
+ *   --auth-exception hub:OPS-123@YYYY-MM-DD records a compatibility review in the journal. Scope hub, approval or both.
  *
  * --env is how the relay's secrets reach the box (Matt, 2026-11-14, of the texting service's: "where can I give you
  * the codes to upload to the server"): never through a chat. They are written in a file on the Mac, one NAME=value
@@ -73,6 +76,7 @@ const KNOWN = {
   // A sign-in by password with no texted code waits for a device already signed in to approve it
   // (relay/lib/accounts.dart; docs/DEVICE_APPROVAL.md). Only on the relay that keeps the accounts.
   GHOST_ACCT_APPROVAL: /^[01]$/,
+  GHOST_FEEDBACK_QA: /^[a-f0-9]{32},\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/,
   // How many accounts may be made in a day by everyone together, how many there may be, and the megabytes of backups at
   // which no more are taken (relay/lib/accounts.dart; relay/README.md says what each costs in memory).
   GHOST_ACCT_NEW_A_DAY: /^[0-9]{1,5}$/,
@@ -254,6 +258,15 @@ const envAt = args.indexOf('--env');
 if (envAt >= 0 && !args[envAt + 1]) fail('--env needs the file: --env ~/.config/mattssoftware/ghost-relay.env');
 const envFile = envAt >= 0 ? resolve(args[envAt + 1].replace(/^~(?=\/)/, homedir())) : null;
 const secrets = envFile ? readEnvFile(envFile) : null;
+// Whole-file replacements require role checks, even when the old file is missing.
+const option = (name, fallback) => args.includes(name) ? args[args.indexOf(name) + 1] ?? '' : fallback;
+const role = option('--role', 'account');
+const exception = option('--auth-exception', '-');
+if (!['account', 'regional', 'private'].includes(role)) fail('Choose --role account, regional or private.');
+if (exception !== '-' && !/^(hub|approval|both):[A-Z][A-Z0-9]+-[0-9]+@\d{4}-\d{2}-\d{2}$/.test(exception)) {
+  fail('Use --auth-exception approval:REVIEW-123@YYYY-MM-DD with a reviewed scope and date.');
+}
+const policy = secrets ? readFileSync(join(ROOT, 'tool/lib/relay_policy.py'), 'utf8') : '';
 const secretsSum = secrets ? createHash('sha256').update(secrets.bytes).digest('hex') : '';
 if (secrets) console.log(`> ${envFile}: ${secrets.names.length} ${secrets.names.length === 1 ? 'value' : 'values'} for the box (${secrets.names.join(', ')})`);
 
@@ -305,6 +318,16 @@ STAGE=$(mktemp -d "$HOME/.ghost-relay-stage.XXXXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 ${secrets ? `dd bs=1 count=${secrets.bytes.length} of="$STAGE/env" 2>/dev/null
 [ "$(sha256sum "$STAGE/env" | cut -d' ' -f1)" = "${secretsSum}" ] || { echo "x the values arrived changed"; exit 1; }
+check_policy() {
+  pid=$($SUDO systemctl show -p MainPID --value ghost-relay) || return 1
+  live=-
+  if [ "$pid" != 0 ]; then live="/proc/$pid/environ"; fi
+  $SUDO python3 -I - "$1" '${role}' '${args.includes('--clients-ready') ? 'yes' : 'no'}' '${exception}' "$STAGE/env" ${ENV} "$live" <<'RELAY_POLICY'
+${policy}
+RELAY_POLICY
+}
+check_policy check
+${exception === '-' ? '' : `logger -t uplink-deploy 'Relay ${role} sign-in policy exception ${exception}'`}
 ` : ''}${compress ? 'gzip -dc' : 'cat'} > "$STAGE/ghost-relay"
 [ "$(sha256sum "$STAGE/ghost-relay" | cut -d' ' -f1)" = "${sum}" ] || { echo "x the relay arrived changed"; exit 1; }
 [ "$(uname -m)" = x86_64 ] || { echo "x this box is $(uname -m); the relay was built for x86_64"; exit 1; }
@@ -330,7 +353,7 @@ if [ "${args.includes('--restart') ? 1 : 0}" = 0 ] &&
    $SUDO cmp -s "$STAGE/unit" ${UNIT} &&
    $SUDO cmp -s "$STAGE/ghost-relay" ${DIR}/ghost-relay &&
    $SUDO cmp -s "$STAGE/ghost-relay" "/proc/$($SUDO systemctl show -p MainPID --value ghost-relay)/exe" &&
-   ${secrets ? `$SUDO cmp -s "$STAGE/env" ${ENV} &&` : ''}
+   ${secrets ? `$SUDO cmp -s "$STAGE/env" ${ENV} && check_policy verify &&` : ''}
    started=$(date -d "$($SUDO systemctl show -p ExecMainStartTimestamp --value ghost-relay)" +%s) &&
    { ! $SUDO test -e ${ENV} || [ "$($SUDO stat -c %Y ${ENV})" -le "$started" ]; } &&
    [ "$(curl -fsS --max-time 5 http://127.0.0.1:${PORT}/)" = "Ghost Messaging relay" ] && relay_ready; then
@@ -355,6 +378,7 @@ $SUDO systemctl enable ghost-relay >/dev/null 2>&1
 $SUDO systemctl restart ghost-relay
 sleep 2
 $SUDO systemctl is-active ghost-relay >/dev/null || { echo "x the relay did not stay up:"; $SUDO journalctl -u ghost-relay -n 20 --no-pager; exit 1; }
+${secrets ? 'check_policy verify || { $SUDO systemctl stop ghost-relay; exit 1; }' : ''}
 ANSWER=$(curl -s --max-time 5 http://127.0.0.1:${PORT}/ || true)
 [ "$ANSWER" = "Ghost Messaging relay" ] || { echo "x the relay does not answer on 127.0.0.1:${PORT} (it said: $ANSWER)"; $SUDO journalctl -u ghost-relay -n 20 --no-pager; exit 1; }
 attempt=0

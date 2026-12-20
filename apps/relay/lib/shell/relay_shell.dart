@@ -59,6 +59,7 @@ class RelayShell extends ChangeNotifier {
   static RelayHost makeWindowHost(RelayPrefs prefs, RelayPlaces places, RelayHandover handover) => RelayHost(
         read: prefs.read,
         write: prefs.write,
+        commitChoices: prefs.commitChoices,
         secretRead: prefs.secretRead,
         secretKeep: prefs.secretKeep,
         folder: () async => places.relay,

@@ -15,7 +15,7 @@
 /// **On the device.** While the call runs each voice goes to a file of its own, kept in step with the others by the
 /// clock (silence where someone came late, left or dropped out), so a crash loses only the file at the end. Stopping
 /// mixes them, has the platform encode each as AAC into one MP4, and names the tracks (lib/voice/mp4_names.dart). The
-/// recording stays on the device ([CallRecorder.folder]) until its maker shares it.
+/// recording stays on the device unless everyone agreed to the announced circle destination.
 ///
 /// **With video** (GMFB-42, lib/voice/recording_video.dart), on a Mac or a Windows PC, where its maker chose so at the start: one track
 /// of video after the voices, the cameras and shared screens of those who said yes to voice and video. The native half
@@ -35,8 +35,9 @@ import 'package:flutter/services.dart';
 import 'package:uplink_voice/recording.dart';
 
 import '../desktop/store.dart' show DeskStore;
+import '../desktop/private_files.dart' show PrivateFiles;
 import 'channels.dart';
-import '../plugins/record_call.dart' show RecordCallPlugin;
+import '../plugins/record_call.dart' show RecordCallPlugin, RecordDestination;
 import '../plugins/scribe.dart' show ScribePlugin;
 import 'mp4_merge.dart';
 import 'mp4_names.dart';
@@ -57,6 +58,21 @@ class _Taking {
   final String dir;
   final String space;
   final DateTime started;
+  RecordDestination? approved;
+  final Set<String> participants = {};
+
+  /// Losing sharing consent once makes the whole take local, including earlier audio.
+  void checkConsent(VoiceSession session) {
+    if (approved == null) return;
+    for (final m in session.members.values) {
+      if (m.agreed.contains(id) && !m.declined.contains(id)) {
+        participants.add(m.id);
+        if (!m.shareApproved.contains(id)) approved = null;
+      } else if (participants.contains(m.id)) {
+        approved = null;
+      }
+    }
+  }
 
   /// Each voice's file key (`me`, or a member's id) and the name to give its track.
   final Map<String, String> names = {};
@@ -200,6 +216,72 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     return Directory('${DeskStore.defaultDir().path}/recordings');
   }
 
+  // Keep raw media in temporary storage under an application-private directory.
+  static Directory get _scratch => Directory('${(folderForTest ?? Directory.systemTemp).path}/uplink-recording-work');
+  static final _partsName = RegExp(r'^rec[0-9a-f]+\.parts$');
+  static final _active = <String, RandomAccessFile>{};
+
+  static void _closeLease(RandomAccessFile? file) {
+    try {
+      file?.closeSync();
+    } on FileSystemException {
+      // A later launch retries cleanup.
+    }
+  }
+
+  static RandomAccessFile _lease(Directory dir) {
+    final f = File('${dir.path}/.active');
+    if (FileSystemEntity.isLinkSync(f.path)) throw const FileSystemException('Invalid recording lock');
+    final handle = f.openSync(mode: FileMode.append);
+    try {
+      handle.lockSync(FileLock.exclusive);
+      return handle;
+    } catch (_) {
+      _closeLease(handle);
+      rethrow;
+    }
+  }
+
+  static void _beginWork(Directory dir) {
+    if (PlatformInfo.isAndroid || PlatformInfo.isIOS) {
+      // The system temp directory is already inside the mobile app sandbox.
+      _scratch.createSync(recursive: true);
+    } else {
+      PrivateFiles.closeDirSync(_scratch);
+    }
+    dir.createSync();
+    _active[dir.path] = _lease(dir);
+  }
+
+  static void _discard(Directory dir, {bool finished = false}) {
+    if (!_partsName.hasMatch(dir.uri.pathSegments.where((s) => s.isNotEmpty).last)) return;
+    if (_active.containsKey(dir.path) && !finished) return;
+    try {
+      if (finished) _closeLease(_active.remove(dir.path));
+      if (FileSystemEntity.typeSync(dir.path, followLinks: false) != FileSystemEntityType.directory) return;
+      // Never remove a live take owned by another running copy of Uplink.
+      if (!finished) _closeLease(_lease(dir));
+      dir.deleteSync(recursive: true);
+    } on FileSystemException {
+      // Busy on another instance or removal failed. Try again at launch.
+    }
+  }
+
+  /// Reconcile unindexed, interrupted work, including the old location beside saved recordings.
+  static void reconcileWork() {
+    if (!supported && folderForTest == null) return;
+    for (final root in [_scratch, folder()]) {
+      try {
+        if (FileSystemEntity.typeSync(root.path, followLinks: false) != FileSystemEntityType.directory) continue;
+        for (final dir in root.listSync(followLinks: false).whereType<Directory>()) {
+          _discard(dir);
+        }
+      } on FileSystemException {
+        // A cleanup failure must not prevent opening the app.
+      }
+    }
+  }
+
   final List<Recording> _kept = [];
   bool _read = false;
 
@@ -234,6 +316,11 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
   /// Deletes [r] from this device.
   void delete(Recording r) {
     CallScribe.instance.forget(r);
+    if (_partsName.hasMatch('${r.id}.parts')) {
+      for (final root in [_scratch, folder()]) {
+        _discard(Directory('${root.path}/${r.id}.parts'));
+      }
+    }
     _readKept();
     _kept.removeWhere((k) => k.id == r.id);
     try {
@@ -274,11 +361,17 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     if (!supported) return 'Calls can\'t be recorded on this device yet.';
     if (_now != null || finishing) return 'A recording is already being made.';
     final id = _hexId();
-    final dir = Directory('${folder().path}/$id.parts');
+    final dir = Directory('${_scratch.path}/$id.parts');
     try {
-      dir.createSync(recursive: true);
+      _beginWork(dir);
       await _channel.invokeMethod('start', {'mic': '${dir.path}/me.pcm', 'muted': s.roomMicOff});
     } catch (e) {
+      if (_active.containsKey(dir.path)) {
+        try {
+          await _channel.invokeMethod('stop');
+        } catch (_) {}
+        _discard(dir, finished: true);
+      }
       return 'The recording couldn\'t start: $e';
     }
     final t = _now = _Taking(id, dir.path, s.channel.name, s.channel.seed, DateTime.now());
@@ -292,7 +385,8 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
         debugPrint('recorder: no video: $e');
       }
     }
-    s.setRecording(id, video: t.video);
+    t.approved = RecordCallPlugin.destinationFor(s.channel);
+    s.setRecording(id, video: t.video, destination: t.approved?.label ?? '');
     s.answerRecording(id, true);
     // A line every build shows, the browser page and older apps among them.
     // With Record call's note, which draws it as a card with its icon (lib/plugins/record_call.dart); the words are what
@@ -341,6 +435,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
   Future<void> _follow(VoiceSession s) async {
     final t = _now;
     if (t == null) return;
+    t.checkConsent(s);
     // The call ended or was left: the recording ends with it.
     if (Voice.instance.session != s || !s.joined) {
       unawaited(stop());
@@ -436,6 +531,15 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     final t = _now;
     if (t == null) return null;
     _now = null;
+    try {
+      return await _finish(t);
+    } finally {
+      _discard(Directory(t.dir), finished: true);
+    }
+  }
+
+  Future<Recording?> _finish(_Taking t) async {
+    _again?.cancel();
     savedTo = null;
     _metering?.cancel();
     _metering = null;
@@ -443,7 +547,12 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     await _watch?.cancel();
     _watch = null;
     final s = Voice.instance.session;
-    if (s != null && s.recording == t.id) s.setRecording(null);
+    if (s != null && s.recording == t.id) {
+      t.checkConsent(s);
+      s.setRecording(null);
+    } else {
+      t.approved = null;
+    }
     finishing = true;
     notifyListeners();
     // What the "stopped" card says (lib/plugins/record_call.dart): how long, how many voices, where it went.
@@ -472,21 +581,28 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
       // The mix as its faders, mutes and solos were moved while it recorded; each voice's own track as recorded.
       final moved = [for (final k in keys) this.mix.points(k)];
       await runAside(() => mixPcm(paths, mix, gains: moved));
+      folder().createSync(recursive: true);
       final out = '${folder().path}/${t.id}.mp4';
       final names = ['Everyone', for (final k in keys) t.names[k]!];
-      pictured = await makeMp4([mix, ...paths], out, names, work: t.dir, video: picture);
+      try {
+        pictured = await makeMp4([mix, ...paths], out, names, work: t.dir, video: picture);
+      } catch (_) {
+        try {
+          File(out).deleteSync();
+        } on FileSystemException {
+          // The encoder may not have created a file.
+        }
+        rethrow;
+      }
       seconds = (counts.values.fold<int>(0, (a, b) => a > b ? a : b) / 48000).round();
       voices = keys.length;
       final r = Recording(id: t.id, path: out, space: t.space, at: t.started, seconds: seconds, people: names.skip(1).toList(), by: t.names['me']!, seed: t.seed, markers: List.of(t.markers), video: pictured);
       _readKept();
       _kept.insert(0, r);
       _writeKept();
-      try {
-        Directory(t.dir).deleteSync(recursive: true);
-      } catch (_) {}
       // Into its circle's Files space, in the folder the circle chose (lib/plugins/record_call.dart).
       try {
-        savedTo = RecordCallPlugin.saveInCircle(r);
+        savedTo = RecordCallPlugin.saveInCircle(r, t.approved);
       } catch (e) {
         savedTo = 'Kept on this device: it couldn\'t be saved to the circle ($e)';
       }

@@ -13,12 +13,12 @@ UPLINK_SPACE='YOUR_SPACE_LINK' npm start</code></pre>
 
 <steps>
   <step title="Make the key and the space, once">
-    <p>On your own computer, not on a server: the key made here is the space's owner.</p>
+    <p>On your own computer, load the owner key from a secret store into <code>UPLINK_OWNER_KEY</code> for this step only. Keep it off the bot server.</p>
     <sdk-code file="global-chat" region="make"/>
-    <p>Or, with the command line, <code>uplink new "Acme Lobby"</code>, which prints the same two lines.</p>
+    <p>Or run <code>uplink new "Acme Lobby" --key-file owner.key</code>. Back up the private file and copy the printed space link.</p>
   </step>
   <step title="Keep the key secret, share the link">
-    <p><code>UPLINK_KEY</code> goes wherever you keep secrets: whoever holds it owns the space and can sign any roster for it. <code>UPLINK_SPACE</code> is the space's link: put it in your site, your app or your config. Anyone who has it can join and read, which for a global chat is the point.</p>
+    <p><code>UPLINK_OWNER_KEY</code> belongs in your secret store: whoever holds it owns the space and can sign any roster for it. <code>UPLINK_SPACE</code> is the space's link: put it in your site, your app or your config. Anyone who has it can join and read, which for a global chat is the point.</p>
   </step>
   <step title="Run a bot in it">
     <p>A bot is a program with a key, in the space like anyone else. This one greets whoever comes in and answers <code>!rules</code>:</p>
@@ -31,7 +31,7 @@ UPLINK_SPACE='YOUR_SPACE_LINK' npm start</code></pre>
   </step>
   <step title="Keep the space">
     <p>The relay keeps a space's newest packets, up to a month old, and hands them to whoever joins (a library is handed the newest 300). In a busy space the roster falls out of those, and a newcomer would not know who the moderators are until someone told them. A keeper fixes that: it stays in the space, hands the history and the roster to whoever joins, and says the roster again now and then. On a server:</p>
-<pre><code>UPLINK_KEY=… UPLINK_SPACE=… uplink keep</code></pre>
+<pre><code>UPLINK_SPACE=… uplink keep --key-file bot.key</code></pre>
     <p>It comes back by itself when the connection drops. As a systemd service:</p>
 <pre><code>[Unit]
 Description=Uplink keeper for Acme Lobby

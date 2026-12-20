@@ -54,6 +54,7 @@ import 'notices.dart';
 import 'platform.dart';
 import 'remote.dart';
 import '../voice/channels.dart';
+import '../voice/recorder.dart' show CallRecorder;
 import '../voice/space_groups.dart';
 import 'store.dart';
 import 'ui/shell.dart';
@@ -116,7 +117,7 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   try {
     await _startDesktop(peers: peers, folder: folder, bonjour: bonjour, updates: updates);
   } on KeychainUnavailable {
-    runApp(const StoreUnreadableNotice(device: 'Mac', keychain: true));
+    runApp(StoreUnreadableNotice(device: PlatformInfo.isMacOS ? 'Mac' : 'computer', keychain: true));
   }
 }
 
@@ -137,6 +138,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   }
   // Closed to every other account on the computer before anything is written in it (DeskStore.closeFolder).
   await store.closeFolder();
+  CallRecorder.reconcileWork();
   // What a computer of its own deletes everything of the person's under, when it does (lib/account/account.dart).
   AppAccountProfiles.appFolder = store.dir.path;
   // The device's own model is kept beside everything else (lib/ai/qwen.dart).
@@ -328,7 +330,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // to develop and submit their own plugins to our plugin marketplace"), read while the splash shows, from a plugins
   // folder beside everything else this computer keeps: GHOST_DESK_DIR's when it is set, as the store's is.
   await InstalledPlugins.instance.load(state, appVersion: appVersion);
-  // Usage events to PostHog, under the username (lib/analytics), as the phone's start does (lib/main.dart).
+  // Usage events to PostHog under a pseudonym (lib/analytics), as the phone's start does (lib/main.dart).
   Analytics.instance.start(state, appVersion: appVersion);
   // Process held launch links once the user's usage preference and identity are loaded.
   unawaited(DeskLinks.start());

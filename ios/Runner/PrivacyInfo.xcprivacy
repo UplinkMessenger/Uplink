@@ -4,7 +4,7 @@
      must agree with the App Privacy answers given in App Store Connect:
      - no tracking, and no tracking domains;
      - collected, and linked to the person: their username and the name they show (the relay's directory and their
-       profile), device identifiers, performance, diagnostics and how they use the app (usage events to PostHog under the username, lib/analytics; Settings › Share
+       profile), device identifiers, performance, diagnostics and how they use the app (usage events to PostHog under a random analytics ID, lib/analytics; Settings › Share
        usage opts in), and what they write in Share feedback (lib/feedback);
      - not collected: messages, pictures, files, calls and circles, which are sealed end to end on the device and which
        neither the relay nor anyone running it can open.

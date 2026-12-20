@@ -31,6 +31,7 @@ import '../sms.dart';
 import 'address.dart';
 import 'direct_link.dart' show DirectFrames, CircleBridge;
 import 'handover.dart';
+import 'pass_policy.dart';
 import 'hosting.dart';
 import 'lan_door.dart';
 import 'public_share.dart';
@@ -170,6 +171,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     RelayPlace? Function()? zonePlace,
     bool Function()? routesDirect,
     this.handover,
+    this.commitChoices,
     Future<List<DriveChoice>> Function()? drives,
   })  : _drives = drives,
         _read = read ?? Net.instance.recall,
@@ -227,6 +229,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   /// only the side the person chose runs it, holding the folder's lock while it does; the other hands it over at its next
   /// look. None: this one alone runs it, as before there was Uplink Relay.
   final RelayHandover? handover;
+  final Future<void> Function(Map<String, String>)? commitChoices;
 
   /// The other side runs it now, as the person chose ([handover]): not a problem, so not [HostState.failed].
   @override
@@ -352,7 +355,6 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   HostState _state = HostState.off;
   String? _problem, _lanProblem;
   String? _pass;
-  bool _passRead = false;
   List<String> _lanUrls = const [];
   Timer? _away, _look;
   Object? _shown;
@@ -575,7 +577,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
           // choices of the relay's, and would reset the other's (found running Uplink Relay the first time).
           final at = '${await seat.homeAt()}';
           if (at != '0' && _read(idKey).isNotEmpty && _read(givenKey) != at) {
-            if (!_passRead) await _readPass();
+            await _readPass();
             await seat.give(_movedChoices(), _pass);
             _write(givenKey, at);
             notifyListeners();
@@ -594,6 +596,11 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
         await _stop();
         await _start();
       }
+    } catch (_) {
+      await _stop();
+      _state = HostState.failed;
+      _problem = 'Relay transfer failed. Restore the pass phrase and check storage permissions, then retry.';
+      notifyListeners();
     } finally {
       _handing = false;
     }
@@ -608,31 +615,46 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   void _lookAgain() {
     _awayLook ??= _timer(lookEvery, () {
       _awayLook = null;
-      if (_handedAway) unawaited(lookAtHandover());
+      if (_handedAway) {
+        unawaited(lookAtHandover());
+      } else if (on && _state == HostState.failed && handover != null) {
+        unawaited(_waitForTransfer());
+      }
     });
+  }
+
+  Future<void> _waitForTransfer() async {
+    final dir = await _folder();
+    if (dir == null || !on || _state != HostState.failed) return;
+    if (await File('${dir.path}${PlatformInfo.pathSeparator}${RelayHandover.handedName}').exists()) {
+      await _start();
+    } else {
+      _lookAgain();
+    }
   }
 
   Map<String, String> _movedChoices() => {for (final k in movedKeys) k: _read(k)};
 
   Future<void> _readPass() async {
-    final kept = await _secretRead(passKey).catchError((Object _) => null);
-    _pass = (kept ?? '').isEmpty ? null : kept;
-    _passRead = true;
+    _pass = await RelayPassPolicy(await _folder()).load(() => _secretRead(passKey));
   }
 
-  /// What the other side handed this one, kept as this side's own: true where anything was.
-  Future<bool> _takeHanded(RelayHandover seat) async {
-    final h = await seat.receive();
-    if (h == null) return false;
-    for (final k in movedKeys) {
-      final v = h.settings[k];
-      if (v != null) _write(k, v);
-    }
-    final p = (h.pass ?? '').trim();
-    await _secretKeep(passKey, p).catchError((Object _) {});
+  Future<void> _savePass(String p, {bool transfer = false}) async {
+    await RelayPassPolicy(await _folder()).save(p, (v) => _secretKeep(passKey, v), () => _secretRead(passKey), transfer: transfer);
     _pass = p.isEmpty ? null : p;
-    _passRead = true;
-    return true;
+  }
+
+  Future<bool> _takeHanded(RelayHandover seat) async {
+    final handed = await seat.receive(commit: (h) async {
+      final choices = {for (final k in movedKeys) if (h.settings.containsKey(k)) k: h.settings[k]!};
+      if (commitChoices != null) {
+        await commitChoices!(choices);
+      } else {
+        choices.forEach(_write);
+      }
+      await _savePass(h.pass ?? '', transfer: true);
+    });
+    return handed != null;
   }
 
   Future<void> _start() {
@@ -681,7 +703,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       if (data != null) await data.create(recursive: true);
       final traffic = limits == null ? null : Traffic(limits: _forRelay(limits), usageFile: dir == null ? null : relayUsageFile(dir), drivePath: data?.path);
       traffic?.circles(_circleRooms);
-      if (!_passRead) await _readPass();
+      await _readPass();
       // Linked to the public relay as a relay with no address is: it dials out and asks to stay, and links with no
       // other (list mode, with nobody on the list: its via is always let). Shared with everyone where limits.json says
       // so (public_share.dart): it asks the official relay for public standing too.
@@ -782,6 +804,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     } catch (e) {
       await _teardown();
       _state = HostState.failed;
+      if (handover != null && e is StateError && e.message == RelayPassPolicy.unavailable) _lookAgain();
       _problem = 'It couldn\'t start: ${'$e'.split('\n').first}';
     }
     notifyListeners();
@@ -1195,9 +1218,15 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   @override
   Future<void> setPass(String? phrase) async {
     final p = phrase?.trim() ?? '';
-    await _secretKeep(passKey, p);
-    _pass = p.isEmpty ? null : p;
-    _passRead = true;
+    try {
+      await _savePass(p);
+    } catch (_) {
+      await _stop();
+      _state = HostState.failed;
+      _problem = RelayPassPolicy.unavailable;
+      notifyListeners();
+      rethrow;
+    }
     // The hub's phrase is its own from its start: it starts again with this one, and everyone signs in again.
     if (_hub != null) {
       await _stop();
@@ -1239,9 +1268,12 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     _write(onKey, '');
     // Its pass phrase is the person's: forgotten with them. Its folder stays, as when it is switched off.
     _pass = null;
-    _passRead = true;
     try {
-      await _secretKeep(passKey, '');
+      if (handover == null || await handover!.home() == handover!.side) {
+        await _savePass('');
+      } else {
+        await _secretKeep(passKey, '');
+      }
     } catch (_) {}
     // The next to sign in here starts on the relay this app used before, not on one that is switched off.
     if (inUse) _forgetHub(_read(beforeKey));

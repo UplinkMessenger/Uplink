@@ -2,9 +2,8 @@ import { Hub, Keys, Space, SpaceChat } from '@uplinkmessenger/uplink-sdk';
 
 // #region make
 // Once, on your own computer: a key for your platform and a space it owns.
-const owner = Keys.generate();
+const owner = Keys.fromHex(process.env.UPLINK_OWNER_KEY!);
 const lobby = Space.create('Acme Lobby', owner);
-console.log(`UPLINK_KEY=${owner.scalarHex}`); // into your secrets, never into your code
 console.log(`UPLINK_SPACE=${lobby.link}`); // into your site, your app, your config
 // #endregion
 

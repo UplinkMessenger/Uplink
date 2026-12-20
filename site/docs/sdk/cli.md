@@ -11,22 +11,19 @@ cargo install uplink-cli
 ## Make a space
 
 ```
-$ uplink new "Acme Lobby"
-# Acme Lobby: a space owned by a new key. Keep both lines, the key secret.
-# UPLINK_KEY is the owner: whoever holds it decides who may write, moderate and ban.
-UPLINK_KEY=5c1e…
-# UPLINK_SPACE is its link: anyone who opens it, in Uplink or a browser, can join.
+$ uplink new "Acme Lobby" --key-file owner.key
+# New key saved in owner.key. Keep this file private.
 UPLINK_SPACE=https://satellite.im/join/#…
 ```
 
-Keep the two lines: put them in your shell, a `.env` file or a service's environment, and every other command reads them. With `UPLINK_KEY` already set, `uplink new` makes the space for that key instead of a new one. `--kind voice` (or `files`, `open`) makes another kind, and `--relay relay.acme.example` puts it on [a relay of your own](https://uplinkmessenger.com/docs/sdk/spaces/#relay).
+Back up `owner.key` in a password manager. Set `UPLINK_SPACE` to the printed link and pass `--key-file owner.key` to owner commands. An existing file supplies the owner for a new space. Use a separate key for a bot. `--kind voice` (or `files`, `open`) makes another kind, and `--relay relay.acme.example` puts it on [a relay of your own](https://uplinkmessenger.com/docs/sdk/spaces/#relay).
 
 ## Every command
 
 | Command | What it does |
 | --- | --- |
-| `uplink new <name>` | Makes a key and a space it owns, and prints both. `--kind`, `--relay`. |
-| `uplink keys` | Makes a key alone. |
+| `uplink new <name>` | Prints the space link. Use `--key-file owner.key` for the owner. `--kind`, `--relay`. |
+| `uplink keys` | Use `--key-file bot.key` to create a private file. Existing files are refused. |
 | `uplink id` | The id of `UPLINK_KEY`: what others see you as. |
 | `uplink info [<link>]` | What a link holds: its name, kind, owner and relay, as JSON. |
 | `uplink tail [--for <s>]` | The chat as JSON lines: what is held, then what comes, for `s` seconds or until stopped. |
@@ -46,13 +43,14 @@ Moderating commands answer with a line of JSON such as `{"ok":true,"did":"ban","
 
 | Option | Or | What |
 | --- | --- | --- |
+| `--show-key` |  | Explicitly print a newly generated secret. Avoid this in scripts and recorded terminals. |
 | `--key-file <path>` |  | Your key, in a file of its own: 64 hex digits, or a line `UPLINK_KEY=<hex>`. Otherwise `UPLINK_KEY`. |
 | `--key <hex>` | `UPLINK_KEY` | Your key: 64 hex digits. Given as an option it stays in the shell's history and the list of running programs, so use a file or the environment. |
 | `--state <dir>` | `UPLINK_STATE` | Where the space's roster is kept between runs. Otherwise beside the key file, or `~/.local/state/uplink`. |
 | `--space <link>` | `UPLINK_SPACE` | The space's link. |
 | `--hub <url>` | `UPLINK_HUB` | The relay's hub. Otherwise the relay the link names, or `wss://satellite.im/hub`. |
 | `--name <name>` | `UPLINK_NAME` | The name you write under. Otherwise the space's name. |
-| `--allow-v1` | `UPLINK_ALLOW_V1=1` | Signs in to a hub that offers only the older sign-in, which names no hub: that hub could answer as you elsewhere. |
+| `--allow-v1` | `UPLINK_ALLOW_V1=1` | Disabled by default. Use `1` to opt in. `0`, `false` and `off` keep it disabled. The flag signs in to a hub that offers only the older sign-in, which names no hub: that hub could answer as you elsewhere. |
 | `--allow-insecure` |  | Takes a `ws://` hub that isn't on this machine. |
 
 ## Reading the chat from a script

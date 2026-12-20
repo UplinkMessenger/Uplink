@@ -201,23 +201,30 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
     [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
   }
 
-  private static func keychain(read account: String) -> String? {
+  private static func keychain(read account: String) -> Any? {
     var q = query(account)
     q[kSecReturnData as String] = true
     q[kSecMatchLimit as String] = kSecMatchLimitOne
     var out: AnyObject?
-    guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
-    return String(data: data, encoding: .utf8)
+    let status = SecItemCopyMatching(q as CFDictionary, &out)
+    if status == errSecItemNotFound { return nil }
+    guard status == errSecSuccess, let data = out as? Data, let value = String(data: data, encoding: .utf8) else {
+      return FlutterError(code: "keychain_unavailable", message: "Unlock this device and retry.", details: Int(status))
+    }
+    return value
   }
 
   /// Replaces what was kept. Readable once the device has been unlocked after a restart, and never carried to
   /// another device.
   private static func keychain(write account: String, value: String) -> Bool {
-    SecItemDelete(query(account) as CFDictionary)
-    var q = query(account)
-    q[kSecValueData as String] = value.data(using: .utf8)
-    q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-    return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+    let q = query(account)
+    let attributes: [String: Any] = [
+      kSecValueData as String: Data(value.utf8),
+      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    ]
+    let status = SecItemUpdate(q as CFDictionary, attributes as CFDictionary)
+    guard status == errSecItemNotFound else { return status == errSecSuccess }
+    return SecItemAdd(q.merging(attributes) { _, value in value } as CFDictionary, nil) == errSecSuccess
   }
 
   /// True where nothing is kept under [account] any more, whether or not anything was.

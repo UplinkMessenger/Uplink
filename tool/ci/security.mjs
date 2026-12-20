@@ -186,7 +186,7 @@ function partsOf(tree) {
 const scratch = (kind) => realpathSync(mkdtempSync(join(tmpdir(), `uplink-security-${kind}`)));
 
 /** A copy of the last commit, each part at the commit the app pins: what git holds, and nothing else on this computer. */
-function exportTree() {
+function exportTree(revision = 'HEAD') {
   const tree = scratch('');
   const unpack = (repo, commit, to) => {
     mkdirSync(to, { recursive: true });
@@ -195,9 +195,9 @@ function exportTree() {
       throw new Error(`${repo} could not be copied at ${commit}: git submodule update --init`);
     }
   };
-  unpack(ROOT, 'HEAD', tree);
+  unpack(ROOT, revision, tree);
   for (const part of partsOf(tree)) {
-    part.commit = run('git', ['-C', ROOT, 'rev-parse', `HEAD:${part.path}`]).trim();
+    part.commit = run('git', ['-C', ROOT, 'rev-parse', `${revision}:${part.path}`]).trim();
     unpack(join(ROOT, part.path), part.commit, join(tree, part.path));
   }
   return tree;
@@ -582,14 +582,23 @@ async function main() {
   if (has('self-test')) return selfTest();
 
   const given = flag('tree');
-  const tree = given ? realpathSync(given) : exportTree();
+  const release = flag('release-run');
+  const revision = flag('revision');
+  if (release && (given || !/^[a-f0-9]{40}$/.test(revision))) throw new Error('Release checks require an exact revision');
+  const tree = given ? realpathSync(given) : exportTree(revision);
   const clones = { dir: scratch('history-') };
   try {
     const scanned = await scan(tree, { beside: () => (flag('workflows') ? resolve(flag('workflows')) : glyphWorkflows(clones.dir)), how: flag('history') ?? 'parts', clones });
-    const lines = publicly(scanned.parts, scanned, commitsOf(tree, scanned.parts, clones));
+    const commits = release ? { Uplink: revision } : commitsOf(tree, scanned.parts, clones);
+    if (release) {
+      for (const part of scanned.parts) {
+        commits[part.repo] = run('git', ['-C', ROOT, 'rev-parse', revision + ':' + part.path]).trim();
+      }
+    }
+    const lines = publicly(scanned.parts, scanned, commits);
     writeFileSync(join(OUT, 'report.md'), report(scanned, lines), { mode: 0o600 });
     writeFileSync(join(OUT, 'report.json'), JSON.stringify(scanned.findings, null, 1), { mode: 0o600 });
-    if (flag('counts')) writeFileSync(flag('counts'), JSON.stringify(lines));
+    if (flag('counts')) writeFileSync(flag('counts'), JSON.stringify(release ? { run: release, lines } : lines));
     for (const line of lines) say(`${line.state === 'passed' ? 'ok' : line.state === 'failed' ? 'x ' : '? '} ${line.repo.padEnd(24)} ${line.says}`);
     // Where to read the rest, on a computer of one's own; on a runner the file goes with the machine.
     if (!process.env.CI) say(`\n${relative(process.cwd(), join(OUT, 'report.md'))}`);

@@ -44,10 +44,14 @@ import android.widget.RemoteViewsService
 object GhostWidgets {
     data class Chat(val thread: Long, val name: String, val snippet: String, val date: Long, val unread: Boolean, val photo: String?, val many: Boolean)
 
+    fun showWords(context: Context): Boolean =
+        AppLock.showWords(context.getSharedPreferences("ui", Context.MODE_PRIVATE), widget = true)
+
     /** The newest conversations as the app's own list has them, without the archived and the blocked. */
     fun chats(context: Context, limit: Int): List<Chat> = try {
         @Suppress("UNCHECKED_CAST")
         val items = Store(context).conversationsPage(limit = limit * 2 + 8)["items"] as List<Map<String, Any?>>
+        val previews = showWords(context)
         items.filter { it["archived"] != true && it["blocked"] != true }.take(limit).map { c ->
             @Suppress("UNCHECKED_CAST")
             val people = (c["people"] as? List<Map<String, Any?>>).orEmpty()
@@ -55,7 +59,7 @@ object GhostWidgets {
             Chat(
                 thread = c["id"] as Long,
                 name = (c["name"] as? String)?.takeIf { it.isNotBlank() } ?: names.joinToString(", ").ifBlank { "Conversation" },
-                snippet = ((c["snippet"] as? String) ?: "").replace('\n', ' ').trim(),
+                snippet = if (previews) ((c["snippet"] as? String) ?: "").replace('\n', ' ').trim() else "New message",
                 date = (c["date"] as? Long) ?: 0L,
                 unread = c["unread"] == true,
                 photo = if (people.size == 1) people[0]["photo"] as? String else null,
@@ -208,7 +212,9 @@ class ChatsWidget : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_chats).apply {
                 setRemoteAdapter(R.id.widget_list, Intent(context, ChatsWidgetService::class.java).apply {
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                    data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                    // Rebind on a privacy change, invalidating the launcher's old RemoteViews cache.
+                    data = Uri.Builder().scheme("uplink-widget").authority("chats").appendPath(id.toString())
+                        .appendPath(if (GhostWidgets.showWords(context)) "visible" else "private").build()
                 })
                 setEmptyView(R.id.widget_list, R.id.widget_empty)
                 setOnClickPendingIntent(R.id.widget_empty, GhostWidgets.openApp(context))
@@ -227,6 +233,8 @@ class ChatsWidget : AppWidgetProvider() {
 
 class ChatsWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory = object : RemoteViewsFactory {
+        // Even a late request made after unlock must never populate the private adapter with words.
+        private val visibleAdapter = intent.data?.lastPathSegment == "visible"
         private var chats: List<GhostWidgets.Chat> = emptyList()
         override fun onCreate() {}
         override fun onDestroy() {}
@@ -240,7 +248,8 @@ class ChatsWidgetService : RemoteViewsService() {
             val views = RemoteViews(packageName, R.layout.widget_chat_row)
             val c = chats.getOrNull(position) ?: return views
             views.setTextViewText(R.id.widget_name, c.name)
-            views.setTextViewText(R.id.widget_snippet, c.snippet)
+            // Settings may have changed between loading this page and displaying a cached row.
+            views.setTextViewText(R.id.widget_snippet, if (visibleAdapter && GhostWidgets.showWords(applicationContext)) c.snippet else "New message")
             views.setTextViewText(R.id.widget_time, GhostWidgets.whenShort(c.date))
             views.setImageViewBitmap(R.id.widget_face, GhostWidgets.face(applicationContext, c, 150))
             views.setViewVisibility(R.id.widget_unread_dot, if (c.unread) View.VISIBLE else View.INVISIBLE)

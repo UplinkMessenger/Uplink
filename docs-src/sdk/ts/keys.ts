@@ -3,7 +3,7 @@ import { Keys } from '@uplinkmessenger/uplink-sdk';
 // #region make
 const keys = Keys.generate();
 console.log(keys.id); // its name: 32 hex digits, what everyone sees it as
-console.log(keys.scalarHex); // its secret: 64 hex digits. Whoever holds these is this name
+// Store private keys in a secret store. Only share public identifiers.
 // #endregion
 
 // #region load

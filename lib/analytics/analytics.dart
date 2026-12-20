@@ -20,9 +20,8 @@ import '../store_build.dart';
 import '../voice/channels.dart' show Voice;
 import '../web/http.dart' show pageHttp;
 
-/// Usage events, to PostHog (Matt, 2026-11-29: "implement posthog analytics for all actions in the app and track
-/// usernames to actions"): every press of a control, every page opened and the app's own actions named in
-/// [UsageEvent], each under this install's username once it has one, else an id made for this install.
+/// Usage events use a random analytics identifier. Account transitions rotate the identifier and
+/// session without assigning earlier events to the account or sending a username.
 ///
 /// Opt-in on the App Store, otherwise on by default (Settings › Privacy & security › Share usage). Off in a build
 /// made without a project key (`--dart-define=POSTHOG_KEY=phc_…`), which tests and development builds are. What is
@@ -34,10 +33,8 @@ import '../web/http.dart' show pageHttp;
 /// **Reworked 2026-12-02** (Matt: "revamp the posthog analytics to be more detailed and reliable right now it's hard
 /// to tell which page people are going to and it seems flakey with it picking up new users"). What the audit found,
 /// and what answers each:
-/// - Events waited in memory alone, for up to fifteen seconds: an app closed sooner, or offline until it closed, sent
-///   nothing, a first launch's events with it, and a username's `$identify` lost that way was never sent again. Now
-///   what waits is kept ([_queueKey]) and goes with the next launch, the first events go within seconds ([_soon]), and
-///   an install not yet tied to its username is tied at the next start ([_identifiedKey]).
+/// - Unsent events wait in a local queue across launches. Older versions could include account names,
+///   so only pseudonymous events from the current schema can be restored.
 /// - A batch PostHog refused was sent again for ever, with everything after it stuck behind. Now a refusal that
 ///   sending again can't mend isolates malformed events ([_Refused]). Transient failures are retried later, each wait longer than the
 ///   last ([_retryIn]).
@@ -59,7 +56,7 @@ class Analytics {
   /// The relay whose `/usage` the events go through: the one in use, by its hub's address. A test sets its own.
   ///
   /// **Through the relay, never to PostHog straight** (Matt, 2026-12-04: "Close the three leaks"): sent by the device
-  /// itself, each batch told PostHog this device's network address beside its username. The relay passes a batch on
+  /// itself, each batch told PostHog this device's network address. The relay passes a batch on
   /// as it came, with nothing of the device's (relay/lib/usage_pass.dart), so PostHog sees the relay's address. A relay
   /// that passes none on (one from before, one whose keeper switched it off, one hosted in an app) gets the events
   /// kept here and tried again later, never sent anywhere else.
@@ -72,17 +69,17 @@ class Analytics {
   static String get shareKey => StoreBuild.on ? 'analytics_store_opt_in' : 'analytics_share';
   static bool sharing(AppState app) => app.flag(shareKey, fallback: !StoreBuild.on);
 
-  /// The id this install goes by until it has a username, made once and kept.
-  static const _installKey = 'analytics_install_id';
+  /// A separate namespace ensures an id previously linked to an account is never reused.
+  static const _installKey = 'analytics_pseudonym_v1';
+  static const _legacyInstallKey = 'analytics_install_id';
+  static final _pseudonym = RegExp(r'^[0-9a-f]{32}$');
+  static const _schema = 3;
 
   /// What waits to be sent, kept so an app closed (or offline until it closed) sends it at its next launch.
   static const _queueKey = 'analytics_queue';
 
   /// The version this install last ran, for [UsageEvent.appInstalled] and [UsageEvent.appUpdated].
   static const _versionKey = 'analytics_version';
-
-  /// `<username>|<install id>` once that install id has been merged into that username (`$identify`).
-  static const _identifiedKey = 'analytics_identified';
 
   /// Sent once [_most] are waiting, or every [_every]; a batch is [_most] at most. Never more than [_keep] held while
   /// sending fails, up to [_keepKept] of them kept across a launch, with priority for milestones.
@@ -242,7 +239,7 @@ class Analytics {
   }
 
   /// What a launch says of itself, once [_app] and [_version] are set: what waited from before, whether this install
-  /// is new or was updated, that it opened, and its username where it was never tied to this install.
+  /// is new or was updated, and that it opened.
   @visibleForTesting
   void begin() {
     final app = _app;
@@ -253,7 +250,13 @@ class Analytics {
     _named = _usernameKept;
     final ran = app.choice(_versionKey, '');
     // New: never ran, has no install id and no username. An install from before this was kept has one of those.
-    final fresh = ran.isEmpty && app.choice(_installKey, '').isEmpty && _named == null;
+    final fresh = ran.isEmpty && app.choice(_installKey, '').isEmpty && app.choice(_legacyInstallKey, '').isEmpty && _named == null;
+    // Old install IDs, identity acknowledgements and queues may have been tied to a named profile.
+    for (final key in [_legacyInstallKey, 'analytics_identified', for (final first in _firsts.values) 'analytics_ack_$first']) {
+      final old = app.choice(key, '');
+      if (old.isNotEmpty && (!key.startsWith('analytics_ack_') || !_pseudonym.hasMatch(old))) app.keep(key, '');
+    }
+    if (!app.flag(shareKey)) app.keep(_installKey, '');
     if (ran != _version) app.keep(_versionKey, _version);
     if (!enabled) return;
     if (fresh) {
@@ -271,7 +274,6 @@ class Analytics {
     _frontAt = now();
     _beatStart();
     _relayChanged();
-    _identify();
     _keepNow();
     _flushIn(_soon);
   }
@@ -295,7 +297,6 @@ class Analytics {
 
   /// What PostHog keeps of the person: their latest platform, version and how this install runs.
   Map<String, Object?> get _person => {
-        if (_named != null) 'username': _named,
         'platform': _platform,
         'app_version': _version,
         'mode': _mode,
@@ -390,14 +391,14 @@ class Analytics {
     return "${props['granted']}|${props['contacts']}";
   }
 
-  /// The id events go under: the username, else this install's own.
-  String get distinctId => _named ?? _installId;
+  /// A pseudonym unrelated to the username, account key or device ID.
+  String get distinctId => _installId;
 
   String get _installId {
     final app = _app;
     if (app == null) return 'unstarted';
     var id = app.choice(_installKey, '');
-    if (id.isEmpty) {
+    if (!_pseudonym.hasMatch(id)) {
       final r = Random.secure();
       id = List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
       app.keep(_installKey, id);
@@ -469,6 +470,7 @@ class Analytics {
     heard?.call(event);
     // Started with no screen and not opened since ([start]): nobody is using the app, and nothing is said of it.
     if (!enabled || _unopened) return;
+    if (!_allowedEvent(event) || _hasIdentity(props)) return;
     props = _withFirst(event, props);
     final country = Analytics.country;
     final at = now();
@@ -495,7 +497,7 @@ class Analytics {
         'country': ?country,
         'utc_offset': utcOffset,
         r'$lib': 'uplink',
-        'schema_version': 2,
+        'schema_version': _schema,
         if (buildNumber > 0) 'app_build': buildNumber,
         r'$lib_version': _version,
         r'$geoip_disable': true,
@@ -536,10 +538,6 @@ class Analytics {
     final props = event['properties'] as Map;
     final who = event['distinct_id'];
     if (who is! String) return;
-    final install = props[r'$anon_distinct_id'];
-    if (event['event'] == r'$identify' && install is String && who == _named && _app?.choice(_installKey, '') == install) {
-      _app?.keep(_identifiedKey, '$who|$install');
-    }
     if (event['event'] == UsageEvent.notificationPermission) _app?.keep('analytics_permissions', _permissionState(event));
     final key = _firsts[event['event']];
     if (key != null && props[r'$set_once'] != null) _app?.keep('analytics_ack_$key', who);
@@ -675,6 +673,22 @@ class Analytics {
     app.keep(_queueKey, kept.isEmpty ? '' : jsonEncode(kept));
   }
 
+  // Screen views are the only reserved event the app emits.
+  static bool _allowedEvent(String name) => name == r'$screen' || !name.startsWith(r'$');
+
+  /// Reject reserved identity operations even if mistakenly supplied by an event caller.
+  static bool _hasIdentity(Map props) => props.keys.any((key) =>
+      const {'username', 'distinct_id', r'$distinct_id', r'$anon_distinct_id', r'$user_id', r'$device_id', 'alias'}.contains(key)) ||
+      [props[r'$set'], props[r'$set_once']].whereType<Map>().any(_hasIdentity);
+
+  static bool _safeToRestore(Map event) {
+    final props = event['properties'];
+    final id = event['distinct_id'];
+    return props is Map && props['schema_version'] == _schema && id is String && _pseudonym.hasMatch(id) &&
+        props['distinct_id'] == id && event['event'] is String && _allowedEvent(event['event'] as String) &&
+        !_hasIdentity(Map.of(props)..remove('distinct_id'));
+  }
+
   /// Takes up what an earlier launch left unsent. Anything unreadable is let go.
   void _restore() {
     final app = _app;
@@ -689,7 +703,7 @@ class Analytics {
       final have = {for (final e in _queue) e['uuid']};
       final was = [
         for (final e in jsonDecode(kept) as List)
-          if (e is Map && e['event'] is String && e['properties'] is Map && !have.contains(e['uuid'])) e.cast<String, Object?>(),
+          if (e is Map && _safeToRestore(e) && !have.contains(e['uuid'])) e.cast<String, Object?>(),
       ];
       _queue.insertAll(0, was);
     } catch (_) {
@@ -699,48 +713,16 @@ class Analytics {
 
   // --- who --------------------------------------------------------------------------------------------------------
 
-  /// Ties this install's id to the username, once for each pair: what the install did before it had a username is
-  /// that person's too. Asked at every start as well as when a username comes, so one that was never sent (the app
-  /// closed first, on a build that kept nothing) is sent now.
-  void _identify() {
-    final app = _app, name = _named;
-    if (app == null || name == null || !enabled) return;
-    final install = app.choice(_installKey, '');
-    if (install.isEmpty) return;
-    final pair = '$name|$install';
-    if (app.choice(_identifiedKey, '') == pair ||
-        _queue.any((e) => e['event'] == r'$identify' && e['distinct_id'] == name && (e['properties'] as Map)[r'$anon_distinct_id'] == install)) {
-      return;
-    }
-    capture(r'$identify', {r'$anon_distinct_id': install, r'$set': _person});
-  }
-
-  /// A username claimed: the install's id merged into it, so what came before is theirs too. One let go: events go
-  /// under a new install id, never tied to the next account on this device.
+  /// Earlier offline events keep their old random id. No identity or alias event connects them.
   void _meChanged() {
     final next = _usernameKept;
     if (next == _named) return;
-    final was = _named;
-    if (next != null) {
-      _named = next;
-      if (was == null) {
-        // From an install id: merged.
-        _identify();
-      } else {
-        // From another username (an account switched, a relay changed): never merged, two people aren't one. The
-        // install's id is theirs no longer either.
-        _app?.keep(_installKey, '');
-        _session = null;
-        capture(r'$identify', {r'$set': _person});
-      }
-      _flushIn(_soon);
-    } else {
-      capture(UsageEvent.signedOut);
-      if (_failures == 0) unawaited(flush());
-      _named = null;
-      _app?.keep(_installKey, '');
-      _session = null;
-    }
+    if (next == null) capture(UsageEvent.signedOut);
+    _named = next;
+    _app?.keep(_installKey, '');
+    _session = null;
+    _sessionAt = null;
+    if (enabled && !_unopened) _flushIn(_soon);
   }
 
   /// The username came, went or changed (a test's call: the app's is [_appChanged] and [Me]'s own telling).
@@ -762,6 +744,8 @@ class Analytics {
         _activeTimer?.cancel();
         _activeTimer = null;
         _session = null;
+        _sessionAt = null;
+        _app?.keep(_installKey, '');
         _failures = 0;
         _batchLimit = _most;
         _frontAt = _lastInput = _relayLost = _screenAt = null;
@@ -773,7 +757,6 @@ class Analytics {
         _frontAt = _screenAt = now();
         _named = _usernameKept;
         _beatStart();
-        _identify();
         _relayChanged();
       }
     }
@@ -1344,7 +1327,7 @@ abstract final class UsageEvent {
 
   /// What goes within seconds, not with the next batch: who someone is and that they came, which a launch closed
   /// early would otherwise leave for the next.
-  static const urgent = {appInstalled, appUpdated, usernameClaimed, signedIn, signedOut, accountCreated, onboardingDone, signupSubmitted, signupExited, signupDone, signupStopped, updateRestarted, r'$identify'};
+  static const urgent = {appInstalled, appUpdated, usernameClaimed, signedIn, signedOut, accountCreated, onboardingDone, signupSubmitted, signupExited, signupDone, signupStopped, updateRestarted};
 }
 
 /// Tells [Analytics] what is on top of one Navigator, once it has been built. One on each: the app's own

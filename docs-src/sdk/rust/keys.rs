@@ -4,7 +4,7 @@ fn main() -> Result<(), uplink_core::Error> {
     // #region make
     let keys = Keys::generate();
     println!("{}", keys.id()); // its name: 32 hex digits, what everyone sees it as
-    println!("{}", keys.scalar_hex()); // its secret: 64 hex digits. Whoever holds these is this name
+    // Store private keys in a secret store. Only share public identifiers.
     // #endregion
 
     // #region load

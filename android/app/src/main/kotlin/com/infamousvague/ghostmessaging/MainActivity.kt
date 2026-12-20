@@ -194,6 +194,7 @@ open class MainActivity : FlutterActivity() {
      */
     internal fun wire(flutterEngine: FlutterEngine) {
         store = Store(applicationContext)
+        io.execute { store.protectLegacyTexts() }
         if (!screenless) try { contentResolver.registerContentObserver(android.provider.ContactsContract.Contacts.CONTENT_URI, true, contactsWatcher) } catch (_: Exception) {}
         if (bubble) return configureBubble(flutterEngine)
         // Over an engine already running (the screen closed and opened again, by a notification): Dart has asked for
@@ -759,7 +760,10 @@ open class MainActivity : FlutterActivity() {
                 "deleteBackground" -> bg { backgroundFiles(call.argument<String>("name") ?: "all").forEach { it.delete() }; null }
                 "prefs" ->result.success(getSharedPreferences("ui", MODE_PRIVATE).all.mapValues { it.value.toString() })
                 "setPref" -> {
-                    getSharedPreferences("ui", MODE_PRIVATE).edit().putString(call.argument<String>("key")!!, call.argument<String>("value")).apply()
+                    val key = call.argument<String>("key")!!
+                    val value = call.argument<String>("value")
+                    getSharedPreferences("ui", MODE_PRIVATE).edit().putString(key, value).apply()
+                    AppLock.preferenceChanged(applicationContext, key, value)
                     // Your bubbles' colour: stamped, and Ghost Keyboard told, to keep the two in step (AccentSync.kt).
                     if (call.argument<String>("key") == "bubble") AccentSync.chosen(this)
                     // A look's nearest keyboard colour, while your bubbles are the look's own: a new look is a new colour.

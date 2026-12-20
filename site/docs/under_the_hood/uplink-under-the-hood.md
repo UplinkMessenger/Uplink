@@ -741,18 +741,19 @@ Which secret store depends on the platform:
 |---|---|
 | Android | Android Keystore; the identity's key is held under a Keystore key, as the phone's encryption always held it |
 | iPhone, Mac | The Keychain |
-| Windows, Linux | Files in the app's own folder, which the app closes to every other account on the computer before writing anything in it |
+| Windows | Device-local files protected with Windows Data Protection (DPAPI) |
+| Linux | The desktop Secret Service, such as GNOME Keyring or KWallet |
 | Browser | The browser's database, every record sealed (below) |
 
 > **Careful.** A Mac build signed to run on one machine only (a developer's build) loses its Keychain items' trust each time it is rebuilt, so such builds keep keys in the app's folder instead. Release builds use the Keychain.
 
-> **Note.** An iPhone's Keychain can't be read before the phone's first unlock after a restart. If the app wakes before then, it seals the old way, without forward secrecy, and tries again every half minute and whenever the app comes back.
+> **Note.** If protected storage is unavailable, unlock the device or its keyring and reopen Uplink. On Linux, install and enable a Secret Service provider if one is missing. A failed write stops the operation. The app checks that a migrated secret can be read from the vault before retiring its old file. On iPhone, unlock the phone once after restarting to allow access to its Keychain.
 
 ##### Conversations
 
 Where conversations live is the clearest difference between platforms.
 
-- **On Android, texts live only in Android's own SMS and MMS database.** Uplink keeps no copy of them. That is why switching texting apps loses nothing, and why a computer with a phone linked has to ask it for every text.
+- **Android stores SMS and MMS in its system database.** Uplink keeps unsent drafts and the original words of edited messages separately under an Android Keystore key. These records are excluded from cloud backup and device transfer. Once Android confirms deletion, Uplink removes a deleted message's original or a deleted conversation's originals and draft. Hiding a conversation while another app manages SMS does not confirm deletion. A paired computer asks the phone for texts.
 - **Friends' chats by username, on every platform, and everything on an iPhone, a lone computer or a browser,** live in the app's own state: one JSON document holding the conversations, the choices, friends and the circles' and spaces' keys. On an iPhone or a computer it is a file in the app's folder, written beside itself and moved into place so it is never half written; in a browser it is a record in the page's database.
 
 If that state is there but can't be read, the app refuses to start rather than write over it, and keeps the unreadable copy aside.
@@ -874,8 +875,8 @@ The web app is a full client in a page. It behaves as a device of its own with t
 #### In short
 
 - Every device has choices, a secret store, its conversations, and files out of any backup; only the choices may be copied by the operating system.
-- Keys, recovery words, forward-secrecy keys and the Direct node key live in the secret store: Keystore on Android, Keychain on Apple devices, closed files on Windows and Linux, sealed records in a browser.
-- Android's texts live only in Android's own database; everything else lives in the app's own state.
+- Keys, recovery words, forward-secrecy keys and the Direct node key live in the secret store: Keystore on Android, Keychain on Apple devices, DPAPI on Windows, the desktop Secret Service on Linux, sealed records in a browser.
+- Android keeps SMS and MMS in its system database. Uplink protects drafts and edit history separately on that phone.
 - A browser keeps less (no words, no password key) and says honestly what its sealed storage can't protect against.
 - Android texts and wakes by data text; an iPhone has no texts, no Direct, no local network and is woken by push; computers host the bridges and the always-on routes; the browser leaves out anything native.
 

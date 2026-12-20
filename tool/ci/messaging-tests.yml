@@ -72,21 +72,21 @@ jobs:
       run:
         working-directory: messaging/native/p2p
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Rust, as rust-toolchain.toml names it
         run: |
           rustup toolchain install --no-self-update
           rustc --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: messaging/native/p2p
 
       - name: Build the core
         run: cargo build --release --locked
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: core
           path: messaging/native/p2p/target/release/libghost_p2p.so
@@ -104,10 +104,10 @@ jobs:
     env:
       SHARE: ${{ matrix.share }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release.mjs), as messaging-linux.yml has it.
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: 3.47.6
           channel: stable
@@ -115,7 +115,7 @@ jobs:
 
       - run: flutter pub get
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         continue-on-error: true
         with:
           name: core
@@ -152,7 +152,7 @@ jobs:
           dart run tool/coverage.dart every test/ci_every_file_test.dart
           flutter test --coverage --coverage-path="$RUNNER_TEMP/kept/every.info" test/ci_every_file_test.dart
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: unit-${{ matrix.share }}
@@ -169,9 +169,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: 3.47.6
           channel: stable
@@ -179,7 +179,7 @@ jobs:
 
       - run: flutter pub get
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: unit-*
           path: ${{ runner.temp }}/logs

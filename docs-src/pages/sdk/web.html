@@ -143,8 +143,10 @@ await chat.send('New position', { embeds: [{ kind: 'trade', title: 'Long BTC-PER
 chat.renderEmbed = (embed, message, index) =&gt; (embed.kind === 'trade' ? tradeCard(embed.data) : null);</code></pre>
 
 <h2 id="accounts">Your own accounts</h2>
-<p>A site with its own sign-in can have each person write as the same key wherever they sign in, rather than one key in each browser. Keep a key for each account on your server, and hand it to the element, before or after <code>space</code>:</p>
-<pre><code>chat.keys = UplinkChat.Keys.fromHex(keyFromYourServer);  // or the hex as it is
+<p>By default, let the widget create a device-only visitor identity in each browser. No key needs to come from your server.</p>
+<p>For a site-managed visitor who uses several devices, create a separate chat key per account exclusively for this site. The site can act as that visitor. Keep the key in a protected server store and release it only to that signed-in account. Scripts on the page can access it.</p>
+<note kind="warn" title="Visitor keys only"><p>Never supply a personal Uplink account key, owner key or administrator key to the widget.</p></note>
+<pre><code>chat.keys = UplinkChat.Keys.fromHex(siteVisitorKey);  // or the hex as it is
 chat.setAttribute('name', account.displayName);</code></pre>
 <p>Whoever has a key writes as it, so send it only to the person it belongs to, over your own signed-in connection.</p>
 

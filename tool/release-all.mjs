@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { checkReleaseSecurity } from './lib/release_security.mjs';
 import { desktopSha } from './lib/built_ref.mjs';
 import { requireNotes } from './lib/notes.mjs';
 import { claimRelease, feeds, readFeed, verifyFeed } from './lib/release_record.mjs';
@@ -82,6 +83,7 @@ const pending = names.filter(n => !verifyFeed(record, n, live[n]));
 if (pending.some(n => ['windows', 'linux'].includes(n))) {
   record.desktop ??= desktopSha(root, GLYPH, 'main');
 }
+(record.securityRuns ??= []).push(checkReleaseSecurity(root, source));
 save();
 if (record.relayFirst && !record.relaysReady) {
   await script('regions', 'deploy-relays', ['--deploy']);

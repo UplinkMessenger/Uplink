@@ -76,7 +76,7 @@ Uplink goes further than most messengers to keep even that small amount from pil
 
 Uplink has no ads and does not sell what it knows about you. Its source code is public on GitHub, so anyone can check what it does. The relay is open source too, and you can run your own.
 
-There is one thing it does collect by default, and you should know about it. **Share usage**, in Settings › Privacy, sends anonymous-ish usage events: which buttons are pressed, which pages are opened, how long calls last, which errors happen. They go through the relay to a PostHog analytics project, under your username. They never include what you write, who you write to, phone numbers, or other people's names. The switch is on unless you turn it off, and turning it off stops it completely.
+There is one thing it does collect by default, and you should know about it. **Share usage**, in Settings › Privacy, sends usage reports about which buttons are pressed, which pages are opened, how long calls last, which errors happen. They go through the relay to a PostHog analytics project, under a random identifier that changes when you sign in, switch accounts or sign out. They never include your username, what you write, who you write to, phone numbers, or other people's names. The switch is on unless you turn it off, and turning it off stops it completely.
 
 ### It is quick to change
 

@@ -168,7 +168,7 @@ Uplink goes further than most messengers to keep even that small amount from pil
 
 Uplink has no ads and does not sell what it knows about you. Its source code is public on GitHub, so anyone can check what it does. The relay is open source too, and you can run your own.
 
-There is one thing it does collect by default, and you should know about it. **Share usage**, in Settings › Privacy, sends anonymous-ish usage events: which buttons are pressed, which pages are opened, how long calls last, which errors happen. They go through the relay to a PostHog analytics project, under your username. They never include what you write, who you write to, phone numbers, or other people's names. The switch is on unless you turn it off, and turning it off stops it completely.
+There is one thing it does collect by default, and you should know about it. **Share usage**, in Settings › Privacy, sends usage reports about which buttons are pressed, which pages are opened, how long calls last, which errors happen. They go through the relay to a PostHog analytics project, under a random identifier that changes when you sign in, switch accounts or sign out. They never include your username, what you write, who you write to, phone numbers, or other people's names. The switch is on unless you turn it off, and turning it off stops it completely.
 
 ##### It is quick to change
 
@@ -4620,7 +4620,7 @@ Unless you turn it off, the app tells PostHog, an analytics service, how it is u
 - the first time you sent a message, made a friend, were in a call or joined a circle;
 - where something goes wrong, the kind of error and the place in the app's code, never its words;
 - with each, your device type, its system version, the app's version, its language, the country your device's region is set to (such as US) and its time zone's offset; never your address or where you are;
-- all of it under your username, or before you have one, an id made for your device.
+- a random ID that changes when you claim a username, switch accounts, sign out or turn off sharing. Reports exclude your username and are never merged with an account.
 
 What never goes: what you write, your files, your contacts, phone numbers, or anyone else's name or username. A page or button named for a person or a circle is sent as its kind only ("a conversation", "a circle").
 
