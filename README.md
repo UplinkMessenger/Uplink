@@ -44,8 +44,8 @@ You can also [connect your existing chats](https://uplinkmessenger.com/docs/netw
 ## Uplink in Orbit
 
 <p align="center">
-  <a href="site-src/redesigns/public/inside/desktop-spaces.webp"><img align="top" width="75%" src="site-src/redesigns/public/inside/desktop-spaces.webp" alt="The Night Owls Circle in Uplink’s Orbit theme on desktop, with chat and members side by side"></a><a href="site-src/redesigns/public/inside/phone-voice.webp"><img align="top" width="24%" src="site-src/redesigns/public/inside/phone-voice.webp" alt="Friends in an Uplink voice room in the Orbit theme on Android"></a>
-  <br><sub>The Orbit theme on desktop and Android with sample conversations. Open either screenshot for a closer look.</sub>
+  <a href=".github/readme/orbit-circle.webp"><img align="top" width="75%" src=".github/readme/orbit-circle.webp" alt="Friends planning a cabin weekend in the After Hours Circle, sharing an illustrated invitation and reacting in Uplink on desktop"></a><a href=".github/readme/orbit-voice.webp"><img align="top" width="24%" src=".github/readme/orbit-voice.webp" alt="Five friends in the Fireside voice room on mobile"></a>
+  <br><sub>The Orbit theme on desktop and mobile with sample conversations. Open either screenshot for a closer look.</sub>
 </p>
 
 ## Build it
