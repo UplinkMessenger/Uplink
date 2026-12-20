@@ -47,8 +47,7 @@ jobs:
       - name: Prepare media and confirm Chrome availability
         run: |
           google-chrome --version
-          sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
+          bash tool/ci/ubuntu-packages.sh ffmpeg
           ffmpeg -loglevel error -f lavfi -i testsrc2=duration=20:size=640x360:rate=24 \
             -c:v libx264 -threads 2 -preset veryfast -g 24 -b:v 1200k build/stream-check.mkv
       - name: Build the native transport for the Tor and direct checks
