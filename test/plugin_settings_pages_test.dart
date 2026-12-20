@@ -73,6 +73,50 @@ void main() {
     await pumpScreen(tester, sheet, const AppShell(), state, size: size, direction: direction, platform: size == _wide ? 'desktop' : 'mobile');
   }
 
+  testWidgets('Presence tracks plugin choices without phone reads and starts them on navigation', (tester) async {
+    final phone = ListPhone(const [])..install();
+    final page = ValueNotifier<String>('presence');
+    addTearDown(page.dispose);
+    await pumpScreen(tester, await loadSheet(tester), ValueListenableBuilder<String>(
+      valueListenable: page,
+      builder: (_, id, _) => SettingsSectionScreen(id),
+    ), state, direction: TextDirection.rtl);
+    final music = _key('settings-part-plugin-musicactivity');
+    expect(music, findsOneWidget);
+    expect(_key('settings-part-plugin-gameactivity'), findsOneWidget);
+    expect(find.descendant(of: music, matching: find.text('Off')), findsOneWidget);
+    state.set('plugin_musicactivity', 'on');
+    await settle(tester);
+    expect(find.descendant(of: music, matching: find.text('Off')), findsNothing);
+    expect(phone.archiveCounts, 0);
+
+    page.value = 'conversations';
+    await settle(tester);
+    expect(_key('settings-part-archived'), findsOneWidget);
+    expect(phone.archiveCounts, 1);
+    page.value = 'presence';
+    await settle(tester);
+    expect(music, findsOneWidget);
+    expect(phone.archiveCounts, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('opening the settings index while Presence is open starts the shared phone reads once', (tester) async {
+    final phone = ListPhone(const [])..install();
+    final presence = SettingsModel.take(state, readPhone: false);
+    addTearDown(presence.give);
+    expect(presence.waiting('status'), isFalse);
+    final index = SettingsModel.take(state);
+    addTearDown(index.give);
+    expect(index, same(presence));
+    expect(index.waiting('status'), isTrue);
+    final another = SettingsModel.take(state);
+    addTearDown(another.give);
+    await settle(tester);
+    expect(presence.status, isNotNull);
+    expect(phone.archiveCounts, 1);
+  });
+
   Future<void> openSettings(WidgetTester tester) async {
     await tester.tap(_key('rail-settings'));
     await settle(tester);

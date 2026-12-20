@@ -87,6 +87,43 @@ void main() {
     }
   });
 
+  for (final slow in [false, true]) {
+    testWidgets('Thread fills the placeholder list only when messages are still pending (slow: $slow)', (tester) async {
+      const maya = Person(address: '+15551230009', name: 'Maya');
+      final phone = ListPhone([ListPhone.conversation(9, maya.address, 'Fresh message', name: maya.name)]);
+      phone.messages[9] = [
+        {'id': 1, 'kind': 'sms', 'address': maya.address, 'body': 'Fresh message', 'date': DateTime.now().millisecondsSinceEpoch,
+          'outgoing': false, 'state': 'sent', 'read': true, 'attachments': const []},
+      ];
+      if (slow) phone.held.add('messages');
+      phone.install();
+      final open = ValueNotifier<bool>(false);
+      addTearDown(open.dispose);
+      await pumpScreen(tester, await loadSheet(tester), ValueListenableBuilder<bool>(
+        valueListenable: open,
+        builder: (_, visible, _) => visible ? const ThreadScreen(thread: 9, people: [maya]) : const SizedBox(),
+      ), AppState());
+      final loading = find.byType(SkeletonChat);
+      final placeholders = find.descendant(of: loading, matching: find.byType(BoneWhole));
+      open.value = true;
+      await tester.pump();
+      expect(loading, findsOneWidget);
+      expect(placeholders, findsOneWidget);
+      final newest = tester.getRect(placeholders.first);
+      await tester.pump();
+      if (slow) {
+        expect(placeholders.evaluate().length, greaterThan(1));
+        expect(tester.getRect(placeholders.first), newest);
+        phone.release();
+        await settle(tester);
+      }
+      expect(loading, findsNothing);
+      expect(find.textContaining('Fresh message', findRichText: true), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    });
+  }
+
   /// Where every shape that moves with its words is: the bubbles and the faces.
   List<Rect> bubbles(WidgetTester tester) => [for (final e in find.byType(BoneWhole).evaluate()) tester.getRect(find.byElementPredicate((x) => identical(x, e)))];
 

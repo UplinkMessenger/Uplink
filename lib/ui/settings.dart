@@ -90,15 +90,16 @@ class SettingsModel extends ChangeNotifier {
   int _users = 0;
 
   /// The shared model for [app], started; [give] it back when done with it.
-  static SettingsModel take(AppState app) {
+  static SettingsModel take(AppState app, {bool readPhone = true}) {
     final had = _shared;
     if (had != null && identical(had.app, app)) {
       had._users++;
+      if (readPhone) had._startPhone();
       return had;
     }
     final made = SettingsModel(app)
       .._users = 1
-      ..start();
+      ..start(readPhone: readPhone);
     return _shared = made;
   }
 
@@ -117,14 +118,9 @@ class SettingsModel extends ChangeNotifier {
   MarketState? _market;
   bool _gone = false;
 
-  /// Starts listening to everything Settings shows the state of, so its pages draw again as any of it changes, and
-  /// reads it all once.
-  void start() {
-    _updates = Sms.instance.updates.stream.listen((u) {
-      update = u;
-      _say();
-    });
-    _changes = Sms.instance.changes.stream.listen((_) => refresh());
+  /// Presence shows plugin choices. Opening it directly doesn't need to
+  /// query the phone or rebuild as each unrelated answer arrives.
+  void start({bool readPhone = true}) {
     // The app's routes come and go on their own (lib/net/net.dart): Settings › Network is drawn again as they do.
     Net.instance.addListener(_say);
     // And as the direct route's devices and links change (Settings › Routes › Direct).
@@ -144,6 +140,17 @@ class SettingsModel extends ChangeNotifier {
     for (final w in _watching) {
       w.addListener(_say);
     }
+    if (readPhone) _startPhone();
+  }
+
+  // The same model can later be shared by the index or another section.
+  void _startPhone() {
+    if (_updates != null) return;
+    _updates = Sms.instance.updates.stream.listen((u) {
+      update = u;
+      _say();
+    });
+    _changes = Sms.instance.changes.stream.listen((_) => refresh());
     _computers = Sms.instance.computersChanged.stream.listen((_) async {
       try {
         computers = await Sms.instance.computers();
@@ -795,7 +802,13 @@ class _SettingsSectionScreenState extends State<SettingsSectionScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _model ??= SettingsModel.take(AppState.of(context));
+    _model ??= SettingsModel.take(AppState.of(context), readPhone: widget.id != 'presence');
+  }
+
+  @override
+  void didUpdateWidget(SettingsSectionScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id == 'presence' && widget.id != oldWidget.id) _model!._startPhone();
   }
 
   @override

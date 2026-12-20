@@ -190,6 +190,7 @@ Future<void> callFriend(BuildContext context, Buddy b, {required bool video, App
 
 class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver {
   List<Message>? _messages;
+  bool _firstFrame = true;
   late List<Person> _people = widget.people;
   final Map<String, Person> _senders = {};
 
@@ -411,6 +412,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final handed = widget.showMessage == null ? ComposerHandoff.take('text:${widget.thread}') : null;
     if (handed != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _writeIn(handed) : null);
     _load(markRead: AppSeen.inFront);
+    // The local store often answers before the next frame. Lay out just
+    // the newest placeholder first and fill the viewport for slower reads.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _messages == null) setState(() => _firstFrame = false);
+    });
     TipBook.instance.addListener(_tipsChanged);
     _loadMms();
     if (_people.isEmpty) {
@@ -1903,7 +1909,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         if (!background.isNone) Positioned.fill(child: ChatBackgroundLayer(background: background)),
         // Dial-Up writes the conversation as a chat room's transcript (lib/ui/message_line.dart); every other look draws
         // its bubbles, untouched.
-        Positioned.fill(child: _messages == null ? SkeletonChat(label: 'Loading messages…', group: _group || _flatChat, row: _bone) : (isDialup(context) ? _lines(t, background, title) : _list(t, background))),
+        Positioned.fill(
+          child: _messages == null
+              ? SkeletonChat(label: 'Loading messages…', group: _group || _flatChat, row: _bone, most: _firstFrame ? 1 : 16)
+              : (isDialup(context) ? _lines(t, background, title) : _list(t, background)),
+        ),
         Positioned.fill(child: EffectLayer(key: _effects, style: pageText(t, 26, color: t.color('app-ink')))),
         // At the top: the group's call while others are in it (who, and Join), and messages back from a snooze, pinned
         // until shown (GMFB-36).
