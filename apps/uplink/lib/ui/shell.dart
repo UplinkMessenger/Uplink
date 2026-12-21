@@ -518,12 +518,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (to.side != 'settings' && settingsOpen) closeSettings();
     switch (to.side) {
       case 'archive':
-        // Under a circle opened over it, it is there already; else opened as its ring opens it.
-        if (_archivedOpen && circleOpen) {
-          _side.currentState?.popUntil((r) => r == _archive || r.isFirst);
-        } else {
-          go('archive');
-        }
+        // Opening a circle removes the Archive route, even if Back arrives
+        // before its popped callback has cleared the old reference.
+        go('archive');
       case 'settings':
         _settingsList();
       case 'messages':
@@ -551,7 +548,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// The Archived list, while it is open in the list's place.
   Route<void>? _archive;
-  bool get _archivedOpen => _archive != null;
+  bool get _archivedOpen => _archive?.isActive == true;
 
   /// Settings' list of sections, while it is open in the list's place: the page of the
   /// section chosen is the pane's, beside it in a wide window and over it on a phone.
@@ -1557,13 +1554,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         }
       case CircleDock.members:
         toggleCircleMembers(c);
-      case CircleDock.invite:
-        // As the circle's roles say (lib/circles: CirclePerm.invite).
-        if (!Circles.instance.can(c, CirclePerm.invite)) {
-          toast(inside, 'Your role in ${c.name} can\'t invite people.');
-        } else {
-          unawaited(showCircleInvite(inside, c));
-        }
       case CircleDock.newSpace:
         openCircleNewSpace(inside, c);
       case CircleDock.settings:

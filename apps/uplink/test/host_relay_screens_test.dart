@@ -208,6 +208,16 @@ class _Shared extends _Host implements SharedWithUplinkRelay {
   List<HostCircle> notedCircles() => const [];
 }
 
+class _DelayedHandoff extends _Shared {
+  final stopped = Completer<void>();
+
+  @override
+  Future<void> runIn({required bool uplinkRelay}) async {
+    await stopped.future;
+    await super.runIn(uplinkRelay: uplinkRelay);
+  }
+}
+
 Widget _page(Widget body) => GhostPage(
       title: 'Host Relay',
       body: ListView(padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 48), children: [PaneBody(children: [body])]),
@@ -323,6 +333,84 @@ void _hostControls() {
     final host = _running();
     await show(tester, HostRelayPane(host: host, circles: () => _circles));
     expect(find.descendant(of: key('dash-circle-a'), matching: find.textContaining('this month')), findsOneWidget);
+  });
+
+  test('Uplink Relay checks both application folders without reading unrelated paths', () {
+    final folder = Directory.systemTemp.createTempSync('relay-install-');
+    addTearDown(() => folder.deleteSync());
+    final missing = Directory('${folder.path}/missing');
+    final paths = <String>[];
+    bool installed(String? where) => IOOverrides.runZoned(
+          UplinkRelaySection.installedOnMac,
+          createDirectory: (path) {
+            paths.add(path);
+            return path == where ? folder : missing;
+          },
+        );
+
+    const app = '/Applications/Uplink Relay.app';
+    expect(installed(app), isTrue);
+    expect(paths, [app]);
+    paths.clear();
+    expect(installed(null), isFalse);
+    final home = Platform.environment['HOME'] ?? '';
+    expect(paths, [app, if (home.isNotEmpty) '$home$app']);
+    if (home.isNotEmpty) expect(installed('$home$app'), isTrue);
+  });
+
+  for (final status in [0, 1, null]) {
+    testWidgets('a Uplink Relay launch reports unsuccessful opens (status $status)', (tester) async {
+      await show(tester, const Text('Host'));
+      final calls = <List<String>>[];
+      Future<ProcessResult> run(String command, List<String> args) async {
+        calls.add([command, ...args]);
+        if (status == null) throw const ProcessException('open', []);
+        return ProcessResult(1, status, '', '');
+      }
+      await UplinkRelaySection.launcher(tester.element(find.text('Host')), () => UplinkRelaySection.openApp(run: run))();
+      await tester.pump();
+      expect(calls, [
+        ['open', '-a', 'Uplink Relay']
+      ]);
+      expect(find.text("Uplink Relay isn't open"), status == 0 ? findsNothing : findsOneWidget);
+    });
+  }
+
+  testWidgets('a Uplink Relay launch failure offers retry without handing over twice', (tester) async {
+    final host = _Shared();
+    var attempts = 0;
+    await show(tester, UplinkRelaySection(host: host, installed: () => true, open: () async {
+      if (++attempts == 1) throw const ProcessException('open', []);
+    }));
+    if (!Platform.isMacOS) {
+      expect(keyed('uplink-relay-move'), findsNothing);
+      expect(keyed('uplink-relay-server'), findsOneWidget);
+      expect(attempts, 0);
+      return;
+    }
+    await press(tester, keyed('uplink-relay-move'));
+    expect(find.text("Uplink Relay isn't open"), findsOneWidget);
+    expect(host.handedAway, isTrue);
+    await press(tester, keyed('uplink-relay-open'));
+    expect(attempts, 2);
+    expect(host.moves, [true]);
+  });
+
+  testWidgets('a Uplink Relay launch still completes when Settings closes during handover', (tester) async {
+    final host = _DelayedHandoff();
+    var attempts = 0;
+    await show(tester, UplinkRelaySection(host: host, installed: () => true, open: () async {
+      attempts++;
+      throw const ProcessException('open', []);
+    }));
+    if (Platform.isMacOS) await press(tester, keyed('uplink-relay-move'));
+    expect(attempts, 0);
+    await tester.pumpWidget(const SizedBox());
+    host.stopped.complete();
+    await tester.pump();
+    expect(host.moves, Platform.isMacOS ? [true] : isEmpty);
+    expect(attempts, Platform.isMacOS ? 1 : 0);
+    expect(tester.takeException(), isNull);
   });
 
   for (final running in [true, false]) {

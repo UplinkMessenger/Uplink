@@ -985,6 +985,16 @@ void main() {
       expect(find.text(second.value), findsNothing);
       await tap('Reveal secret');
       expect(find.text(second.value), findsOneWidget);
+      // A periodic refresh must conceal an edit even if the item ID did not change.
+      await owner.save(
+        Secret('Side door', SecretKind.pin, '', '456789', id: second.id, folder: folder),
+      );
+      await tester.pump(const Duration(seconds: 11));
+      await waitForEntry(tester, 'Reveal secret');
+      expect(find.text(second.value), findsNothing);
+      expect(find.text('456789'), findsNothing);
+      await tap('Reveal secret');
+      expect(find.text('456789'), findsOneWidget);
       // An edit notification must clear an open preview immediately.
       await owner.save(
         Secret(
@@ -998,6 +1008,7 @@ void main() {
       );
       await exchange.changed(grant);
       await waitForEntry(tester, 'Reveal secret');
+      expect(find.text('456789'), findsNothing);
       expect(find.text(second.value), findsNothing);
       expect(find.text('555555'), findsNothing);
       await owner.revoke(grant.id);
@@ -1123,6 +1134,31 @@ void main() {
       await waitForCleanup(tester, Net.instance.shutdown());
     },
   );
+
+  testWidgets('removing an item also removes access for a former friend', (t) async {
+    final (:app, :friend, :viewer, inbound: _) = await connect(t);
+    await t.runAsync(() async {
+      final local = await Vault.unlock(viewer.id, DeviceStore());
+      final item = Secret('Guest code', SecretKind.pin, '', '123456');
+      await local.save(item);
+      await local.share(item.id, friend.id, Lifetime.day);
+      await local.close();
+    });
+    Buddies.instance.all = [];
+    await pumpScreen(t, await loadSheet(t), VaultScreen(grant: () => true), app, size: const Size(490, 1120));
+    await tapEntry(t, 'Unlock Vault');
+    await tapEntry(t, 'Manage access');
+    expect(find.text('Former friend · ${friend.id.substring(0, 6)}'), findsOneWidget);
+    await back(t);
+    await tapEntry(t, 'Guest code');
+    await tapEntry(t, 'Delete item');
+    await tapEntry(t, 'Delete item');
+    await waitForEntry(t, 'Save your first secret');
+    await tapEntry(t, 'Manage access');
+    expect(find.text('No outstanding shares'), findsOneWidget);
+    await closeScreen(t, viewer.id);
+    await waitForCleanup(t, Net.instance.shutdown());
+  });
 
   testWidgets('locked screen never opens through a disabled grant', (
     tester,

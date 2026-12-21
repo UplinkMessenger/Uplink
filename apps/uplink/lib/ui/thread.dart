@@ -186,6 +186,11 @@ Future<void> callFriend(BuildContext context, Buddy b, {required bool video, App
 }
 
 class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver {
+  // When replacing a route the next thread opens before the previous one
+  // closes. A nested thread can also give the previous one back on pop.
+  static final _openThreads = <_ThreadScreenState>[];
+  bool get _currentThread => mounted && _openThreads.lastOrNull == this;
+
   List<Message>? _messages;
   bool _firstFrame = true;
   late List<Person> _people = widget.people;
@@ -240,6 +245,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   final _field = GlobalKey<EditableTextState>();
   Offset? _fieldDown;
   final List<String> _attachments = [];
+  final _fileCopies = FriendFileCopies();
   final _draftVideoPreviews = <String, Future<VideoPreview>>{};
   bool _sending = false;
 
@@ -409,6 +415,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     WidgetsBinding.instance.addObserver(this);
     // Open in front of the person, what comes into it is read as it comes; behind another window or with the phone
     // put away it is not (lib/app_seen.dart), and is read on coming back ([didChangeAppLifecycleState]).
+    _openThreads.add(this);
     Sms.instance.setOpenThread(AppSeen.inFront ? widget.thread : null);
     // Opened from a snoozed message's notification (lib/main.dart): that message, once the messages are read.
     _showOnLoad = widget.showMessage ?? Snoozed.instance.takeShow(Snoozed.text(widget.thread));
@@ -461,7 +468,18 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     Snoozed.instance.showRequests.removeListener(_revealRequested);
-    Sms.instance.setOpenThread(null);
+    final current = _currentThread;
+    _openThreads.remove(this);
+    if (current) {
+      final previous = _openThreads.lastOrNull;
+      Sms.instance.setOpenThread(AppSeen.inFront ? previous?.widget.thread : null);
+      if (previous != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (previous._currentThread && AppSeen.inFront) previous._load(markRead: true);
+        });
+      }
+    }
+    unawaited(_fileCopies.discard(_attachments));
     TipBook.instance.removeListener(_tipsChanged);
     Friends.instance.removeListener(_friendsChanged);
     Groups.instance.removeListener(_groupsChanged);
@@ -487,6 +505,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_currentThread) return;
     if (state == AppLifecycleState.resumed) {
       Sms.instance.setOpenThread(widget.thread);
       _load(markRead: true);
@@ -819,13 +838,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _newestKey = newest?.key ?? '';
     // Where the unread began as the group chat was opened, before it is marked read: the New messages divider stays
     // above it while the chat is open (NewMessagesDivider).
-    if (markRead && !_newKnown) {
+    final read = markRead && _currentThread && AppSeen.inFront;
+    if (read && !_newKnown) {
       _newKnown = true;
       // Looked for in every chat: who is in it may not be known yet, and the divider is drawn for a group alone.
       final firstNew = list.where((m) => !m.outgoing && !m.read).lastOrNull;
       if (firstNew != null) setState(() => _firstNewKey = firstNew.key);
     }
-    if (markRead && list.any((m) => !m.outgoing)) Sms.instance.markRead(widget.thread);
+    if (read && list.any((m) => !m.outgoing)) Sms.instance.markRead(widget.thread);
     if (_group) {
       for (final m in list) {
         if (!m.outgoing && m.address.isNotEmpty && !_senders.containsKey(m.address)) {
@@ -1027,11 +1047,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         toast(context, 'Couldn\'t send: ${_said(e)}', tone: GlacierToastTone.danger,
           action: restore || typed.isEmpty ? null : GlacierToastAction(
             label: 'Copy unsent text',
-            onPress: () => Clipboard.setData(ClipboardData(text: typed)),
+            onPress: () => copyWithFeedback(context, typed, null),
           ),
         );
       }
     } finally {
+      // Only failed sends restored to this draft need the private copies again.
+      unawaited(_fileCopies.discard(files.where((path) => !_attachments.contains(path))));
       if (mounted) setState(() => _sending = false);
       _load();
     }
@@ -1126,7 +1148,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   void _removeAttachment(String path) => setState(() {
     _attachments.remove(path);
-    if (!_attachments.contains(path)) _draftVideoPreviews.remove(path);
+    if (!_attachments.contains(path)) {
+      _draftVideoPreviews.remove(path);
+      unawaited(_fileCopies.discard([path]));
+    }
   });
 
   Widget _draftPreview(String path, Tokens t) {
@@ -1178,9 +1203,19 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// Picks pictures to send with the next message: five at most in all.
   Future<void> _attach() async {
+    final thread = widget.thread;
+    final addresses = [for (final p in _people) p.address];
+    final friend = addresses.length == 1 && UsernameChats.isUsername(addresses.single) ? addresses.single : null;
+    final destination = friend == null ? null : friendDestination(friend);
     try {
       final uris = await Sms.instance.pickImages();
-      if (uris.isNotEmpty && mounted && _attachments.length < 5) setState(() => _attachments.addAll(uris.take(5 - _attachments.length)));
+      if (!mounted || uris.isEmpty) return;
+      if (thread != widget.thread || !listEquals(addresses, [for (final p in _people) p.address]) ||
+          (friend != null && friendDestination(friend) != destination)) {
+        toast(context, 'The destination changed. Please try again.', tone: GlacierToastTone.danger);
+        return;
+      }
+      if (_attachments.length < 5) setState(() => _attachments.addAll(uris.take(5 - _attachments.length)));
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add the attachment: ${_said(e)}', tone: GlacierToastTone.danger);
     }
@@ -1306,10 +1341,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   void _showOriginal(Message m) {
     showChoices(context, title: 'First sent as:\n${m.original ?? ''}', choices: [
-      Choice('Copy original', Lucide.copy, () {
-        Clipboard.setData(ClipboardData(text: m.original ?? ''));
-        toast(context, 'Copied');
-      }),
+      Choice('Copy original', Lucide.copy, () => copyWithFeedback(context, m.original ?? '', 'Copied')),
     ]);
   }
 
@@ -1419,10 +1451,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (canReact && _people.isNotEmpty) Choice('Reply', LucideMore.reply, () => _startReply(m)),
       if (!pointer) ?tip,
       if (visible.isNotEmpty)
-        Choice('Copy text', Lucide.copy, () {
-          Clipboard.setData(ClipboardData(text: visible));
-          toast(context, 'Copied');
-        }),
+        Choice('Copy text', Lucide.copy, () => copyWithFeedback(context, visible, 'Copied')),
       if (_canEdit(m) && Sms.can('editMessage')) Choice(m.state == 'failed' ? 'Edit and send again' : 'Edit', Lucide.pencil, () => _startEdit(m)),
       if (m.edited && m.original != null) Choice('Show original', Lucide.clock, () => _showOriginal(m)),
       if (m.state == 'failed' && _canRetry(m)) Choice('Send again', Lucide.rotateCcw, () => _retry(m)),
@@ -1672,12 +1701,26 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// Any files, for a friend by username (the hangout's own picker: lib/files/file_platform.dart).
   Future<void> _attachFiles() async {
+    final thread = widget.thread;
+    final address = _people.singleOrNull?.address;
+    if (address == null) return;
+    final destination = friendDestination(address);
     try {
       final picked = await FilePlatform.pick();
-      if (!mounted || picked.isEmpty) return;
+      if (picked.isEmpty) return;
+      _fileCopies.track(picked);
+      if (!mounted || thread != widget.thread || _people.singleOrNull?.address != address ||
+          friendDestination(address) != destination) {
+        if (mounted) toast(context, 'The destination changed. Please try again.', tone: GlacierToastTone.danger);
+        await _fileCopies.discard(picked.map((p) => p.path));
+        return;
+      }
       final room = FileCard.mostFiles - _attachments.length;
       setState(() => _attachments.addAll(picked.take(room).map((p) => p.path)));
-      if (picked.length > room) toast(context, 'Up to ${FileCard.mostFiles} files go with one message.');
+      if (picked.length > room) {
+        toast(context, 'Up to ${FileCard.mostFiles} files go with one message.');
+        await _fileCopies.discard(picked.skip(room).map((p) => p.path).where((path) => !_attachments.contains(path)));
+      }
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add that: $e', tone: GlacierToastTone.danger);
     }
@@ -2295,7 +2338,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
         if (card != null) {
           items.add(card);
-          if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
+          finishDay(m, older);
           continue;
         }
       }
@@ -2402,7 +2445,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           onReactionsTap: () => _showReactions(reactions),
           edited: m.edited ? (_corrected.contains(m.key) ? 'Edited · correction sent' : 'Edited') : null,
           onEditedTap: m.edited ? () => _showOriginal(m) : null,
-          highlighted: _editing?.key == m.key,
+          highlighted: _editing?.key == m.key || _shown == m.key,
           onLongPress: (at) => _messageMenu(m, at),
         )),
       ));
@@ -2431,7 +2474,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           marks: [for (final m in msgs) ChatMapData.text(m, nameOf(m))],
           itemCount: items.length,
-          itemBuilder: (_, i) => items[i],
+          itemBuilder: (_, i) => i < msgs.length && msgs[i].key == _shown
+              ? KeyedSubtree(key: _shownRow, child: items[i])
+              : items[i],
         ),
       ),
     );

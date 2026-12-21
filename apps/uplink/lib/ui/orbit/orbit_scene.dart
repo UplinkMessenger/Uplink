@@ -18,7 +18,12 @@ part 'orbit_shore.dart';
 
 /// The islands float above one continuous view of the lake. Only the form scrolls.
 class OrbitScene extends StatefulWidget {
-  const OrbitScene({super.key, required this.child, this.welcome = false});
+  const OrbitScene({super.key, required this.child, this.welcome = false, this.nativeWindow});
+
+  /// A native Orbit window uses a capped timer and reserves the title strip.
+  /// Embedded scenes follow the host window unless explicitly configured.
+  final bool? nativeWindow;
+  bool get native => nativeWindow ?? DeskWindow.supportsOrbit;
 
   static bool compactOf(BuildContext context) =>
       (DeskWindow.orbitWelcome.value || DeskWindow.extended) && (context.findAncestorWidgetOfExactType<OrbitScene>()?.welcome ?? false);
@@ -51,6 +56,18 @@ class _OrbitSceneState extends State<OrbitScene> with SingleTickerProviderStateM
     AppSeen.now.addListener(_sync);
   }
 
+  @override
+  void didUpdateWidget(OrbitScene oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.native != widget.native) {
+      _clock.stop();
+      _ambient?.cancel();
+      _ambient = null;
+      _elapsed.stop();
+      _sync();
+    }
+  }
+
   void _tick(Timer _) {
     _clock.value = (_elapsed.elapsedMicroseconds % 24000000) / 24000000;
   }
@@ -68,7 +85,7 @@ class _OrbitSceneState extends State<OrbitScene> with SingleTickerProviderStateM
       _lakeStream ??= (_extended ? _shore : _lakeImage).resolve(createLocalImageConfiguration(context))..addListener(_listener);
     }
     final play = !_paused && !_reduced && _visible && AppSeen.now.value;
-    if (!DeskWindow.supportsOrbit) {
+    if (!widget.native) {
       if (play && !_clock.isAnimating) _clock.repeat();
       if (!play) _clock.stop();
       return;
@@ -129,7 +146,7 @@ class _OrbitSceneState extends State<OrbitScene> with SingleTickerProviderStateM
             ),
           ),
         ),
-        _OrbitControls(play: reduced ? const SizedBox(height: 44) : _play(), child: widget.child),
+        _OrbitControls(native: widget.native, play: reduced ? const SizedBox(height: 44) : _play(), child: widget.child),
       ],
     );
   }
@@ -176,6 +193,7 @@ class _OrbitSceneState extends State<OrbitScene> with SingleTickerProviderStateM
               child: MediaQuery(
                 data: MediaQuery.of(context).copyWith(size: const Size(684, 760)),
                 child: _OrbitControls(
+                  native: widget.native,
                   play: _reduced ? const SizedBox(height: 44) : _play(),
                   child: widget.child,
                 ),
@@ -391,11 +409,12 @@ class _Islands extends FlowDelegate {
 // The header belongs to the active form. The motion control belongs to
 // the scene, so replacing a form preserves both the clock and its pause state.
 class _OrbitControls extends InheritedWidget {
-  const _OrbitControls({required this.play, required super.child});
+  const _OrbitControls({required this.play, required this.native, required super.child});
+  final bool native;
   final Widget play;
 
   @override
-  bool updateShouldNotify(_OrbitControls old) => old.play != play;
+  bool updateShouldNotify(_OrbitControls old) => old.play != play || old.native != native;
 }
 
 class OrbitFrame extends StatelessWidget {
@@ -414,7 +433,7 @@ class OrbitFrame extends StatelessWidget {
       );
     }
     final narrow = MediaQuery.sizeOf(context).width < 460;
-    final mac = DeskWindow.supportsOrbit && DeskWindow.orbitWelcome.value;
+    final mac = controls.native && DeskWindow.orbitWelcome.value;
     if (mac) MacChrome.sayStrip(height: 60 * DeskWindow.orbitWidth / 684, dark: true);
     return SafeArea(
       child: Column(

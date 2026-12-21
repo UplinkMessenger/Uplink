@@ -112,6 +112,16 @@ class FakeKey extends SecurityKeyPlatform {
   }
 }
 
+class _RemovalStore extends MemoryStore {
+  bool readOnly = false;
+
+  @override
+  Future<void> write(String next) async {
+    if (readOnly) throw StateError('Storage unavailable');
+    await super.write(next);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -506,7 +516,7 @@ void main() {
 
   testWidgets('Settings › Second step: the authenticator set up from its QR code\'s key, and a key added, each after the PIN', (tester) async {
     final key = FakeKey();
-    final store = MemoryStore();
+    final store = _RemovalStore();
     final lock = lockOn(store, key: key);
     await lock.load();
     await lock.setPin('1357');
@@ -566,10 +576,31 @@ void main() {
     expect(find.text('The security key is renamed'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await settle(tester);
+    store.readOnly = true;
+    await chooseKeyAction('Remove');
+    expect(find.text("That couldn't be kept on this device. Nothing changed."), findsOneWidget);
+    expect(lock.keys.single.id, id);
+    expect(LockRecord.tryParse(store.value)!.keys.single.id, id);
+    store.readOnly = false;
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
     await chooseKeyAction('Remove');
     expect(find.text('Spare key'), findsNothing);
     expect(LockRecord.tryParse(store.value)!.keys, isEmpty);
     expect(lock.hasCode, isTrue, reason: 'removing a key must leave the authenticator in place');
+
+    // A failed settings write must also preserve the authenticator.
+    store.readOnly = true;
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('lock-code')), matching: find.byType(GlacierSwitch)));
+    await settle(tester);
+    await type(tester, '1357');
+    await settle(tester);
+    expect(find.text("That couldn't be kept on this device. Nothing changed."), findsOneWidget);
+    expect(lock.hasCode, isTrue);
+    expect(LockRecord.tryParse(store.value)!.code, isNotNull);
+    store.readOnly = false;
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
 
     // Turned off after the PIN too.
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('lock-code')), matching: find.byType(GlacierSwitch)));

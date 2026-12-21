@@ -39,14 +39,19 @@ void main() {
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, Center(child: IpMaskChip(under: () => null)), app);
     expect(find.text('Not masked'), findsOneWidget);
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(const ValueKey('ip-mask-chip')));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('ip-mask-chip')));
+    await settle(tester);
     expect(Net.instance.masked, isTrue);
     await tester.pump(const Duration(seconds: 5));
     expect(find.text('Masked'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ip-mask-chip')));
+    await settle(tester);
+    expect(find.text(ipMaskHint()), findsOneWidget);
+    await tester.tap(find.text('Turn off masking'));
+    await settle(tester);
+    expect(Net.instance.masked, isFalse);
+    expect(find.text('Not masked'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
     await tester.runAsync(Net.instance.shutdown);
   });
 

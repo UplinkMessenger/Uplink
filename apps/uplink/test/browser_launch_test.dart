@@ -25,6 +25,17 @@ class _Tab extends MemoryBrowser {
       );
 
   VoidCallback? taken;
+  int visibleWatches = 0;
+
+  @override
+  VoidCallback onVisible(VoidCallback then) {
+    final cancel = super.onVisible(then);
+    visibleWatches++;
+    return () {
+      visibleWatches--;
+      cancel();
+    };
+  }
 
   @override
   Future<TabHold?> holdTab({required Future<void> Function() onAsked, void Function()? onTaken}) {
@@ -45,6 +56,7 @@ void main() {
     await saved.flushed();
 
     final starts = <AppState>[];
+    final services = <String>[];
     final onError = FlutterError.onError;
     final onPlatformError = PlatformDispatcher.instance.onError;
     await tester.pumpWidget(const SizedBox());
@@ -55,6 +67,18 @@ void main() {
           startServices: (app, browser) {
             expect(browser, same(tab));
             starts.add(app);
+            startBrowserServices(
+              app,
+              browser,
+              connectPeople: (_) {
+                services.add('people');
+                throw StateError('offline');
+              },
+              startFiles: () async {
+                services.add('files');
+                throw StateError('unavailable');
+              },
+            );
           },
         );
         expect(starts.single.emoji, 'noto');
@@ -67,6 +91,8 @@ void main() {
       PlatformDispatcher.instance.onError = onPlatformError;
     }
     expect(starts, hasLength(1));
+    expect(services, ['people', if (webFiles) 'files']);
+    expect(tab.visibleWatches, 1);
     expect(starts.single.emoji, 'outline');
     expect(starts.single.choice(StandaloneCalls.noteKey, ''), 'removed');
     expect(Sms.browser, isTrue);
@@ -92,6 +118,7 @@ void main() {
     final snapshot = await tab.profile.store.readSealed(WebStandaloneStore.stateName);
     expect(snapshot, contains('outline'));
     tab.taken!();
+    expect(tab.visibleWatches, 0);
     expect(calls.closed, isTrue);
     await calls.invokeMethod('setPref', {'key': 'emoji', 'value': 'twemoji'});
     await tester.pump(const Duration(milliseconds: 100));

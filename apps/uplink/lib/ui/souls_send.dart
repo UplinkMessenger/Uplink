@@ -68,6 +68,23 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
     Me.instance.addListener(_changed);
   }
 
+  @override
+  void didUpdateWidget(SendSoulsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.to == widget.to) return;
+    _problem = null;
+    _amount.clear();
+    _note.clear();
+  }
+
+  // A provider can finish while this pane is showing another friend.
+  // Only the original destination should receive the result or error.
+  bool _stillSendingTo(String recipient) {
+    if (recipient == widget.to) return true;
+    setState(() => _sending = false);
+    return false;
+  }
+
   void _changed() {
     if (mounted) setState(() {});
   }
@@ -133,20 +150,16 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
       final done = await sendSoulsCard(api: widget.api ?? SoulsApi.live(), to: widget.to, souls: n, id: _id!, note: _note.text, write: widget.write, receipts: widget.receipts);
       Me.instance.soulsNow(done.n);
       HapticFeedback.lightImpact();
-      if (!mounted) return;
-      if (widget.to != transfer.$1) {
-        setState(() => _sending = false);
-        return;
-      }
+      if (!mounted || !_stillSendingTo(transfer.$1)) return;
       // The souls went and the message that says so didn't: said as it is, so nobody sends them a second time.
       toast(context, done.written ? 'Sent ${soulsWords(n)} to ${widget.name}' : '${widget.name} got ${soulsWords(n)}, but the card couldn\'t be put in the chat. Tell them yourself.');
       Navigator.of(context).pop();
     } on SoulsSendError catch (e) {
       // The relay went over to Stardust on chain before its souls message said so.
-      if (e.code == 'chain' && mounted && widget.to == transfer.$1 && address == widget.wallet?.call()) {
+      if (!mounted || !_stillSendingTo(transfer.$1)) return;
+      if (e.code == 'chain' && address == widget.wallet?.call()) {
         return _sendOnChain(v2, n, address);
       }
-      if (!mounted) return;
       setState(() {
         _sending = false;
         // Not known to have gone or not: the same sending is asked for again, which can't send twice.
@@ -154,7 +167,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
         if (e.code != 'unreachable') _id = null;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || !_stillSendingTo(transfer.$1)) return;
       setState(() {
         _sending = false;
         // An unexpected provider error can happen after the transfer.
@@ -177,11 +190,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
         written = await write(card.words);
       } catch (_) {}
       HapticFeedback.lightImpact();
-      if (!mounted) return;
-      if (recipient != widget.to) {
-        setState(() => _sending = false);
-        return;
-      }
+      if (!mounted || !_stillSendingTo(recipient)) return;
       final values = {'name': widget.name, 'n': soulsWords(n)};
       toast(context, switch ((done.done, written)) {
         (true, true) => 'Sent {n} to {name}'.tf(values),
@@ -191,7 +200,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
       });
       Navigator.of(context).pop();
     } on StardustSpendError catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_stillSendingTo(recipient)) return;
       setState(() {
         _sending = false;
         // Not known to have gone or not: the same sending is asked for again, which can't send twice.
@@ -199,7 +208,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
         if (e.code != 'unreachable') _id = null;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || !_stillSendingTo(recipient)) return;
       // An unknown result is not proof of a failed send. Keep the same ID.
       setState(() {
         _sending = false;

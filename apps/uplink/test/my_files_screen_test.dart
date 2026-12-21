@@ -31,6 +31,7 @@ import 'package:ghost_messaging/ui/files_space/send_to_chat.dart';
 import 'package:ghost_messaging/ui/nav_bar.dart' show NavRing;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -419,6 +420,40 @@ void main() {
       }
     }
 
+    testWidgets('the file chooser hands the selected file to an open room and releases the room after sending', (
+      t,
+    ) async {
+      final room = _room();
+      Voice.instance.putHangout(room);
+      addTearDown(Voice.instance.clearHangouts);
+      final dir = Directory.systemTemp.createTempSync('uplink-drive-room-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final notes = File('${dir.path}/notes.txt')..writeAsStringSync('Test notes');
+      final store = await choose(t, spaces: [room.channel]);
+      await t.tap(find.text(room.channel.name));
+      await settle(t);
+      store.result.complete(notes.path);
+      await settle(t);
+      expect(store.uploads.into, room.channel.seed);
+      expect(room.messages.single.files.single.name, 'notes.txt');
+      expect(find.text('notes.txt sent to Lounge'), findsOneWidget);
+      expect(room.opened, isFalse);
+      expect(notes.readAsStringSync(), 'Test notes');
+      await finish(t);
+    });
+
+    testWidgets('a file forwarded to a friend without a signed-in account stays unsent', (t) async {
+      final store = await choose(t, friends: [maya]);
+      await t.tap(find.text('Maya'));
+      await settle(t);
+      store.result.complete('local-file.txt');
+      await settle(t);
+      expect(find.textContaining('Files to a friend need an Uplink account'), findsOneWidget);
+      expect(find.textContaining('sent to Maya'), findsNothing);
+      expect(store.uploads.asked, 0);
+      await finish(t);
+    });
+
     testWidgets('an offline room gives a connection error instead of reporting delivery', (t) async {
       final store = await choose(t, spaces: [chat]);
       await t.tap(find.text('Books'));
@@ -513,6 +548,8 @@ void main() {
       bool elsewhere(Buddy b) => b.username == 'away';
       expect([for (final b in friendsForFiles(from: all, elsewhere: elsewhere, ownNetwork: true)) b.shown], ['Maya', 'zed']);
       expect(friendsForFiles(from: all, elsewhere: elsewhere, ownNetwork: false), isEmpty);
+      expect(friendsForFiles(from: const [], ownNetwork: true), isEmpty);
+      expect(friendsForFiles(from: const []), isEmpty);
     });
 
     for (final removedDuringUpload in [false, true]) {
@@ -570,6 +607,9 @@ void main() {
       expect(await go(), contains('No connection'));
       up.failing = true;
       expect(await go(), 'Can\'t reach the files server.');
+      up.crash = true;
+      expect(await go(), contains("It didn't go up"));
+      expect(up.dropped, 2);
       expect(await sendPathToFriend(friend('maya'), f.path, up, mineKey: () async => null, send: (_, _) async => true, byName: 'matt'), contains('need an Uplink account'));
       expect(sent, hasLength(1));
     });
@@ -588,6 +628,12 @@ HangoutRoom _room() {
 class _Reader extends Fake implements FilesStore {
   final result = Completer<String>();
   int fetches = 0;
+  final uploads = _Uploads();
+
+  @override
+  Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved, FileSource? source}) =>
+      uploads.uploadForChat(c, f, byName: byName, thumbMost: thumbMost, moved: moved);
+
   @override
   String? cached(SpaceFile f) => null;
   @override
@@ -600,6 +646,7 @@ class _Reader extends Fake implements FilesStore {
 class _Uploads implements ChatUploads {
   int dropped = 0;
   bool failing = false;
+  bool crash = false;
   int asked = 0;
   String? into;
 
@@ -607,6 +654,7 @@ class _Uploads implements ChatUploads {
   Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved}) async {
     asked++;
     into = c.seed;
+    if (crash) throw StateError('Provider unavailable');
     if (failing) throw FilesError(0, 'Can\'t reach the files server.');
     return SpaceFile(id: NetCrypto.hex(NetCrypto.randomBytes(16)), name: f.name, size: f.size, mime: f.mime, sha: '', key: NetCrypto.randomBytes(32), prefix: NetCrypto.randomBytes(8), by: 'me', byName: byName, at: 0);
   }

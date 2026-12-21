@@ -89,7 +89,7 @@ class Scheduled extends ChangeNotifier {
   AppState? _app;
   Timer? _timer;
   bool _sending = false;
-  final _inFlight = <String, Future<bool>>{};
+  var _inFlight = <String, Future<bool>>{};
 
   /// How many were made in this run: put after the time in an id, so two made in the same instant differ.
   int _made = 0;
@@ -104,8 +104,16 @@ class Scheduled extends ChangeNotifier {
   /// Read what was kept and look once a quarter of a minute for what is due (and now, for what came due while the app
   /// was closed).
   void start(AppState app) {
+    // Starting the same session again must not duplicate a send in progress.
+    final saved = app.choice(storeKey, '[]');
+    if (identical(_app, app) && _inFlight.isNotEmpty && saved == _encoded) {
+      unawaited(sendDue());
+      return;
+    }
+    _sending = false;
+    _inFlight = {};
     _app = app;
-    _all = _read(app.choice(storeKey, '[]'));
+    _all = _read(saved);
     notifyListeners();
     _watch();
     unawaited(sendDue());
@@ -129,7 +137,7 @@ class Scheduled extends ChangeNotifier {
     _app = null;
     _all = [];
     _sending = false;
-    _inFlight.clear();
+    _inFlight = {};
   }
 
   static List<ScheduledMessage> _read(String raw) {
@@ -142,10 +150,12 @@ class Scheduled extends ChangeNotifier {
     }
   }
 
+  String get _encoded => jsonEncode([for (final m in _all) m.toJson()]);
+
   /// Sorts the list, writes it to the app's choices and tells the listeners: after every change.
   void _keep() {
     _all.sort((a, b) => a.at.compareTo(b.at));
-    _app?.set(storeKey, jsonEncode([for (final m in _all) m.toJson()]));
+    _app?.set(storeKey, _encoded);
     _watch();
     notifyListeners();
   }
@@ -182,6 +192,7 @@ class Scheduled extends ChangeNotifier {
   Future<void> sendDue() async {
     if (_sending) return;
     _sending = true;
+    final queue = _all;
     try {
       final at = now().millisecondsSinceEpoch;
       for (final m in [for (final m in _all) if (m.at <= at && !m.stuck) m]) {
@@ -189,18 +200,22 @@ class Scheduled extends ChangeNotifier {
         if (_all.contains(m)) await _try(m);
       }
     } finally {
-      _sending = false;
+      if (identical(queue, _all)) _sending = false;
     }
   }
 
   // The background timer and Send now can both select the same message.
-  Future<bool> _try(ScheduledMessage m) => _inFlight.putIfAbsent(
-    m.id, () => _deliver(m).whenComplete(() { _inFlight.remove(m.id); }),
-  );
+  Future<bool> _try(ScheduledMessage m) {
+    final active = _inFlight;
+    return active.putIfAbsent(m.id, () => _deliver(m).whenComplete(() {
+      active.remove(m.id);
+    }));
+  }
 
   /// Sends [m]: gone from the list where it went, else kept with one more try against it and why. One cancelled
   /// while it was being sent is left gone.
   Future<bool> _deliver(ScheduledMessage m) async {
+    final queue = _all;
     String? problem;
     var ok = false;
     try {
@@ -209,6 +224,8 @@ class Scheduled extends ChangeNotifier {
     } catch (e) {
       problem = '$e';
     }
+    // A different session may have reloaded the same message id.
+    if (!identical(queue, _all)) return ok;
     final i = _all.indexWhere((x) => x.id == m.id);
     if (i < 0) return ok;
     if (ok) {

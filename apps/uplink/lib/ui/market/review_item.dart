@@ -281,6 +281,8 @@ class ReviewItemScreen extends StatefulWidget {
 class _ReviewItemScreenState extends State<ReviewItemScreen> {
   late final MarketApi _api = widget.api ?? MarketState.instance.api;
   ReviewItem? _item;
+  int _readVersion = 0;
+  int _pictureVersion = 0;
   MarketError? _error;
 
   /// The package as sent and what this device makes of it.
@@ -329,11 +331,22 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
   @override
   void dispose() {
     _note.dispose();
-    for (final i in _shots.values) {
-      i?.dispose();
-    }
-    _icon?.dispose();
+    _clearPictures();
     super.dispose();
+  }
+
+  void _clearPictures() {
+    _pictureVersion++;
+    for (final image in _shots.values) {
+      image?.dispose();
+    }
+    _shots.clear();
+    _shotsAsked.clear();
+    _shotsWrong.clear();
+    _shotsFailed.clear();
+    _icon?.dispose();
+    _icon = null;
+    _iconFrom = null;
   }
 
   PluginPack? get _pack => _parse?.pack;
@@ -352,24 +365,36 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
   /// Reads the submission and checks its package here: parsed, hashed, compared with its canonical form and with the
   /// version listed before it; then the diffs, the screenshots and the icon, each in its own time.
   Future<void> _read() async {
+    final version = ++_readVersion;
     final ReviewItem item;
     try {
       item = await _api.reviewItem(widget.sid);
     } on MarketError catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && version == _readVersion) setState(() => _error = e);
       return;
     }
+    if (!mounted || version != _readVersion) return;
     final bytes = _decode(item.package);
     final parse = parsePack(bytes, appVersion: appVersion, submission: true);
     final previous = item.previous;
     final previousBytes = previous == null ? null : _decode(previous.package);
     final previousPack = _parsed(previous?.package);
-    if (!mounted) return;
+    final sha = sha256Hex(bytes);
     setState(() {
+      if (_item != null && (sha != _sha || !listEquals(_shotShas, parse.pack?.shots ?? item.submission.view.shots))) {
+        // Images, review decisions and notes belong to one revision only.
+        _clearPictures();
+        _held = null;
+        _heldUnreachable = false;
+        _revokePrevious = false;
+        _note.clear();
+      }
+      _diff = _diffAsked = null;
+      _diffing = _diffTooBig = _diffAskedTooBig = false;
       _error = null;
       _item = item;
       _bytes = bytes;
-      _sha = sha256Hex(bytes);
+      _sha = sha;
       _parse = parse;
       _canonical = parse.canonical != null && listEquals(parse.canonical, bytes);
       _previous = previousPack;
@@ -402,9 +427,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       image?.dispose();
       return;
     }
-    final was = _icon;
     setState(() => _icon = image);
-    was?.dispose();
   }
 
   /// The plugin's id as the package itself says, where it parses; else as its JSON says, for a package this app no
@@ -441,7 +464,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     final a = before?.split('\n'), b = asked?.split('\n');
     try {
       final got = await _diffBoth(a, b, lines);
-      if (!mounted) return;
+      if (!mounted || !identical(_item, item)) return;
       setState(() {
         _diff = got.$1;
         _diffTooBig = a != null && got.$1 == null;
@@ -451,7 +474,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     } catch (_) {
       // Left out: the file itself is there to read.
     } finally {
-      if (mounted) setState(() => _diffing = false);
+      if (mounted && identical(_item, item)) setState(() => _diffing = false);
     }
   }
 
@@ -463,9 +486,9 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
   /// is a stranger's bytes, on the one device that holds the review key and the admin session, so none reaches the
   /// platform's codecs here.
   Future<void> _pictures(ReviewItem item, List<String> shas) async {
+    final version = _pictureVersion;
     for (final (n, sha) in shas.indexed) {
-      // A submission's screenshots never change: each is decoded once, however often the page is read again; one that
-      // couldn't be fetched is asked for again.
+      // Reuse a successful decode only within the same revision.
       if (!_shotsAsked.add(n)) continue;
       ui.Image? image;
       String? wrong;
@@ -482,7 +505,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
         // the mismatches, so a dropped connection read as a tampered listing, "Don't approve it" (review, 2026-11-20).
         failed = true;
       }
-      if (!mounted) {
+      if (!mounted || version != _pictureVersion) {
         image?.dispose();
         return;
       }

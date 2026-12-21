@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -205,6 +206,66 @@ void main() {
     gate.complete(true);
     await pass;
     expect(sent, ['First']);
+    expect(service.all, isEmpty);
+  });
+
+  for (final reset in [false, true]) {
+    for (final oldSent in [false, true]) {
+      test('An old scheduled delivery cannot update another profile (reset $reset, sent $oldSent)', () async {
+        final oldAttempt = Completer<bool>();
+        final nextAttempt = Completer<bool>();
+        Scheduled.sender = (m) async {
+          sent.add(m.text);
+          return m.text == 'Old profile' ? oldAttempt.future : nextAttempt.future;
+        };
+        final firstApp = AppState();
+        service.start(firstApp);
+        final first = service.add(to, 'Old profile', now.add(const Duration(hours: 1)));
+        final old = service.sendNow(first.id);
+        expect(sent, ['Old profile']);
+        if (reset) service.reset();
+        final replacement = AppState()
+          ..set(
+            Scheduled.storeKey,
+            jsonEncode([
+              {...first.toJson(), 'x': 'New profile'},
+            ]),
+          );
+        service.start(replacement);
+        final next = service.sendNow(first.id);
+        expect(sent, ['Old profile', 'New profile']);
+        oldAttempt.complete(oldSent);
+        expect(await old, oldSent);
+        final pending = service.all.single;
+        expect(pending.text, 'New profile');
+        expect(pending.tries, 0);
+        expect(replacement.choice(Scheduled.storeKey, ''), contains('New profile'));
+        final same = service.sendNow(first.id);
+        nextAttempt.complete(true);
+        expect(await next, isTrue);
+        expect(await same, isTrue);
+        expect(sent, ['Old profile', 'New profile']);
+        expect(service.all, isEmpty);
+      });
+    }
+  }
+
+  test('Reopening an unchanged queue keeps an active send in progress', () async {
+    final gate = Completer<bool>();
+    Scheduled.sender = (m) async {
+      sent.add(m.text);
+      return gate.future;
+    };
+    final app = AppState();
+    service.start(app);
+    final first = service.add(to, 'Waiting', now);
+    final pass = service.sendDue();
+    service.start(app);
+    final manual = service.sendNow(first.id);
+    gate.complete(true);
+    await pass;
+    expect(await manual, isTrue);
+    expect(sent, ['Waiting']);
     expect(service.all, isEmpty);
   });
 

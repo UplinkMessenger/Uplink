@@ -415,8 +415,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _hold.watching = watching;
     if (!watching) {
       if (_hold.settle() && mounted) setState(() {});
-    } else if (DateTime.now().difference(_loadedAt) > const Duration(minutes: 1)) {
-      _load();
+    } else {
+      // If the device clock was corrected while away, the previous read
+      // can appear to be in the future. Don't wait for it to catch up.
+      final age = ListHold.clock().difference(_loadedAt);
+      if (age.isNegative || age > const Duration(minutes: 1)) _load();
     }
   }
 
@@ -583,7 +586,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// Reads the conversations again, all of them (lib/chat/conversation_feed.dart: the first lot at once, the rest behind
   /// it), and how many are archived.
   Future<void> _load() {
-    _loadedAt = DateTime.now();
+    _loadedAt = ListHold.clock();
     _countArchived();
     return _feed.load();
   }

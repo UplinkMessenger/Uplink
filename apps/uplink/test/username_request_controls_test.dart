@@ -176,6 +176,19 @@ void main() {
     await close(t);
   });
 
+  testWidgets('An unavailable clipboard does not report a copied invitation link', (t) async {
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') throw PlatformException(code: 'blocked');
+      return null;
+    });
+    await show(t, const Center(child: AddMeSection(username: 'luna')));
+    await tap(t, key('add-me-copy'));
+    expect(find.textContaining("Couldn't copy to the clipboard"), findsOneWidget);
+    expect(find.textContaining('Copied your add-me link'), findsNothing);
+    expect(friends.calls, isEmpty);
+    await close(t);
+  });
+
   for (final mode in ['already friends', 'accepted', 'locked']) {
     testWidgets('An add-me link recognizes a local invite ($mode)', (t) async {
       await current(t, username: 'robin');

@@ -50,6 +50,30 @@ void main() {
     app = AppState();
   });
 
+  for (final missing in [false, true]) {
+    test('import releases every temporary look and leaves the original untouched (missing first copy $missing)', () async {
+      final dir = Directory.systemTemp.createTempSync('picked-looks-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final source = File('${dir.path}/original')..writeAsStringSync('theme');
+      final copy = File('${dir.path}/first');
+      if (!missing) source.copySync(copy.path);
+      final extra = source.copySync('${dir.path}/second');
+      final reading = readPickedLook([
+        (path: copy.path, owned: true),
+        (path: source.path, owned: false),
+        (path: extra.path, owned: true),
+      ]);
+      if (missing) {
+        await expectLater(reading, throwsA(isA<FileSystemException>()));
+      } else {
+        expect(await reading, 'theme');
+      }
+      expect(source.readAsStringSync(), 'theme');
+      expect(copy.existsSync(), isFalse);
+      expect(extra.existsSync(), isFalse);
+    });
+  }
+
   for (final rejected in [true, false]) {
     testWidgets('the editor exports the draft name without changing the saved looks and removes its temporary file (rejected: $rejected)', (
       t,

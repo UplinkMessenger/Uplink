@@ -798,8 +798,7 @@ String fileWho(SpaceFile f) {
   final me = Voice.instance.me;
   if (me != null && f.by == me) return 'You';
   if (f.byName.isNotEmpty) return f.byName;
-  final named = Voice.instance.nameOf(f.by);
-  return named == 'You' ? 'You' : named;
+  return Voice.instance.nameOf(f.by);
 }
 
 /// A file in a browser column (selectable) or an activity card (opens directly).

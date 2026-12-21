@@ -15,16 +15,19 @@ import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/ui/chat_rail.dart' show ChatRail;
 import 'package:ghost_messaging/ui/common/buttons.dart' show IconTap;
 import 'package:ghost_messaging/ui/followed_topics.dart';
+import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutScreen;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/recording_float.dart' show RecordingPlaybackDrawer;
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/scribe.dart';
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 
 import 'support/drawn_ink.dart';
 import 'support/list_harness.dart';
+import 'support/open_space_fakes.dart' show FakeHub, FakeRoute;
 
 const _name = 'Friday’s show';
 const _before = 'East gate at 7 PM';
@@ -37,7 +40,7 @@ class _Net extends InboxNetwork {
   final String id, name;
   final String title;
   final bool mine;
-  bool muted = false, blocked = false, disappearing = false, gone = false;
+  bool muted = false, blocked = false, disappearing = false, gone = false, group = false;
   int reads = 0, loads = 0, sends = 0;
   String? edit;
   @override
@@ -52,7 +55,7 @@ class _Net extends InboxNetwork {
   @override
   bool isBlocked(String chatId) => blocked;
   @override
-  List<InboxChat> get chats => [InboxChat(network: id, id: 'chat', title: title, date: _now, muted: muted)];
+  List<InboxChat> get chats => [InboxChat(network: id, id: 'chat', title: title, date: _now, muted: muted, group: group)];
   @override
   List<InboxMessage> messagesOf(String chatId) => [
     if (!gone)
@@ -474,6 +477,55 @@ void main() {
     expect(topics.all.single.refs.single.version, saved.version);
     expect(find.text('Another change'), findsOneWidget);
     expect(find.text('Mark edit reviewed'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('a topic review closes if the same conversation becomes a group', (tester) async {
+    await confirm(signal.source!.ref, telegram.source!.ref);
+    await openList(tester);
+    await press(tester, find.text('Draft update'));
+    await tester.enterText(find.byType(EditableText), 'Private change');
+    await settle(tester);
+    final direct = signal.source!.ref;
+    signal.group = true;
+    signal.change();
+    await settle(tester);
+    expect(signal.source!.ref.version, direct.version);
+    expect(signal.source!.canDraft, isFalse);
+    expect(find.text('Private change'), findsNothing);
+    expect(find.text('Open draft for Jo · Signal'), findsNothing);
+    expect(find.byType(InboxChatScreen), findsNothing);
+    expect(signal.sends, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('a followed space message opens its exact channel and message', (tester) async {
+    final channel = VoiceChannel.make('Band practice');
+    final previous = Voice.instance.own;
+    final message = HangoutMessage(
+      id: 'booking', from: 'actor', name: 'Jo', text: 'Private rehearsal time', at: _now.millisecondsSinceEpoch,
+    );
+    final room = HangoutRoom(
+      channel: channel, route: FakeRoute(FakeHub(), 'this-device'), store: MemoryHangoutStore(), name: 'You',
+    )..messages = [message];
+    Voice.instance
+      ..own = [channel]
+      ..putHangout(room);
+    addTearDown(() {
+      Voice.instance
+        ..own = previous
+        ..clearHangouts();
+    });
+    final source = TopicSource.inSpace(channel, message)!;
+    expect(await topics.attach(_name, source.ref), isTrue);
+    await openList(tester);
+    await press(tester, find.text('Open original'));
+    final original = tester.widget<HangoutScreen>(find.byType(HangoutScreen));
+    expect(original.channel.room, channel.room);
+    expect(original.showMessage, message.id);
+    expect(room.messages, [message]);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 4));
   });

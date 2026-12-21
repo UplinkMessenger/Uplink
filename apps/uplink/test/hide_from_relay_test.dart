@@ -1,8 +1,11 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/net/tunnel/tor_core.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/ui/app_lock_ui.dart' show PinSetScreen;
 import 'package:ghost_messaging/ui/hide_from_relay.dart';
@@ -11,9 +14,21 @@ import 'package:ghost_messaging/ui/security_page.dart';
 import 'package:ghost_messaging/ui/tor_chip.dart';
 import 'package:glacier/glacier.dart';
 
+import 'support/direct_world.dart' show PlainCarrier;
 import 'support/list_harness.dart';
 
 /// Settings' "Hide it from your relay too" (lib/ui/hide_from_relay.dart) and the Mac's bubble while it is on.
+class _Core extends Fake implements TorCore {
+  @override
+  TorState state = TorState.starting;
+  @override
+  int get progress => 35;
+  @override
+  String get problem => '';
+  @override
+  void stop() => state = TorState.off;
+}
+
 void main() {
   late ServerSocket proxy;
 
@@ -46,6 +61,66 @@ void main() {
     });
     await tester.pump();
   }
+
+  test('shutdown cannot clear the next session’s route callback', () async {
+    final net = Net.instance;
+    await net.start(AppState(), carriers: [PlainCarrier('hub')]);
+    expect(Tunnel.onChanged, net.tunnelChanged);
+    Future<void> next() async {}
+    Tunnel.onChanged = next;
+    addTearDown(() => Tunnel.onChanged = null);
+    await net.shutdown();
+    expect(Tunnel.onChanged, next);
+  });
+
+
+  testWidgets('the security overview reflects local settings and explains a refused saved route', (t) async {
+    final app = AppState()
+      ..set(Tunnel.wayName, 'hop')
+      ..set(Tunnel.hopName, 'not a host')
+      ..keep(Net.postQuantumName, 'off');
+    final net = Net.instance;
+    await t.runAsync(() async {
+      await net.start(app, carriers: [PlainCarrier('hub')]);
+      await net.setMasked(true);
+      await Tunnel.instance.useForApp(app, install: false);
+    });
+    addTearDown(() async {
+      await t.runAsync(() async {
+        await net.setMasked(false);
+        await net.shutdown();
+      });
+      expect(Tunnel.onChanged, isNull);
+    });
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      Builder(
+        builder: (context) => Column(children: securityPage(context, open: (id, {seek}) {})),
+      ),
+      app,
+      size: const Size(620, 1900),
+    );
+    expect(find.textContaining('Off: P-256 alone'), findsOneWidget);
+    expect(find.textContaining("Friends see only the relay's address"), findsOneWidget);
+    Finder control(String name) =>
+        find.descendant(of: find.byKey(ValueKey('security-$name')), matching: find.byType(GlacierSwitch));
+    await press(t, control('pq'));
+    await settle(t);
+    expect(net.postQuantum, isTrue);
+    expect(find.textContaining('ML-KEM-768 beside'), findsOneWidget);
+    await press(t, control('hop'));
+    await settle(t);
+    expect(Tunnel.instance.way, TunnelWay.off);
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    await press(t, control('hop'));
+    await settle(t);
+    expect(find.textContaining("Type a relay's address"), findsWidgets);
+    expect(Tunnel.instance.way, TunnelWay.off);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
 
   testWidgets('the security overview routes each row to its own detail page without changing settings', (t) async {
     final visits = <(String, String?)>[];
@@ -140,6 +215,88 @@ void main() {
     await press(tester, find.byKey(const ValueKey('tunnel-off')));
     expect(Tunnel.instance.on, isFalse);
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a relay address submitted from the keyboard is validated before changing routes', (tester) async {
+    await show(tester, const HideFromRelaySection());
+    await press(tester, find.byKey(const ValueKey('tunnel-hop')));
+    await tester.enterText(find.byKey(const ValueKey('tunnel-hop-address')), 'not a host');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.textContaining("Type a relay's address"), findsWidgets);
+    expect(Tunnel.instance.way, TunnelWay.off);
+    expect(tunnelWayWords(Tunnel.instance.way), "Don't hide it");
+  });
+
+  testWidgets('a saved hop pointing at this relay cannot be selected again', (tester) async {
+    final app = AppState()..set(Tunnel.hopName, 'gogho.st');
+    await tester.runAsync(() => Tunnel.instance.useForApp(app, install: false));
+    await pumpScreen(tester, await loadSheet(tester), const HideFromRelaySection(), app, size: const Size(640, 1600));
+    await press(tester, find.byKey(const ValueKey('tunnel-hop')));
+    await settle(tester);
+    expect(find.textContaining("That's the relay you already use"), findsWidgets);
+    expect(Tunnel.instance.on, isFalse);
+  });
+
+  testWidgets('a broken saved hop can still be adjusted and switched off from the IP chip', (tester) async {
+    final app = AppState()..set(Tunnel.wayName, 'hop')..set(Tunnel.hopName, 'not a host');
+    await tester.runAsync(() => Tunnel.instance.useForApp(app, install: false));
+    await pumpScreen(tester, await loadSheet(tester), Column(children: [
+      IpMaskChip(under: () => null),
+      const HideFromRelaySection(),
+    ]), app, size: const Size(680, 1860));
+    expect(tunnelWayWords(Tunnel.instance.way), 'Through another relay');
+    expect(Tunnel.instance.ready, isFalse);
+    final toggle = find.descendant(of: find.byKey(const ValueKey('tunnel-two-hops')), matching: find.byType(GlacierSwitch));
+    await tester.tap(toggle);
+    await settle(tester);
+    expect(Tunnel.instance.twoHops, isTrue);
+    expect(app.choice(Tunnel.hopsName, ''), '2');
+    await tester.tap(find.byKey(const ValueKey('ip-mask-chip')));
+    await settle(tester);
+    expect(find.text(tunnelChipHint(TunnelWay.hop)), findsOneWidget);
+    await press(tester, find.text('Stop hiding it from your relay'));
+    await settle(tester);
+    expect(Tunnel.instance.on, isFalse);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('the Tor chip explains a failed start and lets the user leave the route', (tester) async {
+    Tunnel.torStarter = () async => throw StateError("Tor couldn't be set up");
+    await show(tester, Center(child: TorChip(under: () => null)));
+    final chip = find.byKey(const ValueKey('tor-chip'));
+    await tester.tap(chip);
+    await settle(tester);
+    expect(find.text("Tor couldn't be set up"), findsWidgets);
+    expect(tunnelWayWords(Tunnel.instance.way), 'Through Tor');
+    expect(Tunnel.instance.ready, isFalse);
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    await tester.tap(chip);
+    await settle(tester);
+    expect(find.text(tunnelChipHint(TunnelWay.tor)), findsOneWidget);
+    await tester.tap(find.text('Stop hiding it from your relay'));
+    await settle(tester);
+    expect(Tunnel.instance.on, isFalse);
+    expect(find.byKey(const ValueKey('tor-chip-off')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('Tor progress and an early failure do not appear as connected', (tester) async {
+    final core = _Core();
+    Tunnel.torStarter = () async => (port: proxy.port, core: core);
+    await show(tester, const HideFromRelaySection());
+    await Tunnel.instance.choose(TunnelWay.tor);
+    await tester.pump();
+    expect(find.textContaining('Finding a way into Tor… 35%'), findsWidgets);
+    core.state = TorState.failed;
+    expect(tunnelStatusWords(Tunnel.instance), "Tor couldn't find its way into the network.");
+    expect(Tunnel.instance.ready, isFalse);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining("Tor couldn't find its way"), findsWidgets);
+    await Tunnel.instance.choose(TunnelWay.off);
+    await tester.pump();
+    expect(core.state, TorState.off);
   });
 
   testWidgets('a build with no Tor offers none', (tester) async {

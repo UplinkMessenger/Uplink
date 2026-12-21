@@ -17,6 +17,7 @@ import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
+import 'package:ghost_messaging/ui/market/market_forms.dart';
 import 'package:ghost_messaging/ui/market/reports_page.dart';
 import 'package:ghost_messaging/ui/market/review_item.dart';
 import 'package:ghost_messaging/ui/market/review_queue.dart';
@@ -131,6 +132,78 @@ void main() {
   }
 
   String hint(WidgetTester tester, String key) => ((tester.widget<SettingRow>(_key(key)).hint as Text?)?.data) ?? '';
+
+  test('a listing tile takes the label from the reviewed pack and cannot enable a plugin', () {
+    final pack = parsed(billsJson());
+    final face = MarketFace.ofPack(pack);
+    expect(face.description, pack.name);
+    expect(face.onByDefault, isFalse);
+    expect(face.id, isNot(pack.id));
+  });
+
+  testWidgets('review actions report clipboard failure without claiming the copy succeeded', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') throw PlatformException(code: 'denied');
+        return null;
+      },
+    );
+    await show(tester, ReviewQueueScreen(api: api, ask: ask));
+    for (final retire in [false, true]) {
+      await tester.tap(_key(retire ? 'market-review-retire' : 'market-review-key'));
+      await settle(tester);
+      if (retire) {
+        await tester.tap(find.text('Make the retirement'));
+        await settle(tester);
+      }
+      expect(find.text("Couldn't copy to the clipboard"), findsOneWidget);
+      expect(find.text('Key copied'), findsNothing);
+      expect(find.textContaining('Retirement copied'), findsNothing);
+      await tester.pump(const Duration(seconds: 8));
+      await settle(tester);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a team reviewer searches and changes tabs and loses the open review after switching accounts', (
+    tester,
+  ) async {
+    final wallet = OwnWallet.fromSeed(List.filled(64, 7));
+    final address = wallet.address.toLowerCase();
+    var current = address;
+    final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
+    final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
+    final team = TeamReviewer(address, roster, current: () => current, sign: (text) async => wallet.signText(text));
+    final sid = relay.store.put(bills());
+    final row = _key('market-review-$sid');
+    await show(tester, ReviewQueueScreen(api: api.forReview(team)));
+    expect(row, findsOneWidget);
+    final search = find.descendant(of: _key('market-review-search'), matching: find.byType(EditableText));
+    await tester.enterText(search, 'missing');
+    await settle(tester);
+    expect(find.text('No matching submissions.'), findsOneWidget);
+    await tester.enterText(search, 'MYBILLS');
+    await settle(tester);
+    expect(row, findsOneWidget);
+    await tester.tap(find.text('Decided'));
+    await settle(tester);
+    expect(row, findsNothing);
+    await tester.tap(find.textContaining('Reports ·').first);
+    await settle(tester);
+    expect(_key('market-review-reports'), findsOneWidget);
+    await tester.tap(find.text('Open · 1'));
+    await settle(tester);
+    await tester.tap(row);
+    await settle(tester);
+    expect(_key('market-review-item-$sid'), findsOneWidget);
+    current = '';
+    await roster.refresh(force: true);
+    await settle(tester);
+    expect(_key('market-review-item-$sid'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('the queue: this device\'s key and its retirement at its foot; with no identity, no key rows', (tester) async {
     relay.store.put(bills(), status: 'submitted');
@@ -567,6 +640,53 @@ void main() {
     await until(tester, () => find.text('Can\'t show this picture here').evaluate().isNotEmpty);
     expect(pressable(tester, 'market-review-approve'), isFalse);
     expect(find.text('A screenshot can\'t be shown on this device, so it can\'t be checked: ask for changes.'), findsOneWidget);
+  });
+
+  testWidgets('refreshing a changed submission cannot reuse its previous screenshot or review note', (t) async {
+    final shot = billsIcon;
+    final sid = relay.store.put(bills(change: (j) => j['shots'] = [sha256Hex(shot)]), shots: [shot]);
+    await show(t, ReviewItemScreen(sid, api: api));
+    final picture = find.descendant(of: _key('market-review-shot-0'), matching: find.byType(RawImage));
+    await until(t, () => picture.evaluate().isNotEmpty);
+    expect(pressable(t, 'market-review-approve'), isTrue);
+    await t.enterText(
+      find.descendant(of: _key('market-review-note'), matching: find.byType(EditableText)),
+      'First version',
+    );
+    final replacement = brokenPng();
+    final next = relay.store.put(
+      bills(version: '1.1.0', change: (j) => j['shots'] = [sha256Hex(replacement)]),
+      shots: [replacement],
+    );
+    relay.store.submissions[sid] = {...relay.store.submissions[next]!, 'sid': sid};
+    relay.answers['GET /market/submissions/$sid/shots/0'] = (
+      status: 503,
+      body: {'ok': false, 'error': 'busy', 'message': 'Delayed'},
+    );
+    await t.tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Refresh'));
+    await settle(t);
+    expect(picture, findsNothing);
+    expect(find.text('First version'), findsNothing);
+    expect(find.text("A screenshot couldn't be loaded. Refresh to try again."), findsOneWidget);
+    expect(pressable(t, 'market-review-approve'), isFalse);
+  });
+
+  testWidgets('an unreadable archived submission remains on screen without a withdrawal for a different package', (
+    t,
+  ) async {
+    final sid = relay.store.put(bills(), status: 'approved');
+    final row = relay.store.submissions[sid]!;
+    final old = utf8.encode(jsonEncode({'id': 'other', 'version': '0.0.1'}));
+    row['package'] = base64Encode(old);
+    row['sha256'] = sha256Hex(old);
+    await show(t, ReviewItemScreen(sid, api: api));
+    expect(pressable(t, 'market-review-revoke'), isFalse);
+    row['package'] = 'missing data';
+    await t.tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Refresh'));
+    await settle(t);
+    expect(pressable(t, 'market-review-revoke'), isFalse);
+    expect(relay.store.decided, isEmpty);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('a screenshot that only failed to come is no sign the listing is wrong: Approve waits, and Refresh fetches it', (tester) async {

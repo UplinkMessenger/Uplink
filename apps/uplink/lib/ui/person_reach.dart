@@ -82,9 +82,14 @@ Future<void> openReach(BuildContext context, String name, Reach r) async {
       return;
     }
     final network = Inbox.instance.named(c.network);
-    if (network == null) return;
+    if (network == null) return toast(context, 'That network is no longer connected.');
+    final account = network.account;
     final chat = await network.chatWith(c);
     if (!context.mounted) return;
+    if (!identical(network, Inbox.instance.named(c.network)) || account != network.account) {
+      toast(context, 'The account changed. Choose the contact again.');
+      return;
+    }
     if (chat == null) {
       toast(context, 'Couldn\'t start a chat with $name on ${network.name}');
       return;

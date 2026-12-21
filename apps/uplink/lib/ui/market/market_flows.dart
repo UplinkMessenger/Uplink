@@ -51,25 +51,19 @@ String? listingWhyNot(ListingPlugin l) {
 }
 
 /// Adds the listing [l] once its sheet is agreed to. A new version by another developer than the copy on this device
-/// first removes that copy and its choices (D.5). Toasts how it went: its first tab named, or why not.
+/// replaces that copy and clears its choices only once installation succeeds (D.5).
 Future<void> addListing(BuildContext context, ListingPlugin l, {MarketState? market}) async {
   final m = market ?? MarketState.instance;
   final why = listingWhyNot(l);
   if (why != null) return toast(context, why, tone: GlacierToastTone.danger);
+  final here = m.installed;
+  final original = here.storeOf(l.pack.id);
   final accepted = await showMarketConsent(context, pack: l.pack, plugin: l);
-  if (accepted && context.mounted) await _add(context, l, m);
-}
-
-/// Adds the listing once agreed to, over any store copy of the same pack already here, and says where its tab is.
-Future<void> _add(BuildContext context, ListingPlugin l, MarketState m) async {
-  if (m.installed.storeOf(l.pack.id) != null) {
-    final gone = await m.installed.removeStore(l.pack.id, forget: true);
-    if (!gone.ok) {
-      if (context.mounted) toast(context, gone.message, tone: GlacierToastTone.danger);
-      return;
-    }
+  if (!accepted || !context.mounted) return;
+  if (!identical(here, m.installed) || here.storeOf(l.pack.id)?.sha256 != original?.sha256) {
+    return toast(context, 'Your installed plugins changed. Review this plugin again.', tone: GlacierToastTone.danger);
   }
-  final out = await m.install(l, approvedEffects: l.entry.sha256);
+  final out = await m.install(l, approvedEffects: l.entry.sha256, replacing: original);
   if (!context.mounted) return;
   if (!out.ok) return toast(context, out.message, tone: GlacierToastTone.danger);
   final tab = l.pack.rules.sections.where((s) => s.kind == 'tab').firstOrNull;
@@ -173,6 +167,7 @@ class _ReportPageState extends State<_ReportPage> {
   }
 
   Future<void> _send() async {
+    if (_sending) return;
     final m = widget.market ?? MarketState.instance;
     final id = packIdOf(widget.plugin.id);
     final username = Me.instance.username;

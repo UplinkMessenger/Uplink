@@ -423,6 +423,32 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Weekly catch-up hides model diagnostics and clears the memory warning after a successful retry', (
+    t,
+  ) async {
+    Qwen.instance.debugReset(summaryError: StateError('Out of memory while reading PRIVATE TRANSCRIPT'));
+    LocalAi.debugCalls = (method, args) async => switch (method) {
+      'status' => 'available',
+      'summarize' => 'Travel plans discussed',
+      _ => null,
+    };
+    await open(t, drafts, ai: true);
+    await tap(t, by('week'));
+    await tap(t, find.text('Start weekly catch-up'));
+    final progress = find.byKey(const ValueKey('week-progress'));
+    await tap(t, progress);
+    expect(find.textContaining('Not enough memory'), findsOneWidget);
+    expect(find.textContaining('PRIVATE TRANSCRIPT'), findsNothing);
+    await tap(t, find.byKey(const ValueKey('week-retry')));
+    await t.pump(SummaryPacer.maxBackgroundRest);
+    await settle(t);
+    expect(Qwen.instance.summaryFailure, isNull);
+    expect(find.textContaining('Travel plans discussed'), findsWidgets);
+    await tap(t, progress);
+    expect(find.textContaining('Not enough memory'), findsNothing);
+    await close(t);
+  });
+
   testWidgets('Weekly catch-up shows missing summaries when the selected provider returns no text', (t) async {
     await open(t, drafts, ai: true);
     await tap(t, by('week'));

@@ -288,14 +288,22 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
     }
     final end = _end = HandoverPhone(room: (widget.room ?? HubHandoverRoom.new)(), code: code, relay: widget.relay ?? Net.instance.hubUrl, now: widget.now);
     end.onChange = () {
-      if (mounted && identical(_end, end)) setState(() {});
+      if (!mounted || !identical(_end, end)) return;
+      // Keep a partially typed password only while its own code is active.
+      if (end.phase != HandoverPhase.compare && _password.text.isNotEmpty) _password.clear();
+      setState(() {});
     };
     unawaited(end.start());
   }
 
+  // An OS prompt can outlive this screen or a cancelled scan. Its answer
+  // belongs only to the code the owner was comparing when it opened.
+  bool _comparing(HandoverPhone? end) => mounted && identical(_end, end) && end?.phase == HandoverPhase.compare;
+
   /// "They match": the phone's lock, then the words.
   Future<void> _yes() async {
     if (_busy) return;
+    final end = _end;
     setState(() {
       _busy = true;
       _problem = null;
@@ -304,12 +312,13 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
       final lock = _lock;
       // The fingerprint or face: the app lock's where it is switched on there, the phone's where no app lock is set.
       if ((lock.isSet ? lock.biometric : true) && await lock.askCanBiometric()) {
+        if (!_comparing(end)) return;
         if (await lock.askBiometric('Sign in your new device')) {
-          await _hand();
+          await _hand(end);
           return;
         }
       }
-      if (mounted) setState(() => _asking = lock.isSet ? 'pin' : 'password');
+      if (_comparing(end)) setState(() => _asking = lock.isSet ? 'pin' : 'password');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -322,9 +331,10 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
       _problem = null;
     });
     try {
+      final end = _end;
       if (await _lock.check(pin)) {
-        await _hand();
-      } else if (mounted) {
+        await _hand(end);
+      } else if (_comparing(end)) {
         final wait = _lock.wait;
         setState(() => _problem = wait > Duration.zero ? 'That PIN isn\'t right. Try again in ${AppLock.waitWords(wait)}.' : 'That PIN isn\'t right.');
       }
@@ -339,12 +349,14 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
       _busy = true;
       _problem = null;
     });
+    final end = _end;
     try {
       final words = await _account.revealWords(_password.text);
+      if (!_comparing(end)) return;
       _password.clear();
       _send(words);
     } catch (e) {
-      if (mounted) setState(() => _problem = e is AccountError ? e.message : 'That did not work.');
+      if (_comparing(end)) setState(() => _problem = e is AccountError ? e.message : 'That did not work.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -352,9 +364,16 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
 
   /// The lock was passed: the words kept on this phone go to the new device. Where none are kept here, the password
   /// opens them.
-  Future<void> _hand() async {
-    final words = await _account.wordsForNewDevice();
-    if (!mounted) return;
+  Future<void> _hand(HandoverPhone? end) async {
+    if (!_comparing(end)) return;
+    final List<String>? words;
+    try {
+      words = await _account.wordsForNewDevice();
+    } catch (_) {
+      if (_comparing(end)) setState(() => _problem = 'That did not work.');
+      return;
+    }
+    if (!_comparing(end)) return;
     if (words == null) {
       setState(() => _asking = 'password');
       return;

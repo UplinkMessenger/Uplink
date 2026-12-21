@@ -7,11 +7,18 @@ import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_lock/app_lock.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/desktop/ui/windows_caption.dart';
+import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/app_lock_ui.dart';
+import 'package:ghost_messaging/ui/window_chrome.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 
 import 'app_lock_test.dart' show FakeDevice, MemoryStore;
+import 'spotify_music_test.dart' show Device;
 import 'support/list_harness.dart';
+import 'support/spotify_stand_ins.dart' show FakeHub;
 
 class _Account extends Fake implements Account {
   final requests = <bool>[];
@@ -64,11 +71,13 @@ class _Prompt extends AppLock {
   final String? problem;
   final bool writeFails;
   final requested = <String>[];
+  String? label;
   @override
   String? get keyError => problem;
   @override
   Future<LockKey?> addKey(String name, {String userName = 'Uplink'}) async {
     requested.add(name);
+    label = userName;
     if (writeFails) throw StateError('Cannot save');
     return null;
   }
@@ -108,6 +117,68 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
   }
+
+  test('paired recovery guidance only names storage that belongs to the selected device', () {
+    expect(lockRecoveryText('android'), contains('Your texts are kept by Android'));
+    expect(lockRecoveryText('ios'), contains('this iPhone'));
+    expect(lockRecoveryText('windows', folder: 'Local App Data'), contains('(Local App Data)'));
+    expect(lockRecoveryText('linux'), isNot(contains('null')));
+  });
+
+  testWidgets('hanging up from the lock screen leaves the app locked', (t) async {
+    final device = Device(FakeHub(), VoiceChannel.make('Studio'), 'local');
+    await t.runAsync(device.join);
+    final voice = Voice.instance;
+    voice.session = device.session;
+    addTearDown(() async {
+      voice.session = null;
+      await device.leave();
+    });
+    await lock.setPin('4821');
+    lock.lockNow();
+    await mount(t, AppLockGate(lock: lock, child: const Text('Home')));
+    await press(t, 'lock-call-leave');
+    expect(voice.session, isNull);
+    expect(find.byKey(const ValueKey('lock-call-leave')), findsNothing);
+    expect(lock.locked, isTrue);
+    expect(find.byType(AppLockScreen), findsOneWidget);
+    await close(t);
+  });
+
+
+  testWidgets('a locked desktop retains caption controls and stays locked after detach', (t) async {
+    final before = (MacChrome.stripEnabled, MacChrome.windowsButtons);
+    addTearDown(() {
+      MacChrome.stripEnabled = before.$1;
+      MacChrome.windowsButtons = before.$2;
+    });
+    MacChrome.stripEnabled = true;
+    MacChrome.windowsButtons = true;
+    await lock.setPin('4821');
+    lock.lockNow();
+    await mount(t, AppLockGate(lock: lock, dragStrip: true, child: const Text('Home')));
+    expect(find.byType(WindowsCaptionButtons), findsOneWidget);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(t);
+    expect(lock.locked, isTrue);
+    expect(find.byType(AppLockScreen), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('the key naming prompt identifies the current profile on the device', (t) async {
+    await t.runAsync(
+      () => Me.instance.start(MemoryMeStore()..set('me_username', 'maya'), ValueNotifier(0), () => null),
+    );
+    addTearDown(() => t.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+    final prompt = _Prompt(null, false);
+    addTearDown(prompt.dispose);
+    await mount(t, SecurityKeyNameScreen(lock: prompt));
+    await t.enterText(find.byType(EditableText), 'Blue');
+    await press(t, 'lock-key-go');
+    expect(prompt.label, 'maya');
+    await close(t);
+  });
 
   testWidgets('a confirmation opened during a wait resumes without reopening the page', (t) async {
     final waiting = _WaitingLock();

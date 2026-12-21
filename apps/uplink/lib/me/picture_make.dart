@@ -14,40 +14,73 @@ import 'pictures.dart';
 @visibleForTesting
 bool opensWhole = PlatformInfo.isWeb;
 
+// A bad header can fail before an image descriptor exists, and a bad frame
+// can fail after its codec was allocated. Release each native handle in turn.
+Future<T> _withDescriptor<T>(Uint8List bytes, Future<T> Function(ui.ImageDescriptor) read) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  ui.ImageDescriptor? descriptor;
+  try {
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    return await read(descriptor);
+  } finally {
+    descriptor?.dispose();
+    buffer.dispose();
+  }
+}
+
+Future<ui.Image> _firstFrame(ui.Codec codec) async {
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
+    codec.dispose();
+  }
+}
+
+// The recording retains its source image. Release it after rasterizing each
+// attempt, including when an encoder tries several dimensions for one upload.
+Future<ui.Image> _render(ui.Image image, ui.Rect from, int width, int height, {ui.FilterQuality quality = ui.FilterQuality.high}) async {
+  final recorder = ui.PictureRecorder();
+  final to = ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+  ui.Canvas(recorder).drawImageRect(image, from, to, ui.Paint()..filterQuality = quality);
+  final picture = recorder.endRecording();
+  try {
+    return await picture.toImage(width, height);
+  } finally {
+    picture.dispose();
+  }
+}
+
+Future<ByteData?> _pixels(ui.Image image, ui.Rect from, int width, int height) async {
+  final rendered = await _render(image, from, width, height);
+  try {
+    return await rendered.toByteData(format: ui.ImageByteFormat.rawRgba);
+  } finally {
+    rendered.dispose();
+  }
+}
+
 /// [bytes] opened at the share of its size [scaleOf] gives for it (its width and height in pixels; 1 for all of it,
 /// never more). Throws where it can't be read.
 Future<ui.Image> _opened(Uint8List bytes, double Function(double width, double height) scaleOf) async {
   if (opensWhole) {
-    final codec = await ui.instantiateImageCodec(bytes);
-    final whole = (await codec.getNextFrame()).image;
-    codec.dispose();
+    final whole = await _firstFrame(await ui.instantiateImageCodec(bytes));
     final scale = scaleOf(whole.width.toDouble(), whole.height.toDouble());
     if (scale >= 1) return whole;
-    final w = (whole.width * scale).round().clamp(1, whole.width), h = (whole.height * scale).round().clamp(1, whole.height);
-    final recorder = ui.PictureRecorder();
-    // Medium: from the picture's smaller copies of itself, so a large photo's fine detail doesn't turn to specks.
-    ui.Canvas(recorder).drawImageRect(whole, ui.Rect.fromLTWH(0, 0, whole.width.toDouble(), whole.height.toDouble()), ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.medium);
-    final drawn = recorder.endRecording();
     try {
-      return await drawn.toImage(w, h);
+      final w = (whole.width * scale).round().clamp(1, whole.width), h = (whole.height * scale).round().clamp(1, whole.height);
+      final from = ui.Rect.fromLTWH(0, 0, whole.width.toDouble(), whole.height.toDouble());
+      // Medium: from the picture's smaller copies of itself, so a large photo's fine detail doesn't turn to specks.
+      return await _render(whole, from, w, h, quality: ui.FilterQuality.medium);
     } finally {
-      drawn.dispose();
       whole.dispose();
     }
   }
   // Decoded near the size wanted (a phone's photo is 12 million pixels or more), by the platform.
-  final probe = await ui.ImmutableBuffer.fromUint8List(bytes);
-  final desc = await ui.ImageDescriptor.encoded(probe);
-  try {
+  return _withDescriptor(bytes, (desc) async {
     final scale = scaleOf(desc.width.toDouble(), desc.height.toDouble());
     final codec = await desc.instantiateCodec(targetWidth: (desc.width * scale).round().clamp(1, desc.width), targetHeight: (desc.height * scale).round().clamp(1, desc.height));
-    final image = (await codec.getNextFrame()).image;
-    codec.dispose();
-    return image;
-  } finally {
-    desc.dispose();
-    probe.dispose();
-  }
+    return _firstFrame(codec);
+  });
 }
 
 /// A profile picture as this person's own is kept and sent: [sharp], the one shown (up to [ProfilePictures.sharpSide]
@@ -103,11 +136,7 @@ Future<String?> _square(Uint8List bytes, {required List<int> sizes, required Lis
     }
     for (final size in sizes) {
       if (!larger && size > from.width + 0.5) continue;
-      final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder).drawImageRect(image, from, ui.Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.high);
-      final square = await recorder.endRecording().toImage(size, size);
-      final rgba = await square.toByteData(format: ui.ImageByteFormat.rawRgba);
-      square.dispose();
+      final rgba = await _pixels(image, from, size, size);
       if (rgba == null) continue;
       final pixels = img.Image.fromBytes(width: size, height: size, bytes: rgba.buffer, numChannels: 4, order: img.ChannelOrder.rgba);
       for (final q in qualities) {
@@ -148,11 +177,7 @@ Future<String?> bannerPictureOf(Uint8List bytes, {ui.Rect? crop, int most = Prof
     final from = ui.Rect.fromLTWH(part.left + (part.width - w) / 2, part.top + (part.height - h) / 2, w, h);
     for (final width in widths) {
       final height = (width / shape).round();
-      final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder).drawImageRect(image, from, ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.high);
-      final band = await recorder.endRecording().toImage(width, height);
-      final rgba = await band.toByteData(format: ui.ImageByteFormat.rawRgba);
-      band.dispose();
+      final rgba = await _pixels(image, from, width, height);
       if (rgba == null) continue;
       final pixels = img.Image.fromBytes(width: width, height: height, bytes: rgba.buffer, numChannels: 4, order: img.ChannelOrder.rgba);
       for (final q in const [80, 68, 56]) {
@@ -184,12 +209,10 @@ Future<ui.Size?> pictureSizeOf(Uint8List bytes) async {
       whole.dispose();
       return size.isEmpty ? null : size;
     }
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final desc = await ui.ImageDescriptor.encoded(buffer);
-    final size = ui.Size(desc.width.toDouble(), desc.height.toDouble());
-    desc.dispose();
-    buffer.dispose();
-    return size.isEmpty ? null : size;
+    return await _withDescriptor<ui.Size?>(bytes, (desc) async {
+      final size = ui.Size(desc.width.toDouble(), desc.height.toDouble());
+      return size.isEmpty ? null : size;
+    });
   } catch (_) {
     return null;
   }
@@ -257,9 +280,7 @@ Future<String?> pictureStandIn(Uint8List bytes, {ui.Rect? crop, required double 
     final sizes = [if (own < widths.first) own, for (final w in widths) if (w < own || (w == own && own == widths.first)) w];
     for (final width in sizes) {
       final height = (width / shape).round().clamp(1, width);
-      final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder).drawImageRect(image, from, ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.high);
-      final made = await recorder.endRecording().toImage(width, height);
+      final made = await _render(image, from, width, height);
       try {
         final rgba = await made.toByteData(format: ui.ImageByteFormat.rawRgba);
         if (rgba == null) continue;
@@ -315,9 +336,7 @@ Future<CutPicture?> cutPictureOf(Uint8List bytes, {ui.Rect? crop, required doubl
     final from = _kept(image.width.toDouble(), image.height.toDouble(), crop, shape);
     if (from.isEmpty) return null;
     final width = from.width.round().clamp(1, mostAcross), height = (width / shape).round().clamp(1, width);
-    final recorder = ui.PictureRecorder();
-    ui.Canvas(recorder).drawImageRect(image, from, ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.high);
-    final made = await recorder.endRecording().toImage(width, height);
+    final made = await _render(image, from, width, height);
     try {
       final rgba = await made.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (rgba == null) return null;
@@ -375,24 +394,17 @@ Future<CutPicture?> _animatedCut(Uint8List bytes, ui.Codec codec, ui.Rect? crop,
         height = (width / shape).round().clamp(1, width);
         if (width * height * codec.frameCount > 100000000) return null;
       }
-      final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder).drawImageRect(image, from, ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.medium);
-      final picture = recorder.endRecording();
+      final cut = await _render(image, from, width, height, quality: ui.FilterQuality.medium);
       try {
-        final cut = await picture.toImage(width, height);
-        try {
-          final data = await cut.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
-          if (data == null) return null;
-          encoder.addFrame(img.Image.fromBytes(
-            width: width, height: height, bytes: data.buffer, bytesOffset: data.offsetInBytes, numChannels: 4,
-            frameDuration: frame.duration.inMilliseconds.clamp(1, 65535),
-          ));
-          if (encoder.output!.length > maxBytes) return null;
-        } finally {
-          cut.dispose();
-        }
+        final data = await cut.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+        if (data == null) return null;
+        encoder.addFrame(img.Image.fromBytes(
+          width: width, height: height, bytes: data.buffer, bytesOffset: data.offsetInBytes, numChannels: 4,
+          frameDuration: frame.duration.inMilliseconds.clamp(1, 65535),
+        ));
+        if (encoder.output!.length > maxBytes) return null;
       } finally {
-        picture.dispose();
+        cut.dispose();
       }
     } finally {
       image.dispose();

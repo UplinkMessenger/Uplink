@@ -62,11 +62,13 @@ class _NotionLinkCardState extends State<NotionLinkCard> {
 
   Future<void> _read({bool fresh = false}) async {
     final link = widget.link, reader = widget.reader;
+    // A different circle can use the same link with another integration.
+    bool current() => mounted && link.id == widget.link.id && identical(reader, widget.reader);
     try {
       final card = await reader.card(link, fresh: fresh);
-      if (mounted && link.id == widget.link.id) setState(() { _card = card; _error = null; });
+      if (current()) setState(() { _card = card; _error = null; });
     } on NotionError catch (e) {
-      if (mounted && link.id == widget.link.id) setState(() => _error = e);
+      if (current()) setState(() => _error = e);
     }
   }
 

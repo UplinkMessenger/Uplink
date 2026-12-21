@@ -105,6 +105,13 @@ void main() {
       await tester.pump();
       await mouse.removePointer();
       await tester.pump();
+      // Cancel a press after the tap-down delay, before the pointer has
+      // moved. The next drag should start cleanly from the chosen value.
+      final finger = await tester.startGesture(box.center);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(percent, 115);
+      await finger.cancel();
+      await tester.pump();
       await tester.dragFrom(box.center, Offset(box.width / 2, 0));
       await tester.pump();
       expect(percent, AppState.textLargest);

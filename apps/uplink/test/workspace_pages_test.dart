@@ -4,8 +4,10 @@ import 'dart:ui' as ui_engine;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glacier/glacier.dart' show GlacierPressable;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
+import 'package:ghost_messaging/ui/boned.dart' show BonedList;
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';
@@ -14,6 +16,23 @@ import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show Workspa
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
 import 'support/list_harness.dart' as ui;
 import 'support/space_call_harness.dart';
+
+class _Waiting extends FakeHelper {
+  _Waiting(this.operation);
+  final String operation;
+  Map<String, Object?>? request;
+
+  @override
+  void say(Map<String, Object?> line) {
+    if (line['op'] == operation) {
+      request = line;
+    } else {
+      super.say(line);
+    }
+  }
+
+  void release() => super.say(request!);
+}
 
 /// A Slack workspace's own pages (lib/ui/workspace/workspace_pages.dart): searching its messages, a channel's pins
 /// (and taking one off), its people (found as a
@@ -36,7 +55,7 @@ void main() {
   });
 
   /// The app's screens with Slack signed in to Acme, its helper answering [answer] beside what every start asks.
-  Future<SpaceHarness> started(WidgetTester tester, {bool archived = false, String topic = ''}) async {
+  Future<SpaceHarness> started(WidgetTester tester, {bool archived = false, String topic = '', FakeHelper? link}) async {
     final h = await SpaceHarness.load(tester);
     copied = [];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -45,7 +64,7 @@ void main() {
       if (call.method == 'Clipboard.setData') copied.add('${(call.arguments as Map)['text']}');
       return null;
     });
-    helper = FakeHelper()..linked = true;
+    helper = (link ?? FakeHelper())..linked = true;
     helper.answer = (r) => switch (r['op']) {
           'workspaces' => [acme],
           'chats' => [
@@ -529,6 +548,32 @@ void main() {
     expect(n.memberPresence('U2'), isEmpty);
     expect(tester.takeException(), isNull);
   });
+
+  for (final op in ['pins', 'people']) {
+    testWidgets('workspace $op placeholders have no press or long-press targets', (tester) async {
+      final waiting = _Waiting(op);
+      await started(tester, link: waiting);
+      answer = (r) => op == 'pins' ? {'messages': []} : [];
+      final page = op == 'pins'
+          ? WorkspacePinsPage(network: n, chatId: 'T1-C1')
+          : WorkspaceMembersPage(network: n, workspace: 'T1');
+      await ui.pumpScreen(tester, await ui.loadSheet(tester), page, AppState());
+      await heard(tester);
+      expect(waiting.request, isNotNull);
+      final placeholders = find.byType(BonedList);
+      expect(placeholders, findsOneWidget);
+      final rows = tester.widgetList<GlacierPressable>(find.descendant(of: placeholders, matching: find.byType(GlacierPressable)));
+      expect(rows.length, greaterThan(1));
+      for (final row in rows) {
+        expect(row.onPressed, isNull);
+        expect(row.onLongPress, isNull);
+      }
+      waiting.release();
+      await heard(tester);
+      expect(placeholders, findsNothing);
+      expect(find.textContaining(op == 'pins' ? 'Nothing is pinned here' : 'Nobody found'), findsOneWidget);
+    });
+  }
 
   testWidgets('a refused unpin leaves the pin available and explains the refusal', (tester) async {
     answer = (r) => switch (r['op']) {

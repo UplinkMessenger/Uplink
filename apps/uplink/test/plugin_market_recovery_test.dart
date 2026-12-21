@@ -5,11 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:ghost_messaging/ui/market/market_flows.dart';
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart';
 import 'package:ghost_messaging/ui/market/my_submissions.dart';
 import 'package:ghost_messaging/ui/market/people_reports_page.dart';
@@ -17,6 +19,9 @@ import 'package:ghost_messaging/ui/market/reports_page.dart';
 import 'package:ghost_messaging/ui/market/review_item.dart';
 import 'package:ghost_messaging/ui/market/review_queue.dart';
 import 'package:ghost_messaging/ui/market/submit_screen.dart';
+import 'package:ghost_messaging/ui/settings.dart' show SettingsSectionScreen;
+import 'package:ghost_messaging/ui/shell.dart';
+import 'package:glacier/glacier.dart' show GlacierSwitch;
 
 import 'support/list_harness.dart';
 import 'support/market_fakes.dart';
@@ -94,6 +99,116 @@ void main() {
     relay.store.admin = ok;
     return {'ok': ok};
   }
+
+  testWidgets('an unauthenticated submission opens the identity section outside the shell', (t) async {
+    final anonymous = MarketApi(hubUrl: 'https://relay.test', transport: relay.call);
+    await show(t, SubmitPluginScreen(api: anonymous, market: market));
+    await tap(t, key('market-submit-me'));
+    final page = t.widget<SettingsSectionScreen>(find.byType(SettingsSectionScreen));
+    expect(page.id, 'me');
+    expect(page.seek, 'Become the same you as your phone');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a submission without a username opens the identity pane in the desktop shell', (t) async {
+    await show(t, const SizedBox());
+    await t.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
+    final shell = GlobalKey<AppShellState>();
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      AppShell(key: shell),
+      app,
+      size: const Size(1320, 940),
+      platform: 'desktop',
+    );
+    shell.currentState!.show(
+      SubmitPluginScreen(api: api, market: market),
+      showing: 'market',
+    );
+    await settle(t);
+    await tap(t, key('market-submit-me'));
+    expect(key('market-submit-me'), findsNothing);
+    expect(find.byType(AppShell), findsOneWidget);
+    expect(shell.currentState!.paneShowing, 'settings');
+    expect(t.widget<SettingsSectionScreen>(key('settings-me-')).id, 'me');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a failed report can be submitted once with an explicitly selected username', (t) async {
+    await show(t, const SizedBox(key: ValueKey('plugin-detail')));
+    final pack = billsPack();
+    await addStore(InstalledPlugins.instance, pack);
+    unawaited(
+      reportPlugin(
+        t.element(key('plugin-detail')),
+        InstalledPlugins.instance.storeOf(pack.id)!.plugin!,
+        market: market,
+      ),
+    );
+    await settle(t);
+    await tap(t, find.text("It's spam"));
+    final toggle = find.descendant(of: key('market-report-name'), matching: find.byType(GlacierSwitch));
+    expect(t.widget<GlacierSwitch>(toggle).checked, isFalse);
+    await tap(t, toggle);
+    relay.down = true;
+    await tap(t, key('market-report-send'));
+    expect(key('market-report-send'), findsOneWidget);
+    expect(t.widget<GlacierSwitch>(toggle).checked, isTrue);
+    await expire(t);
+    relay.down = false;
+    // Dispatch twice before the disabled state can be drawn.
+    final send = t.widget<SettingRow>(key('market-report-send')).onPress!;
+    send();
+    send();
+    await settle(t);
+    final sent = relay.asked.where((r) => r.url.path == '/market/report').toList();
+    expect(sent, hasLength(2));
+    expect(String.fromCharCodes(sent.last.body), contains('"username":"maya"'));
+    expect(key('market-report-send'), findsNothing);
+    await expire(t);
+  });
+
+  testWidgets('submission picture chooser preserves originals and releases content-provider copies', (t) async {
+    var accepted = 0;
+    final image = File('${folder.path}/icon.png')..writeAsBytesSync(billsIcon);
+    final copy = File('${folder.path}/copied.png')..writeAsBytesSync(billsIcon);
+    await show(
+      t,
+      SubmitPluginScreen(
+        api: api,
+        market: market,
+        start: parsed(billsJson()),
+        iconOf: (bytes) async {
+          expect(bytes, billsIcon);
+          accepted++;
+          return null;
+        },
+      ),
+    );
+    List<String> paths = [];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method == 'pickImages') return paths;
+      if (call.method == 'cacheCopy') return copy.path;
+      return null;
+    });
+    final button = key('market-submit-icon');
+    await tap(t, button);
+    expect(accepted, 0);
+    for (final path in [image.path, 'content://fixture/picture']) {
+      paths = [path];
+      final before = accepted;
+      await tap(t, button);
+      for (var i = 0; i < 200 && accepted == before; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await t.pump();
+      }
+      expect(accepted, before + 1);
+      expect(image.existsSync(), isTrue);
+      await expire(t);
+    }
+    expect(copy.existsSync(), isFalse);
+  });
 
   testWidgets('Cancelled, inaccessible and malformed files can be replaced without abandoning submission', (t) async {
     var step = 0;

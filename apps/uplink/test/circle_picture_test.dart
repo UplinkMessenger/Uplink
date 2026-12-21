@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_model.dart';
+import 'package:ghost_messaging/files/file_source.dart' show BytesSource;
 import 'package:ghost_messaging/files/files_store.dart' show FileSource, FilesStore, HeldFiles;
 import 'package:ghost_messaging/me/picture_make.dart';
 import 'package:ghost_messaging/net/crypto.dart';
@@ -25,6 +26,16 @@ import 'package:glacier/glacier.dart' show TokenSheet;
 import 'package:image/image.dart' as img;
 
 import 'support/list_harness.dart';
+
+// Keep a shared view of the picked bytes, so the image cache and the
+// encoder refer to the same in-memory file.
+class _SharedPhoto extends BytesSource {
+  _SharedPhoto(super.name, super.bytes);
+
+  @override
+  Future<Uint8List> read(int from, int length) async =>
+      from == 0 && length == bytes.length ? bytes : super.read(from, length);
+}
 
 class _PictureUploads implements FilesStore {
   bool offline = false;
@@ -164,6 +175,38 @@ Finder _key(String k) => find.byKey(ValueKey(k));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final whole in [false, true]) {
+    test('photo encoders release all drawings after success and retries, opensWhole=$whole', () async {
+      final previous = opensWhole;
+      final created = ui.Picture.onCreate, disposed = ui.Picture.onDispose;
+      final living = <ui.Picture>{};
+      var count = 0;
+      addTearDown(() {
+        opensWhole = previous;
+        ui.Picture.onCreate = created;
+        ui.Picture.onDispose = disposed;
+      });
+      ui.Picture.onCreate = (picture) {
+        created?.call(picture);
+        count++;
+        living.add(picture);
+      };
+      ui.Picture.onDispose = (picture) {
+        disposed?.call(picture);
+        living.remove(picture);
+      };
+      opensWhole = whole;
+      final bytes = halves(600, 540);
+      expect(await pictureSizeOf(Uint8List.fromList([0, 1, 2])), isNull);
+      expect(await profilePictureOf(bytes), isNotNull);
+      expect(await bannerPictureOf(bytes, most: 1), isNull);
+      expect(await circlePictureOf(bytes), isNotEmpty);
+      expect(await cutPictureOf(bytes, shape: 1, mostAcross: 64), isNotNull);
+      expect(count, greaterThan(4));
+      expect(living, isEmpty);
+    });
+  }
 
   group('the stand-in the circle carries', () {
     test('a picture full of detail is still sharp: a face 256 across and a banner 300 or more, where a PNG gave 96 and 192', () async {
@@ -659,6 +702,70 @@ void main() {
         stream.removeListener(listener);
         expect('$failure', contains('no longer in the tab'));
       });
+
+      testWidgets('a browser circle crop reads the chosen picture once without using native paths', (tester) async {
+        Sms.browser = true;
+        final photo = BytesSource('logo.png', logo(64), mime: 'image/png');
+        final extra = BytesSource('other.png', logo(40), mime: 'image/png');
+        final native = <String>[];
+        messenger.setMockMethodCallHandler(sms, (call) async {
+          if (call.method == 'pickImages' || call.method == 'cacheCopy') native.add(call.method);
+          return null;
+        });
+        CirclePick? pick;
+        await ask(tester, (context) async {
+          pick = await pickCirclePicture(context, pickSources: () async => [photo, extra]);
+        });
+        await until(tester, () => _key('picture-crop').evaluate().isNotEmpty, 'browser crop');
+        await tester.tap(_key('picture-crop-use'));
+        await until(tester, () => pick != null, 'browser circle icon');
+        expect(pick!.cut!.width, 64);
+        expect(pick!.small, isNotEmpty);
+        expect(photo.reads, 1);
+        expect(extra.reads, 0);
+        expect(native, isEmpty);
+        expect(uploads.sent, isEmpty);
+      });
+
+      for (final target in ['profile', 'banner', 'circle']) {
+        testWidgets('accepting a $target crop while damaged pixels are still loading reports the failure', (tester) async {
+          final bytes = halves(96, 96);
+          final data = latin1.decode(bytes).indexOf('IDAT');
+          expect(data, greaterThan(0));
+          bytes[data + 4] = 0;
+          // The header is valid. Hold the preview frame to reproduce accepting
+          // the crop before Flutter finishes decoding the damaged pixels.
+          final image = MemoryImage(bytes);
+          final cache = PaintingBinding.instance.imageCache;
+          final pending = Completer<ImageInfo>();
+          cache.putIfAbsent(image, () => OneFrameImageStreamCompleter(pending.future));
+          addTearDown(() => cache.evict(image));
+          Future<ChosenPicture> choose() async => (name: 'damaged.png', bytes: bytes);
+          bool? saved;
+          await ask(tester, (context) async {
+            if (target == 'circle') {
+              Sms.browser = true;
+              final source = _SharedPhoto('damaged.png', bytes);
+              saved = await pickCirclePicture(context, pickSources: () async => [source]) != null;
+            } else if (target == 'profile') {
+              saved = await pickProfilePicture(context, choose: choose) != null;
+            } else {
+              saved = await pickBannerPicture(context, choose: choose) != null;
+            }
+          });
+          await until(tester, () => _key('picture-crop-use').evaluate().isNotEmpty, 'cropper');
+          await settle(tester);
+          expect(cache.statusForKey(image).pending, isTrue);
+          await tester.tap(_key('picture-crop-use'));
+          await until(tester, () => saved != null, 'failed image encoding');
+          await settle(tester);
+          expect(saved, isFalse);
+          expect(find.textContaining(target == 'circle' ? "couldn't be made ready" : "Couldn't use that picture."), findsWidgets);
+          expect(uploads.sent, isEmpty);
+          expect(tester.takeException(), isNull);
+          await tester.pump(const Duration(seconds: 7));
+        });
+      }
 
       testWidgets('a cancelled browser chooser and an empty native chooser leave the picture untouched', (tester) async {
         Sms.browser = true;

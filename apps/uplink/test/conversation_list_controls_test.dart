@@ -16,6 +16,7 @@ import 'package:ghost_messaging/ui/list_order.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart';
+import 'package:ghost_messaging/ui/space_designs/space_design.dart' show SpaceCallPage;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -160,6 +161,63 @@ void main() {
     });
     return session;
   }
+
+  testWidgets('Selecting a connected voice space on a phone opens the active call', (t) async {
+    final room = space(kind: SpaceKind.voice);
+    await open(t);
+    final running = connected(room);
+    await t.tap(find.text('Painting club').first);
+    await settle(t);
+    expect(find.byType(SpaceCallPage), findsOneWidget);
+    expect(Voice.instance.session, same(running));
+    await close(t);
+  });
+
+  testWidgets('An open space on a phone returns to its own floor instead of a second call', (t) async {
+    final room = space(kind: SpaceKind.open);
+    await open(t);
+    final running = connected(room);
+    await t.tap(find.text('Painting club').first);
+    await settle(t);
+    expect(find.byType(VoiceScreen), findsOneWidget);
+    expect(find.byType(SpaceCallPage), findsNothing);
+    expect(Voice.instance.session, same(running));
+    await close(t);
+  });
+
+  for (final elapsed in const [Duration(seconds: 25), Duration(seconds: 61), Duration(hours: -1)]) {
+    testWidgets('Resuming checks the list age after the clock moves by $elapsed', (t) async {
+      var now = DateTime.now();
+      ListHold.clock = () => now;
+      addTearDown(() => ListHold.clock = DateTime.now);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await open(t);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      phone.conversations.add(ListPhone.conversation(7, '+15550000007', 'Missed this', name: 'Nadia'));
+      now = now.add(elapsed);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(t);
+      expect(find.text('Nadia'), elapsed == const Duration(seconds: 25) ? findsNothing : findsOneWidget);
+      await close(t);
+    });
+  }
+
+  testWidgets('The desktop composer opens the chosen contact with the original draft', (t) async {
+    phone.contacts.add({'address': '+15550000003', 'name': 'Nadia'});
+    phone.conversations.add(ListPhone.conversation(901, '+15550000003', 'Last time', name: 'Nadia'));
+    await open(t, shell: true);
+    final shell = t.state<AppShellState>(find.byType(AppShell));
+    shell.compose(body: 'Sunday plans');
+    await settle(t);
+    await select(t, 'Nadia');
+    await select(t, 'Next');
+    expect(phone.threads, ['+15550000003']);
+    expect(shell.thread, 901);
+    final conversation = t.widget<ThreadScreen>(find.byType(ThreadScreen));
+    expect(conversation.people.single.name, 'Nadia');
+    expect(conversation.draft, 'Sunday plans');
+    await close(t);
+  });
 
   testWidgets('Selecting a space that just connected opens the existing desktop call', (t) async {
     final room = space(kind: SpaceKind.voice);

@@ -35,12 +35,19 @@ mixin _ProofOf<W extends StatefulWidget> on State<W> {
   String _asked = '';
 
   void ask(String nameKey) {
-    if (nameKey.isEmpty || nameKey == _asked || NameChain.contract == null) return;
+    if (nameKey.isEmpty || NameChain.contract == null) {
+      _asked = '';
+      proof = null;
+      return;
+    }
+    if (nameKey == _asked) return;
     _asked = nameKey;
     proof = NameChain.provenNow(nameKey);
     unawaited(NameChain.proof(nameKey).then((p) {
       if (mounted && _asked == nameKey) setState(() => proof = p);
-    }, onError: (_) {}));
+    }, onError: (_) {
+      if (mounted && _asked == nameKey) setState(() => proof = null);
+    }));
   }
 }
 
@@ -59,7 +66,7 @@ class OwnNameOnMonadRow extends StatefulWidget {
 
 class _OwnNameOnMonadRowState extends State<OwnNameOnMonadRow> with _ProofOf {
   void _read() {
-    if (widget.state == 'on') ask(Me.nameKeyOf(widget.username));
+    ask(widget.state == 'on' ? Me.nameKeyOf(widget.username) : '');
   }
 
   @override
@@ -104,7 +111,7 @@ class NameOnMonadPill extends StatefulWidget {
 
 class _NameOnMonadPillState extends State<NameOnMonadPill> with _ProofOf {
   void _read() {
-    if (Me.goodUsername(tidyHandle(widget.username))) ask(Me.nameKeyOf(widget.username));
+    ask(Me.goodUsername(tidyHandle(widget.username)) ? Me.nameKeyOf(widget.username) : '');
   }
 
   @override

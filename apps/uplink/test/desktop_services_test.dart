@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circles.dart' show Circles;
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/main.dart';
 import 'package:ghost_messaging/desktop/notices.dart';
@@ -31,6 +33,8 @@ import 'package:ghost_messaging/packs/resource_pack.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart' show InstalledPlugins;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/topics/chat_map_warmup.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/remote_call.dart';
 import 'package:ghost_messaging/voice/space_groups.dart';
 
 import 'support/list_harness.dart';
@@ -67,6 +71,12 @@ class _Packs extends Fake implements ResourcePacks {
 
 class _Port extends Fake implements BuddiesPort {}
 
+class _CallPresence extends Fake implements RemoteCall {
+  int watches = 0;
+  @override
+  void watch() => watches++;
+}
+
 class _PhoneFriends extends Buddies {
   _PhoneFriends(this.events) : super(_Port());
   final List<String> events;
@@ -74,7 +84,7 @@ class _PhoneFriends extends Buddies {
   Future<void> start() async => events.add('phone friends');
 }
 
-enum _Profile { firstSync, paired, adopted }
+enum _Profile { firstSync, paired, adopted, returning, localSpaces }
 
 void main() {
   for (final profile in _Profile.values) {
@@ -84,7 +94,9 @@ void main() {
 
 void _session(_Profile profile) {
   testWidgets('desktop isolates unavailable services, binds inbox settings and defers optional work (${profile.name})', (t) async {
-    final paired = profile != _Profile.firstSync;
+    final local = profile == _Profile.localSpaces;
+    final paired = profile == _Profile.paired || profile == _Profile.adopted || local;
+    final returning = profile != _Profile.firstSync;
     final events = <String>[];
     final dir = Directory.systemTemp.createTempSync('uplink-offline-session-');
     final store = DeskStore(dir, keychain: false);
@@ -94,6 +106,9 @@ void _session(_Profile profile) {
       phase: MacUpdatePhase.idle,
       installed: const InstalledMac(version: '0.0.1', build: 1, dir: 'unused'),
     );
+    final previousPresence = RemoteCall.instance;
+    final callPresence = _CallPresence();
+    RemoteCall.instance = callPresence;
     final previousFiles = FilesStore.instance;
     final previousFriends = Buddies.instance;
     final friends = _PhoneFriends(events);
@@ -106,10 +121,12 @@ void _session(_Profile profile) {
     final previousTexts = Sms.phoneTexts;
     Sms.phoneTexts = true;
     final app = AppState()
-      ..set(Account.desktopSyncKey, paired ? '' : 'history')
+      ..set(Account.desktopSyncKey, returning ? '' : 'history')
+      ..set('me_username', profile == _Profile.returning ? 'robin' : '')
       ..setFlag(Analytics.shareKey, false)
       ..setFlag('chat_map_summaries', false)
       ..setFlag('push_to_talk', true)
+      ..set('circles_joined', '{"past":1740000000000}')
       ..set('space_groups', '{"groups":[{"id":"work","n":"Work"}]}');
     final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
     for (final channel in ['ghost_desktop/links', 'ghost_desktop/system']) {
@@ -138,6 +155,7 @@ void _session(_Profile profile) {
       HumanCheck.instance = previousCheck;
       InboxNetwork.holding = previousHolding;
       FilesStore.instance = previousFiles;
+      RemoteCall.instance = previousPresence;
       InstalledPlugins.instance = previousPlugins;
       GamePresence.instance = previousGames;
       ResourcePacks.instance = previousPacks;
@@ -149,21 +167,21 @@ void _session(_Profile profile) {
     });
     final desktop = DesktopApp(sheet: await loadSheet(t), state: app, link: link, calls: calls, store: store, updates: update);
     Directory? messagesRoot;
-    final starting = startDesktopServices(
+    Future<VoidCallback> start() => startDesktopServices(
       (
         desktop: desktop,
         alone: !paired,
         own: profile == _Profile.adopted ? DeskOwnCalls(calls, dir, keychain: false) : null,
         ownDir: dir,
         step: step,
-        inset: paired ? 12 : 0,
+        inset: returning ? 12 : 0,
       ),
       startMessages: (root) async {
         events.add('messages');
         messagesRoot = root;
         throw const FileSystemException('unavailable');
       },
-      connectPairedSpaces: (state) {
+      connectPairedSpaces: local ? null : (state) {
         events.add('paired spaces');
         throw StateError('spaces unavailable');
       },
@@ -175,10 +193,21 @@ void _session(_Profile profile) {
       pullSignIns: () async => events.add('pull sign-ins'),
       syncFolders: () => events.add('folders'),
     );
+    // The local spaces services live for the life of the process. This
+    // isolated session has no joined channels or hub. Retire its periodic
+    // maintenance with the session instead of leaving it on the test clock.
+    final periodic = <Timer>[];
+    final starting = local ? runZoned(start, zoneSpecification: ZoneSpecification(
+      createPeriodicTimer: (_, parent, zone, duration, callback) {
+        final timer = parent.createPeriodicTimer(zone, duration, callback);
+        periodic.add(timer);
+        return timer;
+      },
+    )) : start();
     await t.pump();
-    if (paired) {
+    if (returning) {
       expect(step.value.words, 'Starting Uplink');
-      expect(DeskHandover.retry, isNotNull);
+      expect(DeskHandover.retry, paired ? isNotNull : isNull);
     } else {
       expect(step.value.words, 'Syncing your account…');
       await t.pump(const Duration(seconds: 14));
@@ -191,8 +220,8 @@ void _session(_Profile profile) {
     expect(events, [
       'messages',
       'link',
-      if (paired) 'paired spaces',
-      profile == _Profile.paired ? 'phone friends' : 'people',
+      if (paired && !local) 'paired spaces',
+      profile == _Profile.paired || local ? 'phone friends' : 'people',
       'plugins',
       'sync plugins',
       'pull sign-ins',
@@ -208,7 +237,7 @@ void _session(_Profile profile) {
     expect(DeskNotices.instance, isNotNull);
     after();
     await t.pump(const Duration(seconds: 1));
-    final paced = paired && Platform.isMacOS;
+    final paced = returning && Platform.isMacOS;
     expect(events.contains('games'), !paced);
     await t.pump(const Duration(seconds: 2));
     expect(events.last, 'folders');
@@ -217,6 +246,16 @@ void _session(_Profile profile) {
     if (paced) {
       await t.pump(const Duration(seconds: 1));
       expect(events.last, 'games');
+    }
+    if (local) {
+      expect(callPresence.watches, 1);
+      expect(Voice.instance.app, same(app));
+      expect(Voice.instance.channels, isEmpty);
+      expect(Circles.instance.joinedAt('past'), 1740000000000);
+      expect(Circles.instance.all, isEmpty);
+    }
+    for (final timer in periodic) {
+      timer.cancel();
     }
     calls.dispose();
     closed = true;

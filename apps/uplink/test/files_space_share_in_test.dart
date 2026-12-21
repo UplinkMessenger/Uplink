@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glacier/glacier.dart' show TokenSheet;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/files/file_platform.dart';
@@ -16,6 +17,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/files_space/file_badge.dart';
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/ui/files_space/share_in.dart';
+import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart';
@@ -294,6 +296,64 @@ void main() {
         await t.tap(find.text('OK'));
         await settle(t);
         expect(find.byType(IncomingFilesList), findsNothing);
+      });
+    }
+
+    for (final space in [_own, _photos]) {
+      testWidgets('confirmed share opens ${space.name} in the desktop pane and preserves readable files', (t) async {
+        ListPhone(const []).install();
+        final dir = Directory.systemTemp.createTempSync('share-to-pane-');
+        final original = FilesStore.instance;
+        final store = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: dir);
+        FilesStore.instance = store;
+        store.put(space, []);
+        addTearDown(() async {
+          FilesStore.instance = original;
+          await store.clear();
+          dir.deleteSync(recursive: true);
+        });
+        final state = AppState()..set('look', 'dialup');
+        final key = GlobalKey<AppShellState>();
+        final sheet = await loadSheet(t);
+        final bevel = TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]);
+        await pumpScreen(
+          t,
+          bevel,
+          AppShell(key: key),
+          state,
+          size: const Size(1300, 960),
+          platform: 'desktop',
+        );
+        final sent = <String>[];
+        key.currentState!.show(
+          _Asker(
+            (context) => FilesShareIn.offer(
+              context,
+              _files,
+              spaces: [space],
+              circleOf: _circleOf,
+              keep: (p) async {
+                if (p == _files[1].source) throw StateError('Item no longer available');
+                return p;
+              },
+              upload: (c, paths, owned) {
+                expect(c.seed, space.seed);
+                sent.addAll(paths);
+              },
+            ),
+          ),
+          showing: 'shared',
+        );
+        await settle(t);
+        expect(find.byType(IncomingFilesList), findsOneWidget);
+        await t.tap(find.text(space.name).last);
+        await settle(t);
+        expect(sent, [_files.first.source, _files.last.source]);
+        expect(find.textContaining("1 file couldn't be read"), findsWidgets);
+        expect(t.widget<FilesSpaceScreen>(find.byType(FilesSpaceScreen)).channel.seed, space.seed);
+        await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(seconds: 6));
+        expect(t.takeException(), isNull);
       });
     }
 

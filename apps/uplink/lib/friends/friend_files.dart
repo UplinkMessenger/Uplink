@@ -1,6 +1,7 @@
-import 'dart:io' show File;
+import 'dart:io' show File, FileSystemException;
 
 import '../analytics/analytics.dart';
+import '../files/file_platform.dart' show PickedFile;
 import '../files/files_store.dart';
 import '../me/me.dart' show Me;
 import '../platform_info.dart';
@@ -16,6 +17,31 @@ class FriendFilesRefused implements Exception {
   final String why;
   @override
   String toString() => why;
+}
+
+Future<void> _discardCopies(Iterable<String> copies) async {
+  for (final path in copies) {
+    try {
+      await File(path).delete();
+    } on FileSystemException {
+      // Do not let one absent or locked copy hide a failure or block cleanup.
+    }
+  }
+}
+
+/// Private copies of phone picks must survive retries, but desktop originals
+/// belong to the person who selected them and are never removed.
+class FriendFileCopies {
+  final _owned = <String>{};
+
+  void track(Iterable<PickedFile> picked) {
+    _owned.addAll([for (final file in picked) if (file.owned) file.path]);
+  }
+
+  Future<void> discard(Iterable<String> paths) {
+    // The live draft may change while the first file is being deleted.
+    return _discardCopies(paths.where(_owned.remove).toList());
+  }
 }
 
 Buddy? _friendAt(String address) {
@@ -47,25 +73,40 @@ Future<void> sendFilesToFriend(String address, List<String> picks) async {
   if (mineKey == null) throw const FriendFilesRefused('pictures and files to a friend need an Uplink account on this device');
   final seed = FileCard.seedOf(mineKey);
   final channel = FileCard.channelOf(seed);
-  final out = <OutgoingFile>[];
-  for (final pick in picks) {
-    if (pick.startsWith('content:')) {
-      final kept = await Sms.instance.keepFile(pick);
-      out.add(OutgoingFile(path: kept.path, name: kept.name, size: kept.size, mime: FileKind.mimeOf(kept.name), owned: true));
-    } else {
-      final cleaned = SpaceFile.cleanName(pick.split(PlatformInfo.pathSeparator).last.split('/').last);
-      final name = cleaned.isEmpty ? 'File' : cleaned;
-      out.add(OutgoingFile(path: pick, name: name, size: await File(pick).length(), mime: FileKind.mimeOf(name)));
+  void checkDestination() {
+    if (friendDestination(address) != destination) {
+      throw const FriendFilesRefused('The account or friend changed. Choose the files again.');
     }
   }
-  if (out.isEmpty) throw const FriendFilesRefused('there was nothing to send');
+
+  final out = <OutgoingFile>[];
   final files = <SpaceFile>[];
-  for (final f in out) {
-    files.add(await FilesStore.instance.uploadForChat(channel, f, byName: Me.instance.username ?? '', thumbMost: FileCard.thumbMost(out.length), moved: () {}));
+  // Each content URI produces a private copy. It belongs to the picker until
+  // the transfer takes it, including while other files are being prepared.
+  final unclaimed = <String>{};
+  try {
+    for (final pick in picks) {
+      if (pick.startsWith('content:')) {
+        final kept = await Sms.instance.keepFile(pick);
+        unclaimed.add(kept.path);
+        out.add(OutgoingFile(path: kept.path, name: kept.name, size: kept.size, mime: FileKind.mimeOf(kept.name), owned: true));
+      } else {
+        final cleaned = SpaceFile.cleanName(pick.split(PlatformInfo.pathSeparator).last.split('/').last);
+        final name = cleaned.isEmpty ? 'File' : cleaned;
+        out.add(OutgoingFile(path: pick, name: name, size: await File(pick).length(), mime: FileKind.mimeOf(name)));
+      }
+    }
+    if (out.isEmpty) throw const FriendFilesRefused('there was nothing to send');
+    for (final f in out) {
+      checkDestination();
+      final transfer = FilesStore.instance.uploadForChat(channel, f, byName: Me.instance.username ?? '', thumbMost: FileCard.thumbMost(out.length), moved: () {});
+      if (f.owned) unclaimed.remove(f.path);
+      files.add(await transfer);
+    }
+  } finally {
+    if (unclaimed.isNotEmpty) await _discardCopies(unclaimed);
   }
-  if (friendDestination(address) != destination) {
-    throw const FriendFilesRefused('The account or friend changed. Choose the files again.');
-  }
+  checkDestination();
   final card = FileCard(seed: seed, files: files);
   if (!await Friends.instance.sendText(address, card.words)) {
     throw FriendFilesRefused(Friends.instance.lastRefusal ?? 'no connection. A friend by username is reached over the internet, through the relay');

@@ -67,6 +67,7 @@ class _Relay {
   final asked = <({String path, Map body})>[];
   bool v2 = true;
   String? wallet = _address.toLowerCase();
+  bool refuseLink = false;
 
   /// What /stardust/spend refuses with, once each, and what /stardust/sign does.
   final refuse = <String>[];
@@ -107,6 +108,7 @@ class _Relay {
     asked.add((path: url.path, body: j));
     switch (what) {
       case 'wallet':
+        if (refuseLink) return _json({'ok': false, 'error': 'bad_wallet'}, 409);
         wallet = (j['address'] as String).toLowerCase();
         return _json({'ok': true, 'wallet': wallet, 'ready': 0, 'moved': 300});
       case 'spend':
@@ -480,6 +482,36 @@ void main() {
     }
 
     Widget card(ChainStardust c, StardustV2 v) => Center(child: Padding(padding: const EdgeInsets.all(16), child: ChainStardustCard(chain: c, v2: v)));
+
+    testWidgets('a rejected link stays on its original card and the next wallet can still link', (t) async {
+      final wallet = newWallet();
+      await t.runAsync(wallet.load);
+      final rejected = _Relay()
+        ..wallet = null
+        ..refuseLink = true;
+      final next = _Relay()..wallet = null;
+      final first = v2For(rejected, wallet);
+      final current = ValueNotifier(first);
+      addTearDown(current.dispose);
+      Me.instance.seedChain(_chain(wallet: null, locked: 400));
+      await pump(
+        t,
+        ValueListenableBuilder(valueListenable: current, builder: (_, v, _) => card(Me.instance.chain!, v)),
+      );
+      await t.tap(_key('souls-chain-link'));
+      await settle(t);
+      expect(_key('souls-chain-said'), findsOneWidget);
+      expect(rejected.wallet, isNull);
+      current.value = v2For(next, wallet);
+      await settle(t);
+      expect(_key('souls-chain-said'), findsNothing);
+
+      await t.tap(_key('souls-chain-link'));
+      await settle(t);
+      expect(next.asked.single.path, '/stardust/wallet');
+      expect(_key('souls-chain-said'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
 
     testWidgets('no wallet yet: locked, saying why, with linking at a press', (tester) async {
       final r = _Relay()..wallet = null;

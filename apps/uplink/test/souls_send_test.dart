@@ -407,6 +407,71 @@ void main() {
       await settle(t);
     }
 
+    for (final mode in ['classic', 'chain', 'refused']) {
+      testWidgets('changing recipients while a $mode send finishes cannot overwrite the new form', (t) async {
+        final relay = _Relay({me.id: 100});
+        final link = _Chain()..on = mode != 'classic';
+        final pending = Completer<StardustSpent>();
+        if (link.on) link.pending = pending;
+        final saved = Completer<bool>();
+        final cards = <String>[];
+        final to = ValueNotifier(maya.id);
+        addTearDown(to.dispose);
+        Me.instance.seedSouls(100);
+        addTearDown(() => Me.instance.seedSouls(0));
+        final api = SoulsApi(hubUrl: hub, signer: me, transport: relay.call);
+        final receipts = SoulsReceipts(app: AppState());
+        await pumpScreen(
+          t,
+          await loadSheet(t),
+          ValueListenableBuilder(
+            valueListenable: to,
+            builder: (_, id, _) => SendSoulsScreen(
+              to: id,
+              name: id == maya.id ? 'Maya' : 'Theo',
+              wallet: () => 'fixture',
+              stardust: link,
+              api: api,
+              receipts: receipts,
+              write: (words) async {
+                cards.add(id);
+                return saved.future;
+              },
+            ),
+          ),
+          AppState(),
+        );
+        final amount = find.byKey(const ValueKey('send-souls-amount'));
+        await t.enterText(amount, '20');
+        await t.enterText(find.byKey(const ValueKey('send-souls-note')), 'Just Maya');
+        await settle(t);
+        await ask(t);
+        await confirm(t);
+        if (link.on) expect(link.calls.single.to, maya.id);
+        to.value = other.id;
+        await settle(t);
+        if (mode == 'refused') {
+          pending.completeError(const StardustSpendError('declined', 'Declined for Maya'));
+        } else if (link.on) {
+          pending.complete(const StardustSpent(state: 'done'));
+        }
+        saved.complete(true);
+        await settle(t);
+        expect(cards, mode == 'refused' ? isEmpty : equals([maya.id]));
+        expect(find.byType(SendSoulsScreen), findsOneWidget);
+        expect(find.textContaining('Declined for Maya'), findsNothing);
+        expect(find.textContaining('Just Maya'), findsNothing);
+        expect(find.text('20'), findsNothing);
+        await t.enterText(amount, '4');
+        await settle(t);
+        await t.tap(find.byKey(const ValueKey('send-souls-send')));
+        await settle(t);
+        expect(find.textContaining('Send 4 stardust to Theo?'), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(seconds: 6));
+      });
+    }
+
     testWidgets('a lost transfer result followed by failed receipt storage never causes a second debit', (t) async {
       final relay = _Relay({me.id: 100});
       final cache = _ReceiptStore();

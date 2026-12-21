@@ -99,7 +99,10 @@ class MarkdownController extends TextEditingController {
       if (ri < runs.length && runs[ri].start <= a) s = _look(runs[ri], faint, ink);
       if (mi < mentions.length && mentions[mi].start <= a) s = look;
       if (composing != null && a >= composing.start && b <= composing.end) {
-        s = (s ?? const TextStyle()).merge(const TextStyle(decoration: TextDecoration.underline));
+        final decoration = s?.decoration;
+        s = (s ?? const TextStyle()).copyWith(decoration: decoration == null
+            ? TextDecoration.underline
+            : TextDecoration.combine([decoration, TextDecoration.underline]));
       }
       spans.add(TextSpan(text: words.substring(a, b), style: s));
     }

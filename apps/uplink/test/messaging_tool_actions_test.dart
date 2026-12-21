@@ -20,6 +20,7 @@ import 'package:ghost_messaging/plugins/strangers.dart';
 import 'package:ghost_messaging/plugins/translate.dart';
 import 'package:ghost_messaging/plugins/watch_together.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/files_space/files_screen.dart' show showFileMenu;
 import 'package:ghost_messaging/ui/translated_card.dart';
 import 'package:ghost_messaging/voice/captions.dart';
 import 'package:ghost_messaging/voice/channels.dart';
@@ -390,7 +391,13 @@ void main() {
       byName: 'Guest',
       at: 1,
     );
-    session.start(file, room);
+    const source = ValueKey('files-menu-source');
+    await open(t, const SizedBox(key: source));
+    showFileMenu(t.element(find.byKey(source)), room, file, store: FilesStore.instance);
+    await settle(t);
+    await tap(t, 'Watch together in the call');
+    expect(session.watching!.space, room.seed);
+    expect(session.watching!.file.id, file.id);
     await open(
       t,
       Builder(builder: (context) => Column(children: reg.widgetsIn(Slots.callBanner, context, place, store))),

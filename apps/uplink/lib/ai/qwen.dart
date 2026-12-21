@@ -531,7 +531,7 @@ class Qwen extends ChangeNotifier {
 
   /// Puts it back as it was before anything was asked, for tests.
   @visibleForTesting
-  void debugReset({QwenState state = QwenState.unsupported, int got = 0, QwenModel model = QwenModel.qwen25}) {
+  void debugReset({QwenState state = QwenState.unsupported, int got = 0, QwenModel model = QwenModel.qwen25, Object? summaryError}) {
     _turn = Future.value();
     _supported = state != QwenState.unsupported;
     _scan = _supported ? Future.value() : null;
@@ -548,5 +548,6 @@ class Qwen extends ChangeNotifier {
     // A ready fixture explicitly chooses its producer for both kinds of requests.
     final chosen = state == QwenState.ready ? model : null;
     _selected(chosen, chosen);
+    if (summaryError != null) _summaryFailure = failureMessage(summaryError, ollama: false);
   }
 }

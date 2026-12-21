@@ -98,7 +98,8 @@ abstract class Browser {
   bool openTab(String url);
 
   /// [then] each time the page is looked at again (its tab brought back to the front, the window shown again).
-  void onVisible(void Function() then);
+  /// The returned function removes this tab's listener.
+  void Function() onVisible(void Function() then);
 }
 
 /// Being the one tab of the app. Held until the page goes.
@@ -230,7 +231,10 @@ class MemoryBrowser implements Browser {
   final List<void Function()> _visible = [];
 
   @override
-  void onVisible(void Function() then) => _visible.add(then);
+  void Function() onVisible(void Function() then) {
+    _visible.add(then);
+    return () => _visible.remove(then);
+  }
 
   /// The page is looked at again, as a tab brought back to the front is.
   void becomeVisible() {

@@ -865,9 +865,9 @@ class InstalledPlugins extends ChangeNotifier {
 
   /// Installs a pack from the Marketplace, or updates the one here: [bytes] must be the very copy [approval] signs, by
   /// a review key this build trusts. [listing] is what the catalog said of it; [on] switches it on.
-  Future<PackOutcome> installReviewed(Uint8List bytes, PackApproval approval, {Map<String, Object?> listing = const {}, bool on = true, String? approvedEffects}) => _serial(() => _installReviewed(bytes, approval, listing: listing, on: on, approvedEffects: approvedEffects));
+  Future<PackOutcome> installReviewed(Uint8List bytes, PackApproval approval, {Map<String, Object?> listing = const {}, bool on = true, String? approvedEffects, InstalledPack? replacing}) => _serial(() => _installReviewed(bytes, approval, listing: listing, on: on, approvedEffects: approvedEffects, replacing: replacing));
 
-  Future<PackOutcome> _installReviewed(Uint8List bytes, PackApproval approval, {required Map<String, Object?> listing, required bool on, required String? approvedEffects}) async {
+  Future<PackOutcome> _installReviewed(Uint8List bytes, PackApproval approval, {required Map<String, Object?> listing, required bool on, required String? approvedEffects, required InstalledPack? replacing}) async {
     final app = _app;
     if (app == null) return _notLoaded;
     final here = packHere();
@@ -902,7 +902,13 @@ class InstalledPlugins extends ChangeNotifier {
     // someone else's: a stuck copy that no longer parsed skipped this check, so a relay could hand its id to another
     // developer and the newcomer's version came in as an "Update", the old switch on (review, 2026-11-20). That goes
     // through Remove and Add instead, its choices forgotten.
-    if (had != null && (had.developer == null || had.developer != pack.developer)) return PackOutcome.failed('developer_changed', '${pack.name} is now by someone else. Remove it first, then add theirs.');
+    // A fresh Add can replace only the exact copy shown before consent.
+    // Sync and Update never supply a replacement or inherit this permission.
+    final replace = replacing != null;
+    if (replace && (!on || approvedEffects != sha256 || had == null || replacing.id != pack.id || replacing.sha256 != had.sha256)) {
+      return const PackOutcome.failed('changed', 'Your installed plugins changed. Review this plugin again.');
+    }
+    if (!replace && had != null && (had.developer == null || had.developer != pack.developer)) return PackOutcome.failed('developer_changed', '${pack.name} is now by someone else. Remove it first, then add theirs.');
     final effects = pack.effects;
     if (pack.portable && approvedEffects != sha256) {
       final before = had?.pack;
@@ -920,7 +926,7 @@ class InstalledPlugins extends ChangeNotifier {
     if (phrases + _phrasesOf(pack) > PackLimits.phrasesInAll) return const PackOutcome.failed('too_many_phrases', 'The plugins from other developers here look for as many words as they may already: remove one first.');
 
     final dir = _storeDir(pack.id, pack.version);
-    final installedAt = had?.installedAt ?? _now();
+    final installedAt = replace ? _now() : had?.installedAt ?? _now();
     final listed = listing['listedAt'];
     // The developer too, so a copy that stops parsing here (a later app's stricter rules, a downgrade below its minApp)
     // still says whose it is.
@@ -942,8 +948,13 @@ class InstalledPlugins extends ChangeNotifier {
       if (had?.version != pack.version) _delete(dir);
       return PackOutcome.failed('id_taken', 'Another plugin here already has its name in the app (${pack.registryId}).');
     }
+    if (replace) {
+      // Only after validation, file writes and registration have succeeded.
+      _forget(app, pack.id, null, everything: true);
+      Analytics.instance.capture(UsageEvent.pluginRemoved, {'plugin': pack.id});
+    }
     if (had != null && had.version != pack.version) _delete(_storeDir(pack.id, had.version));
-    _newJobsOff(pack, had?.pack);
+    _newJobsOff(pack, replace ? null : had?.pack);
     if (on) _reg.setOn(plugin, AppStore(app), true);
     _raiseFloor(pack.id, pack.version, sha256);
     if (!keepPause) _setPaused(pack.registryId, null);

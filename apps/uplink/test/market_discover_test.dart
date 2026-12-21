@@ -249,33 +249,40 @@ void main() {
     expect(installed.store, isEmpty);
   });
 
-  testWidgets('user submissions wait for the first response before announcing an empty catalogue', (tester) async {
-    await ready();
-    late Completer<void> gate;
-    late Future<void> refreshing;
-    await tester.runAsync(() async {
-      gate = Completer<void>();
-      relay.hold = gate.future;
-      refreshing = market.refresh(force: true);
+  for (final local in [false, true]) {
+    testWidgets('user submissions wait for the first response before announcing an empty catalogue (local plugin $local)', (tester) async {
+      await ready();
+      if (local) PluginRegistry.instance = PluginRegistry(const [WatchTogetherPlugin()]);
+      late Completer<void> gate;
+      late Future<void> refreshing;
+      await tester.runAsync(() async {
+        gate = Completer<void>();
+        relay.hold = gate.future;
+        refreshing = market.refresh(force: true);
+      });
+      await page(tester, marketPluginsScreen());
+      final chip = _key('plugins-chip-store');
+      await tester.ensureVisible(chip);
+      await settle(tester);
+      await tester.tap(chip);
+      await settle(tester);
+      const empty = 'No user submissions are listed yet. Submit yours in Plugin settings.';
+      expect(find.text(empty), findsNothing);
+      expect(find.byType(Boned), findsWidgets);
+      if (local) {
+        expect(find.descendant(of: find.byType(Boned), matching: find.text('Watch together')), findsWidgets);
+      }
+      await tester.runAsync(() async {
+        gate.complete();
+        await refreshing;
+      });
+      await settle(tester);
+      expect(find.text(empty), findsOneWidget);
+      expect(find.byType(Boned), findsNothing);
+      expect(market.problem, isNull);
+      expect(installed.store, isEmpty);
     });
-    await page(tester, marketPluginsScreen());
-    final chip = _key('plugins-chip-store');
-    await tester.ensureVisible(chip);
-    await settle(tester);
-    await tester.tap(chip);
-    await settle(tester);
-    const empty = 'No user submissions are listed yet. Submit yours in Plugin settings.';
-    expect(find.text(empty), findsNothing);
-    expect(find.byType(Boned), findsWidgets);
-    await tester.runAsync(() async {
-      gate.complete();
-      await refreshing;
-    });
-    await settle(tester);
-    expect(find.text(empty), findsOneWidget);
-    expect(market.problem, isNull);
-    expect(installed.store, isEmpty);
-  });
+  }
 
   testWidgets('From developers and In development chips; Added and In development alone, and their empty words', (tester) async {
     await ready();
@@ -530,6 +537,37 @@ void main() {
     expect(_key('market-update-parcels'), findsOneWidget, reason: 'still waiting, to be asked about');
     expect(_key('market-update-all'), findsNothing, reason: 'one left');
   });
+
+  for (final reason in ['storage', 'changed']) {
+    testWidgets('a failed replacement keeps the installed plugin and its choices ($reason)', (t) async {
+      await ready();
+      await addStore(installed, billsPack());
+      state.set('plugin_xbills_extra', 'Keep my settings');
+      await listed(t, [billsPack(version: '1.2.0', developer: 'someoneelse')]);
+      await page(t, const SizedBox(key: ValueKey('start-add')));
+      final add = addListing(t.element(_key('start-add')), market.listings.single);
+      await settle(t);
+      if (reason == 'storage') {
+        // A file occupies the intended version directory.
+        File('${installed.root.path}/store/bills/1.2.0').writeAsStringSync('busy');
+      } else {
+        await addStore(installed, billsPack(version: '1.1.0'));
+      }
+      final before = installed.storeOf('bills')!;
+      await t.ensureVisible(find.text('Add Bills'));
+      await settle(t);
+      await t.tap(find.text('Add Bills'));
+      await settle(t);
+      await add;
+      final now = installed.storeOf('bills')!;
+      expect(now.sha256, before.sha256);
+      expect(now.developer, 'maya');
+      expect(running('xbills'), isTrue);
+      expect(state.choice('plugin_xbills_extra', ''), 'Keep my settings');
+      expect(find.textContaining(reason == 'storage' ? "couldn't be saved" : 'plugins changed'), findsOneWidget);
+      await t.pump(const Duration(seconds: 6));
+    });
+  }
 
   testWidgets('a newer version by another developer is offered as a new plugin, never as an update', (tester) async {
     await ready();

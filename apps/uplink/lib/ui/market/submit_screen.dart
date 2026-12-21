@@ -584,7 +584,18 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     if (pick != null) return pick();
     final picked = await Sms.instance.pickImages();
     if (picked.isEmpty) return null;
-    return File(await Sms.instance.cacheCopy(picked.first)).readAsBytes();
+    final source = picked.first;
+    final copy = await Sms.instance.cacheCopy(source);
+    final file = File(copy);
+    try {
+      return await file.readAsBytes();
+    } finally {
+      if (copy != source) {
+        try {
+          await file.delete();
+        } catch (_) {}
+      }
+    }
   }
 
   /// Makes the plugin's icon of the picture [get] gives (chosen or pasted), and keeps the draft.

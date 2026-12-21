@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart' show GlacierToastTone;
 
 import '../art/app_icon.dart';
 import '../desktop/platform.dart' show MacPlatform;
@@ -10,6 +11,7 @@ import '../l10n/words.dart';
 import '../platform_info.dart';
 import '../relay_host/hosting.dart';
 import '../sms.dart';
+import 'common/navigation.dart' show toast;
 
 /// Where Uplink Relay is downloaded, and the page saying how to run the relay on a server (apps/website/docs/pages/host-relay.html;
 /// tool/release/release-relay-apps.mjs --publish puts the files there).
@@ -43,12 +45,23 @@ class UplinkRelaySection extends StatefulWidget {
     return Directory('/Applications/Uplink Relay.app').existsSync() || (home.isNotEmpty && Directory('$home/Applications/Uplink Relay.app').existsSync());
   }
 
-  /// Opens Uplink Relay on a Mac (`open -a`).
-  static Future<void> openApp() async {
-    try {
-      await Process.run('open', ['-a', 'Uplink Relay']);
-    } catch (_) {}
+  /// Open Uplink Relay on a Mac. An unsuccessful `open -a` exits normally
+  /// with a nonzero status, even though the helper never started.
+  static Future<void> openApp({Future<ProcessResult> Function(String, List<String>) run = Process.run}) async {
+    const args = ['-a', 'Uplink Relay'];
+    final result = await run('open', args);
+    if (result.exitCode != 0) throw ProcessException('open', args, 'Uplink Relay failed to start', result.exitCode);
   }
+
+  /// A failed launch leaves the relay assigned to Uplink Relay. Tell the
+  /// owner so they can retry or switch hosting back to this app.
+  static Future<void> Function() launcher(BuildContext context, Future<void> Function()? open) => () async {
+    try {
+      await (open ?? openApp)();
+    } catch (_) {
+      if (context.mounted) toast(context, 'Uplink Relay isn\'t open'.t, tone: GlacierToastTone.danger);
+    }
+  };
 
   @override
   State<UplinkRelaySection> createState() => _UplinkRelaySectionState();
@@ -59,11 +72,7 @@ class _UplinkRelaySectionState extends State<UplinkRelaySection> {
 
   bool get _installed => (widget.installed ?? UplinkRelaySection.installedOnMac)();
 
-  Future<void> _openRelay() async {
-    final open = widget.open;
-    if (open != null) return open();
-    await UplinkRelaySection.openApp();
-  }
+  Future<void> Function() get _openRelay => UplinkRelaySection.launcher(context, widget.open);
 
   Future<void> _link(String url) async => (widget.openLink ?? MacPlatform.openLink)(url);
 
@@ -72,9 +81,10 @@ class _UplinkRelaySectionState extends State<UplinkRelaySection> {
     if (host is! SharedWithUplinkRelay || _busy) return;
     setState(() => _busy = true);
     try {
+      // Finish the handoff even if the owner leaves Settings while we stop.
+      final launch = toUplinkRelay ? _openRelay : null;
       await (host as SharedWithUplinkRelay).runIn(uplinkRelay: toUplinkRelay);
-      // Opened after this side has handed over and stopped, so it takes the relay at once.
-      if (toUplinkRelay) await _openRelay();
+      if (launch != null) await launch();
     } finally {
       if (mounted) setState(() => _busy = false);
     }

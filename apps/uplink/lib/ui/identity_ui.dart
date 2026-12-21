@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
+import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -93,10 +93,7 @@ class _AccountKeySectionState extends State<AccountKeySection> {
                 disabled: did == null,
                 onPress: did == null
                     ? null
-                    : () {
-                        unawaited(Clipboard.setData(ClipboardData(text: did)));
-                        toast(context, 'Copied your account key');
-                      },
+                    : () => copyWithFeedback(context, did, 'Copied your account key'),
               )),
               SettingRow(key: const ValueKey('did-share'), icon: _icon(Lucide.share2), label: 'Share it', disabled: did == null, onPress: did == null ? null : () => Sms.instance.shareText('My Uplink account key', did)),
               if (address != null)
@@ -105,10 +102,7 @@ class _AccountKeySectionState extends State<AccountKeySection> {
                   icon: _icon(Lucide.atSign),
                   label: '${address.substring(0, 8)}…${address.substring(address.length - 6)}',
                   hint: const Tr('Your account\'s address, made from your recovery words. Copy'),
-                  onPress: () {
-                    unawaited(Clipboard.setData(ClipboardData(text: address)));
-                    toast(context, 'Copied your account\'s address');
-                  },
+                  onPress: () => copyWithFeedback(context, address, 'Copied your account\'s address'),
                 ),
               SettingRow(
                 key: const ValueKey('proof-sign'),
@@ -225,14 +219,16 @@ class _SignStatementScreenState extends State<SignStatementScreen> {
   }
 
   Future<void> _sign() async {
-    final why = Proof.refuse(_words.text);
+    if (_busy) return;
+    final words = _words.text;
+    final why = Proof.refuse(words);
     if (why != null) return setState(() => _problem = why);
     setState(() => _busy = true);
     try {
-      final block = await Proof.make(_words.text, publicKey: widget.publicKey, sign: widget.sign, now: widget.now?.call());
-      if (mounted) setState(() => _block.text = block);
+      final block = await Proof.make(words, publicKey: widget.publicKey, sign: widget.sign, now: widget.now?.call());
+      if (mounted && _words.text == words) setState(() => _block.text = block);
     } catch (e) {
-      if (mounted) setState(() => _problem = 'It couldn\'t be signed: $e');
+      if (mounted && _words.text == words) setState(() => _problem = 'It couldn\'t be signed: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -271,10 +267,7 @@ class _SignStatementScreenState extends State<SignStatementScreen> {
                     key: const ValueKey('proof-copy'),
                     icon: _icon(Lucide.copy),
                     label: 'Copy it',
-                    onPress: () {
-                      unawaited(Clipboard.setData(ClipboardData(text: block)));
-                      toast(context, 'Copied your signed statement');
-                    },
+                    onPress: () => copyWithFeedback(context, block, 'Copied your signed statement'),
                   ),
                   SettingRow(icon: _icon(Lucide.share2), label: 'Share it', onPress: () => Sms.instance.shareText('A statement signed by my Uplink account', block)),
                 ],
@@ -318,8 +311,9 @@ class _CheckStatementScreenState extends State<CheckStatementScreen> {
   }
 
   Future<void> _paste() async {
-    final got = await Clipboard.getData(Clipboard.kTextPlain);
-    if (got?.text != null) _pasted.text = got!.text!;
+    final before = _pasted.value;
+    final text = await readClipboardText(context);
+    if (mounted && text != null && text.isNotEmpty && _pasted.value == before) _pasted.text = text;
   }
 
   @override

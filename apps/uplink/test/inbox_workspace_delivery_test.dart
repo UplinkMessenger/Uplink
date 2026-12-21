@@ -110,13 +110,13 @@ void main() {
     await t.pump(const Duration(seconds: 6));
   }
 
-  Future<void> directory(WidgetTester t, {bool interrupted = false, bool error = false}) async {
+  Future<void> directory(WidgetTester t, {bool interrupted = false, bool error = false, String? avatar}) async {
     if (!interrupted) {
       await connect(t);
       final previous = helper.answer;
       helper.answer = (r) => switch (r['op']) {
         'people' => [
-          {'id': 'U1', 'name': 'Robin'},
+          {'id': 'U1', 'name': 'Robin', 'avatar': ?avatar},
           {'id': 'U2', 'name': 'Rose'},
         ],
         'channels' => [
@@ -167,6 +167,22 @@ void main() {
     expect(message['entities'], [
       {'start': 4, 'length': 8, 'user': 'channel:F'},
     ]);
+    await close(t);
+  });
+
+  testWidgets('A member suggestion uses the cached workspace picture only for that member', (t) async {
+    final image = File('assets/stickers/mischief/01.png').copySync('${folder.path}/robin.png');
+    await directory(t, avatar: image.path);
+    await open(t);
+    await t.enterText(field, '@Ro');
+    await settle(t);
+    final robin = find.byKey(const ValueKey('mention-U1'));
+    final rose = find.byKey(const ValueKey('mention-U2'));
+    final face = t.widget<InboxFace>(find.descendant(of: robin, matching: find.byType(InboxFace)));
+    expect((face.id, face.chat, face.name), ('U1', channel, 'Robin'));
+    expect(find.descendant(of: rose, matching: find.byType(InboxFace)), findsNothing);
+    expect(network.faceOf('U1'), image.path);
+    expect(requests('send'), isEmpty);
     await close(t);
   });
 

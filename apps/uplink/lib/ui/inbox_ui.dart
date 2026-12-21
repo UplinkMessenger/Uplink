@@ -13,7 +13,7 @@ import '../analytics/analytics.dart';
 import '../app_seen.dart';
 import 'dart:io';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
+import 'package:flutter/services.dart' show HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
@@ -261,6 +261,38 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   InboxNetwork get _n => widget.network;
   late final _updates = _n.changesFor(widget.chatId);
 
+  // A pane replacement builds the next chat before disposing the previous
+  // one. A pushed chat can also uncover its predecessor when popped.
+  static final _openChats = <_InboxChatScreenState>[];
+  late final _opened = (network: _n, chat: widget.chatId, account: _n.account);
+  bool get _active => mounted && _openChats.lastOrNull == this && _opened.network == _n &&
+      _opened.chat == widget.chatId && _opened.account == _n.account && ModalRoute.isCurrentOf(context) != false;
+
+  // An access interruption invalidates pending lookups. New arrivals in a
+  // reconnected account can still be read in the same conversation.
+  int? get _epoch => _n is AccountHelper ? (_n as AccountHelper).accessEpoch : null;
+
+  void _watch() {
+    _opened.network.watching = _opened.chat;
+    InboxAlerts.showing = '${_opened.network.id}:${_opened.chat}';
+  }
+
+  void _stopWatching() {
+    final current = _openChats.lastOrNull == this;
+    _openChats.remove(this);
+    if (!current) return;
+    _opened.network.watching = null;
+    InboxAlerts.showing = null;
+    final previous = _openChats.lastOrNull;
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!previous._active) return;
+        previous._watch();
+        previous._changed();
+      });
+    }
+  }
+
   /// Unread as the chat was opened, and the message the New messages divider stands above (a group's): found once,
   /// the first time its messages are there, and kept while the chat is open.
   int _unreadAtOpen = 0;
@@ -282,28 +314,31 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   @override
   void initState() {
     super.initState();
-    _n.watching = widget.chatId;
-    InboxAlerts.showing = '${_n.id}:${widget.chatId}';
+    final previous = _openChats.lastOrNull;
+    if (previous != null && previous._opened.network != _n) previous._opened.network.watching = null;
+    _openChats.add(this);
+    _watch();
     // How many were unread as it was opened, before they are marked read: where the New messages divider goes.
     _unreadAtOpen = (_n.chatById(widget.chatId) ?? widget.fallback)?.unread ?? 0;
     // Read as it opens where the app is in front of the person; opened behind another window (the app brought back
     // to a chat by the system, not by a press), it is read on coming back ([didChangeAppLifecycleState]).
+    final epoch = _epoch;
     _n.load(widget.chatId).then((_) {
-      if (mounted && AppSeen.inFront) _markRead(_n.messagesOf(widget.chatId).length);
+      if (_active && epoch == _epoch && AppSeen.inFront) _markRead(_n.messagesOf(widget.chatId).length);
     }).catchError((Object e) {
-      if (mounted) toast(context, 'Couldn\'t load messages: $e', tone: GlacierToastTone.danger);
+      if (mounted && _active && epoch == _epoch) toast(context, 'Couldn\'t load messages: $e', tone: GlacierToastTone.danger);
     }).whenComplete(() {
       if (!mounted) return;
       setState(() => _asked = true);
       if (widget.showMessage != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _jump(widget.showMessage!, root: widget.showRoot, response: widget.response);
+          if (_active && epoch == _epoch) _jump(widget.showMessage!, root: widget.showRoot, response: widget.response);
         });
       }
       final source = widget.source;
       if (source != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || source.chat != widget.chatId) return;
+          if (!_active || epoch != _epoch || source.chat != widget.chatId) return;
           if (source.check(_n, WorkspaceEffect.openSource) != WorkspaceResult.completed) {
             toast(context, 'This saved source is unavailable.');
             return;
@@ -395,7 +430,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     // Read as it arrives, while the chat is open.
     final count = _n.messagesOf(widget.chatId).length;
     // Only in front of the person (lib/app_seen.dart): what comes with the app behind another is read on coming back.
-    if (_asked && count != _seen && AppSeen.inFront) _markRead(count);
+    if (_asked && count != _seen && AppSeen.inFront && _active) _markRead(count);
   }
 
   /// Scrolled to within 400 px of the oldest message held: asks the network for older ones, where it has any.
@@ -418,8 +453,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _updates.removeListener(_changed);
-    _n.watching = null;
-    if (InboxAlerts.showing == '${_n.id}:${widget.chatId}') InboxAlerts.showing = null;
+    _stopWatching();
     _scroll.dispose();
     super.dispose();
   }
@@ -481,14 +515,14 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     if (!mounted) return;
     final n = _n;
     final chat = widget.chatId;
-    final epoch = n is AccountHelper ? n.accessEpoch : null;
+    final epoch = _epoch;
     InboxMessage? find() => n.shownMessages(chat).where((m) => m.id == id).firstOrNull;
     if (find() == null && n is AccountHelper && n.workspaceMessaging && n.conversationV2) {
       try {
         await n.loadThread(chat, root?.isNotEmpty == true ? root! : id, around: id);
         await WidgetsBinding.instance.endOfFrame;
       } catch (_) {}
-      if (!mounted || n.accessEpoch != epoch || chat != widget.chatId) return;
+      if (!_active || epoch != _epoch) return;
     }
     final m = find();
     if (m == null) {
@@ -937,10 +971,7 @@ void showInboxOriginal(BuildContext context, InboxNetwork network, InboxMessage 
     showChoices(context, title: 'Edited before Uplink saw it. ${network.name} doesn\'t keep what it said first.', choices: const []);
     return;
   }
-  void copy(String text) {
-    Clipboard.setData(ClipboardData(text: text));
-    toast(context, 'Copied');
-  }
+  void copy(String text) => unawaited(copyWithFeedback(context, text, 'Copied'));
 
   showChoices(context, title: 'First sent as:\n${m.original}', choices: [
     Choice('Copy original', Lucide.copy, () => copy(m.original!)),
@@ -3121,7 +3152,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
             tone: GlacierToastTone.danger,
             action: restore || text.isEmpty ? null : GlacierToastAction(
               label: 'Copy unsent text',
-              onPress: () => Clipboard.setData(ClipboardData(text: text)),
+              onPress: () => copyWithFeedback(context, text, null),
             ),
           );
         }
@@ -3143,7 +3174,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       toast(context, 'Couldn\'t send the message.', tone: GlacierToastTone.danger,
         action: restore ? null : GlacierToastAction(
           label: 'Copy unsent text',
-          onPress: () => Clipboard.setData(ClipboardData(text: text)),
+          onPress: () => copyWithFeedback(context, text, null),
         ),
       );
     }

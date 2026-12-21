@@ -32,26 +32,6 @@ class ShaderCycle {
   static const start = 0.5;
 }
 
-/// The shaders, loaded once each, by asset.
-class _Programs {
-  static final _loaded = <String, ui.FragmentProgram>{};
-  static final _asked = <String>{};
-  static final changed = ValueNotifier<int>(0);
-
-  static ui.FragmentProgram? of(String asset) {
-    final p = _loaded[asset];
-    if (p != null || _asked.contains(asset)) return p;
-    _asked.add(asset);
-    ui.FragmentProgram.fromAsset(asset).then((p) {
-      _loaded[asset] = p;
-      changed.value++;
-    }, onError: (Object _) {
-      // No shader here: nothing drawn.
-    });
-    return null;
-  }
-}
-
 /// The piece [id] of [kind] (a decoration or a profile effect) drawn by its shader: a decoration round a picture
 /// [face] across, reaching past it on every side ([reachOf]); an effect over all of what holds it. Never takes a touch.
 class ShaderCosmetic extends StatefulWidget {
@@ -81,8 +61,8 @@ class ShaderCosmetic extends StatefulWidget {
 
 class _ShaderCosmeticState extends State<ShaderCosmetic> {
   ui.FragmentShader? _shader;
-  String? _for;
-  bool _moving = false, _attached = false;
+  late FxProgram _program;
+  bool _moving = false, _attached = false, _allowed = false;
 
   /// The clock's time when this began showing: its cycle is counted from it.
   double _began = 0;
@@ -92,36 +72,42 @@ class _ShaderCosmeticState extends State<ShaderCosmetic> {
   @override
   void initState() {
     super.initState();
-    _Programs.changed.addListener(_programs);
-    _programs();
+    _watchShader();
   }
 
-  void _programs() {
-    if (_for == _asset && _shader != null) return;
-    final p = _Programs.of(_asset);
-    if (p == null) return;
-    _shader?.dispose();
-    _shader = p.fragmentShader();
-    _for = _asset;
-    if (mounted) setState(() {});
+  void _watchShader() {
+    _program = FxProgram.of(_asset)..addListener(_loaded);
+    _shader = _program.shader();
+  }
+
+  void _loaded() {
+    setState(() {
+      _shader = _program.shader();
+      _syncMotion();
+    });
   }
 
   @override
   void didUpdateWidget(ShaderCosmetic old) {
     super.didUpdateWidget(old);
     if (old.id != widget.id || old.kind != widget.kind) {
+      _program.removeListener(_loaded);
       _shader?.dispose();
-      _shader = null;
-      _for = null;
       _began = IonClock.instance.seconds;
-      _programs();
+      _watchShader();
+      _syncMotion();
     }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _moving = IonClock.canMove(context);
+    _allowed = IonClock.canMove(context);
+    _syncMotion();
+  }
+
+  void _syncMotion() {
+    _moving = _shader != null && _allowed;
     if (_moving && !_attached) {
       IonClock.instance.attach();
       _attached = true;
@@ -134,7 +120,7 @@ class _ShaderCosmeticState extends State<ShaderCosmetic> {
 
   @override
   void dispose() {
-    _Programs.changed.removeListener(_programs);
+    _program.removeListener(_loaded);
     if (_attached) IonClock.instance.detach();
     _shader?.dispose();
     super.dispose();
@@ -146,7 +132,7 @@ class _ShaderCosmeticState extends State<ShaderCosmetic> {
     final paint = RepaintBoundary(
       child: CustomPaint(
         size: decoration ? Size.square(ShaderCosmetic.boxOf(widget.face)) : Size.infinite,
-        painter: _ShaderCosmeticPainter(shader: _for == _asset ? _shader : null, moving: _moving, began: _began, decoration: decoration, asset: _asset, dpr: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1),
+        painter: _ShaderCosmeticPainter(shader: _shader, moving: _moving, began: _began, decoration: decoration, asset: _asset, dpr: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1),
       ),
     );
     return IgnorePointer(child: paint);

@@ -9,12 +9,22 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/ui/files_space/file_badge.dart';
 import 'package:ghost_messaging/ui/files_space/file_preview.dart';
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/ui/files_space/tile_picture.dart';
+import 'package:ghost_messaging/ui/common.dart' show IconTap;
+import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutChat, RolesScreen;
+import 'package:ghost_messaging/ui/video_engine.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/roles.dart';
+import 'package:ghost_messaging/voice/recording_playback.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierProgressBar, TokenSheet;
 
 import 'support/list_harness.dart';
+import 'support/open_space_fakes.dart' show FakeHub, FakeRoute;
 
 class _Downloads extends Fake implements FilesStore {
   _Downloads(this.current);
@@ -24,6 +34,20 @@ class _Downloads extends Fake implements FilesStore {
 
   @override
   String? cached(SpaceFile f) => current == null ? 'cache/${f.name}' : null;
+}
+
+class _LostCache extends ChangeNotifier implements FilesStore {
+  _LostCache(this.path);
+  final String path;
+
+  @override
+  String cached(SpaceFile f) => path;
+
+  @override
+  bool get browser => false;
+
+  @override
+  dynamic noSuchMethod(Invocation call) => super.noSuchMethod(call);
 }
 
 class _Roles extends OwnerRules {
@@ -41,7 +65,7 @@ void main() {
   final team = VoiceChannel(seed: 'ab' * 32, name: 'Team', kind: SpaceKind.files);
   final other = VoiceChannel(seed: 'cd' * 32, name: 'Other', kind: SpaceKind.files);
   final me = KeysSigner(NetKeys.generate());
-  SpaceFile file(int n, String name, {String? folder}) => SpaceFile(
+  SpaceFile file(int n, String name, {String? folder, String byName = 'Tester'}) => SpaceFile(
     id: n.toString().padLeft(32, '0'),
     name: name,
     size: 52,
@@ -50,7 +74,7 @@ void main() {
     key: Uint8List(32),
     prefix: Uint8List(8),
     by: me.id,
-    byName: 'Tester',
+    byName: byName,
     at: 1700000000000,
     folder: folder,
   );
@@ -134,6 +158,83 @@ void main() {
     });
   }
 
+  Future<void> pumpUntil(WidgetTester t, Finder target) async {
+    for (var n = 0; n < 200 && target.evaluate().isEmpty; n++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    expect(target, findsWidgets);
+  }
+
+  testWidgets('corrupt pictures use the file tile in both browsers and keep actions in the preview', (t) async {
+    final f = file(82, 'broken.png');
+    File(store.cachedPath(f))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('incomplete');
+    final sheet = await loadSheet(t);
+    await pumpScreen(
+      t,
+      sheet,
+      Column(
+        children: [
+          Expanded(
+            child: InspectorPicture(channel: team, file: f, store: store),
+          ),
+          Expanded(
+            child: TilePicture(channel: team, file: f, store: store),
+          ),
+        ],
+      ),
+      state,
+    );
+    for (final parent in [InspectorPicture, TilePicture]) {
+      await pumpUntil(t, find.descendant(of: find.byType(parent), matching: find.byType(FileTilePicture)));
+    }
+    await pumpScreen(t, sheet, FilePreviewScreen(channel: team, file: f, store: store, chat: true), state);
+    await pumpUntil(t, find.byType(FileFace));
+    expect(find.textContaining('broken.png'), findsAtLeastNWidgets(2));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('an evicted text cache gives a readable error and recovers on store replacement', (t) async {
+    final lost = _LostCache('${root.path}/evicted.txt');
+    addTearDown(lost.dispose);
+    final sheet = await loadSheet(t);
+    Widget page(FilesStore s) => FilePreviewScreen(channel: team, file: notes, store: s, chat: true);
+    await pumpScreen(t, sheet, page(lost), state);
+    await pumpUntil(t, find.textContaining("Couldn't open the file"));
+    File(store.cachedPath(notes))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('Restored notes');
+    await pumpScreen(t, sheet, page(store), state);
+    await pumpUntil(t, find.textContaining('Restored notes'));
+    expect(find.textContaining("Couldn't open the file"), findsNothing);
+  });
+
+  testWidgets('an unavailable audio backend falls back to opening the file externally', (t) async {
+    final original = VideoEngine.make;
+    addTearDown(() => VideoEngine.make = original);
+    VideoEngine.make = () => throw StateError('Audio unavailable');
+    await preview(t, file(89, 'audio.mp3'), 'audio');
+    expect(find.text('Open it to play it.'), findsOneWidget);
+    await t.pumpWidget(const SizedBox.shrink());
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a missing call recording offers a download before opening the mixer', (t) async {
+    final before = RecordingPlayback.opensHereForTest;
+    addTearDown(() => RecordingPlayback.opensHereForTest = before);
+    RecordingPlayback.opensHereForTest = true;
+    final f = file(88, 'recab12.mp4');
+    store.put(team, [f]);
+    await pumpScreen(t, await loadSheet(t), const SizedBox(key: ValueKey('opener')), state);
+    openSpaceFile(t.element(find.byKey(const ValueKey('opener'))), team, f, store: store);
+    await settle(t);
+    expect(t.widget<FilePreviewScreen>(find.byType(FilePreviewScreen)).mixer, isTrue);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.byKey(const ValueKey('recording-playback')), findsNothing);
+  });
+
   testWidgets('a large cached file previews only its first 256 KiB', (t) async {
     await preview(t, notes, 'Preview contents${' ' * (256 * 1024)}private tail');
     final words = t.widget<Text>(find.textContaining('Preview contents'));
@@ -147,6 +248,56 @@ void main() {
     await preview(t, file(47, 'sample.exe'), 'plain text fixture');
     expect(find.textContaining('This is a .exe file'), findsOneWidget);
     expect(find.text('Open'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Files follows room membership across chat, settings and removal', (t) async {
+    final voice = Voice.instance;
+    final previous = voice.route;
+    final route = FakeRoute(FakeHub(), me.id);
+    final local = MemoryHangoutStore()..keepRoster(team.chatRoom, Roster.first(team.owner, kind: SpaceKind.files));
+    final room = HangoutRoom(channel: team, route: route, name: 'Me', signer: me, store: local);
+    voice.testRoute = route;
+    voice.putHangout(room);
+    addTearDown(() {
+      voice.clearHangouts();
+      voice.testRoute = previous;
+    });
+    expect(fileWho(notes), 'You');
+    await show(t);
+    await press(t, 'files-chat');
+    expect(t.widget<HangoutChat>(find.byType(HangoutChat)).room, same(room));
+    await press(t, 'files-chat');
+    final settings = find.byWidgetPredicate((w) => w is IconTap && w.label == 'Space settings');
+    await t.tap(settings);
+    await settle(t);
+    expect(find.byType(RolesScreen), findsOneWidget);
+    Navigator.of(t.element(find.byType(RolesScreen))).pop();
+    await settle(t);
+    room.putOut = 'You were removed from this space.';
+    store.put(team, [notes]);
+    await settle(t);
+    expect(find.text(room.putOut!), findsOneWidget);
+    expect(find.byKey(const ValueKey('files-upload')), findsNothing);
+    expect(find.text(notes.name), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+    expect(room.opened, isFalse);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a file without a display name has a fallback author and can show its chat while waiting for a room', (
+    t,
+  ) async {
+    final unnamed = file(52, 'memo.txt', byName: '');
+    expect(fileWho(unnamed), 'Someone');
+    store.put(team, [unnamed]);
+    await show(t);
+    await press(t, 'files-chat');
+    expect(find.byType(HangoutChat), findsNothing);
+    expect(find.text('memo.txt'), findsNothing);
+    await press(t, 'files-chat');
+    expect(find.text('memo.txt'), findsWidgets);
     await t.pumpWidget(const SizedBox());
   });
 

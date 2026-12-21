@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Directory, File, FileSystemException, ProcessResult;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/file_card.dart';
@@ -329,43 +331,48 @@ void main() {
     await close(t);
   });
 
-  testWidgets('The friend wallet panel lists the incoming request and routes replies to the same chat', (t) async {
-    final oldWallet = Wallet.instance;
-    final oldPlugins = PluginRegistry.instance;
-    Wallet.instance = _OfflineWallet();
-    const plugin = WalletPlugin();
-    PluginRegistry.instance = PluginRegistry([plugin]);
-    addTearDown(() {
-      Wallet.instance.dispose();
-      Wallet.instance = oldWallet;
-      PluginRegistry.instance = oldPlugins;
-    });
-    final app = AppState()..setFlag(PluginRegistry.switchKey(plugin), true);
-    final request = WalletRequest(
-      asset: WalletAsset.usdcMonad,
-      value: BigInt.from(12000000),
-      to: mayaAddress,
-      id: '0011223344556677',
-      note: 'Lunch',
+  for (final transcript in [false, true]) {
+    testWidgets(
+      'The friend wallet panel shows a request and routes its reply to the same chat (transcript $transcript)',
+      (t) async {
+        final oldWallet = Wallet.instance;
+        final oldPlugins = PluginRegistry.instance;
+        Wallet.instance = _OfflineWallet();
+        const plugin = WalletPlugin();
+        PluginRegistry.instance = PluginRegistry([plugin]);
+        addTearDown(() {
+          Wallet.instance.dispose();
+          Wallet.instance = oldWallet;
+          PluginRegistry.instance = oldPlugins;
+        });
+        final app = AppState()..setFlag(PluginRegistry.switchKey(plugin), true);
+        final request = WalletRequest(
+          asset: WalletAsset.usdcMonad,
+          value: BigInt.from(12000000),
+          to: mayaAddress,
+          id: '0011223344556677',
+          note: 'Lunch',
+        );
+        await open(t, app: app, flat: transcript, lines: [_line(1, request.words)]);
+        final card = t.widget<WalletRequestCard>(find.byType(WalletRequestCard));
+        expect(card.friend.id, _maya.id);
+        expect(card.mine, isFalse);
+        expect(card.paid, isFalse);
+        expect(messages.sent, isEmpty);
+        await tap(t, key('composer-wallet'));
+        final panel = t.widget<WalletPanelScreen>(find.byType(WalletPanelScreen));
+        expect(panel.payments, isEmpty);
+        expect(panel.requests.single.card.id, request.id);
+        expect(panel.requests.single.paid, isFalse);
+        expect(await panel.friend.write('Checking the lunch receipt'), isTrue);
+        await settle(t);
+        expect(messages.sent, [(_person.address, 'Checking the lunch receipt')]);
+        await close(t);
+        // Let the disconnected test wallet finish its idle release timer.
+        await t.pump(const Duration(seconds: 45));
+      },
     );
-    await open(t, app: app, lines: [_line(1, request.words)]);
-    final card = t.widget<WalletRequestCard>(find.byType(WalletRequestCard));
-    expect(card.friend.id, _maya.id);
-    expect(card.mine, isFalse);
-    expect(card.paid, isFalse);
-    expect(messages.sent, isEmpty);
-    await tap(t, key('composer-wallet'));
-    final panel = t.widget<WalletPanelScreen>(find.byType(WalletPanelScreen));
-    expect(panel.payments, isEmpty);
-    expect(panel.requests.single.card.id, request.id);
-    expect(panel.requests.single.paid, isFalse);
-    expect(await panel.friend.write('Checking the lunch receipt'), isTrue);
-    await settle(t);
-    expect(messages.sent, [(_person.address, 'Checking the lunch receipt')]);
-    await close(t);
-    // Let the disconnected test wallet finish its idle release timer.
-    await t.pump(const Duration(seconds: 45));
-  });
+  }
 
   testWidgets('A partial thread places recent account notices above the latest message', (t) async {
     final previousDevices = FriendDevices.instance;
@@ -381,7 +388,9 @@ void main() {
       moves.dispose();
     });
     Friends.instance = messages = _ConversationHistory();
-    directory.all = [_maya.copyWith(was: ['older', 'recent'])];
+    directory.all = [
+      _maya.copyWith(was: ['older', 'recent']),
+    ];
     await open(t, lines: [for (var i = 120; i > 0; i--) _line(i, 'Update $i')]);
     final device = key('device-line-${devices.at.millisecondsSinceEpoch}');
     final move = key('moved-line-${moves.at.millisecondsSinceEpoch}');
@@ -495,6 +504,133 @@ void main() {
       expect(copied, [words]);
       expect(asked, isNot(contains('send')));
       await close(t);
+    });
+  }
+
+  test('A friend draft owns temporary picks only until they are no longer needed', () async {
+    final root = await Directory.systemTemp.createTemp('uplink-private-picks-');
+    addTearDown(() => root.delete(recursive: true));
+    final original = await File('${root.path}/original.txt').writeAsString('user file');
+    final kept = await File('${root.path}/kept.txt').writeAsString('private copy');
+    final extra = await File('${root.path}/overflow.txt').writeAsString('overflow');
+    final copies = FriendFileCopies()
+      ..track([(path: original.path, owned: false), (path: kept.path, owned: true), (path: extra.path, owned: true)]);
+    await copies.discard([extra.path]);
+    expect(await extra.exists(), isFalse);
+    expect(await kept.readAsString(), 'private copy');
+    await copies.discard([original.path, kept.path]);
+    expect(await original.readAsString(), 'user file');
+    expect(await kept.exists(), isFalse);
+    await kept.writeAsString('reused by someone else');
+    await copies.discard([kept.path]);
+    expect(await kept.readAsString(), 'reused by someone else');
+  });
+
+  for (final source in ['Photos', 'Files']) {
+    testWidgets('A late $source selection cannot attach to a replacement account', (t) async {
+      await open(t);
+      final delayed = Completer<void>();
+      final root = Directory.systemTemp.createTempSync('uplink-pick-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final original = File('${root.path}/workshop.txt')..writeAsStringSync('copy me');
+      final asked = <String>[];
+      final previous = FilePlatform.runPicker;
+      addTearDown(() => FilePlatform.runPicker = previous);
+      FilePlatform.runPicker = (tool, args) async {
+        asked.add('Files');
+        await delayed.future;
+        return ProcessResult(1, 0, original.path, '');
+      };
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/system'), (c) async {
+        if (c.method != 'pickFiles') return null;
+        asked.add('Files');
+        await delayed.future;
+        return [original.path];
+      });
+      messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (c) async {
+        if (c.method == 'messages') return [_line(1, 'See you')];
+        if (c.method != 'pickImages') return null;
+        asked.add('Photos');
+        await delayed.future;
+        return [original.path];
+      });
+      await tap(t, key('composer-plus'));
+      await tap(t, find.text(source));
+      expect(asked, [source]);
+      directory.localId = '33' * 16;
+      delayed.complete();
+      await settle(t);
+      expect(find.textContaining('The destination changed.'), findsOneWidget);
+      expect(find.text('workshop.txt'), findsNothing);
+      expect(original.readAsStringSync(), 'copy me');
+      expect(messages.sent, isEmpty);
+      await close(t);
+    });
+  }
+
+  testWidgets('A refused clipboard copy never reports copied message text', (t) async {
+    await open(t);
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      if (c.method == 'Clipboard.setData') throw PlatformException(code: 'blocked');
+      return null;
+    });
+    await t.longPress(find.text('See you'));
+    await settle(t);
+    await tap(t, find.text('Copy text'));
+    expect(find.textContaining("Couldn't copy to the clipboard"), findsOneWidget);
+    expect(find.text('Copied'), findsNothing);
+    await close(t);
+  });
+
+  for (final failure in ['copy', 'size', 'upload', 'switch', 'already removed']) {
+    test('Friend files discard only unclaimed temporary copies after $failure', () async {
+      final root = await Directory.systemTemp.createTemp('uplink-friend-uploads-');
+      addTearDown(() => root.delete(recursive: true));
+      final first = await File('${root.path}/first.txt').writeAsString('first');
+      final original = await File('${root.path}/original.txt').writeAsString('original');
+      final next = File('${root.path}/next.txt');
+      final uploads = _Uploads();
+      final previous = FilesStore.instance;
+      FilesStore.instance = uploads;
+      addTearDown(() => FilesStore.instance = previous);
+      if (failure == 'upload') uploads.failAt = 1;
+      if (failure == 'switch') uploads.uploaded = () => directory.localId = 'a7' * 16;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('ghost_messaging/sms'),
+        (c) async {
+          if (c.method == 'secretRead' && c.arguments['name'] == Me.mineSecret) return '52' * 32;
+          if (c.method != 'keepFile') return null;
+          if (c.arguments['uri'] == 'content:first') {
+            return {'path': first.path, 'name': 'first.txt', 'size': 5};
+          }
+          if (failure == 'already removed') await first.delete();
+          if (failure == 'copy' || failure == 'already removed') throw PlatformException(code: 'copy');
+          await next.writeAsString('second');
+          return {'path': next.path, 'name': 'next.txt', 'size': 6};
+        },
+      );
+
+      final sent = sendFilesToFriend(_person.address, [
+        'content:first',
+        original.path,
+        failure == 'size' ? '${root.path}/missing.txt' : 'content:next',
+      ]);
+      await expectLater(
+        sent,
+        throwsA(switch (failure) {
+          'size' => isA<FileSystemException>(),
+          'upload' => isA<StateError>(),
+          'switch' => isA<FriendFilesRefused>(),
+          _ => isA<PlatformException>().having((e) => e.code, 'reason', 'copy'),
+        }),
+      );
+      final handedOff = failure == 'upload' || failure == 'switch';
+      expect(uploads.sent.map((f) => f.path), [if (handedOff) first.path]);
+      expect(await first.exists(), handedOff);
+      expect(await next.exists(), isFalse);
+      expect(await original.readAsString(), 'original');
+      expect(messages.sent, isEmpty);
     });
   }
 
@@ -712,7 +848,8 @@ void main() {
       await open(t);
       final body = find.text('See you');
       if (secondary) {
-        await t.tap(body, buttons: kSecondaryButton);
+        RightClick.watch();
+        await t.tapAt(t.getCenter(body), kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
       } else {
         await t.longPress(body);
       }

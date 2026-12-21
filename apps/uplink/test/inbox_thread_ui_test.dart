@@ -108,6 +108,28 @@ class _Net extends InboxNetwork {
   Future<void> signOut() async {}
 }
 
+class _DelayedChat extends _Net {
+  _DelayedChat() : super(_channel());
+
+  final gate = Completer<void>();
+  String? watchingChat;
+  final reads = <String>[];
+
+  @override
+  String account = '@matt';
+
+  @override
+  set watching(String? chatId) => watchingChat = chatId;
+
+  @override
+  Future<void> markRead(String chatId) async => reads.add(chatId);
+
+  @override
+  Future<void> load(String chatId, {bool older = false}) async {
+    if (chatId == 'c') await gate.future;
+  }
+}
+
 class _WorkspaceNet extends _Net {
   _WorkspaceNet(this.id) : super([]);
 
@@ -207,13 +229,13 @@ Future<void> _page(WidgetTester tester, _Net net, {Size size = const Size(412, 8
 
 /// The chat in the app's own frame, in the pane beside the list. With the app's fonts, for its picture
 /// (build/threads/*.png, written with --update-goldens and never compared).
-Future<AppShellState> _framed(WidgetTester tester, _Net net, {Size size = const Size(1280, 832), AppState? app, TextDirection? direction}) async {
+Future<AppShellState> _framed(WidgetTester tester, _Net net, {Size size = const Size(1280, 832), AppState? app, TextDirection? direction, String? showMessage}) async {
   final sheet = (await SpaceHarness.load(tester)).sheet;
   ListPhone([ListPhone.conversation(1, '+15551230001', 'See you at 7', name: 'Maya Chen')]).install();
   await pumpScreen(tester, sheet, const AppShell(), app ?? (AppState()..set(NavStyle.pref, NavStyle.classic.name)), size: size, platform: 'desktop', direction: direction);
   await settle(tester);
   final shell = AppShellState.live!;
-  shell.show(InboxChatScreen(network: net, chatId: 'c'), showing: 'inbox:slack:c');
+  shell.show(InboxChatScreen(network: net, chatId: 'c', showMessage: showMessage), showing: 'inbox:slack:c');
   await settle(tester);
   return shell;
 }
@@ -319,6 +341,85 @@ void main() {
     expect(tester.widget<EditableText>(field).controller.text, isEmpty);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('Opening a different service pauses and restores the original network watch', (tester) async {
+    final initial = _DelayedChat()..gate.complete();
+    final next = _WorkspaceNet('discord');
+    await _page(tester, initial);
+    final nav = Navigator.of(tester.element(find.byType(InboxChatScreen)));
+    unawaited(nav.push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => InboxChatScreen(network: next, chatId: 'c'))));
+    await settle(tester);
+    expect(initial.watchingChat, isNull);
+    expect(next.opens, 1);
+    nav.pop();
+    await settle(tester);
+    expect(initial.watchingChat, 'c');
+    expect(next.opens, 2);
+  });
+
+  testWidgets('Closing a nested chat restores the original subscription and reads its new messages', (tester) async {
+    final net = _DelayedChat()..gate.complete();
+    await _page(tester, net);
+    final nav = Navigator.of(tester.element(find.byType(InboxChatScreen)));
+    unawaited(nav.push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => InboxChatScreen(network: net, chatId: 'd'))));
+    await settle(tester);
+    expect(net.watchingChat, 'd');
+    net.said(InboxMessage(id: 'hidden', text: 'While you were away', date: _at(45), mine: false));
+    await settle(tester);
+    expect(net.reads, ['c', 'd']);
+    nav.pop();
+    await settle(tester);
+    expect(net.watchingChat, 'c');
+    expect(find.text('While you were away'), findsOneWidget);
+    expect(net.reads.last, 'c');
+  });
+
+  testWidgets('Replacing a channel leaves the new channel watched until it closes', (tester) async {
+    final net = _DelayedChat()..gate.complete();
+    final shell = await _framed(tester, net);
+    expect(net.watchingChat, 'c');
+    shell.show(InboxChatScreen(network: net, chatId: 'd'), showing: 'inbox:slack:d');
+    await settle(tester);
+    expect(net.watchingChat, 'd');
+    expect(net.reads, ['c', 'd']);
+    await tester.pumpWidget(const SizedBox());
+    expect(net.watchingChat, isNull);
+  });
+
+  for (final switchAccount in [false, true]) {
+    testWidgets('A late notification cannot reopen a thread after a ${switchAccount ? 'profile' : 'channel'} switch', (tester) async {
+      final net = _DelayedChat();
+      final shell = await _framed(tester, net, showMessage: '1a');
+      expect(shell.asideOpen, isNull);
+      if (switchAccount) {
+        net.account = '@another';
+      } else {
+        shell.show(InboxChatScreen(network: net, chatId: 'd'), showing: 'inbox:slack:d');
+      }
+      net.gate.complete();
+      await settle(tester);
+      expect(shell.paneShowing, switchAccount ? 'inbox:slack:c' : 'inbox:slack:d');
+      expect(shell.asideOpen, isNull);
+      expect(find.byType(InboxThreadPanel), findsNothing);
+      net.said(InboxMessage(id: 'fresh', date: _at(45), text: 'Only the new user should see this', mine: false));
+      await settle(tester);
+      expect(net.reads, isNot(contains('c')));
+    });
+  }
+
+  testWidgets('A thread preview follows an outgoing text bubble on a mixed timeline', (tester) async {
+    final net = _Net([
+      InboxMessage(id: 'root', text: 'My text', date: _at(0), mine: true, via: 'sms'),
+      InboxMessage(id: 'reply', text: 'One answer', date: _at(10), mine: false, thread: 'root', sender: 'Robin', senderId: 'U1'),
+    ]);
+    await _page(tester, net);
+    final preview = find.byKey(const ValueKey('thread-line-root'));
+    expect(tester.widget<ThreadLine>(preview).end, isTrue);
+    await tester.tap(find.text('1 reply'));
+    await settle(tester);
+    expect(find.byType(InboxThreadScreen), findsOneWidget);
+    expect(find.text('One answer'), findsOneWidget);
   });
 
   testWidgets('channel rows keep their bodies through arrivals and refresh on edit', (tester) async {

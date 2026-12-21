@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,18 +8,23 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/app_icon.dart' show AppIcon, Lucide;
 import 'package:ghost_messaging/command_search.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/friends/file_card.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/net.dart' show Net;
+import 'package:ghost_messaging/net/tunnel/tunnel.dart';
+import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
+import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart' show AppHangoutStore, Voice;
@@ -28,6 +34,40 @@ import 'package:glacier/glacier.dart';
 
 import 'inbox_screens_test.dart' show FakeNetwork;
 import 'support/list_harness.dart';
+import 'support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
+
+class _ListTool extends GhostPlugin {
+  @override
+  String get id => 'listtool';
+  @override
+  String get name => 'List tools';
+  @override
+  String get description => 'Copy a list label';
+  @override
+  bool get onByDefault => true;
+  @override
+  List<ListSection> get sections => [
+    ListSection(
+      id: 'trips',
+      label: 'Trips',
+      icon: Lucide.folder,
+      takes: (facts, tags, prefs) => facts.text.contains('Afternoon'),
+      leavesMain: false,
+    ),
+  ];
+  @override
+  List<SlotFill> get slots => [
+    Slots.listHeader.fill(
+      (place, prefs) => [
+        PluginAction(
+          label: 'Copy list label',
+          icon: Lucide.copy,
+          run: (host) => host.copy('Inbox label', say: 'Label copied'),
+        ),
+      ],
+    ),
+  ];
+}
 
 class _TestAccount extends Account {
   _TestAccount()
@@ -42,10 +82,16 @@ class _SearchPhone implements SmsCalls, PhoneSide {
   final original = Sms.calls;
   bool failLoad = false;
   bool failWrite = false;
-  int loads = 0;
+  bool locked = false;
+  int loads = 0, readingKeys = 0;
+  Completer<void>? gate;
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
-    if (method == 'secretRead') return (arguments['name'] == Me.mineSecret ? '1a' * 32 : null) as T?;
+    if (method == 'secretRead') {
+      readingKeys++;
+      await gate?.future;
+      return (!locked && arguments['name'] == Me.mineSecret ? '1a' * 32 : null) as T?;
+    }
     if (method == 'threadFor' && failWrite) throw StateError('not connected');
     if (method == 'messages') {
       loads++;
@@ -98,7 +144,7 @@ void main() {
     await t.pump(const Duration(seconds: 5));
   }
 
-  SpaceFile file(int n, String name, {bool image = true}) => SpaceFile(
+  SpaceFile file(int n, String name, {bool image = true, bool broken = false}) => SpaceFile(
     id: '$n' * 32,
     name: name,
     size: 80,
@@ -109,7 +155,9 @@ void main() {
     by: 'ava',
     byName: 'Ava',
     at: n,
-    thumb: image
+    thumb: broken
+        ? Uint8List.fromList([1, 2, 3])
+        : image
         ? base64Decode(
             'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
           )
@@ -671,6 +719,255 @@ void main() {
     await close(t);
   });
 
+  testWidgets('A list plugin action runs from the palette once and returns to its owner', (t) async {
+    PluginRegistry.instance = PluginRegistry([_ListTool()]);
+    await open(t);
+    await type(t, 'Copy list label');
+    expect(labels().first, 'Copy list label');
+    expect(phone.copied, isEmpty);
+    await key(t, LogicalKeyboardKey.enter);
+    expect(shell.paletteOpen, isFalse);
+    expect(phone.copied, ['Inbox label']);
+    await close(t);
+  });
+
+  testWidgets('A failed tunnel command surfaces the startup problem without showing a successful connection', (
+    t,
+  ) async {
+    final previous = Tunnel.torStarter;
+    addTearDown(() async {
+      await Tunnel.instance.resetForTest();
+      Tunnel.torStarter = previous;
+    });
+    Tunnel.torStarter = () async => throw StateError("Tor couldn't be set up");
+    await open(t);
+    await type(t, 'Turn Tor on');
+    await tap(t, by('hit-do:tor'));
+    expect(find.text("Tor couldn't be set up"), findsWidgets);
+    expect(find.text('Going through Tor'), findsNothing);
+    expect(shell.paletteOpen, isFalse);
+    await close(t);
+  });
+
+  testWidgets('Back from a filter picker preserves the query and a second back closes the palette', (t) async {
+    await open(t);
+    await type(t, 'itinerary');
+    final before = labels();
+    expect(before, contains('The itinerary'));
+    await tap(t, by('pick-place'));
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(shell.paletteOpen, isTrue);
+    expect(labels(), before);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(shell.paletteOpen, isFalse);
+    expect(network.read, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('The toolbar search command clears action filters and the input without dismissing the palette', (
+    t,
+  ) async {
+    await open(t);
+    await tap(t, button('Actions').last);
+    await type(t, 'Search');
+    expect(rows().map((e) => e.id), contains('key:search'));
+    await tap(t, by('hit-key:search'));
+    expect(shell.paletteOpen, isTrue);
+    expect(t.widget<EditableText>(getInput()).controller.text, isEmpty);
+    expect(labels(), contains('Travel club'));
+    await close(t);
+  });
+
+  testWidgets('Results show the direct-message author and leave a missing group sender anonymous', (t) async {
+    final now = DateTime.now();
+    network = FakeNetwork(network.id, network.name, network.chats, {
+      'c1': [InboxMessage(id: 'p1', text: 'Driver arrival', mine: false, date: now)],
+      'c2': [InboxMessage(id: 'p2', text: 'Driver deposit', mine: false, date: now)],
+    });
+    Inbox.instance = Inbox.of([network]);
+    await open(t);
+    await tap(t, by('filter-messages'));
+    await type(t, 'Driver');
+    expect(labels(), unorderedEquals(['Driver arrival', 'Driver deposit']));
+    await tap(t, by('pick-from'));
+    expect(labels(), contains('Tess'));
+    expect(labels(), isNot(contains('Travel club')));
+    expect(network.read, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('A circle preview retains its own banner across channels and clears it for a direct chat', (t) async {
+    final art = base64Encode(file(1, 'Garden.png').thumb!);
+    final updated = circle.copyWith(manifest: circle.manifest.next(extra: {'bn': art}));
+    await Circles.instance.clear();
+    Circles.instance.join(updated);
+    await open(t);
+    await type(t, 'Orchid');
+    final banner = find.descendant(of: by('detail'), matching: find.byType(CircleBanner));
+    expect(t.widget<CircleBanner>(banner).circle.seed, updated.seed);
+    await type(t, 'Field notes');
+    expect(banner, findsOneWidget);
+    expect(labels(), contains('Field notes'));
+    await type(t, 'Mina');
+    expect(banner, findsNothing);
+    await close(t);
+  });
+
+  testWidgets('A broken file thumbnail retains a usable details pane and does not request a full download', (t) async {
+    store.put(files, [file(4, 'Bad thumbnail.png', broken: true)]);
+    await open(t);
+    await tap(t, by('filter-files'));
+    await type(t, 'Bad thumbnail');
+    expect(labels(), ['Bad thumbnail.png']);
+    for (
+      var i = 0;
+      i < 70 &&
+          find
+              .descendant(
+                of: by('detail'),
+                matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.file),
+              )
+              .evaluate()
+              .isEmpty;
+      i++
+    ) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    expect(
+      find.descendant(of: by('detail'), matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.file)),
+      findsWidgets,
+    );
+    expect(store.cached(file(4, 'Bad thumbnail.png')), isNull);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
+  testWidgets('Call commands only appear while a call is active without muting the call on search', (t) async {
+    await open(t, search: false);
+    final voice = Voice.instance;
+    final active = VoiceSession(
+      channel: VoiceChannel(seed: 'ca' * 32, name: 'Studio', kind: SpaceKind.voice),
+      route: FakeRoute(FakeHub(), 'me'),
+      media: FakeMedia(),
+      name: 'Me',
+    )..joined = true;
+    voice.session = active;
+    addTearDown(() async {
+      voice.session = null;
+      await active.leave();
+    });
+    shell.quickSwitch();
+    await settle(t);
+    await tap(t, by('filter-actions'));
+    expect(rows().map((r) => r.id), containsAll(['key:toggleMute', 'key:toggleDeafen', 'key:leaveCall']));
+    expect(voice.session, same(active));
+    await key(t, LogicalKeyboardKey.escape);
+    voice.session = null;
+    shell.quickSwitch();
+    await settle(t);
+    await tap(t, by('filter-actions'));
+    expect(rows().map((r) => r.id), isNot(contains('key:leaveCall')));
+    await close(t);
+  });
+
+  testWidgets('A new personal-drive file is indexed by the owner and the saved search opens from the digest', (
+    t,
+  ) async {
+    final oldAccount = Account.instance;
+    Account.instance = _TestAccount()..change('account-a');
+    final calls = _SearchPhone();
+    Sms.calls = calls;
+    addTearDown(() {
+      Sms.calls = calls.original;
+      Account.instance = oldAccount;
+    });
+    final pref = 'local_search_v1_${paletteId(['|account-a'])}';
+    final library = SearchLibrary((raw) => app.keep(pref, raw));
+    library.searches.add(
+      SavedSearch('Petals', SearchSpec('Petals', const [], kind: 'files'))
+        ..configure(SearchTrigger.arrival, SearchEffect.digest)
+        ..enabledAt = 1,
+    );
+    library.commit();
+    final drive = Drive.channelOf(List.filled(32, 0x1a));
+    store.put(drive, [file(5, 'Petals.png')]);
+    await open(t, search: false);
+    await settle(t);
+    final saved = SearchLibrary((_) {}, raw: app.choice(pref, ''));
+    expect(saved.digest, hasLength(1));
+    shell.show(const SearchDigestStrip());
+    await settle(t);
+    await tap(t, find.textContaining('Saved searches · 1'));
+    expect(by('collection'), findsOneWidget);
+    expect(labels(), ['Petals.png']);
+    await key(t, LogicalKeyboardKey.escape);
+    shell.quickSwitch();
+    await settle(t);
+    await type(t, 'My files');
+    await tap(t, by('hit-go:files'));
+    expect(shell.paneShowing, 'files:mine');
+    expect(find.byKey(const ValueKey('my-files')), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('Backgrounding while a drive lookup is pending keeps reminders current but defers new digest items', (
+    t,
+  ) async {
+    final oldAccount = Account.instance;
+    Account.instance = _TestAccount()..change('account-a');
+    final calls = _SearchPhone()..gate = Completer<void>();
+    Sms.calls = calls;
+    addTearDown(() {
+      Sms.calls = calls.original;
+      Account.instance = oldAccount;
+      if (t.binding.lifecycleState == AppLifecycleState.hidden) {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      }
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+    final pref = 'local_search_v1_${paletteId(['|account-a'])}';
+    final library = SearchLibrary((raw) => app.keep(pref, raw));
+    final now = DateTime.now().millisecondsSinceEpoch;
+    library.reminders['later'] = now + 86400000;
+    library.reminders['soon'] = now + 12000;
+    library.reminders['today'] = now - 20000;
+    library.searches.add(
+      SavedSearch('Petals', SearchSpec('Petals', const [], kind: 'files'))
+        ..configure(SearchTrigger.arrival, SearchEffect.digest)
+        ..enabledAt = 1,
+    );
+    library.commit();
+    final drive = Drive.channelOf(List.filled(32, 0x1a));
+    store.put(drive, [file(5, 'Petals.png')]);
+    await open(t, search: false);
+    await settle(t);
+    SearchLibrary snapshot() => SearchLibrary((_) {}, raw: app.choice(pref, ''));
+    expect(calls.readingKeys, greaterThan(0));
+    expect(snapshot().reminders['today'], isNegative);
+    expect(snapshot().reminders['later'], isPositive);
+    store.put(drive, [file(5, 'Petals.png'), file(6, 'Petals copy.png')]);
+    // Advance past the next alarm during a slow secret-store read. Both
+    // notifications should requeue search, without concurrent key reads.
+    final pendingReads = calls.readingKeys;
+    await t.pump(const Duration(seconds: 14));
+    expect(calls.readingKeys, pendingReads);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    calls.gate!.complete();
+    await t.pump();
+    expect(snapshot().digest, isEmpty);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(t);
+    await settle(t);
+    expect(snapshot().digest, hasLength(2));
+    expect(snapshot().reminders['later'], now + 86400000);
+    await close(t);
+  });
+
   testWidgets('Opening the TLDR collection directly shows an empty digest, then returns to all search', (t) async {
     await open(t, search: false);
     shell.quickSwitch(search: ChatSearch.digest());
@@ -680,6 +977,183 @@ void main() {
     await tap(t, by('collection'));
     expect(labels(), contains('Travel club'));
     expect(by('collection'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('Filtering an empty place preview explains which restriction to relax and preserves the search', (
+    t,
+  ) async {
+    await open(t);
+    await type(t, 'Afternoon');
+    await tap(t, by('pick-place'));
+    await type(t, 'Travel');
+    expect(labels(), ['Travel club']);
+    expect(find.text('0 results'), findsOneWidget);
+    expect(find.text('Try removing another filter.'), findsOneWidget);
+    await key(t, LogicalKeyboardKey.escape);
+    expect(labels(), contains('Afternoon at the park'));
+    await close(t);
+  });
+
+  testWidgets('Automatic chat categories filter messages without invoking a plugin command', (t) async {
+    PluginRegistry.instance = PluginRegistry([_ListTool()]);
+    await open(t);
+    await tap(t, by('pick-tag'));
+    expect(labels(), ['Trips']);
+    await key(t, LogicalKeyboardKey.enter);
+    expect(labels(), contains('Afternoon at the park'));
+    expect(labels(), isNot(contains('Travel club')));
+    expect(phone.copied, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('A saved file search waits for the personal drive before offering to run', (t) async {
+    final oldAccount = Account.instance;
+    Account.instance = _TestAccount()..change('account-a');
+    final calls = _SearchPhone()..gate = Completer<void>();
+    Sms.calls = calls;
+    addTearDown(() {
+      Sms.calls = calls.original;
+      Account.instance = oldAccount;
+    });
+    final pref = 'local_search_v1_${paletteId(['|account-a'])}';
+    final library = SearchLibrary((raw) => app.keep(pref, raw));
+    library.searches.add(
+      SavedSearch('Petals', SearchSpec('Petals', const [], kind: 'files'))
+        ..configure(SearchTrigger.manual, SearchEffect.digest),
+    );
+    library.commit();
+    store.put(Drive.channelOf(List.filled(32, 0x1a)), [file(5, 'Petals.png')]);
+    await open(t);
+    await tap(t, by('filter-files'));
+    await type(t, 'Petals');
+    await tap(t, by('saved'));
+    await hit(t, 'manage:0');
+    await hit(t, 'test');
+    expect(labels(), ['Checking matches…']);
+    await key(t, LogicalKeyboardKey.enter);
+    expect(labels(), ['Checking matches…']);
+    calls.gate!.complete();
+    await settle(t);
+    expect(labels(), ['Apply to 1 results', 'Petals.png']);
+    await hit(t, 'apply');
+    expect(SearchLibrary((_) {}, raw: app.choice(pref, '')).digest, hasLength(1));
+    await close(t);
+  });
+
+  testWidgets('A reminder brings back only the kept file from an older text thread', (t) async {
+    final card = FileCard(seed: 'bb' * 32, files: [file(4, 'Saved.png'), file(6, 'Private.png')]);
+    phone.messages[1]!.add({'id': 7, 'kind': 'sms', 'body': card.words, 'date': 1699999999000});
+    await open(t);
+    await type(t, 'Mina');
+    await tap(t, by('related'));
+    await tap(t, by('filter-files'));
+    await type(t, 'Saved.png');
+    expect(labels(), ['Saved.png']);
+    await tap(t, by('remind'));
+    await key(t, LogicalKeyboardKey.escape);
+    if (shell.paletteOpen) await key(t, LogicalKeyboardKey.escape);
+    expect(shell.paletteOpen, isFalse);
+    shell.quickSwitch();
+    await settle(t);
+    await tap(t, by('saved'));
+    await hit(t, 'reminders');
+    expect(labels(), ['Saved.png']);
+    await tap(t, by('collection'));
+    await type(t, 'Private.png');
+    expect(rows(), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('Moving to a person prefix leaves the scoped inbox history behind', (t) async {
+    await open(t);
+    await type(t, 'Travel club');
+    await tap(t, by('related'));
+    expect(labels(), contains('Parking garage'));
+    await type(t, '@Mina');
+    expect(by('scope'), findsNothing);
+    expect(labels(), ['Mina']);
+    await tap(t, by('filter-messages'));
+    expect(labels(), isNot(contains('Parking garage')));
+    expect(network.read, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('Opening My files on a linked device without its key explains why the drive cannot load', (t) async {
+    final previous = Account.instance;
+    Account.instance = _TestAccount()..change('account-a');
+    final calls = _SearchPhone()..locked = true;
+    Sms.calls = calls;
+    addTearDown(() {
+      Sms.calls = calls.original;
+      Account.instance = previous;
+    });
+    await open(t);
+    await type(t, 'My files');
+    await tap(t, by('hit-go:files'));
+    expect(shell.paletteOpen, isFalse);
+    expect(find.byKey(const ValueKey('my-files-says')), findsOneWidget);
+    expect(find.textContaining('Sign in to your account'), findsWidgets);
+    expect(calls.readingKeys, greaterThan(0));
+    await close(t);
+  });
+
+  void manyChats() {
+    final now = DateTime.now();
+    final chats = List.generate(125, (i) => InboxChat(network: 'telegram', id: 'busy-$i', title: 'Chat $i', date: now));
+    network = FakeNetwork('telegram', 'Telegram', chats, {
+      for (final chat in chats)
+        chat.id: List.generate(
+          30,
+          (i) => InboxMessage(id: 'entry-$i', text: 'On ${chat.id} message $i', date: now, mine: false),
+        ),
+    });
+    Inbox.instance = Inbox.of([network]);
+  }
+
+  testWidgets('A large cached inbox search narrows to the newest result without marking conversations read', (t) async {
+    manyChats();
+    await open(t);
+    await t.enterText(getInput(), 'On busy-124 message 28');
+    await t.pump();
+    for (var i = 0; i < 70 && find.text('Searching…').evaluate().isNotEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 35));
+    }
+    await settle(t);
+    expect(labels(), contains('On busy-124 message 28'));
+    expect(labels(), isNot(contains('On busy-123 message 28')));
+    expect(network.read, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('Changing accounts during a large search never publishes the previous digest', (t) async {
+    final previous = Account.instance;
+    final account = _TestAccount()..change('account-a');
+    Account.instance = account;
+    final calls = _SearchPhone()..gate = Completer<void>();
+    Sms.calls = calls;
+    addTearDown(() {
+      Sms.calls = calls.original;
+      Account.instance = previous;
+    });
+    final pref = 'local_search_v1_${paletteId(['|account-a'])}';
+    final library = SearchLibrary((raw) => app.keep(pref, raw));
+    library.searches.add(
+      SavedSearch('Busy', SearchSpec('On busy-124 message 28', const []))
+        ..configure(SearchTrigger.arrival, SearchEffect.digest)
+        ..enabledAt = 1,
+    );
+    library.commit();
+    manyChats();
+    await open(t, search: false);
+    expect(calls.readingKeys, greaterThan(0));
+    calls.gate!.complete();
+    await t.pump();
+    account.change('account-b');
+    await settle(t);
+    expect(SearchLibrary((_) {}, raw: app.choice(pref, '')).digest, isEmpty);
+    expect(app.choice('local_search_v1_${paletteId(['|account-b'])}', ''), isEmpty);
+    expect(network.read, isEmpty);
     await close(t);
   });
 }

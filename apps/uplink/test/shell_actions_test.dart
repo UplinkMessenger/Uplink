@@ -26,6 +26,7 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/call_mini.dart' show MiniWords;
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show NewCircleSpaceScreen;
+import 'package:ghost_messaging/ui/conversations.dart' show ConversationsScreen;
 import 'package:ghost_messaging/ui/name_watch_words.dart';
 import 'package:ghost_messaging/ui/nav_bar.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
@@ -700,6 +701,21 @@ void main() {
     await settle(tester);
     expect(shell.paneShowing, isNull);
     expect(shell.openCircleSeed, circle.seed);
+  });
+
+  testWidgets('immediate Back after switching from Archive to a circle restores the archived list', (tester) async {
+    final circle = Circles.instance.join(_team);
+    final shell = await open(tester);
+    shell.go('archive');
+    await settle(tester);
+    final conversations = find.byType(ConversationsScreen);
+    expect(tester.widget<ConversationsScreen>(conversations).archived, isTrue);
+    shell.openCircle(circle, bare: true);
+    expect(shell.back(), isTrue);
+    await settle(tester);
+    expect(shell.circleOpen, isFalse);
+    expect(shell.history.now!.side, 'archive');
+    expect(tester.widget<ConversationsScreen>(conversations).archived, isTrue);
   });
 
   testWidgets('history restores Archive from a circle and back again', (tester) async {

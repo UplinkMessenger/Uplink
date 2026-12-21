@@ -600,11 +600,13 @@ class _AudioPlayerState extends State<_AudioPlayer> {
   @override
   void initState() {
     super.initState();
-    if (!playsVideo) {
+    final VideoEngine p;
+    try {
+      p = _player = VideoEngine.make();
+    } catch (_) {
       _problem = 'Open it to play it.';
       return;
     }
-    final p = _player = VideoEngine.make();
     p.addListener(_tick);
     unawaited(_open(p));
   }
@@ -648,8 +650,6 @@ class _AudioPlayerState extends State<_AudioPlayer> {
         p.dispose();
         s?.close();
       }));
-    } else {
-      s?.close();
     }
     super.dispose();
   }
