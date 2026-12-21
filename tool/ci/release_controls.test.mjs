@@ -64,6 +64,16 @@ test('external workflow actions are immutable and writes are limited to reviewed
   assert.throws(()=>check('sample',sample),/unreviewed/);
 });
 
+test('relay checks and archives use the Uplink release version', () => {
+  const {check, program} = workflows['.github/workflows/relay.yml'].jobs;
+  const manifest = 'apps/uplink/pubspec.yaml';
+  assert.match(read(manifest), /^version: \d+\.\d+\.\d+/m);
+  for (const step of [check.steps.find(s => s.id === 'version'), program.steps.find(s => s.name === 'Pack')]) {
+    assert.equal(step['working-directory'] ?? '.', '.');
+    assert.ok(step.run.split('\n').some(line => /version=.*sed /i.test(line) && line.includes(manifest)), step.name);
+  }
+});
+
 test('relay CI uses both native programs in the production runtime and gates promotion', () => {
   const {jobs} = workflows['.github/workflows/relay.yml'];
   const {program,image,stage,names,release,latest} = jobs;
