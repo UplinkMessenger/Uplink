@@ -1,7 +1,6 @@
-/* The computer section's picture (site/calls3d.js, from site-src/calls3d: pair.js and link.js): a laptop showing the
+/* The computer section's picture (apps/website/public/calls3d.js, from apps/website/src/calls3d: pair.js and link.js): a laptop showing the
    code that pairs it with a phone, the code off its glass, and a phone that scans it and is linked with it a step at
-   a time (Matt, 2026-11-28: "use a floating QR code and a physical 3d phone with a camera that shows the view it's
-   pointed at that scans the QR code on the laptop and shows the linking process in a break out view").
+   a time.
 
    It stands on the stage calls3d.css writes (.c3, .c3-stage, .c3-screen, .c3-pane, .c3-lift, .c3-ghost, .c3-lines,
    .c3-tag), and this is only what is its own:
@@ -17,7 +16,7 @@
    Every page is the app's own, with the app's numbers: lib/desktop/ui/wizard.dart and lib/ui/computers.dart for the
    steps, test/shots/mac-2-code, mac-3-digits, mac-4-conversations and 10-pair-* for how they lie. */
 
-/* The section is a night card with its picture behind everything, as the calls section is (site/index.html has
+/* The section is a night card with its picture behind everything, as the calls section is (apps/website/public/index.html has
    `.desk`); the picture's box is all of the card, under the words, and it is drawn in two decks (calls3d.css): the
    laptop and its page, then the phone and its page. */
 .p3-stage { height: 37rem; }
@@ -111,7 +110,7 @@
 .p3-lead--then .p3-spin { margin-top: 0; }
 
 /* Paired, the phone is at the conversation the computer has open (the app's own conversation screen, as the hero
-   has it: site-src/hero3d/views/thread.html): its header, the thread, where a message is written. */
+   has it: apps/website/src/hero3d/views/thread.html): its header, the thread, where a message is written. */
 .p3-chat { display: flex; flex-direction: column; padding-top: 44px; }
 .gm-head.p3-chat__head { flex: none; background: transparent; }
 .p3-chat__thread { flex: 1; min-height: 0; justify-content: flex-end; }

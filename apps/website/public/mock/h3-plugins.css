@@ -1,4 +1,4 @@
-/* The hero's Plugins view (site-src/hero3d/views/plugins.html): what the kit (mock.css) does not already draw of the
+/* The hero's Plugins view (apps/website/src/hero3d/views/plugins.html): what the kit (mock.css) does not already draw of the
    Marketplace's Discover page and of one plugin's own page. Each piece is a layer of the hero's phone (hero3d.css),
    so each stands by itself: nothing here is laid out by a neighbour. Where a kit class is under one of these, the
    rule names both, so it holds whichever sheet is loaded first.

@@ -1,7 +1,7 @@
-/* The hero's phone, in 3D (site/hero3d.js, built from site-src/hero3d by tool/build-hero3d.mjs).
+/* The hero's phone, in 3D (apps/website/public/hero3d.js, built from apps/website/src/hero3d by tool/build-hero3d.mjs).
 
    The phone is a foldable of our own, drawn in WebGL; what is on its screens is the app, drawn in HTML by the kit
-   (site/mock/mock.css), laid over the phone with the same camera. A screen is a PANE at the app's own size, and
+   (apps/website/public/mock/mock.css), laid over the phone with the same camera. A screen is a PANE at the app's own size, and
    every piece of the app on it is a LAYER of that pane, placed in the app's pixels. Flat, the layers make the
    screen; lifted apart along the screen's own normal they are the exploded view.
 
@@ -46,15 +46,13 @@
 .h3-screen { --thud: 0; }
 .gm.h3-screen[data-screen^='inner'] { --gm-vw: 750; }
 .h3-paper { position: absolute; inset: 0; background: var(--paper); overflow: hidden; }
-/* Every screen is a D: square where it meets the hinge, round at the open side (Matt, 2026-11-27: "the radii should
-   be D shaped"). The outer screen's hinge is at its left. */
+/* Every screen is a D: square where it meets the hinge, round at the open side. The outer screen's hinge is at its left. */
 .h3-screen[data-screen='cover'] .h3-paper { border-radius: 4px 52px 52px 4px;
   /* The camera is under the glass in the corner away from the hinge: the page stops round it. */
   -webkit-mask: radial-gradient(circle at 369.6px 42.8px, transparent 15.6px, #000 16.4px); mask: radial-gradient(circle at 369.6px 42.8px, transparent 15.6px, #000 16.4px); }
 /* The inner screen's two halves meet at the fold. Each half's page runs two pixels past it, under the other's, so
    that nothing of the phone under them shows through the join as a hairline, pale on the dark page and dark on the
-   light one (Matt, 2026-11-27: "the middle of the fold has a white hairline that bleeds through (or black) when on
-   the light mode theme"). The line between the list and what is beside it is the app's own, drawn on the join. */
+   light one. The line between the list and what is beside it is the app's own, drawn on the join. */
 .h3-screen[data-screen='inner-l'] .h3-paper { right: -2px; border-radius: 48px 0 0 48px; }
 .h3-screen[data-screen='inner-r'] .h3-paper { left: -2px; border-radius: 0 48px 48px 0; }
 .h3-screen[data-screen='inner-r'] .h3-paper::before { content: ''; position: absolute; left: 2px; top: 0; bottom: 0; width: 1px; background: var(--rule, rgba(128, 128, 128, .2)); }

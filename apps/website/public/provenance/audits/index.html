@@ -24,22 +24,7 @@
 <meta name="twitter:image:alt" content="Uplink security audit reports">
 <meta name="twitter:title" content="Uplink security audit reports">
 <meta name="twitter:description" content="Security audits of Uplink, its relay, its libraries and its contracts on Monad. Each report is published here in full.">
-<!--
-  The site as Uplink (Matt, 2026-11-27: "Redo the whole website with branding geared towards uplink, remove the ghost
-  images and give me space type images prompts to generate").
-  - The look is /uplink.css, shared with every page: black and white, slanted display type, sticker cards, the needle.
-  - Every picture of the app is the app, drawn in HTML by the kit in site/mock. The hero is a foldable phone in 3D
-    (site/hero3d.js, from site-src/hero3d) with the app on its screens, lifted apart into its layers and drawn back.
-  - The space pictures under /art/space/ are Matt's to make. Only the hero's is there (Matt, 2026-11-28: "use the
-    "new hero" hero image from the desktop for the hero on the website as well, remove the rest of the hero
-    background images I'm going to slowly replace them"): every other slot stands without its <img>, showing the
-    CSS starfield, with a comment naming the picture it waits for. One is put back as uplink.css has it ("A space
-    picture's slot"): an <img> that removes itself on error.
-  - The logo is in the bar and not in the hero as well (Matt, the same day: "remove the duplicate UPLINK logo
-    that's in the hero it's enough to have it only in the navbar").
-  - Icons are Lucide's (ISC licence), inline. The display face is Saira (OFL), from Google Fonts; no scripts from
-    anywhere else.
--->
+<!-- Inline Lucide icons (ISC) and Saira typeface (OFL). -->
 <script>
   // The theme before anything is drawn: dark unless this visitor chose light (the toggle in the bar).
   // A link ending #light shows the light page without changing what this visitor chose.
@@ -48,7 +33,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="/uplink.css">
-<!-- The app's screens are drawn in HTML by the mock kit (site/mock): mock.css/js, then each section's own. -->
+<!-- The app's screens are drawn in HTML by the mock kit (apps/website/public/mock): mock.css/js, then each section's own. -->
 <link rel="stylesheet" href="/mock/mock.css">
 <link rel="stylesheet" href="/mock/hero.css">
 <link rel="stylesheet" href="/mock/hero3d.css">
@@ -224,8 +209,7 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((info) => {
         if (!info) return;
-        // The Mac's download is the notarised disk image where the release made one (mac.json's dmg; Matt, 2026-11-19:
-        // "deploy it from a dmg"). Its url stays the zip, which installed copies update from.
+        // Prefer the signed disk image for downloads. Installed copies update from the zip.
         const file = info.dmg && /^[A-Za-z0-9._-]+$/.test(info.dmg.url) ? info.dmg : info;
         for (const a of document.querySelectorAll('[data-feed="' + id + '"]')) {
           if (/^[A-Za-z0-9._-]+$/.test(file.url)) a.href = '/' + file.url;
@@ -236,9 +220,7 @@
         if (id === 'linux' && info.tar && /^[A-Za-z0-9._-]+$/.test(info.tar.url)) {
           for (const a of document.querySelectorAll('[data-feed="linux-tar"]')) a.href = '/' + info.tar.url;
         }
-        // The tag over the hero's heading is the latest release's version (Matt, 2026-11-28, of the "New" that
-        // stood there until this answered: "do the version number instead"). The number written in the page is
-        // what shows until then, and where there is no apk.json (a copy of the site on a computer).
+        // Keep the version in the HTML until the release feed responds.
         if (id === 'apk' && document.getElementById('now')) document.getElementById('now').textContent = info.version;
         pick();
       })
@@ -282,8 +264,7 @@
       menu.hidden = !open;
       more.setAttribute('aria-expanded', String(open));
       // Up, where the hero would cut it off below (it hides what spills out of it): the room measured inside the hero,
-      // not the window, so a page scrolled down far enough that the button is near the top still opens it upward (Matt,
-      // 2026-12-11: "the download dropdown gets cut off by the newsletter"); then scrolled into view where it isn't.
+      // not the window, so a page scrolled down far enough that the button is near the top still opens it upward; then scrolled into view where it isn't.
       if (open) {
         g.classList.remove('up');
         const box = g.closest('.hero');
@@ -300,7 +281,7 @@
     g.addEventListener('keydown', (e) => { if (e.key === 'Escape') { shut(); more.focus(); } });
   }
 
-  // Dark or light: the page's colours. The app's screens (site/mock) follow html[data-theme] by CSS alone.
+  // Dark or light: the page's colours. The app's screens (apps/website/public/mock) follow html[data-theme] by CSS alone.
   const root = document.documentElement, mode = document.getElementById('mode');
   const shots = () => {
     const light = root.dataset.theme === 'light';
@@ -314,7 +295,7 @@
     shots();
   });
 
-  // The hero's phone (site/hero3d.js draws it). Until it has, the page shows the outer screen flat: at the size the
+  // The hero's phone (apps/website/public/hero3d.js draws it). Until it has, the page shows the outer screen flat: at the size the
   // phone will first be drawn, so nothing jumps when it arrives.
   const stage = document.getElementById('stage'), h3 = document.getElementById('h3');
   const fit = () => h3.style.setProperty('--h3-fit', Math.min((stage.clientWidth * 0.8) / 436, (stage.clientHeight * 0.86) / 624).toFixed(4));
@@ -322,7 +303,7 @@
 </script>
 
 <script type="module">
-  // The page's 3D pictures after the hero (site/calls3d.js, which brings three.js with it: the calls section's and
+  // The page's 3D pictures after the hero (apps/website/public/calls3d.js, which brings three.js with it: the calls section's and
   // the computer section's, and the community section's phone) are fetched as the first of their stages comes near, or at once where the page's
   // address holds one at a moment (?c3t=..., ?p3t=...). Each begins by itself when its own stage is near.
   const stages = ['calls-stage', 'pair-stage', 'community-stage'].map((id) => document.getElementById(id)).filter(Boolean);
@@ -335,7 +316,7 @@
 </script>
 <script src="/stats.js" defer></script>
 <script>
-  // The relays' tiled map (site/map/relay-map.js), fetched only as its section comes near and only where WebGL is.
+  // The relays' tiled map (apps/website/public/map/relay-map.js), fetched only as its section comes near and only where WebGL is.
   (() => {
     const g = document.getElementById('rm-tiles');
     if (!g || !('IntersectionObserver' in window)) return;

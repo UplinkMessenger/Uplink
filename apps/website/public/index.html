@@ -26,22 +26,7 @@
 <meta name="twitter:title" content="Uplink Messenger | Private group chat, voice and video">
 <meta name="twitter:description" content="Uplink is a free, open-source messenger for encrypted chats and calls with friends. Use it on Android, Mac, Windows, Linux or the web.">
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://uplinkmessenger.com/#org","name":"Satellite.im","url":"https://uplinkmessenger.com/","logo":"https://uplinkmessenger.com/icon.png","founder":{"@type":"Person","name":"Matt Wisniewski"},"sameAs":["https://x.com/UplinkMessenger","https://github.com/UplinkMessenger","https://satellite.im/"]},{"@type":"WebSite","@id":"https://uplinkmessenger.com/#website","name":"Uplink","url":"https://uplinkmessenger.com/","inLanguage":"en","publisher":{"@id":"https://uplinkmessenger.com/#org"}},{"@type":"SoftwareApplication","@id":"https://uplinkmessenger.com/#app","name":"Uplink","url":"https://uplinkmessenger.com/","description":"A free, open-source messenger for private text, voice and video. Chats and calls with friends are encrypted on the device, with voice at up to 510 kb/s stereo, video up to 4K and files sent whole, on Android phones and Mac, Windows and Linux computers.","applicationCategory":"CommunicationApplication","operatingSystem":"Android, macOS, Windows, Linux, Web browser","softwareVersion":"0.13.57","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"isAccessibleForFree":true,"license":"https://opensource.org/license/mit","downloadUrl":"https://uplinkmessenger.com/download/","image":"https://uplinkmessenger.com/art/orbit/home.jpg","screenshot":"https://uplinkmessenger.com/design/inside/desktop-spaces.webp","author":{"@id":"https://uplinkmessenger.com/#org"},"publisher":{"@id":"https://uplinkmessenger.com/#org"}}]}</script>
-<!--
-  The site as Uplink (Matt, 2026-11-27: "Redo the whole website with branding geared towards uplink, remove the ghost
-  images and give me space type images prompts to generate").
-  - The look is /uplink.css, shared with every page: black and white, slanted display type, sticker cards, the needle.
-  - Every picture of the app is the app, drawn in HTML by the kit in apps/website/public/mock. The hero is a foldable phone in 3D
-    (apps/website/public/hero3d.js, from apps/website/src/hero3d) with the app on its screens, lifted apart into its layers and drawn back.
-  - The space pictures under /art/space/ are Matt's to make. Only the hero's is there (Matt, 2026-11-28: "use the
-    "new hero" hero image from the desktop for the hero on the website as well, remove the rest of the hero
-    background images I'm going to slowly replace them"): every other slot stands without its <img>, showing the
-    CSS starfield, with a comment naming the picture it waits for. One is put back as uplink.css has it ("A space
-    picture's slot"): an <img> that removes itself on error.
-  - The logo is in the bar and not in the hero as well (Matt, the same day: "remove the duplicate UPLINK logo
-    that's in the hero it's enough to have it only in the navbar").
-  - Icons are Lucide's (ISC licence), inline. The display face is Saira (OFL), from Google Fonts; no scripts from
-    anywhere else.
--->
+<!-- Inline Lucide icons (ISC) and Saira typeface (OFL). -->
 <script>
   // The theme before anything is drawn: dark unless this visitor chose light (the toggle in the bar).
   // A link ending #light shows the light page without changing what this visitor chose.
@@ -177,9 +162,7 @@
     </div>
 
     <div class="stage stage--chat" id="stage" data-nosnippet>
-      <!-- The Duo, standing still and skewed, with a real chat on its outer screen (Matt, 2026-12-12: "put a skewed 3d
-           model of the duo with a real space linked to the alpha testers circle through the SDK with automod on,
-           users should be able to pick a username and chat from the website"). The phone is apps/website/public/hero3d.js held at
+      <!-- The Duo, standing still and skewed, with a real chat on its outer screen. The phone is apps/website/public/hero3d.js held at
            one pose (data-pose; apps/website/src/hero3d/main.js); the chat is the SDK's own element, /sdk/uplink-chat.js,
            laid on the screen as the app's views were. The folding phone lifted apart is on /inbox/ now. -->
       <div class="hero-fit" aria-hidden="true"><div class="hero-rings"><i></i><i></i><i></i></div></div>
@@ -215,16 +198,14 @@
         </div></div>
         <svg class="h3-lines" aria-hidden="true"></svg>
       </div>
-      <!-- Over the phone's edge, gone once it is pointed at, touched or written in (Matt, 2026-12-12: "a banner floating
-           over the phone that fades away when hovering"); it lets every press through. -->
+      <!-- Over the phone's edge, gone once it is pointed at, touched or written in; it lets every press through. -->
       <div class="hero-fit hero-fit--over" aria-hidden="true"><p class="hero-call" id="hero-call"><span><svg class="u-i"><use href="#i-msgs"/></svg><b>This phone is live</b><i>Try it. Say hi!</i></span></p></div>
       <p class="hero-live"><span class="u-tag"><b><i></i>Live</b><span>Alpha Testers · Website</span></span><span>Your message shows up here and in the app, live.</span></p>
     </div>
   </div>
 </div>
 
-<!-- A call to try, in the page (Matt, 2026-12-12: "Start a Call" that makes a temporary voice space, a code or link to
-     share, and "join a call" "on the same part of the website"). apps/website/public/call.js runs it; one part shows at a time. -->
+<!-- A call to try, in the page. apps/website/public/call.js runs it; one part shows at a time. -->
 <div class="pv-tone" style="--ac:74,222,128"><section id="call" class="cl" aria-labelledby="call-h" data-state="start">
   <div class="u-wrap cl-in">
     <div class="cl-copy">
@@ -284,11 +265,6 @@
   </div>
 </section></div>
 
-<!-- The newsletter, a small card just below the hero (apps/website/public/news.js sends it to EmailOctopus). Matt, 2026-11-30:
-     "add a spot on the website to allow users to sign up for our newsletter through email octopus"; moved up from the
-     foot of the page 2026-12-11: "Make the newsletter signup smaller and move it to a card right under the header
-     with colors and iconography"; then: "the newsletter should go below the hero with a bit of space
-     on either side ... make it a bit taller too so it doesn't feel so cramped". -->
 <div class="pv-tone " style="--ac:56,189,248"><div class="news-dock">
   <section class="news u-sticker" id="news" aria-labelledby="news-h">
     <span class="news-ic" aria-hidden="true"><svg class="u-i"><use href="#i-mail"/></svg></span>
@@ -312,14 +288,11 @@
   </section>
 </div>
 
-<!-- Security (Matt, 2026-12-04: "a section ... that mentions what kind of encryption and security we're using including
-     tor and the encryption methods"; "the website doesn't mention RSA or whatever encryption algorythm we're using also
-     the section takes up too much space"). The algorithms are the code's own (no RSA): lib/net/crypto.dart,
+<!-- Security. The algorithms are the code's own (no RSA): lib/net/crypto.dart,
      lib/net/forward_secrecy.dart (docs/FORWARD_SECRECY.md), lib/net/file_seal.dart, lib/circles/circle_keys.dart,
      lib/ui/ip_mask.dart; calls are WebRTC, whose media is DTLS-SRTP. Tor through Arti and the relay hop shipped in
      0.13.15 (Settings › Security › Mask my IP address › Hide it from your relay too). ML-KEM-768 beside P-256 is a choice
-     since 0.13.17 and the default from 0.13.18 (Settings › Security › Encryption method; docs/POST_QUANTUM.md; Matt,
-     2026-12-05: "update the website to include these new ML standards", "Yes make it the default"); signatures are ECDSA P-256 with SHA-256 (NetKeys.sign). --></div>
+     since 0.13.17 and the default from 0.13.18 (Settings › Security › Encryption method; docs/POST_QUANTUM.md); signatures are ECDSA P-256 with SHA-256 (NetKeys.sign). --></div>
 <div class="pv-tone glow" style="--ac:244,200,105"><section id="features">
   <div class="head">
     <div class="u-slot u-slot--bg u-slot--fade u-stars"><!-- waits for its new picture, /art/space/messages.webp --></div>
@@ -539,8 +512,7 @@
 
 <!-- Built on Monad (see .mon above): the X picture's design. Addresses:
      contracts/stardust/deployments/monad-testnet.json and OwnChain in lib/wallet/chains.dart. --></div>
-<!-- What the press wrote, between "More than a messenger" and the SDK (Matt, 2026-12-11: "move the What they're
-     saying to the home page between more than a messenger and uplink SDK"). It was on the About page. -->
+<!-- What the press wrote, between "More than a messenger" and the SDK. It was on the About page. -->
 <div class="pv-tone " style="--ac:251,113,133"><section class="press" id="press" aria-labelledby="press-h">
   <div class="u-wrap">
     <div class="press-top">
@@ -653,8 +625,7 @@
   </div>
 </section>
 
-<!-- In the news (Matt, 2026-12-04: "add a news section to the website under the header and include things like this
-     article"): press about Satellite.im, the company that makes Uplink, newest first. Each card links to the story; the
+<!-- In the news: press about Satellite.im, the company that makes Uplink, newest first. Each card links to the story; the
      headline is the outlet's own, the line under it is ours. Add a story as one more <a class="press-card">. --></div>
 </main>
 <footer class="pv-foot">
@@ -682,8 +653,7 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((info) => {
         if (!info) return;
-        // The Mac's download is the notarised disk image where the release made one (mac.json's dmg; Matt, 2026-11-19:
-        // "deploy it from a dmg"). Its url stays the zip, which installed copies update from.
+        // Prefer the signed disk image for downloads. Installed copies update from the zip.
         const file = info.dmg && /^[A-Za-z0-9._-]+$/.test(info.dmg.url) ? info.dmg : info;
         for (const a of document.querySelectorAll('[data-feed="' + id + '"]')) {
           if (/^[A-Za-z0-9._-]+$/.test(file.url)) a.href = '/' + file.url;
@@ -694,9 +664,7 @@
         if (id === 'linux' && info.tar && /^[A-Za-z0-9._-]+$/.test(info.tar.url)) {
           for (const a of document.querySelectorAll('[data-feed="linux-tar"]')) a.href = '/' + info.tar.url;
         }
-        // The tag over the hero's heading is the latest release's version (Matt, 2026-11-28, of the "New" that
-        // stood there until this answered: "do the version number instead"). The number written in the page is
-        // what shows until then, and where there is no apk.json (a copy of the site on a computer).
+        // Keep the version in the HTML until the release feed responds.
         if (id === 'apk' && document.getElementById('now')) document.getElementById('now').textContent = info.version;
         pick();
       })
@@ -740,8 +708,7 @@
       menu.hidden = !open;
       more.setAttribute('aria-expanded', String(open));
       // Up, where the hero would cut it off below (it hides what spills out of it): the room measured inside the hero,
-      // not the window, so a page scrolled down far enough that the button is near the top still opens it upward (Matt,
-      // 2026-12-11: "the download dropdown gets cut off by the newsletter"); then scrolled into view where it isn't.
+      // not the window, so a page scrolled down far enough that the button is near the top still opens it upward; then scrolled into view where it isn't.
       if (open) {
         g.classList.remove('up');
         const box = g.closest('.hero');

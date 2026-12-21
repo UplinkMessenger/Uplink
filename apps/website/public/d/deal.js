@@ -1,4 +1,4 @@
-/* A deal room's link, opened in the browser (site/d/index.html; relay/lib/shares.dart; lib/files/deal_link.dart).
+/* A deal room's link, opened in the browser (apps/website/public/d/index.html; relay/lib/shares.dart; lib/files/deal_link.dart).
 
    The link is satellite.im/d/#<id>.<key>, or #<id>.<key>@<host> for a link made on another relay. <key> is 32 bytes in
    base64url: the description of the link (its files' names, sizes and keys) and every view's record are sealed with
@@ -78,7 +78,7 @@
 
   const say = (title, sub, err) => { $('title').textContent = title; $('sub').textContent = sub; $('sub').classList.toggle('err', !!err); };
   // How the link opened, and what was looked at, by kind alone: never the link's id, key, title, sender or files'
-  // names, nor the viewer's name or email (site/stats.js, which may not have loaded yet: it is deferred too).
+  // names, nor the viewer's name or email (apps/website/public/stats.js, which may not have loaded yet: it is deferred too).
   const stat = (event, props) => { const go = () => { try { window.uplinkStats && window.uplinkStats(event, props); } catch (_) {} }; if (window.uplinkStats) go(); else addEventListener('DOMContentLoaded', go, { once: true }); };
 
   const m = /^#([0-9a-f]{32})\.([A-Za-z0-9_-]{43})(?:@([a-z0-9.-]+(?::\d{1,5})?))?$/.exec(location.hash);

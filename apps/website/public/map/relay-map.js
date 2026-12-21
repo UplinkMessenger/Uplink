@@ -1,7 +1,5 @@
 /**
- * The relays on a map of the world (Matt, 2026-12-06: "the map on the website is very low poly and looks terrible ...
- * use something like mapbox tiles", choosing tiles served from our own box; then "I want them on a flat map, not a
- * globe"): the world drawn by MapLibre GL (site/map/maplibre-gl.mjs, BSD) from OpenStreetMap's map tiles cut to zoom 5
+ * The relays on a map of the world: the world drawn by MapLibre GL (apps/website/public/map/maplibre-gl.mjs, BSD) from OpenStreetMap's map tiles cut to zoom 5
  * (Protomaps' build, /map/world.pmtiles, read a piece at a time with pmtiles.js; tool/map-tiles.mjs makes it), flat,
  * from Alaska east and from the Arctic to Cape Horn as the app's is, with each relay where lib/net/official_relays.dart
  * puts it and every pair linked along the shortest way round the world where that stays on the map.
@@ -54,8 +52,7 @@ function palette() {
     sea: mix(paper, ink, 0.035),
     land: mix(paper, ink, 0.16),
     border: mix(paper, ink, 0.3),
-    // Very faint, as the app's (Matt, 2026-12-06: "make the connection lines between relays very faint, they are
-    // overwhelming right now"): seventeen relays are 136 links.
+    // Very faint, as the app's: seventeen relays are 136 links.
     link: mix(paper, ink, 0.3),
   };
 }

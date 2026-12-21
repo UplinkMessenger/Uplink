@@ -1,4 +1,4 @@
-// The codes of the home page's calls (site/call.js): K7QM-4TXR-9BWE. A call is a voice space whose seed is made from
+// The codes of the home page's calls (apps/website/public/call.js): K7QM-4TXR-9BWE. A call is a voice space whose seed is made from
 // its code and the time it was made in, so nothing about it is kept anywhere: whoever has the code makes the same
 // seed, and the relay, which only ever sees the room's name, can't tell which code it came from.
 //

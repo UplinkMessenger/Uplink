@@ -1,11 +1,8 @@
-/* The feature cards of #features (Matt, 2026-11-28: "rework the section ... to instead show off the features of the
-   app such as file sharing, local folder sync, recording calls to multiple audio tracks ... animate through making
-   different sections grow larger and show an animation going through the feature then shrink back down and expand a
-   different feature").
+/* The feature cards of #features.
 
    A deck of cards (.ft-deck), one open at a time. The open one is wide and plays its feature on a small stage of the
    app (.ft-stage, drawn with the mock kit); the closed ones stand beside it as narrow tabs, their names turned on
-   their side. site/mock/features.js opens them in turn. On a narrow screen the deck is a column and the open card is
+   their side. apps/website/public/mock/features.js opens them in turn. On a narrow screen the deck is a column and the open card is
    tall instead of wide.
 
    Without the script (a deck with no data-live) the cards lie in a grid with their words and no stage: a stage is
@@ -372,8 +369,7 @@ html[data-theme='light'] .gm:not(.gm-dark) .fp-peek { box-shadow: 0 -10px 30px r
 @keyframes fp-swap { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
 
 /* --- spam filters: what comes is sorted as it comes: spam to its tab, a hidden kind to the filter, a stranger asked --- */
-/* Where Watch together was (Matt, 2026-11-28: "replace the watch together section with a section showing off the
-   spam filers, and human checks and message sorting (political ad filtering etc)"). Three plugins on one list: the
+/* Three plugins on one list: the
    Spam filter (lib/plugins/spam.dart), Kinds of text (lib/plugins/kinds.dart) and Human check
    (lib/plugins/human_check.dart), each drawn as the app draws it and worded as the app words it.
 

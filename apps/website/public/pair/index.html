@@ -22,15 +22,13 @@
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/png" href="/icon.png">
 <!--
-  Pairing Uplink on a phone with Google Messages on the same phone (Matt, 2026-11-15: "Can you build the on phone
-  google messages connection too?"). The phone cannot scan its own screen, so Uplink shares a link to this page with a
+  Pairing Uplink on a phone with Google Messages on the same phone. The phone cannot scan its own screen, so Uplink shares a link to this page with a
   secret after the #, which a browser never sends to a server. From the secret come a room on Uplink's relay and the key
   for what is said in it, as a hangout's (../join/voice.js): Uplink on the phone says each new QR code there, sealed,
   about every half minute; this page opens it and draws it with qrcode.js (Kazuhiko Arase, MIT). The relay sees only
   that two are in some room.
   Signal's Link new device uses the same room (lib/net/pair_room.dart). Its code is a sgnl://linkdevice address, not
-  an https one, and this page once drew https codes alone, so a Signal link opened here never showed its code (Matt,
-  2026-11-16: "Sharing the telgram pair link for another computer doesn't work"). Each code's address now says which
+  an https one, and this page once drew https codes alone, so a Signal link opened here never showed its code. Each code's address now says which
   app it is for, and the page reads as that app's.
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">

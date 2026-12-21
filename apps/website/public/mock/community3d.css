@@ -1,4 +1,4 @@
-/* The community section's phone (site/calls3d.js, built from site-src/calls3d/community.js by tool/build-calls3d.mjs):
+/* The community section's phone (apps/website/public/calls3d.js, built from apps/website/src/calls3d/community.js by tool/build-calls3d.mjs):
    the hero's phone, shut, standing on a stage (calls3d.css has the stage's rules), and on its outer screen a trading
    desk's channel as an app built on the Uplink SDK has it: a leader's posts with trade cards, members commenting under
    them, and the channel's events. Each `.cm-item` is shown from its second on (data-at, set by the script), so the

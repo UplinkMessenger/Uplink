@@ -1,6 +1,5 @@
 /*
-  Uplink's look, shared by every page of satellite.im (Matt, 2026-11-27: "Redo the whole website with branding geared
-  towards uplink, remove the ghost images and give me space type images prompts to generate").
+  Uplink's look, shared by every page of satellite.im.
 
   From the Uplink sticker (art/uplink-logo.webp): black and white, a black speech-bubble sticker leaning forward like
   italic type, a thin white line inset from its edge, heavy slanted letters, and one long tapered needle going up
@@ -48,8 +47,7 @@
   --u-lede: clamp(1.05rem, 2.1vw, 1.2rem);
   /* layout */
   /* How much wider than a laptop the window is: nothing up to 1400px across. On a wide screen the page opens a
-     little wider with it, and the landing page's hero grows its words and its phone by it (Matt, 2026-11-27: "allow
-     the website to open a bit wider so we can showcase the phone and text larger on wider screens"). */
+     little wider with it, and the landing page's hero grows its words and its phone by it. */
   --u-wide: max(0px, 100vw - 1400px);
   --u-max: min(96rem, 74rem + var(--u-wide) * .55);
   --u-gutter: 16px;
@@ -125,8 +123,7 @@ code { font-family: var(--u-mono); font-size: .9em; background: var(--u-rule); p
 }
 .u-tag > * { transform: skewX(calc(var(--u-slant) * -1)); }
 .u-tag b { position: relative; isolation: isolate; color: var(--u-bg); padding: .08rem .55rem; font-family: var(--u-display); font-style: italic; font-weight: 800; letter-spacing: .02em; }
-/* Its badge leans with it: the box is drawn slanted behind the words, which keep their own italic (Matt, 2026-11-27:
-   "this tag should be slanted to fit the style of the container"). */
+/* Its badge leans with it: the box is drawn slanted behind the words, which keep their own italic. */
 .u-tag b::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--u-ink); border-radius: 2px; transform: skewX(var(--u-slant)); }
 
 /* --- buttons: they lean as the sticker does; their words stand upright --- */

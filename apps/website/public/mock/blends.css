@@ -1,4 +1,4 @@
-/* Blends, on the landing page (site/index.html, #blends; played by site/mock/blends.js).
+/* Blends, on the landing page (apps/website/public/index.html, #blends; played by apps/website/public/mock/blends.js).
 
    A blend is a space several circles share: one chat and one call, each message tagged with the circle it is said
    from (lib/circles/blend.dart). Its mark is three circles of red, green and blue light overlapping as light does,

@@ -1,4 +1,4 @@
-/* The site's visits, to PostHog (Matt, 2026-12-03: "Set up PostHog analytics on Uplink's marketing website"): the same
+/* The site's visits, to PostHog: the same
    project as the app (lib/analytics/analytics.dart), told apart by `site: 'marketing'` on every event.
 
    Written here rather than loading posthog-js, so nothing is captured that isn't named below: no autocapture, no

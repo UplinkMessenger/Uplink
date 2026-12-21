@@ -1,11 +1,9 @@
-/* One inbox, drawn as a flow (Matt, 2026-11-28: "rebuild this section to show chats coming in from each provider, add
-   colors and better layout to show the flow of everything use a desktop based UI and a phone based UI to show they
-   are kept in sync and show linking with the chrome extension").
+/* One inbox, drawn as a flow.
 
    A board (.fl-board): on its left a panel of every network, each in its own colour (lib/ui/me.dart NetworkMark's,
    Simple Icons' where the app has none), the ones linked in the app above and the ones signed in to once in Chrome
    inside a small browser window with the Uplink keys extension. From each a wire runs to a computer's window and a
-   phone, which show the same list: site/mock/inbox.js sends each network's chats down its wire into both, links one
+   phone, which show the same list: apps/website/public/mock/inbox.js sends each network's chats down its wire into both, links one
    through the extension first, and answers on the computer so the phone follows. Without the script, and where
    nothing may move, the markup in index.html is the still picture (the script still draws the wires).
 

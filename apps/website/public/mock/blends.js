@@ -1,4 +1,4 @@
-/* Blends, on the landing page (site/mock/blends.css says what is drawn), played through while it is on screen.
+/* Blends, on the landing page (apps/website/public/mock/blends.css says what is drawn), played through while it is on screen.
 
    The markup is the still picture: the three lights together, the blend's chat full. While the board is on screen
    this plays the story over and over, every moment worked out from the time alone (so a frame skipped or a tab

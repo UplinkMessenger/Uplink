@@ -1,4 +1,4 @@
-/* satellite.im/docs, in Uplink's look (site/uplink.css): near-black space, white type, forward-leaning Saira headings,
+/* satellite.im/docs, in Uplink's look (apps/website/public/uplink.css): near-black space, white type, forward-leaning Saira headings,
    small radii, sticker cards with a thin inset line, and the needle (the uplink beam) as the accent. Dark is the default,
    as on the landing page; the bar's switch gives black on paper. Glacier's tokens (glacier-tokens.css, the app's own)
    give sizes and motion. The mocks are drawn as the app draws its Uplink look, in its own colours. */
@@ -137,8 +137,7 @@ a:hover { text-decoration-color: var(--ink); }
 .nav-group { margin-bottom: 1.4rem; }
 .nav-title { font: italic 700 .74rem/1.3 var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 .45rem .7rem; }
 .sidebar a { display: flex; align-items: center; gap: .6rem; padding: .42rem .7rem; margin-bottom: .2rem; border-radius: var(--r-sm); color: var(--ink-2); text-decoration: none; font-size: .93rem; }
-/* Each page's icon (docs-src/pages.mjs), and a little room between the rows (Matt, 2026-11-19: "docs need a bit of gap
-   between sidebar items also include iconography in the sidebar links"). */
+/* Each page's icon (apps/website/docs/pages.mjs), and a little room between the rows. */
 .sidebar a .i { width: 1.05rem; height: 1.05rem; color: var(--ink-3); }
 .sidebar a > span:first-of-type { flex: 1; min-width: 0; }
 .sidebar a:hover .i, .sidebar a[aria-current="page"] .i { color: var(--ink); }
@@ -188,7 +187,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 .prevnext { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 3.5rem 0 1.5rem; }
 .foot { color: var(--ink-3); font-size: .88rem; border-top: 1px solid var(--rule); padding-top: 1.2rem; }
 
-/* Stickers: a card with a hairline edge and the logo's thin inset line (site/uplink.css's .u-sticker). */
+/* Stickers: a card with a hairline edge and the logo's thin inset line (apps/website/public/uplink.css's .u-sticker). */
 .prevnext a, .cards a {
   position: relative; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-lg); color: var(--ink); text-decoration: none;
   transition: transform .2s var(--ease), border-color .2s var(--ease);
@@ -352,7 +351,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 .m-row.tap, .m-item.tap, .m-convo.tap, .m-spacerow.tap { outline-offset: -2px; border-radius: .8rem; }
 .m-row.tap::before, .m-item.tap::before, .m-convo.tap::before, .m-spacerow.tap::before { right: .4rem; top: .4rem; }
 /* A row in a card: the card cuts its corners round (overflow: hidden), so the ring goes 4px in, its corners the card's
-   less those 4px, and is never cut off (Matt, 2026-11-19: "highlighted elements border highlight gets clipped"). */
+   less those 4px, and is never cut off. */
 .m-card > .tap, .m-card .m-row.tap, .m-card .m-convo.tap, .m-card .m-spacerow.tap { outline-offset: -4px; border-radius: 1.1rem; }
 .m-card > .tap::before, .m-card .m-row.tap::before, .m-card .m-convo.tap::before, .m-card .m-spacerow.tap::before { right: .6rem; top: .6rem; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--tap) 55%, transparent); } 70% { box-shadow: 0 0 0 .6rem transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
@@ -363,7 +362,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 [data-hue="amber"] { --hue: #d18a12; } [data-hue="orange"] { --hue: #e2702a; } [data-hue="coral"] { --hue: #e5574c; }
 [data-hue="rose"] { --hue: #e0457b; } [data-hue="purple"] { --hue: #8b5cf6; } [data-hue="indigo"] { --hue: #5b6ee8; }
 [data-hue="slate"] { --hue: #64748b; } [data-hue="cyan"] { --hue: #0ea5c6; } [data-hue="mint"] { --hue: #10b39b; }
-/* The rest of a plugin's sixteen hues (docs-src/pages/plugin-format.html), each a middle tone that reads in both themes. */
+/* The rest of a plugin's sixteen hues (apps/website/docs/pages/plugin-format.html), each a middle tone that reads in both themes. */
 [data-hue="lime"] { --hue: #65a30d; } [data-hue="magenta"] { --hue: #c026d3; } [data-hue="red"] { --hue: #e5484d; }
 [data-hue="yellow"] { --hue: #ca8a04; } [data-hue="graphite"] { --hue: #6b7280; }
 
@@ -394,7 +393,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 }
 @media (max-width: 26rem) { .brand-docs { display: none; } .brand img { height: 2.1rem; } .m-words { grid-template-columns: repeat(2, 1fr); } }
 
-/* The alpha guide's questions and steps (docs-src/pages/alpha.html). */
+/* The alpha guide's questions and steps (apps/website/docs/pages/alpha.html). */
 .qs { display: flex; flex-direction: column; gap: 1.1rem; margin: 1rem 0 1.5rem; }
 .q > p:first-child { font-weight: 650; margin: 0 0 .45rem; }
 .q .hint { color: var(--ink-3); font-size: .9rem; margin: .45rem 0 0; }
@@ -424,7 +423,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 .m-raw { flex-wrap: wrap; gap: .5rem; }
 .m-raw .m-btn { align-self: center; }
 
-/* --- the Marketplace's pieces (docs-src/pages/plugins.html and the Build a plugin pages) --------------------------- */
+/* --- the Marketplace's pieces (apps/website/docs/pages/plugins.html and the Build a plugin pages) --------------------------- */
 /* A plugin's card on a shelf: its tile, its name and line, who made it, and Add or Added at its end. */
 .m-plugin { display: flex; align-items: center; gap: .75rem; padding: .75rem .85rem; background: var(--app-card); border: 1px solid var(--app-line); border-radius: 1.1rem; position: relative; }
 .m-plugin.tap { outline-offset: -2px; }
@@ -467,7 +466,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 .m-well.tap { outline-offset: 3px; }
 /* A row a plugin draws: its value large where the last words would be (an amount, a tracking number). */
 .m-txt b.m-big { font-size: 1.25rem; font-weight: 750; letter-spacing: -.01em; }
-/* Every icon name a plugin may use (docs-src/pages/plugin-format.html), wrapping as words do. */
+/* Every icon name a plugin may use (apps/website/docs/pages/plugin-format.html), wrapping as words do. */
 .icon-names { line-height: 2.1; }
 .icon-names code { white-space: nowrap; }
 
@@ -535,7 +534,7 @@ figure.shot figcaption { margin-top: .5rem; font-size: .875rem; opacity: .75; }
 .names td:first-child { color: var(--ink-2); }
 .names td code { white-space: nowrap; }
 
-/* --- an open space (docs-src/pages/open-spaces.html; tool/build-docs.mjs's openSpaceTags) ------------------------------
+/* --- an open space (apps/website/docs/pages/open-spaces.html; tool/build-docs.mjs's openSpaceTags) ------------------------------
    The floor as lib/ui/open_space_view.dart draws it: the room's ground under a grid of faint dots, glass walls in the
    app's accent (a see-through wash of it, hard lines of it at full strength), groups as circles in their colour, and
    people as their pictures with their names under them, fainter the less of them is heard. */

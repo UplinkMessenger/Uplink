@@ -1,6 +1,4 @@
-/* The feature cards of #features (site/mock/features.css) play in turn (Matt, 2026-11-28: "animate through making
-   different sections grow larger and show an animation going through the feature then shrink back down and expand a
-   different feature"). One card is open at a time: it grows, its stage plays the feature through from its first
+/* The feature cards of #features (apps/website/public/mock/features.css) play in turn. One card is open at a time: it grows, its stage plays the feature through from its first
    frame to its last, and it closes as the next one opens.
 
    - A card chosen by hand opens at once and is played twice over before the tour goes on.

@@ -1,14 +1,12 @@
-/* The stage the page's 3D pictures after the hero stand on (site/calls3d.js, built from site-src/calls3d by
+/* The stage the page's 3D pictures after the hero stand on (apps/website/public/calls3d.js, built from apps/website/src/calls3d by
    tool/build-calls3d.mjs; stage.js there says how one is made), and the first of them, the calls section's. The
    computer section's is in pair3d.css, which is read after this and uses the stage's rules below.
 
    The calls section's picture: a microphone
    and a laptop in 3D, a cable between them, the app on the laptop's screen, and the sound crossing from the one to
-   the other as a wave (Matt, 2026-11-28: "redo the graphics with some better iconography and graphics of audio
-   beaming between devices", "3d visuals with animations on the components we use so it should just be an overlay
-   with 3d models", and "use the microphone instead of the phone").
+   the other as a wave.
 
-   It is made as the hero's phone is (site/mock/hero3d.css): the two and the cable are WebGL, what is on the laptop's
+   It is made as the hero's phone is (apps/website/public/mock/hero3d.css): the two and the cable are WebGL, what is on the laptop's
    screen is the app in HTML drawn by the kit (mock.css), laid over it with the same camera.
 
    .c3 is all of the section's card and lies behind its words, so nothing of the two is cut where the words' column
@@ -28,7 +26,7 @@
 /* On a phone the stage is under the section's list, and its labels stand over the arch: room for them. */
 @media (max-width: 520px) { .c3-stage { height: 27rem; } }
 
-/* The box the two are drawn in: all of the card, under its words (the words' wrap is above it: site/index.html
+/* The box the two are drawn in: all of the card, under its words (the words' wrap is above it: apps/website/public/index.html
    `.calls > .u-wrap`); the card's own edge is the only thing that cuts it. A click falls through it to the page. */
 /* The sound's two colours are named here, on the box the lines and the labels are in. (They were named on the
    stage while the box was inside it; out of it, the lines had no colour and were not drawn at all.) */
@@ -49,7 +47,7 @@
 .c3-pane .gm-head { background: transparent; }
 
 /* --- the laptop: the space, as the app has it on a wide window (test/shots/22-hangout-wide-*.png) ------------------
-   The list at the left, the space in its call beside it. Every piece is the hero's own (site/mock/h3-space.css,
+   The list at the left, the space in its call beside it. Every piece is the hero's own (apps/website/public/mock/h3-space.css,
    which has each from the Dart that draws it); the hero stands each as a layer of its phone, and here they are laid
    out as that screen lays them out. The tokens are the kit's computer ones, as on the hero's inner screen. */
 .gm.c3-screen[data-screen='laptop'] { --gm-vw: 750; }

@@ -1,4 +1,4 @@
-/* The app's mocks come alive (site/mock/mock.css; every piece in site/mock/kit.html). No framework: markup with the
+/* The app's mocks come alive (apps/website/public/mock/mock.css; every piece in apps/website/public/mock/kit.html). No framework: markup with the
    kit's classes and data- attributes is wired on load, and window.GM has the helpers a mock's own script uses.
 
    On load, under any .gm:

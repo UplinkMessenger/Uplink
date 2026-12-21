@@ -95,8 +95,7 @@
     var on = $('toc').querySelector('[aria-current="true"]'); if (on) on.scrollIntoView({ block: 'center' }); }
   function closeToc() { $('toc').hidden = true; $('scrim').hidden = true; $('open-toc').setAttribute('aria-expanded', 'false'); }
   // On a wide screen the contents button folds the sidebar away and back, remembered across reloads; Full screen folds
-  // it too and hides the browser's own frame (Matt, 2026-12-15: "collapse the sidebar and have a full screen reading
-  // experience").
+  // it too and hides the browser's own frame.
   var wide = matchMedia('(min-width: 840px)'), SIDE = 'uplink-book-side-off';
   function sideOff(on, keep) { document.body.classList.toggle('side-off', on); $('open-toc').setAttribute('aria-expanded', String(!on));
     if (!keep) try { localStorage.setItem(SIDE, on ? '1' : ''); } catch (e) {} }
@@ -121,11 +120,11 @@
 
   // Light or dark, as the docs do, and the text's size.
   // The installed app's title bar (and a phone's browser bar) in the page's own ground, black or white with the theme,
-  // never the browser's grey (Matt, 2026-12-15).
+  // never the browser's grey.
   function barColour() { var m = $('theme-color'); if (m) m.content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#040406';
     if (window.UplinkBook && m) window.UplinkBook.bar(m.content); } // the Android app's bars (tool/book-apk)
   barColour();
-  // The reading themes, as an e-reader's (Matt, 2026-12-15: "appear more like an ebook with color"): paper, white and
+  // The reading themes, as an e-reader's: paper, white and
   // night, in turn. Paper and white are the docs' light look with warm grounds; night is the docs' dark.
   var THEMES = ['paper', 'white', 'dark'], NAMES = { paper: 'Paper', white: 'White', dark: 'Night' }; // white, not sepia (Matt)
   function themeNow() { var r = document.documentElement; return r.dataset.theme === 'dark' ? 'dark' : (THEMES.indexOf(r.dataset.paper) >= 0 ? r.dataset.paper : 'paper'); }

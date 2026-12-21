@@ -1215,7 +1215,7 @@
 }
 
 </style>
-<style>/* satellite.im/docs, in Uplink's look (site/uplink.css): near-black space, white type, forward-leaning Saira headings,
+<style>/* satellite.im/docs, in Uplink's look (apps/website/public/uplink.css): near-black space, white type, forward-leaning Saira headings,
    small radii, sticker cards with a thin inset line, and the needle (the uplink beam) as the accent. Dark is the default,
    as on the landing page; the bar's switch gives black on paper. Glacier's tokens (glacier-tokens.css, the app's own)
    give sizes and motion. The mocks are drawn as the app draws its Uplink look, in its own colours. */
@@ -1354,8 +1354,7 @@ a:hover { text-decoration-color: var(--ink); }
 .nav-group { margin-bottom: 1.4rem; }
 .nav-title { font: italic 700 .74rem/1.3 var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 .45rem .7rem; }
 .sidebar a { display: flex; align-items: center; gap: .6rem; padding: .42rem .7rem; margin-bottom: .2rem; border-radius: var(--r-sm); color: var(--ink-2); text-decoration: none; font-size: .93rem; }
-/* Each page's icon (docs-src/pages.mjs), and a little room between the rows (Matt, 2026-11-19: "docs need a bit of gap
-   between sidebar items also include iconography in the sidebar links"). */
+/* Each page's icon (apps/website/docs/pages.mjs), and a little room between the rows. */
 .sidebar a .i { width: 1.05rem; height: 1.05rem; color: var(--ink-3); }
 .sidebar a > span:first-of-type { flex: 1; min-width: 0; }
 .sidebar a:hover .i, .sidebar a[aria-current="page"] .i { color: var(--ink); }
@@ -1405,7 +1404,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 .prevnext { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 3.5rem 0 1.5rem; }
 .foot { color: var(--ink-3); font-size: .88rem; border-top: 1px solid var(--rule); padding-top: 1.2rem; }
 
-/* Stickers: a card with a hairline edge and the logo's thin inset line (site/uplink.css's .u-sticker). */
+/* Stickers: a card with a hairline edge and the logo's thin inset line (apps/website/public/uplink.css's .u-sticker). */
 .prevnext a, .cards a {
   position: relative; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-lg); color: var(--ink); text-decoration: none;
   transition: transform .2s var(--ease), border-color .2s var(--ease);
@@ -1569,7 +1568,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 .m-row.tap, .m-item.tap, .m-convo.tap, .m-spacerow.tap { outline-offset: -2px; border-radius: .8rem; }
 .m-row.tap::before, .m-item.tap::before, .m-convo.tap::before, .m-spacerow.tap::before { right: .4rem; top: .4rem; }
 /* A row in a card: the card cuts its corners round (overflow: hidden), so the ring goes 4px in, its corners the card's
-   less those 4px, and is never cut off (Matt, 2026-11-19: "highlighted elements border highlight gets clipped"). */
+   less those 4px, and is never cut off. */
 .m-card > .tap, .m-card .m-row.tap, .m-card .m-convo.tap, .m-card .m-spacerow.tap { outline-offset: -4px; border-radius: 1.1rem; }
 .m-card > .tap::before, .m-card .m-row.tap::before, .m-card .m-convo.tap::before, .m-card .m-spacerow.tap::before { right: .6rem; top: .6rem; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--tap) 55%, transparent); } 70% { box-shadow: 0 0 0 .6rem transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
@@ -1580,7 +1579,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 [data-hue="amber"] { --hue: #d18a12; } [data-hue="orange"] { --hue: #e2702a; } [data-hue="coral"] { --hue: #e5574c; }
 [data-hue="rose"] { --hue: #e0457b; } [data-hue="purple"] { --hue: #8b5cf6; } [data-hue="indigo"] { --hue: #5b6ee8; }
 [data-hue="slate"] { --hue: #64748b; } [data-hue="cyan"] { --hue: #0ea5c6; } [data-hue="mint"] { --hue: #10b39b; }
-/* The rest of a plugin's sixteen hues (docs-src/pages/plugin-format.html), each a middle tone that reads in both themes. */
+/* The rest of a plugin's sixteen hues (apps/website/docs/pages/plugin-format.html), each a middle tone that reads in both themes. */
 [data-hue="lime"] { --hue: #65a30d; } [data-hue="magenta"] { --hue: #c026d3; } [data-hue="red"] { --hue: #e5484d; }
 [data-hue="yellow"] { --hue: #ca8a04; } [data-hue="graphite"] { --hue: #6b7280; }
 
@@ -1611,7 +1610,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 }
 @media (max-width: 26rem) { .brand-docs { display: none; } .brand img { height: 2.1rem; } .m-words { grid-template-columns: repeat(2, 1fr); } }
 
-/* The alpha guide's questions and steps (docs-src/pages/alpha.html). */
+/* The alpha guide's questions and steps (apps/website/docs/pages/alpha.html). */
 .qs { display: flex; flex-direction: column; gap: 1.1rem; margin: 1rem 0 1.5rem; }
 .q > p:first-child { font-weight: 650; margin: 0 0 .45rem; }
 .q .hint { color: var(--ink-3); font-size: .9rem; margin: .45rem 0 0; }
@@ -1641,7 +1640,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 .m-raw { flex-wrap: wrap; gap: .5rem; }
 .m-raw .m-btn { align-self: center; }
 
-/* --- the Marketplace's pieces (docs-src/pages/plugins.html and the Build a plugin pages) --------------------------- */
+/* --- the Marketplace's pieces (apps/website/docs/pages/plugins.html and the Build a plugin pages) --------------------------- */
 /* A plugin's card on a shelf: its tile, its name and line, who made it, and Add or Added at its end. */
 .m-plugin { display: flex; align-items: center; gap: .75rem; padding: .75rem .85rem; background: var(--app-card); border: 1px solid var(--app-line); border-radius: 1.1rem; position: relative; }
 .m-plugin.tap { outline-offset: -2px; }
@@ -1684,7 +1683,7 @@ h1 .badge { font-size: .8rem; vertical-align: .5em; }
 .m-well.tap { outline-offset: 3px; }
 /* A row a plugin draws: its value large where the last words would be (an amount, a tracking number). */
 .m-txt b.m-big { font-size: 1.25rem; font-weight: 750; letter-spacing: -.01em; }
-/* Every icon name a plugin may use (docs-src/pages/plugin-format.html), wrapping as words do. */
+/* Every icon name a plugin may use (apps/website/docs/pages/plugin-format.html), wrapping as words do. */
 .icon-names { line-height: 2.1; }
 .icon-names code { white-space: nowrap; }
 
@@ -1752,7 +1751,7 @@ figure.shot figcaption { margin-top: .5rem; font-size: .875rem; opacity: .75; }
 .names td:first-child { color: var(--ink-2); }
 .names td code { white-space: nowrap; }
 
-/* --- an open space (docs-src/pages/open-spaces.html; tool/build-docs.mjs's openSpaceTags) ------------------------------
+/* --- an open space (apps/website/docs/pages/open-spaces.html; tool/build-docs.mjs's openSpaceTags) ------------------------------
    The floor as lib/ui/open_space_view.dart draws it: the room's ground under a grid of faint dots, glass walls in the
    app's accent (a see-through wash of it, hard lines of it at full strength), groups as circles in their colour, and
    people as their pictures with their names under them, fainter the less of them is heard. */
@@ -1957,7 +1956,7 @@ body { font-size: var(--read-size); }
 .meta { color: var(--ink-3); font-size: .88em; margin: -.4rem 0 1.4rem; }
 .outline { margin: 0 0 1.8rem; border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--paper); }
 .outline summary { cursor: pointer; padding: .7rem 1rem; font: italic 700 .8rem/1.3 var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2); }
-/* The chapter's sections in line with its heading, the numbers lined up on the right (Matt, 2026-12-15). */
+/* The chapter's sections in line with its heading, the numbers lined up on the right. */
 .outline ol { margin: 0; padding: .1rem 1rem .9rem 1rem; list-style: none; counter-reset: sec; }
 .outline li { counter-increment: sec; display: grid; grid-template-columns: 1.6em 1fr; gap: .35em; margin: .25rem 0; }
 .outline li::before { content: counter(sec) "."; text-align: right; color: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -2036,7 +2035,7 @@ body { font-size: var(--read-size); }
 .chapter .footnotes li { margin: .35rem 0; line-height: 1.5; }
 .chapter .footnotes .fn-back { text-decoration: none; margin-left: .2rem; }
 
-/* A chapter's sections under it in the contents, opened for the chapter being read (Matt, 2026-12-15). */
+/* A chapter's sections under it in the contents, opened for the chapter being read. */
 .contents .toc-secs { display: none; padding: 0 0 .3rem .7rem; margin: 0 0 0 .7rem; border-left: 1px solid var(--rule); }
 .contents li:has(> a[aria-current="true"]) > .toc-secs { display: block; }
 .contents .toc-secs a { padding: .32rem .6rem; font-size: .86rem; color: var(--ink-3); font-weight: 500 !important; background: none !important; }
@@ -2044,7 +2043,7 @@ body { font-size: var(--read-size); }
 .contents .toc-secs a.here { color: var(--ink); box-shadow: inset 2px 0 0 var(--ink-2); border-radius: 0; }
 
 /* On a wide screen, an unfolded phone included (about 840px and up), the contents stay open beside the page, as the
-   docs' own sidebar does (Matt, 2026-12-15: "also look good on a foldable phone ... both unfolded and folded"). */
+   docs' own sidebar does. */
 @media (min-width: 840px) {
   :root { --side: 16.5rem; }
   .contents, .contents[hidden] { display: block !important; top: 3.35rem; width: var(--side); box-shadow: none; z-index: 20; background: var(--bg); border-right: 1px solid var(--rule); }
@@ -2092,7 +2091,7 @@ body { font-size: var(--read-size); }
 .listen-word { font: 600 .85rem/1 var(--font); }
 .listen-btn[aria-pressed="true"] { border-color: var(--ink-2); color: var(--ink); }
 @media (max-width: 520px) { .listen-word { display: none; } .listen-btn { padding: 0 !important; width: 2.5rem !important; justify-content: center; } }
-/* The line being read, in the brand's greys (Matt, 2026-12-15: the green "doesn't match the brand's greyscale"). */
+/* The line being read, in the brand's greys. */
 .page .reading { background: color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 0; border-left: 3px solid var(--ink-2); margin-left: -1.1rem; margin-right: -.8rem; padding: .45rem .8rem .45rem calc(1.1rem - 3px); transition: background .25s; }
 .page li.reading { margin-left: calc(-1.1rem - 1.2em); padding-left: calc(1.1rem + 1.2em - 3px); }
 .player {
@@ -2115,7 +2114,7 @@ body.listening .page { padding-bottom: 7rem; }
 body.listening .toast { bottom: 5.5rem; }
 @media (max-width: 520px) { #pl-back, #pl-fwd { display: none; } }
 
-/* A picture that can be described aloud: a press says what it shows (Matt, 2026-12-15). */
+/* A picture that can be described aloud: a press says what it shows. */
 .page pre.pic { position: relative; cursor: pointer; }
 .page pre.pic:hover, .page pre.pic:focus-visible { outline: 1px solid var(--rule-2); outline-offset: 2px; }
 .pic-say { position: sticky; left: 100%; float: right; margin: -.2rem -.2rem .3rem .6rem; padding: .3rem .6rem; border-radius: 999px;
@@ -2123,14 +2122,13 @@ body.listening .toast { bottom: 5.5rem; }
 .page pre.pic.saying { outline: 2px solid var(--ink-2); outline-offset: 2px; }
 .page pre.pic.saying .pic-say { background: var(--ink); color: var(--bg); }
 
-/* Room between cards, so one lifted on hover never meets the next (Matt, 2026-12-15: "the cards touch each other when
-   hovered"): the previous/next cards, a table's rows as cards, and the contents' rows. */
+/* Room between cards, so one lifted on hover never meets the next: the previous/next cards, a table's rows as cards, and the contents' rows. */
 .page .prevnext { gap: 1.5rem; }
 .contents ol { display: flex; flex-direction: column; gap: 3px; }
 .contents .toc-secs { gap: 1px; }
 .page .table tr { margin-bottom: .9rem; }
 
-/* The sidebar folded away on a wide screen, and full screen reading (Matt, 2026-12-15). The contents button stays in
+/* The sidebar folded away on a wide screen, and full screen reading. The contents button stays in
    the bar to bring it back; the page centres in the whole width. In full screen the bar slides away until the pointer
    comes to the top or a key is used, and the page gets a little more room. */
 #full .fs-off, #full[aria-pressed="true"] .fs-on { display: none; }
@@ -2150,7 +2148,7 @@ body.full .page { padding-top: 2.5rem; }
 
 /* Installed, with the window's controls drawn over the page (the manifest's window-controls-overlay): the book's own
    bar is the title bar, in the page's ground. It moves the window when dragged, leaves room for the window's buttons
-   on whichever side they are, and its own buttons still press (Matt, 2026-12-15: the grey bar at the top). */
+   on whichever side they are, and its own buttons still press. */
 @media (display-mode: window-controls-overlay) {
   .bar { -webkit-app-region: drag; app-region: drag;
     padding-left: max(.5rem, env(titlebar-area-x, 0px));
@@ -2158,7 +2156,7 @@ body.full .page { padding-top: 2.5rem; }
   .bar button, .bar a, .bar .progress { -webkit-app-region: no-drag; app-region: no-drag; }
 }
 
-/* ---- The book as an e-book (Matt, 2026-12-15: "I want this whole book to appear more like an ebook with color") ----
+/* ---- The book as an e-book ----
    Reading themes as an e-reader has them: Paper (warm white, the first look), White, and Night (the docs' dark). The
    text is set in a book face (Literata) and the headings keep Uplink's Saira; one ink colour per theme, a book's
    rubric, marks the part names, links and the line being read. The page turns are a book's: a rule, the chapter's
@@ -2189,15 +2187,14 @@ body.full .page { padding-top: 2.5rem; }
 .contents li.done .toc-t::after { color: var(--rubric); }
 .player, .contents, .bar { font-family: var(--font); }
 
-/* The page turns: two plain buttons with one thin border each, no second ring, no lift (Matt, 2026-12-15: "simplify
-   these buttons too remove the double border"). */
+/* The page turns: two plain buttons with one thin border each, no second ring, no lift. */
 .page .prevnext { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 3.5rem 0 2rem; }
 .page .prevnext a, .page .prevnext a:hover { border: 1px solid var(--rule-2) !important; background: none !important; box-shadow: none !important; transform: none !important; padding: .85rem 1.1rem; border-radius: 6px; color: var(--ink); text-decoration: none; }
 .page .prevnext a:hover { border-color: var(--ink-3) !important; background: var(--mist) !important; }
 .page .prevnext a::after, .page .prevnext a::before { display: none !important; }
 .page .prevnext small { color: var(--ink-3); font: 600 .72rem/1.4 var(--font); letter-spacing: .08em; text-transform: uppercase; font-style: normal; }
 .page .prevnext span { font: 600 1rem/1.35 var(--font); color: var(--ink); font-style: normal; }
-/* Side by side on a phone too (Matt, 2026-12-15), the docs' own stacking undone; smaller words to fit. */
+/* Side by side on a phone too, the docs' own stacking undone; smaller words to fit. */
 @media (max-width: 720px) { .page .prevnext { grid-template-columns: 1fr 1fr !important; gap: .6rem; } .page .prevnext .next { grid-column: 2 !important; }
   .page .prevnext a, .page .prevnext a:hover { padding: .7rem .8rem; } .page .prevnext span { font-size: .9rem; } }
 
@@ -2206,7 +2203,7 @@ body.full .page { padding-top: 2.5rem; }
 .cover .go.ghost { background: none; border-color: transparent; color: var(--rubric); text-decoration: underline; text-underline-offset: .2em; }
 
 /* Where the contents don't stay beside the page (a phone, a folded phone, a narrow window), they open as a panel
-   dropped under the menu button and spanning most of the page's height, not a full side drawer (Matt, 2026-12-15). */
+   dropped under the menu button and spanning most of the page's height, not a full side drawer. */
 @media (max-width: 839.98px) {
   .contents { top: calc(3.35rem + .5rem) !important; left: .6rem !important; bottom: auto !important; right: auto !important;
     width: min(23rem, calc(100vw - 1.2rem)) !important; height: calc(100dvh - 3.35rem - 1.6rem) !important; max-height: none;
@@ -5362,8 +5359,7 @@ chat.addMember(serverPublicKey);                       // so of the list too</co
     var on = $('toc').querySelector('[aria-current="true"]'); if (on) on.scrollIntoView({ block: 'center' }); }
   function closeToc() { $('toc').hidden = true; $('scrim').hidden = true; $('open-toc').setAttribute('aria-expanded', 'false'); }
   // On a wide screen the contents button folds the sidebar away and back, remembered across reloads; Full screen folds
-  // it too and hides the browser's own frame (Matt, 2026-12-15: "collapse the sidebar and have a full screen reading
-  // experience").
+  // it too and hides the browser's own frame.
   var wide = matchMedia('(min-width: 840px)'), SIDE = 'uplink-book-side-off';
   function sideOff(on, keep) { document.body.classList.toggle('side-off', on); $('open-toc').setAttribute('aria-expanded', String(!on));
     if (!keep) try { localStorage.setItem(SIDE, on ? '1' : ''); } catch (e) {} }
@@ -5388,11 +5384,11 @@ chat.addMember(serverPublicKey);                       // so of the list too</co
 
   // Light or dark, as the docs do, and the text's size.
   // The installed app's title bar (and a phone's browser bar) in the page's own ground, black or white with the theme,
-  // never the browser's grey (Matt, 2026-12-15).
+  // never the browser's grey.
   function barColour() { var m = $('theme-color'); if (m) m.content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#040406';
     if (window.UplinkBook && m) window.UplinkBook.bar(m.content); } // the Android app's bars (tool/book-apk)
   barColour();
-  // The reading themes, as an e-reader's (Matt, 2026-12-15: "appear more like an ebook with color"): paper, white and
+  // The reading themes, as an e-reader's: paper, white and
   // night, in turn. Paper and white are the docs' light look with warm grounds; night is the docs' dark.
   var THEMES = ['paper', 'white', 'dark'], NAMES = { paper: 'Paper', white: 'White', dark: 'Night' }; // white, not sepia (Matt)
   function themeNow() { var r = document.documentElement; return r.dataset.theme === 'dark' ? 'dark' : (THEMES.indexOf(r.dataset.paper) >= 0 ? r.dataset.paper : 'paper'); }

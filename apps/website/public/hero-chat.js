@@ -1,7 +1,5 @@
 // The home page's hero: a real space's chat on the Duo's outer screen, drawn as the app draws a chat (the kit in
-// site/mock: its header, bubbles and composer), and carried by the SDK (Matt, 2026-12-12: "put a skewed 3d model of
-// the duo with a real space ... users should be able to pick a username and chat from the website", then "make sure
-// we use the real uplink chat interface on this"). The SDK's own element, /sdk/uplink-chat.js, is in the page out of
+// apps/website/public/mock: its header, bubbles and composer), and carried by the SDK. The SDK's own element, /sdk/uplink-chat.js, is in the page out of
 // sight: it keeps the visitor's key, connects, holds the roster and runs the automod; this file only draws.
 (() => {
   const box = document.getElementById('hero-chat'), engine = document.getElementById('hero-engine');
@@ -9,7 +7,7 @@
   const $ = (id) => document.getElementById(id);
   const list = $('hc-list'), form = $('hc-form'), input = $('hc-input'), sub = $('hc-sub'), note = $('hc-note');
   const join = $('hc-join'), nameIn = $('hc-name'), meBtn = $('hc-me');
-  // The page's own automod (site-src/hero-automod), stricter than the space's: no swearing, in what is sent or shown.
+  // The page's own automod (apps/website/src/hero-automod), stricter than the space's: no swearing, in what is sent or shown.
   // Without it nothing can be sent, and nothing of anyone's is shown.
   const rules = window.heroAutomod || { fits: () => false, nameFits: () => false };
   const NO_NAME = 'Please choose another username. That one isn’t allowed here.', NO_WORDS = 'That can’t be sent here. No swearing or hateful words, please.';
@@ -37,7 +35,7 @@
   };
   const here = () => { if (chat) { const n = chat.people.length + 1; sub.textContent = (circle ? circle + ' · ' : '') + n + ' here'; } };
 
-  // Ready-made messages (Matt, 2026-12-12: "say something to the world", "Hello, from <Country of IP>."): in the card,
+  // Ready-made messages: in the card,
   // one is picked and goes as the visitor joins; for somebody who has a name already, a press sends it.
   const place = window.heroPlace ? window.heroPlace() : null;
   const READY = [place ? 'Hello, from ' + place + '.' : 'Hello, world.', 'First time here. Hi everyone!', 'What do you use Uplink for?'];
@@ -143,7 +141,7 @@
   });
   meBtn.addEventListener('click', () => { nameIn.value = name; name = ''; ask(); nameIn.focus(); nameIn.select(); });
 
-  // The phone buzzes and wears its banner until it is used (site/pages.css, .is-calling): a touch or a key ends both for
+  // The phone buzzes and wears its banner until it is used (apps/website/public/pages.css, .is-calling): a touch or a key ends both for
   // this visit.
   const stage = $('stage');
   const answered = () => stage.classList.remove('is-calling');

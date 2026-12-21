@@ -1,13 +1,13 @@
-/* The hero's conversation (site-src/hero3d/views/thread.html, the phone's outer screen), played in order across its
+/* The hero's conversation (apps/website/src/hero3d/views/thread.html, the phone's outer screen), played in order across its
    layers. Needs mock.js (window.GM) first.
 
-   It is a short scene (Matt, 2026-11-27: "make it reply then animate in the next message and the reactions"). As it
+   It is a short scene. As it
    opens, the conversation ends on Maya's "Bring the projector cable if you still have it", with the quick replies
    under it. Then:
      - a reply is typed into the composer and sent: it rises in UNDER what it answers (never above it), the quick
        replies go, your laugh lands on her message and the receipt under yours says Sent;
      - it is delivered; her next message comes; her heart lands on your reply; it is read.
-   site/hero3d.js, whose clock everything on the phone keeps, says when: it sends this pane `h3:cue` events, with
+   apps/website/public/hero3d.js, whose clock everything on the phone keeps, says when: it sends this pane `h3:cue` events, with
    `play` (type the reply and send it), `finish` (the scene's end at once, for a moment held still) and `reset` (as it
    opened, while the screen is dark). Someone may also do it themself: what they type and send, or a quick reply they
    tap, is the reply, and the rest follows; a bubble double-tapped has its reaction bounce and be theirs or not. */

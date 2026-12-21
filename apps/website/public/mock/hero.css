@@ -1,6 +1,6 @@
-/* The hero's exploded conversation (site-src/hero3d/views/thread.html, the phone's outer screen): each layer's box,
+/* The hero's exploded conversation (apps/website/src/hero3d/views/thread.html, the phone's outer screen): each layer's box,
    and where its piece sits in it.
-   Boxes are the layer pictures' sizes in app pixels (site/shots/x-*.webp / 2); the two themes' pictures differ by a
+   Boxes are the layer pictures' sizes in app pixels (apps/website/public/shots/x-*.webp / 2); the two themes' pictures differ by a
    pixel or two in a few, so light has its own --h there. Places are measured off the pictures. */
 
 /* --- the boxes ----------------------------------------------------------------------------------------------- */
@@ -51,7 +51,7 @@ html[data-theme='light'] [data-mock='x-out1b'] .gm-msg, html[data-theme='light']
 html[data-theme='light'] [data-mock='x-in'] .gm-msg { top: 2.5px; }
 
 /* --- what the hero adds ------------------------------------------------------------------------------------- */
-/* The conversation plays in order (site/mock/hero.js): what has not happened yet is away, and comes when it does. */
+/* The conversation plays in order (apps/website/public/mock/hero.js): what has not happened yet is away, and comes when it does. */
 [data-mock^='x-'] .is-away { opacity: 0; pointer-events: none; }
 [data-mock='x-chips'] .gm-chips, [data-mock='x-ticks'] .gm-meta { transition: opacity 220ms var(--ease); }
 /* Your reply rises in from the composer's side; the next message from theirs. */

@@ -1,11 +1,11 @@
-/* The app, drawn in HTML: the kit the landing page's mocks of Uplink are built from (site/mock/kit.html shows every
+/* The app, drawn in HTML: the kit the landing page's mocks of Uplink are built from (apps/website/public/mock/kit.html shows every
    piece in both themes). Everything is under .gm, so nothing here reaches the site's own styles.
 
    The numbers are the app's own. The app reads its look from CSS (assets/css/ink.css, assets/css/app.css,
    packages/glacier/assets/css/tokens.css, lib/kit/settings_css.dart) and works it out at the phone's width, so the
    tokens below are those, with `vw` read as --gm-vw (412, the phone the screenshots were taken on; 750 on a
    computer): a mock is drawn at the phone's own size in CSS pixels on a .gm-stage and scaled to its box by
-   mock.js, so every length here is the app's length. Icons are the app's (site/mock/icons.svg, made by
+   mock.js, so every length here is the app's length. Icons are the app's (apps/website/public/mock/icons.svg, made by
    tool/mock-icons.mjs from lib/art). Dark is the default; html[data-theme="light"] (the site's switch) or
    .gm-light on a mock turns it light, .gm-dark keeps one dark. */
 

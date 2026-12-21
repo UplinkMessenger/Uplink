@@ -1,4 +1,4 @@
-/* The hero's space view (site-src/hero3d/views/space.html): the app's wide screen on the phone's inner screen, the
+/* The hero's space view (apps/website/src/hero3d/views/space.html): the app's wide screen on the phone's inner screen, the
    list of conversations on its left half and a voice space, in its call, on its right (test/shots/22-hangout-wide-*).
    What the kit (mock.css) does not already draw of the two, and the app's own numbers where a piece of the kit's is
    an older build's. Each piece is a layer of the hero's phone (hero3d.css), so each stands by itself: nothing here

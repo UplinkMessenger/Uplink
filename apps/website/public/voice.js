@@ -1,5 +1,4 @@
-// An Uplink hangout in a browser (Matt, 2026-11-14: "Make the voice hangouts possible to share via a link so
-// people can join to talk anonymously or sign up through the browser similar to a zoom meeting").
+// An Uplink hangout in a browser.
 //
 // The app's own protocol, as lib/voice/voice.dart, lib/voice/rtc.dart, lib/net/hub_carrier.dart and lib/net/crypto.dart
 // have it (tool/voicebench/bench.html measured the same against the relay): a key pair, the hub's greeting signed with
@@ -218,7 +217,7 @@ export function stunBeside(turn) {
 
 /**
  * One channel: who is in it before joining, and being in it. [onChange] is called whenever anything shown changes.
- * The home page's calls (site/call.js) ask for two things more: [relayOnly], every connection through the relay, so
+ * The home page's calls (apps/website/public/call.js) ask for two things more: [relayOnly], every connection through the relay, so
  * nobody in the call is told anybody's address; and [most], how many may be in it, whoever comes after being turned
  * away ([full]).
  */
@@ -362,8 +361,7 @@ export class Hangout {
   }
 
   // Every path at once (direct, and the relay where the hub handed one out), the best that works taken; [relayOnly]: the
-  // relay alone, the second try after none was found (Matt, 2026-11-21: "if p2p fails please connect over voice through
-  // the relay").
+  // relay alone, the second try after none was found.
   pc(id, relayOnly = false) {
     let pc = this.peers.get(id);
     if (pc) return pc;
@@ -479,9 +477,7 @@ export class Hangout {
 
 // --- roles and the chat (lib/voice/roles.dart, lib/voice/hangout.dart) ------------------------------------------
 //
-// Matt, 2026-11-15: "Implement a permissions system similar to discord for hangouts and add a chat to hangouts so the
-// whole group can send messages to the hangout as well as voice and video, make default roles such as admin,
-// moderator, member". The same rules as the app: a roster believed only when the owner (whose key is in the link) or
+// The same rules as the app: a roster believed only when the owner (whose key is in the link) or
 // an admin the owner made signed it, and each device doing what it says.
 
 // In Perm.values' order (lib/voice/roles.dart), a Files space's two at the end: a roster is signed with its roles'

@@ -1,7 +1,5 @@
-// The home page's calls (Matt, 2026-12-12: "create a thing on the website for people to test out voice chat by "Start
-// a Call" that makes a temporary voice space and they can share a code or link to their friends and put it in the
-// "join a call" section"). A call is a voice space whose seed comes from its code (site/call-code.js), joined as the
-// join page joins one (site/voice.js), with two things of its own: everything goes through the relay, so strangers
+// The home page's calls. A call is a voice space whose seed comes from its code (apps/website/public/call-code.js), joined as the
+// join page joins one (apps/website/public/voice.js), with two things of its own: everything goes through the relay, so strangers
 // given a code are not given each other's addresses, and six is the most. Voice only. Nothing is connected or asked of
 // the visitor until a call is started, or a link with one in it is opened.
 import { identity, connectHub, Hangout, openMic } from './voice.js';
@@ -104,7 +102,7 @@ async function enter(found, route) {
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser can’t make calls. Try Chrome, Safari, Firefox or Edge.');
     // The microphone first, and said on the button: nothing else happens until the visitor answers the browser, and a
-    // small "Connecting…" meanwhile read as a button that does nothing (Matt, 2026-12-12). Unanswered for a while, it
+    // small "Connecting…" meanwhile read as a button that does nothing. Unanswered for a while, it
     // can be pressed again.
     failure = 'microphone';
     doing('Allow your microphone…');

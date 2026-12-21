@@ -2,8 +2,7 @@
    scrolling row, a section's colour, the Partners form, the footer, over the site's own styles (/uplink.css, /site.css).
    --ac is a section's or a page's colour as an r,g,b triple; the page's ink where none is given. Rules under .v01 to
    .v11 are from the layouts that were tried beside this one and are not used. */
-/* White is the primary colour, as on the site (Matt, 2026-12-11: "keep the white primary color in all of these
-   versions, go back to having the outlined text to differentiate"): --ac is the page's ink unless a tile or a page
+/* White is the primary colour, as on the site: --ac is the page's ink unless a tile or a page
    of versions 03 and 10 gives a colour of its own, which tints its badge, kicker and edges only. */
 .pv { --ac: 255, 255, 255; }
 :root[data-theme="light"] .pv { --ac: 5, 5, 7; }
@@ -262,14 +261,11 @@ a.ek-card:hover { border-color: rgba(var(--ac), .85); transform: translateY(-3px
 .pv-tone + .pv-tone { border-top: 1px solid rgba(var(--ac), .22); }
 /* A page of version 12 wears its colour the same way. */
 .v12:not(.pg-home) main h2 em { -webkit-text-stroke-color: rgb(var(--ac)); }
-/* Matt, 2026-12-11: "remove the askew effect on the icons on the share files sync folders section", "and for the input
-   on the newsletter and the newsletter icon", "make the padding even on the top nad bottom of the newsletter section". */
+
 .v12 #features .u-badge, .v12 #features .u-badge > * { transform: none; }
 .v12 .news-ic, .v12 .news-ic .u-i { transform: none; }
 .v12 .news-dock { padding-top: 2.25rem; padding-bottom: 2.25rem; }
-/* Matt, 2026-12-11: "make the light mode dark mode button in the header skewed so that it matches the "get uplink" and
-   nests closer with it", "make the menus less fancy they're too distracting", "Bring back the sub nav under the header
-   and have it marquee scroll through things like the docs, the sdk etc", "make the hairlines a bit more subtle". */
+
 .v12 #mode { transform: skewX(var(--u-slant)); border-width: 1.5px; border-color: var(--u-ink); color: var(--u-ink); height: 2.25rem; width: 2.5rem; margin-right: -.55rem; }
 .v12 #mode .u-i { transform: skewX(calc(var(--u-slant) * -1)); }
 .v12 #mode:hover { background: rgba(var(--ac), .12); }
@@ -306,7 +302,7 @@ a.ek-card:hover { border-color: rgba(var(--ac), .85); transform: translateY(-3px
    a menu's button and its list belongs to the list, so the pointer never leaves the group on the way down. */
 .pv-mega-p::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 1rem; }
 
-/* The Provenance pages (Matt, 2026-12-11: "move provenance to it's own tab in the nav"): Reorg, Audit reports,
+/* The Provenance pages: Reorg, Audit reports,
    Contracts. The footer has a column for them, and the press on the home page has room above it. */
 .pv-foot-top { grid-template-columns: 1.6fr repeat(4, 1fr); }
 @media (max-width: 760px) { .pv-foot-top { grid-template-columns: 1fr 1fr; } }
@@ -341,13 +337,13 @@ a.ek-card:hover { border-color: rgba(var(--ac), .85); transform: translateY(-3px
 .pv-apart { position: relative; overflow: hidden; padding-bottom: 3rem; }
 .pv-apart .stage { max-width: 46rem; margin: 0 auto; }
 
-/* The home page's hero: the Duo held still, a live chat on its outer screen (site/index.html, .stage--chat). */
+/* The home page's hero: the Duo held still, a live chat on its outer screen (apps/website/public/index.html, .stage--chat). */
 .stage--chat .hero-chat { background: transparent; }
 .stage--chat .h3-screen[data-screen='cover'] { clip-path: inset(0 round 4px 52px 52px 4px); }
 .stage--chat uplink-chat[hidden] { display: none; }
-/* Until somebody uses it, the phone buzzes every few seconds and has a banner over its edge (Matt, 2026-12-12). */
+/* Until somebody uses it, the phone buzzes every few seconds and has a banner over its edge. */
 /* The phone stands in the middle of its stage, as large as the stage's width and height both allow (fitShut in
-   site-src/hero3d/main.js). .hero-fit is the stage, and what is in it has the phone's own box at any size. It shakes about its own middle, and faint rings go out
+   apps/website/src/hero3d/main.js). .hero-fit is the stage, and what is in it has the phone's own box at any size. It shakes about its own middle, and faint rings go out
    from behind it with each of the two buzzes. */
 .stage--chat .h3 { transform-origin: 50% 50%; }
 .hero-fit { position: absolute; inset: 0; container-type: size; pointer-events: none; }
@@ -416,7 +412,7 @@ a.ek-card:hover { border-color: rgba(var(--ac), .85); transform: translateY(-3px
 @media (prefers-reduced-motion: reduce) { .hc-join__go { animation: none; } }
 .hc-me { margin-left: auto; margin-right: 44px; max-width: 9rem; height: 28px; padding: 0 10px; border: 0; border-radius: 14px; background: var(--paper-2); color: var(--ink-2); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 
-/* The home page's call to try (site/index.html #call, site/call.js): words at one side, the card that is the call at the
+/* The home page's call to try (apps/website/public/index.html #call, apps/website/public/call.js): words at one side, the card that is the call at the
    other, one over the other where there is no room. */
 .cl { padding: 4rem 0; scroll-margin-top: 5rem; }
 .cl-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 27rem); gap: 2.5rem 4rem; align-items: center; }

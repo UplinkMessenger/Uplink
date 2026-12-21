@@ -19,6 +19,12 @@ function slice(html, from, to) {
   if(start < 0 || end < 0) throw new Error(`Missing section between ${from} and ${to}`);
   return html.slice(start,end);
 }
+const newsStart = '<div class="pv-tone " style="--ac:56,189,248"';
+
+export function callControls(html) {
+  return slice(html, '<div class="pv-tone" style="--ac:74,222,128"><section id="call"', newsStart);
+}
+
 const sky = {
   orbit:'archipelago', signal:'aurora', studio:'observatory', pocket:'coral', inbox:'crater',
   gravity:'outpost', workshop:'orbitals', contact:'garden', atlas:'crater',
@@ -33,8 +39,8 @@ function landing(main, d, frame, controls) {
   const facts = slice(main,'<p class="note">','</p>')+'</p>';
   const version = slice(main,'<b id="now">','</b>')+'</b>';
   const stage = slice(main,'<div class="stage stage--chat"','\n  </div>\n</div>');
-  const call = slice(main,'<div class="pv-tone"','<!-- The newsletter');
-  const news = slice(main,'<div class="pv-tone " style="--ac:56,189,248"','<div class="pv-tone glow"');
+  const call = callControls(main);
+  const news = slice(main,newsStart,'<div class="pv-tone glow"');
   const features = slice(main,'<div class="pv-tone glow"','<div class="pv-tone " style="--ac:251,113,133"');
   const rest = main.slice(main.indexOf('<div class="pv-tone " style="--ac:251,113,133"'));
   if(!rest.includes('id="monad"')) throw new Error('Missing end of page');

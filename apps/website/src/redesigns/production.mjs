@@ -3,7 +3,7 @@ import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {concepts} from './concepts.mjs';
 import {frames,headerChat} from './orbit.mjs';
-import {render,pages} from './render.mjs';
+import {callControls,render,pages} from './render.mjs';
 import {cardPath} from '../../../../tool/lib/share_images.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
@@ -42,10 +42,8 @@ export function buildOrbit(site,out){
   const orbit={...concepts.find(d=>d.id==='orbit'),quiet:true};
   const frame=frames.find(f=>f.id==='ribbon');
   const home=readFileSync(join(site,'index.html'),'utf8');
-  const start=home.indexOf('<div class="pv-tone" style="--ac:74,222,128"><section id="call"');
-  const end=home.indexOf('<!-- The newsletter',start);
-  if(!frame||start<0||end<=start)throw Error('Missing Orbit frame or call controls');
-  const call=home.slice(start,end).replace('autocomplete="nickname"','autocomplete="off" data-1p-ignore data-lpignore="true"');
+  if(!frame)throw Error('Missing Orbit frame');
+  const call=callControls(home).replace('autocomplete="nickname"','autocomplete="off" data-1p-ignore data-lpignore="true"');
   writeDesignAssets(site,join(out,'design'));
   cpSync(join(site,'sitemap.xml'),join(out,'sitemap.xml'));
   for(const path of pages){

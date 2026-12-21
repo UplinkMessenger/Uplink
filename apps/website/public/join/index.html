@@ -88,8 +88,7 @@
   .people small { font-weight: 400; color: var(--ink2); }
   .people .m { margin-left: auto; color: var(--red); display: flex; }
   .people .m svg { width: 1rem; height: 1rem; }
-  /* A face, and wobbly rings going out from it while they talk (Matt, 2026-11-15: "make the profile picture habe
-     wobbly ripples going out when talking"). */
+  /* A face, and wobbly rings going out from it while they talk. */
   .face2 { position: relative; width: 2.6rem; height: 2.6rem; flex: none; }
   .face2 b { position: absolute; inset: 0; border-radius: 50%; background: var(--tile); display: grid; place-items: center; z-index: 1; border: 1px solid var(--rule); font-family: var(--u-display); font-style: italic; font-weight: 900; }
   .face2 i { position: absolute; inset: 0; border: 2px solid var(--green); border-radius: 46% 54% 52% 48% / 52% 46% 54% 48%; opacity: 0; }
@@ -157,9 +156,7 @@
 
   <!-- A circle's link: circles open in the app (lib/circles/circle.dart). Get the app copies the invite, which the app
        finds the first time it is set up and opens the circle with (lib/circles/pending_link.dart); with the app here,
-       Open in Uplink hands it over (ghostmsg://join/#c.…). Matt, 2026-11-19: "make a route to allow people to
-       click a link on their phone or desktop to join a circle, have it prompt them to download the app if it's not
-       downloaded already and then have it redirect to the circle after they sign up for their account". -->
+       Open in Uplink hands it over (ghostmsg://join/#c.…). -->
   <section id="circle" class="center" hidden>
     <span class="u-kicker">Circle invite</span>
     <h1 id="circle-title">Circle</h1>
@@ -180,8 +177,7 @@
   <!-- A blend's invite (lib/circles/blend.dart): another circle's space offered to one of the reader's circles. It is
        taken up in the app, by someone who manages a circle's spaces, so the page says whose it is and hands it to the
        app (ghostmsg://join/#b.…), or to the download with the invite copied for the app to find once it is set up
-       (lib/circles/pending_link.dart). It was read as a space's link that wasn't one. Matt, 2026-11-29: "ways to send
-       blend invites cleanly". -->
+       (lib/circles/pending_link.dart). It was read as a space's link that wasn't one. -->
   <section id="blend" class="center" hidden>
     <span class="u-kicker">Blend invite</span>
     <h1 id="blend-title">Blend</h1>
@@ -222,8 +218,7 @@
       </div>
       <p class="error" id="lobby-error" hidden></p>
       <p class="note">What's said here goes between the people in the space, sealed with a key from this link. Our server only helps you find each other.</p>
-      <!-- Someone texted this link from the app (Matt, 2026-11-17: "a link that eventually follows through after they
-           setup their account"): the app is the other way in, with the invite kept for them. -->
+      <!-- Someone texted this link from the app: the app is the other way in, with the invite kept for them. -->
       <p class="note">Rather use the app? <a href="/">Get Uplink</a> and set it up: once you verify your phone number in it, your invite will be waiting.</p>
     </div>
   </section>
@@ -293,7 +288,7 @@ const store = { get: (k) => { try { return localStorage.getItem(k) ?? ''; } catc
 const initial = (n) => (n.replace('@', '').trim()[0] ?? '?').toUpperCase();
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 
-// A circle's link: said what it is, and the way to the app (Matt, 2026-11-17: circles, "simpler and easier to digest").
+// Show the invitation before opening Uplink.
 const circle = readCircleLink(location.hash);
 if (circle) {
   document.title = circle.name + ' · Uplink';
@@ -534,8 +529,7 @@ function paint() {
   $('leave').innerHTML = icons.leave;
   const everyone = [{ id: 'me', name: (hangout.name || 'Guest') + ' (you)', muted: hangout.muted, stream: hangout.cam, me: true }];
   for (const [id, m] of hangout.members) everyone.push({ id, name: m.name || 'Someone', guest: m.guest, muted: m.muted, stream: m.video ? m.stream : null, audio: m.stream });
-  // Everyone as a list; a picture only for whoever has video on (Matt, 2026-11-15: "make the voice chats a list of
-  // participants don't show the squares unless someone turns on video"). Sound plays from the list's rows.
+  // Everyone as a list; a picture only for whoever has video on. Sound plays from the list's rows.
   const list = $('people');
   const keptRows = new Map([...list.children].map((el) => [el.dataset.id, el]));
   list.replaceChildren(...everyone.map((p) => {
