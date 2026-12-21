@@ -24,3 +24,9 @@ writes one, which `Tokens.textAt` (and so `Tokens.text`) draws every word over (
 kit's sets it, so nothing changes without one (Uplink's Runestone look: an old game's letters, each on a hard
 black shadow one pixel down and right). Dark words (a luminance under 0.18) are drawn without it, since a dark shadow
 only smudges them. A scope can take it off again with `none`. Copy it upstream with the next sync.
+
+Local addition (2026-12-21): `Tokens.child` hands back the scope it already made for the same attributes and classes
+of its own, for as long as its tokens stand and the sheet keeps its rules, no more than 256 at once (Uplink's sixth
+performance audit: every face, file badge and circle mark mounted made a scope of its own, a pass over every rule of
+the sheet with nothing remembered, for one of a dozen colours). Equal scopes resolve to equal values, so nothing is
+drawn differently. Copy it upstream with the next sync.

@@ -7,6 +7,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/file_kinds.dart';
+import 'package:ghost_messaging/kit/settings_css.dart' show appendTokenRules;
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show circleHueInk;
@@ -152,6 +153,9 @@ void main() {
       expect(find.byType(Avatar), findsNWidgets(60));
       perf('cosmetics4', 'scopes made (each a pass over all ${sheet.rules.length} rules) to mount 60 faces', cost.scopes, 'Tokens');
       perf('cosmetics4', 'colour expressions resolved and parsed to mount 60 faces', cost.colors, 'reads');
+      // One scope for each colour, and its two colours read once: 60 and 120 before scopes were kept.
+      expect(cost.scopes, lessThanOrEqualTo(hues.length));
+      expect(cost.colors, lessThanOrEqualTo(hues.length * 2));
     });
 
     testWidgets('convlist7: 120 faces mounted', (tester) async {
@@ -161,6 +165,9 @@ void main() {
       perf('convlist7', 'scopes made to mount 120 faces', cost.scopes, 'Tokens');
       perf('convlist7', 'colour expressions resolved and parsed to mount 120 faces', cost.colors, 'reads');
       perf('convlist7', 'length expressions worked out to mount 120 faces', cost.lens, 'reads');
+      // 120 and 240 before scopes were kept.
+      expect(cost.scopes, lessThanOrEqualTo(hues.length));
+      expect(cost.colors, lessThanOrEqualTo(hues.length * 2));
     });
 
     testWidgets('spaces26: 200 file badges mounted', (tester) async {
@@ -170,6 +177,9 @@ void main() {
       expect(find.byType(FileBadge), findsNWidgets(200));
       perf('spaces26', 'scopes made to mount 200 file badges of ${kinds.length} kinds', cost.scopes, 'Tokens');
       perf('spaces26', 'colour expressions resolved and parsed to mount 200 file badges', cost.colors, 'reads');
+      // One scope for each kind's colour: 200 and 400 before scopes were kept.
+      expect(cost.scopes, lessThanOrEqualTo(kinds.length));
+      expect(cost.colors, lessThanOrEqualTo(kinds.length * 2));
     });
 
     testWidgets('lens-layout1: a hue\'s ink asked for at every build', (tester) async {
@@ -181,6 +191,8 @@ void main() {
         circleHueInk(root, 'blue');
       }
       perf('lens-layout1', 'scopes made by 10,000 asks for one hue\'s ink (circleHueInk)', Tokens.debugScopesMade - before, 'Tokens');
+      // 10,000 before scopes were kept.
+      expect(Tokens.debugScopesMade - before, 1);
 
       // 200 scopes over the twelve hues, each read for its two colours, as 200 faces are.
       final fresh = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'});
@@ -197,6 +209,10 @@ void main() {
       perf('lens-layout1', 'scopes made for 200 hue scopes over 12 hues', Tokens.debugScopesMade - before, 'Tokens');
       perf('lens-layout1', 'colour expressions resolved and parsed for 200 hue scopes over 12 hues', colors, 'reads');
       perf('lens-layout1', 'an equal scope asked twice is the same Tokens', identical(fresh.child(attrs: {'hue': 'blue'}), fresh.child(attrs: {'hue': 'blue'})) ? 1 : 0, '1 = yes');
+      // 200 and 400 before scopes were kept, and never the same Tokens twice.
+      expect(Tokens.debugScopesMade - before, hues.length);
+      expect(colors, hues.length * 2);
+      expect(fresh.child(attrs: {'hue': 'blue'}), same(fresh.child(attrs: {'hue': 'blue'})));
 
       // A noisy timing, for scale only.
       final micros = medianMicros(() {
@@ -205,6 +221,139 @@ void main() {
         }
       });
       perf('lens-layout1', 'one ask for a hue\'s ink, median of 9 runs of 10,000 (noisy, debug VM)', (micros / 10000 * 1000).round(), 'ns');
+    });
+  });
+
+  // A scope kept must still be the scope asked for: nothing drawn in another's colours, and nothing left as it was
+  // when what it is drawn from changes.
+  group('a kept scope is the one asked for', () {
+    /// Tokens made alone from what [root] was made from, with nothing kept: what a scope read before any were kept.
+    Tokens alone(Tokens root) => Tokens.root(root.sheet, attrs: root.attrs, reducedMotion: root.reducedMotion, css: root.css, typography: root.typography);
+
+    /// One person for each of the twelve colours.
+    List<Person> onePerHue() {
+      final found = <String, Person>{};
+      for (final p in people(400)) {
+        found.putIfAbsent(hueFor(p.address), () => p);
+      }
+      expect(found.keys.toSet(), hues.toSet());
+      return [for (final hue in hues) found[hue]!];
+    }
+
+    testWidgets('every colour of face is drawn in its own colours, light and dark', (tester) async {
+      final sheet = await loadSheet(tester);
+      final crowd = onePerHue();
+      final seen = <String, Set<Color>>{};
+      for (final theme in ['light', 'dark']) {
+        // Two of each, so the second of a colour is drawn from the scope the first one made.
+        final root = await pumpThemed(tester, sheet, all([for (final p in [...crowd, ...crowd]) Avatar(people: [p], presence: false)]), theme: theme);
+        for (var i = 0; i < crowd.length * 2; i++) {
+          final hue = hues[i % hues.length];
+          final scope = alone(root).child(attrs: {'hue': hue});
+          final face = drawnFace(tester, find.byType(Avatar).at(i));
+          expect(face.ink, scope.colorOf(hueInk), reason: '$hue, $theme');
+          expect(face.wash, scope.colorOf(hueWash), reason: '$hue, $theme');
+          (seen[theme] ??= {}).add(face.ink!);
+        }
+      }
+      // Twelve inks on each side, and none of the dark side's on the light one: the theme changed, and every face
+      // with it.
+      expect(seen['light'], hasLength(hues.length));
+      expect(seen['dark'], hasLength(hues.length));
+      expect(seen['light']!.intersection(seen['dark']!), isEmpty);
+      // settings.css's own: slate is #4a5a70 on a light page and #8fa3bf on a dark one.
+      expect(seen['light']!.map((c) => c.toARGB32()), contains(0xFF4A5A70));
+      expect(seen['dark']!.map((c) => c.toARGB32()), contains(0xFF8FA3BF));
+    });
+
+    testWidgets('a face that becomes another person is drawn in that person\'s colour', (tester) async {
+      final sheet = await loadSheet(tester);
+      final crowd = onePerHue();
+      final who = ValueNotifier(crowd[0]);
+      addTearDown(who.dispose);
+      final root = await pumpThemed(tester, sheet, ValueListenableBuilder<Person>(valueListenable: who, builder: (context, p, _) => Center(child: Avatar(people: [p], presence: false))));
+      for (final (i, p) in crowd.indexed) {
+        who.value = p;
+        await tester.pump();
+        expect(drawnFace(tester, find.byType(Avatar)).ink, alone(root).child(attrs: {'hue': hues[i]}).colorOf(hueInk), reason: hues[i]);
+      }
+      // And back to the first, whose scope was kept all the while.
+      who.value = crowd[0];
+      await tester.pump();
+      expect(drawnFace(tester, find.byType(Avatar)).ink, alone(root).child(attrs: {'hue': hues[0]}).colorOf(hueInk));
+    });
+
+    testWidgets('scopes that differ are different scopes', (tester) async {
+      final sheet = await loadSheet(tester);
+      final root = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'});
+      final blue = root.child(attrs: {'hue': 'blue'});
+      expect(root.child(attrs: {'hue': 'rose'}), isNot(same(blue)));
+      expect(settingsHue(root.child(attrs: {'hue': 'rose'})), isNot(settingsHue(blue)));
+      for (final hue in hues) {
+        expect(settingsHue(root.child(attrs: {'hue': hue})), settingsHue(alone(root).child(attrs: {'hue': hue})), reason: hue);
+      }
+      // Nothing of its own is still an element of its own, not the page.
+      expect(root.child(), isNot(same(root)));
+      expect(root.child().parent, same(root));
+      expect(root.child(), same(root.child()));
+      // A class is not an attribute of the same name, and neither is the other's value.
+      final asClass = root.child(classes: {'hue'}), asAttr = root.child(attrs: {'hue': ''});
+      expect(asClass, isNot(same(asAttr)));
+      expect(asClass.classes, contains('hue'));
+      expect(asAttr.attrs['hue'], '');
+      expect(root.child(attrs: {'hue': 'blue'}, classes: {'app-side'}), isNot(same(blue)));
+      expect(root.child(attrs: {'hue': 'blue'}, classes: {'app-side'}).classes, contains('app-side'));
+      // The order they are written in is not a difference.
+      expect(root.child(attrs: {'hue': 'blue', 'kind': 'x'}), same(root.child(attrs: {'kind': 'x', 'hue': 'blue'})));
+      expect(root.child(classes: {'app-side', 'app-rail'}), same(root.child(classes: {'app-rail', 'app-side'})));
+      // Words that could be read two ways are never read as each other.
+      final joined = root.child(attrs: {'hue': 'blue\u0001kind\u0001x'});
+      expect(joined.attrs, {...root.attrs, 'hue': 'blue\u0001kind\u0001x'});
+      expect(joined, isNot(same(root.child(attrs: {'hue': 'blue', 'kind': 'x'}))));
+      expect(root.child(classes: {'a\u0002b'}).classes, {'a\u0002b'});
+      // A scope under a scope is kept by the scope it is under.
+      expect(blue.child(classes: {'app-side'}), same(blue.child(classes: {'app-side'})));
+      expect(blue.child(classes: {'app-side'}), isNot(same(root.child(classes: {'app-side'}))));
+      expect(blue.child(classes: {'app-side'}).attrs['hue'], 'blue');
+      // The map a caller passes is its own to change afterwards.
+      final mine = {'hue': 'green'};
+      final green = root.child(attrs: mine);
+      mine['hue'] = 'rose';
+      expect(green.attrs['hue'], 'green');
+      expect(root.child(attrs: mine).attrs['hue'], 'rose');
+      expect(root.child(attrs: {'hue': 'green'}), same(green));
+    });
+
+    testWidgets('no more are kept than a few hundred, whatever values an app writes', (tester) async {
+      final sheet = await loadSheet(tester);
+      final root = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'});
+      final first = root.child(attrs: {'hue': 'blue'});
+      for (var i = 0; i < 300; i++) {
+        final scope = root.child(attrs: {'hue': 'made-up-$i'});
+        expect(scope.attrs['hue'], 'made-up-$i');
+      }
+      // Let go with the rest, and made again when asked for: the same colour as ever.
+      final again = root.child(attrs: {'hue': 'blue'});
+      expect(again, isNot(same(first)));
+      expect(settingsHue(again), settingsHue(first));
+      expect(root.child(attrs: {'hue': 'blue'}), same(again));
+    });
+
+    test('rules given to the sheet after a scope was kept are in the next scope asked for', () {
+      final sheet = TokenSheet.parse('''
+        :root { --ink: #000000; }
+        [data-hue='blue'] { --hue: #0000ff; }
+      ''');
+      final root = Tokens.root(sheet);
+      final before = root.child(attrs: {'hue': 'blue'});
+      expect(before.colorOf('var(--hue, var(--ink))').toARGB32(), 0xFF0000FF);
+      expect(before.raw('late'), isNull);
+      appendTokenRules(sheet, TokenSheet.parse("[data-hue='blue'] { --hue: #00ff00; --late: 1px; }").rules);
+      final after = root.child(attrs: {'hue': 'blue'});
+      expect(after, isNot(same(before)));
+      expect(after.raw('late'), '1px');
+      expect(after.colorOf('var(--hue, var(--ink))').toARGB32(), 0xFF00FF00);
+      expect(root.child(attrs: {'hue': 'blue'}), same(after));
     });
   });
 

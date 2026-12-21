@@ -107,8 +107,54 @@ class Tokens {
   final Map<String, String?> _computed = {};
   final Map<String, Object?> _typed = {};
 
-  /// An element inside this one with [classes] or [attrs] of its own.
+  /// The scopes [child] has made so far, by what each brought of its own ([_scopeKey]), and how many rules the sheet
+  /// had when they were made. A scope is a pass over every rule of the sheet and starts with nothing remembered, and
+  /// an app mounts the same few over and over (a face in one of twelve colours for every row of a list), so an equal
+  /// one is handed back: it is the same answers either way, and what one face read the next finds kept. They go
+  /// with these tokens (another theme or size is other tokens, with none kept), when the sheet is given more rules
+  /// (an app's own, appended in place), and all at once past [_mostScopes], since an app may write a value itself.
+  /// A local addition (VENDORED.md).
+  final Map<String, Tokens> _scopes = <String, Tokens>{};
+  int _scopesRules = -1;
+  static const int _mostScopes = 256;
+
+  /// What tells one scope from another, written so that no two are told alike: its own attributes by name, then its
+  /// own classes, each in order. Null where a word of it holds one of the marks that part them, which no stylesheet
+  /// can ask for: such a scope is made each time, as all were.
+  static String? _scopeKey(Map<String, String> attrs, Set<String> classes) {
+    const part = '\u0001', cut = '\u0002';
+    bool plain(String word) => !word.contains(part) && !word.contains(cut);
+    final out = StringBuffer();
+    final names = attrs.length < 2 ? attrs.keys : (attrs.keys.toList()..sort());
+    for (final name in names) {
+      final value = attrs[name]!;
+      if (!plain(name) || !plain(value)) return null;
+      out..write(name)..write(part)..write(value)..write(part);
+    }
+    out.write(cut);
+    for (final name in classes.length < 2 ? classes : (classes.toList()..sort())) {
+      if (!plain(name)) return null;
+      out..write(name)..write(part);
+    }
+    return out.toString();
+  }
+
+  /// An element inside this one with [classes] or [attrs] of its own. The same one for the same two, for as long as
+  /// these tokens stand and the sheet keeps its rules ([_scopes]).
   Tokens child({Map<String, String> attrs = const {}, Set<String> classes = const {}}) {
+    if (_scopesRules != _sheet.rules.length) {
+      _scopes.clear();
+      _scopesRules = _sheet.rules.length;
+    }
+    final key = _scopeKey(attrs, classes);
+    if (key == null) return _scope(attrs, classes);
+    final had = _scopes[key];
+    if (had != null) return had;
+    if (_scopes.length >= _mostScopes) _scopes.clear();
+    return _scopes[key] = _scope(attrs, classes);
+  }
+
+  Tokens _scope(Map<String, String> attrs, Set<String> classes) {
     return Tokens._(
       _sheet,
       this,
