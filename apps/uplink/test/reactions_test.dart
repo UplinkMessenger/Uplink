@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/reactions.dart';
+import 'package:ghost_messaging/chat/reactions.dart';
 import 'package:ghost_messaging/sms.dart';
 
 Message _m(int id, String body, {bool out = false, String from = '+15550001111', int minute = 0, bool picture = false}) => Message(

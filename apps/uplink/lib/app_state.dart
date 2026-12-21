@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:uplink_voice/voice_settings.dart' show VoiceChoices;
 
-import 'looks.dart';
+import 'appearance/looks.dart';
 import 'sms.dart';
 import 'store_build.dart';
 
@@ -25,7 +25,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
     try {
       _prefs.addAll(await Sms.instance.prefs());
     } catch (_) {}
-    // A look that has been taken out of the app is Uplink from here on (lib/looks.dart).
+    // A look that has been taken out of the app is Uplink from here on (lib/appearance/looks.dart).
     Look.settle(this);
   }
 
@@ -103,7 +103,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   String get bubble => choice('bubble', look == Look.orbit ? 'theme' : 'white');
   void setBubble(String v) => set('bubble', v);
 
-  /// The look of the whole app (lib/looks.dart).
+  /// The look of the whole app (lib/appearance/looks.dart).
   Look get look => Look.of(this);
 
   /// Choosing a look makes your bubbles the look's own ('theme'); going back to Uplink puts back the colour they had
@@ -159,7 +159,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   double get textScale => 1.0;
 
   /// The face everything is drawn in: 'default', each look's own, or 'readable', Atkinson Hyperlegible Next, for
-  /// anyone who finds letters hard to tell apart (GMFB-41; lib/looks.dart stamps it).
+  /// anyone who finds letters hard to tell apart (GMFB-41; lib/appearance/looks.dart stamps it).
   String get font => choice('font', 'default');
   void setFont(String v) => set('font', v);
 
@@ -174,7 +174,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   /// One to three emoji alone are drawn large.
   bool get bigEmoji => flag('big_emoji');
 
-  /// Reaction texts are hung on their messages (lib/reactions.dart); off shows every text as it came.
+  /// Reaction texts are hung on their messages (lib/chat/reactions.dart); off shows every text as it came.
   bool get foldReactions => flag('fold_reactions');
 
   /// The keyboard's Enter sends, where it otherwise starts a new line.

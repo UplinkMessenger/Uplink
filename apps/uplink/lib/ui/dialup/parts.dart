@@ -9,7 +9,7 @@ import '../../packs/pack_paint.dart';
 import 'bevel.dart';
 import 'retro_button.dart';
 
-/// The smaller pieces Dial-Up's layout is made of (lib/looks.dart): what the app's own widgets turn into while
+/// The smaller pieces Dial-Up's layout is made of (lib/appearance/looks.dart): what the app's own widgets turn into while
 /// [isDialup] (lib/ui/common.dart's GhostPage, IconTap and Avatar, the composer, the navigation, the list).
 
 /// What stands on a title bar's band: the page's ink, and the words and icons drawn in it, are the band's white, so a

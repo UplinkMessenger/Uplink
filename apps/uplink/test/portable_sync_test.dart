@@ -7,7 +7,7 @@ import 'package:ghost_messaging/ui/synced_draft.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart';
-import 'package:ghost_messaging/snooze.dart';
+import 'package:ghost_messaging/chat/snooze.dart';
 
 import 'support/list_harness.dart';
 

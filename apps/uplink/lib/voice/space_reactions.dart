@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../reactions.dart' show isEmojiRun;
+import '../chat/reactions.dart' show isEmojiRun;
 
 /// Reactions to messages in a space's or a circle's chat: who put which emoji on which message, as the room said it.
 ///

@@ -17,7 +17,7 @@ import 'package:ghost_messaging/invites/pending_invites.dart';
 import 'package:ghost_messaging/invites/text_invites.dart';
 import 'package:ghost_messaging/kit/semantic_colors.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';

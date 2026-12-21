@@ -32,7 +32,9 @@ Shared controls live in [lib/ui/common/](../apps/uplink/lib/ui/common/). Screens
 a dependency on unrelated screens. The [icon exports](../apps/uplink/lib/art/app_icon.dart) and
 [settings kit](../apps/uplink/lib/kit/settings_kit.dart) follow the same pattern.
 
-Related features have their own entry points for [emoji](../apps/uplink/lib/emoji/emoji.dart),
+The [chat module](../apps/uplink/lib/chat/chat.dart) groups conversation state, replies, mentions, scheduling and reactions. The [appearance module](../apps/uplink/lib/appearance/appearance.dart) groups themes, colors, custom CSS and backgrounds. Import the barrel from screens that use several components. Inside either module, import the files you need directly. The [source guards](../apps/uplink/test/source_guards_test.dart) check that these modules stay independent of screens.
+
+Other features have entry points for [emoji](../apps/uplink/lib/emoji/emoji.dart),
 [chat topics](../apps/uplink/lib/topics/topics.dart) and [summaries](../apps/uplink/lib/tldr.dart).
 
 ## Website

@@ -165,7 +165,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['my files has'], Lucide.folderOpen),
   (['text is 5% larger'], Lucide.text),
   (['new transitions follow'], Lucide.feather),
-  // 0.13.73: the app lock's second step (lib/app_lock), reactions you give most (lib/reaction_usage.dart), chat links on computers, Deafen on Windows.
+  // 0.13.73: the app lock's second step (lib/app_lock), reactions you give most (lib/chat/reaction_usage.dart), chat links on computers, Deafen on Windows.
   (['a second step for the app lock'], Lucide.keyRound),
   (['your reactions first'], LucideMore.smile),
   (['same person on computers'], Lucide.users),
@@ -299,7 +299,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['claude on the right computer'], Lucide.laptop),
   (['android status bar'], Lucide.smartphone),
   // 0.13.54: the profile panel (lib/ui/profile_bubble.dart), rail folders (lib/ui/rail_folders.dart), Discord servers
-  // chosen and muted (lib/inbox/workspaces.dart), the typing quill (lib/typing.dart), TL;DR's summarizing card
+  // chosen and muted (lib/inbox/workspaces.dart), the typing quill (lib/chat/typing.dart), TL;DR's summarizing card
   // (lib/ui/tldr/tldr_dashboard.dart), the Claude chat pinned (lib/claude/claude_network.dart), friend requests counted
   // (lib/friends/buddies.dart) and Stardust from Uplink's relay (lib/me/me.dart).
   (['profile panel'], Lucide.circleUser),

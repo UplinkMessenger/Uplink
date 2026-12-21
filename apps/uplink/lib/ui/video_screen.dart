@@ -10,7 +10,7 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../backgrounds.dart' show strongFill;
+import '../appearance/backgrounds.dart' show strongFill;
 import '../files/file_platform.dart';
 import '../files/received_file.dart' show markFromInternet;
 import '../files/file_stream.dart' show StreamedMedia;

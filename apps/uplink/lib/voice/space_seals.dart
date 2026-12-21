@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../mentions.dart';
+import '../chat/mentions.dart';
 import '../net/crypto.dart';
 import 'p256_check.dart';
 import 'seal_check.dart';

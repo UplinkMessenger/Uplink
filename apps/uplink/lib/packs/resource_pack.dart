@@ -12,7 +12,7 @@ import '../desktop/store.dart' show DeskStore;
 import '../platform_info.dart';
 import '../store_build.dart';
 
-/// Resource packs for the look Runestone (lib/looks.dart).
+/// Resource packs for the look Runestone (lib/appearance/looks.dart).
 ///
 /// The game the look is modelled on has a hub of packs its players draw for its interface: each a folder of small
 /// pictures under fixed names (`chatbox/button.png`, `dialog/background.png`), one branch a pack of
@@ -235,7 +235,7 @@ class ResourcePack {
   }
 
   /// The look's flat colours as this pack's pictures have them: rules laid over the stylesheets after Runestone's own
-  /// (lib/accent.dart), so a page behind a window is the window's colour, a row in a well the well's, and what is
+  /// (lib/appearance/accent.dart), so a page behind a window is the window's colour, a row in a well the well's, and what is
   /// written on the parchment reads on this pack's parchment, light or dark.
   String get css {
     String hex(ui.Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/effects.dart';
-import 'package:ghost_messaging/reactions.dart';
+import 'package:ghost_messaging/chat/reactions.dart';
 import 'package:ghost_messaging/sms.dart';
 
 Message _m(String body, {bool picture = false}) => Message(

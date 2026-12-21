@@ -9,7 +9,7 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../backgrounds.dart' show lookCorner;
+import '../appearance/backgrounds.dart' show lookCorner;
 import '../kit/settings_type.dart';
 import '../notion/notion.dart';
 import '../plugins/notion.dart';

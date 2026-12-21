@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'reactions.dart' show isEmojiRun;
+import 'chat/reactions.dart' show isEmojiRun;
 
 /// The effects a message can set off over the conversation.
 ///
@@ -86,7 +86,7 @@ const _emoji = <ScreenEffect, List<String>>{
 /// The emoji that is a screen effect when it is a REACTION to a message. It goes as any reaction does,
 /// `Reacted 🎈 to “See you at 7”`, which every phone can read and Google's and Samsung's apps show as a reaction;
 /// this app hangs it on the message as a chip and plays the effect over the conversation, here and on the other
-/// phone. None of them is among the reactions offered on a long press (lib/reactions.dart), so a plain heart or
+/// phone. None of them is among the reactions offered on a long press (lib/chat/reactions.dart), so a plain heart or
 /// 🎉 stays a plain reaction.
 const effectReactionEmoji = <ScreenEffect, String>{
   ScreenEffect.balloons: '🎈',

@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/backgrounds.dart';
+import 'package:ghost_messaging/appearance/backgrounds.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/plugins/settings.dart' show pluginPagesGroup;
 import 'package:ghost_messaging/sms.dart';

@@ -15,7 +15,7 @@ import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/me.dart';
-import 'package:ghost_messaging/accent.dart';
+import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
@@ -79,7 +79,7 @@ import 'package:ghost_messaging/ui/space_designs/space_design.dart' show SpaceCa
 import 'package:ghost_messaging/ui/sticker_picker.dart';
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/ui/video.dart' show shrunkNote;
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/fake_friends.dart';

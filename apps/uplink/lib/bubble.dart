@@ -4,10 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import 'accent.dart';
+import 'appearance/accent.dart';
 import 'app_state.dart';
 import 'app_lock/app_lock.dart';
-import 'backgrounds.dart';
+import 'appearance/backgrounds.dart';
 import 'kit/settings_css.dart';
 import 'kit/settings_type.dart' show pageText;
 import 'main.dart' show GhostMessagingApp;

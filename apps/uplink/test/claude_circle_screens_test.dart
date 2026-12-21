@@ -8,7 +8,7 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/claude.dart';
 import 'package:ghost_messaging/circles/claude_fix.dart';
 import 'package:ghost_messaging/ui/claude_ui.dart' show ClaudeFixScreen;
-import 'package:ghost_messaging/mentions.dart';
+import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/forward_secrecy.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';

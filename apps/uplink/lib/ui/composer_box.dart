@@ -14,7 +14,7 @@ import 'composer_effects.dart';
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
-import '../backgrounds.dart' show lookCorner, lookRim;
+import '../appearance/backgrounds.dart' show lookCorner, lookRim;
 import 'dialup/dialup.dart';
 import '../art/app_icon.dart';
 import 'common.dart' show Choice, editingMenu, RightClick, MenuTarget, showChoices, IconTap;

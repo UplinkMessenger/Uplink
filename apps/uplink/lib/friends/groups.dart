@@ -10,7 +10,7 @@ import '../net/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
 import '../sounds.dart';
-import '../typing.dart';
+import '../chat/typing.dart';
 import 'friends.dart';
 
 /// One member of a group: who they are to the routes ([id], the name of their [key]), the number the group lists them
@@ -444,7 +444,7 @@ class Groups extends ChangeNotifier {
   // --- what goes ------------------------------------------------------------------------------------------------------
 
   /// Tells the members of group [id] who are using the app now that this device is typing there ([on]) or stopped
-  /// (lib/typing.dart): no answer asked, nothing kept, nobody away sent it (Friends.hereNow says why).
+  /// (lib/chat/typing.dart): no answer asked, nothing kept, nobody away sent it (Friends.hereNow says why).
   Future<void> sendTyping(String id, bool on) async {
     final g = _by[id];
     if (!_started || g == null || g.gone || !_port.internet) return;
@@ -506,7 +506,7 @@ class Groups extends ChangeNotifier {
         case 'leave':
           await _left(id, r.peer.id);
         case 'typing':
-          // A member typing (lib/typing.dart): shown in the group's chat.
+          // A member typing (lib/chat/typing.dart): shown in the group's chat.
           final g = _by[id];
           if (g != null && !g.gone && g.member(r.peer.id) != null) Typing.instance.heard(Typing.groupChat(id), r.peer.id, on: r.envelope.body['on'] == true, at: r.envelope.at);
       }

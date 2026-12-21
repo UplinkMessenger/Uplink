@@ -9,7 +9,7 @@ import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart';
 import '../sms.dart';
-import '../snooze.dart';
+import '../chat/snooze.dart';
 import '../summaries.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/recorder.dart' show CallRecorder;

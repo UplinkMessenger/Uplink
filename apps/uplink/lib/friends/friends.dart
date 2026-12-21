@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
-import '../notes_to_self.dart';
+import '../chat/notes_to_self.dart';
 import '../account/account.dart' show Account;
 import '../account/strangers.dart';
 import '../app_state.dart';
@@ -18,7 +18,7 @@ import '../net/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
 import '../sounds.dart';
-import '../typing.dart';
+import '../chat/typing.dart';
 import 'buddies.dart' show Buddies;
 import 'own_devices.dart';
 
@@ -604,7 +604,7 @@ class Friends extends ChangeNotifier {
     }
     if (!r.sealed) return;
     final kind = r.envelope.kind;
-    // A friend typing (lib/typing.dart): shown in their chat; from anyone else, passed over without a word.
+    // A friend typing (lib/chat/typing.dart): shown in their chat; from anyone else, passed over without a word.
     if (kind == 'typing') {
       final who = _whose(r.peer.id);
       if (who != null) Typing.instance.heard(Typing.friendChat(who.address), r.peer.id, on: r.envelope.body['on'] == true, at: r.envelope.at);
@@ -747,7 +747,7 @@ class Friends extends ChangeNotifier {
     unawaited(_copy(address, e.id, words, kept ?? e.at, out: false, fresh: true));
   }
 
-  /// Words (or a card of files) written in Notes to self (lib/notes_to_self.dart): kept here as yours, and on to this
+  /// Words (or a card of files) written in Notes to self (lib/chat/notes_to_self.dart): kept here as yours, and on to this
   /// account's other devices as every message with a friend by username is ([_copy]), without the internet too, where
   /// they go once it is back (the history and the catching up a device asks for). False before the friends are started.
   Future<bool> _note(String words) async {
@@ -2399,7 +2399,7 @@ class Friends extends ChangeNotifier {
   /// would be held for them by the relay, and wake their phone. A test puts its own here.
   static bool Function(String id) hereNow = (id) => Net.instance.presenceOfId(id)?.online ?? false;
 
-  /// Tells a friend this device is typing to them ([on]) or stopped (lib/typing.dart): no answer asked, nothing kept,
+  /// Tells a friend this device is typing to them ([on]) or stopped (lib/chat/typing.dart): no answer asked, nothing kept,
   /// nothing at all where they aren't using the app now or no route that costs nothing is up.
   Future<void> sendTyping(String address, bool on) async {
     if (!_started || !isFriend(address) || !_port.internet) return;

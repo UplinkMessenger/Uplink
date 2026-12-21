@@ -15,12 +15,12 @@ import '../app_seen.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/pixel_emoji.dart';
-import '../backgrounds.dart';
-import '../composer_handoff.dart';
-import '../dm_reply.dart';
+import '../appearance/backgrounds.dart';
+import '../chat/composer_handoff.dart';
+import '../chat/dm_reply.dart';
 import '../drop/host.dart';
 import '../drop/screen.dart';
-import '../edits.dart';
+import '../chat/edits.dart';
 import '../effects.dart';
 import '../files/file_platform.dart';
 import '../files/files_store.dart';
@@ -36,20 +36,20 @@ import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../links.dart';
 import '../me/me.dart' show Me;
-import '../mentions.dart';
-import '../message_format.dart';
+import '../chat/mentions.dart';
+import '../chat/message_format.dart';
 import '../net/moves.dart';
 import '../net/net.dart' show Net;
-import '../notes_to_self.dart';
+import '../chat/notes_to_self.dart';
 import '../platform_info.dart';
 import '../plugins/conversation.dart';
 import '../plugins/plugin.dart' show MessageFacts;
-import '../reaction_usage.dart';
-import '../reactions.dart';
+import '../chat/reaction_usage.dart';
+import '../chat/reactions.dart';
 import '../safety/abuse_report.dart' show ReportedMessage, withContext;
-import '../scheduled.dart' show ScheduleTarget;
+import '../chat/scheduled.dart' show ScheduleTarget;
 import '../sms.dart';
-import '../snooze.dart';
+import '../chat/snooze.dart';
 import '../souls/souls_send.dart' show SoulsCard;
 import '../sounds.dart';
 import '../standalone/chats.dart' show UsernameChats;
@@ -59,7 +59,7 @@ import '../stardust/tips.dart';
 import '../stickers.dart';
 import '../store_build.dart';
 import '../topics/topics.dart';
-import '../typing.dart';
+import '../chat/typing.dart';
 import '../vault/host.dart';
 import '../vault/vault_screen.dart';
 import '../voice/channels.dart';
@@ -264,7 +264,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   TextEditingValue _draftBeforeEdit = TextEditingValue.empty;
 
   /// The message the next one answers (GMFB-93), shown over the box, or null: what is sent quotes its start
-  /// (lib/dm_reply.dart).
+  /// (lib/chat/dm_reply.dart).
   Message? _replying;
 
   /// The layer effects play on, and the newest message seen, so only one that arrives while this is open plays.
@@ -299,7 +299,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   String? _groupId;
   bool get _isGhost => _ghost != null || _groupId != null;
 
-  /// This conversation as lib/typing.dart keys it: a group of friends, or one friend; null for anything else (a text to
+  /// This conversation as lib/chat/typing.dart keys it: a group of friends, or one friend; null for anything else (a text to
   /// a number, a group text), where nobody's typing is told.
   String? get _typingChat {
     final g = _ghost?.id ?? _groupId;
@@ -334,7 +334,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   bool get _flatChat => _byName || _isGhost;
   bool _asLine(Message m) => _flatChat || m.kind == 'net' || m.via == 'net' || (m.kind == 'pending' && _friendId != null);
 
-  /// Notes to self (GMFB-88, lib/notes_to_self.dart): words, pictures and files, kept and on your other devices.
+  /// Notes to self (GMFB-88, lib/chat/notes_to_self.dart): words, pictures and files, kept and on your other devices.
   bool get _notes => _people.length == 1 && isNotes(_people.first.address);
 
   /// Why nothing can be written here, where nothing can: a group this phone has left, or one seen from a computer.
@@ -402,7 +402,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // Opened from a snoozed message's notification (lib/main.dart): that message, once the messages are read.
     _showOnLoad = widget.showMessage ?? Snoozed.instance.takeShow(Snoozed.text(widget.thread));
     Snoozed.instance.showRequests.addListener(_revealRequested);
-    // A reply pressed on a TL;DR card (lib/composer_handoff.dart): written in, to send or change.
+    // A reply pressed on a TL;DR card (lib/chat/composer_handoff.dart): written in, to send or change.
     final handed = widget.showMessage == null ? ComposerHandoff.take('text:${widget.thread}') : null;
     if (handed != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _writeIn(handed) : null);
     _load(markRead: AppSeen.inFront);
@@ -432,7 +432,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _text.addListener(() {
       // The composer draws itself again as the words change (it listens to them): the messages above are not
       // redrawn for a keystroke.
-      // Told as typing to a friend, or a group of friends (lib/typing.dart), but not while a sent one is changed.
+      // Told as typing to a friend, or a group of friends (lib/chat/typing.dart), but not while a sent one is changed.
       if (!_restoringDraft) _typingOut.changed(_editing == null ? _text.text : '');
       // What is typed and not sent is kept for this conversation, a moment after the typing stops.
       if (_editing != null || widget.validateDraft != null) return;
@@ -658,7 +658,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
   }
 
-  /// Shows the message under [key] (lib/snooze.dart): scrolled to, and lit for a moment.
+  /// Shows the message under [key] (lib/chat/snooze.dart): scrolled to, and lit for a moment.
   void _showMessage(String key) {
     if (!_folded.messages.any((m) => m.key == key)) {
       toast(context, 'That message isn\'t here any more');
@@ -1159,7 +1159,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// Sends [emoji] as your reaction to [m], or takes it off if it is already yours: a text the other phone turns
-  /// back into a reaction (lib/reactions.dart).
+  /// back into a reaction (lib/chat/reactions.dart).
   Future<void> _react(Message m, String emoji) async {
     final mine = (_folded.reactions[m.key] ?? const <Reaction>[]).any((r) => r.by.isEmpty && r.emoji == emoji);
     // Counted, so the reactions given most are offered first (GMFB-175); taking one off is not.
@@ -2707,7 +2707,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             );
             return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               EmojiSuggestions(suggester: _shortcodes),
-              // Who is typing here (lib/typing.dart): a friend, or members of a group of friends.
+              // Who is typing here (lib/chat/typing.dart): a friend, or members of a group of friends.
               if (_typingChat case final chat? when !editing) TypingLine(chat: chat, nameOf: _typistName),
               if (!editing) ScheduledStrip(to: _scheduleTarget),
               ComposerBox(asksFeedback: true, field: field, typing: typing, plus: buttons.plus, ends: buttons.ends, below: buttons.below),
@@ -2904,7 +2904,7 @@ class _Bubble extends StatelessWidget {
   final bool concealed;
   final VoidCallback? onReveal;
 
-  /// The conversation has a background (lib/backgrounds.dart), and one the small words need a pill on.
+  /// The conversation has a background (lib/appearance/backgrounds.dart), and one the small words need a pill on.
   final bool onBackground;
   final bool busy;
 
@@ -3472,7 +3472,7 @@ class _Sticker extends StatelessWidget {
 /// A message's words with its links underlined, and a press on one opening it in the browser (lib/links.dart).
 /// A long press is still the message's own, wherever it lands.
 ///
-/// And drawn with the formatting written into them (GMFB-35, lib/message_format.dart): bold, italic, strike, code and
+/// And drawn with the formatting written into them (GMFB-35, lib/chat/message_format.dart): bold, italic, strike, code and
 /// blocks of it, quotes behind a bar, and spoilers as a block of ink until pressed. The markers are not drawn; links
 /// and mentions work inside formatting as outside it, and nothing in code is a link. A list's items ("- ", "1. ")
 /// each have their bullet or number at the left and their lines hanging beside it.
@@ -3482,7 +3482,7 @@ class LinkedText extends StatefulWidget {
   final Color ink;
   final TextStyle style;
 
-  /// The "@Name"s in [text] that mean someone (lib/mentions.dart), drawn in [mentionStyle] and pressed for
+  /// The "@Name"s in [text] that mean someone (lib/chat/mentions.dart), drawn in [mentionStyle] and pressed for
   /// [onMention]. A link inside one is part of the mention.
   final List<Mention> mentions;
   final TextStyle? mentionStyle;

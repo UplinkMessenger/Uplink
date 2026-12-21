@@ -49,7 +49,7 @@ import 'space_invite.dart';
 import 'screen_share.dart';
 import 'tile_grid.dart';
 import '../kit/semantic_colors.dart';
-import '../backgrounds.dart' show strongFill;
+import '../appearance/backgrounds.dart' show strongFill;
 import '../l10n/words.dart';
 
 /// Voice channels: each channel with who is in it, a press to hop in, and,

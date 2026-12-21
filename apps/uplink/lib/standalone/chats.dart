@@ -1,6 +1,6 @@
-import '../dm_reply.dart';
+import '../chat/dm_reply.dart';
 import '../l10n/words.dart';
-import '../notes_to_self.dart';
+import '../chat/notes_to_self.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -627,7 +627,7 @@ class UsernameChats {
   /// Only conversations with a friend of the account signed in now ([buddyAt]): a plain sign-out keeps the
   /// conversations on a device of its own, and they are never handed to whoever signs in next (review of GMFB-53).
   /// And Notes to self, where this device keeps them ([notes]): a conversation of the account's like the rest
-  /// (lib/notes_to_self.dart), which was in no handover. Lines about calls and messages that never went are left out,
+  /// (lib/chat/notes_to_self.dart), which was in no handover. Lines about calls and messages that never went are left out,
   /// and take no place among the [most]; a conversation with nothing left in it is left out too.
   ///
   /// [keptSince] and [keptBefore], for a device catching up (Friends.sinceAsk): only what this device kept at or after

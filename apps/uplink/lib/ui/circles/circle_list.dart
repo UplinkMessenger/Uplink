@@ -3,7 +3,7 @@
 /// it (who is talking, how many files, the newest message), its unread count, and New space at the foot.
 ///
 /// It is the circle's sidebar on a computer and an unfolded Fold, and the whole page on a phone, where a space opens
-/// over it ([CircleView.wide] says which). It draws in every look (lib/looks.dart), Dial-Up's bevels among them, light
+/// over it ([CircleView.wide] says which). It draws in every look (lib/appearance/looks.dart), Dial-Up's bevels among them, light
 /// and dark, through the app's tokens.
 library;
 

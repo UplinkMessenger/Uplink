@@ -12,7 +12,7 @@ import 'package:ghost_messaging/circles/claude_notion.dart';
 import 'package:ghost_messaging/circles/claude_voice.dart';
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/notion/notion.dart';
-import 'package:ghost_messaging/mentions.dart';
+import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/forward_secrecy.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';

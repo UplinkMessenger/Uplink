@@ -3,12 +3,10 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../backgrounds.dart';
-import '../custom_theme.dart';
+import '../appearance/appearance.dart';
 import '../kit/graphite.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
-import '../looks.dart';
 
 /// A one-tap selection in Appearance. The previews use the same stylesheet as
 /// the app, including the separate rail and sidebar scopes of a wide window.

@@ -16,7 +16,7 @@ import 'package:glacier/glacier.dart';
 import '../media_menu.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../backgrounds.dart' show strongFill;
+import '../../appearance/backgrounds.dart' show strongFill;
 import '../../files/file_platform.dart';
 import '../../files/files_store.dart';
 import '../../files/media_inside.dart' show NotPlayable;

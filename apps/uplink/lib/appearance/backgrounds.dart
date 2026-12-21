@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import 'app_state.dart';
-import 'art/app_icon.dart';
+import '../app_state.dart';
+import '../art/app_icon.dart';
 import 'looks.dart';
-import 'sms.dart';
-import 'kit/graphite.dart';
-import 'kit/picture_decode.dart';
+import '../sms.dart';
+import '../kit/graphite.dart';
+import '../kit/picture_decode.dart';
 
 /// What is drawn behind a conversation's messages. One for every chat (the `chat_bg` choice) and one a conversation
 /// may have of its own
@@ -236,7 +236,7 @@ class BubbleColor {
 
 /// The colours offered, in the order shown. The id is what is kept as the choice.
 const bubbleColors = <BubbleColor>[
-  // The look's own (lib/looks.dart): its rules' --app-bubble-mine, offered only while a look other than Uplink is
+  // The look's own (lib/appearance/looks.dart): its rules' --app-bubble-mine, offered only while a look other than Uplink is
   // chosen. Ghost Keyboard does not know it; it is told the look's nearest colour instead (AccentSync.kt).
   BubbleColor('theme', 'Theme'),
   BubbleColor('ghost', 'Uplink'),

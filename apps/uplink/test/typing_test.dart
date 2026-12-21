@@ -5,12 +5,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart' show GlacierContext;
-import 'package:ghost_messaging/typing.dart';
+import 'package:ghost_messaging/chat/typing.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 
 import 'support/space_call_harness.dart';
 
-// Who is typing (lib/typing.dart). The routes that carry it
+// Who is typing (lib/chat/typing.dart). The routes that carry it
 // are tried in friends_test (a friend's chat) and hangout_test (a space's).
 
 void main() {

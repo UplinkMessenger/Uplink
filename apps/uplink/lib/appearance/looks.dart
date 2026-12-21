@@ -1,5 +1,5 @@
-import 'art/app_icon.dart';
-import 'app_state.dart';
+import '../art/app_icon.dart';
+import '../app_state.dart';
 import 'custom_theme.dart';
 
 /// Looks for the whole app, chosen in Settings › Appearance.
@@ -51,7 +51,7 @@ enum Look {
   /// Which brightness it has: both, or only one, which it is then always drawn in whatever Theme says.
   final bool light, dark;
 
-  /// The id among Ghost Keyboard's colours (lib/backgrounds.dart's `bubbleColors`) nearest this look's own bubbles,
+  /// The id among Ghost Keyboard's colours (lib/appearance/backgrounds.dart's `bubbleColors`) nearest this look's own bubbles,
   /// told to the keyboard while your bubbles are the look's ('theme'): the keyboard knows only those ids.
   final String keyboard;
 
@@ -150,7 +150,7 @@ String? ghostPlatformOverride;
 /// where it is not the phone's own ('system'). The app (lib/main.dart, lib/desktop/main.dart) and every test that
 /// draws a screen take them from here, so a choice in AppState is all a look needs.
 ///
-/// A look of the person's own in use (lib/custom_theme.dart) stamps its own preset and brightness in place of the
+/// A look of the person's own in use (lib/appearance/custom_theme.dart) stamps its own preset and brightness in place of the
 /// look's; the Readable font (GMFB-41) stamps `data-font` over any look's own face.
 Map<String, String> ghostAttrs(AppState s, String platform) {
   platform = ghostPlatformOverride ?? platform;

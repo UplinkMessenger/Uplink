@@ -16,12 +16,12 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../games/game_activity.dart';
-import '../accent.dart';
+import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../app_lock/app_lock.dart';
 import '../app_state.dart';
 import '../kit/settings_css.dart';
-import '../looks.dart';
+import '../appearance/looks.dart';
 import '../packs/resource_pack.dart';
 import '../ui/claude_settings.dart';
 import '../ui/app_scale.dart';
@@ -515,7 +515,7 @@ class DesktopApp extends StatefulWidget {
   const DesktopApp({super.key, this.review, required this.sheet, required this.state, required this.link, required this.calls, required this.store, this.envPeers = const [], this.updates, this.accents, this.relaunch});
   final TokenSheet sheet;
 
-  /// The stylesheets with the bubble colour chosen everywhere as the accent (lib/accent.dart); [sheet] alone where
+  /// The stylesheets with the bubble colour chosen everywhere as the accent (lib/appearance/accent.dart); [sheet] alone where
   /// not given.
   final AccentSheets? accents;
   final AppState state;

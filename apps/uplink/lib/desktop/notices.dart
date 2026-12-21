@@ -9,7 +9,7 @@ import '../inbox/alerts.dart';
 import '../inbox/inbox.dart';
 import '../island_notice.dart';
 import '../l10n/words.dart';
-import '../message_format.dart';
+import '../chat/message_format.dart';
 import '../platform_info.dart';
 import '../sms.dart';
 import '../sounds.dart';

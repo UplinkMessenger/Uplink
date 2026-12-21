@@ -16,7 +16,7 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/desktop/window_size.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/kit/settings_type.dart';
-import 'package:ghost_messaging/looks.dart' show ghostAttrs;
+import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';

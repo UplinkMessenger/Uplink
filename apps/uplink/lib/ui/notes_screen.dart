@@ -1,5 +1,5 @@
 /// Notes: one Markdown note, written in Ghost.md's editor (packages/uplink_notes) and the same on every device of the
-/// account (lib/notes/notes_doc.dart). Opened where Notes to self opened as a conversation (lib/notes_to_self.dart): the
+/// account (lib/notes/notes_doc.dart). Opened where Notes to self opened as a conversation (lib/chat/notes_to_self.dart): the
 /// first time, what was written there is folded into the note; the conversation itself stays, behind the header's
 /// Earlier notes, with its pictures and files.
 library;
@@ -15,7 +15,7 @@ import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../l10n/words.dart';
 import '../notes/notes_doc.dart';
-import '../notes_to_self.dart';
+import '../chat/notes_to_self.dart';
 import '../sms.dart';
 import 'boned.dart';
 import 'common.dart';

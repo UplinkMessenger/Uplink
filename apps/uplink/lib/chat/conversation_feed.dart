@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'sms.dart';
+import '../sms.dart';
 
 /// The conversations the list shows, as they are read from wherever this device keeps them (the phone's own store, the
 /// phone a computer is paired with, an account's own chats): [items], the newest first, and how the reading stands.

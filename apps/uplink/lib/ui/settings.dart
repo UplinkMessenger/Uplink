@@ -20,7 +20,7 @@ import '../me/me.dart';
 import '../app_state.dart';
 import '../ai/qwen.dart';
 import '../summaries.dart';
-import '../backgrounds.dart' show lookCorner;
+import '../appearance/backgrounds.dart' show lookCorner;
 import '../effects.dart';
 import '../kit/fold.dart';
 import '../l10n/words.dart';

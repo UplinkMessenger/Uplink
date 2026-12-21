@@ -1,5 +1,5 @@
 /// Snoozing one message (GMFB-36, from the Uplink gap review: "Snooze a chat or message until a time; it comes back to
-/// the top with a notification"): its menu's Snooze…, with the times a conversation's has (lib/snooze.dart), and the
+/// the top with a notification"): its menu's Snooze…, with the times a conversation's has (lib/chat/snooze.dart), and the
 /// reminder pinned at the top of its conversation once it is back, which shows it.
 library;
 
@@ -11,7 +11,7 @@ import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
-import '../snooze.dart';
+import '../chat/snooze.dart';
 import 'common.dart';
 
 /// The menu's line that snoozes message [id] in the conversation kept under [chat] (Snoozed.text or Snoozed.space),

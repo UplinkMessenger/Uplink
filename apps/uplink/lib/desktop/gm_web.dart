@@ -510,7 +510,7 @@ class GmWeb extends ChangeNotifier {
         'id': id,
         'kind': 'gm',
         'address': '${from?['number'] ?? ''}',
-        // Its reactions apart from its words, drawn once with the rest (lib/reactions.dart).
+        // Its reactions apart from its words, drawn once with the rest (lib/chat/reactions.dart).
         'body': words,
         'reactions': reactions,
         'date': (m['time'] as num?)?.toInt() ?? 0,

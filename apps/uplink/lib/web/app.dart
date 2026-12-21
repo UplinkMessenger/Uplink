@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../ui/common.dart' show RightClick;
-import '../accent.dart';
+import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../app_seen.dart';
 import '../app_state.dart';
@@ -15,7 +15,7 @@ import '../emoji/emoji_sets.dart';
 import '../files/files_store.dart' show FilesStore;
 import '../keys.dart';
 import '../kit/settings_css.dart';
-import '../looks.dart';
+import '../appearance/looks.dart';
 import '../ui/app_scale.dart';
 import '../ui/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography;

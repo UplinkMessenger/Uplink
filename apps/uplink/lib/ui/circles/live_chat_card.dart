@@ -13,7 +13,7 @@ import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart' show Sms;
-import '../../snooze.dart';
+import '../../chat/snooze.dart';
 import '../../voice/channels.dart';
 import '../../voice/hangout.dart';
 import '../../voice/voice.dart';

@@ -1,4 +1,4 @@
-/// Scheduling a message from Send (lib/scheduled.dart): Send's menu, the times offered and a time of one's
+/// Scheduling a message from Send (lib/chat/scheduled.dart): Send's menu, the times offered and a time of one's
 /// own, and the strip over a conversation's composer that shows what is waiting there, with Send now and Cancel.
 library;
 
@@ -11,7 +11,7 @@ import '../art/app_icon.dart';
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
-import '../scheduled.dart';
+import '../chat/scheduled.dart';
 import 'common.dart';
 import 'computers.dart' show PairButton;
 

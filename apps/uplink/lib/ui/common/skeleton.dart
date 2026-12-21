@@ -4,7 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../backgrounds.dart' show lookCorner;
+import '../../appearance/backgrounds.dart' show lookCorner;
 import '../../l10n/words.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 

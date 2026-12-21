@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/snooze.dart';
+import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart' show CircleMembersAside;
 import 'package:ghost_messaging/ui/flat_line.dart' show FlatQuote;

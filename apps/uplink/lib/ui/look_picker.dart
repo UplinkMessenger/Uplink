@@ -2,13 +2,11 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
-import '../backgrounds.dart';
-import '../custom_theme.dart';
+import '../appearance/appearance.dart';
 import '../kit/graphite.dart';
-import '../looks.dart';
 import 'custom_theme_editor.dart';
 
-/// A look (lib/looks.dart) drawn small, in its own colours whatever the page around it is: its page, a bubble from
+/// A look (lib/appearance/looks.dart) drawn small, in its own colours whatever the page around it is: its page, a bubble from
 /// someone else and one of yours, as a conversation in that look would show them. The look's rules are laid over a
 /// theme of its own, so the preview is the look itself and not a guess at it.
 class LookPreview extends StatelessWidget {
@@ -18,7 +16,7 @@ class LookPreview extends StatelessWidget {
   /// 'light' or 'dark' for a look with both halves; the page's own where null. A look with one is always drawn in it.
   final String? theme;
 
-  /// Your bubble's colour (lib/backgrounds.dart's ids): the look's own unless said.
+  /// Your bubble's colour (lib/appearance/backgrounds.dart's ids): the look's own unless said.
   final String bubble;
   final double? width;
 
@@ -81,7 +79,7 @@ class LookPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    // A look of one's own in use (lib/custom_theme.dart) is the one ringed; none of the app's is then.
+    // A look of one's own in use (lib/appearance/custom_theme.dart) is the one ringed; none of the app's is then.
     final mine = CustomTheme.used(app);
     final own = CustomTheme.saved(app);
     final chosen = mine == null ? app.look.family : null;

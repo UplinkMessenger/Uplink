@@ -307,7 +307,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
         final groups = floor.groups;
         final people = floor.people;
         final beside = widget.sayBeside;
-        // The walls: the colour chosen for the app (its accent, lib/accent.dart). Nothing chosen leaves the accent the
+        // The walls: the colour chosen for the app (its accent, lib/appearance/accent.dart). Nothing chosen leaves the accent the
         // page's own ink, white on a dark page, which is no colour for a wall: the open space's own purple then.
         final accent = t.color('app-accent');
         final wall = _plain(accent) ? t.hueSwatch('purple') : accent;

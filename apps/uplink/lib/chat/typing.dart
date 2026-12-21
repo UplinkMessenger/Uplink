@@ -16,8 +16,8 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import 'kit/settings_type.dart';
-import 'l10n/words.dart';
+import '../kit/settings_type.dart';
+import '../l10n/words.dart';
 
 /// Who is typing where: each chat by its key ([friendChat], [groupChat], [roomChat]), and in it each person by id.
 class Typing extends ChangeNotifier {

@@ -1,7 +1,7 @@
 import '../friends/buddies.dart';
 import '../me/me.dart';
-import '../mentions.dart';
-import '../snooze.dart';
+import '../chat/mentions.dart';
+import '../chat/snooze.dart';
 import '../voice/channels.dart';
 import '../voice/hangout.dart';
 import '../voice/roles.dart';

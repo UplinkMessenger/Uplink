@@ -1,4 +1,4 @@
-import 'dm_reply.dart';
+import 'chat/dm_reply.dart';
 import 'platform_info.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -118,7 +118,7 @@ class Conversation {
         id: (m['id'] as num).toInt(),
         date: DateTime.fromMillisecondsSinceEpoch((m['date'] as num).toInt()),
         people: [for (final p in (m['people'] as List? ?? const [])) Person.from(p as Map)],
-        // A reply (GMFB-93) by its answer, not the quote over it (lib/dm_reply.dart).
+        // A reply (GMFB-93) by its answer, not the quote over it (lib/chat/dm_reply.dart).
         snippet: dmReplyShown((m['snippet'] as String?) ?? ''),
         unread: m['unread'] == true,
         error: m['error'] == true,
@@ -898,7 +898,7 @@ class Sms {
   final changes = StreamController<int>.broadcast();
 
   /// A conversation marked read from here, once the phone has done it: the list reads its row again
-  /// (lib/conversation_feed.dart). Not said on [changes], which an open conversation answers by reading itself and
+  /// (lib/chat/conversation_feed.dart). Not said on [changes], which an open conversation answers by reading itself and
   /// marking itself read again; and beside Google Messages the phone says nothing of a conversation read, since
   /// Android's own database is not written.
   final reads = StreamController<int>.broadcast();

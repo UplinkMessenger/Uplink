@@ -1,4 +1,4 @@
-/// The Export conversation rows' work (GMFB-36; lib/export_chat.dart): the messages read, written as Markdown or as
+/// The Export conversation rows' work (GMFB-36; lib/chat/export_chat.dart): the messages read, written as Markdown or as
 /// JSON, alone or in a zip with their pictures and files, as the person chooses, and saved where they say.
 library;
 
@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../export_chat.dart';
+import '../chat/export_chat.dart';
 import '../files/file_platform.dart';
 import '../files/files_store.dart';
 import '../sms.dart';

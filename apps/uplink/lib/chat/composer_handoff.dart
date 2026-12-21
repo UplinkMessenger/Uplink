@@ -1,6 +1,5 @@
-/// Words handed to a conversation's composer before it is open (Matt, 2026-12-09, TL;DR's suggested replies): a reply
-/// pressed on a TL;DR card opens its conversation with the words written in, to send or change, as a reply chip over
-/// the composer does. The composer takes them as it starts, once; nothing is sent by itself.
+/// Stores a suggested reply until its conversation opens. The composer consumes
+/// the text once and leaves it for the user to edit or send.
 ///
 /// Keyed as TL;DR's cards are (lib/tldr/tldr.dart): `text:<thread>` for texts and friends, `net:<network>:<chat>` for
 /// another network's chat, `space:<seed>` for a space.

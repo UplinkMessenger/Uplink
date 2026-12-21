@@ -105,7 +105,7 @@ double _contrast(Color a, Color b) {
   return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
 }
 
-/// A corner of [px] under the look's radius scale (as lib/backgrounds.dart's lookCorner): Dial-Up and Runestone square.
+/// A corner of [px] under the look's radius scale (as lib/appearance/backgrounds.dart's lookCorner): Dial-Up and Runestone square.
 double pluginCorner(Tokens t, double px) => px * t.number('glacier-radius-scale').clamp(0.0, 1.0);
 
 /// The light laid over a coloured surface: a glow from its top start corner, in the page's lighter colour.

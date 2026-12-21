@@ -1,11 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/accent.dart';
+import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/custom_css.dart';
-import 'package:ghost_messaging/custom_theme.dart';
+import 'package:ghost_messaging/appearance/custom_css.dart';
+import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/ui/custom_css_editor.dart';
 import 'package:glacier/glacier.dart';
 

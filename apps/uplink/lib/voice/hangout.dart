@@ -11,7 +11,7 @@ import 'package:flutter/foundation.dart';
 
 import '../files/file_kinds.dart';
 import '../files/files_model.dart';
-import '../mentions.dart';
+import '../chat/mentions.dart';
 import '../net/crypto.dart';
 import '../net/hub_carrier.dart';
 import 'channels.dart' show AppHangoutStore;
@@ -34,7 +34,7 @@ import 'hangout_outbox.dart';
 import 'initial_replay.dart';
 import 'space_moderation.dart';
 import '../analytics/analytics.dart';
-import '../typing.dart';
+import '../chat/typing.dart';
 import '../automod/automod.dart';
 import '../automod/automod_signed.dart';
 import '../stardust/tips.dart';
@@ -917,11 +917,11 @@ class HangoutRoom extends ChangeNotifier {
   /// Says [what] to the chat room, for [onSignal]'s words: with `to`, to that one person's devices alone.
   void signal(Map<String, Object?> what) => _say(what);
 
-  /// Tells the room this device is typing ([on]) or stopped (lib/typing.dart): passed on by the relay, never kept,
+  /// Tells the room this device is typing ([on]) or stopped (lib/chat/typing.dart): passed on by the relay, never kept,
   /// passed over by a build from before it.
   void sayTyping(bool on) => _say({'t': 'typing', 'on': on});
 
-  /// This room's chat, as lib/typing.dart keys it.
+  /// This room's chat, as lib/chat/typing.dart keys it.
   String get typingChat => Typing.roomChat(hubRoom);
 
   final List<StreamSubscription<Object?>> _subs = [];
@@ -1174,7 +1174,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Writes [text], with [files] that are up already or a [sticker], to the hangout; false where this device may not or
   /// there is nothing to send. [id]: the one an [OutgoingMessage] was shown under.
-  /// [mentions]: who is meant by an "@Name" in [text], counted in [text] as given (lib/mentions.dart).
+  /// [mentions]: who is meant by an "@Name" in [text], counted in [text] as given (lib/chat/mentions.dart).
   /// [note]: a plugin's, for it to draw as a card over [text] (lib/voice/plugin_note.dart); only with words alone.
   /// [reply]: the message this answers (GMFB-13), shown over it as a quote.
   /// [thread]: the message whose thread this goes in (GMFB-36); it quotes that message where nothing else is answered.

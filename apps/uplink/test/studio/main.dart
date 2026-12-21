@@ -10,10 +10,10 @@ import 'package:ghost_messaging/ui/common.dart' show RightClick;
 
 import 'package:flutter/material.dart' hide Badge;
 import 'package:flutter/services.dart';
-import 'package:ghost_messaging/accent.dart';
+import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/notes/notes_doc.dart';
 import 'package:ghost_messaging/sms.dart';

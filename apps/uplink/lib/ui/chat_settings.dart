@@ -8,7 +8,7 @@ import 'interaction_motion.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../backgrounds.dart';
+import '../appearance/backgrounds.dart';
 import '../kit/settings_kit.dart';
 import '../friends/buddies.dart' show Buddies;
 import '../friends/friends.dart';

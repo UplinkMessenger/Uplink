@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/links.dart';
-import 'package:ghost_messaging/message_format.dart';
+import 'package:ghost_messaging/chat/message_format.dart';
 
 /// The words as drawn, each formatted stretch in brackets naming how: "[b:bold] and plain". Markers are not drawn;
 /// a quote's bar is "▍", a list item's mark is in braces as it is drawn ("{•}", "{2.}").

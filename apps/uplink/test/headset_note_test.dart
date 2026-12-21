@@ -5,7 +5,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/headset_line.dart';
-import 'package:ghost_messaging/looks.dart' show ghostPlatformOverride;
+import 'package:ghost_messaging/appearance/looks.dart' show ghostPlatformOverride;
 import 'package:ghost_messaging/ui/settings.dart' show SettingsSectionScreen;
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/ui/voice_pane.dart';

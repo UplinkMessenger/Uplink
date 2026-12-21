@@ -7,13 +7,13 @@ import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/custom_theme.dart';
+import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/ui/composer_box.dart';
-import 'package:ghost_messaging/accent.dart';
+import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/backgrounds.dart';
+import 'package:ghost_messaging/appearance/backgrounds.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
@@ -21,7 +21,7 @@ import 'package:ghost_messaging/net/packet.dart' show Envelope;
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/semantic_colors.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
@@ -68,7 +68,7 @@ import 'support/fake_friends.dart';
 import 'support/market_fakes.dart';
 import 'support/fake_video.dart';
 
-/// The looks (lib/looks.dart).
+/// The looks (lib/appearance/looks.dart).
 ///
 /// Every run checks that each look, in each brightness it has, gives every colour the app's Dart reads (a look's
 /// rules that loop or leave a grey out make a colour come out empty, which would stop the app drawing at all), that
@@ -841,7 +841,7 @@ class _FakeTranslator implements TextHost {
   Future<bool> model(String tag, {bool delete = false, bool wifiOnly = true}) async => true;
 }
 
-/// Draws [screen] in [look] at [brightness] as the app would, from the person's choices alone (lib/looks.dart's
+/// Draws [screen] in [look] at [brightness] as the app would, from the person's choices alone (lib/appearance/looks.dart's
 /// ghostAttrs), and with [write] keeps its picture at `build/themes/<look>-<brightness>-<screen>.png`.
 Future<void> shootLook(WidgetTester tester, TokenSheet sheet, Look look, String brightness, ThemeScreen screen, {bool write = true}) async {
   addTearDown(tester.view.reset);

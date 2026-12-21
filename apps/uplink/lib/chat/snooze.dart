@@ -17,7 +17,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import 'app_state.dart';
+import '../app_state.dart';
 
 /// The conversations snoozed and those just back from a snooze; whoever listens is told as either changes.
 class Snoozed extends ChangeNotifier {

@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-/// The few colours that mean something whatever the look (lib/looks.dart): danger, unread, chosen, online and the
+/// The few colours that mean something whatever the look (lib/appearance/looks.dart): danger, unread, chosen, online and the
 /// rest. Each was a hex written where it was drawn, so no look could reach it; now each is a token of the app's
 /// (assets/css/app.css, `--app-danger` and so on) with that same hex as its value and as the fallback here, so Uplink's
 /// own look draws them exactly as before and a look may name its own.

@@ -10,7 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../backgrounds.dart' show lookRim, strongFill;
+import '../../appearance/backgrounds.dart' show lookRim, strongFill;
 import '../../kit/settings_kit.dart';
 import '../../kit/graphite.dart';
 import '../dialup/bevel.dart';

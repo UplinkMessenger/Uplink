@@ -10,7 +10,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/l10n/words.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:glacier/glacier.dart';
 

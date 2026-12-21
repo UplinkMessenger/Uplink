@@ -7,7 +7,7 @@ import 'package:glacier/glacier.dart';
 import '../art/app_icon.dart';
 import '../art/loading_logo.dart';
 import '../kit/settings_type.dart';
-import '../looks.dart';
+import '../appearance/looks.dart';
 import 'orbit/orbit_scene.dart';
 import 'window_chrome.dart';
 

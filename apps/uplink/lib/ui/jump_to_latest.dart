@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../backgrounds.dart' show lookCorner;
+import '../appearance/backgrounds.dart' show lookCorner;
 import '../kit/semantic_colors.dart';
 import 'chat_rows.dart' show RowHeights;
 import 'dialup/bevel.dart' show DialupColors, isDialup;
@@ -574,7 +574,7 @@ class _Arrow extends StatelessWidget {
       // Its face 40 square, its press target 48 (RetroButton.target), as the composer's own buttons are.
       button = RetroButton(onPressed: onPressed, icon: Lucide.arrowDown, semanticLabel: label, padding: EdgeInsets.zero);
     } else {
-      // The look's corners (lib/backgrounds.dart lookCorner): a circle on a 44 box where they are round, squarer
+      // The look's corners (lib/appearance/backgrounds.dart lookCorner): a circle on a 44 box where they are round, squarer
       // where the look's are, where a circle beside square bubbles looked borrowed from another look.
       final corner = lookCorner(t, '22px', most: 1);
       button = GlacierPressable(

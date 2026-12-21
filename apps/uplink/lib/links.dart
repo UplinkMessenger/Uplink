@@ -17,7 +17,7 @@ class MessageLink {
   /// What may be a link: a run with no space in it from `http://`, `https://` or `www.`. [_trailing] are the marks
   /// that end a sentence, not an address, where they are its last characters.
   static final _pattern = RegExp(r'(https?://[^\s]+|www\.[^\s]+)', caseSensitive: false);
-  // And the formatting markers a link may be written inside (lib/message_format.dart): "**https://x.com**".
+  // And the formatting markers a link may be written inside (lib/chat/message_format.dart): "**https://x.com**".
   static const _trailing = '.,;:!?\'"*_~|`';
 
   /// Every link in [text], in order, each without the punctuation that follows it.

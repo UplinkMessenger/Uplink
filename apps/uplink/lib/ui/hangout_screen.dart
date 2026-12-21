@@ -1,7 +1,7 @@
 import '../topics/chat_map_data.dart';
 import '../vault/host.dart' show vaultPlugin;
 import '../vault/vault_screen.dart' show openVault;
-import '../composer_handoff.dart';
+import '../chat/composer_handoff.dart';
 import '../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, CircleWelcome, SystemNoteKind, slowModeLabel, slowModeLeft;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async';
@@ -50,13 +50,13 @@ import 'plugin_note_card.dart';
 import 'profile_card.dart';
 import 'report_sheet.dart' show reportSpaceMessage;
 import '../app_state.dart';
-import '../backgrounds.dart';
+import '../appearance/backgrounds.dart';
 import '../sms.dart' show Person;
 import 'circles/circle_face.dart' show SpaceKindBadge, TitleBarMark, spaceKindIcon;
 import 'circles/blend_ui.dart' show BlendBadge, BlendCircleHeading, BlendOutFoot, BlendWritingAs, CircleTagChip, blendPeopleByCircle, shownTag, withBlendStrip;
 import '../circles/blend.dart' show BlendTag;
-import '../reaction_usage.dart';
-import '../reactions.dart' show reactionChoices;
+import '../chat/reaction_usage.dart';
+import '../chat/reactions.dart' show reactionChoices;
 import 'reaction_stickers.dart' show ReactionChips, ReactionPickRow;
 import 'circles/circle_welcome.dart' show CircleGreetLine, CircleSystemLine, CircleWelcomeCard, greetWords, waveWords, ReadOnlyAdminLine, ReadOnlyFoot;
 import 'circles/new_circle.dart' show circleNameInk, circlePeople, circleMemberActions;
@@ -76,7 +76,7 @@ import 'nav_bar.dart';
 import 'open_space_view.dart';
 import 'ripple_avatar.dart';
 import 'shell.dart';
-import '../snooze.dart';
+import '../chat/snooze.dart';
 import 'window_title.dart';
 import 'skeleton.dart';
 import 'space_designs/space_design.dart';
@@ -101,7 +101,7 @@ import 'voice.dart' show VoiceRecorder, micRefusedWords, voiceProblem;
 import '../files/file_platform.dart';
 import '../files/files_store.dart' show FilesStore;
 import '../stickers.dart' show stickerName;
-import '../mentions.dart';
+import '../chat/mentions.dart';
 import '../me/cosmetics.dart' show Cosmetics;
 import '../me/me.dart' show Me;
 import '../friends/buddies.dart' show Buddies;
@@ -115,10 +115,10 @@ import 'verified_badge.dart';
 import 'paste_images.dart';
 import 'thread.dart' show LinkedText;
 import 'schedule_ui.dart';
-import '../scheduled.dart' show ScheduleTarget;
+import '../chat/scheduled.dart' show ScheduleTarget;
 import '../l10n/words.dart';
 import '../analytics/analytics.dart';
-import '../typing.dart';
+import '../chat/typing.dart';
 import 'watched.dart';
 import '../stardust/stardust_here.dart';
 import '../stardust/stardust_v2.dart' show StardustV2;
@@ -810,7 +810,7 @@ class _HangoutChatState extends State<HangoutChat> {
   String? _shownId;
   final _shownKey = GlobalKey();
 
-  /// This chat's key among snoozes (lib/snooze.dart): a space's chat in Messages is snoozed under the same.
+  /// This chat's key among snoozes (lib/chat/snooze.dart): a space's chat in Messages is snoozed under the same.
   String get _snoozeKey => Snoozed.space(widget.room.channel.room);
 
   /// The shell whose aside holds a thread this chat opened (lib/ui/thread_aside.dart), kept to put it away as the
@@ -1940,7 +1940,7 @@ class _Message extends StatelessWidget {
   /// The first and the last of a run from one person on one day.
   final bool first, last;
 
-  /// This person's own bubble colours (lib/backgrounds.dart myBubble), as in a conversation of texts.
+  /// This person's own bubble colours (lib/appearance/backgrounds.dart myBubble), as in a conversation of texts.
   final Color mineBg, mineInk;
 
   /// Deletes it, with its puff.
@@ -3454,7 +3454,7 @@ class SpaceComposerState extends State<SpaceComposer> {
   void initState() {
     super.initState();
     _shortcodes = EmojiShortcodeSuggester(_text, app: () => mounted ? AppState.maybeOf(context) : null);
-    // A reply pressed on a TL;DR card (lib/composer_handoff.dart): written in, to send or change.
+    // A reply pressed on a TL;DR card (lib/chat/composer_handoff.dart): written in, to send or change.
     final handed = widget.thread == null ? ComposerHandoff.take('space:${widget.room.channel.seed}') : null;
     if (handed != null) {
       _text.value = TextEditingValue(text: handed, selection: TextSelection.collapsed(offset: handed.length));
@@ -3477,7 +3477,7 @@ class SpaceComposerState extends State<SpaceComposer> {
         });
       }
       if (!_command) _findMentions();
-      // Told to the room as typing (lib/typing.dart), but not while a message already sent is being changed.
+      // Told to the room as typing (lib/chat/typing.dart), but not while a message already sent is being changed.
       if (!_restoringDraft) _typingOut.changed(_editing == null && !_command ? _text.text : '');
     });
     if (widget.write) {
@@ -3977,7 +3977,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       if (_replying != null && _editing == null) MotionCue(key: ValueKey(_replying!.id), cue: Cue.reply, ms: 220, child: draftBar(context,
         cancel: _stopReplying, jump: widget.jump == null ? null : () => widget.jump!(_replying!.id),
         child: _ReplyBar(reply: _replying!, me: widget.room.me, onClose: _stopReplying))),
-      // Who is typing (lib/typing.dart); and in more than one of a blend's circles, which is written as
+      // Who is typing (lib/chat/typing.dart); and in more than one of a blend's circles, which is written as
       // and a press to change it, slid to the line's end while someone types and back after.
       if (_editing == null) TypingLine(chat: room.typingChat, nameOf: _nameOf, me: room.me, trailing: room.channel.blend ? BlendWritingAs(room: room, circles: widget.circles) : null),
       if (slow > 0 && _editing == null) _SlowModeLine(seconds: slow, left: left),

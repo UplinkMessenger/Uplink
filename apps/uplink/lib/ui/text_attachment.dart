@@ -12,7 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../backgrounds.dart' show lookCorner;
+import '../appearance/backgrounds.dart' show lookCorner;
 import '../platform_info.dart';
 import '../files/file_platform.dart';
 import '../files/received_file.dart';

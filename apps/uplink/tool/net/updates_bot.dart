@@ -11,7 +11,7 @@ import 'package:ghost_messaging/circles/welcome.dart' show readOnlyRoomOf;
 import 'package:ghost_messaging/files/files_api.dart' show FilesApi;
 import 'package:ghost_messaging/files/files_http.dart' show IoFilesHttp;
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/mentions.dart';
+import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';

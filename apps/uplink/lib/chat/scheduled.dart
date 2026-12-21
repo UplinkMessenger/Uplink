@@ -17,13 +17,13 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import 'app_state.dart';
-import 'friends/friends.dart';
-import 'friends/groups.dart';
-import 'inbox/inbox.dart';
-import 'sms.dart';
-import 'standalone/chats.dart';
-import 'voice/channels.dart';
+import '../app_state.dart';
+import '../friends/friends.dart';
+import '../friends/groups.dart';
+import '../inbox/inbox.dart';
+import '../sms.dart';
+import '../standalone/chats.dart';
+import '../voice/channels.dart';
 
 /// One message waiting for its time. Kept as JSON under short keys ([toJson]).
 @immutable

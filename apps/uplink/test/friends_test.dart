@@ -7,7 +7,7 @@ import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/net/carrier.dart' show Peer;
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/sms.dart' show E2eState;
-import 'package:ghost_messaging/typing.dart';
+import 'package:ghost_messaging/chat/typing.dart';
 
 import 'support/fake_friends.dart';
 

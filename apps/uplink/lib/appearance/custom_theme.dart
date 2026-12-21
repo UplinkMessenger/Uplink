@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Color;
 
-import 'app_state.dart';
+import '../app_state.dart';
 import 'looks.dart';
 
 /// A look of the person's own (GMFB-41, from the Uplink gap review: "Customization: custom CSS-style themes"): four
@@ -15,7 +15,7 @@ import 'looks.dart';
 /// where it has a face of its own ([font]), said in the flag's other bits. A code pasted in is taken only as those
 /// bytes ([CustomTheme.decode]): colours, a face among the app's own and a name, nothing that runs, and nothing
 /// unreadable (words that can't be read against the page are refused). It is also kept in a file, with any custom CSS
-/// (lib/look_file.dart).
+/// (lib/appearance/look_file.dart).
 class CustomTheme {
   const CustomTheme({required this.name, required this.dark, required this.paper, required this.surface, required this.ink, required this.accent, this.font});
 
