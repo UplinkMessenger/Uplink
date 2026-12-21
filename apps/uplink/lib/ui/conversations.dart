@@ -482,9 +482,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// Everything the list and its rows read of the networks: whether each has a tab and is signed in, its chats shown
   /// and archived as their rows are drawn and sorted, what Uplink's own lists and the Human check say of them, and
   /// for the network whose own tab is shown every chat it has.
+  ///
+  /// And the day, by which every row says its time ("Yesterday"): nothing tells of midnight, so the first word of a
+  /// network in a new day draws the list, as each word did.
   List<Object?> _inboxNow() {
     final tab = widget.archived ? null : inboxOfTab(_section);
     return [
+      ListHold.clock().day,
       for (final n in Inbox.instance.networks) ...[
         n.soon,
         n.enabled,

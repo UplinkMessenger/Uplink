@@ -8,11 +8,14 @@ import 'package:ghost_messaging/friends/file_card.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
+import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/souls/souls_send.dart' show SoulsCard;
 import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/list_order.dart' show ListHold;
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/skeleton.dart' show SkeletonCards;
 import 'package:ghost_messaging/wallet/pay_card.dart' show walletPreview;
 
 import 'support/list_harness.dart';
@@ -34,16 +37,26 @@ class _Net extends InboxNetwork {
   final String name;
   List<InboxChat> held;
   InboxState now = InboxState.ready;
+  InboxStep asks = InboxStep.none;
   final read = <String>[];
+
+  /// How many times its chats were asked for.
+  int made = 0;
 
   @override
   InboxState get state => now;
+  @override
+  InboxStep get step => asks;
   @override
   String? get error => null;
   @override
   String? get account => '@matt';
   @override
-  List<InboxChat> get chats => [...held];
+  List<InboxChat> get chats {
+    made++;
+    return [...held];
+  }
+
   @override
   List<InboxMessage> messagesOf(String chatId) => const [];
   @override
@@ -67,6 +80,34 @@ class _Net extends InboxNetwork {
     held = [for (final c in held) c.id == id ? to(c) : c];
     notifyListeners();
   }
+}
+
+/// Slack with one workspace: its #general, which is the workspace's alone, and a direct message, which Messages has too
+/// while the workspace is on the rail.
+class _Slack extends _Net implements InboxWorkspaces {
+  _Slack()
+      : super('slack', 'Slack', [
+          InboxChat(network: 'slack', id: 'general', title: '#general', date: _ago(1), snippet: 'to everyone', group: true),
+          InboxChat(network: 'slack', id: 'ann', title: 'Ann Lee', date: _ago(2), snippet: 'to you'),
+        ]);
+  static const _acme = InboxWorkspace(network: 'slack', id: 'T1', name: 'Acme');
+  bool hid = false;
+  WorkspaceChatKind general = WorkspaceChatKind.channel;
+
+  @override
+  List<InboxWorkspace> get workspaces => const [_acme];
+  @override
+  InboxWorkspace? workspaceOf(String chatId) => _acme;
+  @override
+  WorkspaceChatKind? kindOf(String chatId) => chatId == 'general' ? general : WorkspaceChatKind.dm;
+  @override
+  bool synced(String workspace) => true;
+  @override
+  bool hidden(String workspace) => hid;
+  @override
+  List<String> typingIn(String chatId) => const [];
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 final _now = DateTime.now();
@@ -115,6 +156,13 @@ Future<({int screen, int chatRows, int rows})> _built(WidgetTester tester, Futur
 /// A frame, with what a network said just before it looked at first.
 Future<void> _frame(WidgetTester tester) => tester.pump(const Duration(milliseconds: 16));
 
+/// How often the list is built for [change], and the frame after it.
+Future<int> _draws(WidgetTester tester, void Function() change) async => (await _built(tester, () async {
+      change();
+      await _frame(tester);
+    }))
+        .screen;
+
 void _perf(String id, String what, num n, String unit) {
   // ignore: avoid_print
   print('PERF|$id|$what|$n|$unit');
@@ -157,12 +205,15 @@ void main() {
     ChatLinks.reset(app);
     MergedChats.reset();
     MergedChats.isFriend = (_) => false;
+    // One moment for the whole run, so no midnight falls in it.
+    ListHold.clock = () => _now;
     ListPhone([
       ListPhone.conversation(1, '+15550000001', 'New plans', name: 'Riley', minutes: 2),
       ListPhone.conversation(2, '+15550000002', 'Tea?', name: 'Jo', minutes: 3),
       ListPhone.conversation(3, '+15550000003', 'On my way', name: 'Sam', minutes: 4),
     ]).install();
     addTearDown(() {
+      ListHold.clock = DateTime.now;
       Inbox.instance = null;
       ChatLinks.reset();
       MergedChats.reset();
@@ -208,6 +259,14 @@ void main() {
       expect(told.screen + chat.screen, 0);
       expect(told.chatRows + chat.chatRows, 0);
       expect(told.rows + chat.rows, 0);
+      // What is left of a run of news said in one breath: the chats made and compared once.
+      final made = net.made;
+      expect(await _draws(tester, () {
+        for (var i = 0; i < 20; i++) {
+          net.tell();
+        }
+      }), 0);
+      expect(net.made - made, 1);
       expect(find.text('Person 0'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await close(tester);
@@ -221,11 +280,7 @@ void main() {
       ConversationRow drawn(String title) => tester.widget<ConversationRow>(find.widgetWithText(ConversationRow, title));
       List<String> order() => [for (final r in tester.widgetList<InboxChatRow>(find.byType(InboxChatRow))) r.chat.id];
 
-      Future<int> after(void Function() change) async => (await _built(tester, () async {
-            change();
-            await _frame(tester);
-          }))
-              .screen;
+      Future<int> after(void Function() change) => _draws(tester, change);
 
       // Its last words.
       expect(await after(() => net.change('c1', (c) => c.copyWith(snippet: 'a new line'))), 1);
@@ -397,6 +452,105 @@ void main() {
       net.change('y', (c) => _with(c, flag: 'Telegram marks this account as a scam'));
       await _frame(tester);
       expect(find.text('Friend'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('a chat the Human check holds is out of Messages and of its network\'s tab until it is let in', (tester) async {
+      var held = const <String>{};
+      final before = InboxNetwork.holding;
+      InboxNetwork.holding = (_) => held;
+      addTearDown(() => InboxNetwork.holding = before);
+      final net = _Net('signal', 'Signal', _chats('signal', 4))..listStore = app;
+      Inbox.instance = Inbox.of([net]);
+      await open(tester);
+      expect(find.text('Person 1'), findsOneWidget);
+      held = {'c1'};
+      expect(await _draws(tester, net.tell), 1);
+      expect(find.text('Person 1'), findsNothing);
+      expect(await _draws(tester, net.tell), 0);
+      // Its own tab has every chat of its own but those.
+      ConversationsScreen.wantTab.value = inboxTab(net);
+      await _frame(tester);
+      await settle(tester);
+      expect(find.text('Riley'), findsNothing);
+      expect(find.byType(InboxChatRow), findsNWidgets(3));
+      expect(find.text('Person 1'), findsNothing);
+      held = const {};
+      expect(await _draws(tester, net.tell), 1);
+      expect(find.text('Person 1'), findsOneWidget);
+      expect(await _draws(tester, net.tell), 0);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('a network that starts says its chats are coming, until they are here', (tester) async {
+      final net = _Net('signal', 'Signal', _chats('signal', 3))
+        ..listStore = app
+        ..now = InboxState.signingIn;
+      Inbox.instance = Inbox.of([net]);
+      await open(tester);
+      final coming = find.byWidgetPredicate((w) => w is SkeletonCards && w.label == 'Loading chats…');
+      expect(coming, findsOneWidget);
+      expect(await _draws(tester, net.tell), 0);
+      // It waits for the person: nothing is on its way.
+      expect(await _draws(tester, () {
+        net.asks = InboxStep.code;
+        net.tell();
+      }), 1);
+      expect(coming, findsNothing);
+      expect(await _draws(tester, () {
+        net.asks = InboxStep.none;
+        net.tell();
+      }), 1);
+      expect(coming, findsOneWidget);
+      expect(await _draws(tester, () {
+        net.now = InboxState.ready;
+        net.tell();
+      }), 1);
+      expect(coming, findsNothing);
+      expect(find.text('Person 0'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('a workspace\'s chats are in Messages as the workspace has them, though nothing of the chats changes', (tester) async {
+      final slack = _Slack()..listStore = app;
+      Inbox.instance = Inbox.of([slack]);
+      await open(tester);
+      expect(find.text('Ann Lee'), findsOneWidget);
+      expect(find.text('#general'), findsNothing);
+      expect(await _draws(tester, slack.tell), 0);
+      // Hidden from the rail, its direct messages are the workspace's alone too.
+      expect(await _draws(tester, () {
+        slack.hid = true;
+        slack.tell();
+      }), 1);
+      expect(find.text('Ann Lee'), findsNothing);
+      expect(await _draws(tester, slack.tell), 0);
+      expect(await _draws(tester, () {
+        slack.hid = false;
+        slack.tell();
+      }), 1);
+      expect(find.text('Ann Lee'), findsOneWidget);
+      // What was listed before its kind was known is a group's, not a channel's.
+      expect(await _draws(tester, () {
+        slack.general = WorkspaceChatKind.group;
+        slack.tell();
+      }), 1);
+      expect(find.text('#general'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('the first word of a network in a new day draws the list, whose rows say their times by the day', (tester) async {
+      final net = _Net('signal', 'Signal', _chats('signal', 3))..listStore = app;
+      Inbox.instance = Inbox.of([net]);
+      await open(tester);
+      expect(await _draws(tester, net.tell), 0);
+      ListHold.clock = () => _now.add(const Duration(days: 2));
+      expect(await _draws(tester, net.tell), 1);
+      expect(await _draws(tester, net.tell), 0);
       expect(tester.takeException(), isNull);
       await close(tester);
     });
