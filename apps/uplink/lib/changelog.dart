@@ -24,6 +24,11 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.14', '2026-12-21', [
+    'Animated names now fit the available width more precisely when you resize a chat or change your text size.',
+    'Updated the desktop helpers that connect your chats to Discord, Google Messages, Instagram, Messenger, Slack and X.',
+    'On Mac, Matrix, Signal and Telegram chats also use updated helpers.',
+  ]),
   ReleaseNotes('0.15.13', '2026-12-20', [
     'Circle invites show the pass price, duration and cost per post when the owner’s terms are available. Joining spends no Stardust.',
     'Paid chats show your remaining time and posts beside the message box. Announcement replies are free.',
