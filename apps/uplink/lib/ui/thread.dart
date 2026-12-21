@@ -292,7 +292,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   bool _foldOn = true;
 
   /// More than one person here, or a group of friends: senders are named, and there is no encryption to read.
-  bool get _group => _people.length > 1 || _isGhost;
+  bool get _group => _people.length > 1 || _isGhost || _gmGroup != null;
+  String? get _gmGroup => gmGroupOf(_people);
 
   /// The group of friends this conversation is (lib/friends/groups.dart), where it is one: as the phone's own
   /// groups have it, or (on a computer, and before those are read) by the id its conversation carries.
@@ -305,7 +306,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   String? get _typingChat {
     final g = _ghost?.id ?? _groupId;
     if (g != null) return Typing.groupChat(g);
-    if (_people.length == 1 && Friends.instance.isFriend(_people.first.address)) return Typing.friendChat(_people.first.address);
+    if (!_group && _people.length == 1 && Friends.instance.isFriend(_people.first.address)) return Typing.friendChat(_people.first.address);
     return null;
   }
 
@@ -322,13 +323,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final g = _ghost?.id ?? _groupId;
     if (g != null) {
       unawaited(Groups.instance.sendTyping(g, on));
-    } else if (_people.length == 1 && Friends.instance.isFriend(_people.first.address)) {
+    } else if (!_group && _people.length == 1 && Friends.instance.isFriend(_people.first.address)) {
       unawaited(Friends.instance.sendTyping(_people.first.address, on));
     }
   });
 
   /// Written to by username (`@name`, lib/standalone): words alone go that way, no pictures, stickers or voice yet.
-  bool get _byName => _people.isNotEmpty && _people.every((p) => p.address.startsWith('@'));
+  bool get _byName => _gmGroup == null && _people.isNotEmpty && _people.every((p) => p.address.startsWith('@'));
 
   // Phone threads can also carry Uplink messages. Prefer each message's
   // actual route so an SMS fallback still looks like a text.
@@ -336,7 +337,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   bool _asLine(Message m) => _flatChat || m.kind == 'net' || m.via == 'net' || (m.kind == 'pending' && _friendId != null);
 
   /// Notes to self (GMFB-88, lib/chat/notes_to_self.dart): words, pictures and files, kept and on your other devices.
-  bool get _notes => _people.length == 1 && isNotes(_people.first.address);
+  bool get _notes => !_group && _people.length == 1 && isNotes(_people.first.address);
 
   /// Why nothing can be written here, where nothing can: a group this phone has left, or one seen from a computer.
   String? get _closed {
@@ -354,7 +355,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Where a message scheduled from Send goes (lib/ui/schedule_ui.dart): this group of friends, or these people by
   /// text (to a friend by the app's routes where one is up, as Send does); none in a group that can't be written to.
   ScheduleTarget? get _scheduleTarget {
-    if (widget.validateDraft != null) return null;
+    if (widget.validateDraft != null || _gmGroup != null) return null;
     if (_people.isEmpty) return null;
     final who = _people.map((p) => p.label).join(', ');
     if (_isGhost) return _closed != null ? null : (kind: 'group', target: _ghost?.id ?? _groupId!, who: who);
@@ -383,6 +384,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Sends plain words from a retry, correction or reaction through the same
   /// route as the composer. Never hand a username or its message to SMS.
   Future<void> _sendWords(String body) async {
+    if (_gmGroup case final conv?) {
+      await Sms.instance.sendGmGroup(widget.thread, conv, body);
+      return;
+    }
     if (!_isGhost) {
       final to = _people.map((p) => p.address).toList();
       if (to.any(UsernameChats.isUsername)) {
@@ -394,7 +399,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         }
         return;
       }
-      _follow(await Sms.instance.send(to, body));
+      _follow(await Sms.instance.send(to, body, thread: widget.thread));
       return;
     }
     final closed = _closed;
@@ -701,7 +706,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// A friend's account using a device not seen before (lib/friends/friend_devices.dart; A2): the friend's id, where
   /// this is a conversation with one friend.
-  String? get _friendId => _people.length == 1 && Friends.instance.isFriend(_people.first.address) ? Friends.instance.idOf(_people.first.address) : null;
+  String? get _friendId => !_group && _people.length == 1 && Friends.instance.isFriend(_people.first.address) ? Friends.instance.idOf(_people.first.address) : null;
 
   void _devicesChanged() {
     if (mounted) _load();
@@ -709,7 +714,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// The friend by username this conversation is with, where it is with one: who started over with new keys is said
   /// here (lib/net/moves.dart).
-  Buddy? get _movedFriend => _people.length == 1 ? Buddies.instance.byAddress(_people.first.address) : null;
+  Buddy? get _movedFriend => !_group && _people.length == 1 ? Buddies.instance.byAddress(_people.first.address) : null;
 
   /// [messages] (newest first) with a line for each time the friend started over with new keys, and one where their old
   /// keys were moved twice and this person is to pick, where each falls among them (docs/COMPROMISE_RECOVERY.md,
@@ -917,7 +922,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           await _sendWords(value);
         } else {
           if (addresses.any(UsernameChats.isUsername)) throw StateError('Chat changed');
-          sent = await Sms.instance.send(addresses, value);
+          sent = await Sms.instance.send(addresses, value, thread: thread);
         }
       },
     ));
@@ -953,21 +958,30 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // An answer (GMFB-93) goes with the start of the message it answers quoted over it; words are needed to answer.
     final replying = _replying;
     final body = replying != null && typed.isNotEmpty ? dmReplyBody(sentWith(replying.body).text, typed) : typed;
-    if (replying != null) setState(() => _replying = null);
+    final googleGroup = _gmGroup;
+    if (googleGroup == null && replying != null) setState(() => _replying = null);
     final usage = {'chat': 'thread', 'kind': widget.usagePage.split('/').last, 'files': files.length, 'reply': replying != null, 'acceptance': 'transport'};
-    final pending = body.isEmpty && files.isEmpty ? null : _showPending(body, files: files);
+    // Keep the draft and quote intact until the selected conversation accepts the reply.
+    final pending = googleGroup != null || (body.isEmpty && files.isEmpty) ? null : _showPending(body, files: files);
     setState(() => _sending = true);
     HapticFeedback.lightImpact();
-    _text.clear();
-    _attachments.clear();
-    _draftSave?.cancel();
-    if (widget.validateDraft == null) Sms.instance.setDraft(widget.thread, '');
+    void clearDraft() {
+      _text.clear();
+      _attachments.clear();
+      _replying = null;
+      _draftSave?.cancel();
+      if (widget.validateDraft == null) Sms.instance.setDraft(widget.thread, '');
+    }
+    if (googleGroup == null) clearDraft();
     try {
       await Analytics.instance.submitMessage(usage, () async {
         // To a friend, words alone go by the app's routes where one that costs nothing is up, and are kept with the
         // conversation as a text is (lib/friends/friends.dart); anything else, and anything the routes could not
         // take, goes as a text.
-        if (_isGhost) {
+        if (googleGroup != null) {
+          await Sms.instance.sendGmGroup(widget.thread, googleGroup, body, attachments: files);
+          if (mounted && _editing == null && _text.text.trim() == typed && _replying == replying && listEquals(_attachments, files)) clearDraft();
+        } else if (_isGhost) {
           await _sendWords(body);
         } else {
           // A computer with friends of its own (lib/desktop/own_calls.dart) writes to a friend by username itself.
@@ -992,7 +1006,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                     ? Friends.instance.lastRefusal ?? 'no connection. A friend by username is reached over the internet, through the relay'
                     : 'a friend by username is written to from the phone itself, or from a computer with an account of its own');
           }
-          if (!byRoute && !asCard) _follow(await Sms.instance.send(to, body, attachments: files));
+          if (!byRoute && !asCard) _follow(await Sms.instance.send(to, body, attachments: files, thread: widget.thread));
         }
         return true;
       });
@@ -1004,13 +1018,15 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         // The keyboard stays up during a send. Never replace a new draft or
         // an edit with the failed one, or attach its quote to the new words.
         final restore = _editing == null && _text.text.isEmpty && _replying == null;
-        if (restore) _text.text = typed;
-        setState(() {
-          _attachments.addAll(files);
-          if (restore) _replying = replying;
-        });
+        if (googleGroup == null) {
+          if (restore) _text.text = typed;
+          setState(() {
+            _attachments.addAll(files);
+            if (restore) _replying = replying;
+          });
+        }
         toast(context, 'Couldn\'t send: ${_said(e)}', tone: GlacierToastTone.danger,
-          action: restore || typed.isEmpty ? null : GlacierToastAction(
+          action: restore || typed.isEmpty || _text.text.trim() == typed ? null : GlacierToastAction(
             label: 'Copy unsent text',
             onPress: () => Clipboard.setData(ClipboardData(text: typed)),
           ),
@@ -1025,7 +1041,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// The stickers' sheet; the one tapped is sent straight away, as a picture message.
   Future<void> _sticker() async {
     final to = _people.map((p) => p.address).toList();
-    if (to.isEmpty || _sending) return;
+    if (to.isEmpty || _sending || _gmGroup != null) return;
     final asset = await pickSticker(context, encrypted: _e2e.on);
     if (asset == null || !mounted) return;
     setState(() => _sending = true);
@@ -1081,7 +1097,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Ends the recording and sends it: a picture message with the sound in it, which any phone can play.
   Future<void> _sendVoice() async {
     final to = _people.map((p) => p.address).toList();
-    if (to.isEmpty || _sending) return _discardVoice();
+    if (to.isEmpty || _sending || _gmGroup != null) return _discardVoice();
     setState(() {
       _recordingLimit = null;
       _sending = true;
@@ -1531,7 +1547,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Future<void> _retry(Message m, {String? body}) async {
     if (!_retrying.add(m.key)) return;
     try {
-      if (!_isGhost && m.kind == 'mms') {
+      if (_gmGroup != null && m.attachments.isNotEmpty) throw _NotSent(gmGroupUnavailable);
+      if (_gmGroup == null && !_isGhost && m.kind == 'mms') {
         // A picture message goes again with its own pictures, read back from Android's store. Sending its words
         // alone, as this did, lost the picture of every picture message that was tried again.
         await Sms.instance.resendMms(m.id, body: body);
@@ -1836,7 +1853,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final t = context.tokens;
     final background = ChatBackground.of(AppState.of(context), widget.thread);
     final ghost = _ghost;
-    final title = widget.earlier ? 'Earlier notes'.t : ghost != null ? ghost.title : (_people.isEmpty ? (_name ?? '') : (_group ? (_name ?? Conversation.peopleTitle(_people)) : _people.first.label));
+    final title = widget.earlier ? 'Earlier notes'.t : ghost != null ? ghost.title : (_people.isEmpty ? (_name ?? '') : (_group ? (_name ?? (_gmGroup != null ? 'Group chat' : Conversation.peopleTitle(_people))) : _people.first.label));
     _titleNow = title;
     // A snoozed message's notification opened this conversation: that message, now the messages are here.
     if (_showOnLoad != null && _messages != null) {
@@ -1848,6 +1865,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
     final subtitle = _isGhost
         ? (ghost == null ? 'Group' : '${ghost.members.length} ${ghost.members.length == 1 ? 'member' : 'members'}')
+        : _gmGroup != null
+        ? 'Google Messages group'
         : _group
         ? '${_people.length} people'
         : _e2e.on
@@ -2469,7 +2488,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final line = composerLine(context);
     final composerStrut = StrutStyle.fromTextStyle(composerText, forceStrutHeight: true, leadingDistribution: TextLeadingDistribution.even);
     final canSend = editing ? _text.text.trim().isNotEmpty : (_text.text.trim().isNotEmpty || _attachments.isNotEmpty) && !_sending;
-    final isMms = !_isGhost && (_group || _attachments.isNotEmpty);
+    final isMms = !_isGhost && _gmGroup == null && (_group || _attachments.isNotEmpty);
     // A sealed text goes as `ghost:e1:` and base64 of its bytes with 28 more (E2eCrypto.seal): longer than what was
     // typed, and plain letters whatever was typed.
     final sealed = _e2e.on && !isMms;
@@ -2643,8 +2662,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             final typing = _text.text.isNotEmpty || editing;
             // An iPhone or a computer of its own sends no texts (unless a phone is linked for them, Sms.texts): a conversation not (or no longer) sealed there is a
             // plain "Message", never "Text message".
-            final hint = _isGhost || (!Sms.texts && !sealed) ? 'Message' : isMms ? 'Picture message' : (sealed ? 'Encrypted message' : 'Text message');
-            final picker = Sms.can('sendPictures') && !_isGhost && !_byName && !editing && _attachments.length < 5;
+            final hint = _gmGroup != null || _isGhost || (!Sms.texts && !sealed) ? 'Message' : isMms ? 'Picture message' : (sealed ? 'Encrypted message' : 'Text message');
+            // Notification replies are text only. Only the phone's paired web connection accepts group files.
+            final group = _gmGroup;
+            final canAttach = group == null || (!Sms.remote && group.isNotEmpty && !group.startsWith('gm:'));
+            final picker = canAttach && Sms.can('sendPictures') && !_isGhost && !_byName && !editing && _attachments.length < 5;
             final more = !editing && (_soulsFriend != null || (_notes && Sms.ownNetwork)) && _friendChoices().isNotEmpty;
             final attach = picker ? _attach : more ? _plusForFriend : null;
             Future<void> emoji() async {
@@ -2719,7 +2741,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                     ));
             // The same buttons in the same places as every other conversation (lib/ui/composer_box.dart), each greyed out
             // where this one can't do it.
-            final reach = !_isGhost && !_byName && !editing && _people.isNotEmpty;
+            final reach = _gmGroup == null && !_isGhost && !_byName && !editing && _people.isNotEmpty;
             final buttons = composerButtons(
               t,
               hasSomething: _text.text.isNotEmpty || _attachments.isNotEmpty || editing,

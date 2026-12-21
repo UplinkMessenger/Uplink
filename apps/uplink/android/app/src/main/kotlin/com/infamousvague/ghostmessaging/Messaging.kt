@@ -70,6 +70,7 @@ object Sender {
         val store = Store(context)
         val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         require(clean.isNotEmpty()) { "No one to send to" }
+        GmGroup.requireOrdinary(clean)
         val thread = store.threadFor(clean)
         val sub = defaultSub()
         val config = try { smsManager(context, sub).carrierConfigValues } catch (_: Exception) { Bundle() }
@@ -109,6 +110,7 @@ object Sender {
         val store = Store(context)
         val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         require(clean.isNotEmpty()) { "No one to send to" }
+        GmGroup.requireOrdinary(clean)
         val bytes = file.readBytes()
         require(bytes.size <= voiceBudget(context) + 8 * 1024) { "That recording is too long for a message on this carrier" }
         val thread = store.threadFor(clean)
@@ -125,10 +127,11 @@ object Sender {
      * [plain] sends the words as they are, neither sealed nor marked. Throws where there is no one to send to or the
      * message could not be saved.
      */
-    fun send(context: Context, addresses: List<String>, body: String, attachments: List<String> = emptyList(), plain: Boolean = false): Long {
+    fun send(context: Context, addresses: List<String>, body: String, attachments: List<String> = emptyList(), plain: Boolean = false, sourceThread: Long? = null): Long {
         val store = Store(context)
         val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         require(clean.isNotEmpty()) { "No one to send to" }
+        GmGroup.requireOrdinary(clean, sourceThread?.let { GmBridge.Db.get(context).groupBinding(it) })
         // A friend by username ("@maya") has no number: never written into the phone's store of texts or handed to Google
         // Messages, from this phone or from a computer paired with it (found in review, 2026-11-23). The app sends to
         // them over the internet (lib/friends/friends.dart) and says so where it can't.
@@ -210,6 +213,7 @@ object Sender {
         val thread = store.threadOfMms(row)
         val to = store.threadPeople(thread).mapNotNull { it["address"] as String? }.filter { it.isNotBlank() }
         require(to.isNotEmpty()) { "No one to send to" }
+        GmGroup.requireOrdinary(to, GmBridge.Db.get(context).groupBinding(thread))
         val stored = store.mmsParts(id)
         val words = newBody ?: stored.filter { it.isText }.joinToString("\n") { String(it.data, Charsets.UTF_8) }
         var pictures = stored.filter { !it.isText && it.contentType != "application/smil" }

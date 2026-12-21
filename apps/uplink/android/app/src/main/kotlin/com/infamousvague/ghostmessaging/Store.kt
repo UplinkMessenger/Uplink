@@ -241,16 +241,18 @@ class Store(private val context: Context) {
         val muted = threadFlags("muted")
         val drafts = drafts()
         val hidden = hiddenThreads()
-        val standIns = rcsStandIns()
         // Android's blocked list, read once: asking it about each conversation's number is a call to Android apiece.
         val blocked = blockedKeys()
-        // The newest of each RCS group's stand-in threads, left out of the list, for its group's row.
-        val carried = Newest()
         // Google Messages' conversations as the bridge has them (GmBridge), read once for the lot: one a thread, its
         // newest, with the thread's people from whichever of its conversations names them (a business's notifications
         // name nobody, where its on-phone connection's conversation does).
+        val bindings = mutableMapOf<Long, String>()
         val bridged = try {
             val all = GmBridge.Db.get(context).conversations()
+            // Capture group identity from the very rows being rendered. Recheck against the full DB on send.
+            for ((id, rows) in all.groupBy { it.thread }) {
+                if (rows.any { it.group }) bindings[id] = GmGroup.binding(id, rows.map { it.conv to it.group }).orEmpty()
+            }
             val named = all.asReversed().filter { it.addresses.isNotEmpty() }.associateBy({ it.thread }, { it.addresses })
             all.distinctBy { it.thread }.map { c -> if (c.addresses.isEmpty()) named[c.thread]?.let { c.copy(addresses = it) } ?: c else c }
         } catch (_: Exception) { emptyList() }
@@ -278,15 +280,8 @@ class Store(private val context: Context) {
                 val date = k.dateOf(c)
                 // Deleted beside Google Messages, and nothing newer since (hideThread).
                 if (hidden[id]?.let { date <= it } == true) return null
-                // An RCS group's stand-in, already found to be a group the bridge shows (withBridge).
-                val standIn = group == null && recipients.isNotEmpty() && recipients.all(::isRcsStandIn)
+                val standIn = group == null && recipients.any(GmGroup::placeholder)
                 val summary = E2e.preview(context, if (group != null) null else recipients.singleOrNull(), if (k.snippet >= 0) c.getString(k.snippet) ?: "" else "").let { if (BackgroundWire.valueIn(it) != null) "Chat background" else it }
-                // Its messages are its group's (messages()), so its newest is the group's newest too, where it is
-                // newer: the list said the group's older words while the group showed these.
-                if (standIn && id in standIns) {
-                    carried.carry(standIns.getValue(id), date, summary.ifBlank { latestSnippet(id, "$date:$count") }, k.unread(c))
-                    return null
-                }
                 val people = recipients.map { contact(it) }
                 return mapOf(
                     "id" to id,
@@ -365,8 +360,14 @@ class Store(private val context: Context) {
             if (offset <= 0) out += conversationsFromTexts(archived, pinned, muted, drafts).filter { only == null || (it["id"] as Long) in only }
         }
         withBridge(out, bridged, only, lower = floor, upper = upper)
-        // After the bridge's own rows are in: an RCS group's row is one of them, where Android has none for it.
-        carried.into(out)
+        // Retain the source even when a group notification named only one writer. The list hands
+        // the conversation's people to the thread screen, including over the desktop connection.
+        out.forEachIndexed { i, row ->
+            val id = row["id"] as Long
+            val binding = bindings[id] ?: return@forEachIndexed
+            @Suppress("UNCHECKED_CAST") val people = row["people"] as List<Map<String, Any?>>
+            out[i] = row + mapOf("people" to GmGroup.people(people, binding), "encrypted" to false)
+        }
         withReadHere(out)
         return mapOf("items" to out, "next" to next, "floor" to floor)
     }
@@ -419,80 +420,9 @@ class Store(private val context: Context) {
             )
             added = true
         }
-        // An RCS group as Android's database has it: Google Messages keeps it there under one made-up address
-        // (…@rcs.google.com), so it would be listed a second time, as a chat with a long code for its number. The
-        // address names the group's RCS id, not its people, so it is matched to the bridge's group by its
-        // newest message, and the match is kept: from then on it is never listed.
-        val groups = bridged.filter { it.group }
-        if (groups.isNotEmpty()) {
-            val learned = HashMap<Long, Long>()
-            val iter = out.listIterator()
-            val unreadIn = HashSet<Long>()
-            // What each one left out said last, for its group's row where it is newer.
-            val newest = Newest()
-            while (iter.hasNext()) {
-                val row = iter.next()
-                @Suppress("UNCHECKED_CAST") val people = row["people"] as List<Map<String, Any?>>
-                if (people.isEmpty() || !people.all { (it["address"] as? String)?.let(::isRcsStandIn) == true }) continue
-                val words = (row["snippet"] as? String)?.trim().orEmpty()
-                val date = row["date"] as Long
-                // By its people first: the stand-in's newest message names them, as the group the on-phone connection
-                // keeps does (Matt, 2026-11-18: a picture in a new group came "separately" under the long code, with no
-                // words to match it by). Else by its newest message: the same words within ten minutes, or no words
-                // (a picture) within two.
-                val members = standInMembers(row["id"] as Long)
-                val match = groups.firstOrNull { g -> g.thread != row["id"] && members.isNotEmpty() && g.addresses.size == members.size && g.addresses.all { a -> members.any { m -> sameNumber(a, m) } } }
-                    ?: groups.firstOrNull { g -> g.thread != row["id"] && g.text.trim() == words && words.isNotEmpty() && kotlin.math.abs(g.time - date) <= 10 * 60_000L }
-                    ?: groups.filter { g -> g.thread != row["id"] && words.isEmpty() && g.text.isBlank() && kotlin.math.abs(g.time - date) <= 2 * 60_000L }.singleOrNull()
-                    ?: continue
-                learned[row["id"] as Long] = match.thread
-                if (row["unread"] == true) unreadIn += match.thread
-                newest.carry(match.thread, date, words, row["unread"] == true)
-                iter.remove()
-            }
-            if (learned.isNotEmpty()) {
-                keepRcsStandIns(learned)
-                out.forEachIndexed { i, row -> if (row["id"] in unreadIn && row["unread"] != true) out[i] = row + mapOf("unread" to true) }
-                if (newest.into(out)) added = true
-            }
-        }
+        // Never hide or reassign an Android group by members, title, snippet or time. Those can
+        // all be identical in distinct conversations. Ignore previously learned rcs_standins too.
         if (added) out.sortByDescending { it["date"] as Long }
-    }
-
-    /**
-     * Who is in an RCS group's stand-in thread, as its newest picture or group message names them: everyone it went to
-     * and came from but this phone (its own number, Android's type 151) and the stand-in address itself.
-     */
-    private fun standInMembers(thread: Long): Set<String> = try {
-        val id = resolver.query(Telephony.Mms.CONTENT_URI, arrayOf("_id"), "thread_id = ?", arrayOf("$thread"), "date DESC LIMIT 1")?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
-        if (id == null) emptySet() else buildSet {
-            resolver.query(Uri.parse("content://mms/$id/addr"), arrayOf("address", "type"), null, null, null)?.use { c ->
-                while (c.moveToNext()) {
-                    val a = c.getString(0) ?: continue
-                    if (c.getInt(1) == 151 || isRcsStandIn(a) || a.contains("insert-address-token")) continue
-                    if (none { sameNumber(it, a) }) add(a)
-                }
-            }
-        }
-    } catch (_: Exception) { emptySet() }
-
-    /** The stand-in threads found to be [thread]'s RCS group: their messages are the group's ([messages]). */
-    private fun standInsOf(thread: Long): List<Long> = rcsStandIns().filterValues { it == thread }.keys.toList()
-
-    /** Google Messages' address for an RCS group (not a business's, which is …@bot.rcs.google.com). */
-    private fun isRcsStandIn(address: String): Boolean =
-        address.endsWith("@rcs.google.com", ignoreCase = true) && !address.endsWith("@bot.rcs.google.com", ignoreCase = true)
-
-    /** RCS groups' stand-in threads found to be the bridge's groups: stand-in thread to the group's thread. */
-    private fun rcsStandIns(): Map<Long, Long> = try {
-        val o = org.json.JSONObject(prefs.getString("rcs_standins", "{}")!!)
-        o.keys().asSequence().associate { it.toLong() to o.getLong(it) }
-    } catch (_: Exception) { emptyMap() }
-
-    private fun keepRcsStandIns(found: Map<Long, Long>) {
-        val o = try { org.json.JSONObject(prefs.getString("rcs_standins", "{}")!!) } catch (_: Exception) { org.json.JSONObject() }
-        for ((k, v) in found) o.put("$k", v)
-        prefs.edit().putString("rcs_standins", o.toString()).apply()
     }
 
     /**
@@ -650,14 +580,18 @@ class Store(private val context: Context) {
         // A group of friends' conversation is with its members, as its record has them (Groups.kt).
         Groups.ofThread(context, thread)?.let { return Groups.people(context, it).map { a -> contact(a) } }
         resolver.query(Uri.parse("content://mms-sms/conversations?simple=true"), arrayOf("_id", "recipient_ids"), "_id = ?", arrayOf(thread.toString()), null)?.use {
-            if (it.moveToFirst()) return recipientsOf(it.getString(1)).map { a -> contact(a) }
+            if (it.moveToFirst()) {
+                val people = recipientsOf(it.getString(1)).map { a -> contact(a) }
+                return GmGroup.people(people, GmBridge.Db.get(context).groupBinding(thread))
+            }
         }
         // A conversation only the bridge has (an RCS chat Google Messages showed): its people as the bridge read them,
         // from whichever of the thread's conversations names them.
         try {
             val of = GmBridge.Db.get(context).conversations().filter { c -> c.thread == thread }
             (of.firstOrNull { it.addresses.isNotEmpty() } ?: of.firstOrNull())?.let { c ->
-                return if (c.addresses.isNotEmpty()) c.addresses.map { a -> contact(a) } else listOf(mapOf("address" to (c.title ?: ""), "name" to c.title))
+                val people = if (c.addresses.isNotEmpty()) c.addresses.map { a -> contact(a) } else listOf(mapOf("address" to (c.title ?: ""), "name" to c.title))
+                return GmGroup.people(people, GmGroup.binding(thread, of.map { it.conv to it.group }))
             }
         } catch (_: Exception) {}
         return emptyList()
@@ -684,9 +618,7 @@ class Store(private val context: Context) {
     /** The newest [limit] messages of [thread], SMS and MMS together, the newest first. */
     fun messages(thread: Long, limit: Int = 300): List<Map<String, Any?>> {
         val out = ArrayList<Map<String, Any?>>()
-        // An RCS group's own, and what Google Messages keeps of it under its stand-in address (…@rcs.google.com): one
-        // conversation.
-        val ids = setOf(thread) + standInsOf(thread)
+        val ids = setOf(thread)
         val threads = ids.joinToString(",")
         val receipts = receipts()
         // The texts that came or went by the app's routes, between friends, not the phone network (Friends.kt).
@@ -1612,34 +1544,6 @@ class Store(private val context: Context) {
             edit.putString("hidden_threads", o.toString())
         }
         edit.apply()
-    }
-
-    /**
-     * The newest message of conversations left out of the list for another's sake (an RCS group's stand-in thread, its
-     * messages shown in its group's): [into] gives each one's row its newest words and time where they are newer.
-     */
-    class Newest {
-        private val by = HashMap<Long, Triple<Long, String, Boolean>>()
-
-        /** [date] and [snippet] of a conversation shown as [thread]'s: kept where newer than any kept for it. */
-        fun carry(thread: Long, date: Long, snippet: String, unread: Boolean) {
-            val had = by[thread]
-            by[thread] = if (had == null || date > had.first) Triple(date, snippet, unread || had?.third == true) else had.copy(third = had.third || unread)
-        }
-
-        /** Each of [rows] (by `id`) brought to the newest kept for it; true where any changed. */
-        fun into(rows: MutableList<Map<String, Any?>>): Boolean {
-            if (by.isEmpty()) return false
-            var changed = false
-            rows.forEachIndexed { i, row ->
-                val (date, snippet, unread) = by[row["id"] as Long] ?: return@forEachIndexed
-                val newer = date > (row["date"] as Long) && snippet.isNotBlank()
-                if (!newer && (!unread || row["unread"] == true)) return@forEachIndexed
-                rows[i] = row + (if (newer) mapOf("date" to date, "snippet" to snippet) else emptyMap()) + (if (unread) mapOf("unread" to true) else emptyMap())
-                changed = true
-            }
-            return changed
-        }
     }
 
     /** The kinds of a bridged message's parts (its `media`, `[{id, type}]`); none where it has none. */

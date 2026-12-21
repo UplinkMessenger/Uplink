@@ -42,20 +42,8 @@ class BridgedPictureTest {
         assertEquals("", GmBridge.summary("", emptyList()))
     }
 
-    @Test fun aGroupsRowHasItsStandInsNewest() {
-        val rows = mutableListOf<Map<String, Any?>>(
-            mapOf("id" to 7L, "date" to 1_000L, "snippet" to "older", "unread" to false),
-            mapOf("id" to 8L, "date" to 5_000L, "snippet" to "other", "unread" to false),
-        )
-        val n = Store.Newest()
-        n.carry(7L, 3_000L, "the newest", unread = true)
-        n.carry(7L, 2_000L, "between", unread = false)
-        n.carry(8L, 4_000L, "older than its own", unread = false)
-        assertTrue(n.into(rows))
-        assertEquals("the newest", rows[0]["snippet"])
-        assertEquals(3_000L, rows[0]["date"])
-        assertEquals(true, rows[0]["unread"])
-        assertEquals("other", rows[1]["snippet"])
-        assertEquals(5_000L, rows[1]["date"])
+    @Test fun aStandInNeverInheritsAReplyFromAnOldGuessedThread() {
+        assertEquals("", GmGroup.binding(7L, listOf("shared title" to true)))
+        assertEquals("", GmGroup.binding(8L, listOf("same photo" to true, "another group" to true)))
     }
 }

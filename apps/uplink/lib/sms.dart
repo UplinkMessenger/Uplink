@@ -14,7 +14,11 @@ import 'package:flutter/services.dart';
 
 /// A person in a conversation: their number (or email address, for an MMS) and what the phone's contacts know of them.
 class Person {
-  const Person({required this.address, this.name, this.photo, this.business});
+  const Person({required this.address, this.name, this.photo, this.business, this.gmGroup});
+
+  /// The source conversation, carried with each row because callers open threads with just their people.
+  /// An empty ID denotes a group that cannot safely be answered.
+  final String? gmGroup;
   final String address;
   final String? name;
   final String? photo;
@@ -28,8 +32,20 @@ class Person {
   String get label => (name != null && name!.isNotEmpty) ? name! : (business != null && business!.isNotEmpty) ? business! : address;
 
   factory Person.from(Map m) =>
-      Person(address: (m['address'] as String?) ?? '', name: m['name'] as String?, photo: m['photo'] as String?, business: m['business'] as String?);
+      Person(address: (m['address'] as String?) ?? '', name: m['name'] as String?, photo: m['photo'] as String?, business: m['business'] as String?, gmGroup: m['gmGroup'] as String?);
 }
+
+bool isGmPlaceholder(String address) => address.trim().toLowerCase().endsWith('@rcs.google.com');
+
+/// A group notice can name just its latest writer. Never treat that writer as the recipient.
+String? gmGroupOf(List<Person> people) {
+  if (people.any((p) => isGmPlaceholder(p.address))) return '';
+  if (!people.any((p) => p.gmGroup != null)) return null;
+  final id = people.first.gmGroup;
+  return id != null && people.every((p) => p.gmGroup == id) ? id : '';
+}
+
+const gmGroupUnavailable = "Can't verify this group. Open the conversation in Google Messages.";
 
 /// One conversation as the list shows it, read from the map the native side (or the link to the phone) answers with.
 class Conversation {
@@ -107,12 +123,12 @@ class Conversation {
   final String? groupId;
 
   /// What the conversation is called: its name where it was given one, else its people.
-  String get title => name ?? peopleTitle(people);
+  String get title => name ?? (people.length == 1 && gmGroupOf(people) != null ? 'Group chat' : peopleTitle(people));
 
   /// A conversation by its people: the one person, or a group's first names.
   static String peopleTitle(List<Person> people) => people.isEmpty ? 'Unknown' : people.map((p) => people.length > 1 ? p.label.split(' ').first : p.label).join(', ');
   /// More than one other person, or a group of friends (which may have no one else in it yet).
-  bool get group => people.length > 1 || groupId != null;
+  bool get group => people.length > 1 || groupId != null || gmGroupOf(people) != null;
 
   factory Conversation.from(Map m) => Conversation(
         id: (m['id'] as num).toInt(),
@@ -1302,8 +1318,17 @@ class Sms {
 
   /// Sends [body] to [addresses], with [attachments] (content addresses) as a picture message; answers the
   /// conversation it went into.
-  Future<int> send(List<String> addresses, String body, {List<String> attachments = const []}) async =>
-      ((await _calls.invokeMethod('send', {'addresses': addresses, 'body': body, 'attachments': attachments})) as num).toInt();
+  Future<int> send(List<String> addresses, String body, {List<String> attachments = const [], int? thread}) async {
+    if (addresses.any(isGmPlaceholder)) throw PlatformException(code: 'group', message: gmGroupUnavailable);
+    return ((await _calls.invokeMethod('send', {'addresses': addresses, 'body': body, 'attachments': attachments, 'thread': ?thread})) as num).toInt();
+  }
+
+  /// No recipient list, queued SMS, or fallback to an older phone's address-based send.
+  Future<void> sendGmGroup(int thread, String conv, String body, {List<String> attachments = const []}) async {
+    if (conv.trim().isEmpty) throw PlatformException(code: 'group', message: gmGroupUnavailable);
+    final accepted = await _calls.invokeMethod('sendGmGroup', {'thread': thread, 'conv': conv, 'body': body, 'attachments': attachments});
+    if (accepted != thread) throw PlatformException(code: 'group', message: gmGroupUnavailable);
+  }
 
   /// Sends one of the app's stickers (lib/stickers.dart) as a picture message: [picture] is its bytes, [name] its
   /// pack and number.

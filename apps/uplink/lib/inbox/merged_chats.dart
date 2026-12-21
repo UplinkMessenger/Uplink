@@ -81,7 +81,7 @@ class MergedChats extends InboxNetwork {
     var changed = false;
     final linked = ChatLinks.instance;
     for (final c in conversations) {
-      if (c.people.length != 1 || c.groupId != null) continue;
+      if (c.people.length != 1 || c.group) continue;
       final address = c.people.first.address;
       final had = _texts[address];
       _texts[address] = c;
@@ -142,7 +142,7 @@ class MergedChats extends InboxNetwork {
   bool folds(InboxChat c) => c.network != networkId && foldedInto(ChatLinks.chat(c.network, c.id)) != null;
 
   /// Whether the list leaves out the conversation [c], it being drawn in a person's.
-  bool foldsText(Conversation c) => c.people.length == 1 && c.groupId == null && foldedInto(ChatLinks.text(c.people.first.address)) != null;
+  bool foldsText(Conversation c) => c.people.length == 1 && !c.group && foldedInto(ChatLinks.text(c.people.first.address)) != null;
 
   /// Where a member is: the network's id, 'uplink' for a friend's conversation, 'sms' for texts.
   static String viaOf(String address) {

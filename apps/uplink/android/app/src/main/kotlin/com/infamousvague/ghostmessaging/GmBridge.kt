@@ -269,7 +269,10 @@ object GmBridge {
         // Every message hidden (a one-time code, Android 15+): the conversation is still read, so Uplink can notify
         // from Android's own copy of the text.
         if (heard.isEmpty() && messages.isEmpty()) return null
-        val group = looksLikeGroup(flagged, title, heard.filter { !it.out }.mapNotNull { it.sender })
+        // An update that names a lone writer cannot downgrade a known group shortcut into a private chat.
+        val shortcut = n.shortcutId?.takeIf { it.isNotBlank() }
+        val group = looksLikeGroup(flagged, title, heard.filter { !it.out }.mapNotNull { it.sender }) ||
+            addresses.size > 1 || (shortcut != null && Db.get(context).wasGroup(shortcut))
         // One to one, with no address from the people in it: the title may be the number itself.
         if (addresses.isEmpty() && !group && title != null) ContactKey.of(title)?.let { addresses += ContactKey.main(title) }
         // One to one and still nobody's address (a business that writes by RCS, mostly: its notification says who wrote,
@@ -279,7 +282,8 @@ object GmBridge {
         // One to one: whoever is not you is the one other person.
         val other = if (!group && addresses.size == 1) addresses.first() else null
         val filled = if (other == null) heard else heard.map { if (!it.out && it.senderAddress == null) it.copy(senderAddress = other) else it }
-        return Read(conv, title, group, addresses.toList(), filled)
+        val id = if (group) GmGroup.notification(n.shortcutId.takeIf { flagged }, sbn.key) else conv
+        return Read(id, title, group, addresses.toList(), filled)
     }
 
     /**
@@ -289,14 +293,9 @@ object GmBridge {
     fun looksLikeGroup(flagged: Boolean, @Suppress("UNUSED_PARAMETER") title: String?, senders: List<String>): Boolean =
         flagged || senders.map { it.trim().lowercase() }.toSet().size > 1
 
-    /**
-     * The thread a notification's conversation is kept in. A group's notification names its people only as they
-     * write, so the addresses it gives are often the newest writer's alone, whose thread is your one-to-one with them:
-     * a group's messages were filed, and told of, there (Matt, 2026-11-17: "When a user sends a message in an RCS group
-     * chat we get notified in our dm text conversation"). A group goes to the group of its name the on-phone connection
-     * knows ([named]), else a thread of its own; never to a thread found from its writers.
-     */
-    fun pickThread(group: Boolean, named: Long?, synthetic: Long, byAddresses: () -> Long): Long = if (!group) byAddresses() else named ?: synthetic
+    /** Groups are never filed under a writer, title or nearby MMS. */
+    fun pickThread(group: Boolean, conv: String, byAddresses: () -> Long): Long =
+        if (group) GmGroup.threadId(conv) else byAddresses()
 
     /** Whether two of a notification's people are one (its "me" and a line's sender): by key or address, not name. */
     private fun samePerson(a: Person, b: Person): Boolean =
@@ -358,19 +357,21 @@ object GmBridge {
     // --- keeping what was read -----------------------------------------------------------------------------------------
 
     /** What reading a notification came to: its thread, whether anything was new, and whether a new one is theirs. */
-    data class Kept(val thread: Long, val fresh: Boolean, val incoming: Boolean, val hidden: Boolean, val conv: String = "", val group: Boolean = false, val senders: List<String> = emptyList())
+    data class Kept(val thread: Long, val fresh: Boolean, val incoming: Boolean, val hidden: Boolean, val group: Boolean)
 
     /** What a notification said, kept; null for one that is not a conversation. */
     fun heard(context: Context, sbn: StatusBarNotification): Kept? {
+        if (sbn.packageName != PACKAGE || sbn.user != android.os.Process.myUserHandle()) return null
         val r = read(context, sbn) ?: return null
-        actionsOf(sbn.notification)?.let { actions[r.conv] = it }
+        // Group actions are resolved from Android's active notifications at dispatch, never from this cache.
+        if (!r.group) {
+            val offered = actionsOf(sbn.notification)
+            if (offered != null && offered.reply.creatorPackage == PACKAGE && offered.reply.creatorUserHandle == sbn.user)
+                actions[r.conv] = offered
+            else actions.remove(r.conv)
+        }
         val db = Db.get(context)
-        val senders = r.messages.filter { !it.out }.mapNotNull { it.senderAddress }
-        // A group: the one of its name the on-phone connection knows; else the group picture message (MMS) Android has
-        // just been given from one of its writers, so its notification and messages are the group's, not a thread of
-        // the writer's own.
-        val named = if (!r.group) null else r.title?.let { db.webGroupNamed(it, r.conv) } ?: groupThreadNear(context, sbn.postTime, senders)
-        val thread = pickThread(r.group, named, syntheticThread(r.conv)) { threadFor(context, r) }
+        val thread = pickThread(r.group, r.conv) { threadFor(context, r) }
         withBusiness(context, r, thread) { db.keepConversation(r, thread) }
         var fresh = false
         var incoming = false
@@ -379,7 +380,7 @@ object GmBridge {
         // A notification is of what has not been read, and this is the only word of a message where the on-phone
         // connection is not up; with it up, whichever of the two hears first brings it back.
         if (incoming) try { Store(context).backFromArchive(thread) } catch (e: Exception) { DevLog.add(context, "bridge", "back from the archive: ${e.javaClass.simpleName}") }
-        return Kept(thread, fresh, incoming, hidden = r.messages.isEmpty(), conv = r.conv, group = r.group, senders = senders)
+        return Kept(thread, fresh, incoming, hidden = r.messages.isEmpty(), group = r.group)
     }
 
     /**
@@ -436,6 +437,7 @@ object GmBridge {
      * for the business, whichever way it is heard of.
      */
     fun threadFor(context: Context, r: Read): Long {
+        if (r.group) return GmGroup.threadId(r.conv)
         RcsBusiness.of(r.group, r.addresses)?.let { return businessThread(context, it) }
         if (r.addresses.isNotEmpty()) {
             try {
@@ -502,32 +504,6 @@ object GmBridge {
         )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
     } catch (_: Exception) { null }
 
-    /**
-     * The thread of the group picture message (MMS, three people or more) Android was given within two minutes of [at]
-     * from one of [senders] (any, where none is known); null where there is none yet. Google Messages notifies a group's
-     * message as it comes and writes it to Android's database a moment after, so a caller may ask again.
-     */
-    fun groupThreadNear(context: Context, at: Long, senders: List<String>): Long? = try {
-        val r = context.contentResolver
-        r.query(Uri.parse("content://mms/inbox"), arrayOf("_id", "thread_id"), "date >= ?", arrayOf("${(at - 120_000) / 1000}"), "date DESC LIMIT 6")?.use { c ->
-            var found: Long? = null
-            while (found == null && c.moveToNext()) {
-                val id = c.getLong(0)
-                var from: String? = null
-                var count = 0
-                r.query(Uri.parse("content://mms/$id/addr"), arrayOf("address", "type"), null, null, null)?.use { a ->
-                    while (a.moveToNext()) {
-                        count++
-                        if (a.getInt(1) == 137) from = a.getString(0)
-                    }
-                }
-                val fromOk = senders.isEmpty() || from?.let { f -> senders.any { Store.sameNumber(it, f) } } == true
-                if (count >= 3 && fromOk) found = c.getLong(1)
-            }
-            found
-        }
-    } catch (_: Exception) { null }
-
     /** A thread number of the bridge's own, below zero so it is never one of Android's. */
     fun syntheticThread(conv: String): Long = -1L - (conv.hashCode().toLong() and 0x7fffffffL)
 
@@ -541,18 +517,38 @@ object GmBridge {
      * Answers [conv] through Google Messages' own Reply, so an RCS chat is answered as RCS; false where there is no
      * Reply kept (Google Messages took the notification away, or the app was started since).
      */
-    fun reply(context: Context, conv: String, text: String): Boolean {
-        val a = actions[conv] ?: return false
+    private fun reply(context: Context, conv: String, text: String, a: Actions): Boolean {
         val fill = Intent()
         RemoteInput.addResultsToIntent(arrayOf(a.input), fill, Bundle().apply { putCharSequence(a.input.resultKey, text) })
-        return try {
+        try {
             a.reply.send(context, 0, fill)
-            Db.get(context).keepMessage(conv, Heard(text, System.currentTimeMillis(), null, null, out = true))
-            true
         } catch (_: PendingIntent.CanceledException) {
-            actions.remove(conv)
-            false
+            actions.remove(conv, a)
+            return false
         }
+        // The action has already been submitted. A failed local write must not cause another send.
+        try {
+            Db.get(context).keepMessage(conv, Heard(text, System.currentTimeMillis(), null, null, out = true))
+        } catch (e: Exception) {
+            android.util.Log.w("GmBridge", "Could not save submitted reply: ${e.javaClass.simpleName}")
+        }
+        return true
+    }
+
+    /** Dedicated entry point without a list of recipients. Refusal can never fall through to a private route. */
+    fun sendGroup(context: Context, thread: Long, conv: String, body: String, attachments: List<String>): Long {
+        check(body.isNotBlank() || attachments.isNotEmpty()) { GmGroup.unavailable }
+        GmGroup.dispatch(thread, conv, Db.get(context).groupBinding(thread), isGmDefault(context),
+            notice = { shortcut ->
+                attachments.isEmpty() && GmListener.groupReply(shortcut)?.let { reply(context, conv, body, it) } == true
+            },
+            web = { id ->
+                GmWeb.knowsGroup(id, thread) && GmWeb.send(id, body, attachments.map { uri ->
+                    Triple(checkNotNull(fileOf(context, uri)) { "Could not read attachment" }, kindOf(context, uri), nameOf(context, uri))
+                })
+            })
+        Bus.changed(thread)
+        return thread
     }
 
     /** Whether Uplink is the default SMS app; beside Google Messages it is not. */
@@ -569,12 +565,16 @@ object GmBridge {
      * The thread it went to, for the screen.
      */
     fun sendBeside(context: Context, addresses: List<String>, body: String, attachments: List<String>): Long {
+        GmGroup.requireOrdinary(addresses)
         val db = Db.get(context)
         val conv = convFor(db, addresses)
         // 0. The on-phone connection (GmWeb), where it is connected and has this conversation: words and pictures,
         //    as Google Messages would send them.
         if (conv != null && GmWeb.knows(conv.conv) && GmWeb.send(conv.conv, body, attachments.mapNotNull { a -> fileOf(context, a)?.let { Triple(it, kindOf(context, a), nameOf(context, a)) } })) return conv.thread
-        if (conv != null && attachments.isEmpty() && reply(context, conv.conv, body)) return conv.thread
+        if (conv != null && attachments.isEmpty()) {
+            val cached = actions[conv.conv]
+            if (cached != null && reply(context, conv.conv, body, cached)) return conv.thread
+        }
         val numbers = addresses.filter { ContactKey.of(it) != null }
         if (numbers.size == 1 && addresses.size == 1 && attachments.isEmpty()) {
             val sms = context.getSystemService(android.telephony.SmsManager::class.java)
@@ -582,7 +582,7 @@ object GmBridge {
             if (parts.size > 1) sms.sendMultipartTextMessage(numbers[0], null, parts, null, null) else sms.sendTextMessage(numbers[0], null, body, null, null)
             return try { Telephony.Threads.getOrCreateThreadId(context, setOf(numbers[0])) } catch (_: Exception) { conv?.thread ?: -1L }
         }
-        context.startActivity(composeIntent(context, if (numbers.isNotEmpty()) numbers else addresses, body, attachments))
+        context.startActivity(composeIntent(context, addresses, body, attachments))
         return conv?.thread ?: -1L
     }
 
@@ -612,9 +612,11 @@ object GmBridge {
      * the same business, under whichever of its two writings each has it (RcsBusiness).
      */
     private fun convFor(db: Db, addresses: List<String>): Conv? {
+        if (addresses.size != 1 || addresses.any(GmGroup::placeholder)) return null
         val keys = addresses.mapNotNull { ContactKey.of(it) }.toSet()
         val business = RcsBusiness.of(false, addresses)
         return db.conversations().firstOrNull { c ->
+            if (c.group || c.addresses.size > 1) return@firstOrNull false
             (keys.isNotEmpty() && c.addresses.mapNotNull { a -> ContactKey.of(a) }.toSet() == keys) ||
                 (addresses.size == 1 && c.title != null && c.title == addresses[0]) ||
                 (business != null && RcsBusiness.of(c.group, c.addresses) == business)
@@ -632,6 +634,7 @@ object GmBridge {
      * this also proxy videos and images"): for what the bridge cannot send itself.
      */
     fun composeIntent(context: Context, to: List<String>, text: String, attachments: List<String> = emptyList()): Intent {
+        GmGroup.requireOrdinary(to)
         if (attachments.isEmpty()) {
             return Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + to.joinToString(";") { Uri.encode(it) }))
                 .putExtra("sms_body", text).setPackage(PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -831,13 +834,21 @@ object GmBridge {
             buildSet { while (c.moveToNext()) add(c.getString(0)) }
         }
 
-        /** The thread of the group named [title] that the on-phone connection keeps (its messages have Google's ids). */
-        fun webGroupNamed(title: String, except: String): Long? = readableDatabase.rawQuery(
-            "SELECT c.thread FROM conv c WHERE c.grp = 1 AND c.title = ? AND c.conv != ? AND EXISTS (SELECT 1 FROM msg m WHERE m.conv = c.conv AND m.gm_id IS NOT NULL) ORDER BY c.updated DESC LIMIT 1",
-            arrayOf(title, except),
-        ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+        /** Also recognize older bridge entries stored under the bare shortcut. Never use either to authorize a send. */
+        fun wasGroup(shortcut: String): Boolean = readableDatabase.rawQuery(
+            "SELECT 1 FROM conv WHERE grp = 1 AND conv IN (?, ?) LIMIT 1",
+            arrayOf(shortcut, GmGroup.notification(shortcut, ""))
+        ).use { it.moveToFirst() }
 
-        /** Moves the bridge's conversation [conv] to [thread] (its group found in Android's database after all). */
+        /** Include rows without messages and competing direct chats in the uniqueness check. */
+        fun groupBinding(thread: Long): String? = readableDatabase.rawQuery(
+            "SELECT conv, grp FROM conv WHERE thread = ?", arrayOf(thread.toString())
+        ).use { c ->
+            GmGroup.binding(thread, buildList {
+                while (c.moveToNext()) add(c.getString(0) to (c.getInt(1) == 1))
+            })
+        }
+
         fun moveConversation(conv: String, thread: Long) {
             writableDatabase.update("conv", ContentValues().apply { put("thread", thread) }, "conv = ?", arrayOf(conv))
         }
@@ -937,15 +948,44 @@ object GmBridge {
  * arrive: nothing of theirs is read or kept.
  */
 class GmListener : NotificationListenerService() {
+    companion object {
+        private val connected = java.util.concurrent.atomic.AtomicReference<GmListener?>()
+
+        /** Re-read the live operation. Removed, ambiguous, redacted and cross-profile actions are unavailable. */
+        fun groupReply(shortcut: String): GmBridge.Actions? {
+            val listener = connected.get() ?: return null
+            val profile = android.os.Process.myUserHandle()
+            val active = listener.activeNotifications ?: return null
+            val offers = mutableMapOf<PendingIntent, GmBridge.Actions>()
+            val notices = active.filter { it.packageName == GmBridge.PACKAGE && it.user == profile }.map { sbn ->
+                val n = sbn.notification
+                val actions = n.actions.orEmpty()
+                val action = actions.singleOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY }
+                val input = action?.remoteInputs?.singleOrNull { it.allowFreeFormInput }
+                val token = action?.actionIntent?.takeIf {
+                    input != null && it.creatorPackage == GmBridge.PACKAGE && it.creatorUserHandle == profile &&
+                        (android.os.Build.VERSION.SDK_INT < 31 || !it.isImmutable)
+                }
+                if (token != null && input != null) offers[token] = GmBridge.Actions(token, input, null)
+                val group = n.category == Notification.CATEGORY_MESSAGE && n.flags and Notification.FLAG_GROUP_SUMMARY == 0 &&
+                    n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) && !n.extras.getBoolean("android.redacted")
+                GmGroup.Notice(n.shortcutId, sbn.postTime, group, token, actions.mapNotNull { it.actionIntent })
+            }
+            val token = GmGroup.reply(shortcut, System.currentTimeMillis(), notices) ?: return null
+            return offers[token]?.takeIf { connected.get() === listener }
+        }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName != GmBridge.PACKAGE) return
+        if (sbn.packageName != GmBridge.PACKAGE || sbn.user != android.os.Process.myUserHandle()) return
         val context = applicationContext
         try {
             val kept = GmBridge.heard(context, sbn)
             if (kept?.fresh == true) Bus.changed(-1)
             // How loud the channel it came on is (the guide's last step, Settings › Notifications).
             if (sbn.notification.category == Notification.CATEGORY_MESSAGE) noteRanking(sbn)
-            if (!GmBridge.proxying(context)) return
+            // Leave the authoritative group Reply available, including when notification replacement is enabled.
+            if (kept?.group == true || !GmBridge.proxying(context)) return
             if (sbn.notification.category != Notification.CATEGORY_MESSAGE) return
             val summary = sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
             // The group's summary goes once none of its conversations' notifications is left up.
@@ -966,15 +1006,7 @@ class GmListener : NotificationListenerService() {
                         Thread.sleep(wait)
                         // A hidden text hides its conversation's name too, so the bridge could not tell which thread it
                         // is: the text Android has just been given, the newest received in the last two minutes, is it.
-                        var thread = if (kept.thread >= 0 || !kept.hidden) kept.thread else GmBridge.justArrived(context, sbn.postTime) ?: continue
-                        // A group not yet found in Android's database: its picture message may have been written since.
-                        if (thread < 0 && kept.group) GmBridge.groupThreadNear(context, sbn.postTime, kept.senders)?.let { found ->
-                            GmBridge.Db.get(context).moveConversation(kept.conv, found)
-                            Bus.changed(-1)
-                            thread = found
-                        }
-                        // Its thread known only now (a text Android hid, a group just written to its database): that one
-                        // comes back from the archive, where heard() could not say which it was.
+                        val thread = if (kept.thread >= 0 || !kept.hidden) kept.thread else GmBridge.justArrived(context, sbn.postTime) ?: continue
                         try { Store(context).backFromArchive(thread) } catch (_: Exception) {}
                         shown = try { Notifier.incoming(context, thread) } catch (e: Exception) {
                             DevLog.add(context, "bridge", "Uplink's notification could not be shown: ${e.javaClass.simpleName}: ${e.message}"); false
@@ -985,7 +1017,12 @@ class GmListener : NotificationListenerService() {
                     // An update to one already shown (a reply of yours shown back): Uplink's stands as it is.
                     shown = true
                 }
-                if (shown) try { cancelNotification(key) } catch (_: Exception) {}
+                if (shown) try {
+                    // A different conversation may have replaced this notification during the provider retries.
+                    val live = activeNotifications?.singleOrNull { it.key == key }
+                    if (live != null && live.postTime == sbn.postTime && live.notification.shortcutId == sbn.notification.shortcutId &&
+                        !live.notification.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)) cancelNotification(key)
+                } catch (_: Exception) {}
                 else DevLog.add(context, "bridge", "Google Messages' notification left up: Uplink had nothing to show for it")
             }.start()
         } catch (e: Exception) {
@@ -1011,7 +1048,13 @@ class GmListener : NotificationListenerService() {
         }.also { contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, it) }
     }
 
+    override fun onDestroy() {
+        connected.compareAndSet(this, null)
+        super.onDestroy()
+    }
+
     override fun onListenerDisconnected() {
+        connected.compareAndSet(this, null)
         watcher?.let { contentResolver.unregisterContentObserver(it) }
         watcher = null
     }
@@ -1027,6 +1070,7 @@ class GmListener : NotificationListenerService() {
     }
 
     override fun onListenerConnected() {
+        connected.set(this)
         watch()
         // The on-phone Google Messages connection, kept running while Android keeps this listener (GmWeb).
         if (GmWeb.hasSession(applicationContext)) GmWeb.start(applicationContext)

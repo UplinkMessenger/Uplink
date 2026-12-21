@@ -381,8 +381,13 @@ open class MainActivity : FlutterActivity() {
                 "messages" -> bg { store.messages(call.argument<Number>("thread")!!.toLong(), call.argument<Int>("limit") ?: 300) }
                 "people" -> bg { store.threadPeople(call.argument<Number>("thread")!!.toLong()) }
                 "threadFor" -> bg { store.threadFor(call.argument<List<String>>("addresses")!!) }
+                "sendGmGroup" -> bg {
+                    GmBridge.sendGroup(applicationContext, call.argument<Number>("thread")!!.toLong(),
+                        call.argument<String>("conv")!!, call.argument<String>("body").orEmpty(),
+                        call.argument<List<String>>("attachments").orEmpty())
+                }
                 "send" -> bg {
-                    Sender.send(applicationContext, call.argument<List<String>>("addresses")!!, call.argument<String>("body") ?: "", call.argument<List<String>>("attachments") ?: emptyList())
+                    Sender.send(applicationContext, call.argument<List<String>>("addresses")!!, call.argument<String>("body") ?: "", call.argument<List<String>>("attachments") ?: emptyList(), sourceThread = call.argument<Number>("thread")?.toLong())
                 }
                 // Voice messages (Voice.kt): the microphone is asked for the first time one is recorded.
                 "voiceStart" -> {
@@ -752,7 +757,8 @@ open class MainActivity : FlutterActivity() {
                     val path = raw.removePrefix("image:").takeIf { raw.startsWith("image:") }
                     val bare = path == null && addresses.size == 1 && E2e.isOn(applicationContext, addresses[0])
                     val text = BackgroundWire.text(if (path != null) "image" else raw, bare = bare)
-                    Sender.send(applicationContext, addresses, text, if (path != null) listOf(Uri.fromFile(java.io.File(path)).toString()) else emptyList())
+                    Sender.send(applicationContext, addresses, text,
+                        if (path != null) listOf(Uri.fromFile(java.io.File(path)).toString()) else emptyList(), sourceThread = thread)
                     Backgrounds.sent(applicationContext, thread, raw)
                     null
                 }

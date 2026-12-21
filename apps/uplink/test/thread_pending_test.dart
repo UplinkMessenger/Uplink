@@ -2,7 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/sms.dart' show Person, Sms;
+import 'package:ghost_messaging/friends/friends.dart' show Friends;
+import 'package:ghost_messaging/sms.dart' show Person, Sms, gmGroupOf, gmGroupUnavailable;
+import 'package:ghost_messaging/ui/background_picker.dart';
 import 'package:ghost_messaging/ui/common.dart' show messageWhen;
 import 'package:ghost_messaging/ui/thread.dart';
 
@@ -15,6 +17,7 @@ import 'support/list_harness.dart';
 /// The phone: [sent] what it was asked to send; its answer is the conversation [madeThread].
 List<String> _phone({
   required int madeThread,
+  void Function(MethodCall)? observe,
   List<Map<String, Object?>> Function(int thread)? messages,
   List<String> picks = const [],
   List<String>? photos,
@@ -23,6 +26,7 @@ List<String> _phone({
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
   messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+    observe?.call(call);
     final a = (call.arguments as Map?) ?? const {};
     switch (call.method) {
       case 'pickImages':
@@ -34,6 +38,8 @@ List<String> _phone({
         return const {'isDefault': false, 'contacts': true, 'notifications': true, 'phone': true};
       case 'messages':
         return messages?.call((a['thread'] as num).toInt()) ?? const [];
+      case 'sendGmGroup':
+        return a['thread'];
       case 'send':
         sent.add('${a['body']}');
         return madeThread;
@@ -61,6 +67,63 @@ Future<void> _send(WidgetTester tester, String words) async {
 
 void main() {
   const maya = Person(address: '+15551230042', name: 'Maya Chen');
+
+  test('Google group identifiers stay outside number and friend matching', () async {
+    const address = 'ALT15551230042@RCS.GOOGLE.COM ';
+    expect(Friends.digits(address), isNot(Friends.digits(maya.address)));
+    expect(gmGroupOf(const [Person(address: address), maya]), '');
+    expect(gmGroupOf(const [Person(address: 'shop@bot.rcs.google.com')]), isNull);
+    expect(gmGroupOf(const [Person(address: '1', gmGroup: 'a'), Person(address: '2', gmGroup: 'b')]), '');
+    await expectLater(Sms.instance.send([maya.address, address], 'wrong'), throwsA(isA<PlatformException>()));
+  });
+
+  testWidgets('an unresolved group keeps the draft without handing it to a private route', (tester) async {
+    final calls = <MethodCall>[];
+    _phone(madeThread: 9, observe: calls.add);
+    final sheet = await loadSheet(tester);
+    const standIn = Person(address: 'GROUP15551230042@rcs.google.com');
+    await pumpScreen(tester, sheet, const ThreadScreen(thread: 9, people: [standIn]), AppState());
+    await _send(tester, 'keep me');
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'keep me');
+    expect(calls.where((c) => {'send', 'sendGmGroup', 'e2e'}.contains(c.method)), isEmpty);
+    expect(find.textContaining('looks like a business'), findsNothing);
+    expect(find.textContaining(gmGroupUnavailable), findsOneWidget);
+  });
+
+  testWidgets('background sharing cannot text a group’s only visible writer', (tester) async {
+    final calls = <MethodCall>[];
+    _phone(madeThread: 9, observe: calls.add);
+    final sheet = await loadSheet(tester);
+    const person = Person(address: '+15551230042', name: 'Maya', gmGroup: 'gm:shortcut:chosen');
+    await pumpScreen(tester, sheet, const BackgroundPicker(thread: -42, people: [person]), AppState());
+    expect(find.text('Sync with Maya'), findsNothing);
+    expect(calls.where((c) => {'ghostPeers', 'shareBackground', 'send'}.contains(c.method)), isEmpty);
+  });
+
+  testWidgets('a single group writer cannot become a private fallback after a canceled action', (tester) async {
+    final calls = <MethodCall>[];
+    var canceled = true;
+    _phone(madeThread: 9, observe: (call) {
+      calls.add(call);
+      if (call.method == 'sendGmGroup' && canceled) throw PlatformException(code: 'group', message: gmGroupUnavailable);
+    });
+    final sheet = await loadSheet(tester);
+    final writer = Person.from({'address': maya.address, 'gmGroup': 'gm:shortcut:chosen'});
+    await pumpScreen(tester, sheet, ThreadScreen(thread: -42, people: [writer]), AppState());
+    await _send(tester, 'stay together');
+    final group = calls.where((c) => c.method == 'sendGmGroup');
+    expect(group.single.arguments, {'thread': -42, 'conv': 'gm:shortcut:chosen', 'body': 'stay together', 'attachments': []});
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'stay together');
+    // Wait for the failure toast covering the send button to dismiss.
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    canceled = false;
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await settle(tester);
+    expect(group, hasLength(2));
+    expect(calls.where((c) => c.method == 'send' || c.method == 'e2e'), isEmpty);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, isEmpty);
+  });
 
   testWidgets('a damaged image and a document keep their names and can be removed', (tester) async {
     final photos = <String>[];

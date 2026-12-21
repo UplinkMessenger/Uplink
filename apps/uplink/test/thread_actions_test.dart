@@ -1014,6 +1014,7 @@ void main() {
         await settle(t);
         expect(words(t), 'Held draft');
         expect(phone.args('send').single, {
+          'thread': 9,
           'addresses': [_maya.address],
           'body': 'Example text',
           'attachments': [],

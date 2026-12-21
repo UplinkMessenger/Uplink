@@ -147,12 +147,40 @@ void main() {
     expect(asked, isEmpty, reason: 'brought down once, kept');
   });
 
-  test('sending to the people of one of its conversations goes to that conversation', () async {
+  test('address lookup only selects direct conversations', () async {
     expect(gm.convFor(['(555) 123-0001']), 'c1');
-    expect(gm.convFor(['+15557776666', '+1 555 999 8888']), 'c2');
+    expect(gm.convFor(['+15557776666', '+1 555 999 8888']), isNull);
     expect(gm.convFor(['+15554443333']), isNull);
     expect(await gm.send('c1', 'hi'), gm.threadOf('c1'));
     expect(asked, ['send c1']);
+  });
+
+  test('only the selected Google group receives a reply when two groups have identical members', () async {
+    gm.connected = true;
+    addTearDown(() => gm.connected = false);
+    gm.conversations['copy'] = {...gm.conversations['c2']!, 'id': 'copy'};
+    final group = Conversation.from(gm.row(gm.conversations['c2']!));
+    final copy = Conversation.from(gm.row(gm.conversations['copy']!));
+    final selected = gmGroupOf(group.people)!;
+    await expectLater(gm.sendGroup(copy.id, selected, 'wrong'), throwsStateError);
+    await expectLater(gm.sendGroup(gm.threadOf('c1'), 'desktop:c1', 'private'), throwsStateError);
+    expect(asked, isEmpty);
+    await gm.sendGroup(group.id, selected, 'right');
+    gm.conversations.remove('c2');
+    await expectLater(gm.sendGroup(group.id, selected, 'gone'), throwsStateError);
+    expect(asked, ['send c2']);
+  });
+
+  test('a one-writer group is separate from a direct conversation with that writer', () {
+    gm.conversations['notice'] = {...gm.conversations['c1']!, 'id': 'notice', 'group': true};
+    final group = Conversation.from(gm.row(gm.conversations['notice']!));
+    expect(group.group, isTrue);
+    expect(gmGroupOf(group.people), 'desktop:notice');
+    expect(group.title, 'Group chat');
+    final phone = {'id': -42, 'date': 1, 'people': [{'address': '+15551230001', 'gmGroup': 'gm:shortcut:phone'}]};
+    expect(gm.fold([phone]), contains(phone));
+    expect(gm.convFor(['+15551230001']), 'c1');
+    expect(gm.convFor(['15551230001@rcs.google.com']), isNull);
   });
 
   test('marking read reads as far as the newest message', () async {

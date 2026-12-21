@@ -56,7 +56,7 @@ abstract final class SmsFacts {
       senders: m.outgoing || m.address.isEmpty ? [for (final p in people) p.address] : [m.address],
       text: m.body,
       contact: sender.any(_known),
-      group: people.length > 1,
+      group: people.length > 1 || gmGroupOf(people) != null,
       date: m.date,
       outgoing: m.outgoing,
       id: m.key,

@@ -113,7 +113,7 @@ object GmWeb {
             "emoji" -> emoji = o.optString("emoji")
             "paired" -> { qr = null; emoji = null; paired = true; problem = null; Thread { status(); sync(); watchUntilConnected() }.start() }
             "pair_failed" -> { qr = null; emoji = null; problem = o.optString("why") }
-            "unpaired" -> { paired = false; connected = false; problem = o.optString("why"); Bus.changed(-1) }
+            "unpaired" -> { paired = false; connected = false; groups.clear(); problem = o.optString("why"); Bus.changed(-1) }
             "inactive" -> inactive = true
             "active" -> { inactive = false; Thread { sync() }.start() }
             "phone" -> problem = if (o.optBoolean("responding")) null else "Google Messages on this phone isn't answering"
@@ -195,12 +195,17 @@ object GmWeb {
         // A business's other conversations (its notifications', one kept under its other writing) come into the thread
         // with it.
         GmBridge.withBusiness(app, read, thread) { GmBridge.Db.get(app).keepWebConversation(conv, thread, title, group, addresses) }
+        if (group) groups += conv else groups -= conv
         threads[conv] = thread
         if (group && c.optBoolean("rcs")) rcsGroups += conv else rcsGroups -= conv
         unreadIn[conv] = c.optBoolean("unread")
     }
 
     private val threads = ConcurrentHashMap<String, Long>()
+    private val groups: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    fun knowsGroup(conv: String, thread: Long): Boolean =
+        paired && connected && !inactive && conv in groups && threads[conv] == thread
 
     /** The conversations that are RCS groups: only those have a name everyone in them sees ([renameGroup]). */
     private val rcsGroups: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -333,7 +338,7 @@ object GmWeb {
     }
 
     /** Whether [conv] is one this connection knows: what is sent to it goes this way. */
-    fun knows(conv: String) = connected && threads.containsKey(conv)
+    fun knows(conv: String) = connected && conv !in groups && threads.containsKey(conv)
 
     /** Files being sent from here to each conversation, oldest first, until Google Messages tells of their message. */
     private val sending = ConcurrentHashMap<String, MutableList<Pair<File, Long>>>()
@@ -455,7 +460,7 @@ object GmWeb {
     } catch (e: Exception) { e.message }
 
     /** Ends the pairing with Google Messages' web; false, with [problem] saying why, where the helper would not. */
-    fun unpair(): Boolean = try { ask("unpair"); paired = false; connected = false; true } catch (e: Exception) { problem = e.message; false }
+    fun unpair(): Boolean = try { ask("unpair"); paired = false; connected = false; groups.clear(); true } catch (e: Exception) { problem = e.message; false }
 
     /** How it stands, for Settings. */
     fun state(context: Context): Map<String, Any?> = mapOf(

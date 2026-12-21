@@ -280,6 +280,9 @@ abstract class UsernameOverlay implements SmsCalls {
         // A number, with texts off: said why, not Android's refusal.
         if (Sms.textsOff) throw StateError(textsOffWords);
         return _pass;
+      case 'sendGmGroup':
+        if (Sms.textsOff) throw StateError(textsOffWords);
+        return _pass;
       case 'send':
         final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
         if (addresses.any(_isName)) {

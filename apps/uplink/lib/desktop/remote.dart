@@ -520,6 +520,20 @@ class LinkCalls implements SmsCalls, CapableCalls {
     // Read here: the Mac's own notification of the conversation goes (lib/desktop/notices.dart), whoever is told.
     if (method == 'markRead' && a['thread'] is num) DeskNotices.instance?.read((a['thread'] as num).toInt());
     final gm = GmWeb.instance;
+    if (method == 'sendGmGroup') {
+      if ((a['attachments'] as List?)?.isNotEmpty ?? false) throw const PhoneError('Send group attachments from your phone.');
+      final selected = a['conv'] as String;
+      if (selected.startsWith('desktop:')) return gm.sendGroup((a['thread'] as num).toInt(), selected, a['body'] as String);
+      // Never enqueue a live notification reply for delivery after the phone reconnects.
+      return _went(await link.request(method, {...a, 'key': _name()}) as Map);
+    }
+    if (method == 'send' && a['thread'] is num) {
+      final source = (a['thread'] as num).toInt();
+      final people = _cached(source)?['people'] as List? ?? const [];
+      if (gm.conversations[gm.convOf(source)]?['group'] == true || people.any((p) => (p as Map)['gmGroup'] != null)) {
+        throw const PhoneError(gmGroupUnavailable);
+      }
+    }
     // Not paired, or another session (the phone's) has Google Messages for now: the phone's list has it all.
     if (!gm.paired || gm.inactive) return _phoneCall(method, a);
     final thread = (a['thread'] as num?)?.toInt();
@@ -1116,6 +1130,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// An address in the form two writings of it share: a number's last ten digits (all of them, from seven to ten),
   /// anything else trimmed and in lower case.
   static String _digits(String address) {
+    if (isGmPlaceholder(address)) return address.trim();
     final d = address.replaceAll(RegExp(r'[^0-9]'), '');
     return d.length >= 7 ? (d.length > 10 ? d.substring(d.length - 10) : d) : address.trim().toLowerCase();
   }
@@ -1124,7 +1139,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
   int _threadOf(List<String> addresses) {
     final want = addresses.map(_digits).toSet();
     for (final c in _conversations ?? const []) {
-      final people = {for (final p in ((c as Map)['people'] as List? ?? const [])) _digits('${(p as Map)['address']}')};
+      final contacts = (c as Map)['people'] as List? ?? const [];
+      if (contacts.any((p) => (p as Map)['gmGroup'] != null)) continue;
+      final people = {for (final p in contacts) _digits('${(p as Map)['address']}')};
       if (people.length == want.length && people.containsAll(want)) return (c['id'] as num).toInt();
     }
     return -1;
@@ -1227,7 +1244,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     final body = '${a['body'] ?? ''}';
     final key = _name();
     try {
-      final r = (await link.request('send', {'key': key, 'addresses': addresses, 'body': body})) as Map;
+      final r = (await link.request('send', {'key': key, 'addresses': addresses, 'body': body, 'thread': ?a['thread']})) as Map;
       return (r['thread'] as num).toInt();
     } on LinkDown {
       // The phone could not be reached (or went before it answered): the text waits here, under the same name, so
@@ -1248,7 +1265,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
       for (final w in List.of(_waiting)) {
         if (w.failed) continue;
         try {
-          await link.request('send', {'key': w.key, 'addresses': w.addresses, 'body': w.body});
+          await link.request('send', {'key': w.key, 'addresses': w.addresses, 'body': w.body, 'thread': w.thread});
           _waiting.remove(w);
           // The phone has it and this list no longer does: the conversation's next reading waits for the phone, as
           // after anything else sent ([_went]). Answered from what is kept, which has not got the text yet, the
