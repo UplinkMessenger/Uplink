@@ -141,6 +141,14 @@ class ThreadScreen extends StatefulWidget implements UsagePage {
   @override
   String get usagePage => people.length > 1 ? 'conversation/group' : (people.isNotEmpty && UsernameChats.isUsername(people.first.address) ? 'conversation/friend' : 'conversation/text');
 
+  /// How many of the chat map's marks ([ChatRail.marks]) have been made (a test counts them).
+  @visibleForTesting
+  static int debugMarksMade = 0;
+
+  /// How many messages the Dial-Up transcript has made into a line's widgets (a test counts them).
+  @visibleForTesting
+  static int debugLinesMade = 0;
+
   @override
   State<ThreadScreen> createState() => _ThreadScreenState();
 }
@@ -2056,6 +2064,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // Each message's place by its key, so a row keeps what it holds (a bubble leaving, words shown) when a newer
     // message moves it down the list.
     final places = <String, int>{for (var i = 0; i < msgs.length; i++) msgs[i].key: i};
+    ThreadScreen.debugMarksMade += msgs.length;
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         // Drawn bottom up, so what lies after is the older end.
@@ -2292,6 +2301,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
     String nameOf(Message m) => m.outgoing ? 'You' : (_senders[m.address]?.label ?? (_people.length == 1 ? _people.first.label : (m.address.isEmpty ? 'They' : m.address)));
     for (var i = 0; i < msgs.length; i++) {
+      ThreadScreen.debugLinesMade++;
       final m = msgs[i];
       final newer = i > 0 ? msgs[i - 1] : null;
       final older = i < msgs.length - 1 ? msgs[i + 1] : null;
@@ -2419,6 +2429,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (_e2e.on) items.add(const HostLine('Messages here are sealed end to end.'));
       items.add(HostLine('*** You are in "$title". ***'));
     }
+    ThreadScreen.debugMarksMade += msgs.length;
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (_older && !_readingOlder && n.metrics.axis == Axis.vertical && n.metrics.extentAfter < 900) _readOlder();

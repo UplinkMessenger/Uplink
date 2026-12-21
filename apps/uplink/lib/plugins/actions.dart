@@ -176,6 +176,11 @@ class ActionsPlugin extends UplinkPlugin {
   /// The clock (a test's).
   final DateTime Function()? now;
 
+  /// How many times a message's words have been searched for things to do ([actionsIn]) for under it (a test counts
+  /// them).
+  @visibleForTesting
+  static int debugScans = 0;
+
   @override
   String get description => 'A date, an address, a tracking number or a phone number in a message gets a button: Add to calendar, Open in Maps, Track, Call.';
 
@@ -195,6 +200,7 @@ class ActionsPlugin extends UplinkPlugin {
   @override
   List<SlotFill> get slots => [
         Slots.underMessage.fill((context, place, prefs) {
+          debugScans++;
           final found = actionsIn(place.facts.text, (now ?? DateTime.now)());
           // A computer has no calendar or map of the phone's: what it can do is copy and open links.
           final here = Sms.remote ? found.where((a) => a.kind == 'code' || a.kind == 'track').toList() : found;

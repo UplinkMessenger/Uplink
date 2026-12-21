@@ -89,15 +89,23 @@ class EmojiData {
   /// Shared read-only groups in asset order, indexed once when the data loads.
   List<EmojiEntry> inGroup(int group) => _byGroup[group] ?? const [];
 
+  /// How many searches have been run, and how many names have been cut into their words for one (a test counts them).
+  @visibleForTesting
+  static int debugSearches = 0;
+  @visibleForTesting
+  static int debugSplits = 0;
+
   /// Emoji for a search, best first: a shortcode or name that is the query, then ones that start with it, then
   /// keywords that do, then names that contain it. Every word of a query of several must match.
   List<EmojiEntry> search(String query, {int limit = 80}) {
+    debugSearches++;
     final q = query.trim().toLowerCase().replaceAll(RegExp(r'^:|:$'), '');
     if (q.isEmpty) return const [];
     final words = [for (final w in q.split(RegExp(r'\s+'))) if (w.isNotEmpty) w];
     final scored = <(EmojiEntry, int, int)>[];
     for (final (i, e) in all.indexed) {
       final label = e.label.toLowerCase();
+      debugSplits++;
       final parts = label.split(RegExp(r'[ :-]'));
       var total = 0;
       var ok = true;

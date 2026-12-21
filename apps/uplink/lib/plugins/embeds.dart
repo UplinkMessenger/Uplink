@@ -352,6 +352,10 @@ class EmbedsPlugin extends UplinkPlugin {
           onByDefault: true,
         );
 
+  /// How many times a message's words have been searched for links for the cards under it (a test counts them).
+  @visibleForTesting
+  static int debugScans = 0;
+
   @override
   String get description => 'A link to YouTube, Spotify and the like, or any web page, is shown as a card with its picture and title.';
 
@@ -371,6 +375,7 @@ class EmbedsPlugin extends UplinkPlugin {
   @override
   List<SlotFill> get slots => [
         Slots.underMessage.fill((context, place, prefs) {
+          debugScans++;
           final links = MessageLink.find(place.facts.text).map((l) => l.address).toSet().take(2);
           return [for (final url in links) EmbedCard(url: url, others: prefs.flag('others'))];
         }),

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../app_state.dart';
 
 /// The reactions offered first are the ones this person gives most (GMFB-175, kevin, Mac 0.13.63: "it would be cool to
@@ -21,7 +23,12 @@ class ReactionUsage {
   /// How many reactions the quick row on a message has, as it always had.
   static const quickCount = 3;
 
+  /// How many times the kept counts have been read out of their string (a test counts them).
+  @visibleForTesting
+  static int debugParses = 0;
+
   static Map<String, ({int count, int at})> _read(AppState app) {
+    debugParses++;
     final out = <String, ({int count, int at})>{};
     for (final item in app.choice(key, '').split(_items)) {
       final p = item.split(_parts);
