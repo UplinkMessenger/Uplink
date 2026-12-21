@@ -66,6 +66,18 @@ test('FastCDC-32 and UCMAP01 match the cross-language golden vector', t => {
   assert.deepEqual(decoded.chunks.map(c => c.length), [72931, 39793, 68919, 18357]);
 });
 
+test('the generator runs on the host even when Cargo defaults to cross-compilation', () => {
+  const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    import { nativeChunkMap } from './tool/lib/update_chunks.mjs';
+    process.stdout.write(nativeChunkMap('native/uplink-update/Cargo.toml'));
+  `], {
+    cwd: ROOT,
+    env: { ...process.env, CARGO_BUILD_TARGET: 'aarch64-linux-android' },
+  });
+  assert.equal(result.status, 0, result.stderr.toString());
+  assert.deepEqual(result.stdout, encodeChunkMap(chunkFile(join(ROOT, 'native/uplink-update/Cargo.toml'))));
+});
+
 test('Rust emits the original wire format across cut and buffer boundaries', t => {
   const dir = mkdtempSync(join(tmpdir(), 'ucm-parity-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

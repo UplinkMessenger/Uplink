@@ -792,6 +792,7 @@ class _ProfileCardState extends State<_ProfileCard> {
             ListenableBuilder(
               listenable: _dm,
               builder: (context, _) => ComposerBox(
+                draft: (_dm, _dmFocus),
                 key: const ValueKey('profile-dm'),
                 typing: false,
                 // Its edges on the card's, lined up with the choices under it.

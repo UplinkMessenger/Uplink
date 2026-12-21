@@ -13,6 +13,7 @@ import 'codes.dart';
 import 'discord_cloner.dart';
 import 'embeds.dart';
 import 'game_activity.dart';
+import 'github.dart';
 import 'human_check.dart';
 import 'kinds.dart';
 import 'live_captions.dart';
@@ -55,6 +56,7 @@ const List<UplinkPlugin> shippedPlugins = [
   GameActivityPlugin(),
   MusicActivityPlugin(),
   PerformancePlugin(),
+  GitHubPlugin(),
   NotionPlugin(),
   ClaudePlugin(),
   CodexPlugin(),

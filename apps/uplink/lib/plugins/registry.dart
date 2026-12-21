@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 
 import '../analytics/analytics.dart';
 import '../app_state.dart';
+import '../github/github.dart';
 import '../sms.dart';
 import '../store_build.dart';
 import 'bundled.dart';
@@ -401,7 +402,10 @@ class PluginRegistry with ChangeNotifier {
   /// Switches [plugin] on or off: its choice in [store], or its own switch where it keeps one ([OwnSwitch]).
   void setOn(GhostPlugin plugin, PluginStore store, bool on) {
     if (on && plugin.home == FeatureHome.developer && (StoreBuild.on || store.read('dev_mode') != 'on')) return;
-    if (!on) _invalidate(plugin.id);
+    if (!on) {
+      _invalidate(plugin.id);
+      if (plugin.id == 'github' && store is AppStore) unawaited(GitHub.leave(store.app.choice('acct_address', '')));
+    }
     Analytics.instance.capture(UsageEvent.pluginToggled, {'plugin': plugin.id, 'on': on});
     try {
       switched?.call(plugin, on);

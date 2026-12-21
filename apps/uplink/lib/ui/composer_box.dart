@@ -21,6 +21,7 @@ import 'common.dart' show Choice, editingMenu, RightClick, MenuTarget, showChoic
 import 'nav_bar.dart' show NavPill;
 import 'shell.dart' show pillScrolledScale;
 import 'feedback_tab.dart' show FeedbackTab;
+import 'github_suggestion.dart';
 import '../sms.dart' show Sms;
 import '../native_client.dart';
 import 'text_select_gestures.dart';
@@ -36,7 +37,8 @@ import 'text_select_gestures.dart';
 /// The buttons are held to the box's bottom corners, so as the words take more lines they stay on the last one.
 /// [field] keeps its place in the tree throughout, so the keyboard stays up.
 class ComposerBox extends StatefulWidget {
-  const ComposerBox({super.key, required this.field, required this.typing, this.plus, this.ends = const [], this.below = const [], this.ground, this.flush = false, this.asksFeedback = false});
+  const ComposerBox({super.key, required this.field, required this.typing, this.plus, this.ends = const [], this.below = const [], this.ground, this.flush = false, this.asksFeedback = false, this.draft});
+  final (TextEditingController, FocusNode)? draft;
   final Widget field;
 
   /// The box of a conversation's or a space's own page: feedback is asked for on a tab over it once a
@@ -89,7 +91,13 @@ class _ComposerBoxState extends State<ComposerBox> {
             ]);
           })
         : _box(context, plus, buttons);
-    return widget.asksFeedback ? FeedbackTab(child: box) : box;
+    final child = widget.asksFeedback ? FeedbackTab(child: box) : box;
+    final draft = widget.draft;
+    if (draft == null) return child;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      GitHubSuggestion(controller: draft.$1, focus: draft.$2),
+      child,
+    ]);
   }
 
   Widget _box(BuildContext context, Widget? plus, List<Widget> buttons) {

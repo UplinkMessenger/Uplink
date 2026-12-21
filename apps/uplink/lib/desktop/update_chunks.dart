@@ -302,6 +302,7 @@ class IncrementalOutcome {
     this.downloadedBytes = 0,
     this.rangesFetched = 0,
     this.fallbackReason,
+    this.retryWithoutRanges = false,
   });
 
   const IncrementalOutcome.completed({
@@ -315,14 +316,15 @@ class IncrementalOutcome {
           rangesFetched: rangesFetched,
         );
 
-  const IncrementalOutcome.fallback(String reason)
-      : this._(usedIncremental: false, fallbackReason: reason);
+  const IncrementalOutcome.fallback(String reason, {bool retryWithoutRanges = false})
+      : this._(usedIncremental: false, fallbackReason: reason, retryWithoutRanges: retryWithoutRanges);
 
   final bool usedIncremental;
   final int reusedBytes;
   final int downloadedBytes;
   final int rangesFetched;
   final String? fallbackReason;
+  final bool retryWithoutRanges;
 }
 
 /// Merges unfilled chunks into contiguous HTTP byte ranges, coalescing small matched gaps
@@ -395,6 +397,8 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
   final flags = await stageUpdate([outFile.path, for (final base in baseFiles) base.path], mapBytes, map.chunks.length);
   final out = await outFile.open(mode: flags == null ? FileMode.writeOnly : FileMode.writeOnlyAppend);
   var outClosed = false;
+  var attemptedRanges = false;
+  IncrementalOutcome fallback(String reason) => IncrementalOutcome.fallback(reason, retryWithoutRanges: attemptedRanges);
   try {
     final filled = flags == null
         ? await _stagePortable(map, baseFiles, out)
@@ -419,12 +423,13 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
         return request.close().timeout(_requestTimeout);
       }
 
+      attemptedRanges = true;
       final firstRange = ranges.first;
       final firstResp = await getRange(firstRange.start, firstRange.end, null);
       if (firstResp.statusCode != HttpStatus.partialContent ||
           firstResp.headers.value(HttpHeaders.contentRangeHeader) != 'bytes ${firstRange.start}-${firstRange.end}/$bytes') {
         await firstResp.listen(null).cancel();
-        return IncrementalOutcome.fallback('server refused byte range (${firstResp.statusCode})');
+        return fallback('server refused byte range (${firstResp.statusCode})');
       }
       final etag = firstResp.headers.value(HttpHeaders.etagHeader);
       final validator = etag != null && etag.startsWith('"') ? etag : null;
@@ -494,11 +499,11 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
     outClosed = true;
 
     if (!outFile.existsSync() || outFile.lengthSync() != bytes) {
-      return const IncrementalOutcome.fallback('assembled file size mismatch');
+      return fallback('assembled file size mismatch');
     }
     final actualSha = await updateFileSha256(outFile);
     if (actualSha != targetSha) {
-      return const IncrementalOutcome.fallback('assembled file SHA-256 mismatch');
+      return fallback('assembled file SHA-256 mismatch');
     }
 
     return IncrementalOutcome.completed(
@@ -507,7 +512,7 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
       rangesFetched: ranges.length,
     );
   } catch (e) {
-    return IncrementalOutcome.fallback('incremental transfer failed: $e');
+    return fallback('incremental transfer failed: $e');
   } finally {
     if (!outClosed) {
       try {

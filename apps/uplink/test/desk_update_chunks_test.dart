@@ -293,6 +293,7 @@ void main() {
     var totalArtifactBytes = 0;
     var chunkMapRequests = 0;
     var failChunkMaps = false;
+    var wrongContentRange = false;
     var corruptRangeOnce = false;
 
     setUp(() async {
@@ -304,6 +305,7 @@ void main() {
       totalArtifactBytes = 0;
       chunkMapRequests = 0;
       failChunkMaps = false;
+      wrongContentRange = false;
       corruptRangeOnce = false;
 
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -333,7 +335,7 @@ void main() {
             final start = parts[0], end = parts[1];
             req.response.statusCode = HttpStatus.partialContent;
             req.response.headers.set(HttpHeaders.etagHeader, '"rel"');
-            req.response.headers.set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/${body.length}');
+            req.response.headers.set(HttpHeaders.contentRangeHeader, 'bytes ${wrongContentRange ? start + 1 : start}-$end/${body.length}');
             final slice = Uint8List.fromList(Uint8List.sublistView(body, start, end + 1));
             if (corruptRangeOnce) {
               corruptRangeOnce = false;
@@ -517,6 +519,25 @@ void main() {
       expect(fullRequests, 0);
       expect(totalArtifactBytes, lessThan((tarV3.length * 0.35).floor()), reason: 'rsyncable tar.gz should reuse >65%');
     }, skip: !Platform.isLinux);
+
+    for (final hasBase in [true, false]) {
+      test('a bad Content-Range on a large update falls back to one plain GET (cached base: $hasBase)', () async {
+        final cache = Directory('${dir.path}/range-cache')..createSync();
+        final data = _deterministicBytes(9 << 20);
+        if (hasBase) File('${cache.path}/app-500.zip').writeAsBytesSync(Uint8List.sublistView(data, 0, 6 << 20));
+        currentFeed = publishArtifact('app.zip', data, version: '0.15.14', build: 501);
+        wrongContentRange = true;
+        final host = _FakeHost(InstalledMac(version: '0.15.13', build: 500, dir: cache.path));
+        final updates = MacUpdates(feed: feedUri, host: host, every: const Duration(days: 1));
+        addTearDown(updates.dispose);
+        await updates.startChecking();
+        expect(updates.phase, MacUpdatePhase.ready, reason: updates.problem);
+        expect(chunkMapRequests, hasBase ? 1 : 0);
+        expect(rangeRequests, 1);
+        expect(fullRequests, 1);
+        expect(host.handed, hasLength(1));
+      });
+    }
 
     test('a rejected full download leaves the prior base available for retry', () async {
       final cache = Directory('${dir.path}/retry-cache')..createSync();

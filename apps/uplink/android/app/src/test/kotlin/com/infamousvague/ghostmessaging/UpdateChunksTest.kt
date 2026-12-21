@@ -51,6 +51,22 @@ class UpdateChunksTest {
     }
 
     @Test
+    fun aRetryClearsAbandonedApkPartialsAndKeepsCompleteBases() {
+        val dir = Files.createTempDirectory("android-update-retry").toFile()
+        try {
+            val base = File(dir, "ghost-messaging-10.apk").apply { writeText("complete") }
+            val old = File(dir, "ghost-messaging-11.apk.part").apply { writeText("interrupted") }
+            val retry = File(dir, "ghost-messaging-12.apk.part").apply { writeText("interrupted") }
+            clearPartialApks(dir)
+            assertEquals("complete", base.readText())
+            assertFalse(old.exists())
+            assertTrue(retry.createNewFile())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun nativeStagingUsesTheSameMap() {
         org.junit.Assume.assumeTrue(java.lang.Boolean.getBoolean("uplink.test.native"))
         val dir = Files.createTempDirectory("android-ucm").toFile()
@@ -58,7 +74,8 @@ class UpdateChunksTest {
             val data = deterministicBytes(1200000)
             val map = UpdateChunks.chunkBytes(data)
             val base = File(dir, "old ü.apk").apply { writeBytes(data) }
-            val partial = File(dir, "new.apk.part")
+            val partial = File(dir, "ghost-messaging-12.apk.part").apply { writeText("interrupted") }
+            clearPartialApks(dir)
             val flags = UpdateChunks.stageNative(partial, listOf(base), UpdateChunks.encode(map))
             assertArrayEquals(ByteArray(map.chunks.size) { 1 }, flags)
             assertArrayEquals(data, partial.readBytes())
