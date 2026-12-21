@@ -192,6 +192,19 @@ void main() {
       clock.stop();
       _perf('lens-images1', 'SHA-256 runs for 1,000 reads of one circle\'s pictureFile (24,000-character picture)', CircleManifest.pictureMarksMade, 'hashes');
       _perf('lens-images1', 'time for those 1,000 reads (noisy timing)', clock.elapsedMilliseconds, 'ms');
+      expect(CircleManifest.pictureMarksMade, 1, reason: 'hashed the first time it is asked for, and kept (1,000 before)');
+      // A manifest made from it has the mark to work out once more, for itself.
+      final renamed = m.next(name: 'Owls');
+      CircleManifest.pictureMarksMade = 0;
+      for (var i = 0; i < 10; i++) {
+        expect(renamed.pictureFile, isNotNull);
+      }
+      expect(CircleManifest.pictureMarksMade, 1);
+      // One with no full picture's entry never hashes at all.
+      final plain = CircleManifest(owner: '', version: 1, name: 'Plain', picture: picture);
+      CircleManifest.pictureMarksMade = 0;
+      expect(plain.pictureFile, isNull);
+      expect(CircleManifest.pictureMarksMade, 0);
     });
 
     test('the full picture still belongs to its own stand-in alone', () {
@@ -218,6 +231,7 @@ void main() {
     testWidgets('the rail built again 20 times over 10 pictured circles', (tester) async {
       ListPhone(const []).install();
       final state = AppState();
+      CircleManifest.pictureMarksMade = 0;
       final circles = [for (var i = 0; i < 10; i++) _pictured(i)];
       final sheet = await loadSheet(tester);
       final again = ValueNotifier(0);
@@ -253,12 +267,14 @@ void main() {
       );
       final faces = find.byType(CircleFace).evaluate().length;
       expect(faces, 10, reason: 'every circle\'s ring is on the rail');
+      expect(CircleManifest.pictureMarksMade, 10 * 2, reason: 'made for the test (10), then once for each circle as it is first drawn');
       CircleManifest.pictureMarksMade = 0;
       for (var i = 0; i < 20; i++) {
         again.value++;
         await tester.pump();
       }
       _perf('lens-images1', 'SHA-256 runs for 20 rebuilds of the rail with 10 pictured circles', CircleManifest.pictureMarksMade, 'hashes');
+      expect(CircleManifest.pictureMarksMade, 0, reason: 'each circle\'s mark was kept at its first drawing (200 before)');
       expect(find.byType(CircleFace), findsNWidgets(10));
       expect(tester.takeException(), isNull);
     });

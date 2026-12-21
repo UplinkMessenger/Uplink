@@ -539,10 +539,14 @@ class CircleManifest {
   /// The entry says which stand-in it is the whole of (`of`, [pictureMark]). A build from before 0.12.52 changes
   /// the picture without knowing of this entry and passes it on as it was: belonging to another picture, it is null.
   Map<String, Object?>? get pictureFile {
-    final f = extra['pf'], p = picture;
-    if (f is! Map || p == null || f['of'] != pictureMark(p)) return null;
+    final f = extra['pf'];
+    if (f is! Map || picture == null || f['of'] != _pictureMark) return null;
     return f.cast<String, Object?>();
   }
+
+  // The stand-in's mark, worked out the first time it is asked for and kept: every face of the circle asks each time it
+  // is built, and the mark is a hash of the whole stand-in, which never changes in a manifest.
+  late final String? _pictureMark = picture == null ? null : pictureMark(picture!);
 
   /// What a full picture says of the stand-in it belongs to ([pictureFile]): a few bytes of its hash.
   static String pictureMark(String picture) {
