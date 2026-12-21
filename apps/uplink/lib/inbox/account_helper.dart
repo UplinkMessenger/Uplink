@@ -1377,7 +1377,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return true;
   }
 
-  Map<String, Object?>? _find(String chatId, String messageId) => (_messages[chatId] ?? const []).where((x) => x['id'] == messageId).firstOrNull;
+  Map<String, Object?>? _find(String chatId, String messageId) => (_messages[chatId] ?? const []).where((x) {
+    assert(() {
+      debugLooked++;
+      return true;
+    }());
+    return x['id'] == messageId;
+  }).firstOrNull;
 
   bool get _multiReact => workspaceMessaging;
 
@@ -1953,6 +1959,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @visibleForTesting
   static int debugChatRows = 0;
 
+  /// How many kept messages have been made into the screens' own ([_inboxOf]), and how many were looked at to find one
+  /// by its id, counted in a test (test/perf_audit6_inboxcore_test.dart).
+  @visibleForTesting
+  static int debugMade = 0, debugLooked = 0;
+
   InboxChat _chatRow(String chatId, Map<String, Object?> c) {
     assert(() {
       debugChatRows++;
@@ -2102,7 +2113,12 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   /// A message kept here as the screens have it.
-  InboxMessage _inboxOf(String chatId, Map<String, Object?> m) => InboxMessage(
+  InboxMessage _inboxOf(String chatId, Map<String, Object?> m) {
+    assert(() {
+      debugMade++;
+      return true;
+    }());
+    return InboxMessage(
             localId: m['local_id'] as String?,
             id: '${m['id']}',
             text: '${m['text'] ?? ''}',
@@ -2131,6 +2147,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             cards: InboxCard.listOf(m['cards']),
             cardsOnly: m['cards_only'] == true,
           );
+  }
 
   /// A message as a helper's list gives it (`pins`, `search`, `thread`), as the screens have it, kept nowhere.
   InboxMessage _foundOf(String chatId, Map m) {

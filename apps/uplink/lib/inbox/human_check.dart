@@ -403,6 +403,10 @@ class HumanCheck extends ChangeNotifier {
     return !(contacts ?? () => {for (final k in n.contacts) k.id})().contains(c.id);
   }
 
+  /// How many chats [review] has gone over, counted in a test (test/perf_audit6_inboxcore_test.dart).
+  @visibleForTesting
+  static int debugVisited = 0;
+
   /// Looks at [n]'s chats as they are now: new ones held, answers judged. Safe to call as often as wanted; what takes
   /// a while (fetching messages, sending) goes on without waiting.
   void review(InboxNetwork n) {
@@ -423,6 +427,10 @@ class HumanCheck extends ChangeNotifier {
     Set<String>? contactIds;
     Set<String> contacts() => contactIds ??= {for (final k in n.contacts) k.id};
     for (final c in n.chats) {
+      assert(() {
+        debugVisited++;
+        return true;
+      }());
       final r = st.chats[c.id];
       // Free channels held by earlier versions, and stop outstanding retries if
       // the person changed the scope while the helper was loading history.
