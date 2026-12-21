@@ -6,12 +6,17 @@ import 'package:flutter/foundation.dart' show FlutterMemoryAllocations, ObjectCr
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account_crypto.dart' show AccountCrypto;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/friends/friend_devices.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/workspaces.dart' show workspaceChatsCounted;
+import 'package:ghost_messaging/me/me.dart' show AppMeStore, Me;
+import 'package:ghost_messaging/net/carrier.dart' show CarrierState;
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
-import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
+import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier, KeysSigner, RoomEvent;
 import 'package:ghost_messaging/ui/nav_bar.dart' show NavPill;
 import 'package:ghost_messaging/ui/nav_rail.dart' show NavRail;
 import 'package:ghost_messaging/ui/nav_style.dart';
@@ -25,6 +30,7 @@ import 'package:glacier/glacier.dart' show GlacierPressable;
 import 'inbox_account_helper_test.dart' show FakeHelper;
 import 'inbox_account_helper_test.dart' as helper show settle;
 import 'support/list_harness.dart';
+import 'support/relay_net.dart';
 
 /// What the app's frame costs (the sixth performance audit, batch "shell"): the rail and the pill at every word from a
 /// linked network, the choices a store keeps for itself, the frame's merged listenables, a page's slide, and a circle's
@@ -209,8 +215,9 @@ void main() {
   Finder unread(String server) => find.byKey(ValueKey('rail-workspace-unread-discord:$server'));
   Finder countOn(String server, String n) => find.descendant(of: unread(server), matching: find.text(n));
 
-  /// What Discord's helper says its servers are: said again by the test after it changes [names].
-  final names = <String, String>{};
+  /// What Discord's helper says its servers are: said again by the test after it changes [names], or a server's
+  /// [mutes].
+  final names = <String, String>{}, mutes = <String, Map<String, Object?>>{};
 
   /// The app's frame with three circles and a Discord of two servers, a hundred channels each, the first three of each
   /// unread: 200 chats, as someone in two busy servers has.
@@ -218,10 +225,11 @@ void main() {
     names
       ..clear()
       ..addAll({'100': 'Book Club', '200': 'Chess'});
+    mutes.clear();
     final link = FakeHelper()..linked = true;
     link.answer = (r) => switch (r['op']) {
           'workspaces' => [
-              for (final id in servers) {'id': id, 'name': names[id], 'domain': '', 'url': 'https://discord.com/channels/$id', 'me': '9', 'connected': true},
+              for (final id in servers) {'id': id, 'name': names[id], 'domain': '', 'url': 'https://discord.com/channels/$id', 'me': '9', 'connected': true, ...?mutes[id]},
             ],
           'chats' => [
               for (final id in servers)
@@ -274,12 +282,15 @@ void main() {
       expect(countOn('100', '3'), findsOneWidget);
       expect(countOn('200', '3'), findsOneWidget);
       const events = 10;
+      final counted = workspaceChatsCounted;
       final presence = await _built(tester, () async {
         for (var i = 0; i < events; i++) {
           await says(tester, link, {'ev': 'presence', 'id': 'user-$i', 'presence': i.isEven ? 'online' : 'idle'});
         }
       });
       _perf('shell1', 'rail widgets built for $events presence events of a linked Discord (2 servers, 200 chats), desktop', presence['NavRail'] ?? 0, 'widget builds');
+      final gone = workspaceChatsCounted - counted;
+      _perf('shell1', 'chats gone through to count what waits in the 2 servers for those $events events, desktop', gone, 'chats');
       // A busy channel that is unread already: one more word in it changes no count on the rail.
       final words = await _built(tester, () async {
         for (var i = 0; i < events; i++) {
@@ -334,6 +345,16 @@ void main() {
       names['200'] = 'Chess Club';
       await says(tester, link, {'ev': 'workspaces'});
       expect(label('200'), startsWith('Chess Club, Discord'));
+      // Muted there: it says so and counts nothing. Unmuted, it counts again.
+      expect(label('100'), isNot(contains(', muted')));
+      mutes['100'] = {'muted': true};
+      await says(tester, link, {'ev': 'muted', 'team': '100'});
+      expect(label('100'), contains(', muted'));
+      expect(unread('100'), findsNothing);
+      mutes.clear();
+      await says(tester, link, {'ev': 'muted', 'team': '100'});
+      expect(label('100'), isNot(contains(', muted')));
+      expect(countOn('100', '3'), findsOneWidget);
       // Hidden from the rail, and shown again.
       n.setHidden('200', true);
       await tester.pump();
@@ -349,6 +370,19 @@ void main() {
       await tester.pump();
       expect(face('100'), findsNothing);
       expect(face('200'), findsNothing);
+      await down(tester, n);
+    });
+
+    testWidgets('a server\'s mute that has run out counts again at the network\'s next word, whatever that is', (tester) async {
+      final (n, link) = await shell(tester);
+      final until = DateTime.now().add(const Duration(seconds: 3));
+      mutes['100'] = {'muted': true, 'muted_until': until.millisecondsSinceEpoch};
+      await says(tester, link, {'ev': 'muted', 'team': '100'});
+      expect(DateTime.now().isBefore(until), isTrue, reason: 'too slow a machine for this one');
+      expect(unread('100'), findsNothing);
+      await tester.runAsync(() => Future<void>.delayed(until.difference(DateTime.now()) + const Duration(milliseconds: 50)));
+      await says(tester, link, {'ev': 'presence', 'id': 'user-1', 'presence': 'online'});
+      expect(countOn('100', '3'), findsOneWidget);
       await down(tester, n);
     });
 
@@ -420,21 +454,34 @@ void main() {
   group('shell2: a person\'s loudness in a call, kept', () {
     test('tells Voice\'s own listeners and not the whole app', () async {
       Voice.instance.testApp = state;
-      var app = 0, voice = 0;
+      var app = 0, voice = 0, shape = 0;
       void heard() => voice++;
+      void shaped() => shape++;
       state.addListener(() => app++);
       Voice.instance.addListener(heard);
-      addTearDown(() => Voice.instance.removeListener(heard));
+      Voice.instance.shape.addListener(shaped);
+      addTearDown(() {
+        Voice.instance.removeListener(heard);
+        Voice.instance.shape.removeListener(shaped);
+      });
       const ticks = 20;
       for (var i = 1; i <= ticks; i++) {
         Voice.instance.setVolume('perf-person', 0.05 * i);
       }
       await Future<void>.delayed(Duration.zero);
       _perf('shell2', 'times the whole app was told for $ticks ticks of one person\'s volume slider', app, 'AppState notifications');
-      expect(voice, ticks, reason: 'the call\'s own screens are told each time');
+      _perf('shell2', 'times what follows a call\'s shape (the frame, its rail, the conversations, a call\'s cards) was told for those $ticks ticks', shape, 'Voice.shape notifications');
+      expect(voice, ticks, reason: 'the person\'s own sheet, the one place that draws a loudness, is told each time');
       final kept = jsonDecode(state.choice('voice_people', '{}')) as Map;
       expect(((kept['v'] as Map)['perf-person'] as num).toDouble(), closeTo(1.0, 1e-9));
       expect(phone.prefs['voice_people'], state.choice('voice_people', ''), reason: 'written through as before');
+      // Someone muted for me is drawn on their picture and in a call's cards, which follow its shape: they are told.
+      shape = 0;
+      Voice.instance.setSilenced('perf-person', true);
+      expect(shape, greaterThan(0));
+      expect(voice, greaterThan(ticks));
+      expect((jsonDecode(state.choice('voice_people', '{}')) as Map)['m'], ['perf-person']);
+      Voice.instance.setSilenced('perf-person', false);
       Voice.instance.setVolume('perf-person', 1.0);
     });
 
@@ -454,7 +501,7 @@ void main() {
           await tester.pump();
         }
       });
-      // The frame's own widgets (its stack, the list's and the pane's places): the rail under it hears Voice itself.
+      // The frame's own widgets (its stack, the list's and the pane's places), then all of the window's.
       _perf('shell2', 'widgets of the frame itself built for $ticks ticks of one person\'s volume slider, desktop', built['AppShell'] ?? 0, 'widget builds');
       _perf('shell2', 'widgets built in all for those $ticks ticks (frame, rail, conversations, profile panel)', built.values.fold<int>(0, (a, b) => a + b), 'widget builds');
       Voice.instance.setVolume('perf-person', 1.0);
@@ -570,7 +617,6 @@ void main() {
           await tester.pump(const Duration(milliseconds: 20));
           look();
         }
-        // Half way in the page is where its curve puts it: seven eighths of the way, not half.
         AppShellState.live!.close();
         for (var f = 0; f < frames; f++) {
           await tester.pump(const Duration(milliseconds: 20));
@@ -653,15 +699,23 @@ void main() {
       await tester.runAsync(() async {
         await room.open();
         await person.open();
-        await Future<void>.delayed(const Duration(milliseconds: 200));
+        // Until the room has what was said before: while that comes, whoever follows every room is told of its start and
+        // its end alone, whatever is said meanwhile (Voice.hangoutFor).
+        for (var w = 0; w < 1000 && room.receivingHistory; w++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
       });
+      expect(room.receivingHistory, isFalse);
       await settle(tester);
       await settle(tester);
       final before = Circle.channelsMade;
       for (var i = 0; i < said; i++) {
         await tester.runAsync(() async {
           person.send('Word $i');
-          await Future<void>.delayed(const Duration(milliseconds: 40));
+          // Until it is in: on a busy machine opening one takes longer than any time chosen here.
+          for (var w = 0; w < 500 && room.messages.length <= i; w++) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
         });
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
@@ -671,6 +725,7 @@ void main() {
       _perf('lens-state6', 'times a circle\'s spaces were made into channels for $said messages in one space ($circles circles of $spaces spaces on the rail)', made, 'lists of $spaces channels');
       // The ring counts them all the same.
       expect(Circles.instance.unread(all.first), said);
+      await settle(tester);
       expect(find.descendant(of: find.byType(NavRail), matching: find.text('$said')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
@@ -709,6 +764,134 @@ void main() {
       runs.sort();
       expect(sum, 0);
       _perf('lens-state6', 'median time to walk the channels of $circles circles of $spaces spaces once (noisy timing, 21 runs of 200)', double.parse((runs[10] / 200).toStringAsFixed(1)), 'microseconds');
+    });
+  });
+
+  group('lens-state4: what a store keeps for itself', () {
+    /// Until [done], for at most ten seconds.
+    Future<void> until(bool Function() done, String why) async {
+      for (var i = 0; i < 1000 && !done(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(done(), isTrue, reason: why);
+    }
+
+    testWidgets('a circle\'s relay offers heard tell whoever shows circles, and not the whole app', (tester) async {
+      const offers = 10;
+      final me = NetKeys.generate(), host = NetKeys.generate();
+      // A screen that draws from the app's choices, as most do.
+      var builds = 0;
+      final sheet = await loadSheet(tester);
+      await pumpScreen(
+        tester,
+        sheet,
+        Builder(builder: (context) {
+          AppState.of(context);
+          builds++;
+          return const SizedBox.expand();
+        }),
+        state,
+      );
+      final circles = Circles.forTest(signer: KeysSigner(me), app: state);
+      final c = circles.join(_circle('7', 'Night Owls', 3));
+      String relay(int i) => i.toRadixString(16).padLeft(32, 'a');
+      final said = (await tester.runAsync(() async => [
+            for (var i = 0; i < offers; i++)
+              await RelayCanon.sign({
+                't': 'relay-offer', 'v': 1, 'relay': relay(i), 'addr': 'ghost-relay://${relay(i)}?via=wss%3A%2F%2Fbox.test%2Fhub', //
+                'room': roomHashOf(c), 'disk': 1000 * (i + 1), 'up': 0, 'down': 0, 'at': 1766000000000 + i,
+              }, KeysSigner(host)),
+          ]))!;
+      await tester.pump();
+      var app = 0, circlesTold = 0, relaysTold = 0;
+      state.addListener(() => app++);
+      circles.addListener(() => circlesTold++);
+      circles.relays.addListener(() => relaysTold++);
+      final before = builds;
+      for (final m in said) {
+        expect(circles.relays.hear(c, m), isTrue);
+        await tester.pump();
+      }
+      _perf('lens-state4', 'times the whole app was told as $offers relay offers were heard in a circle', app, 'AppState notifications');
+      _perf('lens-state4', 'times a screen that draws from the app\'s choices was built for those $offers offers, one a frame', builds - before, 'widget builds');
+      expect((circlesTold, relaysTold), (offers, offers), reason: 'the members list and the relays\' own page are told of each');
+      expect(circles.relays.waiting(c), hasLength(offers));
+      // Kept as before, here and on the phone, and read back by the next start, which told the app of each one again.
+      final kept = state.choice('circle_relays', '');
+      expect((jsonDecode(kept) as Map)[c.seed], hasLength(offers));
+      expect(phone.prefs['circle_relays'], kept);
+      app = 0;
+      final again = Circles.forTest(signer: KeysSigner(me), app: state);
+      _perf('lens-state4', 'times the whole app was told as the next start read those $offers back', app, 'AppState notifications');
+      expect([for (final o in again.relays.waiting(c)) o.relay], [for (var i = 0; i < offers; i++) relay(i)]);
+      expect(state.choice('circle_relays', ''), kept);
+      await tester.pumpWidget(const SizedBox());
+      await circles.clear();
+      await again.clear();
+    });
+
+    test('friends\' devices first heard tell nobody, and a new one still says its line', () async {
+      const friends = 20;
+      var now = DateTime(2026, 12, 21, 9);
+      final devices = FriendDevices(AppMeStore(state), now: () => now);
+      var app = 0, lines = 0;
+      state.addListener(() => app++);
+      devices.addListener(() => lines++);
+      String peer(int i) => i.toRadixString(16).padLeft(32, 'a');
+      String device(int i) => i.toRadixString(16).padLeft(32, 'd');
+      for (var i = 0; i < friends; i++) {
+        expect(devices.heard(peer(i), device(i)), isNull);
+      }
+      await Future<void>.delayed(Duration.zero);
+      _perf('lens-state4', 'times the whole app was told as $friends friends\' devices were first heard', app, 'AppState notifications');
+      expect(lines, 0);
+      // Kept as before, here and on the phone, and read back by the next start.
+      final kept = state.choice(FriendDevices.keptName, '');
+      expect(jsonDecode(kept) as Map, hasLength(friends));
+      expect(phone.prefs[FriendDevices.keptName], kept);
+      expect(FriendDevices(AppMeStore(state), now: () => now).devicesOf(peer(3)), {device(3)});
+      // Another of their devices days later: its line is said, to whoever shows the conversation.
+      now = now.add(const Duration(days: 2));
+      expect(devices.heard(peer(3), device(90)), isNotNull);
+      expect(lines, 1);
+      expect(FriendDevices(AppMeStore(state), now: () => now).notesFor(peer(3)), hasLength(1));
+      devices.clear();
+      expect(state.choice(FriendDevices.keptName, 'none'), '');
+    });
+
+    test('the account\'s own record written, its counter kept, tells nobody', () async {
+      const writes = 10;
+      final words = AccountCrypto.wordsOf(List.filled(16, 3)), key = Me.curlKeyOf(words);
+      final prefs = <String, String>{};
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+        final args = (call.arguments as Map?) ?? const {};
+        if (call.method == 'secretRead' && args['name'] == 'account_words') return words.join(' ');
+        if (call.method == 'setPref') prefs['${args['key']}'] = '${args['value']}';
+        return null;
+      });
+      final box = RelayNet().relay('box.test');
+      final hub = HubCarrier(url: box.url, signer: KeysSigner(NetKeys.generate()), dial: box.dial);
+      addTearDown(hub.stop);
+      await hub.start();
+      await until(() => hub.state.value == CarrierState.up, 'never connected');
+      final me = Me.forTest();
+      await me.start(AppMeStore(state), ValueNotifier(0), () => hub);
+      Future<void> write() => me.curlKeep({'v': 1, 'entries': const <String, Object?>{}}).timeout(const Duration(seconds: 20));
+      // The first says besides, once and for all, that this device has asked the relay for something (`me_used`).
+      await write();
+      var app = 0;
+      state.addListener(() => app++);
+      for (var i = 0; i < writes; i++) {
+        await write();
+      }
+      _perf('lens-state4', 'times the whole app was told as this device wrote the account\'s own record $writes times', app, 'AppState notifications');
+      // The counter is the relay's, kept as before, here and on the phone.
+      expect((await me.curlKept(strict: true))!['n'], writes + 1);
+      expect(state.choice(Me.curlSeenName(key), ''), '${writes + 1}');
+      expect(prefs[Me.curlSeenName(key)], '${writes + 1}');
+      expect(state.choice(Me.curlSeenAtName(key), ''), isNotEmpty);
+      expect(prefs[Me.curlSeenAtName(key)], state.choice(Me.curlSeenAtName(key), ''));
+      expect(me.curlLost.value, isFalse);
     });
   });
 }

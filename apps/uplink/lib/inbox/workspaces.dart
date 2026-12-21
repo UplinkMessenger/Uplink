@@ -420,6 +420,11 @@ List<(InboxNetwork, InboxWorkspace)> railWorkspaces() => [
               if (!w.hidden(ws.id)) (n, ws),
     ];
 
+/// How many chats have been gone through to count what waits in the workspaces so far: counted for
+/// test/perf_audit6_shell_test.dart.
+@visibleForTesting
+int workspaceChatsCounted = 0;
+
 /// How many of a workspace's chats wait unread, and how many of those name this account. A chat muted in the service
 /// (a Discord channel, its category or its whole server muted there) counts nothing, as its row in the workspace
 /// shows no count either.
@@ -428,6 +433,7 @@ List<(InboxNetwork, InboxWorkspace)> railWorkspaces() => [
   if (w == null || ws.mutedNow) return (unread: 0, mentions: 0);
   var unread = 0, mentions = 0;
   for (final c in n.shownChats) {
+    workspaceChatsCounted++;
     if (c.unread <= 0 || c.muted || w.workspaceOf(c.id)?.id != ws.id) continue;
     unread++;
     final kind = w.kindOf(c.id);
