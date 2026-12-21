@@ -183,23 +183,30 @@ void main() {
       });
 
       test('signed out while it is not there: the next one is told, and nobody is signed in again', () async {
-        final n = make();
+        final reconnecting = Completer<void>();
+        final resume = Completer<void>();
+        final n = again(() async {
+          if (made.length == 1) {
+            reconnecting.complete();
+            await resume.future;
+          }
+          return start();
+        });
         addTearDown(n.dispose);
-        HelperWatch.wait = (_) => const Duration(milliseconds: 300);
         final app = AppState()..set('inbox_on_${n.id}', 'on');
         await n.start(app);
         made.last.end();
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await reconnecting.future;
         await n.signOut();
         expect(n.state, InboxState.signedOut);
         expect(session, isNotEmpty, reason: 'nothing heard it');
         final seen = <InboxState>{};
         n.addListener(() => seen.add(n.state));
-        await _until(() => session.isEmpty);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        resume.complete();
+        await _until(() => app.choice('inbox_signout_${n.id}', '') == '');
+        expect(session, isEmpty);
         expect(n.state, InboxState.signedOut);
         expect(seen, isNot(contains(InboxState.ready)));
-        expect(app.choice('inbox_signout_${n.id}', ''), '');
         // Signed in since, by the service's word: nothing is left to sign it out again.
         session.add('in');
         made.last.end();

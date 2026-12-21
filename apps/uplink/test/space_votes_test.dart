@@ -9,6 +9,17 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/space_seals.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+class _VoteStore extends MemoryHangoutStore {
+  final stored = Completer<void>();
+  bool Function(String key, String value)? watching;
+
+  @override
+  void keepVotes(String room, String votes) {
+    super.keepVotes(room, votes);
+    if (!stored.isCompleted && watching?.call(room, votes) == true) stored.complete();
+  }
+}
+
 class _VoteRoute implements VoiceRoute {
   _VoteRoute(this.me);
   @override
@@ -162,8 +173,12 @@ void main() {
       final voter = NetKeys.generate();
       final channel = VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: 'polls', owner: NetCrypto.hex(owner.public));
       final route = _VoteRoute(owner.id);
-      final store = MemoryHangoutStore();
+      final store = _VoteStore();
       final room = HangoutRoom(channel: channel, route: route, name: 'Owner', signer: KeysSigner(owner), store: store);
+      addTearDown(() async {
+        await room.close();
+        room.dispose();
+      });
       await room.open();
       expect(room.sendPoll('Lunch?', const PollSpec(options: ['Sushi', 'Pasta'])), isTrue);
       final poll = room.messages.single;
@@ -195,14 +210,14 @@ void main() {
 
       // Same vote arriving signed upgrades the persisted seal without firing a UI notification.
       final seal = SpaceSeals.pack(voter.public, NetCrypto.sign(voter, SpaceSeals.voteBytes(channel.chatRoom, voter.id, poll.id, at, const [1])));
+      final key = '${channel.chatRoom}:vs';
+      store.watching = (room, votes) => room == key && votes.contains(voter.id);
       route.deliver(channel.chatRoom, voter.id, channel.key, {'t': 'vote', 'p': poll.id, 'c': [1], 'at': at, 'sl': seal});
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await store.stored.future;
       expect(roomTicks, 2);
       expect(shapeTicks, 0);
-      expect(store.votesOf('${channel.chatRoom}:vs'), contains(voter.id));
-
-      await room.close();
-      room.dispose();
+      final saved = jsonDecode(store.votesOf(key)!) as Map;
+      expect((saved[poll.id] as Map)[voter.id], seal);
     });
   });
 }
