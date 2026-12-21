@@ -129,9 +129,10 @@ void main() {
     expect(avatar.people.single.name, 'Lee Woods');
     final wash = _lineWash(t, find.byType(FlatLine));
     expect(wash.color, codexBlue.withValues(alpha: .05));
-    final border = wash.border!.resolve(TextDirection.rtl);
-    expect(border.right.color, codexBlue.withValues(alpha: .55));
-    expect(border.left, BorderSide.none);
+    expect(Directionality.of(t.element(find.byType(FlatLine))), TextDirection.rtl);
+    final border = wash.border! as BorderDirectional;
+    expect(border.start.color, codexBlue.withValues(alpha: .55));
+    expect(border.end, BorderSide.none);
     await t.tap(face);
     await settle(t);
     expect(find.text('Delegated on behalf of Lee Woods'), findsOneWidget);
@@ -163,7 +164,8 @@ void main() {
     expect(line.accentTint, claudeClay);
     expect(find.byKey(const ValueKey('claude-mark')), findsOneWidget);
     final wash = _lineWash(t, find.byType(FlatLine));
-    expect(wash.border!.resolve(TextDirection.ltr).left.width, 3);
+    expect(Directionality.of(t.element(find.byType(FlatLine))), TextDirection.ltr);
+    expect((wash.border! as BorderDirectional).start.width, 3);
     expect(wash.color, isNot(claudeClay.withValues(alpha: .05)));
     expect(find.text('on behalf of Lee'), findsOneWidget);
     await t.tap(find.byType(AgentDelegationChip));

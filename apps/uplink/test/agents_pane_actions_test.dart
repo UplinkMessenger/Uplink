@@ -37,7 +37,7 @@ class _PendingSave extends MemoryFsStore {
 }
 
 /// Exercise the gateway's unavailable-port UI without opening a socket.
-class _Offline extends IOOverrides {
+final class _Offline extends IOOverrides {
   final attempts = <(Object?, int)>[];
 
   @override
