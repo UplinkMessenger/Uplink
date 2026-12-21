@@ -64,11 +64,6 @@ app.*.map.json
 /sidecar/twitter/twittersidecar
 /sidecar/whatsapp/whatsapp-sidecar
 
-# Website assets staged during deployment
-/apps/website/public/model/
-/apps/website/public/map/*.pmtiles
-/apps/website/public/docs/*/audio/
-
 # Local desktop OAuth pilot registration (public client IDs only).
 /desktop-oauth.local.json
 

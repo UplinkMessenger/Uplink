@@ -1,3 +1,0 @@
-# pubspec.yaml, or: dart pub add uplink_sdk (flutter pub add in a Flutter app)
-dependencies:
-  uplink_sdk: ^0.1.0

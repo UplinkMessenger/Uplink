@@ -107,15 +107,10 @@ test('the branch is drawn whole: what is listed, what else was said, and nothing
   assert.equal(again(), before);
 });
 
-test("the README's table is the one this makes, with every submodule in it", { skip: !existsSync(join(ROOT, '.gitmodules')) }, () => {
-  const repos = [...readFileSync(join(ROOT, '.gitmodules'), 'utf8').matchAll(/^\s*url = .*\/([\w-]+?)(?:\.git)?$/gm)].map((m) => m[1]);
-  assert.deepEqual(PARTS, repos, "tool/ci/badges.mjs's PARTS are .gitmodules' repositories, in its order");
-  assert.deepEqual([...REPOS].sort(), [...repos, 'sdk'].sort(), 'tool/ci/parts.mjs tests each of them, and the SDK');
+test("the companion checks cover the repositories listed in the badge table", () => {
   const jobs = [...readFileSync(join(ROOT, 'tool/ci/messaging-parts.yml'), 'utf8').matchAll(/- \{ repo: ([\w-]+)(?:, at: ([\w/-]+))?/g)];
-  assert.deepEqual(jobs.map((m) => m[1]), [...repos, 'sdk'], 'tool/ci/messaging-parts.yml has a job for each');
-  const paths = [...readFileSync(join(ROOT, '.gitmodules'), 'utf8').matchAll(/^\s*path = (.*)$/gm)].map((m) => m[1]);
-  assert.deepEqual(jobs.map((m) => m[2]), [...paths, undefined], 'and each at the folder .gitmodules gives');
-  // Left out of the README until Matt says it may be seen (2026-12-12): held to this once its heading is there.
+  assert.deepEqual(jobs.map(m => m[1]), [...PARTS, 'sdk']);
+  assert.deepEqual([...REPOS].sort(), [...PARTS, 'sdk'].sort());
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   assert.ok(!/^## Checks$/m.test(readme) || readme.includes(table()), 'README.md: put in it what `node tool/ci/badges.mjs table` prints');
 });

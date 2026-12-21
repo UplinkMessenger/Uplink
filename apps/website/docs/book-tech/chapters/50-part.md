@@ -1,7 +1,0 @@
-# Part Five: Building on Uplink: the SDK
-
-Everything so far has been about Uplink the app. This part is about Uplink as a platform: the software development kit that lets another program speak in an Uplink space exactly as the app does. A bot that greets newcomers, a server that posts each order, match or trade as it happens, a paid community that only its members can read, a group with a channel for each topic, a web page with a community's chat in one tag, and Uplink Admin for whoever runs it.
-
-The SDK is not a gateway or a hosted API. There is no Uplink server holding your messages for you to fetch. Each library carries the protocol itself: it makes keys, signs in to a relay, derives a space's room and key from its seed, signs, seals and opens every message on the machine it runs on, and checks every signature, roster and member list it hears. The relay carries bytes it cannot read, for an SDK program as for a phone.
-
-The chapters go from the layers and the identity model, through spaces, signed messages, rosters and the automod, to the web component, cards in messages and Uplink Admin. Two chapters then cover what has been built on that since: members-only spaces, whose keys turn when someone is removed, and threads three deep, reactions, pins, groups of channels and push notifications that carry no words. The part ends with worked examples, how the libraries are held to one another, and what is still to come. It is the longest part of the book, about an hour and a half.
