@@ -255,7 +255,8 @@ class NameEffectText extends StatefulWidget {
 }
 
 class _NameEffectTextState extends State<NameEffectText> with SingleTickerProviderStateMixin {
-  late final AnimationController _move = AnimationController(vsync: this, duration: const Duration(seconds: 4));
+  /// Made the first time an effect has to move: a plain name, and an effect that stands still, have none.
+  AnimationController? _move;
   final _texture = _CosmeticImage();
 
   Cosmetic? get _piece => CosmeticCatalog.find(CosmeticKind.name, widget.id);
@@ -272,23 +273,32 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
     if (old.id != widget.id) _animate();
   }
 
-  /// Runs the animation for an effect that moves (shimmer, rainbow, texture) unless reduced motion is asked for, and
-  /// loads a texture's art once for each piece.
+  /// Runs the animation for an effect whose picture changes with it (shimmer, rainbow, a texture whose art is here)
+  /// unless reduced motion is asked for, and loads a texture's art once for each piece. A texture whose art is not in
+  /// the build is drawn as its two colours, which never change: nothing runs for it.
   void _animate() {
     final p = _piece;
-    final moves = p != null && (p.style == NameStyle.shimmer || p.style == NameStyle.rainbow || p.style == NameStyle.texture);
+    // The art first: another piece lets the old picture go, and what moves is decided on what is drawn now.
+    _texture.use(p != null && p.style == NameStyle.texture ? p.asset : null, _arrived);
+    final moves = p != null && (p.style == NameStyle.shimmer || p.style == NameStyle.rainbow || (p.style == NameStyle.texture && _texture.image != null));
     if (moves && !MediaQuery.disableAnimationsOf(context)) {
-      _move.repeat();
+      (_move ??= AnimationController(vsync: this, duration: const Duration(seconds: 4))).repeat();
     } else {
-      _move.stop();
+      _move?.stop();
     }
-    _texture.use(p != null && p.style == NameStyle.texture ? p.asset : null, () => setState(() {}));
+  }
+
+  /// A texture's art has come: drawn, and sliding where motion is welcome.
+  void _arrived() {
+    if (!mounted) return;
+    _animate();
+    setState(() {});
   }
 
   @override
   void dispose() {
     _texture.clear();
-    _move.dispose();
+    _move?.dispose();
     super.dispose();
   }
 
@@ -311,38 +321,44 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
         style: widget.style.copyWith(color: a, shadows: [Shadow(color: b, blurRadius: 10), Shadow(color: b.withValues(alpha: 0.6), blurRadius: 22)]),
       );
     }
+    final move = _move;
+    Widget masked(Widget? child, {Key? key}) => ShaderMask(
+          key: key,
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (rect) {
+            final v = move?.value ?? 0;
+            final tex = _texture.image;
+            if (p.style == NameStyle.texture && tex != null) {
+              // The texture slides slowly along the name, scaled to its height.
+              final scale = rect.height / tex.height;
+              final m = Matrix4.identity()
+                ..translateByDouble(-v * tex.width * scale, 0, 0, 1)
+                ..scaleByDouble(scale, scale, 1, 1);
+              return ImageShader(tex, TileMode.repeated, TileMode.repeated, m.storage);
+            }
+            return switch (p.style) {
+              NameStyle.shimmer => LinearGradient(
+                  colors: [a, b, a],
+                  stops: const [0.35, 0.5, 0.65],
+                  begin: Alignment(-1 - 2 + 4 * v, 0),
+                  end: Alignment(1 - 2 + 4 * v, 0),
+                ).createShader(rect),
+              NameStyle.rainbow => LinearGradient(
+                  colors: [for (var i = 0; i <= 6; i++) HSVColor.fromAHSV(1, ((i / 6) * 360 + v * 360) % 360, 0.65, 1).toColor()],
+                ).createShader(rect),
+              _ => LinearGradient(colors: [a, b]).createShader(rect),
+            };
+          },
+          child: child,
+        );
+    final letters = Text(widget.text, maxLines: widget.maxLines, overflow: TextOverflow.ellipsis, style: widget.style.copyWith(color: const Color(0xFFFFFFFF)));
+    // Standing still (a gradient, a texture with no art, reduced motion): the one picture, built again by nothing.
+    if (move == null || !move.isAnimating) return masked(letters, key: ValueKey('name-${p.id}'));
     return AnimatedBuilder(
       key: ValueKey('name-${p.id}'),
-      animation: _move,
-      builder: (context, child) => ShaderMask(
-        blendMode: BlendMode.srcIn,
-        shaderCallback: (rect) {
-          final v = _move.value;
-          final tex = _texture.image;
-          if (p.style == NameStyle.texture && tex != null) {
-            // The texture slides slowly along the name, scaled to its height.
-            final scale = rect.height / tex.height;
-            final m = Matrix4.identity()
-              ..translateByDouble(-v * tex.width * scale, 0, 0, 1)
-              ..scaleByDouble(scale, scale, 1, 1);
-            return ImageShader(tex, TileMode.repeated, TileMode.repeated, m.storage);
-          }
-          return switch (p.style) {
-            NameStyle.shimmer => LinearGradient(
-                colors: [a, b, a],
-                stops: const [0.35, 0.5, 0.65],
-                begin: Alignment(-1 - 2 + 4 * v, 0),
-                end: Alignment(1 - 2 + 4 * v, 0),
-              ).createShader(rect),
-            NameStyle.rainbow => LinearGradient(
-                colors: [for (var i = 0; i <= 6; i++) HSVColor.fromAHSV(1, ((i / 6) * 360 + v * 360) % 360, 0.65, 1).toColor()],
-              ).createShader(rect),
-            _ => LinearGradient(colors: [a, b]).createShader(rect),
-          };
-        },
-        child: child,
-      ),
-      child: Text(widget.text, maxLines: widget.maxLines, overflow: TextOverflow.ellipsis, style: widget.style.copyWith(color: const Color(0xFFFFFFFF))),
+      animation: move,
+      builder: (context, child) => masked(child),
+      child: letters,
     );
   }
 }

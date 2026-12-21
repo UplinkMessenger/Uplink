@@ -232,6 +232,10 @@ void main() {
       _perf('cosmetics2+lens-timers1', 'tickers running for one Flame name, whose picture never changes', m.tickers, 'tickers');
       _perf('cosmetics2+lens-timers1', 'frames produced in one second at 60 Hz by one Flame name', m.frames, 'frames');
       _perf('cosmetics2+lens-timers1', 'times the rest of its row was painted again in that second', m.beside, 'paints');
+      // Was 1 ticker, 60 frames and 60 paints of the row, for a picture that never changes.
+      expect(m.tickers, 0, reason: 'nothing runs for a still picture');
+      expect(m.frames, 0, reason: 'a still picture asks for no frame');
+      expect(m.beside, 0);
       // What it draws: the piece's two colours across the name, the same before and after.
       final flame = CosmeticCatalog.find(CosmeticKind.name, 'flame')!;
       final drawn = await shot(tester, key);
@@ -295,6 +299,8 @@ void main() {
       final gone = await measure(tester, name('galaxy'), key: key);
       expect(hasTexture(tester), isFalse);
       _perf('cosmetics2+lens-timers1', 'tickers running after that name changes to a texture piece with no art', gone.tickers, 'tickers');
+      expect(gone.tickers, 0, reason: 'was 1: the old art gone, nothing is left sliding');
+      expect(gone.frames, 0);
       // Reduced motion: the art is shown, and stands still.
       final still = await measure(tester, name('flame'), still: true, ready: () => until(tester, () => hasTexture(tester)));
       expect(still.tickers, 0);
@@ -316,6 +322,9 @@ void main() {
       await tester.pump();
       _perf('cosmetics2+lens-timers1', 'tickers made for 30 names with no effect', tickers, 'tickers');
       _perf('cosmetics2+lens-timers1', 'animation controllers made for 30 names with no effect', controllers, 'controllers');
+      // Was 30 of each: one made for every name, used by none.
+      expect(tickers, 0);
+      expect(controllers, 0);
       expect(find.text('Person 7'), findsOneWidget);
       // A name given an effect later still gets its motion.
       await tester.pumpWidget(await host(tester, name('shimmer')));
