@@ -12,7 +12,7 @@ dependencies:
   # Uplink's own copy of the Glacier UI kit (github.com/Satellite-im/glacier-flutter), the app's submodule beside this one.
   glacier:
     path: ../glacier
-  # The app's icons (github.com/Satellite-im/uplink-icons), which draw the editor's under Lucide's names.
+  # The app's icons (github.com/UplinkMessenger/icons), which draw the editor's under Lucide's names.
   uplink_icons:
     path: ../uplink_icons
   # gzip in a browser too (lib/src/editor/code/stream/js_mode.dart), where dart:io's is not.

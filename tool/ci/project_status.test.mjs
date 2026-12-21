@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { projects, drawProject, status } from '../../site/tests/projects.mjs';
-import { latest, summarize, render } from './project_status.mjs';
+import { projects, drawProject, status, projectAsset, projectName } from '../../site/tests/projects.mjs';
+import { latest, summarize, render, previousReport } from './project_status.mjs';
 
-const repo = 'uplink-sdk';
+const repo = 'sdk';
 const run = {
   id: 123, status: 'completed', head_branch: 'main', event: 'push', conclusion: 'success',
   head_sha: 'a'.repeat(40), updated_at: '2026-12-12T00:00:00Z',
@@ -26,8 +26,17 @@ test('the site and publisher render the same image for every project', t => {
     assert.deepEqual(report.rows[0].cases, [{ name:'npm test', state:'passed' }]);
     render(out, report);
     const data = JSON.parse(readFileSync(join(out, name + '.json')));
-    const bytes = readFileSync(new URL('../../site/tests/projects/' + name + '.webp', import.meta.url));
+    const bytes = readFileSync(new URL('../../site/tests/projects/' + projectAsset(name) + '.webp', import.meta.url));
     assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
+    const original = projectAsset(name);
+    assert.equal(projectName(name), name);
+    assert.equal(projectName(original), name);
+    assert.equal(JSON.parse(readFileSync(join(out, original + '.json'))).repo, original);
+    assert.deepEqual(readFileSync(join(out, original + '.svg')), readFileSync(join(out, name + '.svg')));
+    if (original !== name) {
+      rmSync(join(out, name + '.json'));
+      assert.deepEqual(previousReport(out, name), data);
+    }
     assert.equal(readFileSync(join(out, name + '.svg'), 'utf8'),
       drawProject(data, 'data:image/webp;base64,' + bytes.toString('base64')));
   }
@@ -68,7 +77,7 @@ test('query the correct workflow, handle pagination, reruns and stale responses'
     return { total_count:2, jobs:[{ ...job, name:path.endsWith('=1') ? 'z' : 'a' }] };
   };
   const report = await latest(repo, undefined, get);
-  assert.equal(paths[0], 'uplink-sdk/actions/workflows/test.yml/runs?branch=main&event=push&status=completed&per_page=1');
+  assert.equal(paths[0], 'sdk/actions/workflows/test.yml/runs?branch=main&event=push&status=completed&per_page=1');
   assert.equal(paths.length, 3);
   assert.deepEqual(report.rows.map(r => r.label), ['a','z']);
   assert.equal(await latest(repo, report, get), report);
@@ -77,4 +86,11 @@ test('query the correct workflow, handle pagination, reruns and stale responses'
   const update = await latest(repo, { ...report, ended:'2026-12-11T00:00:00Z' }, get);
   assert.equal(update.ended, '2026-12-12T00:00:00.000Z');
   assert.equal(paths.length, 8);
+});
+
+test('old project links resolve only for renamed repositories', () => {
+  assert.equal(projectName('uplink-sdk'), 'sdk');
+  for (const key of ['uplink-team-plugins', 'uplink-glacier-flutter', '../sdk', 'constructor', null]) {
+    assert.equal(projectName(key), null);
+  }
 });

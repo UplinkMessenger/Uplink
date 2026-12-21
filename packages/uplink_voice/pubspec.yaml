@@ -1,7 +1,7 @@
 name: uplink_voice
 description: Uplink's voice and video engine - WebRTC calls with Opus at its highest, the microphone's own processing, the screen and its sound, the auto leveler's arithmetic, and the call recorder's picture, mixer and MP4 and FLAC files.
 version: 0.13.59
-repository: https://github.com/UplinkMessenger/uplink-voice
+repository: https://github.com/UplinkMessenger/voice
 publish_to: none
 
 environment:

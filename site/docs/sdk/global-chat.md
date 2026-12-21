@@ -2,15 +2,15 @@
 
 > Set up one chat room for your community, welcome people with a bot and assign moderators. Keep the owner key off the client.
 
-For a browser lobby, [embed the chat widget](https://uplinkmessenger.com/docs/sdk/web/) with the same public space link for every player. Run a welcome bot on your server with a separate key. To try native game integration, see the experimental [Unity](https://github.com/UplinkMessenger/uplink-unity) and [Unreal Engine](https://github.com/UplinkMessenger/uplink-unreal) projects. Their guides mark them untested and voice audio is unfinished.
+For a browser lobby, [embed the chat widget](https://uplinkmessenger.com/docs/sdk/web/) with the same public space link for every player. Run a welcome bot on your server with a separate key. To try native game integration, see the experimental [Unity](https://github.com/UplinkMessenger/unity) and [Unreal Engine](https://github.com/UplinkMessenger/unreal) projects. Their guides mark them untested and voice audio is unfinished.
 
 ## Try the TypeScript welcome bot
 
-The [runnable example](https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/welcome-bot) uses npm 0.1.0 and Node 22.18 or later. Create an open test space in [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/). Replace the placeholder with the public link, keeping the quotes. The bot generates its own identity each time you start it.
+The [runnable example](https://github.com/UplinkMessenger/sdk/tree/main/examples/welcome-bot) uses npm 0.1.0 and Node 22.18 or later. Create an open test space in [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/). Replace the placeholder with the public link, keeping the quotes. The bot generates its own identity each time you start it.
 
 ```sh
-git clone https://github.com/UplinkMessenger/uplink-sdk.git
-cd uplink-sdk/examples/welcome-bot
+git clone https://github.com/UplinkMessenger/sdk.git
+cd sdk/examples/welcome-bot
 npm ci
 UPLINK_SPACE='YOUR_SPACE_LINK' npm start
 ```

@@ -9,7 +9,7 @@ out of the app on 2026-12-10, as its book's first chapter says they were designe
 | `lan/` | The local network: devices find each other on the same Wi-Fi with no router's internet needed, check each other with a short exchange of words, and carry packets over TCP |
 | `lora/` | LoRa radios through Meshtastic: a radio over USB serial (or Bluetooth on a phone), packets cut to the radio's size and put back together |
 
-Everything a route carries is already sealed by [uplink-crypto](https://github.com/UplinkMessenger/uplink-crypto)
+Everything a route carries is already sealed by [crypto](https://github.com/UplinkMessenger/crypto)
 before it reaches it; a route only moves bytes. The platform halves (Android's multicast lock and USB serial) are in the
 app, reached over the `ghost_messaging/lan` and `ghost_messaging/lora_usb` channels.
 

@@ -159,7 +159,7 @@ is an explicit allowlist. Update it deliberately when a case is renamed or added
 changing the selection. In particular this run excludes the separate chain transaction and moderation report tests.
 
 ```sh
-export UPLINK_SDK="$(cd ../uplink-sdk && pwd)"
+export UPLINK_SDK="$(cd ../sdk && pwd)"
 unset UPLINK_LIVE_RELAYS UPLINK_TEST_HUB
 UPLINK_LIVE=1 dart tool/ci/live_once.dart "build/qa/live-$(date -u +%Y%m%dT%H%M%SZ)"
 ```

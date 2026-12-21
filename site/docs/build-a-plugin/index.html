@@ -54,7 +54,7 @@
     <p>A plugin can put a meeting calculator in a call, turn a form into a workspace draft or show delivery details below a text. Each installable plugin is one <code>.uplinkplugin</code> file. Try it on your device in Developer mode before submitting it for Marketplace review.</p>
 
 <h2 id="sdk">Start with the portable SDK</h2>
-<p>Use <code>uplink-plugin/1</code> with one module under <code>rules</code>. Choose <code>tool</code> for a local interactive page, <code>form</code> for a draft or <code>messages</code> for text rules. You can edit JSON or use the <a href="https://github.com/UplinkMessenger/uplink-plugin-kit">Dart SDK</a> to build and check the file.</p>
+<p>Use <code>uplink-plugin/1</code> with one module under <code>rules</code>. Choose <code>tool</code> for a local interactive page, <code>form</code> for a draft or <code>messages</code> for text rules. You can edit JSON or use the <a href="https://github.com/UplinkMessenger/plugin-kit">Dart SDK</a> to build and check the file.</p>
 <p>From an Uplink checkout with dependencies installed, create a working meeting calculator.</p>
 <pre><code>dart packages/uplink_plugin_kit/bin/uplink_plugin.dart init standup standup.json
 dart packages/uplink_plugin_kit/bin/uplink_plugin.dart check standup.json
@@ -179,10 +179,10 @@ dart packages/uplink_plugin_kit/bin/uplink_plugin.dart init listeningroom listen
   <tr><td><a href="/docs/examples/bills.uplinkplugin">Bills</a></td><td>An amount found in a text and shown large on its row, a tab and a kind, a setting of the person's own words, and marking receipts read behind a switch.</td></tr>
   <tr><td><a href="/docs/examples/parcels.uplinkplugin">Parcels</a></td><td>Words between words, tracking codes, a choice setting, a reply to send, a link, moving a conversation back to Messages, and silencing behind a switch.</td></tr>
 </table>
-<p>They're on this site at <code>https://uplinkmessenger.com/docs/examples/bills.uplinkplugin</code> and <code>https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin</code>, which Developer mode can load as they are, and in the <a href="https://github.com/UplinkMessenger/uplink-plugins/tree/main/examples">plugin examples on GitHub</a>, with a note on each. Their ids, <code>bills</code> and <code>parcels</code>, can't be submitted: give yours an id of its own.</p>
+<p>They're on this site at <code>https://uplinkmessenger.com/docs/examples/bills.uplinkplugin</code> and <code>https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin</code>, which Developer mode can load as they are, and in the <a href="https://github.com/UplinkMessenger/plugins/tree/main/examples">plugin examples on GitHub</a>, with a note on each. Their ids, <code>bills</code> and <code>parcels</code>, can't be submitted: give yours an id of its own.</p>
 
     <nav class="prevnext"><a class="prev" href="/docs/music-activity/"><small>Previous</small>Music activity</a><a class="next" href="/docs/plugin-quick-start/"><small>Next</small>Your first plugin</a></nav>
-    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
+    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
   <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#sdk">Start with the portable SDK</a><a href="#calls">Make a soundboard or music queue</a><a href="#forms">Workspace forms</a><a href="#can">What a text plugin can do</a><a href="#cant">What it can't do</a><a href="#file">Text rules</a><a href="#where">Where it runs</a><a href="#path">From an idea to the Marketplace</a><a href="#examples">The examples</a></nav>
 </div>

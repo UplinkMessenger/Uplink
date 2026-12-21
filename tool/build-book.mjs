@@ -48,7 +48,7 @@ const BOOKS = {
     version: 'Uplink 0.13.43',
     progress: 'uplink-book-progress',
     short: 'Uplink Guide',
-    source: 'https://github.com/UplinkMessenger/uplink-docs/tree/main/book',
+    source: 'https://github.com/UplinkMessenger/docs/tree/main/book',
     bookId: 'urn:uuid:6b1f6b8e-5d0b-4c55-9a43-1e2f0c0d1343',
   },
   tech: {
@@ -66,7 +66,7 @@ const BOOKS = {
     progress: 'uplink-tech-book-progress',
     short: 'Under the Hood',
     apk: '/downloads/uplink-under-the-hood.apk', // built by tool/book-apk/build.sh
-    source: 'https://github.com/UplinkMessenger/uplink-docs/tree/main/book-tech',
+    source: 'https://github.com/UplinkMessenger/docs/tree/main/book-tech',
     bookId: 'urn:uuid:3c0d7f52-8a1e-4b6f-9d2a-5e7c1b4a9f60',
   },
 };

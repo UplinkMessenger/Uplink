@@ -51,12 +51,12 @@
     <div class="crumb"><span class="needle" aria-hidden="true"></span>Start</div>
     <h1>Add a shared lobby to an app or game</h1>
     <p class="lede">Set up one chat room for your community, welcome people with a bot and assign moderators. Keep the owner key off the client.</p><div class="lang-pick" role="group" aria-label="The language of the examples"><span>Examples in</span><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button></div>
-    <p>For a browser lobby, <a href="/docs/sdk/web/">embed the chat widget</a> with the same public space link for every player. Run a welcome bot on your server with a separate key. To try native game integration, see the experimental <a href="https://github.com/UplinkMessenger/uplink-unity">Unity</a> and <a href="https://github.com/UplinkMessenger/uplink-unreal">Unreal Engine</a> projects. Their guides mark them untested and voice audio is unfinished.</p>
+    <p>For a browser lobby, <a href="/docs/sdk/web/">embed the chat widget</a> with the same public space link for every player. Run a welcome bot on your server with a separate key. To try native game integration, see the experimental <a href="https://github.com/UplinkMessenger/unity">Unity</a> and <a href="https://github.com/UplinkMessenger/unreal">Unreal Engine</a> projects. Their guides mark them untested and voice audio is unfinished.</p>
 
 <h2 id="bot">Try the TypeScript welcome bot</h2>
-<p>The <a href="https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/welcome-bot">runnable example</a> uses npm 0.1.0 and Node 22.18 or later. Create an open test space in <a href="/docs/sdk/dashboard/">Uplink Admin</a>. Replace the placeholder with the public link, keeping the quotes. The bot generates its own identity each time you start it.</p>
-<pre class="language-sh"><code>git clone https://github.com/UplinkMessenger/uplink-sdk.git
-cd uplink-sdk/examples/welcome-bot
+<p>The <a href="https://github.com/UplinkMessenger/sdk/tree/main/examples/welcome-bot">runnable example</a> uses npm 0.1.0 and Node 22.18 or later. Create an open test space in <a href="/docs/sdk/dashboard/">Uplink Admin</a>. Replace the placeholder with the public link, keeping the quotes. The bot generates its own identity each time you start it.</p>
+<pre class="language-sh"><code>git clone https://github.com/UplinkMessenger/sdk.git
+cd sdk/examples/welcome-bot
 npm ci
 UPLINK_SPACE='YOUR_SPACE_LINK' npm start</code></pre>
 <p>Join the same room in a browser. Look for the greeting, then type <code>!rules</code> and check the reply for a clickable <a href="/docs/sdk/embeds/">message card</a>. Never pass an owner key to this example.</p>
@@ -237,7 +237,7 @@ uplink ban 77d0…1e</code></pre>
 </div></aside>
 
     <nav class="prevnext"><a class="prev" href="/docs/sdk/install/"><small>Previous</small>Install</a><a class="next" href="/docs/sdk/cli/"><small>Next</small>Command line</a></nav>
-    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
+    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
   <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#bot">Try the TypeScript welcome bot</a><a href="#custom">Build your own lobby</a><a href="#moderators">Moderators</a><a href="#readers">A chat people read before they write</a><a href="#embed">In your site or app</a></nav>
 </div>

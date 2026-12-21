@@ -99,7 +99,7 @@
 <p>Under <code>lastDays</code>, call <code>tick</code> every hour or so: it starts a new epoch once the current one is a day old, so a newcomer's window is at most a day wider than the policy says. It does nothing under the other policies. In Rust, Go and Dart it takes the time now, and how old an epoch may get (a day where Rust's is <code>None</code> and Dart's is left out; Go's is <code>uplink.DayMs</code>).</p>
 
 <h2 id="relay">What the relay must do</h2>
-<p>The libraries keep what is said sealed from anyone not on the list. Keeping a removed member out of the room itself is the relay's work, and <code>PROTOCOL.md</code> in the SDK says what it must do. It is not yet built in Uplink's relay (<code>uplink-relay</code>):</p>
+<p>The libraries keep what is said sealed from anyone not on the list. Keeping a removed member out of the room itself is the relay's work, and <code>PROTOCOL.md</code> in the SDK says what it must do. It is not yet built in Uplink's relay (<code>relay</code>):</p>
 <ol>
   <li><b>The room.</b> A members-only space's room on the hub is made from its seed and its owner's key, so nobody else can open it first. A join says so, and the hub checks it, and from then on treats the room as members-only.</li>
   <li><b>The list.</b> The hub takes a newer list, and its pages, by the same rules every library holds to, and keeps the newest.</li>

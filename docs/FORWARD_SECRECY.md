@@ -465,7 +465,7 @@ after a split key (`_keySettled`) brought only the answerer's own.
 Since then every message, edit, deletion, vote and reaction is signed by whoever said it, with their device's net key
 (`NetSigner`), and the signature (`sl`: their 33-byte key, then the 64-byte signature, in base64) goes with it and is
 kept with it (lib/voice/space_seals.dart). The SDK signs the same packets in another form
-under `sg` (uplink-sdk, PROTOCOL.md); its `sg` is passed over here, and a deletion goes with that signature as well as its
+under `sg` (sdk, PROTOCOL.md); its `sg` is passed over here, and a deletion goes with that signature as well as its
 seal, since the SDK's chat takes what was written with it away for nothing less. What is signed starts with words naming it and its version, then the
 space's chat room (`VoiceChannel.chatRoom`, the same under every key), then who:
 

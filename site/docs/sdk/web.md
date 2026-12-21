@@ -27,7 +27,7 @@ Serve your page over HTTPS or localhost. Open it in two browser profiles, choose
 - **Can’t connect?** Check that the link includes everything after `#`. Your page must allow the HTTPS script and a WebSocket to the chosen relay. The default hub is `wss://satellite.im/hub`. For a [local relay](https://uplinkmessenger.com/docs/sdk/install/#relay), match its configured host and port.
 - **Can read but can’t write?** Check [who can write](https://uplinkmessenger.com/docs/sdk/dashboard/#write) in Admin. A layout change alone does not change permissions.
 
-The widget uses custom elements, WebSockets and browser storage. The [example tests](https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/website-chat) run in Chrome. Check the browsers you support before launch. The SDK is under active development.
+The widget uses custom elements, WebSockets and browser storage. The [example tests](https://github.com/UplinkMessenger/sdk/tree/main/examples/website-chat) run in Chrome. Check the browsers you support before launch. The SDK is under active development.
 
 For a busy room, plan for [history and moderator roles](https://uplinkmessenger.com/docs/sdk/global-chat/). The [chat library](https://uplinkmessenger.com/docs/sdk/chat/) receives up to 300 recent packets from the relay, up to a month old. Check hosting terms and capacity with the relay operator before a large event.
 
@@ -77,7 +77,7 @@ export default function StreamChat({ space }) {
 }
 ```
 
-For complete projects, see the [HTML, React and Next.js examples](https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/website-chat). To build your own interface or run a bot, [install the TypeScript SDK](https://uplinkmessenger.com/docs/sdk/install/) instead.
+For complete projects, see the [HTML, React and Next.js examples](https://github.com/UplinkMessenger/sdk/tree/main/examples/website-chat). To build your own interface or run a bot, [install the TypeScript SDK](https://uplinkmessenger.com/docs/sdk/install/) instead.
 
 ## Visitors
 
@@ -190,7 +190,7 @@ Role colours set in the space show on names, and owners, admins and moderators c
 
 ## With a bundler, or on your own server
 
-The browser widget is distributed as a script. The npm library `@uplinkmessenger/uplink-sdk` provides the underlying API. To serve the widget yourself, build the [web project](https://github.com/UplinkMessenger/uplink-sdk/tree/main/web) in the SDK checkout.
+The browser widget is distributed as a script. The npm library `@uplinkmessenger/uplink-sdk` provides the underlying API. To serve the widget yourself, build the [web project](https://github.com/UplinkMessenger/sdk/tree/main/web) in the SDK checkout.
 
 ```sh
 cd js && npm ci

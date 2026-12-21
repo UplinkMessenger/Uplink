@@ -9,24 +9,24 @@ const read = file => readFileSync(new URL(file, root), 'utf8');
 test('every public project has a main-branch badge linked to its own workflow', () => {
   const workflows = {
     'Uplink': 'pr-ci.yml',
-    'uplink-docs': 'ci.yml',
-    'uplink-sdk': 'test.yml',
-    'uplink-unity': 'ci.yml',
-    'uplink-unreal': 'ci.yml',
-    'uplink-crypto': 'test.yml',
-    'uplink-bridges': 'check.yml',
-    'uplink-keys-extension': 'check.yml',
-    'uplink-relay': 'tests.yml',
+    'docs': 'ci.yml',
+    'sdk': 'test.yml',
+    'unity': 'ci.yml',
+    'unreal': 'ci.yml',
+    'crypto': 'test.yml',
+    'bridges': 'check.yml',
+    'keys-extension': 'check.yml',
+    'relay': 'tests.yml',
     'glacier-flutter': 'test.yml',
     'team-plugins': 'check.yml',
-    'uplink-plugins': 'ci.yml',
-    'uplink-plugin-kit': 'test.yml',
-    'uplink-notes': 'test.yml',
-    'uplink-icons': 'test.yml',
-    'uplink-routes': 'test.yml',
-    'uplink-voice': 'test.yml',
-    'uplink-p2p': 'test.yml',
-    'uplink-voicefx': 'test.yml'
+    'plugins': 'ci.yml',
+    'plugin-kit': 'test.yml',
+    'notes': 'test.yml',
+    'icons': 'test.yml',
+    'routes': 'test.yml',
+    'voice': 'test.yml',
+    'p2p': 'test.yml',
+    'voicefx': 'test.yml'
   };
   const readme = read('README.md');
   const companions = Object.fromEntries(Object.entries(projects).map(([key, item]) => [key, item.workflow]));

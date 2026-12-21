@@ -1,12 +1,12 @@
 // Photographs the home page's live phone for draw.cjs (phone.png, see-through round it): the site's own page and the SDK's
 // own element, in a space made here with lines of our own in it, since the real one holds visitors' words. Run from the
-// repository's top, with the uplink-sdk checkout beside it built (js/dist); it uses the live relay:
+// repository's top, with the sdk checkout beside it built (js/dist); it uses the live relay:
 //
 //   PW=<a node_modules folder>/playwright/index.mjs node email/2026-12-sdk/phone.mjs
 //
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), SITE = path.resolve(HERE, '../../site');
-const { Hub, Keys, Space, SpaceChat } = await import(path.resolve(HERE, '../../../uplink-sdk/js/dist/index.js'));
+const { Hub, Keys, Space, SpaceChat } = await import(path.resolve(HERE, '../../../sdk/js/dist/index.js'));
 const { chromium } = await import(process.env.PW);
 const LINES = [['Priya', 'Hello from the browser 👋'], ['Mara', 'Wait, this chat is on a website?'], ['Theo', 'One tag. No backend.'], ['Priya', 'Sealed end to end, too'], ['Mara', 'Adding it to my game tonight']];
 

@@ -18,7 +18,7 @@
  *   docs-src/docs.css, docs.js the frame's style and behaviour (theme, sidebar, search, outline)
  *   packages/glacier/assets/css/tokens.css  Glacier's own tokens, copied so the mocks are drawn with the app's sizes
  *   lib/art/lucide.g.dart, lib/art/lucide_more.dart  the app's icons (Phosphor duotone): only those a page uses go in the sprite
- *   plugins/examples/*.uplinkplugin  the example plugins (uplink-plugins, a submodule), copied byte for byte into
+ *   plugins/examples/*.uplinkplugin  the example plugins (plugins, a submodule), copied byte for byte into
  *                                    site/docs/examples/ (below)
  *   docs-src/api/app-methods.json    the app's API as its own registry describes it (test/api_reference_test.dart writes it)
  *   docs-src/api/relay-routes.mjs    the relay server's HTTP routes, by hand from relay/lib (a route added there is added here)
@@ -578,7 +578,7 @@ ${headTags({ title, summary: p.summary ?? '', url, md: at.md ?? `/docs/${mdOf(p)
     ${p.summary ? `<p class="lede">${esc(p.summary)}</p>` : ''}${body.includes('class="code-tabs"') ? langPick() : ''}
     ${body}
     <nav class="prevnext">${prev ? `<a class="prev" href="${hrefOf(prev)}"><small>Previous</small>${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="next" href="${hrefOf(next)}"><small>Next</small>${esc(next.title)}</a>` : ''}</nav>
-    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
+    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
   ${toc}
 </div>

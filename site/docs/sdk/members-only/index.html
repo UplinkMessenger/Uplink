@@ -398,7 +398,7 @@ setInterval(() =&gt; admin.tick() &amp;&amp; save(), <span class="t-n">60</span>
 <p>Under <code>lastDays</code>, call <code>tick</code> every hour or so: it starts a new epoch once the current one is a day old, so a newcomer's window is at most a day wider than the policy says. It does nothing under the other policies. In Rust, Go and Dart it takes the time now, and how old an epoch may get (a day where Rust's is <code>None</code> and Dart's is left out; Go's is <code>uplink.DayMs</code>).</p>
 
 <h2 id="relay">What the relay must do</h2>
-<p>The libraries keep what is said sealed from anyone not on the list. Keeping a removed member out of the room itself is the relay's work, and <code>PROTOCOL.md</code> in the SDK says what it must do. It is not yet built in Uplink's relay (<code>uplink-relay</code>):</p>
+<p>The libraries keep what is said sealed from anyone not on the list. Keeping a removed member out of the room itself is the relay's work, and <code>PROTOCOL.md</code> in the SDK says what it must do. It is not yet built in Uplink's relay (<code>relay</code>):</p>
 <ol>
   <li><b>The room.</b> A members-only space's room on the hub is made from its seed and its owner's key, so nobody else can open it first. A join says so, and the hub checks it, and from then on treats the room as members-only.</li>
   <li><b>The list.</b> The hub takes a newer list, and its pages, by the same rules every library holds to, and keeps the newest.</li>
@@ -423,7 +423,7 @@ setInterval(() =&gt; admin.tick() &amp;&amp; save(), <span class="t-n">60</span>
 </ul>
 
     <nav class="prevnext"><a class="prev" href="/docs/sdk/moderation/"><small>Previous</small>Chat moderation</a><a class="next" href="/docs/sdk/push/"><small>Next</small>Push notifications</a></nav>
-    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
+    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
   <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#how">How it works</a><a href="#create">Make one</a><a href="#add">Let people in by their key</a><a href="#join">Take an invite</a><a href="#list">The member list</a><a href="#history">What newcomers can read</a><a href="#remove">Remove someone</a><a href="#events">What happens</a><a href="#keep">Keep what you hold</a><a href="#backend">From your server</a><a href="#renewals">Renewals in bulk</a><a href="#tick">A new key each day</a><a href="#relay">What the relay must do</a><a href="#without">What holds without it</a><a href="#push">Push notifications</a><a href="#limits">What it doesn't do</a></nav>
 </div>

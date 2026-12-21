@@ -1,4 +1,4 @@
-// The roster pages go by in a circle's space open to websites (lib/voice/web_roster.dart), against uplink-sdk's own
+// The roster pages go by in a circle's space open to websites (lib/voice/web_roster.dart), against sdk's own
 // vectors (its vectors/core.json, rosters_v2), and what is refused of one.
 import 'dart:convert';
 import 'dart:io';

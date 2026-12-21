@@ -1,8 +1,8 @@
 import { colors, dateLabel, draw, feed, totals } from './banner.mjs';
-import { drawProject, projects, projectFeed, status } from './projects.mjs';
+import { drawProject, projects, projectAsset, projectName, projectFeed, status } from './projects.mjs';
 
 const el = id => document.getElementById(id);
-const selected = new URLSearchParams(location.search).get('repo');
+const selected = projectName(new URLSearchParams(location.search).get('repo'));
 const project = Object.hasOwn(projects, selected) ? projects[selected] : null;
 const repo = 'https://github.com/UplinkMessenger/' + (project ? selected : 'Uplink');
 const source = project ? projectFeed : feed;
@@ -123,7 +123,7 @@ async function refresh() {
       : !report || data.ended > report.ended;
     if (newer) {
       const art = project
-        ? [drawProject(data, await background('projects/' + selected + '.webp'))]
+        ? [drawProject(data, await background('projects/' + projectAsset(selected) + '.webp'))]
         : (await Promise.all(['sky.webp','sky-mobile.webp'].map(background))).map((bg,i)=>draw(data,bg,!!i));
       const old = images;
       images = art.map(svg=>URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'})));

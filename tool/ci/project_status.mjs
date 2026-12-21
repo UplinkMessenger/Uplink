@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { projects, drawProject } from '../../site/tests/projects.mjs';
+import { projects, drawProject, projectAsset } from '../../site/tests/projects.mjs';
 
 function state(conclusion) {
   if (conclusion === 'success') return 'passed';
@@ -64,13 +64,25 @@ export async function latest(repo, previous, get = request) {
   return summarize(repo, run, jobs);
 }
 
+export function previousReport(dir, repo) {
+  for (const key of new Set([repo, projectAsset(repo)])) {
+    const file = join(dir, key + '.json');
+    if (!existsSync(file)) continue;
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    if (data.repo !== key) throw Error('Unexpected report');
+    return { ...data, repo };
+  }
+}
+
 export function render(dir, report) {
   const repo = report.repo;
   if (!Object.hasOwn(projects, repo)) throw Error('Unknown repository');
-  const art = readFileSync(new URL('../../site/tests/projects/' + repo + '.webp', import.meta.url));
+  const art = readFileSync(new URL('../../site/tests/projects/' + projectAsset(repo) + '.webp', import.meta.url));
   const svg = drawProject(report, 'data:image/webp;base64,' + art.toString('base64'));
-  writeFileSync(join(dir, repo + '.json'), JSON.stringify(report, null, 2) + '\n');
-  writeFileSync(join(dir, repo + '.svg'), svg);
+  for (const key of new Set([repo, projectAsset(repo)])) {
+    writeFileSync(join(dir, key + '.json'), JSON.stringify({ ...report, repo: key }, null, 2) + '\n');
+    writeFileSync(join(dir, key + '.svg'), svg);
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -78,8 +90,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   mkdirSync(dir, { recursive: true });
   let failures = 0;
   for (const repo of Object.keys(projects)) {
-    const file = join(dir, repo + '.json');
-    const old = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
+    const old = previousReport(dir, repo);
     try {
       const report = await latest(repo, old);
       render(dir, report);

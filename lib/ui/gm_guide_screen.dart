@@ -83,7 +83,7 @@ class GmGuideScreen extends StatelessWidget implements UsagePage {
         heading('Good to know'),
         para('Google Messages keeps one web session at a time. If your phone runs its own connection, the phone holds it and the computer shows the same conversations through the phone. If messages.google.com is opened somewhere, it takes the session for a while; Uplink takes it back.'),
         para('Your phone needs to be on and online: Google Messages sends everything through it. The connection goes between the computer and Google only, never through Uplink\'s servers.'),
-        para('The helper is open source under the GNU AGPL, built on mautrix-gmessages: github.com/UplinkMessenger/uplink-bridges.'),
+        para('The helper is open source under the GNU AGPL, built on mautrix-gmessages: github.com/UplinkMessenger/bridges.'),
       ]),
     );
   }

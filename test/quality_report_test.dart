@@ -12,10 +12,10 @@ import '../tool/ci/quality_report.dart';
 const _modules = '''
 [submodule "relay"]
 	path = relay
-	url = https://github.com/UplinkMessenger/uplink-relay.git
+	url = https://github.com/UplinkMessenger/relay.git
 [submodule "packages/uplink_icons"]
 	path = packages/uplink_icons
-	url = https://github.com/UplinkMessenger/uplink-icons
+	url = https://github.com/UplinkMessenger/icons
 ''';
 
 final _repos = Repos.read(_modules);
@@ -38,9 +38,9 @@ Report _report(Map<String, Map<String, int>> numbers, {List<Finding> findings = 
 
 void main() {
   test("a file is the repository's whose folder holds it", () {
-    expect(_repos.names, ['Uplink', 'uplink-relay', 'uplink-icons']);
-    expect(_repos.of('relay/lib/server.dart'), 'uplink-relay');
-    expect(_repos.of('packages/uplink_icons/lib/icons.dart'), 'uplink-icons');
+    expect(_repos.names, ['Uplink', 'relay', 'icons']);
+    expect(_repos.of('relay/lib/server.dart'), 'relay');
+    expect(_repos.of('packages/uplink_icons/lib/icons.dart'), 'icons');
     // Beginning with the same letters is not being in it.
     expect(_repos.of('relay_notes.md'), 'Uplink');
     expect(_repos.of('lib/main.dart'), 'Uplink');
@@ -158,7 +158,7 @@ void main() {
         _repos,
         '/w',
       );
-      expect(cut['memory'], {'uplink-relay': 2, 'Uplink': 1});
+      expect(cut['memory'], {'relay': 2, 'Uplink': 1});
       expect([for (final f in cut['findings'] as List) (f as Map)['rule']], ['shiftTooManyBitsSigned', 'passedByValue']);
       for (final word in ['buffer', 'new.cpp', 'arrayIndex', 'negativeIndex', 'brandNew', '1204', '1377', 'verbose']) {
         expect(jsonEncode(cut), isNot(contains(word)));
@@ -287,25 +287,25 @@ void main() {
   test("what a repository's badge says", () {
     final numbers = {
       'Uplink': {'warnings': 1166, 'words': 2},
-      'uplink-relay': {'warnings': 1},
-      'uplink-icons': <String, int>{'warnings': 0},
+      'relay': {'warnings': 1},
+      'icons': <String, int>{'warnings': 0},
     };
     final fine = hold(numbers, {});
     expect(statusOf('Uplink', _report(numbers), fine), (state: 'passed', says: '1,166 warnings'));
-    expect(statusOf('uplink-relay', _report(numbers), fine), (state: 'passed', says: '1 warning'));
+    expect(statusOf('relay', _report(numbers), fine), (state: 'passed', says: '1 warning'));
     expect(noteOf(numbers['Uplink']!), '2 translations missing');
-    expect(noteOf(numbers['uplink-relay']!), isEmpty);
-    expect(statusOf('uplink-icons', _report(numbers), fine), (state: 'passed', says: 'no warnings'));
-    expect(statusOf('uplink-icons', _report(numbers, lines: {'uplink-icons': 0}), fine), (state: 'unknown', says: 'no code to check'));
+    expect(noteOf(numbers['relay']!), isEmpty);
+    expect(statusOf('icons', _report(numbers), fine), (state: 'passed', says: 'no warnings'));
+    expect(statusOf('icons', _report(numbers, lines: {'icons': 0}), fine), (state: 'unknown', says: 'no code to check'));
 
-    final worse = hold(numbers, {'Uplink': {'warnings': 1166, 'words': 1}, 'uplink-relay': {'warnings': 5}});
+    final worse = hold(numbers, {'Uplink': {'warnings': 1166, 'words': 1}, 'relay': {'warnings': 5}});
     expect(statusOf('Uplink', _report(numbers), worse), (state: 'failed', says: '1 more translation missing'));
-    expect(statusOf('uplink-relay', _report(numbers), worse).state, 'passed');
+    expect(statusOf('relay', _report(numbers), worse).state, 'passed');
 
     // A tool that didn't run for it: unknown, unless what did run is already worse. What turns nothing red doesn't count.
-    final part = _report(numbers, notMeasured: [(what: 'clippy', measures: {'warnings'}, repos: {'uplink-relay'}), (what: 'jscpd', measures: {'copied'}, repos: {'uplink-icons'})]);
-    expect(statusOf('uplink-relay', part, fine), (state: 'unknown', says: 'not all measured'));
-    expect(statusOf('uplink-icons', part, fine).state, 'passed');
+    final part = _report(numbers, notMeasured: [(what: 'clippy', measures: {'warnings'}, repos: {'relay'}), (what: 'jscpd', measures: {'copied'}, repos: {'icons'})]);
+    expect(statusOf('relay', part, fine), (state: 'unknown', says: 'not all measured'));
+    expect(statusOf('icons', part, fine).state, 'passed');
   });
 
   group('the page', () {

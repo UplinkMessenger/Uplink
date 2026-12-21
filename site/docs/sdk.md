@@ -6,7 +6,7 @@
 
 Use [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/) to create a space and set posting permissions. Anyone with the space link can read a shared room. Keep the owner key private.
 
-> **Choose your version.** For the first TypeScript program, run `npm install @uplinkmessenger/uplink-sdk@0.1.0`. Newer features including reactions, pins, members-only spaces and push registration require a [source build](https://uplinkmessenger.com/docs/sdk/install/#source). The [SDK](https://github.com/UplinkMessenger/uplink-sdk) is under active development.
+> **Choose your version.** For the first TypeScript program, run `npm install @uplinkmessenger/uplink-sdk@0.1.0`. Newer features including reactions, pins, members-only spaces and push registration require a [source build](https://uplinkmessenger.com/docs/sdk/install/#source). The [SDK](https://github.com/UplinkMessenger/sdk) is under active development.
 
 ## A first program
 
@@ -118,7 +118,7 @@ Run it and open the link it prints, in Uplink or in a browser. You are in the sp
 - **Connecting:** to Uplink's relays or one of your own, signed in with your key.
 - **On a web page:** a space's chat in one tag, and a dashboard where its owner and admins run it ([Website chat widget](https://uplinkmessenger.com/docs/sdk/web/), [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/)).
 
-See the [SDK source guide](https://github.com/UplinkMessenger/uplink-sdk#readme) for groups and channels. Check release support before using these features. [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap/) lists them.
+See the [SDK source guide](https://github.com/UplinkMessenger/sdk#readme) for groups and channels. Check release support before using these features. [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap/) lists them.
 
 ## Four libraries, a command line and a tag
 

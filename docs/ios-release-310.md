@@ -15,7 +15,7 @@ Run `IOS_BUILD_NUMBER=310 tool/build-ios-store.sh ipa` in a clean release checko
 - Pricing is free. Of 175 storefronts, 173 are selected. France and mainland China are excluded pending documentation. Selection alone does not establish eligibility. The EU trader declaration remains an account-level decision.
 - The questionnaire includes user-generated content, messaging and shared location. The age override is 13+ in line with the minimum in the terms. Apple applies regional and older OS ratings. The publisher confirmed third-party content rights.
 - The encryption answers describe standard algorithms implemented outside the operating system and no French distribution. Reassess when changing the implementation or territories. The App Store Connect answer does not establish a US export classification. See [Apple’s documentation table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/).
-- The implementation in `packages/uplink_crypto/lib` uses AES-256-GCM, P-256 key agreement, HKDF-SHA256 and Argon2id for password-derived keys. The forward secrecy protocol can also combine ML-KEM-768 with P-256. See [the public source](https://github.com/UplinkMessenger/uplink-crypto). Keep the encryption review with the exact distribution package.
+- The implementation in `packages/uplink_crypto/lib` uses AES-256-GCM, P-256 key agreement, HKDF-SHA256 and Argon2id for password-derived keys. The forward secrecy protocol can also combine ML-KEM-768 with P-256. See [the public source](https://github.com/UplinkMessenger/crypto). Keep the encryption review with the exact distribution package.
 
 ## Checks before submission
 

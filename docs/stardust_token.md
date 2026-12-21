@@ -16,13 +16,13 @@ Code:
 | `lib/stardust/stardust_chain.dart` | Where the token lives (Monad's testnet, then its main network), the two addresses once deployed, whole Stardust to the token's units and back |
 | `lib/stardust/stardust_voucher.dart` | A voucher as the relay sends it; its EIP-712 hashing; who signed it; the call data for `claim` and `sendToApp` |
 | `test/stardust_voucher_test.dart` | The hashing held to EIP-712's own example, and the voucher to the vector the relay is held to |
-| [uplink-relay](https://github.com/Satellite-im/uplink-relay) `lib/stardust_buckets.dart` | Bound, held and free Stardust, and debt |
-| uplink-relay `lib/stardust_bridge.dart` | Linking a wallet, withdrawals and their vouchers, deposit codes, reading `SentToApp`, `Claimed` and `statusOf`, the alarm |
-| uplink-relay `lib/eth_tx.dart` | The guardian: an EIP-1559 transaction that pauses the bridge, signed with the relay's guardian key |
-| uplink-relay `lib/eip712.dart` | The relay's EIP-712 hashing and signing, held to the same vectors as the app's |
-| uplink-relay `lib/invite_rewards.dart` | Who invited whom, the milestones, the caps and taking back |
-| uplink-relay `lib/rewards.dart` | The signed `/reward` challenge, the daily pool for relays, and the per-network and per-keeper weights |
-| uplink-relay `lib/relay_proofs.dart` | Relay proofs: many relays sign what they saw of each claimed relay, and each day's rewards go on Monad ([relay_proofs.md](relay_proofs.md)) |
+| [relay](https://github.com/UplinkMessenger/relay) `lib/stardust_buckets.dart` | Bound, held and free Stardust, and debt |
+| relay `lib/stardust_bridge.dart` | Linking a wallet, withdrawals and their vouchers, deposit codes, reading `SentToApp`, `Claimed` and `statusOf`, the alarm |
+| relay `lib/eth_tx.dart` | The guardian: an EIP-1559 transaction that pauses the bridge, signed with the relay's guardian key |
+| relay `lib/eip712.dart` | The relay's EIP-712 hashing and signing, held to the same vectors as the app's |
+| relay `lib/invite_rewards.dart` | Who invited whom, the milestones, the caps and taking back |
+| relay `lib/rewards.dart` | The signed `/reward` challenge, the daily pool for relays, and the per-network and per-keeper weights |
+| relay `lib/relay_proofs.dart` | Relay proofs: many relays sign what they saw of each claimed relay, and each day's rewards go on Monad ([relay_proofs.md](relay_proofs.md)) |
 
 ## v2: the chain as the only ledger (9 December 2026)
 

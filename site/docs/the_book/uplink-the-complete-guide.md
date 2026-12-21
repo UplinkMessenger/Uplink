@@ -5749,18 +5749,18 @@ Uplink's source is public. The whole app is published as a snapshot with each re
 | Repository | What it is |
 |---|---|
 | glacier-flutter | Glacier, the kit the screens are drawn with |
-| uplink-icons | The app's icon sets |
-| uplink-notes | The Markdown editor the Notes page uses |
-| uplink-crypto | The message cryptography: sealing, forward secrecy, post-quantum keys, the account's keys |
-| uplink-routes | The routes that need no internet: the local network and LoRa radios |
-| uplink-voice | The voice and video engine: calls' connections, the microphone's processing, a shared screen's sound, recordings' mixes and pictures |
-| uplink-plugin-kit | The plugin file format, its checks, its phrases and the review signature |
-| uplink-relay | The relay server |
-| uplink-p2p | The Rust core: direct links, Tor and post-quantum keys |
-| uplink-voicefx | The voice library in C: noise removal, gain, voice effects |
-| uplink-bridges | The Go helpers for other chat networks |
-| uplink-keys-extension | The browser extension |
-| uplink-docs | These docs and this book |
+| icons | The app's icon sets |
+| notes | The Markdown editor the Notes page uses |
+| crypto | The message cryptography: sealing, forward secrecy, post-quantum keys, the account's keys |
+| routes | The routes that need no internet: the local network and LoRa radios |
+| voice | The voice and video engine: calls' connections, the microphone's processing, a shared screen's sound, recordings' mixes and pictures |
+| plugin-kit | The plugin file format, its checks, its phrases and the review signature |
+| relay | The relay server |
+| p2p | The Rust core: direct links, Tor and post-quantum keys |
+| voicefx | The voice library in C: noise removal, gain, voice effects |
+| bridges | The Go helpers for other chat networks |
+| keys-extension | The browser extension |
+| docs | These docs and this book |
 
 What stays in the app's own repository is the app itself: its screens, texts, circles and spaces, Settings, the switchboard that picks a route with the relay and Direct routes, and the platforms' native pieces.
 

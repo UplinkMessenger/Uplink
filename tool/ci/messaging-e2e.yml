@@ -183,8 +183,8 @@ jobs:
         id: sdk
         continue-on-error: true
         with:
-          repository: UplinkMessenger/uplink-sdk
-          path: uplink-sdk
+          repository: UplinkMessenger/sdk
+          path: sdk
           persist-credentials: false
 
       # The SDK is run from its TypeScript as it stands, which Node does from 22.18.
@@ -196,10 +196,10 @@ jobs:
       - name: The SDK's own packages
         if: steps.sdk.outcome == 'success'
         continue-on-error: true
-        working-directory: uplink-sdk/js
+        working-directory: sdk/js
         run: |
           npm ci --ignore-scripts
-          echo "UPLINK_SDK=$GITHUB_WORKSPACE/uplink-sdk" >> "$GITHUB_ENV"
+          echo "UPLINK_SDK=$GITHUB_WORKSPACE/sdk" >> "$GITHUB_ENV"
 
       # The whole suite includes synthetic Chrome audio/video on real TURN.
       # A selected set of VM files never starts an unrelated browser run.

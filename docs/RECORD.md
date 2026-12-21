@@ -232,31 +232,31 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   row's Markdown preview).
 - **Uplink 0.13.49** (2026-12-09). Matt: "also make sure that when I'm online in Uplink it shows me as online in
   slack", then "Release it". Carries 273f913f (onlineInUplink, HelperService.sharesPresence) with the Slack helper at
-  sidecar 290f000 (Satellite-im/uplink-bridges#3), and b4a2076f (the site's row of the book, Uplink Relay and the Chrome
+  sidecar 290f000 (UplinkMessenger/bridges#3), and b4a2076f (the site's row of the book, Uplink Relay and the Chrome
   extension, deployed before it). Built on ebf084c3 (the Stardust token email), whose site/email pictures were left out
   of this release's site upload.
 - **Uplink 0.13.48** (2026-12-09). Matt: "make it so that slack messages render in the slack group in the navigation
   rail not in the normal list of DMs", then "see if we can get bot messages to show the detail cards under messages
   like updates I get from staging alerts in hellotrade", then "Release it". Carries d588a45d (lib/inbox/workspaces.dart
   inAWorkspace) and f7894b7a (lib/ui/inbox_cards.dart, InboxMessage.cards) with the Slack helper at sidecar 7d0fdd5
-  (Satellite-im/uplink-bridges#2).
+  (UplinkMessenger/bridges#2).
 - **Uplink 0.13.47** (2026-12-09). Matt: "make it so slack workspaces show on the navigation rail and replicate a slack
   workspace as a circle layout so we can browse users and channels in a slack community from within the app make sure
   all features of slack are covered and update plugins to be able to support any of the new feature we need", then
   "Release". Carries cbc5e41b (lib/inbox/workspaces.dart, lib/ui/workspace/, five Slots.workspace* places) and the
-  Slack helper at sidecar 91b9be3 (Satellite-im/uplink-bridges#1: several workspaces, sessions.json, the new ops).
+  Slack helper at sidecar 91b9be3 (UplinkMessenger/bridges#1: several workspaces, sessions.json, the new ops).
 - **Uplink 0.13.46** (2026-12-08). Matt: "Add a popup for users to walk them through the referral program and give
   them directions on how to earn stardust by referring friends and a second tab to setup a wallet to recieve stardust",
   "also add a wallet settings page to connect wallets" and "also update the VPN to not need to be signed for every
   connection", then "Release it", and during the release "on the friends page show a card for your affiliate code and
   the invite link". Carries 423f15da (lib/ui/stardust_guide.dart, Settings › Wallet, the VPN's wallet signing once) and
-  8367bd84 (the Friends page's invite card). Relay 80da2f2 (Satellite-im/uplink-relay#8) deployed to uplink-main before it.
+  8367bd84 (the Friends page's invite card). Relay 80da2f2 (UplinkMessenger/relay#8) deployed to uplink-main before it.
 - **Uplink 0.13.45** (2026-12-08). Matt: "Make new accounts have the funds locked but in the account so they can't
   interact with them but can see what they WILL get", and a referral system ("if that friend joins the app they get a
   small bit of stardust if they join and are active for 15 days they get more and if they save their phone number they
   get even more"); his choices: the locked welcome gift unlocks withdrawable, referrals pay 50 / 200 / 500 held until the
   friend's number, in the app only. Then "Yes, ship it". Carries the locked Stardust sheet and chip and Invite friends
-  (lib/ui/referral_page.dart). Relay 59afe25 (Satellite-im/uplink-relay#6 and #7) deployed to uplink-main with
+  (lib/ui/referral_page.dart). Relay 59afe25 (UplinkMessenger/relay#6 and #7) deployed to uplink-main with
   GHOST_STARDUST_LOCKS=1 and GHOST_STARDUST_REFERRALS=1 before it.
 - **Uplink 0.13.44** (2026-12-08). Matt: "I'd also like the VPN page to show the wallet connect QR code with a brief
   explanation of why the wallet needs to be enabled to use the VPN explain that it's using testnet funds not real funds"

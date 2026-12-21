@@ -38,13 +38,13 @@ dependencies:
 
 ## Which TypeScript version do I need?
 
-The [first program](https://uplinkmessenger.com/docs/sdk/#hello) works with npm 0.1.0. That version lacks nested thread trees, comment controls, `chat.react`, `chat.pin`, `Space.createMembersOnly` and `chat.registerPush`. For the newer TypeScript examples, build this [SDK revision](https://github.com/UplinkMessenger/uplink-sdk/commit/27b49e1097b901e09adcc57489e8236d2aa3b76d) from your project directory.
+The [first program](https://uplinkmessenger.com/docs/sdk/#hello) works with npm 0.1.0. That version lacks nested thread trees, comment controls, `chat.react`, `chat.pin`, `Space.createMembersOnly` and `chat.registerPush`. For the newer TypeScript examples, build this [SDK revision](https://github.com/UplinkMessenger/sdk/commit/27b49e1097b901e09adcc57489e8236d2aa3b76d) from your project directory.
 
 ```sh
-git clone https://github.com/UplinkMessenger/uplink-sdk.git
-git -C uplink-sdk checkout 27b49e1097b901e09adcc57489e8236d2aa3b76d
-(cd uplink-sdk/js && npm ci && npm run build)
-npm install ./uplink-sdk/js
+git clone https://github.com/UplinkMessenger/sdk.git
+git -C sdk checkout 27b49e1097b901e09adcc57489e8236d2aa3b76d
+(cd sdk/js && npm ci && npm run build)
+npm install ./sdk/js
 ```
 
 Check [push delivery](https://uplinkmessenger.com/docs/sdk/push/) and [members-only access](https://uplinkmessenger.com/docs/sdk/members-only/) against your relay before deployment. The client library alone cannot enable those relay features.
@@ -59,11 +59,11 @@ That puts `uplink` on your path. [The command line](https://uplinkmessenger.com/
 
 ## A relay to try it against
 
-Everything works against Uplink's own relays, `wss://satellite.im/hub`, with no account and nothing to sign up for: your key is your account. To test without touching them, run a relay on your own computer from [uplink-relay](https://github.com/UplinkMessenger/uplink-relay):
+Everything works against Uplink's own relays, `wss://satellite.im/hub`, with no account and nothing to sign up for: your key is your account. To test without touching them, run a relay on your own computer from [relay](https://github.com/UplinkMessenger/relay):
 
 ```sh
-git clone https://github.com/UplinkMessenger/uplink-relay
-cd uplink-relay && dart pub get
+git clone https://github.com/UplinkMessenger/relay
+cd relay && dart pub get
 GHOST_HUB_NAMES=127.0.0.1:8787 dart bin/relay.dart --host 127.0.0.1 --port 8787
 ```
 
@@ -71,10 +71,10 @@ On macOS or Linux the command above enables host-bound sign-in. Connect to `ws:/
 
 ## The examples on these pages
 
-The multilingual examples live in [uplink-docs/sdk](https://github.com/UplinkMessenger/uplink-docs/tree/main/sdk). Run this command in the docs checkout to check them against SDK source.
+The multilingual examples live in [docs/sdk](https://github.com/UplinkMessenger/docs/tree/main/sdk). Run this command in the docs checkout to check them against SDK source.
 
 ```sh
-node sdk/check.mjs ../uplink-sdk
+node sdk/check.mjs ../sdk
 ```
 
 ---

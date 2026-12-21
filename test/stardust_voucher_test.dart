@@ -11,7 +11,7 @@ import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_relay/keccak.dart' as relay_keccak;
 
 /// Stardust's vouchers as the app reads them (lib/stardust; docs/stardust_token.md): the EIP-712 hashing held to the
-/// EIP's own "Mail" example, the voucher held to the vector the relay's signer (uplink-relay, lib/eip712.dart) is held
+/// EIP's own "Mail" example, the voucher held to the vector the relay's signer (relay, lib/eip712.dart) is held
 /// to, so what the relay signs is what the app and the bridge check, and the call data laid out as the ABI lays it.
 void main() {
   String hex(List<int> b) => '0x${NetCrypto.hex(b)}';
@@ -70,7 +70,7 @@ void main() {
   group('the voucher vector shared with the relay', () {
     const to = '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf';
     // A test's own bridge (the first contract a fresh node deploys), with v1's domain version, as the relay's vector
-    // (uplink-relay, test/stardust_bridge_test.dart) has it: no bridge the app knows, so its version is given.
+    // (relay, test/stardust_bridge_test.dart) has it: no bridge the app knows, so its version is given.
     const bridge = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
     const v1 = StardustBridgeAt.v1;
     final id = '0x${'01' * 32}';

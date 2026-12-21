@@ -103,7 +103,7 @@
   <li><b>Can’t connect?</b> Check that the link includes everything after <code>#</code>. Your page must allow the HTTPS script and a WebSocket to the chosen relay. The default hub is <code>wss://satellite.im/hub</code>. For a <a href="/docs/sdk/install/#relay">local relay</a>, match its configured host and port.</li>
   <li><b>Can read but can’t write?</b> Check <a href="/docs/sdk/dashboard/#write">who can write</a> in Admin. A layout change alone does not change permissions.</li>
 </ul>
-<p>The widget uses custom elements, WebSockets and browser storage. The <a href="https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/website-chat">example tests</a> run in Chrome. Check the browsers you support before launch. The SDK is under active development.</p>
+<p>The widget uses custom elements, WebSockets and browser storage. The <a href="https://github.com/UplinkMessenger/sdk/tree/main/examples/website-chat">example tests</a> run in Chrome. Check the browsers you support before launch. The SDK is under active development.</p>
 <p>For a busy room, plan for <a href="/docs/sdk/global-chat/">history and moderator roles</a>. The <a href="/docs/sdk/chat/">chat library</a> receives up to 300 recent packets from the relay, up to a month old. Check hosting terms and capacity with the relay operator before a large event.</p>
 
 <h2 id="live">Add chat beside a livestream</h2>
@@ -138,7 +138,7 @@ export default function StreamChat({ space }) {
     &lt;/&gt;
   );
 }</code></pre>
-<p>For complete projects, see the <a href="https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/website-chat">HTML, React and Next.js examples</a>. To build your own interface or run a bot, <a href="/docs/sdk/install/">install the TypeScript SDK</a> instead.</p>
+<p>For complete projects, see the <a href="https://github.com/UplinkMessenger/sdk/tree/main/examples/website-chat">HTML, React and Next.js examples</a>. To build your own interface or run a bot, <a href="/docs/sdk/install/">install the TypeScript SDK</a> instead.</p>
 
 <h2 id="visitors">Visitors</h2>
 <p>The first time someone opens the page, their browser makes them a key and keeps it in your site's storage, so they come back as the same person. They pick a name before they first write, and can change it from the chat. Each site's visitors have their own key: the same person on two sites is two people.</p>
@@ -217,13 +217,13 @@ chat.setAttribute('name', account.displayName);</code></pre>
 <p>Role colours set in the space show on names, and owners, admins and moderators carry a tag beside theirs. On a message its writer didn't sign, as the Uplink app's aren't yet, the tag reads <i>Owner · unverified</i>: who wrote it is then the relay's word.</p>
 
 <h2 id="bundler">With a bundler, or on your own server</h2>
-<p>The browser widget is distributed as a script. The npm library <code>@uplinkmessenger/uplink-sdk</code> provides the underlying API. To serve the widget yourself, build the <a href="https://github.com/UplinkMessenger/uplink-sdk/tree/main/web">web project</a> in the SDK checkout.</p>
+<p>The browser widget is distributed as a script. The npm library <code>@uplinkmessenger/uplink-sdk</code> provides the underlying API. To serve the widget yourself, build the <a href="https://github.com/UplinkMessenger/sdk/tree/main/web">web project</a> in the SDK checkout.</p>
 <pre class="language-sh"><code>cd js &amp;&amp; npm ci
 cd ../web &amp;&amp; npm ci &amp;&amp; npm run build</code></pre>
 <p>Serve the pinned file named in <code>web/dist/integrity.json</code> with its matching hash, or import <code>web/dist/uplink-chat.mjs</code> from your own client bundle.</p>
 
     <nav class="prevnext"><a class="prev" href="/docs/sdk/"><small>Previous</small>Uplink SDK</a><a class="next" href="/docs/sdk/dashboard/"><small>Next</small>Create a chat room</a></nav>
-    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
+    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
   <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#add">Embed a live chat room</a><a href="#verify">Test the connection</a><a href="#live">Add chat beside a livestream</a><a href="#react">React 19</a><a href="#next">Next.js App Router</a><a href="#visitors">Visitors</a><a href="#attributes">Attributes</a><a href="#script">From script</a><a href="#feed">Add comments to an announcement feed</a><a href="#cards">Cards</a><a href="#accounts">Your own accounts</a><a href="#look">Look</a><a href="#bundler">With a bundler, or on your own server</a></nav>
 </div>

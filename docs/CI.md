@@ -172,8 +172,8 @@ git ls-remote --tags https://github.com/<owner>/<repo>.git "refs/tags/<tag>" "re
 
 A step count excludes runner setup, post steps and successful unnamed actions. The badge color follows the full workflow conclusion. Each SVG identifies the run date and commit. If a fetch fails the publisher keeps the previous dated result, updates other projects and reports the error. Unchanged results produce no commit.
 
-The [results page](https://uplinkmessenger.com/tests/?repo=uplink-sdk) reads the generated JSON and draws the SVG with the same renderer. GitHub displays that SVG from the separate `project-status` branch. Scheduling and image caches can delay updates.
+The [results page](https://uplinkmessenger.com/tests/?repo=sdk) reads the generated JSON and draws the SVG with the same renderer. GitHub displays that SVG from the separate `project-status` branch. Scheduling and image caches can delay updates.
 
 - Preview locally with `node tool/ci/project_status.mjs build/project-status`. Use `GH_TOKEN` for higher API limits.
-- To change artwork, follow the [link artwork setup](../site-src/share/README.md), install `cwebp`, then run `node site-src/share/projects.mjs uplink-sdk`. Omit the repository name to redraw every background.
+- To change artwork, follow the [link artwork setup](../site-src/share/README.md), install `cwebp`, then run `node site-src/share/projects.mjs sdk`. Omit the repository name to redraw every background.
 - Deploy changed website files under `site/tests/` and run the workflow on main to republish the repository graphics.

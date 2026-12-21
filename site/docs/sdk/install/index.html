@@ -70,11 +70,11 @@ dependencies:
 </table>
 
 <h2 id="source">Which TypeScript version do I need?</h2>
-<p>The <a href="/docs/sdk/#hello">first program</a> works with npm 0.1.0. That version lacks nested thread trees, comment controls, <code>chat.react</code>, <code>chat.pin</code>, <code>Space.createMembersOnly</code> and <code>chat.registerPush</code>. For the newer TypeScript examples, build this <a href="https://github.com/UplinkMessenger/uplink-sdk/commit/27b49e1097b901e09adcc57489e8236d2aa3b76d">SDK revision</a> from your project directory.</p>
-<pre class="language-sh"><code>git clone https://github.com/UplinkMessenger/uplink-sdk.git
-git -C uplink-sdk checkout 27b49e1097b901e09adcc57489e8236d2aa3b76d
-(cd uplink-sdk/js &amp;&amp; npm ci &amp;&amp; npm run build)
-npm install ./uplink-sdk/js</code></pre>
+<p>The <a href="/docs/sdk/#hello">first program</a> works with npm 0.1.0. That version lacks nested thread trees, comment controls, <code>chat.react</code>, <code>chat.pin</code>, <code>Space.createMembersOnly</code> and <code>chat.registerPush</code>. For the newer TypeScript examples, build this <a href="https://github.com/UplinkMessenger/sdk/commit/27b49e1097b901e09adcc57489e8236d2aa3b76d">SDK revision</a> from your project directory.</p>
+<pre class="language-sh"><code>git clone https://github.com/UplinkMessenger/sdk.git
+git -C sdk checkout 27b49e1097b901e09adcc57489e8236d2aa3b76d
+(cd sdk/js &amp;&amp; npm ci &amp;&amp; npm run build)
+npm install ./sdk/js</code></pre>
 <p>Check <a href="/docs/sdk/push/">push delivery</a> and <a href="/docs/sdk/members-only/">members-only access</a> against your relay before deployment. The client library alone cannot enable those relay features.</p>
 
 <h2 id="cli">The command line</h2>
@@ -82,18 +82,18 @@ npm install ./uplink-sdk/js</code></pre>
 <p>That puts <code>uplink</code> on your path. <a href="/docs/sdk/cli/">The command line</a> says what it does.</p>
 
 <h2 id="relay">A relay to try it against</h2>
-<p>Everything works against Uplink's own relays, <code>wss://satellite.im/hub</code>, with no account and nothing to sign up for: your key is your account. To test without touching them, run a relay on your own computer from <a href="https://github.com/UplinkMessenger/uplink-relay">uplink-relay</a>:</p>
-<pre class="language-sh"><code>git clone https://github.com/UplinkMessenger/uplink-relay
-cd uplink-relay &amp;&amp; dart pub get
+<p>Everything works against Uplink's own relays, <code>wss://satellite.im/hub</code>, with no account and nothing to sign up for: your key is your account. To test without touching them, run a relay on your own computer from <a href="https://github.com/UplinkMessenger/relay">relay</a>:</p>
+<pre class="language-sh"><code>git clone https://github.com/UplinkMessenger/relay
+cd relay &amp;&amp; dart pub get
 GHOST_HUB_NAMES=127.0.0.1:8787 dart bin/relay.dart --host 127.0.0.1 --port 8787</code></pre>
 <p>On macOS or Linux the command above enables host-bound sign-in. Connect to <code>ws://127.0.0.1:8787/hub</code> from the SDK or add <code>hub="ws://127.0.0.1:8787/hub"</code> to the widget on localhost. Match the exact host and port. For production, use HTTPS and a secure WebSocket. <a href="/docs/self-hosting/">Run your own relay</a> covers running one for real.</p>
 
 <h2 id="check">The examples on these pages</h2>
-<p>The multilingual examples live in <a href="https://github.com/UplinkMessenger/uplink-docs/tree/main/sdk">uplink-docs/sdk</a>. Run this command in the docs checkout to check them against SDK source.</p>
-<pre class="language-sh"><code>node sdk/check.mjs ../uplink-sdk</code></pre>
+<p>The multilingual examples live in <a href="https://github.com/UplinkMessenger/docs/tree/main/sdk">docs/sdk</a>. Run this command in the docs checkout to check them against SDK source.</p>
+<pre class="language-sh"><code>node sdk/check.mjs ../sdk</code></pre>
 
     <nav class="prevnext"><a class="prev" href="/docs/sdk/dashboard/"><small>Previous</small>Create a chat room</a><a class="next" href="/docs/sdk/global-chat/"><small>Next</small>Global chat and bots</a></nav>
-    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
+    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
   <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#library">The library</a><a href="#source">Which TypeScript version do I need?</a><a href="#cli">The command line</a><a href="#relay">A relay to try it against</a><a href="#check">The examples on these pages</a></nav>
 </div>

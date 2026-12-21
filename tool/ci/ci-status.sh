@@ -5,7 +5,7 @@
 #     bash tool/ci/ci-status.sh Uplink e2e passed '121 passed' 99908a2a
 #
 # writes status/<repo>/<check>.json: {"repo","check","state","says","commit","at","run"}. <repo> is the name on GitHub
-# (Uplink, uplink-relay…); <state> is passed, failed or unknown; <commit> is the app's, or the part's, never glyph's.
+# (Uplink, relay…); <state> is passed, failed or unknown; <commit> is the app's, or the part's, never glyph's.
 # `at` is now, in UTC, and `run` is this run's page.
 #
 # $CI_STATUS names another branch (a trial's: ci-status-trial). Several workflows write there, so a push refused because

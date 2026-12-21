@@ -3,7 +3,7 @@
 // what the automod read of a message (automodTextOf here, automodText there), so the two must read every kind of message
 // alike; and each signs what it says in a form of its own (lib/voice/space_seals.dart), which the other must not drop.
 //
-//     UPLINK_SDK=<a checkout of uplink-sdk, npm ci run in js/> UPLINK_LIVE=1 flutter test test/live/automod_sdk_live_test.dart
+//     UPLINK_SDK=<a checkout of sdk, npm ci run in js/> UPLINK_LIVE=1 flutter test test/live/automod_sdk_live_test.dart
 //
 // UPLINK_TEST_HUB=ws://127.0.0.1:8811/hub runs it on a relay of your own instead of the box.
 import 'dart:async';
@@ -161,5 +161,5 @@ void main() {
     await until(() => other.automod.level == AutomodLevel.relaxed, () => 'the app never took the admin\'s rules');
     expect(await owner.setAutomod(const AutomodRules()), isTrue);
     await writer.until((s) => s['level'] == 'standard', 'the SDK never took the owner\'s next');
-  }, skip: !live ? unlessLive : (_sdk.isEmpty ? 'set UPLINK_SDK to a checkout of uplink-sdk' : false), timeout: const Timeout(Duration(minutes: 3)));
+  }, skip: !live ? unlessLive : (_sdk.isEmpty ? 'set UPLINK_SDK to a checkout of sdk' : false), timeout: const Timeout(Duration(minutes: 3)));
 }

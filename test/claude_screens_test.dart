@@ -314,7 +314,7 @@ void main() {
     final a = dm.write('Fix the crash when opening TL;DR with no messages, then release it');
     dm.write('Found it: an empty day made the summary bar divide by zero. Fixed on branch claude/fix-tldr-empty with a test; all 4,880 tests pass.\n\nRelease 0.13.52 now, or wait for the paid circles review?', root: a, by: ClaudeBy.claude);
     dm.say(dm.stateOf(a).copyWith(status: ClaudeTaskStatus.asking, runner: 'Matt\'s MacBook Pro', cost: 1.84));
-    final b = dm.write('Open a PR in uplink-relay that raises the link limit to 1 MB');
+    final b = dm.write('Open a PR in relay that raises the link limit to 1 MB');
     dm.say(dm.stateOf(b).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s MacBook Pro', doing: 'Running dart test test/link_test.dart', cost: 0.31));
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, InboxChatScreen(network: ClaudeNetwork.instance, chatId: ClaudeNetwork.chatId), app);

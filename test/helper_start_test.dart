@@ -54,7 +54,7 @@ void main() {
   }, skip: PlatformInfo.isWindows);
 
   group('the session\'s key', () {
-    // The same bytes as the helpers' own test (uplink-bridges, seal_test.go): key 32 x 7, nonce 12 x 3.
+    // The same bytes as the helpers' own test (bridges, seal_test.go): key 32 x 7, nonce 12 x 3.
     final vector = NetCrypto.unhex('75706c696e6b2d7365616c65642d310a0303030303030303030303035edcd76c314d30604062377e96a286a445da4c166265067de7187c8785');
     final seven = Uint8List.fromList(List.filled(32, 7));
 

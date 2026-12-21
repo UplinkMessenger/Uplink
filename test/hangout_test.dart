@@ -860,7 +860,7 @@ void main() {
       expect(reacted(o, poll), ['🔥 ${ann.id}']);
     });
 
-    // The SDK signs the same packets in another form, under `sg` and `k` (uplink-sdk, PROTOCOL.md), and drops anything
+    // The SDK signs the same packets in another form, under `sg` and `k` (sdk, PROTOCOL.md), and drops anything
     // with an `sg` it can't check: the app's own seals went under that name for a day, and neither read the other.
     test('what the SDK signs, in its own form, is taken as any unsigned word is; and only a deletion goes signed that way too', () async {
       final o = owner.room(channel), a = ann.room(channel);

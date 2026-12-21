@@ -47,7 +47,7 @@ submission: what is declared here has to be what the code does (audit of 2026-12
 >   sign-in token their own pages send with their requests (the Authorization header of discord.com/api
 >   requests; the `token` field of slack.com/api requests). Nothing else of a request, no page content,
 >   no content scripts. No analytics, no tracking, no third-party servers.
-> • Open source: github.com/UplinkMessenger/uplink-keys-extension.
+> • Open source: github.com/UplinkMessenger/keys-extension.
 >
 > You need the Uplink app (satellite.im) and an Uplink account to use it.
 >

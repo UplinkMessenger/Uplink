@@ -42,7 +42,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          repository: UplinkMessenger/uplink-sdk
+          repository: UplinkMessenger/sdk
           ref: d1016840bee05047006699f4e099bd4b9ddc5541
           persist-credentials: false
           path: build/live-sdk

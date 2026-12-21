@@ -23,8 +23,8 @@ import 'package:glacier/glacier.dart';
 /// The automod (lib/automod/; Matt, 2026-12-11: "building in an Automod into our circles and the SDK to prevent hate
 /// speech, racism, bad usernames ... avoid flagging every message but it should be trusted to block most").
 ///
-/// Its engine is the SDK's Dart one, copied (uplink-sdk dart/lib/src/automod.dart), and answers the SDK's shared
-/// cases (test/automod_vectors.json, a copy of uplink-sdk vectors/automod.json) as every Uplink library must; the
+/// Its engine is the SDK's Dart one, copied (sdk dart/lib/src/automod.dart), and answers the SDK's shared
+/// cases (test/automod_vectors.json, a copy of sdk vectors/automod.json) as every Uplink library must; the
 /// relay's copy is the same file. The hub is stood in for as in hangout_test, keeping what the relay keeps.
 class _Hub {
   final Map<String, Map<String, _Route>> rooms = {};

@@ -49,7 +49,7 @@ function sdkGuide(){
       <div class="sdk-more">
         <a href="/docs/sdk/">${icon('book-open')}SDK docs</a>
         <a href="/docs/uplink-admin/">${icon('settings')}Uplink Admin</a>
-        <a href="https://github.com/UplinkMessenger/uplink-sdk" target="_blank" rel="noopener">${icon('code')}View on GitHub</a>
+        <a href="https://github.com/UplinkMessenger/sdk" target="_blank" rel="noopener">${icon('code')}View on GitHub</a>
       </div>
     </div>
   </section>`;

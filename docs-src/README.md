@@ -9,7 +9,7 @@ The source of Uplink's user and developer docs, served at https://uplinkmessenge
   `<note>`, `<ui>` and others, and icons by the app's names (Lucide's names, drawn from Phosphor's duotone set).
 - `api/app-methods.json`: the plugin API reference, written by the app from its own registry.
 - `sdk/`: the Uplink SDK's examples, one file per example in each language (`ts`, `rust`, `go`, `dart`), shown on
-  the SDK pages by `<sdk-code file="…" region="…"/>`. `node sdk/check.mjs <uplink-sdk checkout>` builds every one
+  the SDK pages by `<sdk-code file="…" region="…"/>`. `node sdk/check.mjs <sdk checkout>` builds every one
   against the libraries, so what a page shows compiles: run it after changing either.
 - `widget.css`, `widget.js` enhance the [website chat guide](https://uplinkmessenger.com/docs/sdk/web/).
   The build expands `<widget-script/>` and `<widget-script framework="next"/>` from the verified widget release.

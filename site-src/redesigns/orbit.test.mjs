@@ -321,7 +321,7 @@ test('Orbit keeps the public room in the header and links directly to the SDK',(
     'dart pub add uplink_sdk','flutter pub add uplink_sdk','cargo install uplink-cli','&lt;uplink-chat space="YOUR_SPACE_LINK"']){
     assert.equal(count(page,cmd),1,cmd);
   }
-  for(const pagePath of ['/docs/sdk/web/','/docs/sdk/embeds/','/docs/uplink-admin/','https://github.com/UplinkMessenger/uplink-sdk']){
+  for(const pagePath of ['/docs/sdk/web/','/docs/sdk/embeds/','/docs/uplink-admin/','https://github.com/UplinkMessenger/sdk']){
     assert.ok(page.includes('href="'+pagePath+'"'),pagePath);
   }
   assert.equal(count(page,'data-getit'),count(render(original,orbit,'/',false,false),'data-getit'));

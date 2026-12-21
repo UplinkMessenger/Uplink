@@ -87,7 +87,7 @@ Future<void> _until(bool Function() ok) async {
 
 Future<void> _tick([int ms = 80]) => Future<void>.delayed(Duration(milliseconds: ms));
 
-/// The audit of uplink-crypto of 2026-12-11, as the app meets it: what a relay could do with packets it carried.
+/// The audit of crypto of 2026-12-11, as the app meets it: what a relay could do with packets it carried.
 void main() {
   ForwardSecrecy.offThread = false;
   late Clock clock;

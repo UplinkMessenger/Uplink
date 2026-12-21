@@ -290,7 +290,7 @@ void main() {
     expect(guide, contains('ghost-plugin/3'));
     expect(guide, contains('uplink_plugin.dart check'));
     expect(guide, contains('shippedPlugins'));
-    expect(guide, contains('uplink-plugin-kit'));
+    expect(guide, contains('plugin-kit'));
     expect(guide, contains('Submit a plugin'));
     expect(guide, contains('You may not push, open pull requests'));
     expect(guide, isNot(contains('gh pr create')));

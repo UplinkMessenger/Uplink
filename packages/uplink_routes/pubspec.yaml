@@ -1,7 +1,7 @@
 name: uplink_routes
 description: Uplink's carrier interface, and the routes that need no internet - the local network (Wi-Fi, no router's internet needed) and LoRa radios through Meshtastic.
 version: 0.13.59
-repository: https://github.com/UplinkMessenger/uplink-routes
+repository: https://github.com/UplinkMessenger/routes
 publish_to: none
 
 environment:
@@ -13,7 +13,7 @@ dependencies:
     sdk: flutter
   uplink_crypto:
     git:
-      url: https://github.com/UplinkMessenger/uplink-crypto.git
+      url: https://github.com/UplinkMessenger/crypto.git
 
 dev_dependencies:
   flutter_test:

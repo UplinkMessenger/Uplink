@@ -64,7 +64,7 @@ It listens on 127.0.0.1:8787. Put a web server with a certificate in front of it
   }
 
 People add it in Uplink under Settings > Routes > Relay server > Your relays, by its address (relay.example.com).
-Every setting: https://github.com/Satellite-im/uplink-relay/blob/main/deploy/relay.env.example
+Every setting: https://github.com/UplinkMessenger/relay/blob/main/deploy/relay.env.example
 `;
 
 function notaryCredentials() {

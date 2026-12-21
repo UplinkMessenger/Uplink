@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 /// in a row, the link it opens and up to three buttons, and the app's own data, which only that app reads.
 ///
 /// It rides in the message's `em` (HangoutMessage.cards), with the words in `w` and a line for each card in `x`, which
-/// is what a build from before shows. Read exactly as the SDK reads it (uplink-sdk core/src/embed.rs, its Dart
+/// is what a build from before shows. Read exactly as the SDK reads it (sdk core/src/embed.rs, its Dart
 /// dart/lib/src/embed.dart), held by the SDK's vectors (test/vectors/embeds_v1.json, test/message_card_test.dart):
 ///
 /// - `k`, its kind: the app's word for it, `[a-z0-9][a-z0-9_.-]{0,31}`; anything else reads as `card`.

@@ -20,8 +20,8 @@ export const OLD_DAYS = 14;
 
 /** Uplink, then its submodules in .gitmodules' order. The SDK is tested beside them and is not in the app. */
 export const PARTS = [
-  'glacier-flutter', 'uplink-relay', 'uplink-p2p', 'uplink-voicefx', 'uplink-bridges', 'uplink-keys-extension', 'uplink-icons',
-  'uplink-notes', 'uplink-docs', 'uplink-crypto', 'uplink-routes', 'uplink-plugin-kit', 'uplink-voice', 'uplink-plugins',
+  'glacier-flutter', 'relay', 'p2p', 'voicefx', 'bridges', 'keys-extension', 'icons',
+  'notes', 'docs', 'crypto', 'routes', 'plugin-kit', 'voice', 'plugins',
 ];
 const COLUMNS = { tests: 'Tests', quality: 'Quality', security: 'Security' };
 /** Uplink's own tests are its `unit` check. The rest have no column, so their badges carry their names. */
@@ -31,7 +31,7 @@ const WORDS = { unit: 'Unit tests', ...COLUMNS, ...NAMED };
 export const LISTED = [
   ...['unit', 'quality', 'security', 'e2e', 'coverage', 'builds'].map((c) => ['Uplink', c]),
   ...PARTS.flatMap((r) => Object.keys(COLUMNS).map((c) => [r, c])),
-  ['uplink-sdk', 'tests'],
+  ['sdk', 'tests'],
 ];
 
 // White on each is 4.5 to 1 or better, and each stands out from GitHub's white and its dark grey alike.
@@ -186,7 +186,7 @@ export function table(branch = 'ci-status') {
     ...PARTS.map((r) => `  <tr>\n${row(r, 'tests')}\n  </tr>`),
     '</table>',
     '',
-    `[uplink-sdk](https://github.com/UplinkMessenger/uplink-sdk), for building on Uplink, is not in the app and is tested with them: ${badge('uplink-sdk', 'tests')}`,
+    `[sdk](https://github.com/UplinkMessenger/sdk), for building on Uplink, is not in the app and is tested with them: ${badge('sdk', 'tests')}`,
   ].join('\n');
 }
 

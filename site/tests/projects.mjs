@@ -4,24 +4,36 @@ import { colors, dateLabel, totals } from './banner.mjs';
 export const projects = Object.fromEntries([
   ['glacier-flutter', 'Glacier', 'Flutter UI', 'north', 'cube', 'test.yml', 'developer/architecture'],
   ['team-plugins', 'Team plugins', 'Official collection', 'sunset', 'rocket', 'check.yml', 'plugins'],
-  ['uplink-bridges', 'Bridges', 'Connected accounts', 'orbit', 'globe', 'check.yml', 'networks'],
-  ['uplink-crypto', 'Crypto', 'Dart', 'vault', 'lock', 'test.yml', 'under_the_hood'],
-  ['uplink-docs', 'Docs', 'Guides & books', 'garden', 'atlas', 'ci.yml', ''],
-  ['uplink-icons', 'Icons', 'Flutter', 'stars', 'heart', 'test.yml', 'developer/architecture'],
-  ['uplink-keys-extension', 'Keys', 'Browser extension', 'night', 'key', 'check.yml', 'browser-extension'],
-  ['uplink-notes', 'Notes', 'Flutter editor', 'garden', 'quill', 'test.yml', 'notes'],
-  ['uplink-p2p', 'Peer to peer', 'Rust', 'north', 'dish', 'test.yml', 'routes'],
-  ['uplink-plugin-kit', 'Plugin kit', 'Dart', 'stars', 'plug', 'test.yml', 'plugin-quick-start'],
-  ['uplink-plugins', 'Plugins', 'Examples', 'ember', 'gear', 'ci.yml', 'build-a-plugin'],
-  ['uplink-relay', 'Relay', 'Self-hosting', 'orbit', 'telescope', 'tests.yml', 'self-hosting'],
-  ['uplink-routes', 'Routes', 'Local networks', 'deep', 'compass', 'test.yml', 'routes'],
-  ['uplink-sdk', 'Chat SDK', 'Developer tools', 'night', 'terminal', 'test.yml', 'sdk'],
-  ['uplink-unity', 'Unity', 'Game chat', 'sky', 'controller', 'ci.yml', 'sdk'],
-  ['uplink-unreal', 'Unreal Engine', 'Game chat', 'ember', 'controller', 'ci.yml', 'sdk'],
-  ['uplink-voice', 'Voice', 'Calls & recording', 'stars', 'headphones', 'test.yml', 'calls'],
-  ['uplink-voicefx', 'Voice FX', 'Audio effects', 'sunset', 'mic', 'test.yml', 'calls'],
+  ['bridges', 'Bridges', 'Connected accounts', 'orbit', 'globe', 'check.yml', 'networks'],
+  ['crypto', 'Crypto', 'Dart', 'vault', 'lock', 'test.yml', 'under_the_hood'],
+  ['docs', 'Docs', 'Guides & books', 'garden', 'atlas', 'ci.yml', ''],
+  ['icons', 'Icons', 'Flutter', 'stars', 'heart', 'test.yml', 'developer/architecture'],
+  ['keys-extension', 'Keys', 'Browser extension', 'night', 'key', 'check.yml', 'browser-extension'],
+  ['notes', 'Notes', 'Flutter editor', 'garden', 'quill', 'test.yml', 'notes'],
+  ['p2p', 'Peer to peer', 'Rust', 'north', 'dish', 'test.yml', 'routes'],
+  ['plugin-kit', 'Plugin kit', 'Dart', 'stars', 'plug', 'test.yml', 'plugin-quick-start'],
+  ['plugins', 'Plugins', 'Examples', 'ember', 'gear', 'ci.yml', 'build-a-plugin'],
+  ['relay', 'Relay', 'Self-hosting', 'orbit', 'telescope', 'tests.yml', 'self-hosting'],
+  ['routes', 'Routes', 'Local networks', 'deep', 'compass', 'test.yml', 'routes'],
+  ['sdk', 'Chat SDK', 'Developer tools', 'night', 'terminal', 'test.yml', 'sdk'],
+  ['unity', 'Unity', 'Game chat', 'sky', 'controller', 'ci.yml', 'sdk'],
+  ['unreal', 'Unreal Engine', 'Game chat', 'ember', 'controller', 'ci.yml', 'sdk'],
+  ['voice', 'Voice', 'Calls & recording', 'stars', 'headphones', 'test.yml', 'calls'],
+  ['voicefx', 'Voice FX', 'Audio effects', 'sunset', 'mic', 'test.yml', 'calls'],
 ].map(([repo, title, section, scene, prop, workflow, docs]) =>
   [repo, { title, section, scene, prop, workflow, docs: '/docs/' + (docs ? docs + '/' : '') }]));
+
+// The original asset and feed keys are also used by published READMEs
+// and clients that loaded the results page before the repository rename.
+export function projectAsset(repo) {
+  if (!Object.hasOwn(projects, repo)) throw Error('Unknown project');
+  return ['glacier-flutter', 'team-plugins'].includes(repo) ? repo : 'uplink-' + repo;
+}
+
+export function projectName(key) {
+  if (Object.hasOwn(projects, key)) return key;
+  return Object.keys(projects).find(repo => projectAsset(repo) === key) ?? null;
+}
 
 export const projectFeed = 'https://raw.githubusercontent.com/UplinkMessenger/Uplink/project-status/';
 

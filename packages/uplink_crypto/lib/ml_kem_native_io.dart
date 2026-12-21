@@ -3,7 +3,7 @@
 /// branches on a secret, which no Dart can promise; and quicker. The Dart one stays as the fallback and the reference
 /// the tests hold this to (test/ml_kem_native_test.dart).
 ///
-/// Three functions (uplink-p2p's README, "ML-KEM-768"), looked up apart from the direct network's and Tor's, in
+/// Three functions (p2p's README, "ML-KEM-768"), looked up apart from the direct network's and Tor's, in
 /// whatever [coreLibraries] finds: Uplink's Rust core where an app built with it carries it ([corePlaces]). A core from before them, an iPhone's (whose app
 /// carries none yet) or none at all: [MlKemNative.available] is false, and the Dart one does the work.
 ///
@@ -22,7 +22,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 
-/// Where Uplink's Rust core (uplink-p2p, `ghost_p2p`) is looked for, in order: [named] first where this is not a release
+/// Where Uplink's Rust core (p2p, `ghost_p2p`) is looked for, in order: [named] first where this is not a release
 /// build (`GHOST_P2P_LIB`, for a test or a core of one's own), then where each platform's app carries it. A function of
 /// what it is given alone, so every isolate works it out the same, and a test can ask it for any machine.
 List<String> corePlaces({required bool release, required String os, required String program, required String current, String? named}) {

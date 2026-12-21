@@ -313,7 +313,7 @@
      loop of trader messages and events"; "Make the cards not all about trading too just show trading as the example on
      the phone"). The tiles are the Monad section's (.mon-tile), in the SDK's own green; the phone is the hero's, shut,
      in 3D (site-src/calls3d/community.js), its outer screen a trading desk's channel as an app built on the SDK has it
-     (site/mock/community3d.css). uplink-sdk fb1ed63 (cards in messages) and f8d0622 (a leader's feed). */
+     (site/mock/community3d.css). sdk fb1ed63 (cards in messages) and f8d0622 (a leader's feed). */
   .cmn { position: relative; overflow: hidden; padding: 5rem 0 4.5rem; --cmn: 47, 214, 150; }
   .cmn::before { content: ""; position: absolute; inset: 0; pointer-events: none;
     background: radial-gradient(40% 55% at 78% 30%, rgba(var(--cmn), .16), transparent 70%), radial-gradient(50% 45% at 6% 100%, rgba(var(--cmn), .08), transparent 70%); }

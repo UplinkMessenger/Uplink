@@ -49,7 +49,7 @@ Someone who isn't there can be given a role or banned by their id.
 
 ## On your own server
 
-The dashboard is two static files, `dist/admin/` once `web/` in [the SDK's repository](https://github.com/UplinkMessenger/uplink-sdk) is built. Serve them from anywhere, your own site included, and they work the same.
+The dashboard is two static files, `dist/admin/` once `web/` in [the SDK's repository](https://github.com/UplinkMessenger/sdk) is built. Serve them from anywhere, your own site included, and they work the same.
 
 ---
 

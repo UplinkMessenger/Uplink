@@ -1,4 +1,4 @@
-// The SDK's side of automod_sdk_live_test.dart: one install of uplink-sdk's TypeScript library in the space whose link
+// The SDK's side of automod_sdk_live_test.dart: one install of sdk's TypeScript library in the space whose link
 // is argv[3], on the hub argv[4] under the name argv[5], from the checkout argv[2]. Reads a command a line on stdin
 // ({do: send | edit | delete | approve | rules, ...}) and answers a line of JSON for each: {state} of what it shows and holds.
 import { createInterface } from 'node:readline';

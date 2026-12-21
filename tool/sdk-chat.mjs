@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Puts the SDK's drop-in chat (uplink-sdk's web/) into the site, from a build of it:
+ * Puts the SDK's drop-in chat (sdk's web/) into the site, from a build of it:
  *
- *   node tool/sdk-chat.mjs <uplink-sdk>/web/dist     then node tool/build-docs.mjs
+ *   node tool/sdk-chat.mjs <sdk>/web/dist     then node tool/build-docs.mjs
  *
  * - site/sdk/uplink-chat-<version>-<hash>.js is the one a site's page names, with the file's hash beside it. Named for
  *   what is in it, so it never changes. ONE THAT HAS BEEN LIVE IS NEVER TAKEN AWAY: the site's folder is swapped whole as
@@ -25,7 +25,7 @@ const fail = (message) => {
 };
 
 const dist = process.argv[2];
-if (!dist) fail('It takes the build: node tool/sdk-chat.mjs <uplink-sdk>/web/dist');
+if (!dist) fail('It takes the build: node tool/sdk-chat.mjs <sdk>/web/dist');
 const widget = readWidget(dist);
 const { version, file, integrity, bytes: script } = widget;
 const pinned = join(SDK, file);

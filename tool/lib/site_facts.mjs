@@ -53,7 +53,7 @@ export const FACTS = [
     items: [
       'Add a [live chat widget](/docs/sdk/web/) with two lines of HTML. Visitors join from a browser. See the [React example](/docs/sdk/web/#react) and [Next.js example](/docs/sdk/web/#next).',
       'Create a space in [Uplink Admin](/docs/sdk/dashboard/). Anyone with the link can read the room. Share only the room link and keep the owner key private.',
-      'Use the [Uplink SDK](/docs/sdk/) for custom chat interfaces, bots and moderation. Check [package versions](/docs/sdk/install/) and the [SDK repository](https://github.com/UplinkMessenger/uplink-sdk) for available features.',
+      'Use the [Uplink SDK](/docs/sdk/) for custom chat interfaces, bots and moderation. Check [package versions](/docs/sdk/install/) and the [SDK repository](https://github.com/UplinkMessenger/sdk) for available features.',
     ],
   },
   {

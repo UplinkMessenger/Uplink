@@ -527,7 +527,7 @@ Under `lastDays`, call `tick` every hour or so: it starts a new epoch once the c
 
 ## What the relay must do
 
-The libraries keep what is said sealed from anyone not on the list. Keeping a removed member out of the room itself is the relay's work, and `PROTOCOL.md` in the SDK says what it must do. It is not yet built in Uplink's relay (`uplink-relay`):
+The libraries keep what is said sealed from anyone not on the list. Keeping a removed member out of the room itself is the relay's work, and `PROTOCOL.md` in the SDK says what it must do. It is not yet built in Uplink's relay (`relay`):
 
 1. **The room.** A members-only space's room on the hub is made from its seed and its owner's key, so nobody else can open it first. A join says so, and the hub checks it, and from then on treats the room as members-only.
 2. **The list.** The hub takes a newer list, and its pages, by the same rules every library holds to, and keeps the newest.

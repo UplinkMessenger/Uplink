@@ -18,7 +18,7 @@ app on 2026-12-10 as its book's first chapter says it was designed to be.
 | `aside*.dart` | Heavy work on another isolate, or in place in a browser |
 
 The native ML-KEM is looked for where Uplink's apps carry the Rust core
-([uplink-p2p](https://github.com/UplinkMessenger/uplink-p2p), `ghost_p2p`), or where `GHOST_P2P_LIB` names it outside
+([p2p](https://github.com/UplinkMessenger/p2p), `ghost_p2p`), or where `GHOST_P2P_LIB` names it outside
 a release build. Without it, the Dart one does the work and gives the same bytes.
 
 ```

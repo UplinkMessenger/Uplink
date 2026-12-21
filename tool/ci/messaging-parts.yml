@@ -9,18 +9,18 @@
 # WHAT EACH JOB TESTS. The repository alone: its folder of messaging/ is copied out, so that nothing of the app is around
 # it. What it is run with is in tool/ci/parts.mjs. A few can't stand by themselves, and get what `beside` names, from the
 # other repositories at their pinned commits and never from the app:
-#   uplink-notes     glacier and uplink_icons, which its pubspec.yaml names by path
-#   uplink-p2p       uplink-crypto, for the ML-KEM vectors one of its tests reads two folders up
-#   uplink-plugins   uplink-plugin-kit, which reads a plugin as the app does
-#   uplink-docs      uplink-sdk, which the examples on its pages are written for
-#   uplink-sdk       uplink-relay, which its live tests run on this machine: never one of Uplink's relays
-# uplink-sdk is not in the app: it is tested here as its main branch is, since its own CI can't run.
+#   notes     glacier and uplink_icons, which its pubspec.yaml names by path
+#   p2p       crypto, for the ML-KEM vectors one of its tests reads two folders up
+#   plugins   plugin-kit, which reads a plugin as the app does
+#   docs      sdk, which the examples on its pages are written for
+#   sdk       relay, which its live tests run on this machine: never one of Uplink's relays
+# sdk is not in the app: it is tested here as its main branch is, since its own CI can't run.
 #
 # Three are tested on a Mac, where their tests were written to run:
-#   uplink-notes     holds where each letter is drawn to a fraction of a pixel, by the Mac's own text engine (89 of its
+#   notes     holds where each letter is drawn to a fraction of a pixel, by the Mac's own text engine (89 of its
 #                    1,252 tests fail on Linux, by a word that wraps elsewhere or a fraction of a pixel)
-#   uplink-voice     reads its recordings back with ffmpeg and afconvert; Ubuntu's ffmpeg (6.1) can't read a track's name
-#   uplink-voicefx   its scripts link Apple's C++ library, and the Mac's FLAC decoder checks the music's packing
+#   voice     reads its recordings back with ffmpeg and afconvert; Ubuntu's ffmpeg (6.1) can't read a track's name
+#   voicefx   its scripts link Apple's C++ library, and the Mac's FLAC decoder checks the music's packing
 #
 # A repository with no tests is checked as far as it can be, and says "no tests". The job of one that fails is red, and
 # the results are published all the same.
@@ -59,20 +59,20 @@ jobs:
         # of Dart, the one the repository's own workflow names.
         include:
           - { repo: glacier-flutter, at: packages/glacier, flutter: 3.47.6 }
-          - { repo: uplink-relay, at: relay, dart: 3.11.6 }
-          - { repo: uplink-p2p, at: native/p2p, beside: packages/uplink_crypto }
-          - { repo: uplink-voicefx, at: native/voicefx, os: macos-26 }
-          - { repo: uplink-bridges, at: sidecar }
-          - { repo: uplink-keys-extension, at: extension }
-          - { repo: uplink-icons, at: packages/uplink_icons, flutter: 3.47.6 }
-          - { repo: uplink-notes, at: packages/uplink_notes, flutter: 3.47.6, os: macos-26, beside: packages/glacier packages/uplink_icons }
-          - { repo: uplink-docs, at: docs-src, dart: stable, sdk: true }
-          - { repo: uplink-crypto, at: packages/uplink_crypto, dart: stable }
-          - { repo: uplink-routes, at: packages/uplink_routes, flutter: 3.47.6 }
-          - { repo: uplink-plugin-kit, at: packages/uplink_plugin_kit, dart: stable }
-          - { repo: uplink-voice, at: packages/uplink_voice, flutter: 3.47.6, os: macos-26, brew: ffmpeg }
-          - { repo: uplink-plugins, at: plugins, dart: stable, beside: packages/uplink_plugin_kit }
-          - { repo: uplink-sdk, dart: stable, sdk: true, beside: relay }
+          - { repo: relay, at: relay, dart: 3.11.6 }
+          - { repo: p2p, at: native/p2p, beside: packages/uplink_crypto }
+          - { repo: voicefx, at: native/voicefx, os: macos-26 }
+          - { repo: bridges, at: sidecar }
+          - { repo: keys-extension, at: extension }
+          - { repo: icons, at: packages/uplink_icons, flutter: 3.47.6 }
+          - { repo: notes, at: packages/uplink_notes, flutter: 3.47.6, os: macos-26, beside: packages/glacier packages/uplink_icons }
+          - { repo: docs, at: docs-src, dart: stable, sdk: true }
+          - { repo: crypto, at: packages/uplink_crypto, dart: stable }
+          - { repo: routes, at: packages/uplink_routes, flutter: 3.47.6 }
+          - { repo: plugin-kit, at: packages/uplink_plugin_kit, dart: stable }
+          - { repo: voice, at: packages/uplink_voice, flutter: 3.47.6, os: macos-26, brew: ffmpeg }
+          - { repo: plugins, at: plugins, dart: stable, beside: packages/uplink_plugin_kit }
+          - { repo: sdk, dart: stable, sdk: true, beside: relay }
     runs-on: ${{ matrix.os || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
@@ -85,8 +85,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: matrix.sdk
         with:
-          repository: UplinkMessenger/uplink-sdk
-          path: uplink-sdk
+          repository: UplinkMessenger/sdk
+          path: sdk
           persist-credentials: false
 
       # $ALONE/<at>, and what is beside it at its own place: the app's layout, with nothing of the app in it. The commit
@@ -112,8 +112,8 @@ jobs:
             [ -n "$commit" ] || echo "::warning::These files are no commit of UplinkMessenger/$REPO that is public."
             part="$alone/$AT"
           else
-            commit=$(git -C uplink-sdk rev-parse HEAD)
-            part="$GITHUB_WORKSPACE/uplink-sdk"
+            commit=$(git -C sdk rev-parse HEAD)
+            part="$GITHUB_WORKSPACE/sdk"
           fi
           { echo "PART=$part"; echo "COMMIT=$commit"; } >> "$GITHUB_ENV"
           echo "$REPO at ${commit:-no public commit}"
@@ -138,16 +138,16 @@ jobs:
         if: matrix.brew
         run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ${{ matrix.brew }}
 
-      # uplink-p2p reads the vectors where the app keeps them; uplink-crypto has the same file.
+      # p2p reads the vectors where the app keeps them; crypto has the same file.
       - name: The ML-KEM vectors
-        if: matrix.repo == 'uplink-p2p'
+        if: matrix.repo == 'p2p'
         run: |
           mkdir -p "$RUNNER_TEMP/alone/test/vectors"
           cp "$RUNNER_TEMP/alone/packages/uplink_crypto/test/vectors/ml_kem_768.json" "$RUNNER_TEMP/alone/test/vectors/"
 
       - name: Its tests
         run: |
-          export RELAY="$RUNNER_TEMP/alone/relay" KIT="$RUNNER_TEMP/alone/packages/uplink_plugin_kit" SDK="$GITHUB_WORKSPACE/uplink-sdk"
+          export RELAY="$RUNNER_TEMP/alone/relay" KIT="$RUNNER_TEMP/alone/packages/uplink_plugin_kit" SDK="$GITHUB_WORKSPACE/sdk"
           node messaging/tool/ci/parts.mjs run '${{ matrix.repo }}' "$PART" "$RUNNER_TEMP/result/${{ matrix.repo }}.json"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

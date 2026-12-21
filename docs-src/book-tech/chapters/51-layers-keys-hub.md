@@ -147,9 +147,9 @@ Uplink's own relays are reached at `wss://satellite.im/hub` and act as one: a sp
 - Keep the owner's key offline; give each bot its own key and make it an admin.
 - A program signs in to a relay's hub by signing a challenge bound to the host's name, then carries every space over that one connection. Close code 4409 means "replaced": stop, don't retry.
 
-[^1]: github.com/UplinkMessenger/uplink-sdk, under the MIT licence. The guide and reference, with every example in each language, are in the developer docs under "Uplink SDK" (satellite.im/docs/sdk). The repository calls itself early work, built in the open.
+[^1]: github.com/UplinkMessenger/sdk, under the MIT licence. The guide and reference, with every example in each language, are in the developer docs under "Uplink SDK" (satellite.im/docs/sdk). The repository calls itself early work, built in the open.
 [^2]: The packages are named `uplink-core` (Rust), `@uplinkmessenger/uplink-sdk` and `@uplinkmessenger/uplink-chat` (TypeScript and the web component), `github.com/UplinkMessenger/uplink-sdk/go` and `uplink_sdk` (Dart), with the command line as `uplink-cli`. Since 12 December 2026 the Rust packages are on crates.io, the Dart one on pub.dev, and the Go module is tagged. The two TypeScript packages aren't on npm yet and are built from the repository.
 [^3]: A library need only make signatures that verify and verify the vectors' signatures; deterministic signing is what makes exact bytes reproducible, and the Rust core and the app both sign that way.
 [^4]: A connection may also ask to be told when up to 500 ids come and go.
 [^5]: A message's words are cut to 4,000 characters, as the app cuts them.
-[^6]: The relay is its own public repository, uplink-relay. Part Four covers running one.
+[^6]: The relay is its own public repository, relay. Part Four covers running one.

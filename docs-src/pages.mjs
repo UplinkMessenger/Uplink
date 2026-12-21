@@ -164,7 +164,7 @@ export const developer = [
 ];
 
 // The SDK's docs: a third book, at /docs/sdk/ (Matt, 2026-12-10: "API documentation for all features with a selector to
-// pick the language of the examples"). The libraries are in github.com/UplinkMessenger/uplink-sdk; every example on these
+// pick the language of the examples"). The libraries are in github.com/UplinkMessenger/sdk; every example on these
 // pages is a piece of a file in docs-src/sdk/<lang>/, which docs-src/sdk/check.mjs builds against them. Each page is
 // docs-src/pages/sdk/<name>.html, but the first, which is docs-src/pages/sdk.html.
 export const sdk = [

@@ -18,8 +18,8 @@ const folder = (name) => { const d = join(temp, name); mkdirSync(d, { recursive:
 const GREEN = '#1a7f37', RED = '#cf222e', GREY = '#6a737d', AMBER = '#9a6700', BLUE = '#3f6a8f';
 const now = Date.parse('2026-12-12T03:00:00Z');
 const at = (days) => new Date(now - days * 864e5).toISOString();
-const of = { repo: 'uplink-relay', check: 'tests', now };
-const status = (more) => JSON.stringify({ repo: 'uplink-relay', check: 'tests', state: 'passed', says: '1,204 passed', commit: 'a918ce9a07486d97f1452e99e26f750337fb1feb', at: at(1), run: 'https://github.com/InfamousVague/glyph/actions/runs/123', ...more });
+const of = { repo: 'relay', check: 'tests', now };
+const status = (more) => JSON.stringify({ repo: 'relay', check: 'tests', state: 'passed', says: '1,204 passed', commit: 'a918ce9a07486d97f1452e99e26f750337fb1feb', at: at(1), run: 'https://github.com/InfamousVague/glyph/actions/runs/123', ...more });
 const seen = (text) => { const { says, colour } = read(text, of); return [says, colour]; };
 
 test('a status file becomes its words and its colour', () => {
@@ -39,7 +39,7 @@ test('a file that cannot be read is grey, whatever it holds', () => {
     '', '{', 'passed', 'null', '[]', '"passed"', '{}',
     status().slice(0, 60),
     status({ state: 'PASSED' }), status({ state: undefined }), status({ state: ['passed'] }),
-    status({ repo: 'uplink-p2p' }), status({ check: 'security' }),
+    status({ repo: 'p2p' }), status({ check: 'security' }),
     status({ at: undefined }), status({ at: 'yesterday' }), status({ at: 1765508400 }), status({ at: at(-2) }),
   ]) assert.deepEqual(seen(bad), ['result unreadable', GREY], bad);
 });
@@ -60,7 +60,7 @@ test('only a run on GitHub is linked, and only a commit is called one', () => {
 });
 
 test('a badge is one SVG that holds its words, whatever they are', () => {
-  const b = svg({ says: '1,204 passed', colour: GREEN, title: 'uplink-relay, tests: 1,204 passed' });
+  const b = svg({ says: '1,204 passed', colour: GREEN, title: 'relay, tests: 1,204 passed' });
   assert.match(b, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="\d+" height="20"/);
   assert.match(b, />1,204 passed<\/text>/);
   assert.equal(b.match(/<rect x=/g).length, 1);
@@ -75,30 +75,30 @@ test('a badge is one SVG that holds its words, whatever they are', () => {
 
 test('the branch is drawn whole: what is listed, what else was said, and nothing left from before', () => {
   const root = folder('branch');
-  mkdirSync(join(root, 'status/uplink-relay'), { recursive: true });
-  mkdirSync(join(root, 'status/uplink-sdk'), { recursive: true });
-  mkdirSync(join(root, 'status/uplink-p2p/tests.json'), { recursive: true }); // A folder where a file should be.
+  mkdirSync(join(root, 'status/relay'), { recursive: true });
+  mkdirSync(join(root, 'status/sdk'), { recursive: true });
+  mkdirSync(join(root, 'status/p2p/tests.json'), { recursive: true }); // A folder where a file should be.
   mkdirSync(join(root, 'badges/gone'), { recursive: true });
   writeFileSync(join(root, 'badges/gone/tests.svg'), 'old');
-  writeFileSync(join(root, 'status/uplink-relay/tests.json'), status({ note: '12 skipped; a | and a [link](x)' }));
-  writeFileSync(join(root, 'status/uplink-relay/quality.json'), 'not json');
-  writeFileSync(join(root, 'status/uplink-sdk/quality.json'), status({ repo: 'uplink-sdk', check: 'quality', says: '2 to look at' }));
+  writeFileSync(join(root, 'status/relay/tests.json'), status({ note: '12 skipped; a | and a [link](x)' }));
+  writeFileSync(join(root, 'status/relay/quality.json'), 'not json');
+  writeFileSync(join(root, 'status/sdk/quality.json'), status({ repo: 'sdk', check: 'quality', says: '2 to look at' }));
   writeFileSync(join(root, 'status/stray.json'), '{}');
   draw(root, { now });
   const badge = (b) => readFileSync(join(root, 'badges', `${b}.svg`), 'utf8');
   for (const [repo, check] of LISTED) assert.ok(existsSync(join(root, 'badges', repo, `${check}.svg`)), `${repo}/${check}`);
-  assert.ok(badge('uplink-relay/tests').includes('>1,204 passed<') && badge('uplink-relay/tests').includes(GREEN));
-  assert.ok(badge('uplink-relay/quality').includes('>result unreadable<'));
-  assert.ok(badge('uplink-p2p/tests').includes('>result unreadable<'));
-  assert.ok(badge('uplink-relay/security').includes('>no result yet<'));
-  assert.ok(badge('uplink-sdk/quality').includes('>2 to look at<'), 'a check the README does not list is drawn too');
+  assert.ok(badge('relay/tests').includes('>1,204 passed<') && badge('relay/tests').includes(GREEN));
+  assert.ok(badge('relay/quality').includes('>result unreadable<'));
+  assert.ok(badge('p2p/tests').includes('>result unreadable<'));
+  assert.ok(badge('relay/security').includes('>no result yet<'));
+  assert.ok(badge('sdk/quality').includes('>2 to look at<'), 'a check the README does not list is drawn too');
   assert.ok(!existsSync(join(root, 'badges/gone')));
   const page = readFileSync(join(root, 'README.md'), 'utf8');
-  assert.ok(page.includes('## uplink-relay\n') && page.includes('[The run](https://github.com/InfamousVague/glyph/actions/runs/123)'));
-  assert.ok(page.includes('https://github.com/UplinkMessenger/uplink-relay/commit/a918ce9a07486d97f1452e99e26f750337fb1feb'));
+  assert.ok(page.includes('## relay\n') && page.includes('[The run](https://github.com/InfamousVague/glyph/actions/runs/123)'));
+  assert.ok(page.includes('https://github.com/UplinkMessenger/relay/commit/a918ce9a07486d97f1452e99e26f750337fb1feb'));
   assert.ok(page.includes('a &#124; and a &#91;link'), 'a note cannot break the table');
-  const own = readFileSync(join(root, 'results/uplink-relay.md'), 'utf8');
-  assert.ok(own.includes('[The run](https://github.com/InfamousVague/glyph/actions/runs/123)') && own.includes('![](../badges/uplink-relay/tests.svg)'));
+  const own = readFileSync(join(root, 'results/relay.md'), 'utf8');
+  assert.ok(own.includes('[The run](https://github.com/InfamousVague/glyph/actions/runs/123)') && own.includes('![](../badges/relay/tests.svg)'));
   for (const [repo] of LISTED) assert.ok(existsSync(join(root, 'results', `${repo}.md`)), `the page a badge opens: ${repo}`);
   // Drawn again, the same: a push is made only where something changed.
   const again = () => execFileSync('find', [root, '-type', 'f', '-exec', 'cksum', '{}', '+']).toString();
@@ -110,9 +110,9 @@ test('the branch is drawn whole: what is listed, what else was said, and nothing
 test("the README's table is the one this makes, with every submodule in it", { skip: !existsSync(join(ROOT, '.gitmodules')) }, () => {
   const repos = [...readFileSync(join(ROOT, '.gitmodules'), 'utf8').matchAll(/^\s*url = .*\/([\w-]+?)(?:\.git)?$/gm)].map((m) => m[1]);
   assert.deepEqual(PARTS, repos, "tool/ci/badges.mjs's PARTS are .gitmodules' repositories, in its order");
-  assert.deepEqual([...REPOS].sort(), [...repos, 'uplink-sdk'].sort(), 'tool/ci/parts.mjs tests each of them, and the SDK');
+  assert.deepEqual([...REPOS].sort(), [...repos, 'sdk'].sort(), 'tool/ci/parts.mjs tests each of them, and the SDK');
   const jobs = [...readFileSync(join(ROOT, 'tool/ci/messaging-parts.yml'), 'utf8').matchAll(/- \{ repo: ([\w-]+)(?:, at: ([\w/-]+))?/g)];
-  assert.deepEqual(jobs.map((m) => m[1]), [...repos, 'uplink-sdk'], 'tool/ci/messaging-parts.yml has a job for each');
+  assert.deepEqual(jobs.map((m) => m[1]), [...repos, 'sdk'], 'tool/ci/messaging-parts.yml has a job for each');
   const paths = [...readFileSync(join(ROOT, '.gitmodules'), 'utf8').matchAll(/^\s*path = (.*)$/gm)].map((m) => m[1]);
   assert.deepEqual(jobs.map((m) => m[2]), [...paths, undefined], 'and each at the folder .gitmodules gives');
   // Left out of the README until Matt says it may be seen (2026-12-12): held to this once its heading is there.
@@ -157,7 +157,7 @@ test("each runner's output is counted", () => {
 
 test('a trial is called what it was', () => {
   const trial = (more) => ({ passed: 0, skipped: 0, failures: [], broke: [], ...more });
-  const v = (t, part) => { const { state, says } = verdict('uplink-relay', trial(t), part); return [state, says]; };
+  const v = (t, part) => { const { state, says } = verdict('relay', trial(t), part); return [state, says]; };
   assert.deepEqual(v({ passed: 5281 }), ['passed', '5,281 passed']);
   assert.deepEqual(v({ passed: 9, failures: ['a'] }), ['failed', '1 failed, 9 passed']);
   assert.deepEqual(v({ passed: 9, broke: ['the build'] }), ['failed', '9 passed, a build failed']);
@@ -165,16 +165,16 @@ test('a trial is called what it was', () => {
   assert.deepEqual(v({}, { tests: false }), ['passed', 'builds, no tests']);
   assert.deepEqual(v({ broke: ['the analyzer'] }, { tests: false }), ['failed', 'does not build']);
   assert.equal(verdict('glacier-flutter', trial(), { tests: false }).tests, false);
-  assert.equal(verdict('uplink-relay', trial({ passed: 1, skipped: 2, notes: ['x'] })).note, '2 skipped; x');
+  assert.equal(verdict('relay', trial({ passed: 1, skipped: 2, notes: ['x'] })).note, '2 skipped; x');
 });
 
 test('a repository whose job never said anything is unknown', () => {
   const from = folder('results'), to = folder('status');
-  writeFileSync(join(from, 'uplink-relay.json'), status());
-  writeFileSync(join(from, 'uplink-p2p.json'), '{"repo":');
+  writeFileSync(join(from, 'relay.json'), status());
+  writeFileSync(join(from, 'p2p.json'), '{"repo":');
   gather(from, to, { run: 'https://github.com/InfamousVague/glyph/actions/runs/9', at: at(0) });
   assert.deepEqual(readdirSync(to).sort(), [...REPOS].sort());
   const of = (r) => JSON.parse(readFileSync(join(to, r, 'tests.json'), 'utf8'));
-  assert.equal(of('uplink-relay').says, '1,204 passed');
-  for (const r of ['uplink-p2p', 'uplink-sdk']) assert.deepEqual([of(r).state, of(r).says, of(r).run], ['unknown', 'did not finish', 'https://github.com/InfamousVague/glyph/actions/runs/9']);
+  assert.equal(of('relay').says, '1,204 passed');
+  for (const r of ['p2p', 'sdk']) assert.deepEqual([of(r).state, of(r).says, of(r).run], ['unknown', 'did not finish', 'https://github.com/InfamousVague/glyph/actions/runs/9']);
 });

@@ -37,7 +37,7 @@ The docs, the developer docs and the SDK's, page by page in reading order, as Ma
 
 - Add a [live chat widget](https://uplinkmessenger.com/docs/sdk/web/) with two lines of HTML. Visitors join from a browser. See the [React example](https://uplinkmessenger.com/docs/sdk/web/#react) and [Next.js example](https://uplinkmessenger.com/docs/sdk/web/#next).
 - Create a space in [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/). Anyone with the link can read the room. Share only the room link and keep the owner key private.
-- Use the [Uplink SDK](https://uplinkmessenger.com/docs/sdk/) for custom chat interfaces, bots and moderation. Check [package versions](https://uplinkmessenger.com/docs/sdk/install/) and the [SDK repository](https://github.com/UplinkMessenger/uplink-sdk) for available features.
+- Use the [Uplink SDK](https://uplinkmessenger.com/docs/sdk/) for custom chat interfaces, bots and moderation. Check [package versions](https://uplinkmessenger.com/docs/sdk/install/) and the [SDK repository](https://github.com/UplinkMessenger/sdk) for available features.
 
 ## Open source, and who makes it
 
@@ -2434,7 +2434,7 @@ A plugin can put a meeting calculator in a call, turn a form into a workspace dr
 
 ## Start with the portable SDK
 
-Use `uplink-plugin/1` with one module under `rules`. Choose `tool` for a local interactive page, `form` for a draft or `messages` for text rules. You can edit JSON or use the [Dart SDK](https://github.com/UplinkMessenger/uplink-plugin-kit) to build and check the file.
+Use `uplink-plugin/1` with one module under `rules`. Choose `tool` for a local interactive page, `form` for a draft or `messages` for text rules. You can edit JSON or use the [Dart SDK](https://github.com/UplinkMessenger/plugin-kit) to build and check the file.
 
 From an Uplink checkout with dependencies installed, create a working meeting calculator.
 
@@ -2578,7 +2578,7 @@ Five complete files to try in Developer mode.
 | [Bills](https://uplinkmessenger.com/docs/examples/bills.uplinkplugin) | An amount found in a text and shown large on its row, a tab and a kind, a setting of the person's own words, and marking receipts read behind a switch. |
 | [Parcels](https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin) | Words between words, tracking codes, a choice setting, a reply to send, a link, moving a conversation back to Messages, and silencing behind a switch. |
 
-They're on this site at `https://uplinkmessenger.com/docs/examples/bills.uplinkplugin` and `https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin`, which Developer mode can load as they are, and in the [plugin examples on GitHub](https://github.com/UplinkMessenger/uplink-plugins/tree/main/examples), with a note on each. Their ids, `bills` and `parcels`, can't be submitted: give yours an id of its own.
+They're on this site at `https://uplinkmessenger.com/docs/examples/bills.uplinkplugin` and `https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin`, which Developer mode can load as they are, and in the [plugin examples on GitHub](https://github.com/UplinkMessenger/plugins/tree/main/examples), with a note on each. Their ids, `bills` and `parcels`, can't be submitted: give yours an id of its own.
 
 ---
 
@@ -6256,7 +6256,7 @@ Source: https://uplinkmessenger.com/docs/developer/
 
 > For people reading, building or scripting Uplink: how it is built, and both of its APIs.
 
-These pages are for people reading or changing Uplink's source, running their own relay, or driving the app from a script. Everything here is open source under the MIT License (the helpers that reach other chat networks, in uplink-bridges, are under the AGPL-3.0, as the mautrix libraries they are built on): [github.com/UplinkMessenger/Uplink](https://github.com/UplinkMessenger/Uplink). For how to use the app, see [the docs](https://uplinkmessenger.com/docs/).
+These pages are for people reading or changing Uplink's source, running their own relay, or driving the app from a script. Everything here is open source under the MIT License (the helpers that reach other chat networks, in bridges, are under the AGPL-3.0, as the mautrix libraries they are built on): [github.com/UplinkMessenger/Uplink](https://github.com/UplinkMessenger/Uplink). For how to use the app, see [the docs](https://uplinkmessenger.com/docs/).
 
 Adding chat to a website? [Try the live chat widget](https://uplinkmessenger.com/docs/sdk/web/) for HTML, React or Next.js. To build your own UI, see [SDK installation and supported versions](https://uplinkmessenger.com/docs/sdk/install/).
 
@@ -6322,10 +6322,10 @@ Uplink is one Flutter app for Android, iPhone, Mac, Windows, Linux and the brows
 | `native/p2p` | The direct route's core, in Rust on iroh: a node that opens framed streams to another node by its id. It carries bytes and decides nothing; [every rule is Dart](https://uplinkmessenger.com/docs/developer/architecture/#direct). |
 | `native/link-check` | A Rust program that starts or dials a link helper and links two nodes through it, to prove one works. |
 | `packages/glacier` | Glacier, the UI kit the screens are drawn with. A copy; it is changed in its own repository. |
-| `packages/uplink_crypto` | The message cryptography, in plain Dart with no Flutter: the seal, forward secrecy, hybrid ML-KEM-768 + P-256, AES-GCM, file sealing, packets and the account's keys. Its own repository, [uplink-crypto](https://github.com/UplinkMessenger/uplink-crypto); the old paths in `lib/net` and `lib/account` export it. |
-| `packages/uplink_routes` | The carrier interface every route meets, and the routes that need no internet: the local network and LoRa through Meshtastic. Its own repository, [uplink-routes](https://github.com/UplinkMessenger/uplink-routes); `lib/net/lan` and `lib/net/lora` export it. |
-| `packages/uplink_plugin_kit` | The plugin format, in plain Dart: reading and checking a plugin file, its phrase language, its warnings, its canonical bytes and the reviewer's signature. The app keeps what a plugin is shown and may do, and the installed plugins. Its own repository, [uplink-plugin-kit](https://github.com/UplinkMessenger/uplink-plugin-kit). |
-| `packages/uplink_voice` | The voice and video engine: calls' WebRTC, the microphone's processing settings, a shared screen's sound, the leveller's arithmetic, and what a call's recording is made of. The call itself, the recorder, captions and the plugins stay in the app. Its own repository, [uplink-voice](https://github.com/UplinkMessenger/uplink-voice). |
+| `packages/uplink_crypto` | The message cryptography, in plain Dart with no Flutter: the seal, forward secrecy, hybrid ML-KEM-768 + P-256, AES-GCM, file sealing, packets and the account's keys. Its own repository, [crypto](https://github.com/UplinkMessenger/crypto); the old paths in `lib/net` and `lib/account` export it. |
+| `packages/uplink_routes` | The carrier interface every route meets, and the routes that need no internet: the local network and LoRa through Meshtastic. Its own repository, [routes](https://github.com/UplinkMessenger/routes); `lib/net/lan` and `lib/net/lora` export it. |
+| `packages/uplink_plugin_kit` | The plugin format, in plain Dart: reading and checking a plugin file, its phrase language, its warnings, its canonical bytes and the reviewer's signature. The app keeps what a plugin is shown and may do, and the installed plugins. Its own repository, [plugin-kit](https://github.com/UplinkMessenger/plugin-kit). |
+| `packages/uplink_voice` | The voice and video engine: calls' WebRTC, the microphone's processing settings, a shared screen's sound, the leveller's arithmetic, and what a call's recording is made of. The call itself, the recorder, captions and the plugins stay in the app. Its own repository, [voice](https://github.com/UplinkMessenger/voice). |
 | `relay/` | The relay server: a Dart program with no dependencies beyond Dart's own library. `relay/deploy` holds what running one needs: a compose file for `relay/Dockerfile`, sample web server blocks, service files and `relay.env.example`. |
 | `sidecar/` | Go programs the app runs beside itself, one for each network that needs one: Google Messages, Signal, WhatsApp, Matrix, Messenger, Instagram, Discord, X and Slack. (`sidecar/linkedin` is in the tree; the app doesn't offer LinkedIn.) |
 | `extension/` | [The browser extension](https://uplinkmessenger.com/docs/browser-extension/), in TypeScript: it reads the sign-in cookies of the networks signed in to in the browser and keeps them, sealed, for the account's devices. |
@@ -9450,7 +9450,7 @@ Source: https://uplinkmessenger.com/docs/sdk/
 
 Use [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/) to create a space and set posting permissions. Anyone with the space link can read a shared room. Keep the owner key private.
 
-> **Choose your version.** For the first TypeScript program, run `npm install @uplinkmessenger/uplink-sdk@0.1.0`. Newer features including reactions, pins, members-only spaces and push registration require a [source build](https://uplinkmessenger.com/docs/sdk/install/#source). The [SDK](https://github.com/UplinkMessenger/uplink-sdk) is under active development.
+> **Choose your version.** For the first TypeScript program, run `npm install @uplinkmessenger/uplink-sdk@0.1.0`. Newer features including reactions, pins, members-only spaces and push registration require a [source build](https://uplinkmessenger.com/docs/sdk/install/#source). The [SDK](https://github.com/UplinkMessenger/sdk) is under active development.
 
 ## A first program
 
@@ -9562,7 +9562,7 @@ Run it and open the link it prints, in Uplink or in a browser. You are in the sp
 - **Connecting:** to Uplink's relays or one of your own, signed in with your key.
 - **On a web page:** a space's chat in one tag, and a dashboard where its owner and admins run it ([Website chat widget](https://uplinkmessenger.com/docs/sdk/web/), [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/)).
 
-See the [SDK source guide](https://github.com/UplinkMessenger/uplink-sdk#readme) for groups and channels. Check release support before using these features. [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap/) lists them.
+See the [SDK source guide](https://github.com/UplinkMessenger/sdk#readme) for groups and channels. Check release support before using these features. [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap/) lists them.
 
 ## Four libraries, a command line and a tag
 
@@ -9627,7 +9627,7 @@ Serve your page over HTTPS or localhost. Open it in two browser profiles, choose
 - **Can’t connect?** Check that the link includes everything after `#`. Your page must allow the HTTPS script and a WebSocket to the chosen relay. The default hub is `wss://satellite.im/hub`. For a [local relay](https://uplinkmessenger.com/docs/sdk/install/#relay), match its configured host and port.
 - **Can read but can’t write?** Check [who can write](https://uplinkmessenger.com/docs/sdk/dashboard/#write) in Admin. A layout change alone does not change permissions.
 
-The widget uses custom elements, WebSockets and browser storage. The [example tests](https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/website-chat) run in Chrome. Check the browsers you support before launch. The SDK is under active development.
+The widget uses custom elements, WebSockets and browser storage. The [example tests](https://github.com/UplinkMessenger/sdk/tree/main/examples/website-chat) run in Chrome. Check the browsers you support before launch. The SDK is under active development.
 
 For a busy room, plan for [history and moderator roles](https://uplinkmessenger.com/docs/sdk/global-chat/). The [chat library](https://uplinkmessenger.com/docs/sdk/chat/) receives up to 300 recent packets from the relay, up to a month old. Check hosting terms and capacity with the relay operator before a large event.
 
@@ -9677,7 +9677,7 @@ export default function StreamChat({ space }) {
 }
 ```
 
-For complete projects, see the [HTML, React and Next.js examples](https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/website-chat). To build your own interface or run a bot, [install the TypeScript SDK](https://uplinkmessenger.com/docs/sdk/install/) instead.
+For complete projects, see the [HTML, React and Next.js examples](https://github.com/UplinkMessenger/sdk/tree/main/examples/website-chat). To build your own interface or run a bot, [install the TypeScript SDK](https://uplinkmessenger.com/docs/sdk/install/) instead.
 
 ## Visitors
 
@@ -9790,7 +9790,7 @@ Role colours set in the space show on names, and owners, admins and moderators c
 
 ## With a bundler, or on your own server
 
-The browser widget is distributed as a script. The npm library `@uplinkmessenger/uplink-sdk` provides the underlying API. To serve the widget yourself, build the [web project](https://github.com/UplinkMessenger/uplink-sdk/tree/main/web) in the SDK checkout.
+The browser widget is distributed as a script. The npm library `@uplinkmessenger/uplink-sdk` provides the underlying API. To serve the widget yourself, build the [web project](https://github.com/UplinkMessenger/sdk/tree/main/web) in the SDK checkout.
 
 ```sh
 cd js && npm ci
@@ -9854,7 +9854,7 @@ Someone who isn't there can be given a role or banned by their id.
 
 ## On your own server
 
-The dashboard is two static files, `dist/admin/` once `web/` in [the SDK's repository](https://github.com/UplinkMessenger/uplink-sdk) is built. Serve them from anywhere, your own site included, and they work the same.
+The dashboard is two static files, `dist/admin/` once `web/` in [the SDK's repository](https://github.com/UplinkMessenger/sdk) is built. Serve them from anywhere, your own site included, and they work the same.
 
 ---
 
@@ -9900,13 +9900,13 @@ dependencies:
 
 ## Which TypeScript version do I need?
 
-The [first program](https://uplinkmessenger.com/docs/sdk/#hello) works with npm 0.1.0. That version lacks nested thread trees, comment controls, `chat.react`, `chat.pin`, `Space.createMembersOnly` and `chat.registerPush`. For the newer TypeScript examples, build this [SDK revision](https://github.com/UplinkMessenger/uplink-sdk/commit/27b49e1097b901e09adcc57489e8236d2aa3b76d) from your project directory.
+The [first program](https://uplinkmessenger.com/docs/sdk/#hello) works with npm 0.1.0. That version lacks nested thread trees, comment controls, `chat.react`, `chat.pin`, `Space.createMembersOnly` and `chat.registerPush`. For the newer TypeScript examples, build this [SDK revision](https://github.com/UplinkMessenger/sdk/commit/27b49e1097b901e09adcc57489e8236d2aa3b76d) from your project directory.
 
 ```sh
-git clone https://github.com/UplinkMessenger/uplink-sdk.git
-git -C uplink-sdk checkout 27b49e1097b901e09adcc57489e8236d2aa3b76d
-(cd uplink-sdk/js && npm ci && npm run build)
-npm install ./uplink-sdk/js
+git clone https://github.com/UplinkMessenger/sdk.git
+git -C sdk checkout 27b49e1097b901e09adcc57489e8236d2aa3b76d
+(cd sdk/js && npm ci && npm run build)
+npm install ./sdk/js
 ```
 
 Check [push delivery](https://uplinkmessenger.com/docs/sdk/push/) and [members-only access](https://uplinkmessenger.com/docs/sdk/members-only/) against your relay before deployment. The client library alone cannot enable those relay features.
@@ -9921,11 +9921,11 @@ That puts `uplink` on your path. [The command line](https://uplinkmessenger.com/
 
 ## A relay to try it against
 
-Everything works against Uplink's own relays, `wss://satellite.im/hub`, with no account and nothing to sign up for: your key is your account. To test without touching them, run a relay on your own computer from [uplink-relay](https://github.com/UplinkMessenger/uplink-relay):
+Everything works against Uplink's own relays, `wss://satellite.im/hub`, with no account and nothing to sign up for: your key is your account. To test without touching them, run a relay on your own computer from [relay](https://github.com/UplinkMessenger/relay):
 
 ```sh
-git clone https://github.com/UplinkMessenger/uplink-relay
-cd uplink-relay && dart pub get
+git clone https://github.com/UplinkMessenger/relay
+cd relay && dart pub get
 GHOST_HUB_NAMES=127.0.0.1:8787 dart bin/relay.dart --host 127.0.0.1 --port 8787
 ```
 
@@ -9933,10 +9933,10 @@ On macOS or Linux the command above enables host-bound sign-in. Connect to `ws:/
 
 ## The examples on these pages
 
-The multilingual examples live in [uplink-docs/sdk](https://github.com/UplinkMessenger/uplink-docs/tree/main/sdk). Run this command in the docs checkout to check them against SDK source.
+The multilingual examples live in [docs/sdk](https://github.com/UplinkMessenger/docs/tree/main/sdk). Run this command in the docs checkout to check them against SDK source.
 
 ```sh
-node sdk/check.mjs ../uplink-sdk
+node sdk/check.mjs ../sdk
 ```
 
 ---
@@ -9947,15 +9947,15 @@ Source: https://uplinkmessenger.com/docs/sdk/global-chat/
 
 > Set up one chat room for your community, welcome people with a bot and assign moderators. Keep the owner key off the client.
 
-For a browser lobby, [embed the chat widget](https://uplinkmessenger.com/docs/sdk/web/) with the same public space link for every player. Run a welcome bot on your server with a separate key. To try native game integration, see the experimental [Unity](https://github.com/UplinkMessenger/uplink-unity) and [Unreal Engine](https://github.com/UplinkMessenger/uplink-unreal) projects. Their guides mark them untested and voice audio is unfinished.
+For a browser lobby, [embed the chat widget](https://uplinkmessenger.com/docs/sdk/web/) with the same public space link for every player. Run a welcome bot on your server with a separate key. To try native game integration, see the experimental [Unity](https://github.com/UplinkMessenger/unity) and [Unreal Engine](https://github.com/UplinkMessenger/unreal) projects. Their guides mark them untested and voice audio is unfinished.
 
 ## Try the TypeScript welcome bot
 
-The [runnable example](https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/welcome-bot) uses npm 0.1.0 and Node 22.18 or later. Create an open test space in [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/). Replace the placeholder with the public link, keeping the quotes. The bot generates its own identity each time you start it.
+The [runnable example](https://github.com/UplinkMessenger/sdk/tree/main/examples/welcome-bot) uses npm 0.1.0 and Node 22.18 or later. Create an open test space in [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/). Replace the placeholder with the public link, keeping the quotes. The bot generates its own identity each time you start it.
 
 ```sh
-git clone https://github.com/UplinkMessenger/uplink-sdk.git
-cd uplink-sdk/examples/welcome-bot
+git clone https://github.com/UplinkMessenger/sdk.git
+cd sdk/examples/welcome-bot
 npm ci
 UPLINK_SPACE='YOUR_SPACE_LINK' npm start
 ```
@@ -12402,7 +12402,7 @@ Under `lastDays`, call `tick` every hour or so: it starts a new epoch once the c
 
 ## What the relay must do
 
-The libraries keep what is said sealed from anyone not on the list. Keeping a removed member out of the room itself is the relay's work, and `PROTOCOL.md` in the SDK says what it must do. It is not yet built in Uplink's relay (`uplink-relay`):
+The libraries keep what is said sealed from anyone not on the list. Keeping a removed member out of the room itself is the relay's work, and `PROTOCOL.md` in the SDK says what it must do. It is not yet built in Uplink's relay (`relay`):
 
 1. **The room.** A members-only space's room on the hub is made from its seed and its owner's key, so nobody else can open it first. A join says so, and the hub checks it, and from then on treats the room as members-only.
 2. **The list.** The hub takes a newer list, and its pages, by the same rules every library holds to, and keeps the newest.
@@ -12580,7 +12580,7 @@ The calls are `openHint` and `hintShows` in TypeScript (which take the push's `h
 
 The relay sends data-only pushes: to Firebase a data message, `{u: "1", s, h}`; to APNs a background push carrying `u: {s, h}`. The app's own code opens the hint and decides whether to show a notification, so a device the hint doesn't name drops it unseen.
 
-**React Native.** The TypeScript library runs under Hermes. [`js/examples/react-native-push.ts`](https://github.com/UplinkMessenger/uplink-sdk/blob/main/js/examples/react-native-push.ts) in the SDK registers with `@react-native-firebase/messaging`'s token (the APNs token on iOS), registers again when it changes, shows hints with `@notifee/react-native` while the app is open, and handles them in the background from `setBackgroundMessageHandler`:
+**React Native.** The TypeScript library runs under Hermes. [`js/examples/react-native-push.ts`](https://github.com/UplinkMessenger/sdk/blob/main/js/examples/react-native-push.ts) in the SDK registers with `@react-native-firebase/messaging`'s token (the APNs token on iOS), registers again when it changes, shows hints with `@notifee/react-native` while the app is open, and handles them in the background from `setBackgroundMessageHandler`:
 
 ```
 // index.js, before AppRegistry: a data-only push wakes the app's JS in the background.
@@ -12589,7 +12589,7 @@ messaging().setBackgroundMessageHandler((m) => handleBackgroundPush(m, notifee, 
 const stop = await startPushes(chat, messaging(), notifee, Platform.OS === 'ios' ? 'apns' : 'fcm');
 ```
 
-**Flutter.** [`dart/example/push.dart`](https://github.com/UplinkMessenger/uplink-sdk/blob/main/dart/example/push.dart) does the same with `firebase_messaging` and `flutter_local_notifications`: the token from `getAPNSToken` or `getToken`, `onTokenRefresh` to register again, and `onMessage` and `onBackgroundMessage` handing the push's data to the code above.
+**Flutter.** [`dart/example/push.dart`](https://github.com/UplinkMessenger/sdk/blob/main/dart/example/push.dart) does the same with `firebase_messaging` and `flutter_local_notifications`: the token from `getAPNSToken` or `getToken`, `onTokenRefresh` to register again, and `onMessage` and `onBackgroundMessage` handing the push's data to the code above.
 
 In the background the chat isn't open, so keep what judging a hint needs where the handler can read it: this install's id, and each space's push keys and roster, by scope. Keep them again on each `roster` event, and in a members-only space on each `members` event, since its push keys change with its key.
 
@@ -12831,7 +12831,7 @@ Source: https://uplinkmessenger.com/docs/sdk/roadmap/
 
 > Planned SDK and relay work, including media, search, calls and direct messages.
 
-The [TypeScript SDK is available on npm](https://uplinkmessenger.com/docs/sdk/install/). The [web widget](https://uplinkmessenger.com/docs/sdk/web/) ships as a pinned script. The source checkout also includes [groups, channels and group profiles](https://github.com/UplinkMessenger/uplink-sdk#readme). Check package and relay support separately.
+The [TypeScript SDK is available on npm](https://uplinkmessenger.com/docs/sdk/install/). The [web widget](https://uplinkmessenger.com/docs/sdk/web/) ships as a pinned script. The source checkout also includes [groups, channels and group profiles](https://github.com/UplinkMessenger/sdk#readme). Check package and relay support separately.
 
 The [SDK source build](https://uplinkmessenger.com/docs/sdk/install/#source) supports spaces, chat and moderation, in code, [on a web page](https://uplinkmessenger.com/docs/sdk/web/) and from [the dashboard](https://uplinkmessenger.com/docs/sdk/dashboard/), with threads three levels deep, reactions, [pinned messages](https://uplinkmessenger.com/docs/sdk/chat/#pins), [comments turned off on a post](https://uplinkmessenger.com/docs/sdk/chat/#comments), [members-only spaces](https://uplinkmessenger.com/docs/sdk/members-only/), and the device's side of [push notifications](https://uplinkmessenger.com/docs/sdk/push/). These are what is planned next, roughly in order. Each gets its own page when it is out. Several need work on Uplink's relay as well as in the libraries, so they come when the relay has it too.
 
@@ -12852,4 +12852,4 @@ The [SDK source build](https://uplinkmessenger.com/docs/sdk/install/#source) sup
 | **UI kits** (Coming soon) | Ready-made chat screens for Flutter, React Native, and iOS, Android and desktop apps, that look and behave like Uplink's own. |
 | **Calls, files and direct messages** (Coming soon) | Joining a voice space's call, sending and fetching files, and writing to one person, as the app does. |
 
-Want something not on the list, or one sooner? Open an issue at [github.com/UplinkMessenger/uplink-sdk](https://github.com/UplinkMessenger/uplink-sdk/issues), or [share feedback](https://uplinkmessenger.com/docs/feedback/).
+Want something not on the list, or one sooner? Open an issue at [github.com/UplinkMessenger/sdk](https://github.com/UplinkMessenger/sdk/issues), or [share feedback](https://uplinkmessenger.com/docs/feedback/).

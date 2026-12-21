@@ -3,7 +3,7 @@
 // goes by the circle's bans, moderators and automod, and what is the circle's alone never reaches it. What else it keeps
 // to, test/circle_keys_test.dart has.
 //
-//     UPLINK_SDK=<a checkout of uplink-sdk, npm ci run in js/> UPLINK_LIVE=1 flutter test test/live/web_space_sdk_live_test.dart
+//     UPLINK_SDK=<a checkout of sdk, npm ci run in js/> UPLINK_LIVE=1 flutter test test/live/web_space_sdk_live_test.dart
 //
 // UPLINK_TEST_HUB=ws://127.0.0.1:8811/hub runs it on a relay of your own instead of the box.
 import 'dart:async';

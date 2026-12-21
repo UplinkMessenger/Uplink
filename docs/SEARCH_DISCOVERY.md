@@ -9,13 +9,13 @@ The public guide is [Add live chat to your website](https://uplinkmessenger.com/
 3. Land the documents in the `docs-src` repository and update the app's submodule reference. Build the site and run the checks from the app root.
 
 ```sh
-node docs-src/sdk/check.mjs ../uplink-sdk ts
+node docs-src/sdk/check.mjs ../sdk ts
 node tool/build-docs.mjs
 node tool/build-docs.mjs --check
 node --test test/site_*test.mjs
 ```
 
-4. When changing the widget itself, run `node tool/sdk-chat.mjs ../uplink-sdk/web/dist` **before** the docs build. It verifies the filename, the moving alias and the SHA-384 hash, then updates the manifest and Admin's generated script tag. Keep every previously published versioned script. Ship the new script with CORS enabled before releasing any example or Admin build that names it. Advance the pinned URL and integrity value together in the SDK README, web README and three examples.
+4. When changing the widget itself, run `node tool/sdk-chat.mjs ../sdk/web/dist` **before** the docs build. It verifies the filename, the moving alias and the SHA-384 hash, then updates the manifest and Admin's generated script tag. Keep every previously published versioned script. Ship the new script with CORS enabled before releasing any example or Admin build that names it. Advance the pinned URL and integrity value together in the SDK README, web README and three examples.
 5. Release the site and Uplink Admin through their normal channels. Ship npm metadata with the next version of the corresponding package. Check that the widget [guide](https://uplinkmessenger.com/docs/sdk/web/), [Admin](https://satellite.im/app/admin/), [installation](https://uplinkmessenger.com/docs/sdk/install/) and [download](https://uplinkmessenger.com/download/) open directly. Run the smoke check below against the deployed revision.
 
 ```sh
@@ -25,7 +25,7 @@ node tool/check-live-discovery.mjs
 ## Search and assistant visibility
 
 - In Google Search Console and Bing Webmaster Tools, verify the canonical site and the alternate marketing hosts you control. Submit [the sitemap](https://uplinkmessenger.com/sitemap.xml). Inspect `/`, `/about/`, `/docs/sdk/`, `/docs/sdk/install/` and `/docs/sdk/web/`. Record index status, last crawl, declared and selected canonical, and the result of a live fetch. Check server logs for crawler errors or challenges. Keep app, join, relay, downloads and script routes working on their existing hosts.
-- Once the new examples are public, check [Context7](https://context7.com/docs/adding-libraries) for `UplinkMessenger/uplink-sdk`. Add it if absent or refresh the existing library. Confirm a query for the HTML embed returns the real pinned script, permissions and setup. Point any owned launch posts to the canonical tutorial. Request permission before publishing a community deployment story or usage numbers.
+- Once the new examples are public, check [Context7](https://context7.com/docs/adding-libraries) for `UplinkMessenger/sdk`. Add it if absent or refresh the existing library. Confirm a query for the HTML embed returns the real pinned script, permissions and setup. Point any owned launch posts to the canonical tutorial. Request permission before publishing a community deployment story or usage numbers.
 - At 7 and 28 days, compare equal time windows. Separate branded and unbranded search terms, search impressions, clicks, CTR, Google AI impressions where available, and Bing citations. Keep search visibility, referrals and successful integrations separate.
 
 ## Guide engagement

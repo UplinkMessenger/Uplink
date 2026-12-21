@@ -3551,12 +3551,12 @@ Uplink's own relays are reached at `wss://satellite.im/hub` and act as one: a sp
 - Keep the owner's key offline; give each bot its own key and make it an admin.
 - A program signs in to a relay's hub by signing a challenge bound to the host's name, then carries every space over that one connection. Close code 4409 means "replaced": stop, don't retry.
 
-[^1]: github.com/UplinkMessenger/uplink-sdk, under the MIT licence. The guide and reference, with every example in each language, are in the developer docs under "Uplink SDK" (satellite.im/docs/sdk). The repository calls itself early work, built in the open.
+[^1]: github.com/UplinkMessenger/sdk, under the MIT licence. The guide and reference, with every example in each language, are in the developer docs under "Uplink SDK" (satellite.im/docs/sdk). The repository calls itself early work, built in the open.
 [^2]: The packages are named `uplink-core` (Rust), `@uplinkmessenger/uplink-sdk` and `@uplinkmessenger/uplink-chat` (TypeScript and the web component), `github.com/UplinkMessenger/uplink-sdk/go` and `uplink_sdk` (Dart), with the command line as `uplink-cli`. Since 12 December 2026 the Rust packages are on crates.io, the Dart one on pub.dev, and the Go module is tagged. The two TypeScript packages aren't on npm yet and are built from the repository.
 [^3]: A library need only make signatures that verify and verify the vectors' signatures; deterministic signing is what makes exact bytes reproducible, and the Rust core and the app both sign that way.
 [^4]: A connection may also ask to be told when up to 500 ids come and go.
 [^5]: A message's words are cut to 4,000 characters, as the app cuts them.
-[^6]: The relay is its own public repository, uplink-relay. Part Four covers running one.
+[^6]: The relay is its own public repository, relay. Part Four covers running one.
 
 ### 18. Spaces, rosters and the chat
 
@@ -5396,7 +5396,7 @@ A developer works in **Developer mode** (twelve taps on the app's version in Set
 
 [^1]: The full list, with what each one does and whether it starts on, is on the documentation's Plugins page.
 [^2]: The same slot the browser extension uses, sealed with AES-256-GCM under a key derived by HKDF from a secret in the account's backup. Each device also keeps the whole list itself, so a write by something that doesn't know about plugins loses nothing for long.
-[^3]: The documentation's "The plugin format" page lists every field and its rules; the two worked examples, Bills and Parcels, are in a public repository of their own, uplink-plugins. The code that reads and checks a plugin file is in another, uplink-plugin-kit. Both are MIT. Their ids load in Developer mode but can't be submitted, so nobody takes the id every reader starts with.
+[^3]: The documentation's "The plugin format" page lists every field and its rules; the two worked examples, Bills and Parcels, are in a public repository of their own, plugins. The code that reads and checks a plugin file is in another, plugin-kit. Both are MIT. Their ids load in Developer mode but can't be submitted, so nobody takes the id every reader starts with.
 [^4]: The tokens and their bounds are on the documentation's "Phrases" page. For example, a code token is a whole word of 4 to 24 letters and digits with at least one digit; a words token is 0 to 4 words and must have a space on each side.
 [^5]: The public key is 33 bytes, compressed, and the signature 64 bytes (r then s). The time an approval was made is kept beside it but not signed and never shown, since a relay could change it.
 [^6]: The documentation's "Testing a plugin" page lists every error and warning code. The four warnings are a phrase that is too broad, a web address in the description, a tag nothing uses, and a plugin that opens a link.

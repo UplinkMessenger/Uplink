@@ -17,11 +17,11 @@ dependencies:
   # 2026-12-05; before, vendored from Ghost.md, packages/glacier/VENDORED.md).
   glacier:
     path: packages/glacier
-  # The app's icons and AppIcon: github.com/Satellite-im/uplink-icons, a git submodule here (lib/art re-exports them).
+  # The app's icons and AppIcon: github.com/UplinkMessenger/icons, a git submodule here (lib/art re-exports them).
   uplink_icons:
     path: packages/uplink_icons
   # Notes (lib/notes): Ghost.md's markdown editor and the one note kept the same on every device,
-  # github.com/Satellite-im/uplink-notes, a git submodule here.
+  # github.com/UplinkMessenger/notes, a git submodule here.
   uplink_notes:
     path: packages/uplink_notes
   pointycastle: ^4.0.0
@@ -40,10 +40,10 @@ dependencies:
   flutter_webrtc: 1.6.3
   # TDLib's C functions for the Telegram inbox (lib/inbox/td_json.dart): Dart's own FFI helpers, already in the lock.
   ffi: ^2.1.0
-  # Uplink's message cryptography, a repository of its own (UplinkMessenger/uplink-crypto, docs/REPOS.md).
+  # Uplink's message cryptography, a repository of its own (UplinkMessenger/crypto, docs/REPOS.md).
   uplink_crypto:
     path: packages/uplink_crypto
-  # The carrier interface and the routes that need no internet: the local network and LoRa (UplinkMessenger/uplink-routes).
+  # The carrier interface and the routes that need no internet: the local network and LoRa (UplinkMessenger/routes).
   uplink_routes:
     path: packages/uplink_routes
   # Trusted Flutter hooks and the portable authoring and validation kit.
@@ -52,7 +52,7 @@ dependencies:
   uplink_plugin_kit:
     path: packages/uplink_plugin_kit
   # The voice and video engine: the call's WebRTC, the microphone's processing, the screen's sound, the leveler's
-  # arithmetic and the recorder's picture, mixer and files (UplinkMessenger/uplink-voice).
+  # arithmetic and the recorder's picture, mixer and files (UplinkMessenger/voice).
   uplink_voice:
     path: packages/uplink_voice
   # The browser's own WebSocket, for the hub's route in a web page (lib/net/hub_link_web.dart): already in the lock.
@@ -93,7 +93,7 @@ dependencies:
 dependency_overrides:
   glacier:
     path: packages/glacier
-  # uplink_routes names uplink-crypto by its repository; the app's own submodule is the one used.
+  # uplink_routes names crypto by its repository; the app's own submodule is the one used.
   uplink_crypto:
     path: packages/uplink_crypto
 

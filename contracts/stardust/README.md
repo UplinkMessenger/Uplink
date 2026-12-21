@@ -33,7 +33,7 @@ forge test -vvv
 `foundry.toml` pins solc 0.8.24 with the optimizer on, and maps `@openzeppelin/` to `node_modules/@openzeppelin/`.
 
 The bridge's tests hold its digest to the same vector as the app's (`test/stardust_voucher_test.dart`) and the
-relay's (`lib/eip712.dart` in uplink-relay): chain 10143, bridge `0x5FbDB2315678afecb367f032d93F642f64180aa3`, a voucher
+relay's (`lib/eip712.dart` in relay): chain 10143, bridge `0x5FbDB2315678afecb367f032d93F642f64180aa3`, a voucher
 of 1000 Stardust to `0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf`, id `0x0101…01`, deadline 1767225600, digest
 `0x927a67dc752abaf9e3490739683a5b2abf00d638e5e4211bbcb9e69416035926`. `test_aVoucherTheRelaySignedIsTaken` deploys the
 bridge at that address on chain 10143 and claims with the signature the relay's own code makes of it (key 2), so what the
@@ -160,7 +160,7 @@ steps, in this order, on Monad's testnet (chain 10143) first:
    proposed limits 50,000, 500,000 and 5,000,000 Stardust (each × 10^18), with mainnet starting at a daily cap of
    100,000.
 3. **The owner names the bridge the minter**: `token.setMinter(bridge)`, at once since it is the first.
-4. **Check**: `dart run tool/stardust_check.dart` in uplink-relay, against the two addresses. It checks the signer and
+4. **Check**: `dart run tool/stardust_check.dart` in relay, against the two addresses. It checks the signer and
    guardian, a claim, the same voucher refused, a deposit credited once, an unknown code kept aside, a cancel, a lapse
    given back, and the alarm on a claim the relay never signed, which must stop the relay and pause the contract.
 5. **Write the two addresses in**: `StardustChain` in `lib/stardust/stardust_chain.dart`, and the relay's settings

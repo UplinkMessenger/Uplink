@@ -2,7 +2,7 @@
 // Builds every example the SDK pages show against the SDK's own libraries, so a page never shows code that no longer
 // compiles: TypeScript with tsc, Rust with cargo, Go with go vet, Dart with dart analyze.
 //
-//   node sdk/check.mjs <uplink-sdk checkout> [ts|rust|go|dart …]
+//   node sdk/check.mjs <sdk checkout> [ts|rust|go|dart …]
 //
 // Each example is a whole program (sdk/<language>/<name>.<ext>); a page shows it whole or one `// #region name` of it.
 // The install snippets (.sh, .toml, .yaml) are shown as they are and not built.
@@ -15,12 +15,12 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const [sdkArg, ...only] = process.argv.slice(2);
 if (!sdkArg) {
-  console.error('node sdk/check.mjs <uplink-sdk checkout> [ts|rust|go|dart …]');
+  console.error('node sdk/check.mjs <sdk checkout> [ts|rust|go|dart …]');
   process.exit(2);
 }
 const SDK = resolve(sdkArg);
 if (!existsSync(join(SDK, 'core/src/lib.rs'))) {
-  console.error(`${SDK} is not an uplink-sdk checkout`);
+  console.error(`${SDK} is not an sdk checkout`);
   process.exit(2);
 }
 const want = (l) => !only.length || only.includes(l);

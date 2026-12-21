@@ -67,7 +67,7 @@ An expression compiles to a list of at most 64 instructions. A scalar pushes its
 | `contains starts eq gt lt and or not` | boolean |
 | `if` | the selected result |
 
-The [validator](lib/manifest.dart) checks permissions, type safety and bounds. [ToolSession](lib/tool.dart) exercises an isolated page in a unit test. [PluginProgram](lib/program.dart) is the same interpreter Uplink uses. The Marketplace relay accepts a stable envelope, and reviewing and installing clients check module semantics. Keep the app's [examples](https://github.com/UplinkMessenger/uplink-plugins/tree/main/examples) and the [author guide](https://uplinkmessenger.com/docs/build-a-plugin/) handy.
+The [validator](lib/manifest.dart) checks permissions, type safety and bounds. [ToolSession](lib/tool.dart) exercises an isolated page in a unit test. [PluginProgram](lib/program.dart) is the same interpreter Uplink uses. The Marketplace relay accepts a stable envelope, and reviewing and installing clients check module semantics. Keep the app's [examples](https://github.com/UplinkMessenger/plugins/tree/main/examples) and the [author guide](https://uplinkmessenger.com/docs/build-a-plugin/) handy.
 
 MIT licence.
 

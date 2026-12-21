@@ -1,7 +1,7 @@
 name: uplink_plugin_kit
 description: Portable plugin builders, validation, interpreter and Marketplace review tools for Uplink.
 version: 0.14.9
-repository: https://github.com/UplinkMessenger/uplink-plugin-kit
+repository: https://github.com/UplinkMessenger/plugin-kit
 publish_to: none
 
 environment:
@@ -10,7 +10,7 @@ environment:
 dependencies:
   uplink_crypto:
     git:
-      url: https://github.com/UplinkMessenger/uplink-crypto.git
+      url: https://github.com/UplinkMessenger/crypto.git
 
 dev_dependencies:
   test: ^1.25.0

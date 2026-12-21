@@ -9,18 +9,18 @@ build script, CMake file, Swift package and path dependency reads it where it di
 | Folder | Repository | What it is |
 | --- | --- | --- |
 | `packages/glacier` | Satellite-im/glacier-flutter | The Glacier UI kit (its home now; it came from Ghost.md, `VENDORED.md`) |
-| `packages/uplink_icons` | Satellite-im/uplink-icons | The icon sets and `AppIcon`; `lib/art/*.dart` re-export them so imports stand |
-| `relay` | Satellite-im/uplink-relay | The relay (`ghost_relay`) |
-| `native/p2p` | Satellite-im/uplink-p2p | Rust: iroh, Arti (Tor), libcrux ML-KEM |
-| `native/voicefx` | Satellite-im/uplink-voicefx | C: RNNoise / DeepFilterNet and gain |
-| `sidecar` | Satellite-im/uplink-bridges | The Go helpers for other chat networks, and how Telegram's library is built (`telegram/`, 2026-12-11) |
-| `extension` | Satellite-im/uplink-keys-extension | The browser extension that syncs sign-ins |
-| `packages/uplink_crypto` | UplinkMessenger/uplink-crypto | The message cryptography in plain Dart: the seal, forward secrecy, ML-KEM-768, AES-GCM, file sealing, packets, the account's keys, `NetSigner` (2026-12-10) |
-| `packages/uplink_routes` | UplinkMessenger/uplink-routes | The carrier interface and the routes that need no internet: the local network and LoRa (2026-12-10) |
-| `packages/uplink_plugin_kit` | UplinkMessenger/uplink-plugin-kit | Portable SDK, CLI, programs, phrase rules, validation, canonical bytes and review signatures |
-| `packages/uplink_voice` | UplinkMessenger/uplink-voice | The voice and video engine: WebRTC, voice settings and effects, a screen's sound, the leveller's arithmetic, recordings' mix and picture (2026-12-10) |
-| `plugins` | UplinkMessenger/uplink-plugins | Installable `uplink-plugin/1` examples for tools, forms and messages. The trusted Flutter contract lives in the app repo under `packages/uplink_plugin_sdk`. See the [SDK guide](plugin-sdk.md). |
-| `docs-src` | Satellite-im/uplink-docs | The docs' pages and the book (Matt, 2026-12-08); built by `tool/build-docs.mjs` and `tool/build-book.mjs` here |
+| `packages/uplink_icons` | UplinkMessenger/icons | The icon sets and `AppIcon`; `lib/art/*.dart` re-export them so imports stand |
+| `relay` | UplinkMessenger/relay | The relay (`ghost_relay`) |
+| `native/p2p` | UplinkMessenger/p2p | Rust: iroh, Arti (Tor), libcrux ML-KEM |
+| `native/voicefx` | UplinkMessenger/voicefx | C: RNNoise / DeepFilterNet and gain |
+| `sidecar` | UplinkMessenger/bridges | The Go helpers for other chat networks, and how Telegram's library is built (`telegram/`, 2026-12-11) |
+| `extension` | UplinkMessenger/keys-extension | The browser extension that syncs sign-ins |
+| `packages/uplink_crypto` | UplinkMessenger/crypto | The message cryptography in plain Dart: the seal, forward secrecy, ML-KEM-768, AES-GCM, file sealing, packets, the account's keys, `NetSigner` (2026-12-10) |
+| `packages/uplink_routes` | UplinkMessenger/routes | The carrier interface and the routes that need no internet: the local network and LoRa (2026-12-10) |
+| `packages/uplink_plugin_kit` | UplinkMessenger/plugin-kit | Portable SDK, CLI, programs, phrase rules, validation, canonical bytes and review signatures |
+| `packages/uplink_voice` | UplinkMessenger/voice | The voice and video engine: WebRTC, voice settings and effects, a screen's sound, the leveller's arithmetic, recordings' mix and picture (2026-12-10) |
+| `plugins` | UplinkMessenger/plugins | Installable `uplink-plugin/1` examples for tools, forms and messages. The trusted Flutter contract lives in the app repo under `packages/uplink_plugin_sdk`. See the [SDK guide](plugin-sdk.md). |
+| `docs-src` | UplinkMessenger/docs | The docs' pages and the book (Matt, 2026-12-08); built by `tool/build-docs.mjs` and `tool/build-book.mjs` here |
 
 The standalone [team-plugins](https://github.com/UplinkMessenger/team-plugins) repository holds the five team-maintained marketplace packages. It is independent of the app build and is never vendored into releases.
 

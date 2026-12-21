@@ -2,7 +2,7 @@
 // Runs the tests of one of the repositories Uplink is built from, and says what came of them (tool/ci/messaging-parts.yml;
 // Matt, 2026-12-11: "add CI tags for each pass on the main Uplink repo for each of the repos it uses").
 //
-//   node tool/ci/parts.mjs run <repo> <its folder> <result.json>     e.g. run uplink-crypto packages/uplink_crypto /tmp/r.json
+//   node tool/ci/parts.mjs run <repo> <its folder> <result.json>     e.g. run crypto packages/uplink_crypto /tmp/r.json
 //   node tool/ci/parts.mjs gather <folder of results> <status folder>
 //
 // `run` uses what the repository itself has (PARTS, below): its own test command, or, where it has no tests, the nearest
@@ -23,14 +23,14 @@ const temp = mkdtempSync(join(tmpdir(), 'uplink-part-'));
 
 const PARTS = {
   // As its own workflow has it (.github/workflows/tests.yml): every test against relays of their own, on loopback.
-  'uplink-relay': { run: (t) => t.dart(['-j', '2', '--timeout', '4x']) },
-  'uplink-crypto': { run: (t) => t.dart() },
-  'uplink-plugin-kit': { run: (t) => t.dart() },
-  'uplink-routes': { run: (t) => t.flutter() },
-  'uplink-voice': { run: (t) => t.flutter() },
+  'relay': { run: (t) => t.dart(['-j', '2', '--timeout', '4x']) },
+  'crypto': { run: (t) => t.dart() },
+  'plugin-kit': { run: (t) => t.dart() },
+  'routes': { run: (t) => t.flutter() },
+  'voice': { run: (t) => t.flutter() },
   // Its pictures were taken on one macOS, and the runner's draws the edges of letters a little differently (0.05% to
   // 0.21% of a picture's pixels, 2026-12-12): they are held to within NEAR, and all else exactly.
-  'uplink-notes': {
+  'notes': {
     run: async (t) => {
       const own = join(t.at, 'test/flutter_test_config.dart');
       if (!existsSync(own)) {
@@ -40,11 +40,11 @@ const PARTS = {
       await t.flutter();
     },
   },
-  'uplink-p2p': { run: (t) => t.cargo(['--release', '--locked']) },
+  'p2p': { run: (t) => t.cargo(['--release', '--locked']) },
 
   // On a Mac: its scripts link Apple's C++ library, and read the music back with the Mac's own FLAC decoder. With
   // DeepFilterNet built first, the first script tries the microphone's test with it too.
-  'uplink-voicefx': {
+  'voicefx': {
     run: async (t) => {
       const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
       await t.must('DeepFilterNet', 'cargo', ['build', '--release', '--locked', '--target', `${arch}-apple-darwin`], 'deepfilter');
@@ -55,7 +55,7 @@ const PARTS = {
 
   // Every helper with a go.mod, as its own workflow has them. Signal's is linked with libsignal, a Rust library built
   // apart, so here it is only vetted: its tests can't be linked.
-  'uplink-bridges': {
+  'bridges': {
     run: async (t) => {
       await t.must('the files every helper shares', 'sh', ['tool/same.sh']);
       const helpers = readdirSync(t.at).filter((f) => existsSync(join(t.at, f, 'go.mod'))).sort();
@@ -69,7 +69,7 @@ const PARTS = {
     },
   },
 
-  'uplink-keys-extension': {
+  'keys-extension': {
     run: async (t) => {
       await t.must('npm ci', 'npm', ['ci', '--ignore-scripts']);
       await t.vitest();
@@ -80,7 +80,7 @@ const PARTS = {
 
   // Each library against the shared vectors and, on a relay started here from the files beside it ($RELAY), against each
   // other: its own workflow's jobs, in one. UPLINK_TEST_HUB is what turns the live tests on.
-  'uplink-sdk': {
+  'sdk': {
     run: async (t) => {
       const hub = process.env.RELAY ? await t.relay(process.env.RELAY) : null;
       if (!hub) t.note('no relay beside it: its live tests not run');
@@ -99,11 +99,11 @@ const PARTS = {
 
   // No tests of their own. Dart that analyzes without an error is Dart that compiles.
   'glacier-flutter': { tests: false, run: (t) => t.analyze() },
-  'uplink-icons': { tests: false, run: (t) => t.analyze() },
+  'icons': { tests: false, run: (t) => t.analyze() },
 
   // The docs are built by the app, out of its icons and tokens. What can be held to account alone is the SDK's examples
   // the pages show, built against the SDK ($SDK) by the docs' own script, and that each page listed is there.
-  'uplink-docs': {
+  'docs': {
     tests: false,
     run: async (t) => {
       // sections, developer and sdk: each a list of sections of pages, a page's slug its file in pages/.
@@ -112,23 +112,23 @@ const PARTS = {
       const missing = slugs.filter((s) => !existsSync(join(t.at, 'pages', `${s}.html`)));
       if (!slugs.length) t.failed('pages.mjs names no pages');
       if (missing.length) t.failed(`pages.mjs names pages that are not there: ${missing.join(', ')}`);
-      if (!process.env.SDK) return t.failed('no uplink-sdk to build the examples against ($SDK)');
+      if (!process.env.SDK) return t.failed('no sdk to build the examples against ($SDK)');
       // What its script asks to be there already: the SDK's packages for JavaScript, and those for Dart in pub's cache.
       if (!(await t.must("the SDK's npm ci", 'npm', ['ci', '--ignore-scripts'], join(process.env.SDK, 'js')))) return;
       if (!(await t.must("the SDK's dart pub get", 'dart', ['pub', 'get'], join(process.env.SDK, 'dart')))) return;
       await t.must("the SDK's examples", 'node', ['sdk/check.mjs', process.env.SDK]);
-      t.note("the SDK's examples its pages show are built against uplink-sdk; the pages themselves are built by the app");
+      t.note("the SDK's examples its pages show are built against sdk; the pages themselves are built by the app");
     },
   },
 
-  // Plugins are data, never code: each is read by the format's own library ($KIT, uplink-plugin-kit), as the app reads
+  // Plugins are data, never code: each is read by the format's own library ($KIT, plugin-kit), as the app reads
   // one, and its SHA-256 held to the one the README gives.
-  'uplink-plugins': {
+  'plugins': {
     tests: false,
     says: 'checked, no tests',
     run: async (t) => {
       const kit = process.env.KIT;
-      if (!kit) return t.failed('no uplink-plugin-kit to read them with ($KIT)');
+      if (!kit) return t.failed('no plugin-kit to read them with ($KIT)');
       const packs = readdirSync(join(t.at, 'examples')).filter((f) => f.endsWith('.uplinkplugin')).sort();
       if (!packs.length) return t.failed('no plugins in examples/');
       mkdirSync(join(kit, 'tool'), { recursive: true });
@@ -141,7 +141,7 @@ const PARTS = {
         const sha = /^sha256 ([0-9a-f]{64})$/m.exec(read)?.[1];
         if (!given.includes(`\`${sha}\``)) t.failed(`${p} is ${sha}, which examples/README.md doesn't give`);
       }
-      t.note(`${packs.length} example plugins, read by uplink-plugin-kit`);
+      t.note(`${packs.length} example plugins, read by plugin-kit`);
     },
   },
 };

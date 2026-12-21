@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { projects } from '../../site/tests/projects.mjs';
+import { projects, projectAsset } from '../../site/tests/projects.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const mac = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -28,7 +28,7 @@ try {
     if (process.argv.length > 2 && !process.argv.slice(2).includes(path)) continue;
     await page.evaluate(data => paint(data), { path, ...card });
     const input = await page.screenshot();
-    execFileSync('cwebp', ['-quiet', '-q', '87', '-m', '6', '-o', out + path + '.webp', '--', '-'], { input });
+    execFileSync('cwebp', ['-quiet', '-q', '87', '-m', '6', '-o', out + projectAsset(path) + '.webp', '--', '-'], { input });
   }
 } finally {
   await browser.close();

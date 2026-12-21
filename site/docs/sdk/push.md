@@ -147,7 +147,7 @@ The calls are `openHint` and `hintShows` in TypeScript (which take the push's `h
 
 The relay sends data-only pushes: to Firebase a data message, `{u: "1", s, h}`; to APNs a background push carrying `u: {s, h}`. The app's own code opens the hint and decides whether to show a notification, so a device the hint doesn't name drops it unseen.
 
-**React Native.** The TypeScript library runs under Hermes. [`js/examples/react-native-push.ts`](https://github.com/UplinkMessenger/uplink-sdk/blob/main/js/examples/react-native-push.ts) in the SDK registers with `@react-native-firebase/messaging`'s token (the APNs token on iOS), registers again when it changes, shows hints with `@notifee/react-native` while the app is open, and handles them in the background from `setBackgroundMessageHandler`:
+**React Native.** The TypeScript library runs under Hermes. [`js/examples/react-native-push.ts`](https://github.com/UplinkMessenger/sdk/blob/main/js/examples/react-native-push.ts) in the SDK registers with `@react-native-firebase/messaging`'s token (the APNs token on iOS), registers again when it changes, shows hints with `@notifee/react-native` while the app is open, and handles them in the background from `setBackgroundMessageHandler`:
 
 ```
 // index.js, before AppRegistry: a data-only push wakes the app's JS in the background.
@@ -156,7 +156,7 @@ messaging().setBackgroundMessageHandler((m) => handleBackgroundPush(m, notifee, 
 const stop = await startPushes(chat, messaging(), notifee, Platform.OS === 'ios' ? 'apns' : 'fcm');
 ```
 
-**Flutter.** [`dart/example/push.dart`](https://github.com/UplinkMessenger/uplink-sdk/blob/main/dart/example/push.dart) does the same with `firebase_messaging` and `flutter_local_notifications`: the token from `getAPNSToken` or `getToken`, `onTokenRefresh` to register again, and `onMessage` and `onBackgroundMessage` handing the push's data to the code above.
+**Flutter.** [`dart/example/push.dart`](https://github.com/UplinkMessenger/sdk/blob/main/dart/example/push.dart) does the same with `firebase_messaging` and `flutter_local_notifications`: the token from `getAPNSToken` or `getToken`, `onTokenRefresh` to register again, and `onMessage` and `onBackgroundMessage` handing the push's data to the code above.
 
 In the background the chat isn't open, so keep what judging a hint needs where the handler can read it: this install's id, and each space's push keys and roster, by scope. Keep them again on each `roster` event, and in a members-only space on each `members` event, since its push keys change with its key.
 
