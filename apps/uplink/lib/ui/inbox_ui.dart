@@ -2641,6 +2641,15 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   Offset? _fieldDown;
 
   @override
+  void didUpdateWidget(InboxComposer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.network, oldWidget.chatId, oldWidget.thread) != (_n, widget.chatId, widget.thread)) {
+      // A reused composer must never show the previous conversation’s files.
+      _files.clear();
+    }
+  }
+
+  @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
@@ -3164,7 +3173,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       if (mounted && files.isNotEmpty) {
         setState(() {
           if (trackFiles) {
-            for (final path in files.take(done)) {
+            // The account or linked route can change on the same widget.
+            // Keep failed files for retry only at their original destination.
+            final remove = sentTo == _mediaDestination ? done : files.length;
+            for (final path in files.take(remove)) {
               _files.remove(path);
             }
           }

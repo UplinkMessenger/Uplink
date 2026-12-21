@@ -955,6 +955,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Slack keeps the edit marker on a large emoji and sizes a pair below a single emoji', (tester) async {
+    final net = _Net([
+      InboxMessage(id: '1', text: '🚀', date: _at(0), mine: true, edited: true),
+      InboxMessage(id: '2', text: '🎉🎉', date: _at(1), mine: false, sender: 'Maya', senderId: 'U1'),
+    ]);
+    await _page(tester, net);
+    double size(String text) => tester.widget<Text>(find.text(text)).style!.fontSize!;
+    expect(size('🚀'), greaterThan(size('🎉🎉')));
+    expect(find.byKey(const ValueKey('edited-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('edited-2')), findsNothing);
+  });
+
   testWidgets('Slack DM thread cards align with the message text on the left', (tester) async {
     final net = _Net(_channel(), group: false);
     await _page(tester, net);
@@ -977,6 +989,14 @@ void main() {
     expect(find.textContaining('Someone'), findsNothing);
     await tester.tap(find.text('1 reply'));
     await settle(tester);
+    final field = find.descendant(of: find.byType(InboxThreadView), matching: find.byType(EditableText));
+    await tester.enterText(field, 'See you then');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(tester.widget<EditableText>(field).controller.text, 'See you then');
+    expect(nameless.threaded, isEmpty);
     expect(find.descendant(of: find.byType(InboxThreadView), matching: find.text('Maya Chen')), findsOneWidget);
     expect(find.text('Someone'), findsNothing);
     expect(tester.takeException(), isNull);

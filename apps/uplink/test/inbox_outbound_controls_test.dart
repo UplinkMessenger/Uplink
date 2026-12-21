@@ -65,6 +65,13 @@ class _Network extends FakeNetwork {
     responses.add((chatId, rootId, text));
   }
 
+  final threadUploads = <(String, String, String, String)>[];
+  @override
+  Future<void> sendFilesInThread(String chatId, String rootId, List<String> paths, {String caption = ''}) async {
+    threadUploads.add((chatId, rootId, paths.single, caption));
+    if (threadUploads.length == 1) throw StateError('Thread upload refused');
+  }
+
   final uploads = <(String, String)>[];
   @override
   Future<void> sendFiles(
@@ -513,6 +520,36 @@ void main() {
       await close(t);
     });
   }
+
+  testWidgets('Retrying an attachment on a thread-capable adapter stays under its original parent', (t) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ghost_messaging/sms'),
+      (call) async => switch (call.method) {
+        'pickFiles' => ['content:agenda'],
+        'cacheCopy' => 'agenda.txt',
+        _ => null,
+      },
+    );
+    await show(t, thread: 'parent');
+    await tap(t, key('plus'));
+    await t.enterText(field, 'Meeting agenda');
+    await tap(t, key('send'));
+    const upload = ('chat', 'parent', 'agenda.txt', 'Meeting agenda');
+    expect(network.threadUploads, [upload]);
+    expect(find.textContaining('Thread upload refused'), findsOneWidget);
+    expect(find.textContaining('agenda.txt'), findsWidgets);
+    expect(t.widget<EditableText>(field).controller.text, 'Meeting agenda');
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    await tap(t, key('send'));
+    expect(network.threadUploads, [upload, upload]);
+    expect(network.uploads, isEmpty);
+    expect(network.sent, isEmpty);
+    expect(network.responses, isEmpty);
+    expect(t.widget<EditableText>(field).controller.text, isEmpty);
+    expect(find.textContaining('agenda.txt'), findsNothing);
+    await close(t);
+  });
 
   testWidgets('An unsupported file reply keeps the unsent attachment and caption', (t) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
