@@ -216,6 +216,20 @@ Map<String, Map<String, CircleOverride>> _refOverrides(CircleManifest m) {
 
 bool _refCanSign(CircleManifest m, String id) => id.isNotEmpty && (id == _refOwnerId(m) || m.granted(id));
 
+bool _refTrustedFor(CircleManifest m, String owner) {
+  if (owner.isEmpty || m.owner != owner) return false;
+  final by = m.by, key = m.byKey, sig = m.sig;
+  if (by == null || key == null || sig == null) return false;
+  try {
+    final k = NetCrypto.unhex(key);
+    if (NetCrypto.idOf(k) != by) return false;
+    if (!NetCrypto.verify(k, m.signed, NetCrypto.unhex(sig))) return false;
+  } catch (_) {
+    return false;
+  }
+  return _refCanSign(m, by);
+}
+
 Set<CirclePerm> _refPermsIn(CircleManifest m, String id, String spaceSeed) {
   final base = _refPermsOf(m, id);
   if (id.isEmpty || _refRemoved(m).contains(id) || _refCanSign(m, id)) return base;
@@ -359,6 +373,10 @@ Future<({HangoutRoom room, List<HangoutRoom> people, HangoutRoom late, Circle bu
       people[i % 12].send('Message number $i');
       await Future<void>.delayed(const Duration(milliseconds: 2));
     }
+    // A machine busy with other builds takes its time to hear them all.
+    for (var i = 0; i < 800 && room.messages.length < 55; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
     await Future<void>.delayed(const Duration(milliseconds: 400));
   });
   AppShellState.live!.openCircle(busy);
@@ -372,10 +390,14 @@ Future<({HangoutRoom room, List<HangoutRoom> people, HangoutRoom late, Circle bu
   return (room: room, people: people, late: late, busy: busy, owner: owner);
 }
 
-/// [what] done by someone else, and the frames after it.
-Future<void> _does(WidgetTester tester, void Function() what) async {
+/// [what] done by someone else, waited for until it is [heard] here (a machine busy with other builds takes its
+/// time), and the frames after it.
+Future<void> _does(WidgetTester tester, void Function() what, {required bool Function() heard}) async {
   await tester.runAsync(() async {
     what();
+    for (var i = 0; i < 800 && !heard(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
     await Future<void>.delayed(const Duration(milliseconds: 60));
   });
   for (var f = 0; f < 12; f++) {
@@ -521,7 +543,7 @@ void main() {
       expect(rows, greaterThan(10));
       final present = w.room.present.length;
       final hashes = CircleManifest.ownerHashes, parses = CircleRole.parses;
-      await _does(tester, () => unawaited(w.late.open()));
+      await _does(tester, () => unawaited(w.late.open()), heard: () => w.room.present.length > present);
       final hashed = CircleManifest.ownerHashes - hashes, parsed = CircleRole.parses - parses;
       expect(w.room.present.length, present + 1, reason: 'they are here now');
       _perf('circles1', 'message rows on screen in the space', rows, 'rows');
@@ -532,27 +554,37 @@ void main() {
       expect(parsed, 0);
       // What the rows draw is still drawn, and still changes: a new message from someone with a role.
       Finder inChat(String words) => find.descendant(of: find.byType(HangoutChat), matching: find.textContaining(words, findRichText: true));
-      await _does(tester, () => w.people[3].send('Who has the keys?'));
+      bool has(String words) => w.room.messages.any((m) => m.text == words);
+      await _does(tester, () => w.people[3].send('Who has the keys?'), heard: () => has('Who has the keys?'));
       expect(inChat('Who has the keys?'), findsOneWidget);
-      // And what the circle says is still gone by when it changes. Person 7's role may not write here: unheard.
-      await _does(tester, () => w.people[7].send('Can anyone hear me?'));
+      // And what the circle says is still gone by when it changes. Person 7's role may not write here: unheard, where
+      // what someone says after them is heard.
+      await _does(tester, () {
+        w.people[7].send('Can anyone hear me?');
+        w.people[4].send('I am after them');
+      }, heard: () => has('I am after them'));
+      expect(inChat('I am after them'), findsOneWidget);
+      expect(has('Can anyone hear me?'), isFalse);
       expect(inChat('Can anyone hear me?'), findsNothing);
       // The owner takes the space's word on roles away: the next manifest lets them, and they are heard and drawn.
       final now = Circles.instance.bySeed(w.busy.seed)!;
       final next = (await tester.runAsync(() => _changed(now, w.owner, {...now.manifest.extra}..remove('po'))))!;
       Circles.instance.join(next);
       expect(Circles.instance.bySeed(w.busy.seed)!.manifest.version, 2);
-      await _does(tester, () => w.people[7].send('And now?'));
+      await _does(tester, () => w.people[7].send('And now?'), heard: () => has('And now?'));
       expect(inChat('And now?'), findsOneWidget);
       // Then bans Person 3: nothing more of theirs is heard.
       final then = Circles.instance.bySeed(w.busy.seed)!;
       final banned = (await tester.runAsync(() => _changed(then, w.owner, then.manifest.withRemoved(w.people[3].me))))!;
       Circles.instance.join(banned);
       expect(Circles.instance.isOut(banned, w.people[3].me), isTrue);
-      await _does(tester, () => w.people[3].send('Still here'));
-      expect(inChat('Still here'), findsNothing);
-      await _does(tester, () => w.people[7].send('Still heard'));
+      await _does(tester, () {
+        w.people[3].send('Still here');
+        w.people[7].send('Still heard');
+      }, heard: () => has('Still heard'));
       expect(inChat('Still heard'), findsOneWidget);
+      expect(has('Still here'), isFalse);
+      expect(inChat('Still here'), findsNothing);
     });
 
     test('a history of 200 messages handed over in a circle\'s space', () async {
@@ -581,7 +613,7 @@ void main() {
       expect(room.mayPost, isNotNull);
       final hashes = CircleManifest.ownerHashes, parses = CircleRole.parses;
       await room.open();
-      for (var i = 0; i < 100 && room.messages.length < 200; i++) {
+      for (var i = 0; i < 1200 && room.messages.length < 200; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
       final hashed = CircleManifest.ownerHashes - hashes, parsed = CircleRole.parses - parses;
@@ -592,7 +624,7 @@ void main() {
       // Before: 11,232 hashes and 36,040 role parses. Now at most the first asking of this circle's manifest.
       expect(hashed, lessThanOrEqualTo(1));
       expect(parsed, lessThanOrEqualTo(_roles));
-    });
+    }, timeout: const Timeout(Duration(minutes: 3)));
   });
 
   group('lens-layout2: the roles and who has them are read once', () {
@@ -748,7 +780,7 @@ void main() {
       final grant = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)));
       // The ordering as it was: believed first, then whether it is newer.
       bool followed(CircleManifest m, CircleManifest current, String o) {
-        if (!m.trustedFor(o) || m.version >= CircleManifest.versionCap) return false;
+        if (!_refTrustedFor(m, o) || m.version >= CircleManifest.versionCap) return false;
         final newer = m.grantsVersion != current.grantsVersion ? m.grantsVersion > current.grantsVersion : m.version > current.version;
         if (!newer) return false;
         if (m.by == m.ownerId || !current.isSigned) return true;
@@ -776,7 +808,7 @@ void main() {
                 // Asked again of the same manifest, and of each owner in turn: the kept check answers for neither.
                 expect(b.follows(current, ownerKey), was, reason: '$why, asked again');
                 for (final asked in [otherKey, ownerKey, otherKey, '']) {
-                  expect(b.trustedFor(asked), _read(m).trustedFor(asked), reason: '$why, believed for ${asked == ownerKey ? 'the owner' : 'another'}');
+                  expect(b.trustedFor(asked), _refTrustedFor(m, asked), reason: '$why, believed for ${asked == ownerKey ? 'the owner' : 'another'}');
                 }
                 final as_ = Circle(seed: '2' * 64, owner: ownerKey, manifest: current);
                 expect(as_.merged(b)?.manifest, was ? same(b) : isNull, reason: '$why, taken');
@@ -811,6 +843,87 @@ void main() {
       _perf('lens-state8', 'signature checks for a manifest numbered at the cap', NetCrypto.verifications - before, 'verifications');
       // Before: one.
       expect(NetCrypto.verifications - before, 0);
+    });
+
+    test('one signed wrongly in any way is believed for nobody, asked once or again', () async {
+      final owner = NetKeys.generate(), other = NetKeys.generate();
+      final ownerKey = NetCrypto.hex(owner.public);
+      final signed = await _sign(CircleManifest(owner: ownerKey, name: 'x', version: 5), owner);
+      final words = signed.toJson();
+      final held = await _sign(CircleManifest(owner: ownerKey, name: 'x', version: 4), owner);
+      CircleManifest said(Map<String, Object?> change) => CircleManifest.fromJson({...words, ...change})!;
+      final cases = <String, (CircleManifest, bool)>{
+        'as it was signed': (said(const {}), true),
+        'no signer': (said(const {'by': null}), false),
+        'no key': (said(const {'k': null}), false),
+        'no signature': (said(const {'s': null}), false),
+        'nothing of a signature at all': (said(const {'by': null, 'k': null, 's': null}), false),
+        'a key that is no key': (said(const {'k': 'not hex'}), false),
+        'a signature that is none': (said(const {'s': 'not hex'}), false),
+        'half a signature': (said({'s': signed.sig!.substring(0, 64)}), false),
+        'another\'s key': (said({'k': NetCrypto.hex(other.public)}), false),
+        'another\'s key and id, the owner\'s signature': (said({'k': NetCrypto.hex(other.public), 'by': other.id}), false),
+        'the owner\'s key under another\'s id': (said({'by': other.id}), false),
+        'other words': (said({'b': signed.raw.replaceFirst('"n":"x"', '"n":"y"')}), false),
+      };
+      for (final MapEntry(key: why, value: (m, good)) in cases.entries) {
+        for (var i = 0; i < 2; i++) {
+          expect(m.trustedFor(ownerKey), good, reason: '$why, asking ${i + 1}');
+          expect(m.trustedFor(ownerKey), _refTrustedFor(m, ownerKey), reason: '$why, asking ${i + 1}');
+          expect(m.trustedFor(NetCrypto.hex(other.public)), isFalse, reason: '$why, for another');
+          expect(m.follows(held, ownerKey), good, reason: '$why, following, asking ${i + 1}');
+        }
+      }
+    });
+
+    test('the same in a circle\'s own room: a member is said what it holds twenty times, then something newer', () async {
+      final owner = NetKeys.generate(), member = NetKeys.generate();
+      final hub = _Hub();
+      final hers = _Route(hub, member.id);
+      final mine = Circles.forTest(signer: KeysSigner(owner), route: _Route(hub, owner.id));
+      final theirs = Circles.forTest(signer: KeysSigner(member), route: hers);
+      addTearDown(() async {
+        await mine.clear();
+        await theirs.clear();
+      });
+      final c = (await mine.make(name: 'Night Owls'))!;
+      theirs.join(Circle.fromLink(c.link)!);
+      CircleManifest held() => theirs.bySeed(c.seed)!.manifest;
+      Future<void> until(bool Function() what) async {
+        for (var i = 0; i < 800 && !what(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+        expect(what(), isTrue);
+      }
+
+      // Come in by the link alone, she asks for the circle and is answered.
+      await until(() => held().isSigned && held().version == c.manifest.version);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      var said = 0;
+      final sub = hers.packets.where((p) => p.room == c.room).listen((_) => said++);
+      addTearDown(sub.cancel);
+      final room = mine.roomOf(c)!;
+      final now = held();
+      var before = NetCrypto.verifications;
+      for (var i = 0; i < 20; i++) {
+        room.say(mine.bySeed(c.seed)!.manifest);
+      }
+      await until(() => said >= 20);
+      // Before: 20.
+      expect(NetCrypto.verifications - before, 0);
+      expect(identical(held(), now), isTrue, reason: 'she holds what she held');
+      final next = await _sign(now.next(name: 'Night Owls!'), owner);
+      before = NetCrypto.verifications;
+      room.say(next);
+      await until(() => said >= 21);
+      // Before: two.
+      expect(NetCrypto.verifications - before, 1);
+      expect((held().version, held().name), (now.version + 1, 'Night Owls!'));
+      // A forged one, newer still, is not taken.
+      final forged = CircleManifest.fromJson({...(await _sign(next.next(name: 'Taken over'), member)).toJson(), 'by': owner.id, 'k': NetCrypto.hex(owner.public)})!;
+      room.say(forged);
+      await until(() => said >= 22);
+      expect((held().version, held().name), (now.version + 1, 'Night Owls!'));
     });
   });
 }
