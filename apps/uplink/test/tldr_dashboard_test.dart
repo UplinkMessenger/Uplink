@@ -853,6 +853,78 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a phone opens TL;DR from the search strip and backs out without changing desktop preferences', (tester) async {
+    final state = await open(tester, choices: {tldrChoice: 'off'}, size: const Size(390, 840));
+    final button = find.byKey(const ValueKey('messages-dashboard'));
+    final header = find.byKey(const ValueKey('messages-dashboard-swipe'));
+    expect(button, findsOneWidget);
+    expect(_dashboard, findsNothing);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/phone-entry.png');
+    final start = tester.getCenter(header);
+    for (final delta in [const Offset(-32, 0), const Offset(96, 0), const Offset(-70, 96)]) {
+      await tester.dragFrom(start, delta);
+      await settle(tester);
+      expect(_dashboard, findsNothing);
+    }
+    final cancelled = await tester.startGesture(start);
+    await cancelled.moveBy(const Offset(-120, 0));
+    await cancelled.cancel();
+    await settle(tester);
+    expect(_dashboard, findsNothing);
+
+    await tester.dragFrom(start, const Offset(-130, 4));
+    await settle(tester);
+    expect(_dashboard, findsOneWidget);
+    expect(_switch, findsNothing);
+    expect(find.byKey(const ValueKey('tldr-back')), findsOneWidget);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/phone-dashboard.png');
+    await tester.timedDrag(find.text('TL;DR'), const Offset(275, 0), const Duration(milliseconds: 440));
+    await settle(tester);
+    expect(_dashboard, findsNothing);
+    await tester.tap(button);
+    await settle(tester);
+    expect(_dashboard, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tldr-back')));
+    await settle(tester);
+    expect(_dashboard, findsNothing);
+    expect(state.choice(tldrChoice, ''), 'off');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a drag within an active search leaves the phone in search', (tester) async {
+    await open(tester, size: const Size(390, 840));
+    final header = find.byKey(const ValueKey('messages-dashboard-swipe'));
+    final search = find.descendant(of: header, matching: find.byType(EditableText));
+    await tester.enterText(search, 'Maya');
+    await settle(tester);
+    await tester.dragFrom(tester.getCenter(header), const Offset(-115, 0));
+    await settle(tester);
+    expect(_dashboard, findsNothing);
+    expect(tester.widget<EditableText>(search).controller.text, 'Maya');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('unfolding a phone with the dashboard open keeps one dashboard and preserves the layout', (tester) async {
+    await open(tester, size: const Size(320, 780), direction: TextDirection.rtl);
+    final button = find.byKey(const ValueKey('messages-dashboard'));
+    await tester.tap(button);
+    await settle(tester);
+    expect(_dashboard, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tldr-edit')));
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byKey(const ValueKey('tldr-edit')), findsOneWidget);
+    tester.view.physicalSize = const Size(1000, 800) * tester.view.devicePixelRatio;
+    await settle(tester);
+    expect(button, findsNothing);
+    expect(find.byType(TldrDashboard, skipOffstage: false), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tldr-back')));
+    await settle(tester);
+    expect(_switch, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the dashboard starts on, and its switch persists both choices', (tester) async {
     final state = await open(tester);
     expect(_dashboard, findsOneWidget);

@@ -112,13 +112,17 @@ class TldrSwitch extends StatelessWidget {
 
 /// The dashboard itself: the day read ([TldrDay]) while it is shown, and let go with it.
 class TldrDashboard extends StatefulWidget {
-  const TldrDashboard({super.key, this.clock}) : scope = null;
+  const TldrDashboard({super.key, this.clock, this.standalone = false}) : scope = null;
 
   /// A new community gets a fresh reader, drafts, filters and undo stack.
   TldrDashboard.forScope(TldrScope community, {this.clock})
-      : scope = community, super(key: ValueKey('tldr-dashboard-${community.key}'));
+      : scope = community, standalone = false, super(key: ValueKey('tldr-dashboard-${community.key}'));
 
   final TldrScope? scope;
+
+  /// Opened explicitly from the phone's message list. The idle-pane switch
+  /// belongs only on the wide layout and must not disable this route.
+  final bool standalone;
 
   /// Now, for a test; the device's clock where null.
   final DateTime Function()? clock;
@@ -377,7 +381,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       final layout = _editing ?? _layout;
                       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         if (!editing) ...[
-                          _Head(day: day, loading: loading, edit: _edit, week: _week, showWeek: _progress),
+                          _Head(day: day, loading: loading, edit: _edit, week: _week, showWeek: _progress, standalone: widget.standalone),
                           if (widget.scope == null) ...[const FollowedTopicStrip(), const SearchDigestStrip()],
                           const SizedBox(height: 16),
                         ],
@@ -419,7 +423,15 @@ class _TldrDashboardState extends State<TldrDashboard> {
         const SingleActivator(LogicalKeyboardKey.keyZ, control: true): _undoChange,
         const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): _undoChange,
       } : const {},
-      child: Focus(focusNode: _editorFocus, canRequestFocus: editing, skipTraversal: true, child: view),
+      child: Focus(focusNode: _editorFocus, canRequestFocus: editing, skipTraversal: true, child: widget.standalone
+          ? PopScope(
+              canPop: !editing,
+              onPopInvokedWithResult: (popped, _) {
+                if (!popped && editing) _finish();
+              },
+              child: view,
+            )
+          : view),
     );
   }
 
@@ -689,11 +701,11 @@ class _ScrollBody extends StatelessWidget {
 }
 
 class _Head extends StatelessWidget {
-  const _Head({required this.day, required this.loading, required this.edit, required this.week, required this.showWeek});
+  const _Head({required this.day, required this.loading, required this.edit, required this.week, required this.showWeek, required this.standalone});
   final TldrDay day;
   final TldrWeek? week;
   final VoidCallback edit, showWeek;
-  final bool loading;
+  final bool loading, standalone;
 
   @override
   Widget build(BuildContext context) {
@@ -724,7 +736,7 @@ class _Head extends StatelessWidget {
       );
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          if (scope != null && !AppShell.wideOf(context))
+          if (standalone || scope != null && !AppShell.wideOf(context))
             IconTap(key: const ValueKey('tldr-back'), icon: Lucide.arrowLeft, label: 'Back', size: 22,
               onPressed: () => Navigator.of(context).maybePop()),
           title,
@@ -747,12 +759,12 @@ class _Head extends StatelessWidget {
             Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: editAction))
           else
             editAction,
-          if (scope == null) SizedBox(width: t.space(3)),
-          if (scope == null && box.maxWidth >= 475) ...[
+          if (scope == null && !standalone) SizedBox(width: t.space(3)),
+          if (scope == null && !standalone && box.maxWidth >= 475) ...[
             ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .28), child: Tr('Dashboard', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2')))),
             SizedBox(width: t.space(2)),
           ],
-          if (scope == null) const TldrSwitch(compact: true),
+          if (scope == null && !standalone) const TldrSwitch(compact: true),
           if (wide) ...[
             SizedBox(width: t.space(3)),
             actions,

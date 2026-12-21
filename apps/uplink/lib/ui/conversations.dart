@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -80,6 +81,7 @@ import 'skeleton.dart';
 import 'souls.dart' show SoulsChip;
 import 'space_designs/space_design.dart';
 import 'swipe_actions.dart';
+import 'tldr/tldr_dashboard.dart' show TldrDashboard;
 import 'update_banner.dart';
 import 'username_friends.dart' show PaidRequests;
 import 'voice_screen.dart';
@@ -341,6 +343,51 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// The frame this list is in (lib/ui/shell.dart), which opens what the list asks for in its pane; null where the
   /// list is shown alone.
   AppShellState? _shell;
+
+  PointerDownEvent? _dashboardStart;
+
+  // A chat row owns its horizontal drags (pin, archive and delete). The
+  // fixed search strip is a safe place to swipe left to the dashboard.
+  Widget _dashboardAccess(Widget search) {
+    final shell = _shell;
+    if (shell == null || widget.archived || _selecting || AppShell.wideOf(context)) return search;
+
+    void open() {
+      if (!mounted || shell.pageOpen || _selecting || AppShell.wideOf(context)) return;
+      Keys.searchFocus.unfocus();
+      shell.show(const TldrDashboard(key: ValueKey('tldr-dashboard'), standalone: true), showing: 'tldr');
+    }
+
+    // Observe the drag without competing with text selection or search taps.
+    // The pane's existing swipe-back recognizer dismisses it to the right.
+    return Listener(
+      key: const ValueKey('messages-dashboard-swipe'),
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (event) {
+        final touch = event.kind == PointerDeviceKind.touch || event.kind == PointerDeviceKind.stylus;
+        _dashboardStart = touch && _dashboardStart == null && _query.isEmpty && !Keys.searchFocus.hasFocus ? event : null;
+      },
+      onPointerCancel: (_) => _dashboardStart = null,
+      onPointerMove: (event) {
+        final start = _dashboardStart;
+        if (start == null || start.pointer != event.pointer) return;
+        final delta = event.position - start.position;
+        if (delta.dy.abs() > 32 || delta.dx > 16) _dashboardStart = null;
+      },
+      onPointerUp: (event) {
+        final start = _dashboardStart;
+        _dashboardStart = null;
+        if (start == null || start.pointer != event.pointer || _query.isNotEmpty) return;
+        final delta = event.position - start.position;
+        if (delta.dx <= -64 && delta.dy.abs() <= 32) open();
+      },
+      child: Row(children: [
+        Expanded(child: search),
+        const SizedBox(width: 4),
+        IconTap(key: const ValueKey('messages-dashboard'), icon: Lucide.layoutGrid, label: 'Dashboard', box: 44, onPressed: open),
+      ]),
+    );
+  }
 
   // --- plugins (lib/plugins) -----------------------------------------------------------------------------------------
   // What the plugins that are switched on add to this list: sections with chips under the search field, how a
@@ -2119,7 +2166,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               // As wide as the cards under it, edge to edge with them.
               Padding(
                 padding: graphite ? const EdgeInsets.fromLTRB(12, 0, 12, 10) : EdgeInsetsDirectional.fromSTEB(t.space(2), dialup ? t.space(2) : 0, t.space(2), t.space(2)),
-                child: Builder(builder: (context) {
+                child: _dashboardAccess(Builder(builder: (context) {
                   if (graphite && !widget.archived && _shell != null) {
                     final shortcut = t.touchLayout ? null : Keys.instance.of(KeyCommand.quickSwitch)?.label;
                     return GlacierPressable(
@@ -2170,7 +2217,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                     // Souls, with their flame, beside Share feedback (lib/ui/souls.dart).
                     Padding(padding: EdgeInsetsDirectional.only(start: t.space(2)), child: const SoulsChip()),
                   ]);
-                }),
+                })),
               ),
               // Mark all read and Share feedback, as a list of rows with their marks under the search, as Discord lists
               // its places.

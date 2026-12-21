@@ -2640,9 +2640,9 @@ class _Base extends StatelessWidget {
     if (frame.openingCircle) {
       return const GhostPage(title: 'Loading space…', back: false, body: SkeletonChat.lines(bottom: 64));
     }
+    // Unfolding a phone with a dashboard open must not start a second reader.
+    if (frame.shell._page is TldrDashboard) return const SizedBox.expand();
     if (frame.dashboard case final scope?) {
-      // A phone unfolded with the dashboard already on the pane navigator.
-      if (frame.shell._page is TldrDashboard) return const SizedBox.expand();
       return TldrDashboard.forScope(scope);
     }
     final own = frame.shell.widget.nothing;
