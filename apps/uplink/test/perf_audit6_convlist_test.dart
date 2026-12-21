@@ -1,0 +1,490 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat/message_format.dart';
+import 'package:ghost_messaging/chat/reactions.dart';
+import 'package:ghost_messaging/friends/file_card.dart';
+import 'package:ghost_messaging/inbox/chat_links.dart';
+import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/merged_chats.dart';
+import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/souls/souls_send.dart' show SoulsCard;
+import 'package:ghost_messaging/ui/conversations.dart';
+import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/wallet/pay_card.dart' show walletPreview;
+
+import 'support/list_harness.dart';
+
+/// The sixth performance audit's findings in the list of conversations (lib/ui/conversations.dart), each measured by a
+/// count: `PERF|<finding>|<what>|<number>|<unit>`.
+///
+/// convlist2: the list drew itself whole for every word from a network, typing and receipts among them.
+/// convlist5: one build of the list walked the linked chats three times and counted Messages' unread chats twice.
+/// convlist8: a row's preview line was parsed from its snippet at every build and every hover.
+
+/// A network signed in, held in memory, that hands back a list made anew at each asking, as Signal's, WhatsApp's and
+/// an account helper's do.
+class _Net extends InboxNetwork {
+  _Net(this.id, this.name, this.held);
+  @override
+  final String id;
+  @override
+  final String name;
+  List<InboxChat> held;
+  InboxState now = InboxState.ready;
+  final read = <String>[];
+
+  @override
+  InboxState get state => now;
+  @override
+  String? get error => null;
+  @override
+  String? get account => '@matt';
+  @override
+  List<InboxChat> get chats => [...held];
+  @override
+  List<InboxMessage> messagesOf(String chatId) => const [];
+  @override
+  Future<void> load(String chatId, {bool older = false}) async {}
+  @override
+  Future<void> send(String chatId, String text) async {}
+  @override
+  Future<void> markRead(String chatId) async => read.add(chatId);
+  @override
+  set watching(String? chatId) {}
+  @override
+  Future<void> start(AppState app) async {}
+  @override
+  Future<void> signOut() async {}
+
+  /// Says something changed, whether or not anything did.
+  void tell() => notifyListeners();
+
+  /// [id]'s chat becomes [to] of it, and the network says so.
+  void change(String id, InboxChat Function(InboxChat) to) {
+    held = [for (final c in held) c.id == id ? to(c) : c];
+    notifyListeners();
+  }
+}
+
+final _now = DateTime.now();
+DateTime _ago(int minutes) => _now.subtract(Duration(minutes: minutes));
+
+/// [c] with what [InboxChat.copyWith] leaves as it is.
+InboxChat _with(InboxChat c, {bool? pinned, bool? muted, bool? stranger, bool? cold, String? flag}) => InboxChat(
+      network: c.network,
+      id: c.id,
+      title: c.title,
+      date: c.date,
+      snippet: c.snippet,
+      unread: c.unread,
+      group: c.group,
+      avatar: c.avatar,
+      lastFromMe: c.lastFromMe,
+      pinned: pinned ?? c.pinned,
+      service: c.service,
+      stranger: stranger ?? c.stranger,
+      cold: cold ?? c.cold,
+      flag: flag ?? c.flag,
+      muted: muted ?? c.muted,
+    );
+
+List<InboxChat> _chats(String network, int n) => [
+      for (var i = 0; i < n; i++) InboxChat(network: network, id: 'c$i', title: 'Person $i', date: _ago(10 + i), snippet: 'words of $i'),
+    ];
+
+/// How often the list, and its rows, were built while [during] ran.
+Future<({int screen, int chatRows, int rows})> _built(WidgetTester tester, Future<void> Function() during) async {
+  var screen = 0, chatRows = 0, rows = 0;
+  debugOnRebuildDirtyWidget = (e, once) {
+    final w = e.widget;
+    if (w is ConversationsScreen) screen++;
+    if (w is InboxChatRow) chatRows++;
+    if (w is ConversationRow) rows++;
+  };
+  try {
+    await during();
+  } finally {
+    debugOnRebuildDirtyWidget = null;
+  }
+  return (screen: screen, chatRows: chatRows, rows: rows);
+}
+
+/// A frame, with what a network said just before it looked at first.
+Future<void> _frame(WidgetTester tester) => tester.pump(const Duration(milliseconds: 16));
+
+void _perf(String id, String what, num n, String unit) {
+  // ignore: avoid_print
+  print('PERF|$id|$what|$n|$unit');
+}
+
+/// A row's preview words as the row worked them out before convlist8: the proof's "before", and what the words must
+/// still be.
+String _oldPreview(String snippet) =>
+    (reactionSnippet(snippet) ?? MessageFormat.plain(FileCard.preview(walletPreview(SoulsCard.preview(snippet))))).replaceAll('\n', ' ');
+
+const _snippets = <String>[
+  'See you at seven',
+  'Loved “See you at seven”',
+  'Laughed at an image',
+  'Reacted 🎉 to “We won”',
+  'Removed a heart from “See you at seven”',
+  'Removed ❤️ from “See you at seven”',
+  '❤️ to “See you at seven”',
+  '👍 to an image',
+  '📎 plans.pdf · 2 MB',
+  'I sent you 5 MON',
+  'My wallet address is 0x1234',
+  'I sent you 3 souls',
+  'Look at https://example.com/a?b=c now',
+  'This is **bold** and _soft_ and `code`',
+  'A ||secret|| word',
+  '> quoted\nand an answer',
+  'one\ntwo\nthree',
+  '',
+  '   ',
+  'You: on my way',
+];
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late AppState app;
+  setUp(() {
+    app = classicListState();
+    ChatLinks.reset(app);
+    MergedChats.reset();
+    MergedChats.isFriend = (_) => false;
+    ListPhone([
+      ListPhone.conversation(1, '+15550000001', 'New plans', name: 'Riley', minutes: 2),
+      ListPhone.conversation(2, '+15550000002', 'Tea?', name: 'Jo', minutes: 3),
+      ListPhone.conversation(3, '+15550000003', 'On my way', name: 'Sam', minutes: 4),
+    ]).install();
+    addTearDown(() {
+      Inbox.instance = null;
+      ChatLinks.reset();
+      MergedChats.reset();
+    });
+  });
+
+  Future<void> open(WidgetTester tester, {bool shell = false}) async {
+    await pumpScreen(tester, await loadSheet(tester), shell ? const AppShell() : const ConversationsScreen(), app, size: Size(shell ? 1250 : 540, 970));
+    await settle(tester);
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  }
+
+  group('convlist2: a network that says something changed', () {
+    testWidgets('nothing the list draws changed: how often the list and its rows are built', (tester) async {
+      final net = _Net('signal', 'Signal', _chats('signal', 30))..listStore = app;
+      Inbox.instance = Inbox.of([net]);
+      await open(tester);
+      expect(find.text('Person 0'), findsOneWidget);
+      final shown = tester.widgetList(find.byType(InboxChatRow)).length;
+      expect(shown, greaterThan(5));
+
+      final told = await _built(tester, () async {
+        for (var i = 0; i < 20; i++) {
+          net.tell();
+          await _frame(tester);
+        }
+      });
+      // As a typing mark, a read receipt or a deleted message in one chat is said (InboxNetwork.notifyChat).
+      final chat = await _built(tester, () async {
+        for (var i = 0; i < 20; i++) {
+          net.notifyChat('c0');
+          await _frame(tester);
+        }
+      });
+      _perf('convlist2', 'builds of the list for 40 notifications of a network (30 chats) that change nothing it draws', told.screen + chat.screen, 'builds');
+      _perf('convlist2', 'rows of other networks\' chats built for those 40 notifications ($shown on the screen)', told.chatRows + chat.chatRows, 'row builds');
+      _perf('convlist2', 'conversation rows built for those 40 notifications', told.rows + chat.rows, 'row builds');
+      expect(find.text('Person 0'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('each thing the list draws of a network is drawn when it changes', (tester) async {
+      final net = _Net('signal', 'Signal', _chats('signal', 6))..listStore = app;
+      Inbox.instance = Inbox.of([net]);
+      await open(tester);
+      InboxChat rowOf(String title) => tester.widget<InboxChatRow>(find.widgetWithText(InboxChatRow, title)).chat;
+      ConversationRow drawn(String title) => tester.widget<ConversationRow>(find.widgetWithText(ConversationRow, title));
+      List<String> order() => [for (final r in tester.widgetList<InboxChatRow>(find.byType(InboxChatRow))) r.chat.id];
+
+      Future<int> after(void Function() change) async => (await _built(tester, () async {
+            change();
+            await _frame(tester);
+          }))
+              .screen;
+
+      // Its last words.
+      expect(await after(() => net.change('c1', (c) => c.copyWith(snippet: 'a new line'))), 1);
+      expect(find.text('a new line'), findsOneWidget);
+      // Unread.
+      expect(drawn('Person 2').conversation.unread, isFalse);
+      expect(await after(() => net.change('c2', (c) => c.copyWith(unread: 1))), 1);
+      expect(rowOf('Person 2').unread, 1);
+      expect(drawn('Person 2').conversation.unread, isTrue);
+      expect(await after(() => net.change('c2', (c) => c.copyWith(unread: 0))), 1);
+      expect(drawn('Person 2').conversation.unread, isFalse);
+      // Its name.
+      expect(await after(() => net.change('c3', (c) => c.copyWith(title: 'Renamed'))), 1);
+      expect(find.text('Renamed'), findsOneWidget);
+      expect(find.text('Person 3'), findsNothing);
+      // Its picture.
+      expect(await after(() => net.change('c4', (c) => c.copyWith(avatar: '/nowhere/face.png'))), 1);
+      expect(rowOf('Person 4').avatar, '/nowhere/face.png');
+      // Its time, and so its place.
+      expect(order().indexOf('c5'), greaterThan(order().indexOf('c0')));
+      expect(await after(() => net.change('c5', (c) => c.copyWith(date: _now.add(const Duration(minutes: 1))))), 1);
+      expect(order().indexOf('c5'), lessThan(order().indexOf('c0')));
+      // Whose its last words are.
+      expect(await after(() => net.change('c1', (c) => c.copyWith(lastFromMe: true))), 1);
+      expect(find.text('You: a new line'), findsOneWidget);
+      // Pinned on the network, and muted there.
+      expect(await after(() => net.change('c4', (c) => _with(c, pinned: true))), 1);
+      expect(order().first, 'c4');
+      expect(drawn('Person 4').conversation.pinned || rowOf('Person 4').pinned, isTrue);
+      expect(await after(() => net.change('c4', (c) => _with(c, muted: true))), 1);
+      expect(rowOf('Person 4').muted, isTrue);
+      // One more, and one fewer.
+      expect(await after(() {
+        net.held = [...net.held, InboxChat(network: 'signal', id: 'new', title: 'Newcomer', date: _now, snippet: 'hello')];
+        net.tell();
+      }), 1);
+      expect(find.text('Newcomer'), findsOneWidget);
+      expect(await after(() {
+        net.held = [for (final c in net.held) if (c.id != 'new') c];
+        net.tell();
+      }), 1);
+      expect(find.text('Newcomer'), findsNothing);
+      // Pinned and archived in Uplink's own lists for it.
+      expect(order().first, 'c4');
+      await net.pin('c0', true);
+      await _frame(tester);
+      expect(order().take(2).toSet(), {'c4', 'c0'});
+      await net.archive('c0', true);
+      await _frame(tester);
+      expect(find.text('Person 0'), findsNothing);
+      expect(find.byKey(const ValueKey('archived-row-count')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('archived-row-count'))).data, ' (1)');
+      await net.archive('c0', false);
+      await _frame(tester);
+      expect(find.text('Person 0'), findsOneWidget);
+      // Signed out: its chats go.
+      expect(await after(() {
+        net.now = InboxState.signedOut;
+        net.tell();
+      }), 1);
+      expect(find.byType(InboxChatRow), findsNothing);
+      expect(find.text('Riley'), findsOneWidget);
+      expect(await after(() {
+        net.now = InboxState.ready;
+        net.tell();
+      }), 1);
+      expect(find.text('Renamed'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('a stranger\'s chat that turns into a scam leaves Messages for Spam, and comes back', (tester) async {
+      const scam = 'I can help you invest in crypto with guaranteed profit, send USDT to my wallet';
+      final net = _Net('telegram', 'Telegram', [
+        InboxChat(network: 'telegram', id: 'x', title: 'Stranger', date: _ago(1), snippet: scam),
+        InboxChat(network: 'telegram', id: 'y', title: 'Friend', date: _ago(2), snippet: 'see you at seven'),
+      ])..listStore = app;
+      Inbox.instance = Inbox.of([net]);
+      await open(tester);
+      expect(find.text('Stranger'), findsOneWidget);
+      net.change('x', (c) => _with(c, stranger: true, cold: true));
+      await _frame(tester);
+      expect(find.text('Stranger'), findsNothing, reason: 'a stranger\'s scam is in Spam, which Messages hides');
+      expect(find.text('Friend'), findsOneWidget);
+      net.change('x', (c) => _with(c, stranger: false, cold: false));
+      await _frame(tester);
+      expect(find.text('Stranger'), findsOneWidget);
+      // What the network itself says of an account.
+      net.change('y', (c) => _with(c, flag: 'Telegram marks this account as a scam'));
+      await _frame(tester);
+      expect(find.text('Friend'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('the Messages ring counts a network\'s unread chat as it comes and goes', (tester) async {
+      final net = _Net('signal', 'Signal', _chats('signal', 6))..listStore = app;
+      Inbox.instance = Inbox.of([net]);
+      await open(tester, shell: true);
+      final shell = tester.state<AppShellState>(find.byType(AppShell));
+      expect(shell.messagesUnread.value, 0);
+      net.change('c2', (c) => c.copyWith(unread: 3));
+      await _frame(tester);
+      await _frame(tester);
+      expect(shell.messagesUnread.value, 1);
+      net.change('c4', (c) => c.copyWith(unread: 1));
+      await _frame(tester);
+      await _frame(tester);
+      expect(shell.messagesUnread.value, 2);
+      net.change('c2', (c) => c.copyWith(unread: 0));
+      net.change('c4', (c) => c.copyWith(unread: 0));
+      await _frame(tester);
+      await _frame(tester);
+      expect(shell.messagesUnread.value, 0);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  });
+
+  group('convlist5: one build of the list', () {
+    /// Two networks, 200 chats on one, and one person's chat on each linked as theirs.
+    (_Net, _Net) linked() {
+      final telegram = _Net('telegram', 'Telegram', [
+        InboxChat(network: 'telegram', id: 't-kev', title: 'Kevin Ortiz', date: _ago(5), snippet: 'see you there', unread: 1),
+        ..._chats('telegram', 199),
+      ])..listStore = app;
+      final discord = _Net('discord', 'Discord', [
+        InboxChat(network: 'discord', id: 'd-kev', title: 'kevo', date: _ago(6), snippet: 'gg', unread: 2),
+      ])..listStore = app;
+      Inbox.instance = Inbox.of([telegram, discord]);
+      ChatLinks.instance.link('telegram:t-kev', 'discord:d-kev');
+      return (telegram, discord);
+    }
+
+    testWidgets('how often the linked chats are walked and Messages\' unread chats counted', (tester) async {
+      linked();
+      await open(tester);
+      expect(find.text('Kevin Ortiz'), findsOneWidget);
+      expect(find.text('kevo'), findsNothing, reason: 'the two are one row');
+      final list = tester.element(find.byType(ConversationsScreen));
+      const builds = 10;
+      final walks = MergedChats.walks, counts = ConversationsScreen.unreadChatWalks;
+      for (var i = 0; i < builds; i++) {
+        list.markNeedsBuild();
+        await _frame(tester);
+      }
+      _perf('convlist5', 'walks of every linked person\'s chats (MergedChats._people) for one build of Messages', (MergedChats.walks - walks) / builds, 'walks per build');
+      _perf('convlist5', 'counts of the other networks\' unread chats (201 chats) for one build of Messages', (ConversationsScreen.unreadChatWalks - counts) / builds, 'walks per build');
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('the unread number follows what is read, archived and unlinked', (tester) async {
+      final (telegram, discord) = linked();
+      await open(tester, shell: true);
+      final shell = tester.state<AppShellState>(find.byType(AppShell));
+      // The window's empty pane names unread chats too (its TL;DR cards): the list's own rows alone.
+      Finder inList(String words) => find.descendant(of: find.byType(ConversationsScreen), matching: find.text(words));
+      Future<void> frames() async {
+        await _frame(tester);
+        await _frame(tester);
+      }
+
+      // The linked pair is one unread row.
+      expect(shell.messagesUnread.value, 1);
+      expect(ConversationsScreen.live!.unreadShown, 1);
+      telegram.change('c3', (c) => c.copyWith(unread: 4));
+      await frames();
+      expect(shell.messagesUnread.value, 2);
+      expect(ConversationsScreen.live!.unreadShown, 2);
+      // Archived here: out of Messages, and out of its count.
+      await telegram.archive('c3', true);
+      await frames();
+      expect(inList('Person 3'), findsNothing);
+      expect(shell.messagesUnread.value, 1);
+      // Apart again: two rows, each unread.
+      ChatLinks.instance.unlink('discord:d-kev');
+      await frames();
+      expect(inList('kevo'), findsOneWidget);
+      expect(inList('Kevin Ortiz'), findsOneWidget);
+      expect(shell.messagesUnread.value, 2);
+      expect(ConversationsScreen.live!.unreadShown, 2);
+      // And together again, one of them read.
+      ChatLinks.instance.link('telegram:t-kev', 'discord:d-kev');
+      discord.change('d-kev', (c) => c.copyWith(unread: 0));
+      await frames();
+      expect(inList('kevo'), findsNothing);
+      expect(shell.messagesUnread.value, 1);
+      telegram.change('t-kev', (c) => c.copyWith(unread: 0));
+      await frames();
+      expect(shell.messagesUnread.value, 0);
+      // Asked outside a build (the command palette, a menu), the count is worked out then, never kept from the last one.
+      telegram.held = [for (final c in telegram.held) c.id == 'c7' ? c.copyWith(unread: 1) : c];
+      telegram.stamp++;
+      expect(ConversationsScreen.live!.unreadShown, 1);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('a build of Messages with 2,000 chats, timed (indicative)', (tester) async {
+      final telegram = _Net('telegram', 'Telegram', [
+        InboxChat(network: 'telegram', id: 't-kev', title: 'Kevin Ortiz', date: _ago(5), snippet: 'see you there', unread: 1),
+        ..._chats('telegram', 1999),
+      ])..listStore = app;
+      final discord = _Net('discord', 'Discord', [InboxChat(network: 'discord', id: 'd-kev', title: 'kevo', date: _ago(6), snippet: 'gg', unread: 2)])..listStore = app;
+      Inbox.instance = Inbox.of([telegram, discord]);
+      ChatLinks.instance.link('telegram:t-kev', 'discord:d-kev');
+      await open(tester);
+      final list = tester.element(find.byType(ConversationsScreen));
+      final times = <int>[];
+      for (var i = 0; i < 50; i++) {
+        list.markNeedsBuild();
+        final watch = Stopwatch()..start();
+        await _frame(tester);
+        times.add(watch.elapsedMicroseconds);
+      }
+      times.sort();
+      _perf('convlist5', 'one build and frame of Messages with 2,000 chats and one linked pair, median of 50 (noisy timing)', times[times.length ~/ 2], 'µs');
+      await close(tester);
+    });
+  });
+
+  group('convlist8: a row\'s preview words', () {
+    test('how often a snippet is parsed for 1,000 askings over 20 snippets', () {
+      final before = reactionParses;
+      for (var i = 0; i < 1000; i++) {
+        _oldPreview(_snippets[i % _snippets.length]);
+      }
+      _perf('convlist8', 'parses of a snippet as a reaction for 1,000 previews over 20 snippets', reactionParses - before, 'parses');
+    });
+
+    testWidgets('how often a row\'s snippet is parsed as the pointer goes over it', (tester) async {
+      final sheet = await loadSheet(tester);
+      await pumpScreen(
+        tester,
+        sheet,
+        ListView(children: [
+          for (var i = 0; i < 20; i++)
+            ConversationRow(
+              key: ValueKey('row-$i'),
+              conversation: Conversation(id: i + 1, date: _ago(i), people: [Person(address: '+1555000${100 + i}', name: 'Person $i')], snippet: _snippets[i], unread: false, error: false, archived: false),
+              onPress: () {},
+              onLongPress: () {},
+            ),
+        ]),
+        app,
+      );
+      expect(find.text('Reacted 🎉 to “We won”'), findsOneWidget);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(1, 960));
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+      final before = reactionParses;
+      final on = tester.getCenter(find.byKey(const ValueKey('row-3')));
+      for (var i = 0; i < 10; i++) {
+        await mouse.moveTo(on);
+        await tester.pump(const Duration(milliseconds: 16));
+        await mouse.moveTo(const Offset(1, 960));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      _perf('convlist8', 'parses of a row\'s snippet for the pointer going over the row and off it 10 times', reactionParses - before, 'parses');
+      expect(find.text('Reacted 🎉 to “We won”'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+}

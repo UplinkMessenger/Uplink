@@ -198,9 +198,14 @@ class MergedChats extends InboxNetwork {
     );
   }
 
+  /// How many times every linked person's chats have been walked ([_people]): a test counts by it.
+  @visibleForTesting
+  static int walks = 0;
+
   /// Each person with two or more chats here, as a chat: those with any member not archived ([archived] false), or
   /// those with every member archived.
   List<InboxChat> _people({required bool archived}) {
+    walks++;
     final out = <InboxChat>[];
     for (final person in ChatLinks.instance.people.keys) {
       final members = membersOf(person);

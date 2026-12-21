@@ -126,6 +126,10 @@ class ConversationsScreen extends StatefulWidget {
   /// in the order shown, all of them, opening one, and Mark all as read. Null while there is none; never the
   /// Archived page.
   static ConversationList? live;
+
+  /// How many times the other networks' unread chats have been counted: a test counts by it.
+  @visibleForTesting
+  static int unreadChatWalks = 0;
   // The palette only observes this while open or running a saved rule.
   static final searchChanges = ValueNotifier<int>(0);
 
@@ -1281,6 +1285,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   /// The other networks' chats with unread messages that [section] holds; the archived ones on the Archived page.
   List<InboxChat> _unreadChats(String? section) {
+    ConversationsScreen.unreadChatWalks++;
     // One person's linked chats count once in Messages and the Archive, as their one row (lib/inbox/merged_chats.dart).
     final merged = MergedChats.instance;
     if (widget.archived) return [for (final n in [...Inbox.instance.ready, merged]) for (final c in n.archivedChats) if (c.unread > 0 && !merged.folds(c)) c];
