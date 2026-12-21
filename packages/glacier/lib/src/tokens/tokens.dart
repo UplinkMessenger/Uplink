@@ -1,4 +1,5 @@
 import 'package:flutter/animation.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/painting.dart';
 
 import 'css_value.dart';
@@ -48,6 +49,10 @@ class Tokens {
   }) : this._(sheet, null, Map.unmodifiable(attrs), const {}, env, reducedMotion, css, typography, attrs.keys.toSet(), const {}, root: true);
 
   Tokens._(this._sheet, this.parent, this.attrs, this.classes, this._env, this.reducedMotion, this.css, this.typography, Set<String> ownAttrs, Set<String> ownClasses, {required bool root}) {
+    assert(() {
+      if (!root) debugScopesMade++;
+      return true;
+    }());
     // The rules that declare something here, later ones over earlier (the sheet is in cascade order). A scope takes
     // only rules about its own classes and attributes, and inherits the rest; the root takes none that ask a class.
     for (final rule in _sheet.rules) {
@@ -59,6 +64,18 @@ class Tokens {
       _declared.addAll(rule.declarations);
     }
   }
+
+  /// Counted in a debug build only, for a test that measures (the app's test/perf_audit6_tokens_test.dart): the
+  /// scopes made by [child], each a pass over every rule of the sheet; the typed reads that built a string to look
+  /// their answer up by; the characters [resolve] tested for being part of a word; and the text styles [textAt] built.
+  @visibleForTesting
+  static int debugScopesMade = 0;
+  @visibleForTesting
+  static int debugKeysBuilt = 0;
+  @visibleForTesting
+  static int debugWordTests = 0;
+  @visibleForTesting
+  static int debugStylesBuilt = 0;
 
   final TokenSheet _sheet;
 
@@ -138,6 +155,10 @@ class Tokens {
     var i = 0;
     while (i < value.length) {
       final isVar = value.startsWith('var(', i), isEnv = value.startsWith('env(', i);
+      assert(() {
+        if (i > 0) debugWordTests++;
+        return true;
+      }());
       final wordBefore = i > 0 && RegExp(r'[\w-]').hasMatch(value[i - 1]);
       if ((!isVar && !isEnv) || wordBefore) {
         out.write(value[i]);
@@ -188,7 +209,13 @@ class Tokens {
   }
 
   /// A token's typed value, made once and kept for as long as these tokens stand.
-  T _cached<T>(String kind, String key, T Function() make) => (_typed['$kind $key'] ??= make()) as T;
+  T _cached<T>(String kind, String key, T Function() make) {
+    assert(() {
+      debugKeysBuilt++;
+      return true;
+    }());
+    return (_typed['$kind $key'] ??= make()) as T;
+  }
 
   // --- by name ---------------------------------------------------------------------------------------------------
 
@@ -336,6 +363,10 @@ class Tokens {
       // Under light words only: a dark word over a dark shadow is the same word, smudged.
       shadows: textShadows == null || (color ?? this.color('glacier-text')).computeLuminance() < 0.18 ? null : textShadows,
     );
+    assert(() {
+      debugStylesBuilt += height != null || px <= 0 ? 1 : 2;
+      return true;
+    }());
     // `line-height: normal` as a browser works it out (line_height.dart), which is not the face's own sum.
     return height != null || px <= 0 ? face : face.copyWith(height: normalLineHeight(face, dpr: css.lineDpr) / px);
   }

@@ -24,9 +24,20 @@ import 'skeleton.dart' show SkeletonPicture;
 /// The section colours of settings.css, one per person by their number, so a face keeps its colour everywhere.
 const _hues = ['blue', 'purple', 'coral', 'green', 'amber', 'indigo', 'orange', 'cyan', 'rose', 'mint', 'magenta', 'slate'];
 
+/// Counted in a debug build only, for a test that measures (test/perf_audit6_tokens_test.dart): how many times a
+/// colour's name and a face's letters were worked out from the words.
+@visibleForTesting
+int debugHuesWorked = 0;
+@visibleForTesting
+int debugInitialsWorked = 0;
+
 /// The colour's name for [address]: hashed from its last ten letters and digits, so a number written with or without
 /// its spaces or country code's punctuation gets the same one.
 String hueFor(String address) {
+  assert(() {
+    debugHuesWorked++;
+    return true;
+  }());
   final digits = address.replaceAll(RegExp(r'[^0-9a-zA-Z]'), '');
   final key = digits.length > 10 ? digits.substring(digits.length - 10) : digits;
   var h = 0;
@@ -39,6 +50,10 @@ String hueFor(String address) {
 /// Up to two capitals for a face: the first letters of the first and last words that start with a letter. Empty for
 /// a bare number, which gets the person icon.
 String initials(String label) {
+  assert(() {
+    debugInitialsWorked++;
+    return true;
+  }());
   final words = label.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty && RegExp(r'[A-Za-z]').hasMatch(w[0])).toList();
   if (words.isEmpty) return '';
   if (words.length == 1) return words[0][0].toUpperCase();

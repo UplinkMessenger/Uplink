@@ -1,0 +1,321 @@
+// The sixth performance audit, batch "tokens": what the design tokens (packages/glacier's Tokens and GlacierScope)
+// cost each face, file badge and token read, counted.
+//
+// Each measurement prints one line, `PERF|<finding>|<what>|<number>|<unit>`. The counts are exact (debug-only
+// counters in Tokens and avatar.dart, and Tokens.debugOnRead); the times are a median of several runs on whatever
+// machine this is and are printed only, never held to.
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/files/file_kinds.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart';
+import 'package:ghost_messaging/sms.dart' show Person;
+import 'package:ghost_messaging/ui/circles/new_circle.dart' show circleHueInk;
+import 'package:ghost_messaging/ui/common/avatar.dart';
+import 'package:ghost_messaging/ui/files_space/file_badge.dart';
+import 'package:glacier/glacier.dart';
+
+import 'support/list_harness.dart';
+
+void perf(String finding, String what, num number, String unit) {
+  // ignore: avoid_print
+  print('PERF|$finding|$what|$number|$unit');
+}
+
+/// The twelve colours a face can have (lib/ui/common/avatar.dart).
+const hues = ['blue', 'purple', 'coral', 'green', 'amber', 'indigo', 'orange', 'cyan', 'rose', 'mint', 'magenta', 'slate'];
+
+/// The two colours every face and badge asks its scope for (lib/kit/settings_kit.dart).
+const hueInk = 'var(--hue, var(--app-ink))';
+const hueWash = 'color-mix(in srgb, var(--hue, var(--app-ink)) 16%, transparent)';
+
+/// [n] people with numbers of their own and a name, no picture.
+List<Person> people(int n) => [for (var i = 0; i < n; i++) Person(address: '+1555${(1000000 + i * 7919).toString()}', name: 'Ada ${String.fromCharCode(65 + i % 26)}ell')];
+
+/// The theme over [child], as the app's root has it, and the tokens it made.
+Future<Tokens> pumpThemed(WidgetTester tester, TokenSheet sheet, Widget child, {String theme = 'dark'}) async {
+  late Tokens root;
+  await tester.pumpWidget(Directionality(
+    textDirection: TextDirection.ltr,
+    child: GlacierTheme(
+      sheet: sheet,
+      attrs: {'platform': 'desktop', 'theme': theme},
+      child: Builder(builder: (context) {
+        root = context.tokens;
+        return child;
+      }),
+    ),
+  ));
+  return root;
+}
+
+/// Everything in [children] mounted at once, as a list that has them all on the screen.
+Widget all(List<Widget> children) => SingleChildScrollView(child: Wrap(children: children));
+
+/// What mounting [faces] under a theme already built costs: scopes made, and expressions read rather than remembered.
+Future<({int scopes, int colors, int lens})> mountCost(WidgetTester tester, TokenSheet sheet, List<Widget> faces) async {
+  tester.view.physicalSize = const Size(1600, 1200);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await pumpThemed(tester, sheet, const SizedBox());
+  final reads = <String, int>{};
+  Tokens.debugOnRead = (kind) => reads[kind] = (reads[kind] ?? 0) + 1;
+  addTearDown(() => Tokens.debugOnRead = null);
+  final before = Tokens.debugScopesMade;
+  await pumpThemed(tester, sheet, all(faces));
+  Tokens.debugOnRead = null;
+  return (scopes: Tokens.debugScopesMade - before, colors: reads['color'] ?? 0, lens: reads['len'] ?? 0);
+}
+
+/// The middle of [runs] timings of [body], in microseconds.
+double medianMicros(void Function() body, {int runs = 9}) {
+  final times = <int>[];
+  for (var i = 0; i < runs; i++) {
+    final watch = Stopwatch()..start();
+    body();
+    times.add(watch.elapsedMicroseconds);
+  }
+  times.sort();
+  return times[times.length ~/ 2].toDouble();
+}
+
+/// The fill of a face's disc and the colour of its letters, as drawn.
+({Color? wash, Color? ink}) drawnFace(WidgetTester tester, Finder avatar) {
+  final box = tester.widget<Container>(find.descendant(of: avatar, matching: find.byType(Container)).first);
+  final letters = tester.widget<Text>(find.descendant(of: avatar, matching: find.byType(Text)).first);
+  return (wash: (box.decoration! as BoxDecoration).color, ink: letters.style!.color);
+}
+
+/// A colour's name for an address and a face's letters as they were worked out before they were remembered
+/// (lib/ui/common/avatar.dart at the audit's commit), to hold the remembered ones to.
+String hueForAsWritten(String address) {
+  final digits = address.replaceAll(RegExp(r'[^0-9a-zA-Z]'), '');
+  final key = digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+  var h = 0;
+  for (final c in key.codeUnits) {
+    h = (h * 31 + c) & 0x7fffffff;
+  }
+  return hues[h % hues.length];
+}
+
+String initialsAsWritten(String label) {
+  final words = label.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty && RegExp(r'[A-Za-z]').hasMatch(w[0])).toList();
+  if (words.isEmpty) return '';
+  if (words.length == 1) return words[0][0].toUpperCase();
+  return (words.first[0] + words.last[0]).toUpperCase();
+}
+
+/// `Tokens.resolve` as it was written at the audit's commit (a pattern tried before every character), over the
+/// public reads: what the quicker one must still answer, letter for letter.
+String resolveAsWritten(Tokens t, Map<String, String> env, String value) {
+  if (!value.contains('var(') && !value.contains('env(')) return value;
+  final out = StringBuffer();
+  var i = 0;
+  while (i < value.length) {
+    final isVar = value.startsWith('var(', i), isEnv = value.startsWith('env(', i);
+    final wordBefore = i > 0 && RegExp(r'[\w-]').hasMatch(value[i - 1]);
+    if ((!isVar && !isEnv) || wordBefore) {
+      out.write(value[i]);
+      i++;
+      continue;
+    }
+    var depth = 1, end = i + 4;
+    while (end < value.length && depth > 0) {
+      if (value[end] == '(') depth++;
+      if (value[end] == ')') depth--;
+      end++;
+    }
+    final inner = value.substring(i + 4, end - 1);
+    var comma = -1, d = 0;
+    for (var k = 0; k < inner.length && comma < 0; k++) {
+      if (inner[k] == '(') d++;
+      if (inner[k] == ')') d--;
+      if (inner[k] == ',' && d == 0) comma = k;
+    }
+    final name = (comma < 0 ? inner : inner.substring(0, comma)).trim();
+    final fallback = comma < 0 ? null : inner.substring(comma + 1).trim();
+    var found = isEnv ? env[name] : t.raw(name);
+    found ??= fallback == null ? null : resolveAsWritten(t, env, fallback);
+    out.write(found ?? '');
+    i = end;
+  }
+  return out.toString();
+}
+
+void main() {
+  // cosmetics4, convlist7, spaces26, lens-layout1: one finding reported four times. Every GlacierScope mounted, and
+  // every helper that asks for a hue's ink, made its own Tokens: a pass over every rule of the sheet, and nothing
+  // remembered from the last scope of the same colour.
+  group('a scope of the same colour as another', () {
+    testWidgets('cosmetics4: 60 faces mounted', (tester) async {
+      final sheet = await loadSheet(tester);
+      final cost = await mountCost(tester, sheet, [for (final p in people(60)) Avatar(people: [p], presence: false)]);
+      expect(find.byType(Avatar), findsNWidgets(60));
+      perf('cosmetics4', 'scopes made (each a pass over all ${sheet.rules.length} rules) to mount 60 faces', cost.scopes, 'Tokens');
+      perf('cosmetics4', 'colour expressions resolved and parsed to mount 60 faces', cost.colors, 'reads');
+    });
+
+    testWidgets('convlist7: 120 faces mounted', (tester) async {
+      final sheet = await loadSheet(tester);
+      final cost = await mountCost(tester, sheet, [for (final p in people(120)) Avatar(people: [p], presence: false, size: 32)]);
+      expect(find.byType(Avatar), findsNWidgets(120));
+      perf('convlist7', 'scopes made to mount 120 faces', cost.scopes, 'Tokens');
+      perf('convlist7', 'colour expressions resolved and parsed to mount 120 faces', cost.colors, 'reads');
+      perf('convlist7', 'length expressions worked out to mount 120 faces', cost.lens, 'reads');
+    });
+
+    testWidgets('spaces26: 200 file badges mounted', (tester) async {
+      final sheet = await loadSheet(tester);
+      const kinds = FileKind.values;
+      final cost = await mountCost(tester, sheet, [for (var i = 0; i < 200; i++) FileBadge(kind: kinds[i % kinds.length], size: 24)]);
+      expect(find.byType(FileBadge), findsNWidgets(200));
+      perf('spaces26', 'scopes made to mount 200 file badges of ${kinds.length} kinds', cost.scopes, 'Tokens');
+      perf('spaces26', 'colour expressions resolved and parsed to mount 200 file badges', cost.colors, 'reads');
+    });
+
+    testWidgets('lens-layout1: a hue\'s ink asked for at every build', (tester) async {
+      final sheet = await loadSheet(tester);
+      final root = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'});
+      // A row's name in its role's colour (lib/ui/circles/new_circle.dart), asked at each build of each row.
+      var before = Tokens.debugScopesMade;
+      for (var i = 0; i < 10000; i++) {
+        circleHueInk(root, 'blue');
+      }
+      perf('lens-layout1', 'scopes made by 10,000 asks for one hue\'s ink (circleHueInk)', Tokens.debugScopesMade - before, 'Tokens');
+
+      // 200 scopes over the twelve hues, each read for its two colours, as 200 faces are.
+      final fresh = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'});
+      var colors = 0;
+      Tokens.debugOnRead = (kind) => colors += kind == 'color' ? 1 : 0;
+      addTearDown(() => Tokens.debugOnRead = null);
+      before = Tokens.debugScopesMade;
+      for (var i = 0; i < 200; i++) {
+        final scope = fresh.child(attrs: {'hue': hues[i % hues.length]});
+        scope.colorOf(hueInk);
+        scope.colorOf(hueWash);
+      }
+      Tokens.debugOnRead = null;
+      perf('lens-layout1', 'scopes made for 200 hue scopes over 12 hues', Tokens.debugScopesMade - before, 'Tokens');
+      perf('lens-layout1', 'colour expressions resolved and parsed for 200 hue scopes over 12 hues', colors, 'reads');
+      perf('lens-layout1', 'an equal scope asked twice is the same Tokens', identical(fresh.child(attrs: {'hue': 'blue'}), fresh.child(attrs: {'hue': 'blue'})) ? 1 : 0, '1 = yes');
+
+      // A noisy timing, for scale only.
+      final micros = medianMicros(() {
+        for (var i = 0; i < 10000; i++) {
+          settingsHue(root.child(attrs: const {'hue': 'blue'}));
+        }
+      });
+      perf('lens-layout1', 'one ask for a hue\'s ink, median of 9 runs of 10,000 (noisy, debug VM)', (micros / 10000 * 1000).round(), 'ns');
+    });
+  });
+
+  // convlist7, its second half: a face works out its colour's name and its letters from the words at every build.
+  group('a face built again', () {
+    testWidgets('convlist7: 20 faces built 10 times over', (tester) async {
+      final sheet = await loadSheet(tester);
+      final crowd = people(20);
+      final again = ValueNotifier(0);
+      addTearDown(again.dispose);
+      await pumpThemed(
+        tester,
+        sheet,
+        ValueListenableBuilder<int>(
+          valueListenable: again,
+          // New widgets at each build, as a list's row makes its face again whenever the list is built.
+          builder: (context, n, _) => all([for (final p in crowd) Avatar(people: [p], presence: false)]),
+        ),
+      );
+      final hues = debugHuesWorked, letters = debugInitialsWorked;
+      for (var i = 0; i < 10; i++) {
+        again.value++;
+        await tester.pump();
+      }
+      perf('convlist7', 'colour names worked out from an address in 10 rebuilds of 20 faces', debugHuesWorked - hues, 'times');
+      perf('convlist7', 'letters worked out from a name in 10 rebuilds of 20 faces', debugInitialsWorked - letters, 'times');
+    });
+  });
+
+  // cosmetics6: every typed read builds a string to look its answer up by, and every text style is built twice.
+  group('a token read by name, and a text style', () {
+    testWidgets('cosmetics6: reads by name', (tester) async {
+      final sheet = await loadSheet(tester);
+      final t = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'});
+      // Warm: each answer is already kept.
+      t.color('app-ink');
+      t.len('glacier-space-3');
+      t.oklch('app-ink');
+      t.duration('glacier-duration-fast');
+      t.curve('glacier-ease-out');
+      final before = Tokens.debugKeysBuilt;
+      for (var i = 0; i < 2000; i++) {
+        t.color('app-ink');
+        t.len('glacier-space-3');
+        t.oklch('app-ink');
+        t.duration('glacier-duration-fast');
+        t.curve('glacier-ease-out');
+      }
+      perf('cosmetics6', 'strings built to look up 10,000 kept reads (colour, length, oklch, time, curve)', Tokens.debugKeysBuilt - before, 'strings');
+
+      final color = medianMicros(() {
+        for (var i = 0; i < 200000; i++) {
+          t.color('app-ink');
+        }
+      });
+      final space = medianMicros(() {
+        for (var i = 0; i < 200000; i++) {
+          t.space(3);
+        }
+      });
+      perf('cosmetics6', 'one kept t.color(name), median of 9 runs of 200,000 (noisy, debug VM)', (color / 200000 * 1000).round(), 'ns');
+      perf('cosmetics6', 'one kept t.space(3), median of 9 runs of 200,000 (noisy, debug VM)', (space / 200000 * 1000).round(), 'ns');
+    });
+
+    testWidgets('cosmetics6: text styles', (tester) async {
+      final sheet = await loadSheet(tester);
+      final t = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'});
+      pageText(t, 14, weight: 'semibold');
+      final before = Tokens.debugStylesBuilt;
+      for (var i = 0; i < 1000; i++) {
+        pageText(t, 14, weight: 'semibold');
+      }
+      perf('cosmetics6', 'TextStyles built by 1,000 asks for one text style (pageText)', Tokens.debugStylesBuilt - before, 'TextStyles');
+      perf('cosmetics6', 'the same text style asked twice is the same object', identical(pageText(t, 14), pageText(t, 14)) ? 1 : 0, '1 = yes');
+      final micros = medianMicros(() {
+        for (var i = 0; i < 20000; i++) {
+          pageText(t, 14, weight: 'semibold');
+        }
+      });
+      perf('cosmetics6', 'one pageText(t, 14, semibold), median of 9 runs of 20,000 (noisy, debug VM)', (micros / 20000 * 1000).round(), 'ns');
+    });
+  });
+
+  // lens-layout1, its second half: resolving an expression tries a pattern before every character of it.
+  group('an expression resolved', () {
+    testWidgets('lens-layout1: characters tested for being part of a word', (tester) async {
+      final sheet = await loadSheet(tester);
+      final t = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'}).child(attrs: const {'hue': 'blue'});
+      final before = Tokens.debugWordTests;
+      for (var i = 0; i < 1000; i++) {
+        t.resolve(hueWash);
+      }
+      perf('lens-layout1', 'characters tested against a pattern in 1,000 resolves of a face\'s wash (${hueWash.length} characters)', Tokens.debugWordTests - before, 'tests');
+      final micros = medianMicros(() {
+        for (var i = 0; i < 20000; i++) {
+          t.resolve(hueWash);
+        }
+      });
+      perf('lens-layout1', 'one resolve of a face\'s wash, median of 9 runs of 20,000 (noisy, debug VM)', (micros / 20000 * 1000).round(), 'ns');
+    });
+  });
+
+  // Kept in step with lib: the helpers above the tests must be what the app's own were.
+  test('the references this file measures against are the app\'s own answers', () {
+    for (final p in people(200)) {
+      expect(hueFor(p.address), hueForAsWritten(p.address));
+      expect(initials(p.label), initialsAsWritten(p.label));
+    }
+    final t = Tokens.root(TokenSheet.parse(':root { --a: 1px; --b: var(--a) var(--none, 2px); }'), env: const {'inset': '4px'});
+    for (final value in ['calc(var(--a) * 2)', 'var(--b)', 'env(inset, 0px) var(--none)', 'myvar(--a) -env(inset)']) {
+      expect(t.resolve(value), resolveAsWritten(t, const {'inset': '4px'}, value));
+    }
+  });
+}
