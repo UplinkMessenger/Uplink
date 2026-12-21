@@ -9,6 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/workspace_layout.dart';
+import 'package:ghost_messaging/keys.dart' show KeyCommand;
 import 'package:ghost_messaging/ui/command_palette/command_palette.dart' show CommandPalette;
 import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
 import 'package:ghost_messaging/ui/workspace/arrange_channels.dart';
@@ -215,6 +216,7 @@ void main() {
     await ui.pumpScreen(tester, h.sheet, const AppShell(), AppState(), size: SpaceHarness.computer, platform: 'desktop');
     final shell = AppShellState.live!;
     shell.openWorkspace(n, n.workspaces.single, bare: true);
+    await tester.pump();
     await tester.runAsync(settle);
     await ui.settle(tester);
     expect(shell.workspaceUnread, 2);
@@ -227,6 +229,99 @@ void main() {
     expect(shell.workspaceUnread, 0);
     expect(wire.asked.where((r) => r['op'] == 'read').map((r) => r['to']), unorderedEquals(['T1-C1', 'T1-C2']));
     expect(phone.asked, isNot(contains('markRead 1')));
+    expect(phone.conversations.single['unread'], isTrue);
+    n.flush();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a clear Slack workspace disables Mark all read even while Messages behind it has an unread conversation', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, wire) = await started(tester, slack, 'slack');
+    addTearDown(n.dispose);
+    final phone = ui.ListPhone([ui.ListPhone.conversation(42, '+15550142', 'Still unread', name: 'Quinn', unread: true)])..install();
+    await ui.pumpScreen(tester, h.sheet, const AppShell(), AppState(), size: SpaceHarness.computer, platform: 'desktop');
+    final shell = AppShellState.live!;
+    final team = n.workspaces.single;
+    shell.openWorkspace(n, team, bare: true);
+    await tester.pump();
+    await tester.runAsync(settle);
+    await ui.settle(tester);
+    expect(find.text('daily'), findsOneWidget);
+    expect(shell.workspaceUnread, 0);
+
+    Future<void> checkCommand({required bool enabled, String? detail}) async {
+      shell.quickSwitch();
+      await ui.settle(tester);
+      final command = CommandPalette.live!.rows.singleWhere((row) => row.id == 'do:mark-read').command;
+      expect(command.disabled, !enabled);
+      expect(command.detail, detail);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await ui.settle(tester);
+      expect(shell.paletteOpen, isFalse);
+    }
+
+    await checkCommand(enabled: false);
+    // The shortcut can still be invoked independently of the disabled row.
+    expect(shell.runCommand(KeyCommand.markRead), isTrue);
+    await ui.settle(tester);
+    expect(wire.ops, isNot(contains('read')));
+    expect(phone.asked, isNot(contains('markRead 42')));
+    expect(phone.conversations.single['unread'], isTrue);
+
+    shell.closeWorkspace(team.key);
+    await ui.settle(tester);
+    expect(shell.workspaceUnread, isNull);
+    await checkCommand(enabled: true, detail: '1 unread');
+    expect(phone.conversations.single['unread'], isTrue);
+    n.flush();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Slack channel and workspace menus clear different selections and leave a second team untouched', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, wire) = await started(tester, (r) => switch (r['op']) {
+      'workspaces' => [
+        for (final id in ['T1', 'T2']) {'id': id, 'name': 'Team $id', 'me': 'U1', 'connected': true},
+      ],
+      'channels' => [
+        {'id': 'T1-C1', 'name': 'daily', 'member': true, 'unread': 4, 'mentions': 2},
+        {'id': 'T1-C2', 'name': 'notes', 'member': true, 'unread': 1},
+      ],
+      _ => null,
+    }, 'slack');
+    addTearDown(n.dispose);
+    await ui.pumpScreen(tester, h.sheet, WorkspaceScreen(network: n, workspace: 'T1'), AppState());
+    await tester.runAsync(() async {
+      wire.event({'ev': 'chat', 'id': 'T1-D1', 'team': 'T1', 'kind': 'dm', 'title': 'Sam', 'unread': 3});
+      wire.event({'ev': 'chat', 'id': 'T2-D1', 'team': 'T2', 'kind': 'dm', 'title': 'Lee', 'unread': 5});
+      await settle();
+    });
+    await tester.pumpAndSettle();
+    expect(n.unreadInWorkspace('T1'), unorderedEquals(['T1-C1', 'T1-C2', 'T1-D1']));
+    final channel = find.byKey(const ValueKey('workspace-chat-T1-C1'));
+    await tester.longPress(channel);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark as read'));
+    await tester.pumpAndSettle();
+    final reads = wire.asked.where((r) => r['op'] == 'read').map((r) => r['to']);
+    expect(reads, ['T1-C1']);
+    expect(n.channelOf('T1-C1')?.unread, 0);
+    expect(n.channelOf('T1-C1')?.mentions, 0);
+    expect(n.unreadInWorkspace('T1'), unorderedEquals(['T1-C2', 'T1-D1']));
+    await tester.longPress(channel);
+    await tester.pumpAndSettle();
+    expect(find.text('Members'), findsOneWidget);
+    expect(find.text('Mark as read'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('workspace-title')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark all as read'));
+    await tester.pumpAndSettle();
+    expect(reads, unorderedEquals(['T1-C1', 'T1-C2', 'T1-D1']));
+    expect(n.unreadInWorkspace('T1'), isEmpty);
+    expect(n.chatById('T2-D1')?.unread, 5);
     n.flush();
     await tester.pumpWidget(const SizedBox.shrink());
   });

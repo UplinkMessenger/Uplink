@@ -8,10 +8,12 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/received_file.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/chat_text_file.dart';
 import 'package:ghost_messaging/ui/media_menu.dart';
 import 'package:ghost_messaging/ui/picture_overlay.dart';
 import 'package:ghost_messaging/ui/received_file_ui.dart';
 import 'package:ghost_messaging/ui/text_attachment.dart';
+import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
 import 'support/chat_saves.dart';
 import 'support/list_harness.dart';
@@ -90,8 +92,8 @@ void main() {
     expect(saves.files.single.readAsBytesSync(), bytes);
     await close(t);
   });
-  testWidgets('A refused text attachment save reports the problem without losing the cached copy', (t) async {
-    const attachment = Attachment(id: 122, type: 'text/plain', name: 'Minutes.txt');
+  testWidgets('A refused PDF attachment save reports the problem without losing the cached copy', (t) async {
+    const attachment = Attachment(id: 122, type: 'application/pdf', name: 'Minutes.pdf');
     await open(
       t,
       (_) => TextAttachmentPill(
@@ -102,12 +104,79 @@ void main() {
         read: (_) async => Uint8List.fromList('meeting'.codeUnits),
       ),
     );
+    expect(find.byType(ChatTextFile), findsNothing);
+    expect(marked, isEmpty);
     saves.reject = true;
-    await select(t, 'Minutes.txt');
+    await select(t, 'Minutes.pdf');
     await select(t, 'Save');
     await waitForSave(t, find.text("Couldn't save the file"));
     expect(marked, hasLength(1));
     expect(File(marked.single).readAsStringSync(), 'meeting');
+    expect(saves.files, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('A plain text attachment previews from the phone and its file menu saves the same copy', (t) async {
+    const part = Attachment(id: 123, type: 'text/plain; charset=utf-8', name: '../../Minutes');
+    const words = 'Meet at the north gate\nBring a map';
+    final reads = <int>[];
+    await open(
+      t,
+      (_) => TextAttachmentPill(
+        attachment: part,
+        ground: const Color(0xffeeeeee),
+        ink: const Color(0xff222222),
+        folder: saves.root,
+        read: (id) async {
+          reads.add(id);
+          return Uint8List.fromList(words.codeUnits);
+        },
+      ),
+    );
+    await waitForSave(t, find.text(words));
+    final card = t.widget<ChatTextFile>(find.byKey(const ValueKey('text-file-123')));
+    expect(card.kind, ChatTextKind.text);
+    expect(card.onDevice, isTrue);
+    expect(card.name, 'Minutes.txt');
+    expect(find.textContaining('../'), findsNothing);
+    expect(reads, [part.id]);
+    expect(saves.files, isEmpty);
+    await secondary(t, find.text('Minutes.txt'));
+    await select(t, 'Save');
+    await waitForSave(t, find.textContaining('Saved to'));
+    expect(saves.files.single.uri.pathSegments.last, 'Minutes.txt');
+    expect(saves.files.single.readAsStringSync(), words);
+    expect(marked, hasLength(1));
+    expect(reads, [part.id]);
+    await close(t);
+  });
+
+  testWidgets('An unnamed Markdown part opens all of the original text from its shortened preview', (t) async {
+    final source = '# Schedule\n\n${'Session\n' * 20}Closing remarks';
+    var reads = 0;
+    await open(
+      t,
+      (_) => TextAttachmentPill(
+        attachment: const Attachment(id: 124, type: 'text/x-markdown; charset=utf-8'),
+        ground: const Color(0xffeeeeee),
+        ink: const Color(0xff222222),
+        folder: saves.root,
+        read: (id) async {
+          reads++;
+          return Uint8List.fromList(source.codeUnits);
+        },
+      ),
+    );
+    final view = find.byType(MarkdownView);
+    await waitForSave(t, view);
+    final preview = t.widget<MarkdownView>(view);
+    expect(preview.peek, isTrue);
+    expect(preview.markdown, isNot(contains('Closing remarks')));
+    await select(t, 'Markdown.md');
+    final full = find.byWidgetPredicate((w) => w is MarkdownView && !w.peek);
+    await waitForSave(t, full);
+    expect(t.widget<MarkdownView>(full).markdown, source);
+    expect(reads, 1);
     expect(saves.files, isEmpty);
     await close(t);
   });

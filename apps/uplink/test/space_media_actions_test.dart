@@ -1,13 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/stickers.dart';
+import 'package:ghost_messaging/ui/chat_text_file.dart';
 import 'package:ghost_messaging/ui/files_space/file_badge.dart';
 import 'package:ghost_messaging/ui/files_space/file_preview.dart';
 import 'package:ghost_messaging/ui/photo_stack.dart';
@@ -69,6 +72,114 @@ void main() {
     await tester.tap(target, buttons: kSecondaryButton);
     await settle(tester);
   }
+
+  String heldText(String text) {
+    final sink = HeldFiles.sink()..add(utf8.encode(text));
+    final path = sink.finish('text/plain');
+    addTearDown(() => HeldFiles.release(path));
+    return path;
+  }
+
+  testWidgets('a late space download cannot replace a newer attachment with the same filename', (tester) async {
+    store.browser = true;
+    final first = file('plan.txt'), second = file('plan.txt');
+    final selected = ValueNotifier(first);
+    addTearDown(selected.dispose);
+    await show(tester, ValueListenableBuilder<SpaceFile>(valueListenable: selected, builder: (_, f, _) => received([f])));
+    expect(store.pending.keys, [first.id]);
+    selected.value = second;
+    await settle(tester);
+    expect(store.pending.keys, [first.id, second.id]);
+    store.pending[second.id]!.complete(heldText('New departure · 5 PM'));
+    await settle(tester);
+    store.pending[first.id]!.complete(heldText('Old departure · 4 PM'));
+    await settle(tester);
+    expect(find.text('Old departure · 4 PM'), findsNothing);
+    expect(find.text('New departure · 5 PM'), findsOneWidget);
+    final card = tester.widget<ChatTextFile>(find.byType(ChatTextFile));
+    expect(card.kind, ChatTextKind.text);
+    expect(card.received, isTrue);
+    expect(card.held, isTrue);
+    expect(card.size, second.size);
+    expect(tester.getSize(find.byType(ChatTextFile)).width, lessThanOrEqualTo(320));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opening an unknown-size text file downloads only that file and leaves the PDF as a chip', (tester) async {
+    store.browser = true;
+    final note = file('route.txt', size: 0), pdf = file('directions.pdf');
+    await show(tester, received([pdf, note]));
+    expect(find.byType(ChatTextFile), findsOneWidget);
+    expect(find.byType(FileBadge), findsOneWidget);
+    expect(find.text(pdf.name), findsOneWidget);
+    expect(store.pending, isEmpty);
+    await tester.tap(find.text(note.name));
+    await settle(tester);
+    expect(store.pending.keys, [note.id]);
+    store.pending[note.id]!.complete(heldText('Take the east path'));
+    await settle(tester);
+    expect(find.text('Take the east path'), findsOneWidget);
+    expect(find.byType(FilePreviewScreen), findsNothing);
+    Navigator.of(tester.element(find.text('Take the east path'))).pop();
+    await settle(tester);
+    expect(find.text(pdf.name), findsOneWidget);
+    expect(store.pending.keys, [note.id]);
+  });
+
+  testWidgets('a sent CSV uses its local copy and the attachment menu copies only the filename', (tester) async {
+    store.browser = true;
+    final table = file('routes.csv', size: 400000);
+    const words = 'Name,Platform\nLocal,3';
+    store.local[table.id] = heldText(words);
+    await show(
+      tester,
+      SpaceChatFiles(
+        channel: channel,
+        message: message([table]),
+        maxWidth: 240,
+        ground: ground,
+        ink: ink,
+        mine: true,
+        store: store,
+      ),
+    );
+    final card = tester.widget<ChatTextFile>(find.byType(ChatTextFile));
+    expect(card.received, isFalse);
+    expect(card.kind, ChatTextKind.code);
+    expect(find.text(words), findsOneWidget);
+    final copied = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add(call.arguments['text'] as String);
+      return null;
+    });
+    await secondary(tester, find.text(table.name));
+    await tester.tap(find.text('Copy file name'));
+    await settle(tester);
+    expect(copied, [table.name]);
+    expect(store.pending, isEmpty);
+    expect(find.text(words), findsOneWidget);
+  });
+
+  testWidgets('the voice flag takes precedence over a misleading text filename', (tester) async {
+    final clip = file('caption.txt');
+    await show(
+      tester,
+      SpaceChatFiles(
+        channel: channel,
+        message: HangoutMessage(id: 'clip', from: 'a', name: 'Maya', text: '', at: 0, files: [clip], voice: true),
+        maxWidth: 320,
+        ground: ground,
+        ink: ink,
+        store: store,
+      ),
+    );
+    expect(find.byType(ChatTextFile), findsNothing);
+    expect(find.text('Voice message'), findsOneWidget);
+    await secondary(tester, find.text('Voice message'));
+    expect(find.text('Play'), findsOneWidget);
+    expect(store.pending, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('updating a picture ignores late data and only auto-fetches within the size limit', (tester) async {
     final previous = file('previous.png'),

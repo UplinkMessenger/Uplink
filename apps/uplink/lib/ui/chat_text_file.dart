@@ -110,14 +110,30 @@ class ChatTextFile extends StatefulWidget {
   final int size;
   final bool received, held, onDevice;
 
+  // Opening a chat must not start a large or unbounded download.
+  bool get _canPreview => local != null || onDevice || (size > 0 && size <= 256 * 1024);
+
   @override
   State<ChatTextFile> createState() => _ChatTextFileState();
 }
 
 class _ChatTextFileState extends State<ChatTextFile> {
   Future<String?>? _fetch;
-  late final Future<String?> _preview = _peek();
+  Future<String?>? _preview;
   bool _busy = false;
+
+  @override
+  void didUpdateWidget(ChatTextFile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The same attachment can acquire a local copy after the first preview
+    // failed. Ignore the resolve closure since callers recreate it on rebuild.
+    if (oldWidget.local != widget.local || oldWidget.held != widget.held || oldWidget.name != widget.name) {
+      _fetch = null;
+      _preview = null;
+    } else if (oldWidget._canPreview != widget._canPreview) {
+      _preview = null;
+    }
+  }
 
   Future<String?> _path() async {
     if (widget.local case final path?) return path;
@@ -132,8 +148,7 @@ class _ChatTextFileState extends State<ChatTextFile> {
   }
 
   Future<String?> _peek() async {
-    // Opening a chat must not start a large or unbounded download.
-    if (widget.local == null && !widget.onDevice && (widget.size <= 0 || widget.size > 256 * 1024)) return null;
+    if (!widget._canPreview) return null;
     await Future<void>.microtask(() {});
     if (!mounted) return null;
     final path = await _path();
@@ -146,8 +161,10 @@ class _ChatTextFileState extends State<ChatTextFile> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final path = await _path();
-      if (!mounted) return;
+      final source = widget;
+      final resolved = await _path();
+      if (!mounted || source.name != widget.name || source.held != widget.held) return;
+      final path = widget.local ?? resolved;
       if (path == null) return toast(context, 'File unavailable'.t);
       final file = widget;
       if (download) {
@@ -183,9 +200,9 @@ class _ChatTextFileState extends State<ChatTextFile> {
         children: [
           if (!Boned.within(context))
             FutureBuilder<String?>(
-              future: _preview,
+              future: _preview ??= _peek(),
               builder: (context, snapshot) {
-                final text = snapshot.data;
+                final text = snapshot.connectionState == ConnectionState.done ? snapshot.data : null;
                 if (text == null || text.isEmpty) return const SizedBox.shrink();
                 return GlacierPressable(
                   semanticLabel: 'Open $name',
@@ -311,7 +328,13 @@ class _ChatTextPageState extends State<_ChatTextPage> {
           IconTap(
             icon: Lucide.share2,
             label: 'Share',
-            onPressed: () => FilePlatform.share(widget.path, name, f.mime ?? FileKind.mimeOf(name)),
+            onPressed: () async {
+              try {
+                await FilePlatform.share(widget.path, name, f.mime ?? FileKind.mimeOf(name));
+              } catch (_) {
+                if (mounted) toast(context, "Couldn't share the file".t);
+              }
+            },
           ),
       ],
       body: Align(
