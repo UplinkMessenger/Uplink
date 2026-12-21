@@ -4,6 +4,10 @@
 // Each measurement prints one line, `PERF|<finding>|<what>|<number>|<unit>`. The counts are exact (debug-only
 // counters in Tokens and avatar.dart, and Tokens.debugOnRead); the times are a median of several runs on whatever
 // machine this is and are printed only, never held to.
+import 'dart:io';
+
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/file_kinds.dart';
@@ -555,14 +559,162 @@ void main() {
       for (var i = 0; i < 1000; i++) {
         pageText(t, 14, weight: 'semibold');
       }
-      perf('cosmetics6', 'TextStyles built by 1,000 asks for one text style (pageText)', Tokens.debugStylesBuilt - before, 'TextStyles');
+      final built = Tokens.debugStylesBuilt - before;
+      perf('cosmetics6', 'TextStyles built by 1,000 asks for one text style (pageText)', built, 'TextStyles');
       perf('cosmetics6', 'the same text style asked twice is the same object', identical(pageText(t, 14), pageText(t, 14)) ? 1 : 0, '1 = yes');
+      // Two for each ask while none was kept (the face, then the face with its line), and never the same object.
+      expect(built, 0);
+      expect(pageText(t, 14), same(pageText(t, 14)));
       final micros = medianMicros(() {
         for (var i = 0; i < 20000; i++) {
           pageText(t, 14, weight: 'semibold');
         }
       });
       perf('cosmetics6', 'one pageText(t, 14, semibold), median of 9 runs of 20,000 (noisy, debug VM)', (micros / 20000 * 1000).round(), 'ns');
+    });
+  });
+
+  // cosmetics6, its second half, held to what it answered: a kept style is the style that would have been built.
+  group('a kept text style is the one asked for', () {
+    /// Tokens made alone from what [t] was made from, with no style kept.
+    Tokens alone(Tokens t) => Tokens.root(t.sheet, attrs: t.attrs, reducedMotion: t.reducedMotion, css: t.css, typography: t.typography);
+    const typography = GlacierTypography(features: [FontFeature('cv11')], fallbacks: {'Inter Variable': ['Inter Greek', 'Ghost Emoji']});
+
+    testWidgets('whatever is asked differently is a different style, each as it was built before any were kept', (tester) async {
+      final sheet = await loadSheet(tester);
+      final t = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'}, css: const CssContext(dpr: 2), typography: typography);
+      const red = Color(0xFFFF0000);
+      var asked = 0;
+      final styles = <TextStyle>{};
+      // Twice over: the second pass is answered from what the first kept.
+      for (var pass = 0; pass < 2; pass++) {
+        final askings = [
+          for (final px in [11.0, 14.0, 14.5, 0.0])
+            for (final weight in ['regular', 'semibold'])
+              for (final mono in [false, true])
+                for (final color in [null, red, red.withValues(alpha: 0.5), const Color(0xFF101010)])
+                  for (final height in [null, 1.2])
+                    for (final tracking in [0.0, 0.5])
+                      for (final inherit in [false, true]) (px: px, weight: weight, mono: mono, color: color, height: height, tracking: tracking, inherit: inherit),
+        ];
+        for (final a in askings) {
+          final style = t.textAt(a.px, weight: a.weight, mono: a.mono, color: a.color, height: a.height, tracking: a.tracking, inherit: a.inherit);
+          final built = alone(t).textAt(a.px, weight: a.weight, mono: a.mono, color: a.color, height: a.height, tracking: a.tracking, inherit: a.inherit);
+          expect(style, built, reason: '$a');
+          expect(style.fontSize, a.px);
+          expect(style.fontWeight, t.weight(a.weight));
+          expect(style.fontFamily, a.mono ? 'JetBrains Mono Variable' : 'Inter Variable');
+          expect(style.color, a.color ?? t.color('glacier-text'));
+          if (a.height != null) expect(style.height, a.height);
+          expect(style.letterSpacing, a.tracking);
+          expect(style.inherit, a.inherit);
+          styles.add(style);
+          asked++;
+        }
+      }
+      // Every asking its own style, the second pass's the first's.
+      expect(styles.length, asked ~/ 2);
+      // pageText is textAt, and the kit's own scale goes the same way.
+      expect(pageText(t, 14, weight: 'semibold', color: red, height: 1.2, tracking: 0.5, mono: true), same(t.textAt(14, weight: 'semibold', mono: true, color: red, height: 1.2, tracking: 0.5)));
+      expect(t.text('md', weight: 'medium'), alone(t).text('md', weight: 'medium'));
+      expect(t.text('md', weight: 'medium'), same(t.text('md', weight: 'medium')));
+      expect(t.text('md').inherit, isTrue);
+      // A weight the sheet does not have is an error each time, with nothing kept for it.
+      expect(() => t.textAt(14, weight: 'nonesuch'), throwsA(isA<CssFormatException>()));
+      expect(() => t.textAt(14, weight: 'nonesuch'), throwsA(isA<CssFormatException>()));
+    });
+
+    testWidgets('other tokens have other styles: a theme, a scope, a density of pixels', (tester) async {
+      final sheet = await loadSheet(tester);
+      final dark = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'});
+      final light = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'light'});
+      expect(pageText(dark, 14).color, dark.color('glacier-text'));
+      expect(pageText(light, 14).color, light.color('glacier-text'));
+      expect(pageText(light, 14).color, isNot(pageText(dark, 14).color));
+      final inverse = dark.child(classes: {'app-inverse'});
+      expect(pageText(inverse, 14), alone(dark).child(classes: {'app-inverse'}).textAt(14));
+      expect(pageText(inverse, 14).color, inverse.color('glacier-text'));
+      // A line of `normal` is rounded in device pixels: the same asking of tokens at another ratio is another line.
+      final phone = Tokens.root(sheet, attrs: const {'platform': 'mobile', 'theme': 'dark'}, css: const CssContext(dpr: 2.625));
+      expect(pageText(phone, 16.26), alone(phone).textAt(16.26));
+      expect(pageText(phone, 16.26).height! * 16.26, closeTo(normalLineHeight(pageText(phone, 16.26), dpr: 2.625), 1e-9));
+    });
+
+    testWidgets('no more are kept than a few hundred, whatever sizes a caller works out', (tester) async {
+      final sheet = await loadSheet(tester);
+      final t = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'});
+      final first = pageText(t, 14);
+      for (var i = 0; i < 600; i++) {
+        expect(pageText(t, 10 + i / 100).fontSize, 10 + i / 100);
+      }
+      final again = pageText(t, 14);
+      expect(again, isNot(same(first)));
+      expect(again, first);
+      expect(pageText(t, 14), same(again));
+    });
+
+    testWidgets('words drawn with a style are drawn anew when what is asked changes', (tester) async {
+      final sheet = await loadSheet(tester);
+      final size = ValueNotifier(14.0);
+      final ink = ValueNotifier<Color?>(null);
+      addTearDown(size.dispose);
+      addTearDown(ink.dispose);
+      Future<Tokens> pump(String theme) => pumpThemed(
+            tester,
+            sheet,
+            ListenableBuilder(
+              listenable: Listenable.merge([size, ink]),
+              builder: (context, _) => Center(child: Text('words', style: pageText(context.tokens, size.value, color: ink.value))),
+            ),
+            theme: theme,
+          );
+      TextStyle drawn() => tester.renderObject<RenderParagraph>(find.byType(RichText)).text.style!;
+      final dark = await pump('dark');
+      expect(drawn().fontSize, 14);
+      expect(drawn().color, dark.color('glacier-text'));
+      size.value = 18;
+      await tester.pump();
+      expect(drawn().fontSize, 18);
+      ink.value = const Color(0xFF00FF00);
+      await tester.pump();
+      expect(drawn().color, const Color(0xFF00FF00));
+      ink.value = null;
+      size.value = 14;
+      await tester.pump();
+      expect(drawn().fontSize, 14);
+      expect(drawn().color, dark.color('glacier-text'));
+      final light = await pump('light');
+      expect(drawn().color, light.color('glacier-text'));
+      expect(drawn().color, isNot(dark.color('glacier-text')));
+    });
+
+    // Last of the file: the font it brings stays for whatever runs after it.
+    testWidgets('a font that arrives is measured anew: no style keeps the line of the face that stood in for it', (tester) async {
+      // A face nothing has loaded yet, asked for by a sheet of this test's own over the kit's.
+      final arimo = Tokens.root(TokenSheet.parse("${File('../../packages/glacier/assets/css/tokens.css').readAsStringSync()} :root { --glacier-font-sans: 'Audit Six Arimo', sans-serif; }"));
+      expect(arimo.families('glacier-font-sans'), ['Audit Six Arimo']);
+      final before = pageText(arimo, 16);
+      final fixed = pageText(arimo, 16, height: 1.5);
+      expect(pageText(arimo, 16), same(before));
+      final under = normalLineGeneration;
+      await tester.runAsync(() async {
+        final bytes = await File('assets/fonts/ArimoVariable.ttf').readAsBytes();
+        await (FontLoader('Audit Six Arimo')..addFont(Future.value(ByteData.view(bytes.buffer)))).load();
+        // The engine says so in a message of its own, a moment after the font is in.
+        for (var i = 0; i < 100 && normalLineGeneration == under; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(normalLineGeneration, greaterThan(under), reason: 'the faces\' measures were let go when the font arrived');
+      final after = pageText(arimo, 16);
+      expect(after, isNot(same(before)));
+      // The line is the arrived face's, as measured now, and not the stand-in's it was first given.
+      expect(after.height! * 16, closeTo(normalLineHeight(after.copyWith(height: null)), 1e-9));
+      expect(after.height, isNot(closeTo(before.height!, 1e-6)), reason: 'Arimo\'s line is not the test font\'s');
+      expect(after, Tokens.root(arimo.sheet).textAt(16));
+      expect(pageText(arimo, 16), same(after));
+      // A style whose line was given is the same style as it was: nothing of it was measured.
+      expect(pageText(arimo, 16, height: 1.5), fixed);
     });
   });
 

@@ -404,7 +404,32 @@ class Tokens {
   /// face unless [mono]. `normal` is a browser's: the face's ascent and descent each rounded to a whole pixel
   /// ([normalLineHeight]). Not inherited unless asked, so the leading of whatever default style stands above
   /// cannot arrive in it.
+  ///
+  /// The same style for the same asking, for as long as these tokens stand and no font arrives ([_styles]).
   TextStyle textAt(double px, {String weight = 'regular', bool mono = false, Color? color, double? height, double tracking = 0, bool inherit = false}) {
+    if (_stylesUnder != normalLineGeneration) {
+      _styles.clear();
+      _stylesUnder = normalLineGeneration;
+    }
+    final key = (px, weight, mono, color, height, tracking, inherit);
+    final had = _styles[key];
+    if (had != null) return had;
+    final made = _textAt(px, weight: weight, mono: mono, color: color, height: height, tracking: tracking, inherit: inherit);
+    if (_styles.length >= _mostStyles) _styles.clear();
+    return _styles[key] = made;
+  }
+
+  /// The styles [textAt] has made, by everything it was asked. A widget asks for its own at every build, and each
+  /// is two styles built, a list of fallbacks and a line measured to give the same answer; handed back as the very
+  /// object, a paragraph also knows at a glance that its style has not changed. The line of `line-height: normal` is
+  /// the face's as it was measured, so they are let go when a font arrives ([normalLineGeneration]: a face that has
+  /// come is another answer); and all at once past [_mostStyles], since a caller may work out a size or a colour of
+  /// its own. A local addition (VENDORED.md).
+  final Map<(double, String, bool, Color?, double?, double, bool), TextStyle> _styles = {};
+  int _stylesUnder = -1;
+  static const int _mostStyles = 512;
+
+  TextStyle _textAt(double px, {required String weight, required bool mono, required Color? color, required double? height, required double tracking, required bool inherit}) {
     final fonts = families(mono ? 'glacier-font-mono' : 'glacier-font-sans');
     final fallback = [...fonts.skip(1), for (final family in fonts) ...?typography.fallbacks[family]];
     final face = TextStyle(

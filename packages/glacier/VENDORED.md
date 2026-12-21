@@ -37,3 +37,9 @@ Local addition (2026-12-21): `Tokens.len`, `color`, `oklch`, `duration` and `cur
 alone, a map for each kind, where every read wrote the kind and the name together into a new string to look its answer
 up by; and `space` has the names of the kit's steps written once (Uplink's sixth performance audit: a widget reads
 these at every build). The same answers, and the same errors. Copy it upstream with the next sync.
+
+Local addition (2026-12-21): `Tokens.textAt` (and so `Tokens.text`) hands back the style it already built for the same
+asking (size, weight, face, colour, line, tracking, inherited or not), for as long as its tokens stand, no more than
+512 at once; a style is two `TextStyle`s built and a line measured, and a widget asks for its own at every build. Its
+line of `line-height: normal` is the face's as measured, so the styles are let go whenever the faces' measures are: when
+a font arrives, which line_height.dart now counts (`normalLineGeneration`). Copy it upstream with the next sync.
