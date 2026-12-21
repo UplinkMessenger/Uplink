@@ -344,7 +344,7 @@ void main() {
         await settle(tester);
         expect(_key('profile-peek-plate'), findsOneWidget);
       }
-      if (dark) await settleProfileArt(tester);
+      await settleProfileArt(tester);
       await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-panel-$name.png'));
     });
   }
