@@ -931,9 +931,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         _heardTyping('${m['chat'] ?? ''}', '${m['from'] ?? ''}');
       case 'presence':
         final who = '${m['id'] ?? ''}';
-        if (who.isNotEmpty) {
-          _presence[who] = '${m['presence'] ?? ''}';
-          notifyListeners();
+        final word = '${m['presence'] ?? ''}';
+        // The word already held is no news; a new one changes no chat's row, so only who draws it is told.
+        if (who.isNotEmpty && _presence[who] != word) {
+          _presence[who] = word;
+          memberPresenceChanges.changed();
         }
       case 'thread_sync':
         if (id != 'discord') break;
@@ -1947,7 +1949,15 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return _chatRow(chatId, c);
   }
 
+  /// How many chat rows have been made ([_chatRow]), counted in a test (test/perf_audit6_networks_test.dart).
+  @visibleForTesting
+  static int debugChatRows = 0;
+
   InboxChat _chatRow(String chatId, Map<String, Object?> c) {
+    assert(() {
+      debugChatRows++;
+      return true;
+    }());
     final msgs = _messages[chatId] ?? const <Map<String, Object?>>[];
     // Where the service keeps threads, the chat's row is its own messages: a reply in a thread is neither its newest
     // words nor its time. Its time is its newest message of its own, or the newest the service named.
@@ -2569,13 +2579,19 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (who.isEmpty) return const {};
     final a = await _ask('presence', {'team': workspace, 'who': who.take(50).toList()}) as Map? ?? const {};
     final out = {for (final e in a.entries) '${e.key}': '${e.value}'};
+    final news = out.entries.any((e) => _presence[e.key] != e.value);
     _presence.addAll(out);
-    notifyListeners();
+    if (news && !_disposed) memberPresenceChanges.changed();
     return out;
   }
 
   @override
   String memberPresence(String who) => _presence[who] ?? '';
+
+  /// Told when what [memberPresence] answers changes, for whoever draws it (the workspace's People page): no chat's
+  /// row has it, so the network's own listeners are not told. Its own, not [presenceChanges]: that one wakes every
+  /// face in the app, and none of them draws this.
+  final PresenceChanges memberPresenceChanges = PresenceChanges();
 
   @override
   Future<String?> directWith(String workspace, String who) async {
