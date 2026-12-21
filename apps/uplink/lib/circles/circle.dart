@@ -921,16 +921,25 @@ class CircleManifest {
   /// it names, by the owner or an admin the owner granted.
   bool trustedFor(String owner) {
     if (owner.isEmpty || this.owner != owner) return false;
+    return _signatureHolds && canSign(by!);
+  }
+
+  /// Whether the key it names is its signer's ([by]) and the signature is that key's over [signed]. It rests on
+  /// nothing but this manifest's own words, so it is checked once and kept with it: a manifest heard in a circle's
+  /// room is asked by the room and then again by the circle taking it, and a check is several milliseconds of
+  /// arithmetic in Dart. Who that signer is to the circle ([canSign]) is asked each time.
+  late final bool _signatureHolds = _checkSignature();
+
+  bool _checkSignature() {
     final by = this.by, key = byKey, sig = this.sig;
     if (by == null || key == null || sig == null) return false;
     try {
       final k = NetCrypto.unhex(key);
       if (NetCrypto.idOf(k) != by) return false;
-      if (!NetCrypto.verify(k, signed, NetCrypto.unhex(sig))) return false;
+      return NetCrypto.verify(k, signed, NetCrypto.unhex(sig));
     } catch (_) {
       return false;
     }
-    return canSign(by);
   }
 
   // --- the owner starting over (docs/COMPROMISE_RECOVERY.md, section 6, "A circle the person owns") -----------------
@@ -996,9 +1005,11 @@ class CircleManifest {
   /// generation, so the owner's change of admins outranks anything signed under the list before it. An admin's
   /// manifest carries the admin list as it stands, unchanged.
   bool follows(CircleManifest current, String owner) {
-    if (!trustedFor(owner) || version >= versionCap) return false;
+    if (version >= versionCap) return false;
     final newer = grantsVersion != current.grantsVersion ? grantsVersion > current.grantsVersion : version > current.version;
     if (!newer) return false;
+    // Asked last: one that is no newer (most of what a room hears) is refused without its signature being checked.
+    if (!trustedFor(owner)) return false;
     if (by == ownerId || !current.isSigned) return true;
     return grantsVersion == current.grantsVersion && mapEquals(adminGrants, current.adminGrants);
   }

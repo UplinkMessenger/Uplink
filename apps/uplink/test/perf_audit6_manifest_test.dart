@@ -737,6 +737,9 @@ void main() {
       expect(held.name, 'Night Owls!');
       _perf('lens-state8', 'signature checks for 20 hearings of the manifest already held', stale, 'verifications');
       _perf('lens-state8', 'signature checks for those and one newer manifest heard and taken', NetCrypto.verifications - before, 'verifications');
+      // Before: 20 for what was held already, and two for the one taken.
+      expect(stale, 0);
+      expect(NetCrypto.verifications - before, 1);
     });
 
     test('what follows is what followed before: owner, admin and stranger, older and newer, signed well and badly', () async {
@@ -768,7 +771,15 @@ void main() {
                 // A manifest read afresh for each asking, as the room's is.
                 final a = _read(m), b = _read(m);
                 final was = followed(a, current, ownerKey);
-                expect(b.follows(current, ownerKey), was, reason: 'owner ${o == ownerKey ? 'the same' : 'another'}, v$version, signed by ${signer == owner ? 'the owner' : signer == admin ? 'an admin' : 'a stranger'}, ${good ? 'well' : 'badly'}');
+                final why = 'owner ${o == ownerKey ? 'the same' : 'another'}, v$version, signed by ${signer == owner ? 'the owner' : signer == admin ? 'an admin' : 'a stranger'}, ${good ? 'well' : 'badly'}';
+                expect(b.follows(current, ownerKey), was, reason: why);
+                // Asked again of the same manifest, and of each owner in turn: the kept check answers for neither.
+                expect(b.follows(current, ownerKey), was, reason: '$why, asked again');
+                for (final asked in [otherKey, ownerKey, otherKey, '']) {
+                  expect(b.trustedFor(asked), _read(m).trustedFor(asked), reason: '$why, believed for ${asked == ownerKey ? 'the owner' : 'another'}');
+                }
+                final as_ = Circle(seed: '2' * 64, owner: ownerKey, manifest: current);
+                expect(as_.merged(b)?.manifest, was ? same(b) : isNull, reason: '$why, taken');
                 cases++;
                 if (was) yes++;
               }
@@ -786,11 +797,20 @@ void main() {
       expect(forged.follows(held, ownerKey), isFalse);
       expect(Circle(seed: '2' * 64, owner: ownerKey, manifest: held).merged(forged), isNull);
       _perf('lens-state8', 'signature checks for a forged newer manifest, heard and then offered to the circle', NetCrypto.verifications - before, 'verifications');
+      // Before: two. It is still checked, once.
+      expect(NetCrypto.verifications - before, 1);
+      expect(forged.trustedFor(ownerKey), isFalse);
+      // The same words under the owner's own signature are taken.
+      final real = _read(await _sign(at(ownerKey, 7), owner));
+      expect(real.follows(held, ownerKey), isTrue);
+      expect(Circle(seed: '2' * 64, owner: ownerKey, manifest: held).merged(real)?.manifest, same(real));
       // One numbered as high as numbers go is refused whoever signed it.
       final top = await _sign(at(ownerKey, CircleManifest.versionCap), owner);
       before = NetCrypto.verifications;
       expect(top.follows(held, ownerKey), isFalse);
       _perf('lens-state8', 'signature checks for a manifest numbered at the cap', NetCrypto.verifications - before, 'verifications');
+      // Before: one.
+      expect(NetCrypto.verifications - before, 0);
     });
   });
 }
