@@ -138,6 +138,9 @@ Future<Circle> _bigCircle(String digit, NetKeys owner, {List<String> members = c
   return Circle(seed: digit * 64, owner: ownerKey, manifest: _read(await _sign(m, owner)));
 }
 
+/// [c] as its owner changes it: the next version with [extra] for its fields, signed and read back as one heard is.
+Future<Circle> _changed(Circle c, NetKeys owner, Map<String, Object?> extra) async => c.copyWith(manifest: _read(await _sign(c.manifest.next(extra: extra), owner)));
+
 // --- the manifest's answers as they were worked out before anything was kept: what the kept ones must equal ---------
 
 List<CircleRole> _refRoles(CircleManifest m) {
@@ -320,11 +323,12 @@ class _CountingMap<K, V> extends MapView<K, V> {
 
 // --- the app's own window on a big circle's space (as test/perf_rooms_test.dart's) -----------------------------------
 
-Future<({HangoutRoom room, List<HangoutRoom> people, HangoutRoom late, Circle busy})> _window(WidgetTester tester) async {
+Future<({HangoutRoom room, List<HangoutRoom> people, HangoutRoom late, Circle busy, NetKeys owner})> _window(WidgetTester tester) async {
   ListPhone([for (var i = 1; i < 9; i++) ListPhone.conversation(i, '+1555123000$i', 'See you at $i', name: 'Friend $i')]).install();
   final hub = _Hub();
   final keys = [for (var i = 0; i < 13; i++) NetKeys.generate()];
-  final busy = (await tester.runAsync(() => _bigCircle('7', NetKeys.generate(), members: [for (final k in keys) k.id])))!;
+  final owner = NetKeys.generate();
+  final busy = (await tester.runAsync(() => _bigCircle('7', owner, members: [for (final k in keys) k.id])))!;
   Circles.instance.join(busy);
   final me = NetKeys.generate();
   Voice.instance.testRoute = _Route(hub, me.id);
@@ -365,7 +369,7 @@ Future<({HangoutRoom room, List<HangoutRoom> people, HangoutRoom late, Circle bu
   expect(room.messages.where((m) => m.from == keys[7].id), isEmpty);
   expect(find.byType(HangoutChat), findsOneWidget);
   expect(find.byType(CircleMembersList), findsOneWidget);
-  return (room: room, people: people, late: late, busy: busy);
+  return (room: room, people: people, late: late, busy: busy, owner: owner);
 }
 
 /// [what] done by someone else, and the frames after it.
@@ -419,9 +423,97 @@ void main() {
       _perf('circles1', 'owner-id hashes for 10,000 askings of permsIn, canSign, nameHueOf and pluginOn on one manifest (20 roles, 200 assignments, 10 banned, 8 plugins)', hashed, 'hashes');
       _perf('circles1', 'roles read from the manifest\'s words for the same 40,000 askings', parsed, 'role parses');
       _perf('circles1', 'time for the same 40,000 askings (one run, noisy)', w.elapsedMilliseconds, 'ms');
+      // Before: 230,000 hashes and 1,400,000 role parses. Now the owner's id is known from the first manifest of
+      // theirs, and each role is read once.
+      expect(hashed, lessThanOrEqualTo(1));
+      expect(parsed, _roles);
       // And the answers are the old ones, for the owner, a member, someone banned and a stranger.
       _expectAsBefore(fresh, [NetCrypto.idOf(owner.public), member, banned, nobody, '']);
     }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('an owner\'s id is hashed once for their key, whichever manifest asks, and a key that is none is still refused each time', () {
+      final key = NetCrypto.hex(NetKeys.generate().public);
+      final before = CircleManifest.ownerHashes;
+      final ids = {for (var i = 0; i < 50; i++) CircleManifest(owner: key, name: 'x', version: i).ownerId};
+      expect(ids, {NetCrypto.idOf(NetCrypto.unhex(key))});
+      expect(CircleManifest.ownerHashes - before, 1);
+      expect(CircleManifest(owner: '', name: 'x').ownerId, '');
+      final wrong = CircleManifest(owner: 'not a key', name: 'x');
+      expect(() => wrong.ownerId, throwsA(anything));
+      expect(() => wrong.ownerId, throwsA(anything), reason: 'no answer was kept for it');
+      expect(() => wrong.removed, returnsNormally, reason: 'nobody is banned, so nobody is compared with the owner');
+    });
+
+    test('what a getter hands out can be changed without changing the manifest, and a changed circle answers anew', () async {
+      final owner = NetKeys.generate();
+      final m = (await _bigCircle('5', owner)).manifest;
+      final member = _ids('member', _assigned)[7], banned = _ids('banned', _bannedCount).first, seed = m.spaces.first.seed;
+      final ids = [NetCrypto.idOf(owner.public), member, banned, ''];
+      // Each of these was the caller's own before, to change as it liked.
+      m.removed
+        ..add(member)
+        ..remove(banned);
+      m.kicked[member] = 5;
+      m.plugins
+        ..remove('claude')
+        ..['new'] = {'on': true};
+      m.plugins['claude']!['on'] = false;
+      m.overrides
+        ..remove(seed)
+        ..['f' * 64] = {'@': CircleOverride.none};
+      m.overrides[seed]!.remove('r7');
+      m.ordered
+        ..sort((a, b) => b.order.compareTo(a.order))
+        ..removeLast();
+      m.rolesOf(member).clear();
+      m.permsOf(member).clear();
+      m.permsIn(member, seed).clear();
+      _expectAsBefore(m, ids, why: 'after its copies were changed');
+      // The roles and who has them are the kept ones themselves: the same each time, and not to be changed.
+      expect(identical(m.roles, m.roles), isTrue);
+      expect(identical(m.roleAssignments, m.roleAssignments), isTrue);
+      expect(() => m.roles.removeLast(), throwsUnsupportedError);
+      expect(() => m.roleAssignments[member] = ['r0'], throwsUnsupportedError);
+      expect(() => m.roleAssignments[member]!.add('r0'), throwsUnsupportedError);
+      // The single questions answer as the whole sets do.
+      for (final id in [...ids, ..._ids('banned', _bannedCount), 'no-such']) {
+        expect(m.isRemoved(id), m.removed.contains(id), reason: id);
+        expect(m.kickedAt(id), m.kicked[id], reason: id);
+        expect(m.pluginOf(id), m.plugins[id], reason: id);
+      }
+      expect(m.pluginOf('claude'), m.plugins['claude']);
+      // The next version's fields are made from copies, as ever, and the next version says what they say.
+      expect(m.permsIn(member, seed), isNot(contains(CirclePerm.write)));
+      expect(m.nameHueOf(member), isNull);
+      final plugged = m.next(extra: m.withPlugin('claude', on: false, choices: const {'h': 'another'}));
+      expect((m.pluginOn('claude'), m.pluginOf('claude')!['h']), (true, 'the-host'));
+      expect((plugged.pluginOn('claude'), plugged.pluginOf('claude')!['h'], plugged.plugins['claude']!['ci']), (false, 'another', 'claude-own-id'));
+      final roled = m.next(extra: m.withRoles(assignments: {...m.roleAssignments, member: ['r0']}));
+      expect(roled.nameHueOf(member), circleHues[0]);
+      expect(roled.permsIn(member, seed), contains(CirclePerm.write), reason: 'r0 writes, and this space says nothing of it');
+      expect(roled.rankOf(member), 0);
+      expect(m.roleAssignments[member], ['r7'], reason: 'the manifest it was made from is as it was');
+      final out = m.next(extra: m.withRemoved(member));
+      expect((out.isRemoved(member), out.removed.length), (true, _bannedCount + 1));
+      expect(out.permsOf(member), isEmpty);
+      final back = out.next(extra: out.withRemoved(banned, back: true));
+      expect((back.isRemoved(banned), back.isRemoved(member), back.removed.length), (false, true, _bannedCount));
+      final kicked = m.next(extra: m.withKicked(member, 99));
+      expect((kicked.kickedAt(member), m.kickedAt(member)), (99, null));
+      expect(kicked.kicked, {member: 99});
+      final open = m.next(extra: m.withOverrides({...m.overrides}..remove(seed)));
+      expect(open.overrideOf(seed, 'r7'), CircleOverride.none);
+      expect(open.permsIn(member, seed), contains(CirclePerm.write));
+      expect(m.overrideOf(seed, 'r7').deny, {CirclePerm.write});
+      final moved = m.next(spaces: [for (final s in m.spaces) s.copyWith(order: -s.order)]);
+      expect([for (final s in moved.ordered) s.name], ['Pets', 'Music', 'Games', 'Lounge', 'General']);
+      expect([for (final s in m.ordered) s.name], ['General', 'Lounge', 'Games', 'Music', 'Pets']);
+      for (final next in [plugged, roled, out, back, kicked, open, moved]) {
+        _expectAsBefore(next, ids, why: 'version ${next.version}');
+        _expectAsBefore(_read(await _sign(next, owner)), ids, why: 'version ${next.version}, signed and read back');
+      }
+      _expectAsBefore(m, ids, why: 'after the next versions were made from it');
+    });
 
     testWidgets('someone coming into a space with its rows on screen', (tester) async {
       final w = await _window(tester);
@@ -435,9 +527,32 @@ void main() {
       _perf('circles1', 'message rows on screen in the space', rows, 'rows');
       _perf('circles1', 'owner-id hashes when one more member comes into the open space (20 roles, 200 assignments, 10 banned)', hashed, 'hashes');
       _perf('circles1', 'roles read from the manifest\'s words for the same event', parsed, 'role parses');
+      // Before: 10,709 hashes and 10,540 role parses. The manifest on screen has been asked all of it already.
+      expect(hashed, 0);
+      expect(parsed, 0);
       // What the rows draw is still drawn, and still changes: a new message from someone with a role.
+      Finder inChat(String words) => find.descendant(of: find.byType(HangoutChat), matching: find.textContaining(words, findRichText: true));
       await _does(tester, () => w.people[3].send('Who has the keys?'));
-      expect(find.descendant(of: find.byType(HangoutChat), matching: find.textContaining('Who has the keys?', findRichText: true)), findsOneWidget);
+      expect(inChat('Who has the keys?'), findsOneWidget);
+      // And what the circle says is still gone by when it changes. Person 7's role may not write here: unheard.
+      await _does(tester, () => w.people[7].send('Can anyone hear me?'));
+      expect(inChat('Can anyone hear me?'), findsNothing);
+      // The owner takes the space's word on roles away: the next manifest lets them, and they are heard and drawn.
+      final now = Circles.instance.bySeed(w.busy.seed)!;
+      final next = (await tester.runAsync(() => _changed(now, w.owner, {...now.manifest.extra}..remove('po'))))!;
+      Circles.instance.join(next);
+      expect(Circles.instance.bySeed(w.busy.seed)!.manifest.version, 2);
+      await _does(tester, () => w.people[7].send('And now?'));
+      expect(inChat('And now?'), findsOneWidget);
+      // Then bans Person 3: nothing more of theirs is heard.
+      final then = Circles.instance.bySeed(w.busy.seed)!;
+      final banned = (await tester.runAsync(() => _changed(then, w.owner, then.manifest.withRemoved(w.people[3].me))))!;
+      Circles.instance.join(banned);
+      expect(Circles.instance.isOut(banned, w.people[3].me), isTrue);
+      await _does(tester, () => w.people[3].send('Still here'));
+      expect(inChat('Still here'), findsNothing);
+      await _does(tester, () => w.people[7].send('Still heard'));
+      expect(inChat('Still heard'), findsOneWidget);
     });
 
     test('a history of 200 messages handed over in a circle\'s space', () async {
@@ -474,6 +589,9 @@ void main() {
       expect(room.messages.last.text, 'Message number 199');
       _perf('circles1', 'owner-id hashes while a 200-message history is taken in a circle\'s space (20 roles, 200 assignments, 10 banned)', hashed, 'hashes');
       _perf('circles1', 'roles read from the manifest\'s words for the same history', parsed, 'role parses');
+      // Before: 11,232 hashes and 36,040 role parses. Now at most the first asking of this circle's manifest.
+      expect(hashed, lessThanOrEqualTo(1));
+      expect(parsed, lessThanOrEqualTo(_roles));
     });
   });
 
@@ -500,8 +618,13 @@ void main() {
       _perf('lens-layout2', 'readings of the role list for 25 rows\' name colours (10 roles, 200 assignments)', f.ro.takes, 'list readings');
       _perf('lens-layout2', 'roles read from the manifest\'s words for the same 25 rows', CircleRole.parses - parses, 'role parses');
       _perf('lens-layout2', 'readings of the whole assignment map for the same 25 rows', f.ra.reads, 'map readings');
+      // Before: 100 readings of the list (1,000 role parses) and 50 of the map, and the same again for every drawing.
+      expect(f.ro.takes, 1);
+      expect(CircleRole.parses - parses, 10);
+      expect(f.ra.reads, 1);
       final was = (f.ro.takes, f.ra.reads);
       rows();
+      expect((f.ro.takes, f.ra.reads), was, reason: 'nothing is read again for a second drawing');
       _perf('lens-layout2', 'readings of the role list for the same 25 rows drawn a second time', f.ro.takes - was.$1, 'list readings');
       _perf('lens-layout2', 'readings of the whole assignment map for the same 25 rows drawn a second time', f.ra.reads - was.$2, 'map readings');
       final g = counted();
@@ -557,6 +680,36 @@ void main() {
         // Asked a second time, the same.
         _expectAsBefore(e.value, ids, why: '${e.key}, again');
       }
+    });
+  });
+
+  group('lens-layout2: changing who has a role starts from a copy', () {
+    test('a batch of role changes changes the next manifest alone, and one refused half-way changes nothing', () async {
+      final owner = NetKeys.generate(), first = NetKeys.generate(), second = NetKeys.generate();
+      final circles = Circles.forTest(signer: KeysSigner(owner), route: _Route(_Hub(), owner.id));
+      addTearDown(circles.clear);
+      final seed = (await circles.make(name: 'Circle'))!.seed;
+      Circle current() => circles.bySeed(seed)!;
+      circles.noteSeen(current(), {first.id: 'Sam', second.id: 'Lee'});
+      final low = CircleRole.make('Members'), badge = CircleRole.make('Founders');
+      for (final role in [low, badge]) {
+        expect(await circles.saveRole(current(), role), isTrue);
+      }
+      expect(await circles.changeMemberRoles(current(), {first.id}, RoleAction.add, badge.id), isTrue);
+      final old = current();
+      final kept = old.manifest.roleAssignments;
+      expect(kept, {first.id: [badge.id]});
+      expect(await circles.changeMemberRoles(old, {first.id, second.id}, RoleAction.add, low.id), isTrue);
+      expect(current().manifest.roleAssignments, {first.id: [low.id, badge.id], second.id: [low.id]});
+      expect(identical(old.manifest.roleAssignments, kept), isTrue);
+      expect(kept, {first.id: [badge.id]}, reason: 'the manifest it started from is as it was');
+      expect(old.manifest.rolesOf(second.id), isEmpty);
+      // The owner can't be given a role this way: the batch is refused after its first member was worked out.
+      final before = current();
+      expect(await circles.changeMemberRoles(before, {second.id, owner.id}, RoleAction.add, badge.id), isFalse);
+      expect(identical(current(), before), isTrue);
+      expect(before.manifest.roleAssignments, {first.id: [low.id, badge.id], second.id: [low.id]});
+      expect(before.manifest.rolesOf(second.id), [low]);
     });
   });
 

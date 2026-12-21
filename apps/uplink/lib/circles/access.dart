@@ -76,7 +76,7 @@ extension MemberAccess on Circles {
 
   Future<bool> changeMemberRoles(Circle c, Set<String> members, RoleAction action, String roleId) {
     if (!currentAccess(c) || members.isEmpty) return Future.value(false);
-    final assignments = c.manifest.roleAssignments;
+    final assignments = {...c.manifest.roleAssignments};
     for (final member in members) {
       final after = roleResult(c, member, action, roleId);
       if (after == null) return Future.value(false);

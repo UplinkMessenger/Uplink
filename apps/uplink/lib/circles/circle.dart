@@ -420,8 +420,18 @@ class CircleManifest {
 
   bool get isSigned => sig != null;
 
-  /// The owner's id on the hub, from their key; '' for a circle with no owner.
-  String get ownerId => owner.isEmpty ? '' : _idOfOwner(owner);
+  // --- what is worked out once -------------------------------------------------------------------------------------
+  // A manifest never changes (a changed circle is a new manifest), and a row of a circle's chat asks it who may write,
+  // who signs and whose name is coloured several times each time it is drawn, as every replayed message does: what its
+  // words say of roles, bans, kicks, plugins, overrides and the order of its spaces is read once, on first asking, and
+  // kept with it (the `late final` fields below). [extra] and [spaces] are never changed in place, which this rests
+  // on. A getter that hands out a set, map or list still makes a new one each time, for callers that change theirs;
+  // [roles] and [roleAssignments] are the kept ones themselves, and can't be changed.
+
+  /// The owner's id on the hub, from their key; '' for a circle with no owner. Worked out once for a key and kept, as
+  /// a space's roster keeps its own (lib/voice/roles.dart): a hash in pure Dart for each asking otherwise.
+  String get ownerId => owner.isEmpty ? '' : (_ownerIds[owner] ??= _idOfOwner(owner));
+  static final Map<String, String> _ownerIds = {};
 
   /// How many times an owner's id was worked out from their key (a hash), for a test that counts them.
   @visibleForTesting
@@ -429,16 +439,19 @@ class CircleManifest {
 
   static String _idOfOwner(String owner) {
     ownerHashes++;
+    // Keys anyone may name (a manifest claiming a new owner) are never kept without end.
+    if (_ownerIds.length >= 4096) _ownerIds.clear();
     return NetCrypto.idOf(NetCrypto.unhex(owner));
   }
 
   /// The spaces in their order: by [CircleSpace.order], then by name.
-  List<CircleSpace> get ordered => [...spaces]..sort((a, b) => a.order != b.order ? a.order.compareTo(b.order) : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  List<CircleSpace> get ordered => [..._ordered];
+  late final List<CircleSpace> _ordered = List.unmodifiable([...spaces]..sort((a, b) => a.order != b.order ? a.order.compareTo(b.order) : a.name.toLowerCase().compareTo(b.name.toLowerCase())));
 
   /// The headings, in the order their first space comes; null (no heading) where a space has none.
   List<String?> get sections {
     final out = <String?>[];
-    for (final s in ordered) {
+    for (final s in _ordered) {
       if (!out.contains(s.section)) out.add(s.section);
     }
     return out;
@@ -456,7 +469,7 @@ class CircleManifest {
         if (g is String && g.trim().isNotEmpty && g.length <= 100 && !out.contains(g)) out.add(g);
       }
     }
-    for (final s in ordered) {
+    for (final s in _ordered) {
       final g = s.section;
       if (g != null && g.isNotEmpty && !out.contains(g)) out.add(g);
     }
@@ -491,20 +504,25 @@ class CircleManifest {
   // the rest. A version from before roles keeps and passes them on but does not read them: there whoever may sign the
   // manifest (the owner and admins) may change everything, as before.
 
-  /// The circle's roles, in their order (the first the highest).
-  List<CircleRole> get roles {
+  /// The circle's roles, in their order (the first the highest). Read once and kept: a list that can't be changed.
+  late final List<CircleRole> roles = List.unmodifiable(_readRoles());
+
+  List<CircleRole> _readRoles() {
     final seen = <String>{};
     final list = extra['ro'] is List ? extra['ro'] as List : const [];
     return [for (final r in list.take(circleRolesMax)) if (CircleRole.fromJson(r) case final x? when seen.add(x.id)) x];
   }
 
-  /// Each person's roles, by their id: the ids of roles that exist.
-  Map<String, List<String>> get roleAssignments {
+  /// Each person's roles, by their id: the ids of roles that exist. Read once and kept: neither the map nor a person's
+  /// list can be changed, so whoever writes the next version's starts from a copy.
+  late final Map<String, List<String>> roleAssignments = Map.unmodifiable(_readAssignments());
+
+  Map<String, List<String>> _readAssignments() {
     final known = {for (final r in roles) r.id};
     final a = extra['ra'] is Map ? extra['ra'] as Map : const {};
     return {
       for (final e in a.entries)
-        if (e.value is List) '${e.key}': [for (final id in e.value as List) if (id is String && known.contains(id)) id],
+        if (e.value is List) '${e.key}': List<String>.unmodifiable([for (final id in e.value as List) if (id is String && known.contains(id)) id]),
     }..removeWhere((_, v) => v.isEmpty);
   }
 
@@ -523,7 +541,7 @@ class CircleManifest {
   Set<CirclePerm> permsOf(String id) {
     if (id.isEmpty) return const {};
     if (id == ownerId) return CirclePerm.values.toSet();
-    if (removed.contains(id)) return const {};
+    if (_removed.contains(id)) return const {};
     final mine = rolesOf(id);
     if (granted(id) && mine.isEmpty) return CirclePerm.values.toSet();
     final all = {...everyone, for (final r in mine) ...r.perms};
@@ -565,7 +583,11 @@ class CircleManifest {
   /// listed, not heard in its spaces or calls, and their own app leaves the circle and keeps out of it. A build from
   /// before reads none, as it would any
   /// field it does not know. The owner is never among them.
-  Set<String> get removed => {for (final x in (extra['rm'] is List ? extra['rm'] as List : const [])) if (x is String && x != ownerId) x};
+  Set<String> get removed => {..._removed};
+  late final Set<String> _removed = Set.unmodifiable({for (final x in (extra['rm'] is List ? extra['rm'] as List : const [])) if (x is String && x != ownerId) x});
+
+  /// Whether [id] is among the [removed], with no set made to ask it.
+  bool isRemoved(String id) => _removed.contains(id);
 
   /// What the circle costs (`pay`, lib/circles/paid_circle.dart; Matt, 2026-12-09, paid circles): null where it is
   /// free. Signed with the rest of the manifest, so nobody but the owner or an admin can name where payments go. A
@@ -612,10 +634,16 @@ class CircleManifest {
   /// Who was kicked, and when (ms since the epoch, on the kicker's clock): their app leaves the circle if it joined before
   /// then, and may come back by an invite or the link, unlike someone [removed] (banned), who is kept out. Kept in
   /// the manifest's own field 'kk'.
-  Map<String, int> get kicked {
+  Map<String, int> get kicked => {..._kicked};
+  late final Map<String, int> _kicked = Map.unmodifiable(_readKicked());
+
+  Map<String, int> _readKicked() {
     final k = extra['kk'] is Map ? extra['kk'] as Map : const {};
     return {for (final e in k.entries) if (e.value is int && '${e.key}' != ownerId) '${e.key}': e.value as int};
   }
+
+  /// When [id] was kicked ([kicked]), with no map made to ask it; null where they were not.
+  int? kickedAt(String id) => _kicked[id];
 
   /// The next version's fields with [id] kicked at [at].
   Map<String, Object?> withKicked(String id, int at) {
@@ -679,17 +707,24 @@ class CircleManifest {
   // so whoever may change the circle turns a plugin on for everyone in it. A build from before keeps and passes it on.
 
   /// What the circle says of each plugin, by its id: its choices for the circle, with 'on' true where it is on.
-  Map<String, Map<String, Object?>> get plugins {
+  Map<String, Map<String, Object?>> get plugins => {for (final e in _plugins.entries) e.key: {...e.value}};
+  late final Map<String, Map<String, Object?>> _plugins = Map.unmodifiable(_readPlugins());
+
+  Map<String, Map<String, Object?>> _readPlugins() {
     final pl = extra['pl'] is Map ? extra['pl'] as Map : const {};
     return {
       for (final e in pl.entries)
-        if (e.value is Map) '${e.key}': (e.value as Map).map((k, v) => MapEntry('$k', v)),
+        if (e.value is Map) '${e.key}': Map<String, Object?>.unmodifiable((e.value as Map).map((k, v) => MapEntry('$k', v))),
     };
   }
 
+  /// What the circle says of the plugin [id] ([plugins]), to read and not to change, with no map made to ask it; null
+  /// where it has said nothing of it.
+  Map<String, Object?>? pluginOf(String id) => _plugins[id];
+
   /// Whether the circle has turned the plugin [id] on; null where it has said nothing of it.
   bool? pluginOn(String id) {
-    final p = plugins[id];
+    final p = _plugins[id];
     return p == null ? null : p['on'] == true;
   }
 
@@ -761,7 +796,10 @@ class CircleManifest {
   static const everyoneId = '@';
 
   /// Every space's overrides: by its seed, then by role id (or [everyoneId]); roles that are gone are left out.
-  Map<String, Map<String, CircleOverride>> get overrides {
+  Map<String, Map<String, CircleOverride>> get overrides => {for (final e in _overrides.entries) e.key: {...e.value}};
+  late final Map<String, Map<String, CircleOverride>> _overrides = Map.unmodifiable(_readOverrides());
+
+  Map<String, Map<String, CircleOverride>> _readOverrides() {
     final po = extra['po'];
     if (po is! Map) return const {};
     final known = {everyoneId, for (final r in roles) r.id};
@@ -772,13 +810,13 @@ class CircleManifest {
         for (final r in (e.value as Map).entries)
           if (known.contains('${r.key}') && !CircleOverride.fromWire(r.value).isEmpty) '${r.key}': CircleOverride.fromWire(r.value),
       };
-      if (per.isNotEmpty) out['${e.key}'] = per;
+      if (per.isNotEmpty) out['${e.key}'] = Map.unmodifiable(per);
     }
     return out;
   }
 
   /// What [space] says of [roleId] (or [everyoneId]).
-  CircleOverride overrideOf(String space, String roleId) => overrides[space]?[roleId] ?? CircleOverride.none;
+  CircleOverride overrideOf(String space, String roleId) => _overrides[space]?[roleId] ?? CircleOverride.none;
 
   /// The next version's field of overrides: [o] in place of these, with empty ones, spaces that are gone and roles that
   /// are gone left out (the field goes altogether when nothing is left).
@@ -805,7 +843,7 @@ class CircleManifest {
   /// the circle, its spaces or roles), is never held back by a space: they could take the override away themselves.
   Set<CirclePerm> permsIn(String id, String spaceSeed) {
     final base = permsOf(id);
-    if (id.isEmpty || removed.contains(id) || canSign(id)) return base;
+    if (id.isEmpty || _removed.contains(id) || canSign(id)) return base;
     final space = spaces.where((s) => s.seed == spaceSeed).firstOrNull;
     final out = {..._overridden(id, space, base), if (space != null) ...directAccess(id, space)};
     // An admins-only space's call is for those who may sign the manifest, whatever a role or override says of it.
@@ -813,7 +851,7 @@ class CircleManifest {
   }
 
   Set<CirclePerm> _overridden(String id, CircleSpace? space, Set<CirclePerm> base) {
-    final per = space == null ? null : overrides[space.seed];
+    final per = space == null ? null : _overrides[space.seed];
     if (space == null || per == null) return base;
     final open = CirclePerm.inSpace(space.kind).toSet();
     final out = {...base};
