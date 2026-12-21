@@ -380,6 +380,43 @@ void main() {
       }
       perf('convlist7', 'colour names worked out from an address in 10 rebuilds of 20 faces', debugHuesWorked - hues, 'times');
       perf('convlist7', 'letters worked out from a name in 10 rebuilds of 20 faces', debugInitialsWorked - letters, 'times');
+      // Each was worked out when the face was first drawn: 200 of each while nothing was kept.
+      expect(debugHuesWorked - hues, 0);
+      expect(debugInitialsWorked - letters, 0);
+      expect(find.text('AA'), findsOneWidget);
+      expect(find.text('AT'), findsOneWidget);
+    });
+
+    test('a colour\'s name and a face\'s letters are what they were, kept or not, however many are asked', () {
+      final addresses = [
+        for (final p in people(1500)) p.address,
+        '', ' ', '+1 (555) 010-0199', '15550100199', '0199', 'telegram:42', 'telegram:43', 'someone@example.com', 'ÅSA:östen', '😀', 'local:local',
+      ];
+      final labels = [
+        for (var i = 0; i < 1500; i++) 'Person $i Of${String.fromCharCode(97 + i % 26)}',
+        '', ' ', 'jo', 'Jo Park', '  jo   van der  park ', '+1 555 010 0199', '42 Jo', 'Jo 42', 'élan Vital', 'Élan vital', '😀 Jo', 'jo\tpark\nlane', '_x y', 'Ada Aell',
+      ];
+      // Twice over: the second pass is answered from what the first kept, or worked out again where that was let go.
+      for (var pass = 0; pass < 2; pass++) {
+        for (final address in addresses) {
+          expect(hueFor(address), hueForAsWritten(address), reason: address);
+        }
+        for (final label in labels) {
+          expect(initials(label), initialsAsWritten(label), reason: label);
+        }
+      }
+      // The same person however their number is written, and the letters of a name's first and last words.
+      expect(hueFor('+1 (555) 010-0199'), hueFor('15550100199'));
+      expect(initials('  jo   van der  park '), 'JP');
+      expect(initials('+1 555 010 0199'), '');
+      // Asked again at once, nothing is worked out.
+      hueFor('telegram:42');
+      initials('Jo Park');
+      final hues = debugHuesWorked, letters = debugInitialsWorked;
+      hueFor('telegram:42');
+      initials('Jo Park');
+      expect(debugHuesWorked, hues);
+      expect(debugInitialsWorked, letters);
     });
   });
 

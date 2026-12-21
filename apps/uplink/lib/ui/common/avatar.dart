@@ -34,6 +34,18 @@ int debugInitialsWorked = 0;
 /// The colour's name for [address]: hashed from its last ten letters and digits, so a number written with or without
 /// its spaces or country code's punctuation gets the same one.
 String hueFor(String address) {
+  final had = _hueKept[address];
+  if (had != null) return had;
+  if (_hueKept.length >= _mostKept) _hueKept.clear();
+  return _hueKept[address] = _hueOf(address);
+}
+
+/// What [hueFor] and [initials] have answered, by the words they were asked: a face asks for both at every build, of
+/// the same few people. No more than [_mostKept] of each.
+final Map<String, String> _hueKept = <String, String>{}, _initialsKept = <String, String>{};
+const int _mostKept = 1024;
+
+String _hueOf(String address) {
   assert(() {
     debugHuesWorked++;
     return true;
@@ -50,6 +62,13 @@ String hueFor(String address) {
 /// Up to two capitals for a face: the first letters of the first and last words that start with a letter. Empty for
 /// a bare number, which gets the person icon.
 String initials(String label) {
+  final had = _initialsKept[label];
+  if (had != null) return had;
+  if (_initialsKept.length >= _mostKept) _initialsKept.clear();
+  return _initialsKept[label] = _initialsOf(label);
+}
+
+String _initialsOf(String label) {
   assert(() {
     debugInitialsWorked++;
     return true;
