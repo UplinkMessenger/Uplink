@@ -112,6 +112,21 @@ void main() {
     expect(input('test/other_test.dart', 'abc'), isNot(benchmarkInputs('100755 blob abc\tapps/uplink/test/other_test.dart\n', sources: sources)));
   });
 
+  test('controls compare the shared driver on disk while keeping the measured suites separate', () {
+    String input(String revision, List<int> driver, {String fixture = 'abc', String app = 'abc'}) => benchmarkInputs(
+      '100644 blob $revision\tapps/uplink/test/support/ci_benchmark.dart\n'
+      '100644 blob $fixture\tapps/uplink/test/themes_test.dart\n'
+      '100644 blob $app\tapps/uplink/lib/ui/thread.dart\n',
+      sources: {'test/support/ci_benchmark.dart', 'test/themes_test.dart'},
+      driverBytes: driver,
+    );
+    final first = input('abc', [1, 2]);
+    expect(input('def', [1, 2]), first);
+    expect(input('abc', [1, 3]), isNot(first));
+    expect(input('def', [1, 2], fixture: 'def'), isNot(first));
+    expect(input('def', [1, 2], app: 'def'), isNot(first));
+  });
+
   test('controls report drift but reject missing, partial, extra or incompatible data', () {
     final base = List.filled(3, report());
     final slow = List.filled(3, report(us: 20000));

@@ -55,9 +55,11 @@ Set<String>? sharedTestSources(List<List<String>> inventories) {
   return sources;
 }
 
+const _driver = 'apps/uplink/test/support/ci_benchmark.dart';
+
 // Preserve paths and modes even for unrelated tests. Production files,
 // dependencies, assets and imported test fixture contents always count.
-String benchmarkInputs(String tree, {Set<String>? sources}) {
+String benchmarkInputs(String tree, {Set<String>? sources, List<int>? driverBytes}) {
   const app = 'apps/uplink/';
   final testSource = RegExp(r'^test/(?:\w+_test|support/\w+)\.dart$');
   final inputs = <String>[];
@@ -70,7 +72,11 @@ String benchmarkInputs(String tree, {Set<String>? sources}) {
       continue;
     }
     final relative = path.startsWith(app) ? path.substring(app.length) : '';
-    if (sources != null && entry.startsWith('100644 blob ') && testSource.hasMatch(relative) && !sources.contains(relative)) {
+    // CI copies the same driver into both checkouts before running Flutter.
+    // Compare the actual bytes on each side. Never substitute a suite or fixture.
+    if (path == _driver && entry.startsWith('100644 blob ') && driverBytes != null) {
+      inputs.add('100644 driver ${base64Encode(driverBytes)}\t$path');
+    } else if (sources != null && entry.startsWith('100644 blob ') && testSource.hasMatch(relative) && !sources.contains(relative)) {
       inputs.add('100644 unimported-test\t$path');
     } else {
       inputs.add(entry);
@@ -84,7 +90,7 @@ String _checkoutInputs(String dir, Set<String> sources) {
   if (!Directory('$dir/.git').existsSync() && !File('$dir/.git').existsSync()) throw StateError('Missing checkout at $dir');
   final tree = Process.runSync('git', ['-C', dir, 'ls-tree', '--full-tree', '-r', 'HEAD']);
   if (tree.exitCode != 0) throw StateError('Cannot read the benchmark inputs at $dir');
-  return benchmarkInputs(tree.stdout as String, sources: sources);
+  return benchmarkInputs(tree.stdout as String, sources: sources, driverBytes: File('$dir/$_driver').readAsBytesSync());
 }
 
 bool _isControl(String directory) {
