@@ -1,8 +1,8 @@
 // What a circle's manifest costs to ask (the sixth performance audit, batch "manifest"): each measurement prints one
 // line, `PERF|<finding>|<what>|<number>|<unit>`.
 //
-// circles1: an owner's id (a hash), the roles, who has which, who is banned and the plugins were worked out again on
-// every asking; a chat row asks several times, each replayed message twice.
+// circles1: an owner's id (a hash), the roles, who has which, who is banned, the plugins and whether an admin's grant is
+// the owner's were worked out again on every asking; a chat row asks several times, each replayed message twice.
 // lens-layout2: the roles and their assignments were read from the manifest's words on every asking.
 // lens-state8: a manifest heard in a circle's room had its signature checked before the cheap "is it newer", and one
 // taken was checked twice.
@@ -636,7 +636,38 @@ void main() {
       w.stop();
       _perf('circles1', 'askings about the signature on an admin list or a grant for 1,000 askings each of permsIn and canSign about an admin (5 admins)', CircleManifest.grantChecks - checks, 'signature askings');
       _perf('circles1', 'time for the same 2,000 askings and 1,000 about a member (one run, noisy)', w.elapsedMilliseconds, 'ms');
+      // Before: 6,000. Now the list's once, and this admin's own grant once.
+      expect(CircleManifest.grantChecks - checks, 2);
     }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('who is made an admin or unmade is one in the next manifest alone, and a list its owner did not sign makes none', () async {
+      final owner = NetKeys.generate(), admin = NetKeys.generate(), other = NetKeys.generate();
+      final m = _read((await _bigCircle('5', owner, admins: [admin.id])).manifest);
+      final ids = [NetCrypto.idOf(owner.public), admin.id, other.id, _ids('member', _assigned)[7], ''];
+      expect((m.granted(admin.id), m.granted(other.id)), (true, false));
+      expect(m.permsIn(admin.id, m.spaces.first.seed), CirclePerm.values.toSet());
+      _expectAsBefore(m, ids);
+      // The owner's next list: the other in, the first out.
+      final list = _adminList(owner, [other.id], gv: 2);
+      final next = _read(await _sign(m.next(adminGrants: list.grants, grantsVersion: list.gv, grantsSig: list.gs, restart: true), owner));
+      expect((next.granted(admin.id), next.granted(other.id)), (false, true));
+      expect(next.permsIn(admin.id, m.spaces.first.seed), isNot(contains(CirclePerm.circle)));
+      expect((m.granted(admin.id), m.granted(other.id)), (true, false), reason: 'the manifest before it is as it was');
+      _expectAsBefore(next, ids);
+      // One more name under the owner's old signature: nobody in that list is an admin, however often asked.
+      final forged = m.next(adminGrants: {...m.adminGrants, other.id: list.grants[other.id]!});
+      for (var i = 0; i < 2; i++) {
+        expect((forged.grantsTrusted, forged.granted(admin.id), forged.granted(other.id), forged.canSign(admin.id)), (false, false, false, false));
+      }
+      _expectAsBefore(forged, ids);
+      // A circle from before lists had a signature: each grant stands by its own.
+      final old = CircleManifest(owner: m.owner, name: 'x', spaces: m.spaces, adminGrants: {...m.adminGrants, other.id: m.adminGrants[admin.id]!, ids[3]: 'no signature'});
+      for (var i = 0; i < 2; i++) {
+        expect((old.grantsTrusted, old.granted(admin.id), old.granted(other.id), old.granted(ids[3])), (true, true, false, false));
+      }
+      _expectAsBefore(old, ids);
+      _expectAsBefore(CircleManifest(owner: '', name: 'x', spaces: m.spaces, adminGrants: m.adminGrants), ids, why: 'no owner');
+    });
 
     testWidgets('the same for an admin at this device: someone coming in with the rows on screen', (tester) async {
       final w = await _window(tester, admin: true);
@@ -647,6 +678,27 @@ void main() {
       await _does(tester, () => unawaited(w.late.open()), heard: () => w.room.present.length > present);
       expect(w.room.present.length, present + 1, reason: 'they are here now');
       _perf('circles1', 'askings about the signature on an admin list or a grant when one more member comes into the open space, seen by an admin (5 admins)', CircleManifest.grantChecks - checks, 'signature askings');
+      // Before: 244. The manifest on screen has been asked of each of its admins already.
+      expect(CircleManifest.grantChecks - checks, 0);
+      // An admin's name is in the admins' colour in the chat, from the moment the owner makes them one until they are none.
+      Color? ink(int i) => tester.widgetList<FlatLine>(find.byType(FlatLine)).where((l) => l.name == 'Person $i').first.nameInk;
+      expect((ink(9), ink(10)), (null, null), reason: 'their roles have no colour');
+      final now = Circles.instance.bySeed(w.busy.seed)!;
+      Future<void> admins(List<String> ids, int gv) async {
+        final list = _adminList(w.owner, ids, gv: gv);
+        final m = (await tester.runAsync(() => _sign(now.manifest.next(adminGrants: list.grants, grantsVersion: list.gv, grantsSig: list.gs, restart: true), w.owner)))!;
+        Circles.instance.join(now.copyWith(manifest: _read(m)));
+        expect(Circles.instance.bySeed(w.busy.seed)!.manifest.grantsVersion, gv);
+        for (var f = 0; f < 12; f++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
+      await admins([w.me, w.people[9].me], 2);
+      expect(ink(9), isNotNull, reason: 'Person 9 is an admin now');
+      expect(ink(10), isNull);
+      await admins([w.me], 3);
+      expect((ink(9), ink(10)), (null, null), reason: 'and no longer');
     });
 
     test('a history of 200 messages handed over in a circle\'s space', () async {

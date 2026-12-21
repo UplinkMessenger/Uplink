@@ -403,8 +403,10 @@ class CircleManifest {
   static List<int> grantsMessage(String owner, int gv, Map<String, String> grants) => utf8.encode('ghost-circle grants|$owner|$gv|${jsonEncode(_sorted(grants))}');
 
   /// Whether the admin list is the owner's: its generation signed by the owner, or (generation 0) a circle from before
-  /// generations, whose single grants are checked one by one ([granted]).
-  bool get grantsTrusted {
+  /// generations, whose single grants are checked one by one ([granted]). Asked of its signature once and kept.
+  late final bool grantsTrusted = _checkGrants();
+
+  bool _checkGrants() {
     if (grantsVersion == 0) return true;
     final gs = grantsSig;
     if (gs == null || owner.isEmpty) return false;
@@ -428,10 +430,10 @@ class CircleManifest {
   // --- what is worked out once -------------------------------------------------------------------------------------
   // A manifest never changes (a changed circle is a new manifest), and a row of a circle's chat asks it who may write,
   // who signs and whose name is coloured several times each time it is drawn, as every replayed message does: what its
-  // words say of roles, bans, kicks, plugins, overrides and the order of its spaces is read once, on first asking, and
-  // kept with it (the `late final` fields below). [extra] and [spaces] are never changed in place, which this rests
-  // on. A getter that hands out a set, map or list still makes a new one each time, for callers that change theirs;
-  // [roles] and [roleAssignments] are the kept ones themselves, and can't be changed.
+  // words say of admins, roles, bans, kicks, plugins, overrides and the order of its spaces is read once, on first
+  // asking, and kept with it (the `late final` fields). [extra], [spaces] and [adminGrants] are never changed in place,
+  // which this rests on. A getter that hands out a set, map or list still makes a new one each time, for callers that
+  // change theirs; [roles] and [roleAssignments] are the kept ones themselves, and can't be changed.
 
   /// The owner's id on the hub, from their key; '' for a circle with no owner. Worked out once for a key and kept, as
   /// a space's roster keeps its own (lib/voice/roles.dart): a hash in pure Dart for each asking otherwise.
@@ -490,10 +492,18 @@ class CircleManifest {
   /// What the owner signs to make [id] an admin of the circle whose owner key this is.
   static List<int> grantMessage(String owner, String id) => utf8.encode('ghost-circle admin|$owner|$id');
 
-  /// Whether [id] has the owner's grant in this manifest.
+  /// Whether [id] has the owner's grant in this manifest. Each admin's is asked of its signature once and kept:
+  /// [NetCrypto.verifyOnce] remembers the answer too, but under a name spelled out again at each asking, and the list's
+  /// has every grant in it, which took longer than all else a row asks of a manifest.
   bool granted(String id) {
     final g = adminGrants[id];
     if (g == null || owner.isEmpty || !grantsTrusted) return false;
+    return _granted[id] ??= _checkGrant(id, g);
+  }
+
+  late final Map<String, bool> _granted = {};
+
+  bool _checkGrant(String id, String g) {
     grantChecks++;
     try {
       return NetCrypto.verifyOnce(NetCrypto.unhex(owner), grantMessage(owner, id), NetCrypto.unhex(g));
