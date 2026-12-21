@@ -604,7 +604,10 @@ ${pagesOnly ? `  # Start from the live tree under the swap lock. Only the verifi
   $SUDO cp -a ${SITE}/. ${SITE}.next/` : ''}
   $SUDO cp -a "$SRC"/. ${SITE}.next/
   $SUDO chmod -R a+rX ${SITE}.next
-  # The newsletter's count (tool/release/deploy-newsletter.mjs), kept outside the site by a timer and linked into each copy of it.
+  # Keep generated badges and newsletter counts across site deployments.
+  if [ -d /var/lib/uplink-badges/public ]; then
+    $SUDO ln -sfnT /var/lib/uplink-badges/public ${SITE}.next/ci-badges
+  fi
   [ -f /var/lib/uplink-newsletter/newsletter.json ] && $SUDO ln -sfn /var/lib/uplink-newsletter/newsletter.json ${SITE}.next/newsletter.json || true
   # Uplink Admin's downloads (tool/release/release-admin.mjs), linked the same way where they are published.
   for f in ${ADMIN_APPS.join(' ')}; do
