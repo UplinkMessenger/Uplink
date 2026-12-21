@@ -129,6 +129,9 @@ void main() {
         _perf('cosmetics1', 'frames produced in one second at $hz Hz, one moving nameplate on screen and nothing else', s.frames, 'frames');
         _perf('cosmetics1', 'pictures of that nameplate made in the same second at $hz Hz (30 is the clock\'s rate)', s.drawn, 'pictures');
         expect(s.drawn, inInclusiveRange(25, 31), reason: 'the plate is still drawn at the clock\'s thirty a second');
+        // A frame for each tick and no more: 60 (or 120) before the clock rested between its ticks. At 120 Hz a tick
+        // that falls just short of its moment costs one frame more, so up to two a tick there.
+        expect(s.frames, inInclusiveRange(25, hz == 60 ? 32 : 60), reason: 'no frame asked for between two ticks');
         expect(clock.seconds - before, closeTo(1, 0.05), reason: 'the clock keeps the time');
         // The piece gone: the clock stopped, and nothing left waiting (the test fails on a pending timer).
         await tester.pumpWidget(const SizedBox());

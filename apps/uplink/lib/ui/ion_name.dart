@@ -4,6 +4,7 @@
 /// layout for baseline alignment and accessibility.
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -20,6 +21,10 @@ import 'name_raster_cache.dart';
 /// window, and one nameplate left on screen kept Uplink at most of a processor core for as long as it was open,
 /// behind other windows too (the performance audit of 2026-12-11, finding 4; Matt's 0.13.62). In the background the
 /// pieces hold the picture they had, and go on from it when the app is in front again.
+///
+/// Between two ticks it asks for no frame. A ticker left running asks for one at every refresh of the screen, 60 or
+/// 120 a second, and each is a whole scene sent to be drawn though only 30 differ; so after a tick the ticker is muted
+/// until a little before the next is due.
 class IonClock extends ChangeNotifier {
   IonClock._();
   static final instance = IonClock._();
@@ -33,7 +38,12 @@ class IonClock extends ChangeNotifier {
       !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) &&
       !context.tokens.reducedMotion;
 
+  /// How long before a tick is due the clock wakes for it: a timer may fire late, and the frame then asked for is the
+  /// screen's next. Woken early, it ticks at each refresh as before until the tick comes.
+  static const _early = Duration(milliseconds: 4);
+
   Ticker? _ticker;
+  Timer? _wake;
   int _users = 0;
   double _offset = 0, _seconds = 0;
   int _lastFrame = -1;
@@ -84,7 +94,12 @@ class IonClock extends ChangeNotifier {
     } else {
       _offset = _seconds;
       _lastFrame = -1;
-      _ticker?.stop();
+      _wake?.cancel();
+      _wake = null;
+      // Unmuted once stopped: a ticker stays muted through a stop, and one started muted would never tick.
+      _ticker
+        ?..stop()
+        ..muted = false;
     }
   }
 
@@ -95,6 +110,20 @@ class IonClock extends ChangeNotifier {
     _lastFrame = frame;
     _seconds = s;
     notifyListeners();
+    _rest(Duration(microseconds: (((frame + 1) / fps - s) * 1e6).floor()));
+  }
+
+  /// Asks for no frame until the next tick, [left] away, is nearly due. The ticker stays active (so [running] holds
+  /// and its time goes on), only unscheduled; a timer that comes late costs that tick one refresh.
+  void _rest(Duration left) {
+    final ticker = _ticker;
+    if (left <= _early || ticker == null || !ticker.isActive) return;
+    ticker.muted = true;
+    _wake?.cancel();
+    _wake = Timer(left - _early, () {
+      _wake = null;
+      ticker.muted = false;
+    });
   }
 }
 
