@@ -5,6 +5,7 @@
 // counters in Tokens and avatar.dart, and Tokens.debugOnRead); the times are a median of several runs on whatever
 // machine this is and are printed only, never held to.
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
@@ -586,33 +587,54 @@ void main() {
       perf('cosmetics6', 'one kept t.raw(name), median of 9 runs of 200,000 (noisy, debug VM)', (raw / 200000 * 1000).round(), 'ns');
     });
 
-    testWidgets('cosmetics6: a window with 60 conversations built again', (tester) async {
+    testWidgets('cosmetics4, convlist7, cosmetics6: a window with 60 conversations opened, built again and scrolled through', (tester) async {
       final sheet = await loadSheet(tester);
       ListPhone([for (final (i, p) in people(60).indexed) ListPhone.conversation(i + 1, p.address, 'Text $i', name: p.name, minutes: i)]).install();
-      await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1200, 900), platform: 'desktop', theme: 'dark');
+
+      // What the tokens do while [body] runs.
+      Future<({int scopes, int reads, int strings, int styles})> cost(String what, Future<void> Function() body) async {
+        var reads = 0;
+        Tokens.debugOnRead = (_) => reads++;
+        addTearDown(() => Tokens.debugOnRead = null);
+        final scopes = Tokens.debugScopesMade, strings = Tokens.debugNamesBuilt + Tokens.debugKeysBuilt, styles = Tokens.debugStylesBuilt;
+        await body();
+        Tokens.debugOnRead = null;
+        final it = (scopes: Tokens.debugScopesMade - scopes, reads: reads, strings: Tokens.debugNamesBuilt + Tokens.debugKeysBuilt - strings, styles: Tokens.debugStylesBuilt - styles);
+        perf('cosmetics4', 'scopes made (each a pass over all ${sheet.rules.length} rules) to $what', it.scopes, 'Tokens');
+        perf('convlist7', 'colour and length expressions resolved and parsed to $what', it.reads, 'reads');
+        perf('cosmetics6', 'names and keys put together by token reads to $what', it.strings, 'strings');
+        perf('cosmetics6', 'TextStyles built by token reads to $what', it.styles, 'TextStyles');
+        return it;
+      }
+
+      await cost('open a window with 60 conversations', () => pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1200, 900), platform: 'desktop', theme: 'dark'));
       expect(find.text('Text 0'), findsOneWidget);
+
+      // Every widget inside the window's frame, once: what one change that reaches them all costs.
       void again(Element element) {
         element.markNeedsBuild();
         element.visitChildren(again);
       }
 
-      // Every widget inside the window's frame, once: what one change that reaches them all costs.
       var builds = 0;
       debugOnRebuildDirtyWidget = (_, _) => builds++;
       addTearDown(() => debugOnRebuildDirtyWidget = null);
-      var reads = 0;
-      Tokens.debugOnRead = (_) => reads++;
-      addTearDown(() => Tokens.debugOnRead = null);
-      final names = Tokens.debugNamesBuilt, keys = Tokens.debugKeysBuilt, styles = Tokens.debugStylesBuilt, scopes = Tokens.debugScopesMade;
-      tester.element(find.byType(AppShell)).visitChildren(again);
-      await tester.pump();
+      await cost('build everything in that window once again', () async {
+        tester.element(find.byType(AppShell)).visitChildren(again);
+        await tester.pump();
+      });
       debugOnRebuildDirtyWidget = null;
-      Tokens.debugOnRead = null;
-      perf('cosmetics6', 'widgets built when everything in a window with 60 conversations is built once again', builds, 'builds');
-      perf('cosmetics6', 'names and keys put together by the token reads of that rebuild', Tokens.debugNamesBuilt - names + Tokens.debugKeysBuilt - keys, 'strings');
-      perf('cosmetics6', 'TextStyles built by the token reads of that rebuild', Tokens.debugStylesBuilt - styles, 'TextStyles');
-      perf('convlist7', 'scopes made (each a pass over all ${sheet.rules.length} rules) by that rebuild', Tokens.debugScopesMade - scopes, 'Tokens');
-      perf('convlist7', 'colour and length expressions resolved and parsed by that rebuild', reads, 'reads');
+      perf('cosmetics6', 'widgets built to build everything in that window once again', builds, 'builds');
+
+      // Down to the last conversation: each row that comes into view is mounted, face and all.
+      final list = tester.state<ScrollableState>(find.ancestor(of: find.text('Text 0'), matching: find.byType(Scrollable)).first);
+      await cost('scroll that window\'s list to its end', () async {
+        for (var i = 0; i < 60 && find.text('Text 59').evaluate().isEmpty; i++) {
+          list.position.jumpTo(math.min(list.position.pixels + 300, list.position.maxScrollExtent));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      });
+      expect(find.text('Text 59'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 5));
     });
