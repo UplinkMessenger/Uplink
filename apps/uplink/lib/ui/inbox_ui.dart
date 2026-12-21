@@ -17,6 +17,7 @@ import '../platform_info.dart';
 
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -2821,7 +2822,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     Sms.instance.cancelVoice().catchError((_) {});
     setState(() => _recording = null);
   }
+  // A newer draft may already have been sent or erased when a failure arrives.
+  int _draftRevision = 0;
   void _typed() {
+    if (_text.text.isNotEmpty) _draftRevision++;
     _suggest();
     final typing = _text.text.isNotEmpty;
     if (!typing) _starterPrefix = null;
@@ -2878,6 +2882,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   void _startReply(InboxMessage m) {
     if (_editing != null) _finishEdit();
     if (_sendingFiles || _recording != null) return;
+    _draftRevision++;
     _notify=false;
     _bind(m.id);
     setState(() => _replying = m);
@@ -3030,133 +3035,111 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       if (bound.$1 case final AccountHelper helper) helper.checkDestination(bound.$2, bound.$3);
     }
 
-    if (target != null || _helper != null || (_n is AccountHelper && _files.isNotEmpty)) {
-      final pending = List.of(_files);
-      if (pending.isEmpty && text.trim().isEmpty) return;
-      var done = 0;
-      setState(() => _sendingFiles = true);
+    final files = List.of(_files);
+    if (files.isEmpty && text.trim().isEmpty) return;
+    if (target != null) {
       try {
-        if (target != null) verify();
-        final (network, chat, _) = target == null ? (_n, widget.chatId, '') : bound!;
-        final original = target == null ? '' : destination!;
-        if (pending.isNotEmpty) {
-          await _submit(
-            () async {
-              if (network is AccountHelper) {
-                await network.sendFiles(
-                  chat,
-                  pending,
-                  caption: network.workspaceMessaging ? text.trim() : text,
-                  entities: entities,
-                  notify: _notify && replying != null,
-                  target: target == null ? null : original,
-                  verify: target == null ? null : verify,
-                  acceptedFile: () => done++,
-                );
-              } else if (widget.thread != null) {
-                await network.sendFilesInThread(chat, original, pending, caption: text);
-              } else {
-                throw UnsupportedError('Files cannot be sent with this reply');
-              }
-            },
-            files: pending.length,
-            thread: widget.thread != null,
-            reply: target != null,
-          );
-          done = pending.length;
-        } else {
-          await _submit(
-            () => network is AccountHelper && network.workspaceMessaging
-                ? network.compose(
-                    chat,
-                    text,
-                    target: target == null ? null : original,
-                    entities: entities,
-                    notify: _notify && replying != null,
-                    broadcast: _broadcast,
-                  )
-                : widget.thread != null
-                ? network.replyInThread(chat, original, text)
-                : network.reply(chat, original, text),
-            thread: widget.thread != null,
-            reply: target != null,
-          );
-        }
-        if (mounted && _text.text == text) {
-          _text.clear();
-          _broadcast = false;
-          if (replying != null) _endReply();
-        }
+        verify();
       } catch (e) {
-        if (mounted) {
-          toast(
-            context,
-            'Couldn\'t send: ${'$e'.replaceFirst(RegExp(r'^(Bad state|Unsupported operation|Exception): '), '')}',
-            tone: GlacierToastTone.danger,
-          );
-        }
-      } finally {
-        if (mounted) {
-          setState(() {
-            for (final path in pending.take(done)) {
-              _files.remove(path);
-            }
-            _sendingFiles = false;
-          });
-        }
+        toast(context, "Couldn't send: ${'$e'.replaceFirst('Bad state: ', '')}", tone: GlacierToastTone.danger);
+        return;
       }
-      return;
     }
-    if (_files.isNotEmpty) {
-      if (_sendingFiles) return;
-      final files = List<String>.of(_files);
-      setState(() {
-        _files.clear();
-        _sendingFiles = true;
-      });
-      _text.clear();
-      final thread = widget.thread;
-      try {
-        await _submit(
-          () => thread != null
-              ? _n.sendFilesInThread(widget.chatId, thread, files, caption: text)
-              : _n.sendFiles(widget.chatId, files, caption: text),
-          files: files.length,
-          thread: thread != null,
-        );
-      } catch (e) {
-        // Kept in the box, with the network's reason said.
-        if (mounted) {
-          setState(() {
-            if (_files.isEmpty) _files.addAll(files);
-          });
-          if (_text.text.isEmpty) _text.text = text;
-          toast(
-            context,
-            'Couldn\'t send: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '')}',
-            tone: GlacierToastTone.danger,
-          );
-        }
-      } finally {
-        if (mounted) setState(() => _sendingFiles = false);
-      }
-      return;
-    }
-    if (text.trim().isEmpty) return;
+
+    // Capture the outgoing draft once. The next keystroke belongs to a new
+    // message, even when it happens to have exactly the same text.
+    final (network, chat, _) = target == null ? (_n, widget.chatId, '') : bound!;
+    final original = target == null ? null : destination!;
+    final inThread = widget.thread != null;
+    final tags = _text.mentions;
+    final notify = _notify, broadcast = _broadcast;
+    final revision = _draftRevision;
+    final composer = (_n, widget.chatId, widget.thread, _currentScope, _n.account);
+    final trackFiles = network is AccountHelper || target != null;
+    var done = 0;
     _text.clear();
+    _broadcast = _notify = false;
+    if (files.isEmpty) {
+      if (replying != null) _endReply();
+    } else {
+      // File batches recheck their original reply before every upload.
+      setState(() {
+        _sendingFiles = true;
+        if (!trackFiles) _files.clear();
+      });
+    }
+
     try {
-      await _submit(() => _n.send(widget.chatId, text));
-    } catch (_) {
-      if (!mounted) return;
-      // A second draft, edit or reply can start while the network decides.
-      final restore = _text.text.isEmpty && _editing == null && _replying == null && _files.isEmpty;
-      if (restore) _text.text = text;
-      toast(context, 'Couldn\'t send the message.', tone: GlacierToastTone.danger,
-        action: restore ? null : GlacierToastAction(
+      await _submit(
+        () async {
+          if (files.isEmpty) {
+            if (network is AccountHelper && network.workspaceMessaging) {
+              return network.compose(chat, text, target: original, entities: entities,
+                  notify: notify && replying != null, broadcast: broadcast);
+            }
+            if (original == null) return network.send(chat, text);
+            return inThread ? network.replyInThread(chat, original, text) : network.reply(chat, original, text);
+          }
+          if (network is AccountHelper) {
+            return network.sendFiles(
+              chat,
+              files,
+              caption: network.workspaceMessaging ? text.trim() : text,
+              entities: entities,
+              notify: notify && replying != null,
+              target: original,
+              verify: target == null ? null : verify,
+              acceptedFile: () => done++,
+            );
+          }
+          if (original == null) return network.sendFiles(chat, files, caption: text);
+          if (inThread) return network.sendFilesInThread(chat, original, files, caption: text);
+          throw UnsupportedError('Files cannot be sent with this reply');
+        },
+        files: files.length,
+        thread: inThread,
+        reply: target != null,
+      );
+      done = files.length;
+      if (mounted && files.isNotEmpty && replying != null && _replying == replying) _endReply();
+    } catch (e) {
+      if (!mounted || composer != (_n, widget.chatId, widget.thread, _currentScope, _n.account)) return;
+      if (files.isNotEmpty && !trackFiles && _files.isEmpty) _files.addAll(files);
+      // Restore only into the untouched composer for this destination. Never
+      // overwrite a later draft, edit, reply or explicit choice to clear it.
+      final restore = _draftRevision == revision && _text.text.isEmpty && _editing == null &&
+          _replying == (files.isEmpty ? null : replying) && listEquals(_files, files) &&
+          _recording == null && !_broadcast && !_notify &&
+          (target == null || (_source(target) == bound && _accountOf(bound) == identity));
+      if (restore) {
+        setState(() {
+          _replying = replying;
+          _notify = notify;
+          _broadcast = broadcast;
+        });
+        _text.load(text, tags);
+        if (replying != null && _n is MergedChats) _n.notifyChat(widget.chatId);
+      }
+      final reason = '$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '');
+      final generic = files.isEmpty && target == null && _helper == null;
+      toast(context, generic ? "Couldn't send the message." : "Couldn't send: $reason",
+        tone: GlacierToastTone.danger,
+        action: restore || text.isEmpty ? null : GlacierToastAction(
           label: 'Copy unsent text',
           onPress: () => Clipboard.setData(ClipboardData(text: text)),
         ),
       );
+    } finally {
+      if (mounted && files.isNotEmpty) {
+        setState(() {
+          if (trackFiles) {
+            for (final path in files.take(done)) {
+              _files.remove(path);
+            }
+          }
+          _sendingFiles = false;
+        });
+      }
     }
   }
 

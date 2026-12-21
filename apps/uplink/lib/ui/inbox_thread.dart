@@ -251,6 +251,9 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
     final replies = _replies();
     final more = replies.length > _had;
     final mine = more && replies.last.mine;
+    // Opening at an older reply normally hides later ones. A new local send
+    // should appear immediately at the foot, where we are about to scroll.
+    if (mine && replies.last.state == 'sending') _showLater = true;
     _had = replies.length;
     if (!more || !_scroll.hasClients) return;
     if (!ThreadList.atFoot(_scroll) && !mine) return;

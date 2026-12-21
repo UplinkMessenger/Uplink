@@ -17,6 +17,29 @@ import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'inbox_account_helper_test.dart' as bridge show FakeHelper, msg, settle;
 import 'support/list_harness.dart';
 
+// Let the test type the next message before the helper answers the first.
+class _DeliveryHelper extends bridge.FakeHelper {
+  bool hold = false;
+
+  @override
+  void say(Map<String, Object?> line) {
+    if (hold && (line['op'] == 'send' || line['op'] == 'send_media')) {
+      asked.add(line);
+    } else {
+      super.say(line);
+    }
+  }
+
+  void finish(Map<String, Object?> request, {bool refused = false}) {
+    event({
+      'id': request['id'], 'ok': !refused,
+      if (refused) 'error': 'Delivery refused' else 'result': {
+        if (request['op'] == 'send') 'id': 'sent-${request['id']}',
+      },
+    });
+  }
+}
+
 /// Keep the real workspace adapter and its message destination checks. The
 /// fixture answers its platform calls locally, including partial upload errors.
 void main() {
@@ -26,7 +49,7 @@ void main() {
   final field = find.byType(EditableText);
   late AppState state;
   late AccountHelper network;
-  late bridge.FakeHelper helper;
+  late _DeliveryHelper helper;
   late Directory folder;
   late WorkspaceRef source;
   bool refuse = false;
@@ -45,7 +68,7 @@ void main() {
         _ => null,
       },
     );
-    helper = bridge.FakeHelper()..linked = true;
+    helper = _DeliveryHelper()..linked = true;
     helper.answer = (r) => switch (r['op']) {
       'workspaces' => [
         {'id': team, 'me': 'me-1', 'name': 'Project', 'connected': true},
@@ -152,6 +175,80 @@ void main() {
     expect(network.workspaceOf(channel)?.connected, isTrue);
     if (interrupted) expect(network.accessEpoch, greaterThan(before));
   }
+
+  for (final thread in [false, true]) {
+    testWidgets('a pending send clears immediately and never clears the next draft (thread $thread)', (t) async {
+      await connect(t);
+      await open(t, jump: thread);
+      helper.hold = true;
+      String draft() => t.widget<EditableText>(field).controller.text;
+      await t.enterText(field, 'First');
+      await t.pump();
+      await t.tap(send);
+      await t.pump();
+      expect(draft(), isEmpty);
+      final first = requests('send').single;
+      expect((first['quote'] as Map?)?['id'], thread ? 'r' : null);
+      expect(network.messagesOf(channel).last.state, 'sending');
+      expect(find.text('First'), findsOneWidget);
+      await t.enterText(field, 'Second');
+      await t.pump();
+      await tap(t, send);
+      expect(draft(), isEmpty);
+      expect(requests('send').map((r) => r['text']), ['First', 'Second']);
+      // Typing the same text again cannot make it part of the earlier send.
+      await t.enterText(field, 'First');
+      helper.finish(first);
+      await settle(t);
+      expect(draft(), 'First');
+      helper.finish(requests('send').last, refused: true);
+      await settle(t);
+      expect(draft(), 'First');
+      expect(find.text("Couldn't send: Delivery refused"), findsOneWidget);
+      await close(t);
+    });
+  }
+
+  testWidgets('an upload clears its caption immediately and leaves the next draft alone', (t) async {
+    await connect(t);
+    await open(t);
+    await tap(t, add);
+    helper.hold = true;
+    await t.enterText(field, 'Original caption');
+    await t.pump();
+    await tap(t, send);
+    expect(t.widget<EditableText>(field).controller.text, isEmpty);
+    await t.enterText(field, 'Next message');
+    helper.hold = false;
+    helper.finish(requests('send_media').single);
+    await settle(t);
+    expect(requests('send_media').map((r) => r['text']), ['', 'Original caption']);
+    expect(t.widget<EditableText>(field).controller.text, 'Next message');
+    await close(t);
+  });
+
+  testWidgets('an untouched failed send restores its selected mentions for retry', (t) async {
+    await directory(t);
+    await open(t);
+    helper.hold = true;
+    await t.enterText(field, 'Hi @Ro');
+    await settle(t);
+    await tap(t, find.byKey(const ValueKey('mention-U1')));
+    final original = t.widget<EditableText>(field).controller.text;
+    await tap(t, send);
+    final first = requests('send').single;
+    expect(t.widget<EditableText>(field).controller.text, isEmpty);
+    helper.finish(first, refused: true);
+    await settle(t);
+    expect(t.widget<EditableText>(field).controller.text, original);
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    helper.hold = false;
+    await tap(t, send);
+    expect(requests('send'), hasLength(2));
+    expect(requests('send').last['entities'], first['entities']);
+    await close(t);
+  });
 
   testWidgets('Channel suggestions omit inaccessible destinations and send the selected entity', (t) async {
     await directory(t);
