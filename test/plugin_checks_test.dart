@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -12,7 +11,6 @@ import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
-import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/market/market_flows.dart' show packGrew;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle, msg;
@@ -46,9 +44,8 @@ void main() {
     change['rules']['sections'][0]['leavesMain'] = true;
     final other = parsePack(utf8.encode(jsonEncode(change)), appVersion: _appVersion).pack!;
     final grew = packGrew(other, pack, here: 'phone');
-    debugPrint(
-      'CONSENT leavesMain ${pack.rules.sections.first.leavesMain} -> ${other.rules.sections.first.leavesMain} adds=${grew.adds.length} reaches=${grew.reaches.length}',
-    );
+    expect(grew.reaches, hasLength(1));
+    expect(grew.adds, isEmpty);
     expect(other.rules.sections.single.leavesMain, isTrue);
   });
   test('compare My Turn alone and alongside all built-ins', () {
@@ -75,7 +72,6 @@ void main() {
     final builtIns = PluginRegistry(shippedPlugins);
     for (final c in cases.entries) {
       final t = tryPack(pack, text: c.key, beside: builtIns, store: store);
-      if (t.shadowedBy != null) debugPrint('Built-in took “${c.key}” first in ${t.shadowedBy}');
       expect(t.row?.value, c.value, reason: c.key);
       expect(t.incoming, isEmpty);
       expect(t.actions, isEmpty);
@@ -105,20 +101,14 @@ void main() {
         reason: s.id,
       );
     }
-    debugPrint('SAMPLES ${packSamples.length}');
   });
-  test('catalog inventory', () {
-    final slots = {
-      for (final slot in Slots.all)
-        slot.name: [
-          for (final p in shippedPlugins)
-            if (p.slots.any((s) => s.slot == slot)) p.id,
-        ],
-    };
-    debugPrint('INVENTORY total=${shippedPlugins.length} on=${shippedPlugins.where((p) => p.onByDefault).map((p) => p.id).toList()}');
-    debugPrint('INVENTORY slots=$slots');
-    debugPrint('INVENTORY circle=${shippedPlugins.where((p) => p.scopes.contains(PluginScope.circle)).map((p) => p.id).toList()}');
-    debugPrint('INVENTORY store exclusions=${StoreBuild.pluginsLeftOut.keys} and ${StoreBuild.networkPluginPrefix}*');
+  test('built-in plugin IDs are unique and each declared slot is registered', () {
+    expect(shippedPlugins.map((p) => p.id).toSet(), hasLength(shippedPlugins.length));
+    for (final plugin in shippedPlugins) {
+      for (final binding in plugin.slots) {
+        expect(Slots.all, contains(binding.slot), reason: plugin.id);
+      }
+    }
   });
   for (final (service, team, chat) in [(slackService, 'T1', 'T1-C1'), (discordService, '100', 'guild:100:1')]) {
     for (final groups in [false, true]) {
@@ -180,7 +170,6 @@ void main() {
         final sends = helper.asked.where((a) => a['op'] == 'send' && a['to'] == chat).length;
         expect(sends, 0);
         expect(guard.recordOf(n.id, chat), isNull);
-        debugPrint('OBSERVED ${n.id} group toggle=$groups fake channel sends=$sends status=${guard.recordOf(n.id, chat)?.state}');
       });
     }
   }

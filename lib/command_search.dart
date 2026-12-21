@@ -9,15 +9,15 @@ import 'kit/fold.dart';
 String paletteId(List<Object?> parts) => base64Url.encode(sha256.convert(utf8.encode(jsonEncode(parts))).bytes);
 
 enum Facet {
-  from('From'),
-  place('In'),
-  tag('Tag'),
-  has('Has'),
-  when('When'),
-  network('Network'),
-  status('Status');
+  from(label: 'From'),
+  place(label: 'In'),
+  tag(label: 'Tag'),
+  has(label: 'Has'),
+  when(label: 'When'),
+  network(label: 'Network'),
+  status(label: 'Status');
 
-  const Facet(this.label);
+  const Facet({required this.label});
   final String label;
   String get prefix => switch (this) {
     place => 'in',

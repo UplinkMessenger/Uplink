@@ -1,8 +1,15 @@
 part of 'command_palette.dart';
 
 enum _Kind {
-  all('All'), people('People'), spaces('Spaces'), messages('Messages'), files('Files'), plugins('Plugins'), actions('Actions');
-  const _Kind(this.label);
+  all(label: 'All'),
+  people(label: 'People'),
+  spaces(label: 'Spaces'),
+  messages(label: 'Messages'),
+  files(label: 'Files'),
+  plugins(label: 'Plugins'),
+  actions(label: 'Actions');
+
+  const _Kind({required this.label});
   final String label;
 }
 
