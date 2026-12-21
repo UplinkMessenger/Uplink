@@ -388,17 +388,18 @@ void main() {
     Widget face(String id) => Padding(padding: const EdgeInsets.all(30), child: DressedFace(size: 40, face: const SizedBox.square(dimension: 40), cosmetics: Cosmetics(decoration: id)));
     Widget plate(String id) => NameTag('Ana', id: id, style: const TextStyle(fontSize: 15));
 
-    for (final (says, id, piece) in [
-      ('Lotus frame, level 1', 'lotus-1-prismatic', face('lotus-1-prismatic')),
-      ('Lotus frame, level 3', 'lotus-3-moonfae', face('lotus-3-moonfae')),
-      ('Orbit frame, level 1', 'orbit-1-prismatic', face('orbit-1-prismatic')),
-      ('Orbit plate, level 1', 'orbit-1-prismatic', plate('orbit-1-prismatic')),
-      ('Orbit plate, level 3', 'orbit-3-moonfae', plate('orbit-3-moonfae')),
-      ('Lotus frame, level 5', 'lotus-5-moonfae', face('lotus-5-moonfae')),
-      ('Lotus frame, level 4', 'lotus-4-prismatic', face('lotus-4-prismatic')),
-      ('Lotus frame, before it is bought', 'lotus', face('lotus')),
-      ('Orbit frame, level 4', 'orbit-4-prismatic', face('orbit-4-prismatic')),
-      ('Orbit plate, level 4', 'orbit-4-prismatic', plate('orbit-4-prismatic')),
+    // Two pictures a moment for each, before; one now where nothing of the piece is behind (levels 1 to 3).
+    for (final (says, id, piece, passes) in [
+      ('Lotus frame, level 1', 'lotus-1-prismatic', face('lotus-1-prismatic'), 1),
+      ('Lotus frame, level 3', 'lotus-3-moonfae', face('lotus-3-moonfae'), 1),
+      ('Orbit frame, level 1', 'orbit-1-prismatic', face('orbit-1-prismatic'), 1),
+      ('Orbit plate, level 1', 'orbit-1-prismatic', plate('orbit-1-prismatic'), 1),
+      ('Orbit plate, level 3', 'orbit-3-moonfae', plate('orbit-3-moonfae'), 1),
+      ('Lotus frame, level 5', 'lotus-5-moonfae', face('lotus-5-moonfae'), 2),
+      ('Lotus frame, level 4', 'lotus-4-prismatic', face('lotus-4-prismatic'), 2),
+      ('Lotus frame, before it is bought', 'lotus', face('lotus'), 2),
+      ('Orbit frame, level 4', 'orbit-4-prismatic', face('orbit-4-prismatic'), 2),
+      ('Orbit plate, level 4', 'orbit-4-prismatic', plate('orbit-4-prismatic'), 2),
     ]) {
       testWidgets('$says ($id): pictures made a moment', (tester) async {
         NameTag.debugTime = 1.0;
@@ -411,6 +412,7 @@ void main() {
         final next = FxCache.drawn - start - first;
         _perf('cosmetics5', 'pictures made each moment for $says', next, 'pictures');
         expect(next, first, reason: 'each moment the same passes');
+        expect(next, passes, reason: passes == 1 ? 'the empty pass behind is not drawn' : 'both passes are drawn, as before');
         await tester.pumpWidget(const SizedBox());
       });
     }
@@ -428,6 +430,9 @@ void main() {
         _perf('cosmetics5', 'pictures made in one second for $says', s.drawn, 'pictures');
         _perf('cosmetics5', 'pieces on the clock for $says', clock.users, 'pieces');
         expect(clock.running, isTrue);
+        // Was 60 pictures a second (the Lotus face's two passes each on the clock): the front pass alone now.
+        expect(s.drawn, inInclusiveRange(25, 31));
+        expect(clock.users, 1);
         if (key == 'lotus') {
           expect(find.byKey(const ValueKey('decoration-behind-lotus')), findsOneWidget);
           expect(find.byKey(const ValueKey('decoration-lotus')), findsOneWidget);
@@ -437,5 +442,101 @@ void main() {
         expect(clock.users, 0);
       });
     }
+
+    // What says a pass is empty is found from the drawing itself; this holds it to the pixels, for every level and
+    // both wings, still and at several moments.
+    testWidgets('the pass behind is said to be empty exactly where it draws nothing', (tester) async {
+      Future<bool> empty(CustomPainter painter, Size size) async => (await tester.runAsync(() async {
+            const pad = 120.0;
+            final recorder = ui.PictureRecorder();
+            final canvas = Canvas(recorder)..translate(pad, pad);
+            painter.paint(canvas, size);
+            final picture = recorder.endRecording();
+            final image = await picture.toImage((size.width + 2 * pad).ceil(), (size.height + 2 * pad).ceil());
+            final bytes = (await image.toByteData())!.buffer.asUint8List();
+            image.dispose();
+            picture.dispose();
+            return bytes.every((b) => b == 0);
+          }))!;
+      for (final wings in ['prismatic', 'moonfae']) {
+        for (var lv = 1; lv <= 5; lv++) {
+          final lotus = 'lotus-$lv-$wings', orbit = 'orbit-$lv-$wings';
+          for (final t in <double?>[null, 0, 1.3, 3.2]) {
+            expect(await empty(AvatarFramePainter(lotusFrameOf(lotus), behind: true, t: t), const Size.square(200)), !lotusDrawsBehind(lotus), reason: 'Lotus frame $lotus at $t');
+            expect(await empty(AvatarFramePainter(orbitFrameOf(orbit), behind: true, t: t), const Size.square(200)), !lotusDrawsBehind(orbit), reason: 'Orbit frame $orbit at $t');
+            expect(await empty(ProfileFramePainter(orbitPlateOf(orbit), behind: true, t: t), const Size(300, 220)), !orbitPlateDrawsBehind(orbit), reason: 'Orbit plate $orbit at $t');
+          }
+          expect(lotusDrawsBehind(lotus), lv >= 4, reason: lotus);
+          expect(lotusDrawsBehind(orbit), lv >= 4, reason: 'Orbit frame $orbit');
+          expect(orbitPlateDrawsBehind(orbit), lv >= 4, reason: 'Orbit plate $orbit');
+        }
+      }
+      // Shown before it is bought, a piece is at its top level: both passes.
+      expect(lotusDrawsBehind('lotus'), isTrue);
+      expect(lotusDrawsBehind('orbit'), isTrue);
+    });
+
+    // A level bought while the face is on screen: the pass behind starts to be drawn, and joins the clock.
+    testWidgets('a frame taken from level 3 to level 4 gains its pass behind, and back', (tester) async {
+      _countFrames(tester);
+      final clock = IonClock.instance;
+      await tester.pumpWidget(await host(tester, face('lotus-3-prismatic')));
+      await tester.pump();
+      expect(clock.users, 1);
+      expect((await aSecond(tester, 60)).drawn, inInclusiveRange(25, 31));
+      await tester.pumpWidget(await host(tester, face('lotus-4-prismatic')));
+      await tester.pump();
+      expect(clock.users, 2);
+      expect((await aSecond(tester, 60)).drawn, inInclusiveRange(50, 62), reason: 'the wings behind the face are drawn and move');
+      await tester.pumpWidget(await host(tester, face('lotus-2-prismatic')));
+      await tester.pump();
+      expect(clock.users, 1);
+      expect((await aSecond(tester, 60)).drawn, inInclusiveRange(25, 31));
+      // Where motion is unwelcome nothing is on the clock, and nothing is taken off it that was never put on.
+      await tester.pumpWidget(await host(tester, face('lotus-2-prismatic'), still: true));
+      await tester.pump();
+      expect(clock.users, 0);
+      await tester.pumpWidget(await host(tester, face('lotus-5-prismatic'), still: true));
+      await tester.pump();
+      expect(clock.users, 0);
+      await tester.pumpWidget(const SizedBox());
+      expect(clock.users, 0);
+      expect(clock.running, isFalse);
+    });
+
+    // The whole piece is the picture it was: with the pass behind painted in full under it, not a pixel differs.
+    testWidgets('a face in its frame below level 4 is drawn as with its pass behind painted', (tester) async {
+      for (final id in ['lotus-1-prismatic', 'lotus-2-moonfae', 'lotus-3-moonfae', 'orbit-1-moonfae', 'orbit-3-prismatic']) {
+        NameTag.debugTime = 3.2;
+        FxCache.clear();
+        final key = GlobalKey(), wanted = GlobalKey();
+        final frame = isOrbitFrame(id) ? orbitFrameOf(id) : lotusFrameOf(id);
+        Widget past(Widget child) => Positioned.fill(child: OverflowBox(maxWidth: double.infinity, maxHeight: double.infinity, child: child));
+        await tester.pumpWidget(await host(
+          tester,
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            RepaintBoundary(key: key, child: face(id)),
+            RepaintBoundary(
+              key: wanted,
+              child: Padding(
+                padding: const EdgeInsets.all(30),
+                child: SizedBox.square(
+                  dimension: 40,
+                  child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+                    past(CustomPaint(size: const Size.square(40 * AvatarFramePainter.box), painter: AvatarFramePainter(frame, behind: true, t: 3.2))),
+                    const SizedBox.square(dimension: 40),
+                    past(LotusDecoration(id: id, face: 40, behind: false)),
+                  ]),
+                ),
+              ),
+            ),
+          ]),
+        ));
+        final drawn = await shot(tester, key), both = await shot(tester, wanted);
+        expect(drawn.any((b) => b != 0), isTrue, reason: id);
+        expect(listEquals(drawn, both), isTrue, reason: '$id: pixel for pixel what its two passes draw');
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }

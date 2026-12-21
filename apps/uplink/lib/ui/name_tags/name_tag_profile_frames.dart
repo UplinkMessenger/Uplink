@@ -1213,6 +1213,20 @@ ProfileFrame orbitPlateOf(String worn) {
   return _orbitPlatesMade[id] ??= ProfileFrame(id, 'Orbit · Level ${w.level}', 'The Orbit plate at level ${w.level} of $orbitTop.', (k) => _orbitPlateAt(k, w.level), moonfae: w.moonfae);
 }
 
+/// Whether the Orbit plate [id] names has anything behind the name: the orbit's far half, from level 4. Found once for
+/// each plate, as [lotusDrawsBehind] is for the frames.
+bool orbitPlateDrawsBehind(String id) {
+  final frame = orbitPlateOf(id);
+  return _behindPass[frame] ??= () {
+    final recorder = ui.PictureRecorder();
+    final shim = AvatarFrame(frame.id, frame.name, frame.approach, (_) {}, moonfae: frame.moonfae);
+    final kit = CardKit._(Canvas(recorder), const Rect.fromLTWH(0, 0, 250, 54), 80, null, true, null, shim, corner: 10.8);
+    frame.draw(kit);
+    recorder.endRecording().dispose();
+    return kit._drewBehind;
+  }();
+}
+
 /// The Orbit plate's stand-in among [nameplateStyles]: what says a plate is worn (nameplateStyle) for whoever asks;
 /// [NameTag] draws it as an [OrbitTag].
 NameplateStyle _orbitStyle(String id) =>
@@ -1297,9 +1311,10 @@ class _OrbitTagState extends State<OrbitTag> {
       label: widget.name,
       excludeSemantics: true,
       child: RepaintBoundary(
-        // Both of the plate's passes under the name: the plate itself is in the front one.
+        // Both of the plate's passes under the name: the plate itself is in the front one. Below level 4 nothing of it
+        // is behind, and that pass is not drawn (an empty picture a tick otherwise).
         child: CustomPaint(
-          painter: _OrbitTagPainter(frame, g, id: widget.id, behind: true, shader: _shader, moving: _moving, dpr: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1),
+          painter: orbitPlateDrawsBehind(widget.id) ? _OrbitTagPainter(frame, g, id: widget.id, behind: true, shader: _shader, moving: _moving, dpr: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1) : null,
           child: CustomPaint(
             painter: _OrbitTagPainter(frame, g, id: widget.id, behind: false, shader: _shader, moving: _moving, dpr: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1),
             // Left and right, not start and end: the plate's core is at its right in every script.
