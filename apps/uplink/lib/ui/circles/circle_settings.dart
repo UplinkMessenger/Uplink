@@ -1289,7 +1289,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
                   ])
               : null,
         ),
-    agentMode: s.isBlend
+    agentMode: (s.isBlend || s.kind == SpaceKind.files)
         ? null
         : SettingRow(
             key: const ValueKey('space-agent-mode'),
@@ -1300,20 +1300,21 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
             onPress: edit
                 ? () => showChoices(context, title: 'Who can post in ${s.name}?', choices: [
                       for (final mode in SpaceAgentMode.values)
-                        Choice(
-                          mode.label,
-                          mode == s.agentMode ? Lucide.check : spaceAgentModeIcon(mode),
-                          () async {
-                            final ok = await circles.setAgentMode(circles.bySeed(c.seed) ?? c, s.seed, mode);
-                            if (!ok && context.mounted) toast(context, 'Couldn\'t change ${s.name}', tone: GlacierToastTone.danger);
-                          },
-                          hint: mode.hint,
-                        ),
+                        if (mode != SpaceAgentMode.agents || m.systemSpace != s.seed)
+                          Choice(
+                            mode.label,
+                            mode == s.agentMode ? Lucide.check : spaceAgentModeIcon(mode),
+                            () async {
+                              final ok = await circles.setAgentMode(circles.bySeed(c.seed) ?? c, s.seed, mode);
+                              if (!ok && context.mounted) toast(context, 'Couldn\'t change ${s.name}', tone: GlacierToastTone.danger);
+                            },
+                            hint: mode.hint,
+                          ),
                     ])
                 : null,
           ),
         // Only the owner and admins write here; the relay holds everyone else to it too (lib/circles/welcome.dart).
-    readOnly: !(s.kind != SpaceKind.files && !s.isBlend)
+    readOnly: !(s.kind != SpaceKind.files && !s.isBlend && s.agentMode != SpaceAgentMode.agents)
         ? null
         :
           SettingRow(

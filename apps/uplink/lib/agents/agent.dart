@@ -5,11 +5,12 @@
 ///   observe in read-only mode). Stored in `CircleSpace.extra['agm']`.
 /// - [AgentDelegation] is a cryptographic certificate signed by a human
 ///   principal's key (`principalKey`) binding a distinct agent key pair
-///   (`agentKey` / `agentId`) to that human, with optional circle/space scoping
-///   and expiry.
-/// - [AgentAttribution] travels on `HangoutMessage` (`ag`) so every recipient
-///   can cryptographically verify *which* agent wrote a message and *on whose
-///   behalf*, including during offline history replay.
+///   (`agentKey` / `agentId`) to that human, scoped using **opaque public
+///   handles** ([circleHandle] / [spaceHandle]) so raw Circle/Space seeds are
+///   never leaked to delegated agents or carried in messages.
+/// - [AgentAttribution] travels on `HangoutMessage` (`ag`) with an agent-signed
+///   message binding (`ms`) tying the delegation cryptographically to
+///   `(chatRoom, messageId, at)` without breaking `SpaceSeals` v1 on older builds.
 library;
 
 import 'dart:convert';
@@ -57,8 +58,15 @@ const agentHues = ['purple', 'amber', 'blue', 'cyan', 'green', 'coral', 'indigo'
 /// Known agent kinds for icon/styling hints; arbitrary lowercase slugs are also accepted.
 const agentKinds = ['claude', 'codex', 'custom'];
 
+/// Clock skew tolerance (ms) when checking `at >= issuedAt`.
+const _clockSkewMs = 60000;
+
 /// A human principal's signed authorization granting an agent key pair the
 /// right to act on their behalf in Circle spaces.
+///
+/// Scopes use 32-hex one-way opaque handles ([circleHandle], [spaceHandle])
+/// rather than secret Circle/Space seeds. Global scope must be declared
+/// explicitly via [allCircles].
 @immutable
 class AgentDelegation {
   const AgentDelegation({
@@ -72,6 +80,7 @@ class AgentDelegation {
     required this.sig,
     this.kind = 'custom',
     this.hue = 'purple',
+    this.allCircles = true,
     this.circles = const [],
     this.spaces = const [],
     this.expiresAt,
@@ -98,15 +107,17 @@ class AgentDelegation {
   /// Delegating human's 33-byte compressed public key in hex.
   final String principalKey;
 
-  /// Display name of the delegating human at issuance (fallback when offline).
+  /// Signed display name of the delegating human at issuance (fallback when offline).
   final String principalName;
 
-  /// Circle seeds this delegation is restricted to; empty means any circle
-  /// where the principal has permission to delegate.
+  /// Explicit global grant across all of the principal's circles. When false,
+  /// at least one opaque handle in [circles] or [spaces] must match.
+  final bool allCircles;
+
+  /// Opaque 32-hex circle handles ([circleHandle]) this delegation is scoped to.
   final List<String> circles;
 
-  /// Space seeds this delegation is restricted to; empty means any non-human
-  /// space in the allowed circles.
+  /// Opaque 32-hex space handles ([spaceHandle]) this delegation is scoped to.
   final List<String> spaces;
 
   /// Issuance timestamp (ms since Unix epoch).
@@ -119,12 +130,45 @@ class AgentDelegation {
   final String sig;
 
   static final _hexKey = RegExp(r'^0[23][0-9a-f]{64}$');
+  static final _hexHandle = RegExp(r'^[0-9a-f]{32}$');
   static final _hexSeed = RegExp(r'^[0-9a-f]{64}$');
   static final _hexSig = RegExp(r'^[0-9a-f]{128}$');
   static final _kindPattern = RegExp(r'^[a-z0-9_-]{1,24}$');
   static const maxScopes = 32;
 
-  /// Canonical bytes signed by [principalKey].
+  /// Derives a public, non-reversible 32-hex handle for a Circle seed.
+  /// Safe to expose to delegated agents and embed in signed delegations.
+  static String circleHandle(String circleSeed) =>
+      NetCrypto.hex(NetCrypto.sha256(utf8.encode('uplink-agent-circle-id v1|$circleSeed'))).substring(0, 32);
+
+  /// Derives a public, non-reversible 32-hex handle for a Space seed.
+  /// Safe to expose to delegated agents and embed in signed delegations.
+  static String spaceHandle(String spaceSeed) =>
+      NetCrypto.hex(NetCrypto.sha256(utf8.encode('uplink-agent-space-id v1|$spaceSeed'))).substring(0, 32);
+
+  /// Whether [v] is a valid 32-hex opaque handle.
+  static bool isHandle(String v) => _hexHandle.hasMatch(v);
+
+  /// Normalizes a circle seed (64 hex) or existing opaque handle (32 hex) to a
+  /// 32-hex opaque handle; throws [ArgumentError] on malformed input.
+  static String normalizeCircleScope(String raw) {
+    final v = raw.trim().toLowerCase();
+    if (_hexHandle.hasMatch(v)) return v;
+    if (_hexSeed.hasMatch(v)) return circleHandle(v);
+    throw ArgumentError('Invalid circle scope identifier: "$raw"');
+  }
+
+  /// Normalizes a space seed (64 hex) or existing opaque handle (32 hex) to a
+  /// 32-hex opaque handle; throws [ArgumentError] on malformed input.
+  static String normalizeSpaceScope(String raw) {
+    final v = raw.trim().toLowerCase();
+    if (_hexHandle.hasMatch(v)) return v;
+    if (_hexSeed.hasMatch(v)) return spaceHandle(v);
+    throw ArgumentError('Invalid space scope identifier: "$raw"');
+  }
+
+  /// Canonical bytes signed by [principalKey]. Includes [principalName] and
+  /// explicit [allCircles] flag so neither can be tampered with.
   Uint8List get signedBytes => payloadBytes(
         agentId: agentId,
         agentKey: agentKey,
@@ -133,6 +177,8 @@ class AgentDelegation {
         hue: hue,
         principalId: principalId,
         principalKey: principalKey,
+        principalName: principalName,
+        allCircles: allCircles,
         circles: circles,
         spaces: spaces,
         issuedAt: issuedAt,
@@ -147,6 +193,8 @@ class AgentDelegation {
     required String hue,
     required String principalId,
     required String principalKey,
+    required String principalName,
+    required bool allCircles,
     required List<String> circles,
     required List<String> spaces,
     required int issuedAt,
@@ -154,8 +202,8 @@ class AgentDelegation {
   }) {
     final c = [...circles]..sort();
     final s = [...spaces]..sort();
-    final canonical = [
-      'uplink-agent-delegation v1',
+    final canonical = jsonEncode([
+      'uplink-agent-delegation v2',
       agentId,
       agentKey,
       agentName,
@@ -163,15 +211,21 @@ class AgentDelegation {
       hue,
       principalId,
       principalKey,
-      c.join(','),
-      s.join(','),
-      '$issuedAt',
-      '${expiresAt ?? 0}',
-    ].join('|');
+      principalName,
+      allCircles ? 1 : 0,
+      c,
+      s,
+      issuedAt,
+      expiresAt ?? 0,
+    ]);
     return Uint8List.fromList(utf8.encode(canonical));
   }
 
   /// Issues a newly signed delegation from [signer] (the human principal) for [agentPublicKey].
+  ///
+  /// Throws [ArgumentError] if any scope identifier is malformed, exceeds
+  /// [maxScopes], if [expiresAt] is not after [issuedAt], or if [allCircles]
+  /// is false while both [circles] and [spaces] are empty.
   static Future<AgentDelegation> issue({
     required NetSigner signer,
     required Uint8List agentPublicKey,
@@ -179,22 +233,36 @@ class AgentDelegation {
     required String principalName,
     String kind = 'custom',
     String hue = 'purple',
+    bool? allCircles,
     List<String> circles = const [],
     List<String> spaces = const [],
     int? issuedAt,
     int? expiresAt,
   }) async {
+    if (circles.length > maxScopes || spaces.length > maxScopes) {
+      throw ArgumentError('Delegation scope cannot exceed $maxScopes entries.');
+    }
+    final cleanCircles = {for (final c in circles) normalizeCircleScope(c)}.toList()..sort();
+    final cleanSpaces = {for (final s in spaces) normalizeSpaceScope(s)}.toList()..sort();
+    final global = allCircles ?? (cleanCircles.isEmpty && cleanSpaces.isEmpty);
+    if (!global && cleanCircles.isEmpty && cleanSpaces.isEmpty) {
+      throw ArgumentError('Scoped delegation must specify at least one circle or space.');
+    }
+    if (global && (cleanCircles.isNotEmpty || cleanSpaces.isNotEmpty)) {
+      throw ArgumentError('Global delegation cannot also specify restricted circles or spaces.');
+    }
     final cleanName = _cleanName(agentName, fallback: 'Agent');
     final cleanPrincipal = _cleanName(principalName, fallback: 'Member');
-    final cleanKind = _kindPattern.hasMatch(kind) ? kind : 'custom';
-    final cleanHue = agentHues.contains(hue) ? hue : 'purple';
-    final cleanCircles = [for (final c in circles.take(maxScopes)) if (_hexSeed.hasMatch(c)) c]..sort();
-    final cleanSpaces = [for (final s in spaces.take(maxScopes)) if (_hexSeed.hasMatch(s)) s]..sort();
+    final cleanKind = _kindPattern.hasMatch(kind) ? kind : throw ArgumentError('Invalid agent kind: "$kind"');
+    final cleanHue = agentHues.contains(hue) ? hue : throw ArgumentError('Invalid agent hue: "$hue"');
+    final at = issuedAt ?? DateTime.now().millisecondsSinceEpoch;
+    if (expiresAt != null && expiresAt <= at) {
+      throw ArgumentError('Delegation expiration must be after issuance time.');
+    }
     final agentKeyHex = NetCrypto.hex(agentPublicKey);
     final agentId = NetCrypto.idOf(agentPublicKey);
     final principalKeyHex = NetCrypto.hex(signer.publicKey);
     final principalId = signer.id;
-    final at = issuedAt ?? DateTime.now().millisecondsSinceEpoch;
     final bytes = payloadBytes(
       agentId: agentId,
       agentKey: agentKeyHex,
@@ -203,6 +271,8 @@ class AgentDelegation {
       hue: cleanHue,
       principalId: principalId,
       principalKey: principalKeyHex,
+      principalName: cleanPrincipal,
+      allCircles: global,
       circles: cleanCircles,
       spaces: cleanSpaces,
       issuedAt: at,
@@ -218,6 +288,7 @@ class AgentDelegation {
       principalId: principalId,
       principalKey: principalKeyHex,
       principalName: cleanPrincipal,
+      allCircles: global,
       circles: cleanCircles,
       spaces: cleanSpaces,
       issuedAt: at,
@@ -233,19 +304,31 @@ class AgentDelegation {
     return (at ?? DateTime.now().millisecondsSinceEpoch) >= exp;
   }
 
-  /// Whether this delegation covers the given [circleSeed] and [spaceSeed].
+  /// Whether this delegation covers the given [circleSeed] and [spaceSeed]
+  /// (comparing against derived opaque handles).
   bool covers({required String circleSeed, required String spaceSeed}) {
-    if (circles.isNotEmpty && !circles.contains(circleSeed)) return false;
-    if (spaces.isNotEmpty && !spaces.contains(spaceSeed)) return false;
+    if (allCircles) return true;
+    if (circles.isEmpty && spaces.isEmpty) return false;
+    final cHandle = circleHandle(circleSeed);
+    final sHandle = spaceHandle(spaceSeed);
+    if (circles.isNotEmpty && !circles.contains(cHandle)) return false;
+    if (spaces.isNotEmpty && !spaces.contains(sHandle)) return false;
     return true;
   }
 
   /// Cryptographically verifies the delegation signature, key-to-id bindings,
-  /// and optional expiration at [at] (when [checkExpiry] is true).
-  bool verify({int? at, bool checkExpiry = true}) {
+  /// scope consistency, and optional validity window `[issuedAt - skew, expiresAt)`.
+  bool verify({int? at, bool checkTime = true}) {
     if (!_hexKey.hasMatch(agentKey) || !_hexKey.hasMatch(principalKey) || !_hexSig.hasMatch(sig)) return false;
     if (agentId == principalId) return false;
-    if (checkExpiry && isExpired(at: at)) return false;
+    if (!allCircles && circles.isEmpty && spaces.isEmpty) return false;
+    if (allCircles && (circles.isNotEmpty || spaces.isNotEmpty)) return false;
+    if (expiresAt != null && expiresAt! <= issuedAt) return false;
+    if (checkTime) {
+      final ts = at ?? DateTime.now().millisecondsSinceEpoch;
+      if (ts < issuedAt - _clockSkewMs) return false;
+      if (isExpired(at: ts)) return false;
+    }
     try {
       final aPub = NetCrypto.unhex(agentKey);
       final pPub = NetCrypto.unhex(principalKey);
@@ -266,6 +349,7 @@ class AgentDelegation {
         'pid': principalId,
         'pk': principalKey,
         'pn': principalName,
+        if (allCircles) 'all': true,
         if (circles.isNotEmpty) 'c': circles,
         if (spaces.isNotEmpty) 'sp': spaces,
         'at': issuedAt,
@@ -286,19 +370,33 @@ class AgentDelegation {
     if (name.isEmpty || name.length > 40) return null;
     final pName = pn.trim();
     if (pName.isEmpty || pName.length > 60) return null;
-    final k = j['k'] is String && _kindPattern.hasMatch(j['k'] as String) ? j['k'] as String : 'custom';
-    final h = j['h'] is String && agentHues.contains(j['h']) ? j['h'] as String : 'purple';
-    final circles = <String>[
-      if (j['c'] is List)
-        for (final x in (j['c'] as List).take(maxScopes))
-          if (x is String && _hexSeed.hasMatch(x)) x,
-    ];
-    final spaces = <String>[
-      if (j['sp'] is List)
-        for (final x in (j['sp'] as List).take(maxScopes))
-          if (x is String && _hexSeed.hasMatch(x)) x,
-    ];
-    final ex = j['ex'] is int ? j['ex'] as int : null;
+    final k = j['k'] == null ? 'custom' : (j['k'] is String && _kindPattern.hasMatch(j['k'] as String) ? j['k'] as String : null);
+    final h = j['h'] == null ? 'purple' : (j['h'] is String && agentHues.contains(j['h']) ? j['h'] as String : null);
+    if (k == null || h == null) return null;
+    final rawC = j['c'], rawS = j['sp'];
+    if (rawC != null && rawC is! List) return null;
+    if (rawS != null && rawS is! List) return null;
+    final circles = <String>[];
+    if (rawC is List) {
+      if (rawC.length > maxScopes) return null;
+      for (final x in rawC) {
+        if (x is! String || !_hexHandle.hasMatch(x)) return null;
+        circles.add(x);
+      }
+    }
+    final spaces = <String>[];
+    if (rawS is List) {
+      if (rawS.length > maxScopes) return null;
+      for (final x in rawS) {
+        if (x is! String || !_hexHandle.hasMatch(x)) return null;
+        spaces.add(x);
+      }
+    }
+    final all = j['all'] == true;
+    if (!all && circles.isEmpty && spaces.isEmpty) return null;
+    if (all && (circles.isNotEmpty || spaces.isNotEmpty)) return null;
+    final ex = j['ex'];
+    if (ex != null && ex is! int) return null;
     return AgentDelegation(
       agentId: aid,
       agentKey: ak,
@@ -308,10 +406,11 @@ class AgentDelegation {
       principalId: pid,
       principalKey: pk,
       principalName: pName,
+      allCircles: all,
       circles: circles,
       spaces: spaces,
       issuedAt: at,
-      expiresAt: ex,
+      expiresAt: ex as int?,
       sig: s,
     );
   }
@@ -332,6 +431,8 @@ class AgentDelegation {
       other.hue == hue &&
       other.principalId == principalId &&
       other.principalKey == principalKey &&
+      other.principalName == principalName &&
+      other.allCircles == allCircles &&
       other.issuedAt == issuedAt &&
       other.expiresAt == expiresAt &&
       other.sig == sig &&
@@ -339,27 +440,61 @@ class AgentDelegation {
       listEquals(other.spaces, spaces);
 
   @override
-  int get hashCode => Object.hash(agentId, principalId, issuedAt, expiresAt, sig);
+  int get hashCode => Object.hash(agentId, principalId, principalName, allCircles, issuedAt, expiresAt, sig);
 }
 
 /// Attribution metadata carried on a [HangoutMessage] (`ag`) when written by a
 /// delegated agent on behalf of a human principal.
+///
+/// Includes [msgSig] (`ms`), a signature by `delegation.agentKey` binding this
+/// delegation to the exact `(chatRoom, messageId, at)` tuple so `ag` cannot be
+/// forged, swapped, or attached to an unrelated message during history replay
+/// while keeping `SpaceSeals` v1 backward compatible with older builds.
 @immutable
 class AgentAttribution {
-  const AgentAttribution({required this.delegation, this.principalDisplay});
+  const AgentAttribution({required this.delegation, this.msgSig});
 
   final AgentDelegation delegation;
 
-  /// Optional display name of the principal at send time (falls back to
-  /// `delegation.principalName`).
-  final String? principalDisplay;
+  /// 64-byte hex signature by `delegation.agentKey` over [bindingBytes].
+  final String? msgSig;
 
   String get agentId => delegation.agentId;
   String get agentName => delegation.agentName;
   String get kind => delegation.kind;
   String get hue => delegation.hue;
   String get principalId => delegation.principalId;
-  String get principalName => (principalDisplay != null && principalDisplay!.trim().isNotEmpty) ? principalDisplay!.trim() : delegation.principalName;
+  String get principalName => delegation.principalName;
+
+  /// Canonical bytes signed by the agent's private key to bind this attribution
+  /// to a specific message in a specific room.
+  static Uint8List bindingBytes({
+    required String chatRoom,
+    required String messageId,
+    required int at,
+    required AgentDelegation delegation,
+  }) =>
+      Uint8List.fromList(utf8.encode(jsonEncode([
+        'uplink-agent-msg-bind v1',
+        chatRoom,
+        messageId,
+        at,
+        delegation.agentId,
+        delegation.principalId,
+        delegation.sig,
+      ])));
+
+  /// Returns a copy of this attribution cryptographically bound to `(chatRoom, messageId, at)`
+  /// using [signer] (which must be the agent's own signer).
+  Future<AgentAttribution> bind({
+    required NetSigner signer,
+    required String chatRoom,
+    required String messageId,
+    required int at,
+  }) async {
+    final sig = await signer.sign(bindingBytes(chatRoom: chatRoom, messageId: messageId, at: at, delegation: delegation));
+    return AgentAttribution(delegation: delegation, msgSig: NetCrypto.hex(sig));
+  }
 
   /// Wire fallback display name placed in `HangoutMessage.name` (`n`) so older
   /// builds that do not understand `ag` still clearly show delegation.
@@ -371,30 +506,58 @@ class AgentAttribution {
 
   /// Verifies that this attribution legitimately authorizes [from] to speak on
   /// behalf of [principalId] in ([circleSeed], [spaceSeed]) at timestamp [at].
-  bool verifiedFor(String from, {required String circleSeed, required String spaceSeed, int? at}) {
+  ///
+  /// When [chatRoom] and [messageId] are supplied (live / history verification),
+  /// also requires and verifies the agent's cryptographic message binding [msgSig].
+  bool verifiedFor(
+    String from, {
+    required String circleSeed,
+    required String spaceSeed,
+    int? at,
+    String? chatRoom,
+    String? messageId,
+    bool checkTime = true,
+  }) {
     if (from != delegation.agentId) return false;
     if (!delegation.covers(circleSeed: circleSeed, spaceSeed: spaceSeed)) return false;
-    return delegation.verify(at: at);
+    if (!delegation.verify(at: at, checkTime: checkTime)) return false;
+    if (chatRoom != null && messageId != null && at != null) {
+      final ms = msgSig;
+      if (ms == null || !AgentDelegation._hexSig.hasMatch(ms)) return false;
+      try {
+        final aPub = NetCrypto.unhex(delegation.agentKey);
+        final ok = NetCrypto.verifyOnce(
+          aPub,
+          bindingBytes(chatRoom: chatRoom, messageId: messageId, at: at, delegation: delegation),
+          NetCrypto.unhex(ms),
+        );
+        if (!ok) return false;
+      } catch (_) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Map<String, Object> toJson() => {
         'd': delegation.toJson(),
-        if (principalDisplay != null && principalDisplay!.trim().isNotEmpty && principalDisplay!.trim() != delegation.principalName) 'pn': principalDisplay!.trim(),
+        'ms': ?msgSig,
       };
 
   static AgentAttribution? fromJson(Object? j) {
     if (j is! Map) return null;
     final del = AgentDelegation.fromJson(j['d']);
     if (del == null) return null;
-    final pn = j['pn'] is String && (j['pn'] as String).trim().isNotEmpty ? (j['pn'] as String).trim() : null;
-    return AgentAttribution(delegation: del, principalDisplay: pn != null && pn.length > 60 ? pn.substring(0, 60) : pn);
+    final ms = j['ms'];
+    if (ms != null && (ms is! String || !AgentDelegation._hexSig.hasMatch(ms))) return null;
+    return AgentAttribution(delegation: del, msgSig: ms as String?);
   }
 
   @override
-  bool operator ==(Object other) => other is AgentAttribution && other.delegation == delegation && other.principalDisplay == principalDisplay;
+  bool operator ==(Object other) => other is AgentAttribution && other.delegation == delegation && other.msgSig == msgSig;
 
   @override
-  int get hashCode => Object.hash(delegation, principalDisplay);
+  int get hashCode => Object.hash(delegation, msgSig);
 }
 
 /// A signed revocation notice broadcast by a human principal to invalidate one
@@ -409,7 +572,12 @@ class AgentRevocation {
   final int at;
   final String sig;
 
-  static Uint8List payloadBytes(String agentId, String principalId, int at) => Uint8List.fromList(utf8.encode('uplink-agent-revoke v1|$agentId|$principalId|$at'));
+  /// Composite key isolating revocations per `(principalId, agentId)` pair.
+  String get pairKey => keyOf(principalId, agentId);
+  static String keyOf(String principalId, String agentId) => '$principalId:$agentId';
+
+  static Uint8List payloadBytes(String agentId, String principalId, int at) =>
+      Uint8List.fromList(utf8.encode('uplink-agent-revoke v1|$agentId|$principalId|$at'));
 
   static Future<AgentRevocation> sign({required NetSigner signer, required String agentId, int? at}) async {
     final ts = at ?? DateTime.now().millisecondsSinceEpoch;

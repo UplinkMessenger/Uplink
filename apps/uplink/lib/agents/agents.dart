@@ -1,5 +1,15 @@
 /// Local management of delegated agents, revocations, and the scoped Circle
 /// space gateway used by external coding agents (via the Uplink API / MCP).
+///
+/// Security properties:
+/// - Both agent private keys (`agent_key_<id>`) and scoped bearer tokens
+///   (`agent_tok_<id>`) are persisted in [FsStore] (secure keychain/vault),
+///   never in plaintext [AppState] preferences.
+/// - Public API responses and delegation scopes use opaque 32-hex handles
+///   ([AgentDelegation.circleHandle] / [AgentDelegation.spaceHandle]), never
+///   raw Circle or Space seeds (C1).
+/// - Revocations are keyed by `(principalId, agentId)` pair and stored as
+///   signed [AgentRevocation] records (H8).
 library;
 
 import 'dart:async';
@@ -12,7 +22,7 @@ import '../circles/circles.dart';
 import '../me/me.dart';
 import '../net/crypto.dart';
 import '../net/forward_secrecy.dart' show FsStore, MemoryFsStore;
-import '../net/hub_carrier.dart' show NetSigner;
+import '../net/hub_carrier.dart' show KeysSigner, NetSigner;
 import '../sms.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart';
@@ -38,8 +48,8 @@ class LocalAgentRecord {
 
   final AgentDelegation delegation;
 
-  /// Scoped bearer token (`agt_<48 hex>`) authorizing API calls *only* for this
-  /// agent within `agent.*` methods.
+  /// Scoped bearer token (`agt_<48 hex>`) kept in secure storage and loaded
+  /// into memory on startup; empty string when revoked/unavailable.
   final String token;
   final int createdAt;
   final bool revoked;
@@ -51,34 +61,34 @@ class LocalAgentRecord {
   String get kind => delegation.kind;
   String get hue => delegation.hue;
 
-  bool activeAt({int? now}) => !revoked && !delegation.isExpired(at: now);
+  bool activeAt({int? now}) => !revoked && token.isNotEmpty && !delegation.isExpired(at: now);
 
-  LocalAgentRecord copyWith({bool? revoked, int? revokedAt, int? lastUsedAt}) => LocalAgentRecord(
+  LocalAgentRecord copyWith({String? token, bool? revoked, int? revokedAt, int? lastUsedAt}) => LocalAgentRecord(
         delegation: delegation,
-        token: token,
+        token: token ?? this.token,
         createdAt: createdAt,
         revoked: revoked ?? this.revoked,
         revokedAt: revokedAt ?? this.revokedAt,
         lastUsedAt: lastUsedAt ?? this.lastUsedAt,
       );
 
-  Map<String, Object?> toJson() => {
+  /// Serializes non-secret metadata only (bearer tokens stay in [FsStore]).
+  Map<String, Object?> toMetadataJson() => {
         'del': delegation.toJson(),
-        'tok': token,
         'at': createdAt,
         if (revoked) 'rev': true,
         if (revokedAt != null) 'rat': revokedAt,
         if (lastUsedAt != null) 'lu': lastUsedAt,
       };
 
-  static LocalAgentRecord? fromJson(Object? j) {
+  static LocalAgentRecord? fromMetadataJson(Object? j, {required String token}) {
     if (j is! Map) return null;
     final del = AgentDelegation.fromJson(j['del']);
-    final tok = j['tok'], at = j['at'];
-    if (del == null || tok is! String || tok.length < 24 || at is! int) return null;
+    final at = j['at'];
+    if (del == null || at is! int) return null;
     return LocalAgentRecord(
       delegation: del,
-      token: tok,
+      token: token,
       createdAt: at,
       revoked: j['rev'] == true,
       revokedAt: j['rat'] is int ? j['rat'] as int : null,
@@ -92,7 +102,7 @@ class LocalAgentRecord {
 class AgentsManager extends ChangeNotifier {
   AgentsManager._({FsStore? secrets, AgentSpeaker? speaker, Circles? circles, HangoutRoom? Function(VoiceChannel channel)? roomLookup, DateTime Function()? now})
       : _secrets = secrets ?? _AgentSecrets(),
-        speaker = speaker ?? AgentVoice(),
+        speaker = speaker ?? AgentVoice(circles: circles),
         _circles = circles,
         _roomLookup = roomLookup,
         now = now ?? DateTime.now;
@@ -115,8 +125,8 @@ class AgentsManager extends ChangeNotifier {
         now: now,
       );
 
-  static const _recordsPref = 'agents_records_v1';
-  static const _revokedPref = 'agents_revoked_v1';
+  static const _recordsPref = 'agents_records_v2';
+  static const _revokedPref = 'agents_revoked_v2';
 
   /// Anti-loop safeguard: maximum messages a single delegated agent may send
   /// within one minute through the gateway.
@@ -133,8 +143,8 @@ class AgentsManager extends ChangeNotifier {
   AppState? _app;
   final List<LocalAgentRecord> _records = [];
 
-  /// Verified revocations: `agentId -> (principalId, revokedAt)`.
-  final Map<String, ({String principalId, int at})> _revocations = {};
+  /// Verified signed revocations keyed by `(principalId, agentId)` pair.
+  final Map<String, AgentRevocation> _revocations = {};
 
   /// In-memory per-agent send timestamps for anti-loop rate limiting.
   final Map<String, List<int>> _sendWindow = {};
@@ -145,25 +155,30 @@ class AgentsManager extends ChangeNotifier {
     return [for (final r in _records) if (r.activeAt(now: ts)) r];
   }
 
-  /// Loads persisted agent records and revocations from [app].
-  void start(AppState app) {
+  /// All verified signed revocations known to this device (for sync replay).
+  List<AgentRevocation> get revocations => List.unmodifiable(_revocations.values);
+
+  /// Loads persisted agent metadata from [app] and bearer tokens from [_secrets].
+  Future<void> start(AppState app) async {
     _app = app;
     _records.clear();
     _revocations.clear();
-    _load();
-    notifyListeners();
-  }
-
-  void _load() {
-    final app = _app;
-    if (app == null) return;
     final raw = app.choice(_recordsPref, '');
     if (raw.isNotEmpty) {
       try {
         final list = jsonDecode(raw);
         if (list is List) {
           for (final item in list) {
-            final rec = LocalAgentRecord.fromJson(item);
+            if (item is! Map) continue;
+            final del = AgentDelegation.fromJson(item['del']);
+            if (del == null) continue;
+            String tok = '';
+            if (item['rev'] != true) {
+              try {
+                tok = (await _secrets.read(_tokenName(del.agentId)))?.trim() ?? '';
+              } catch (_) {}
+            }
+            final rec = LocalAgentRecord.fromMetadataJson(item, token: tok);
             if (rec != null) _records.add(rec);
           }
         }
@@ -172,34 +187,29 @@ class AgentsManager extends ChangeNotifier {
     final rawRev = app.choice(_revokedPref, '');
     if (rawRev.isNotEmpty) {
       try {
-        final map = jsonDecode(rawRev);
-        if (map is Map) {
-          for (final e in map.entries) {
-            if (e.value is Map) {
-              final m = e.value as Map;
-              if (m['p'] is String && m['at'] is int) {
-                _revocations['${e.key}'] = (principalId: m['p'] as String, at: m['at'] as int);
-              }
+        final list = jsonDecode(rawRev);
+        if (list is List) {
+          for (final item in list) {
+            final rev = AgentRevocation.fromJson(item);
+            if (rev != null && rev.verify()) {
+              _revocations[rev.pairKey] = rev;
             }
           }
         }
       } catch (_) {}
     }
+    notifyListeners();
   }
 
   void _save() {
     final app = _app;
     if (app == null) return;
-    app.set(_recordsPref, jsonEncode([for (final r in _records) r.toJson()]));
-    app.set(
-      _revokedPref,
-      jsonEncode({
-        for (final e in _revocations.entries) e.key: {'p': e.value.principalId, 'at': e.value.at},
-      }),
-    );
+    app.set(_recordsPref, jsonEncode([for (final r in _records) r.toMetadataJson()]));
+    app.set(_revokedPref, jsonEncode([for (final rev in _revocations.values) rev.toJson()]));
   }
 
   String _keyName(String agentId) => 'agent_key_$agentId';
+  String _tokenName(String agentId) => 'agent_tok_$agentId';
 
   /// Constant-time token comparison.
   static bool _sameToken(String a, String b) {
@@ -217,7 +227,7 @@ class AgentsManager extends ChangeNotifier {
     final ts = now().millisecondsSinceEpoch;
     LocalAgentRecord? matched;
     for (final r in _records) {
-      if (_sameToken(r.token, token) && r.activeAt(now: ts)) {
+      if (r.token.isNotEmpty && _sameToken(r.token, token) && r.activeAt(now: ts)) {
         matched = r;
       }
     }
@@ -226,38 +236,53 @@ class AgentsManager extends ChangeNotifier {
 
   LocalAgentRecord? byId(String agentId) => _records.where((r) => r.id == agentId).firstOrNull;
 
-  /// Whether [agentId] has been revoked by [principalId] (or locally revoked).
-  bool isRevoked(String agentId, {String? principalId}) {
+  /// Whether `(principalId, agentId)` has been revoked (at or before [at] when given).
+  ///
+  /// When [at] is null, checks whether the pair is currently revoked.
+  /// When [at] is provided (historical check), returns true only if revoked at or
+  /// before [at] (or locally revoked for live checks).
+  bool isRevoked(String agentId, {required String principalId, int? at}) {
     final local = byId(agentId);
-    if (local != null && local.revoked) return true;
-    final rev = _revocations[agentId];
+    if (local != null && local.delegation.principalId == principalId && local.revoked) {
+      if (at == null || local.revokedAt == null || at >= local.revokedAt!) return true;
+    }
+    final rev = _revocations[AgentRevocation.keyOf(principalId, agentId)];
     if (rev == null) return false;
-    return principalId == null || rev.principalId == principalId;
+    return at == null || at >= rev.at;
   }
 
   /// Records a verified remote [AgentRevocation] heard in a space room.
   bool hearRevocation(AgentRevocation revocation) {
     if (!revocation.verify()) return false;
-    final prev = _revocations[revocation.agentId];
-    if (prev != null && prev.principalId == revocation.principalId && prev.at >= revocation.at) return false;
-    _revocations[revocation.agentId] = (principalId: revocation.principalId, at: revocation.at);
-    // Also reflect revocation if this device holds a copy of that record.
+    final key = revocation.pairKey;
+    final prev = _revocations[key];
+    if (prev != null && prev.at >= revocation.at) return false;
+    _revocations[key] = revocation;
     final idx = _records.indexWhere((r) => r.id == revocation.agentId && r.delegation.principalId == revocation.principalId);
     if (idx >= 0 && !_records[idx].revoked) {
-      _records[idx] = _records[idx].copyWith(revoked: true, revokedAt: revocation.at);
-      unawaited(speaker.stopAgent(revocation.agentId));
+      _records[idx] = _records[idx].copyWith(token: '', revoked: true, revokedAt: revocation.at);
+      unawaited(_cleanupSecrets(revocation.agentId));
     }
     _save();
     notifyListeners();
     return true;
   }
 
+  Future<void> _cleanupSecrets(String agentId) async {
+    await speaker.stopAgent(agentId);
+    try {
+      await _secrets.write(_keyName(agentId), '');
+      await _secrets.write(_tokenName(agentId), '');
+    } catch (_) {}
+  }
+
   /// Creates a new delegated agent with a fresh key pair, signed delegation
-  /// certificate, and scoped bearer token.
+  /// certificate, and scoped bearer token stored in [_secrets].
   Future<LocalAgentRecord> create({
     required String name,
     String kind = 'custom',
     String hue = 'purple',
+    bool? allCircles,
     List<String> circlesScope = const [],
     List<String> spacesScope = const [],
     Duration? ttl,
@@ -267,6 +292,9 @@ class AgentsManager extends ChangeNotifier {
     final activeSigner = signer ?? circles.signer;
     if (activeSigner == null) {
       throw StateError('No Uplink identity is available to sign an agent delegation.');
+    }
+    if (ttl != null && ttl <= Duration.zero) {
+      throw ArgumentError('Delegation TTL must be positive.');
     }
     final keys = NetKeys.generate();
     final ts = now().millisecondsSinceEpoch;
@@ -279,13 +307,15 @@ class AgentsManager extends ChangeNotifier {
       principalName: pName.isEmpty ? (Me.instance.username ?? 'Member') : pName,
       kind: kind,
       hue: hue,
+      allCircles: allCircles,
       circles: circlesScope,
       spaces: spacesScope,
       issuedAt: ts,
       expiresAt: expiresAt,
     );
-    await _secrets.write(_keyName(delegation.agentId), NetCrypto.hex(keys.scalar));
     final token = 'agt_${NetCrypto.hex(NetCrypto.randomBytes(24))}';
+    await _secrets.write(_keyName(delegation.agentId), NetCrypto.hex(keys.scalar));
+    await _secrets.write(_tokenName(delegation.agentId), token);
     final record = LocalAgentRecord(delegation: delegation, token: token, createdAt: ts);
     _records.insert(0, record);
     _save();
@@ -294,26 +324,26 @@ class AgentsManager extends ChangeNotifier {
   }
 
   /// Revokes a locally managed agent, stops its relay connection, deletes its
-  /// private key from secure storage, and broadcasts a signed revocation to
-  /// currently open rooms where it may have participated.
+  /// private key & bearer token from secure storage, and broadcasts a signed
+  /// revocation to currently open rooms where it may have participated.
   Future<bool> revoke(String agentId, {NetSigner? signer}) async {
     final idx = _records.indexWhere((r) => r.id == agentId);
     if (idx < 0) return false;
     final rec = _records[idx];
     final ts = now().millisecondsSinceEpoch;
     if (!rec.revoked) {
-      _records[idx] = rec.copyWith(revoked: true, revokedAt: ts);
+      _records[idx] = rec.copyWith(token: '', revoked: true, revokedAt: ts);
     }
-    _revocations[agentId] = (principalId: rec.delegation.principalId, at: ts);
+    final activeSigner = signer ?? circles.signer;
+    AgentRevocation? notice;
+    if (activeSigner != null && activeSigner.id == rec.delegation.principalId) {
+      notice = await AgentRevocation.sign(signer: activeSigner, agentId: agentId, at: ts);
+      _revocations[notice.pairKey] = notice;
+    }
     _save();
     notifyListeners();
-    await speaker.stopAgent(agentId);
-    try {
-      await _secrets.write(_keyName(agentId), '');
-    } catch (_) {}
-    final activeSigner = signer ?? circles.signer;
-    if (activeSigner != null && activeSigner.id == rec.delegation.principalId) {
-      final notice = await AgentRevocation.sign(signer: activeSigner, agentId: agentId, at: ts);
+    await _cleanupSecrets(agentId);
+    if (notice != null) {
       for (final c in circles.all) {
         for (final s in c.spaces) {
           if (!s.agentMode.allowsAgents) continue;
@@ -327,13 +357,18 @@ class AgentsManager extends ChangeNotifier {
     return true;
   }
 
-  /// Removes a revoked agent entry from the local list.
-  bool removeRecord(String agentId) {
+  /// Removes a revoked or expired agent entry from the local list and cleans
+  /// up its stored secrets and any lingering relay connection.
+  Future<bool> removeRecord(String agentId) async {
     final idx = _records.indexWhere((r) => r.id == agentId);
-    if (idx < 0 || !_records[idx].revoked) return false;
+    if (idx < 0) return false;
+    final rec = _records[idx];
+    final ts = now().millisecondsSinceEpoch;
+    if (rec.activeAt(now: ts)) return false;
     _records.removeAt(idx);
     _save();
     notifyListeners();
+    await _cleanupSecrets(agentId);
     return true;
   }
 
@@ -352,8 +387,8 @@ class AgentsManager extends ChangeNotifier {
   ///
   /// Strictly excludes:
   /// - `SpaceAgentMode.human` spaces (agents never read or write human-only spaces)
-  /// - read-only announcement spaces
-  /// - spaces outside the delegation's circle/space scope
+  /// - read-only announcement spaces, blends, and paid circles
+  /// - spaces outside the delegation's circle/space opaque-handle scope
   /// - spaces where the principal lacks `CirclePerm.write` or `CirclePerm.delegate`
   List<({Circle circle, CircleSpace space})> accessibleSpaces(LocalAgentRecord agent) {
     final ts = now().millisecondsSinceEpoch;
@@ -363,8 +398,9 @@ class AgentsManager extends ChangeNotifier {
     final out = <({Circle circle, CircleSpace space})>[];
     for (final c in circles.all) {
       if (circles.isOut(c, principal) || circles.isOut(c, agent.id)) continue;
+      if (c.manifest.extra['pay'] != null) continue;
       for (final s in c.spaces) {
-        if (!s.agentMode.allowsAgents) continue;
+        if (s.kind == SpaceKind.files || !s.agentMode.allowsAgents) continue;
         if (readOnlyOf(s) || s.isBlend) continue;
         if (!agent.delegation.covers(circleSeed: c.seed, spaceSeed: s.seed)) continue;
         final perms = c.manifest.permsIn(principal, s.seed);
@@ -375,26 +411,55 @@ class AgentsManager extends ChangeNotifier {
     return out;
   }
 
-  ({Circle circle, CircleSpace space})? resolveSpace(LocalAgentRecord agent, {required String spaceSeed, String? circleSeed}) {
+  /// Resolves an opaque 32-hex `spaceId` (and optional opaque 32-hex `circleId`)
+  /// against [accessibleSpaces]. Never accepts raw seeds from agents.
+  ({Circle circle, CircleSpace space})? resolveSpace(LocalAgentRecord agent, {required String spaceId, String? circleId}) {
+    if (!AgentDelegation.isHandle(spaceId)) return null;
+    if (circleId != null && circleId.isNotEmpty && !AgentDelegation.isHandle(circleId)) return null;
     for (final entry in accessibleSpaces(agent)) {
-      if (entry.space.seed == spaceSeed && (circleSeed == null || circleSeed.isEmpty || entry.circle.seed == circleSeed)) {
+      final sId = AgentDelegation.spaceHandle(entry.space.seed);
+      final cId = AgentDelegation.circleHandle(entry.circle.seed);
+      if (sId == spaceId && (circleId == null || circleId.isEmpty || cId == circleId)) {
         return entry;
       }
     }
     return null;
   }
 
-  /// Reads recent messages from an authorized space (never human-only spaces).
-  List<HangoutMessage>? readMessages(LocalAgentRecord agent, {required String spaceSeed, String? circleSeed, int limit = 50, int? after, String? thread}) {
-    final target = resolveSpace(agent, spaceSeed: spaceSeed, circleSeed: circleSeed);
+  /// Reads messages from an authorized space (never human-only spaces).
+  ///
+  /// When [after] is provided, returns the **oldest** up to [limit] messages
+  /// strictly after `(after, afterId)` so cursor-based polling never skips
+  /// intermediate messages during bursts. When [after] is null, returns the
+  /// most recent [limit] messages.
+  List<HangoutMessage>? readMessages(
+    LocalAgentRecord agent, {
+    required String spaceId,
+    String? circleId,
+    int limit = 50,
+    int? after,
+    String? afterId,
+    String? thread,
+  }) {
+    final target = resolveSpace(agent, spaceId: spaceId, circleId: circleId);
     if (target == null) return null;
     final room = _roomFor(target.circle.channelOf(target.space));
     if (room == null) return const [];
+    bool passesCursor(HangoutMessage m) {
+      if (after == null) return true;
+      if (m.at > after) return true;
+      if (m.at == after && afterId != null && afterId.isNotEmpty) return m.id.compareTo(afterId) > 0;
+      return false;
+    }
+
     final filtered = [
       for (final m in room.messages)
-        if ((after == null || m.at > after) && (thread == null || m.thread == thread || m.id == thread)) m,
+        if (passesCursor(m) && (thread == null || m.thread == thread || m.id == thread)) m,
     ];
     final cap = limit.clamp(1, 200);
+    if (after != null) {
+      return filtered.length > cap ? filtered.sublist(0, cap) : filtered;
+    }
     return filtered.length > cap ? filtered.sublist(filtered.length - cap) : filtered;
   }
 
@@ -408,11 +473,11 @@ class AgentsManager extends ChangeNotifier {
 
   /// Sends a message to an authorized `mixed` or `agents` space on behalf of
   /// [agent]'s human principal, using the agent's own cryptographic identity
-  /// and signed [AgentAttribution].
+  /// and message-bound [AgentAttribution].
   Future<({HangoutMessage? message, String? error})> sendAsAgent(
     LocalAgentRecord agent, {
-    required String spaceSeed,
-    String? circleSeed,
+    required String spaceId,
+    String? circleId,
     required String text,
     String? replyTo,
     String? thread,
@@ -422,9 +487,9 @@ class AgentsManager extends ChangeNotifier {
     if (trimmed.isEmpty && cards.isEmpty) {
       return (message: null, error: 'Message text or cards are required.');
     }
-    final target = resolveSpace(agent, spaceSeed: spaceSeed, circleSeed: circleSeed);
-    if (target == null) {
-      return (message: null, error: 'This agent is not authorized to access that space (it may be human-only, read-only, or outside delegation scope).');
+    final initial = resolveSpace(agent, spaceId: spaceId, circleId: circleId);
+    if (initial == null) {
+      return (message: null, error: 'This agent is not authorized to access that space (it may be human-only, read-only, paid, or outside delegation scope).');
     }
     if (!_checkRateLimit(agent.id)) {
       return (message: null, error: 'Rate limit exceeded ($maxMessagesPerMinute messages per minute per agent).');
@@ -433,37 +498,70 @@ class AgentsManager extends ChangeNotifier {
     if (keys == null) {
       return (message: null, error: 'Agent private key is missing on this device.');
     }
-    final channel = target.circle.channelOf(target.space);
-    final principalDisplay = Me.instance.shownName.trim().isNotEmpty ? Me.instance.shownName.trim() : agent.delegation.principalName;
-    final attribution = AgentAttribution(delegation: agent.delegation, principalDisplay: principalDisplay);
-    final fallbackName = AgentAttribution.fallbackDisplayName(attribution.agentName, attribution.principalName);
+    final fallbackName = AgentAttribution.fallbackDisplayName(agent.delegation.agentName, agent.delegation.principalName);
+    final channel = initial.circle.channelOf(initial.space);
 
     final room = await speaker.roomFor(channel, keys: keys, displayName: fallbackName);
     if (room == null) {
       return (message: null, error: 'Could not connect agent "${agent.name}" to the space on the relay.');
     }
 
+    // Re-check authorization after awaiting relay connection (closes H5 TOCTOU window).
+    final currentRec = byId(agent.id);
+    final target = currentRec == null ? null : resolveSpace(currentRec, spaceId: spaceId, circleId: circleId);
+    if (currentRec == null || target == null) {
+      return (message: null, error: 'This agent is no longer authorized to access that space.');
+    }
+    final liveChannel = target.circle.channelOf(target.space);
+    final localRoom = _roomFor(liveChannel);
+
+    // Resolve reply / thread targets and preserve web-open confidentiality (H6).
     SpaceReply? reply;
     if (replyTo != null && replyTo.isNotEmpty) {
-      final localRoom = _roomFor(channel);
       final orig = localRoom?.messages.where((m) => m.id == replyTo).firstOrNull ?? room.messages.where((m) => m.id == replyTo).firstOrNull;
+      if (liveChannel.webOpen && (localRoom == null || orig == null)) {
+        return (message: null, error: 'Cannot reply in a web-open space when the original message visibility is unknown.');
+      }
       if (orig != null) {
+        if (liveChannel.webOpen && localRoom != null && localRoom.circleOnly(orig)) {
+          room.keepForCircle(orig.id);
+        }
         reply = SpaceReply(id: orig.id, from: orig.from, name: orig.name, text: orig.text.length > 140 ? orig.text.substring(0, 140) : orig.text);
       }
     }
+    if (thread != null && thread.isNotEmpty && liveChannel.webOpen) {
+      final root = localRoom?.messages.where((m) => m.id == thread).firstOrNull;
+      if (localRoom == null || root == null) {
+        return (message: null, error: 'Cannot post to a thread in a web-open space when thread visibility is unknown.');
+      }
+      if (localRoom.circleOnly(root)) {
+        room.keepForCircle(root.id);
+      }
+    }
+
+    final msgId = NetCrypto.hex(NetCrypto.randomBytes(8));
+    final msgAt = room.nextMessageTime();
+    final boundAttribution = await AgentAttribution(delegation: currentRec.delegation).bind(
+      signer: KeysSigner(keys),
+      chatRoom: liveChannel.chatRoom,
+      messageId: msgId,
+      at: msgAt,
+    );
 
     final ok = room.sendWith(
+      id: msgId,
+      at: msgAt,
       text: trimmed,
       byName: fallbackName,
       reply: reply,
       thread: thread,
-      agent: attribution,
+      agent: boundAttribution,
       cards: cards,
     );
     if (!ok) {
       return (message: null, error: 'Space refused the agent message.');
     }
-    final sent = room.messages.lastOrNull;
+    final sent = room.messages.where((m) => m.id == msgId).firstOrNull;
     final idx = _records.indexWhere((r) => r.id == agent.id);
     if (idx >= 0) {
       _records[idx] = _records[idx].copyWith(lastUsedAt: now().millisecondsSinceEpoch);

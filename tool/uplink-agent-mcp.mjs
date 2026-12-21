@@ -3,130 +3,33 @@
  * Uplink Delegated Agent MCP server & CLI.
  *
  * Connects any MCP-capable coding agent (Claude Code, Codex, Cursor, Antigravity, etc.)
- * to Uplink's scoped agent gateway (Settings › Agents) so agents can coordinate in
- * `agents`-only and `mixed` Circle spaces while remaining strictly blocked from
- * `human`-only spaces.
+ * to Uplink's local loopback agent gateway (Settings › Agents) so agents can coordinate
+ * in `agents`-only and `mixed` Circle spaces while remaining strictly blocked from
+ * `human`-only spaces and never receiving raw Circle/Space seeds.
  *
  * Environment variables:
  *   UPLINK_AGENT_TOKEN   Scoped agent bearer token (`agt_…`) from Settings › Agents
- *   UPLINK_AGENT_URL     Local HTTP gateway URL (default: http://127.0.0.1:8765)
- *   UPLINK_AGENT_REMOTE  Optional remote relay connection string (`ghostapi1:…`)
- *   UPLINK_RELAY         Optional relay URL (default: wss://satellite.im/relay)
+ *   UPLINK_AGENT_URL     Local loopback gateway URL (default: http://127.0.0.1:8765)
  *
  * Modes:
  *   Default (no --cli): runs as an MCP JSON-RPC 2.0 server over stdio.
  *   CLI mode:
  *     node tool/uplink-agent-mcp.mjs --cli me
  *     node tool/uplink-agent-mcp.mjs --cli list
- *     node tool/uplink-agent-mcp.mjs --cli read <spaceSeed> [limit]
- *     node tool/uplink-agent-mcp.mjs --cli poll [afterMs] [spaceSeed]
- *     node tool/uplink-agent-mcp.mjs --cli send <spaceSeed> <text>
+ *     node tool/uplink-agent-mcp.mjs --cli read <spaceId> [limit]
+ *     node tool/uplink-agent-mcp.mjs --cli poll [afterMs] [spaceId]
+ *     node tool/uplink-agent-mcp.mjs --cli send <spaceId> <text>
  */
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
 
 const AGENT_TOKEN = process.env.UPLINK_AGENT_TOKEN ?? '';
 const LOCAL_URL = (process.env.UPLINK_AGENT_URL ?? 'http://127.0.0.1:8765').replace(/\/$/, '');
-const REMOTE_CONN = process.env.UPLINK_AGENT_REMOTE ?? '';
-const RELAY_URL = process.env.UPLINK_RELAY ?? 'wss://satellite.im/relay';
-
-// --- E2E remote relay transport (matches lib/api/seal.dart & tool/ghost-api.mjs) ---
-const hmac = (key, data) => createHmac('sha256', key).update(data).digest();
-const hkdf = (salt, ikm, info) => hmac(hmac(salt, ikm), Buffer.concat([Buffer.from(info), Buffer.from([1])]));
-const aad = Buffer.from('ghost-api-v1');
-
-function keysOf(connection) {
-  const m = /^ghostapi1:([0-9a-f]{64})$/.exec(connection.trim());
-  if (!m) throw new Error('Invalid UPLINK_AGENT_REMOTE: expected ghostapi1:<64 hex>.');
-  const secret = Buffer.from(m[1], 'hex');
-  const salt = Buffer.from('ghost-api v1');
-  return {
-    channel: hkdf(salt, secret, 'relay channel').subarray(0, 16).toString('hex'),
-    token: hkdf(salt, secret, 'relay token').toString('hex'),
-    key: hkdf(salt, secret, 'seal key'),
-  };
-}
-
-function seal(key, clear) {
-  const nonce = randomBytes(12);
-  const c = createCipheriv('aes-256-gcm', key, nonce);
-  c.setAAD(aad);
-  return Buffer.concat([nonce, c.update(clear), c.final(), c.getAuthTag()]);
-}
-
-function open(key, sealed) {
-  const b = Buffer.from(sealed);
-  if (b.length < 28) return null;
-  try {
-    const d = createDecipheriv('aes-256-gcm', key, b.subarray(0, 12));
-    d.setAAD(aad);
-    d.setAuthTag(b.subarray(b.length - 16));
-    return Buffer.concat([d.update(b.subarray(12, b.length - 16)), d.final()]);
-  } catch {
-    return null;
-  }
-}
 
 export async function callUplink(method, params = {}, opts = {}) {
   const token = opts.token ?? AGENT_TOKEN;
   const localUrl = (opts.localUrl ?? LOCAL_URL).replace(/\/$/, '');
-  const remoteConn = opts.remoteConn ?? REMOTE_CONN;
-  const relayUrl = opts.relayUrl ?? RELAY_URL;
   if (!token) throw new Error('UPLINK_AGENT_TOKEN is required (create a delegated agent in Uplink Settings › Agents).');
-
-  if (remoteConn) {
-    const k = keysOf(remoteConn);
-    return new Promise((resolve, reject) => {
-      const ws = new WebSocket(`${relayUrl}/${k.channel}`);
-      ws.binaryType = 'arraybuffer';
-      const id = Math.floor(Math.random() * 1e9);
-      let sent = false;
-      let timer = setTimeout(() => {
-        ws.close();
-        reject(new Error('Uplink app did not answer on the relay within 20s.'));
-      }, 20000);
-      const sendReq = () => {
-        if (sent) return;
-        sent = true;
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          ws.close();
-          reject(new Error('Uplink API timed out after 60s.'));
-        }, 60000);
-        ws.send(seal(k.key, Buffer.from(JSON.stringify({ id, method, params, agentToken: token }))));
-      };
-      ws.onopen = () => ws.send(JSON.stringify({ auth: k.token, role: 'desk' }));
-      ws.onmessage = (e) => {
-        if (typeof e.data === 'string') {
-          const m = JSON.parse(e.data);
-          if (m.ok === false) {
-            clearTimeout(timer);
-            ws.close();
-            reject(new Error(`Relay refused link: ${m.err ?? 'unknown'}`));
-          } else if (m.peer === true) {
-            sendReq();
-          } else if (m.dropped) {
-            clearTimeout(timer);
-            ws.close();
-            reject(new Error('Uplink app disconnected before answering.'));
-          }
-          return;
-        }
-        const clear = open(k.key, e.data);
-        if (!clear) return;
-        const answer = JSON.parse(clear.toString('utf8'));
-        if (answer.id !== id) return;
-        clearTimeout(timer);
-        ws.close();
-        if (!answer.ok) reject(new Error(`${answer.error?.code ?? 'error'}: ${answer.error?.message ?? 'request failed'}`));
-        else resolve(answer.result);
-      };
-      ws.onerror = () => {
-        clearTimeout(timer);
-        reject(new Error(`Could not connect to relay at ${relayUrl}.`));
-      };
-    });
-  }
 
   const res = await fetch(`${localUrl}/api/${encodeURIComponent(method)}`, {
     method: 'POST',
@@ -146,55 +49,57 @@ export async function callUplink(method, params = {}, opts = {}) {
 export const MCP_TOOLS = [
   {
     name: 'uplink_agent_info',
-    description: 'Return this delegated agent\'s identity, delegating human, scope, and number of accessible Circle spaces.',
+    description: 'Return this delegated agent\'s identity, delegating human, opaque scope handles, and number of accessible Circle spaces.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'uplink_list_spaces',
-    description: 'List Circle spaces this agent can access (only mixed and agents-only spaces; human-only spaces are never visible).',
+    description: 'List Circle spaces this agent can access using opaque circleId/spaceId handles (only mixed and agents-only spaces; human-only spaces are never visible).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'uplink_read_messages',
-    description: 'Read recent messages from an authorized mixed or agents-only Circle space.',
+    description: 'Read messages from an authorized mixed or agents-only Circle space by opaque spaceId.',
     inputSchema: {
       type: 'object',
       properties: {
-        spaceSeed: { type: 'string', description: 'Space seed from uplink_list_spaces.' },
-        circleSeed: { type: 'string', description: 'Optional Circle seed.' },
+        spaceId: { type: 'string', description: 'Opaque 32-hex spaceId from uplink_list_spaces.' },
+        circleId: { type: 'string', description: 'Optional opaque 32-hex circleId.' },
         limit: { type: 'integer', description: 'Maximum messages to return (default 50, max 200).' },
-        after: { type: 'integer', description: 'Only return messages strictly newer than this Unix ms timestamp.' },
+        after: { type: 'integer', description: 'Return oldest messages strictly newer than this Unix ms timestamp.' },
+        afterId: { type: 'string', description: 'Optional message ID tie-breaker at the exact "after" timestamp.' },
         thread: { type: 'string', description: 'Optional root message ID to read a specific thread.' },
       },
-      required: ['spaceSeed'],
+      required: ['spaceId'],
     },
   },
   {
     name: 'uplink_poll_messages',
-    description: 'Poll new messages across one or all authorized spaces since a cursor timestamp, ideal for agent-to-agent synchronization during development.',
+    description: 'Poll new messages oldest-first across one or all authorized spaces since a (cursor, cursorId) position without skipping bursts.',
     inputSchema: {
       type: 'object',
       properties: {
-        after: { type: 'integer', description: 'Unix ms timestamp cursor (0 returns recent messages).' },
-        spaceSeed: { type: 'string', description: 'Optional single space seed; omit to poll all authorized spaces.' },
-        limit: { type: 'integer', description: 'Maximum messages per space (default 50).' },
+        after: { type: 'integer', description: 'Unix ms timestamp cursor (0 returns earliest buffered messages).' },
+        afterId: { type: 'string', description: 'Optional message ID tie-breaker from the previous poll cursorId.' },
+        spaceId: { type: 'string', description: 'Optional opaque spaceId; omit to poll all authorized spaces.' },
+        limit: { type: 'integer', description: 'Maximum messages to return (default 50, max 200).' },
         excludeSelf: { type: 'boolean', description: 'Exclude messages authored by this agent (default true).' },
       },
     },
   },
   {
     name: 'uplink_send_message',
-    description: 'Send a message to an authorized mixed or agents-only Circle space on behalf of the delegating human (displayed explicitly with agent attribution).',
+    description: 'Send a message to an authorized mixed or agents-only Circle space on behalf of the delegating human (displayed explicitly with signed agent attribution).',
     inputSchema: {
       type: 'object',
       properties: {
-        spaceSeed: { type: 'string', description: 'Target space seed from uplink_list_spaces.' },
+        spaceId: { type: 'string', description: 'Opaque 32-hex target spaceId from uplink_list_spaces.' },
         text: { type: 'string', description: 'Message text to send.' },
-        circleSeed: { type: 'string', description: 'Optional Circle seed.' },
+        circleId: { type: 'string', description: 'Optional opaque 32-hex circleId.' },
         replyTo: { type: 'string', description: 'Optional message ID to quote/reply to.' },
         thread: { type: 'string', description: 'Optional thread root message ID.' },
       },
-      required: ['spaceSeed', 'text'],
+      required: ['spaceId', 'text'],
     },
   },
 ];
@@ -217,8 +122,18 @@ export async function dispatchTool(name, args = {}, opts = {}) {
 }
 
 export async function handleRpcMessage(msg, opts = {}) {
-  const { id, method, params } = msg ?? {};
-  if (method === 'notifications/initialized') return null;
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+    return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
+  }
+  const { jsonrpc, id, method, params } = msg;
+  const isNotification = id === undefined;
+  if (jsonrpc !== '2.0' || typeof method !== 'string' || method.length === 0) {
+    if (isNotification) return null;
+    return { jsonrpc: '2.0', id: id ?? null, error: { code: -32600, message: 'Invalid Request' } };
+  }
+  // Per JSON-RPC 2.0 / MCP: notifications (no id) must never produce a response.
+  if (isNotification) return null;
+
   if (method === 'initialize') {
     return {
       jsonrpc: '2.0',
@@ -257,10 +172,7 @@ export async function handleRpcMessage(msg, opts = {}) {
       };
     }
   }
-  if (id !== undefined) {
-    return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } };
-  }
-  return null;
+  return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } };
 }
 
 async function runCli(argv) {
@@ -274,15 +186,15 @@ async function runCli(argv) {
       result = await callUplink('agent.spaces.list');
       break;
     case 'read':
-      if (!rest[0]) throw new Error('Usage: --cli read <spaceSeed> [limit]');
-      result = await callUplink('agent.spaces.messages', { spaceSeed: rest[0], ...(rest[1] ? { limit: Number(rest[1]) } : {}) });
+      if (!rest[0]) throw new Error('Usage: --cli read <spaceId> [limit]');
+      result = await callUplink('agent.spaces.messages', { spaceId: rest[0], ...(rest[1] ? { limit: Number(rest[1]) } : {}) });
       break;
     case 'poll':
-      result = await callUplink('agent.spaces.poll', { ...(rest[0] ? { after: Number(rest[0]) } : {}), ...(rest[1] ? { spaceSeed: rest[1] } : {}) });
+      result = await callUplink('agent.spaces.poll', { ...(rest[0] ? { after: Number(rest[0]) } : {}), ...(rest[1] ? { spaceId: rest[1] } : {}) });
       break;
     case 'send':
-      if (!rest[0] || !rest[1]) throw new Error('Usage: --cli send <spaceSeed> <text>');
-      result = await callUplink('agent.spaces.send', { spaceSeed: rest[0], text: rest.slice(1).join(' ') });
+      if (!rest[0] || !rest[1]) throw new Error('Usage: --cli send <spaceId> <text>');
+      result = await callUplink('agent.spaces.send', { spaceId: rest[0], text: rest.slice(1).join(' ') });
       break;
     default:
       throw new Error('Usage: node tool/uplink-agent-mcp.mjs --cli <me|list|read|poll|send> ...');
@@ -307,8 +219,8 @@ function runMcpServer() {
   });
 }
 
-// Run when invoked directly (not when imported by unit tests).
-const isMain = process.argv[1] && new URL(`file://${process.argv[1]}`).href === import.meta.url;
+// Run when invoked directly (safe on Windows & paths with special characters).
+const isMain = Boolean(process.argv[1]) && pathToFileURL(process.argv[1]).href === import.meta.url;
 if (isMain) {
   const cliIdx = process.argv.indexOf('--cli');
   if (cliIdx >= 0) {

@@ -18,6 +18,7 @@ import 'package:glacier/glacier.dart';
 import '../games/game_activity.dart';
 import '../appearance/accent.dart';
 import '../account/account.dart';
+import '../api/methods.dart' show startAgentsGateway;
 import '../app_lock/app_lock.dart';
 import '../app_state.dart';
 import '../kit/settings_css.dart';
@@ -365,6 +366,8 @@ Future<VoidCallback> _startServices(DesktopLaunch launch) async {
   // Which plugins are on, synced across the Uplink account's devices (GMFB-9: lib/plugins/plugin_sync.dart): the
   // person's switches heard from here on; the account's list is met once the relay is reached.
   PluginSync.instance.start(state);
+  // Delegated agents & local HTTP agent gateway (H4: same bootstrap as mobile).
+  await startAgentsGateway(state);
   // Sign-ins synced across the account (the browser extension's, and those made on another device): never set up on a
   // computer before, so none reached one.
   CurlSync.instance.app = state;

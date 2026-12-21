@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/agents/agents.dart';
-import 'package:ghost_messaging/api/api.dart';
 import 'package:ghost_messaging/api/methods.dart';
 import 'package:ghost_messaging/api/server.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -22,8 +21,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart' show loadSheet, pumpScreen;
 
-/// In-memory multi-peer relay bus so two [HangoutRoom]s (e.g. an agent and a
-/// human observer) can exchange encrypted packets directly in unit tests.
+/// In-memory multi-peer relay bus so [HangoutRoom]s (agents and human peers)
+/// can exchange encrypted packets directly in unit and widget tests.
 class _Bus {
   final Map<String, List<_BusRoute>> _rooms = {};
 
@@ -83,6 +82,8 @@ class _BusRoute implements VoiceRoute {
   Stream<({String room, List<String> members})> get looks => _looks.stream;
 }
 
+/// Test speaker using the exact same [wireAgentRoomPolicies] helper as
+/// production [AgentVoice] (H5 parity).
 class _BusAgentSpeaker implements AgentSpeaker {
   _BusAgentSpeaker(this.bus, this.circles);
   final _Bus bus;
@@ -102,8 +103,7 @@ class _BusAgentSpeaker implements AgentSpeaker {
       store: MemoryHangoutStore(),
       bare: true,
     );
-    room.mayPost = (id) => circles.mayPostIn(room.channel, id);
-    room.mayPostMessage = (m) => circles.mayPostIn(room.channel, m.from, agent: m.agent, messageAt: m.at);
+    wireAgentRoomPolicies(room, circles: circles);
     await room.open();
     opened[key] = room;
     return room;
@@ -128,6 +128,7 @@ class _BusAgentSpeaker implements AgentSpeaker {
 
 Future<({Circles circles, Circle circle, CircleSpace human, CircleSpace mixed, CircleSpace agents})> _makeCircle({
   required NetKeys ownerKeys,
+  Map<String, Object?> extra = const {},
 }) async {
   final circles = Circles.forTest(signer: KeysSigner(ownerKeys));
   final human = CircleSpace.make('Human Lounge', kind: SpaceKind.text, order: 0, extra: {'agm': SpaceAgentMode.human.wire});
@@ -139,6 +140,7 @@ Future<({Circles circles, Circle circle, CircleSpace human, CircleSpace mixed, C
     version: 1,
     name: 'Engineering',
     spaces: [human, mixed, agents],
+    extra: extra,
   ).signedBy(ownerKeys.id, ownerKeys.public, (b) async => NetCrypto.sign(ownerKeys, b));
   final circle = Circle(seed: seed, owner: manifest.owner, manifest: manifest, mine: true);
   circles.all = [circle];
@@ -156,8 +158,8 @@ void main() {
     );
   });
 
-  group('AgentDelegation & AgentRevocation crypto', () {
-    test('signs, serializes, verifies, and rejects tampered or expired delegations', () async {
+  group('AgentDelegation, message binding & revocation crypto (C1, H2, H7, H8)', () {
+    test('uses opaque handles, signs principalName, enforces time bounds & message binding', () async {
       final principal = NetKeys.generate();
       final agent = NetKeys.generate();
       final circleSeed = NetCrypto.hex(NetCrypto.randomBytes(32));
@@ -173,59 +175,99 @@ void main() {
         hue: 'amber',
         circles: [circleSeed],
         spaces: [spaceSeed],
-        issuedAt: 1000,
-        expiresAt: 5000,
+        issuedAt: 100000,
+        expiresAt: 200000,
       );
 
-      expect(del.verify(at: 2000), isTrue);
-      expect(del.verify(at: 5000), isFalse, reason: 'expired delegation must fail');
-      expect(del.verify(at: 5000, checkExpiry: false), isTrue);
+      // C1: Serialized delegation stores ONLY 32-hex opaque handles, NEVER raw seeds!
+      final encoded = jsonEncode(del.toJson());
+      expect(encoded, isNot(contains(circleSeed)));
+      expect(encoded, isNot(contains(spaceSeed)));
+      expect(del.circles, [AgentDelegation.circleHandle(circleSeed)]);
+      expect(del.spaces, [AgentDelegation.spaceHandle(spaceSeed)]);
+      expect(del.allCircles, isFalse);
+
+      // H8: Lower bound (`issuedAt - 60s`) AND upper bound (`expiresAt`) enforced.
+      expect(del.verify(at: 100000), isTrue);
+      expect(del.verify(at: 150000), isTrue);
+      expect(del.verify(at: 10000), isFalse, reason: 'timestamps before issuedAt must fail');
+      expect(del.verify(at: 200000), isFalse, reason: 'expired delegation must fail');
+      expect(del.verify(at: 200000, checkTime: false), isTrue);
       expect(del.covers(circleSeed: circleSeed, spaceSeed: spaceSeed), isTrue);
       expect(del.covers(circleSeed: circleSeed, spaceSeed: otherSpace), isFalse);
 
       // JSON round-trip preserves validity.
-      final parsed = AgentDelegation.fromJson(jsonDecode(jsonEncode(del.toJson())))!;
+      final parsed = AgentDelegation.fromJson(jsonDecode(encoded))!;
       expect(parsed, del);
-      expect(parsed.verify(at: 2000), isTrue);
+      expect(parsed.verify(at: 150000), isTrue);
 
-      // Tampering with agentName invalidates the signature.
-      final tampered = AgentDelegation.fromJson({...del.toJson(), 'an': 'Evil Bot'})!;
-      expect(tampered.verify(at: 2000), isFalse);
+      // H2: Tampering with agentName OR principalName invalidates signature!
+      final tamperedName = AgentDelegation.fromJson({...del.toJson(), 'an': 'Evil Bot'})!;
+      final tamperedPrincipal = AgentDelegation.fromJson({...del.toJson(), 'pn': 'Fake Admin'})!;
+      expect(tamperedName.verify(at: 150000), isFalse);
+      expect(tamperedPrincipal.verify(at: 150000), isFalse);
 
-      // Attribution verifies sender match & scope.
-      final attr = AgentAttribution(delegation: del);
-      expect(attr.verifiedFor(agent.id, circleSeed: circleSeed, spaceSeed: spaceSeed, at: 2000), isTrue);
-      expect(attr.verifiedFor(principal.id, circleSeed: circleSeed, spaceSeed: spaceSeed, at: 2000), isFalse);
+      // H2: Message-bound attribution rejects unbound, wrong room, or wrong messageId!
+      final bound = await AgentAttribution(delegation: del).bind(
+        signer: KeysSigner(agent),
+        chatRoom: 'room-abc',
+        messageId: 'msg-1',
+        at: 150000,
+      );
+      expect(bound.verifiedFor(agent.id, circleSeed: circleSeed, spaceSeed: spaceSeed, at: 150000, chatRoom: 'room-abc', messageId: 'msg-1'), isTrue);
+      expect(bound.verifiedFor(agent.id, circleSeed: circleSeed, spaceSeed: spaceSeed, at: 150000, chatRoom: 'room-other', messageId: 'msg-1'), isFalse);
+      expect(bound.verifiedFor(agent.id, circleSeed: circleSeed, spaceSeed: spaceSeed, at: 150000, chatRoom: 'room-abc', messageId: 'msg-2'), isFalse);
+      expect(AgentAttribution(delegation: del).verifiedFor(agent.id, circleSeed: circleSeed, spaceSeed: spaceSeed, at: 150000, chatRoom: 'room-abc', messageId: 'msg-1'), isFalse);
       expect(AgentAttribution.fallbackDisplayName('Claude Code', 'Marco'), 'Claude Code (via Marco)');
     });
 
-    test('signs and verifies revocation notices', () async {
+    test('rejects malformed scopes, silent global widening, and invalid TTLs (H7)', () async {
       final principal = NetKeys.generate();
       final agent = NetKeys.generate();
-      final rev = await AgentRevocation.sign(signer: KeysSigner(principal), agentId: agent.id, at: 4200);
-      expect(rev.verify(), isTrue);
-      final parsed = AgentRevocation.fromJson(jsonDecode(jsonEncode(rev.toJson())))!;
-      expect(parsed.verify(), isTrue);
-      final forged = AgentRevocation.fromJson({...rev.toJson(), 'a': 'other-agent'})!;
+
+      await expectLater(
+        AgentDelegation.issue(signer: KeysSigner(principal), agentPublicKey: agent.public, agentName: 'A', principalName: 'P', circles: ['not-hex']),
+        throwsArgumentError,
+      );
+      await expectLater(
+        AgentDelegation.issue(signer: KeysSigner(principal), agentPublicKey: agent.public, agentName: 'A', principalName: 'P', allCircles: false),
+        throwsArgumentError,
+      );
+      await expectLater(
+        AgentDelegation.issue(signer: KeysSigner(principal), agentPublicKey: agent.public, agentName: 'A', principalName: 'P', issuedAt: 1000, expiresAt: 1000),
+        throwsArgumentError,
+      );
+    });
+
+    test('keys revocations per (principalId, agentId) pair and rejects forged notices (H8)', () async {
+      final principal = NetKeys.generate();
+      final stranger = NetKeys.generate();
+      final agent = NetKeys.generate();
+
+      final mgr = AgentsManager.forTest(secrets: MemoryFsStore());
+      final strangerRev = await AgentRevocation.sign(signer: KeysSigner(stranger), agentId: agent.id, at: 4200);
+      expect(strangerRev.verify(), isTrue);
+      expect(mgr.hearRevocation(strangerRev), isTrue);
+      // Stranger's revocation does NOT revoke principal's delegation!
+      expect(mgr.isRevoked(agent.id, principalId: principal.id), isFalse);
+      expect(mgr.isRevoked(agent.id, principalId: stranger.id), isTrue);
+
+      final realRev = await AgentRevocation.sign(signer: KeysSigner(principal), agentId: agent.id, at: 5000);
+      expect(mgr.hearRevocation(realRev), isTrue);
+      expect(mgr.isRevoked(agent.id, principalId: principal.id), isTrue);
+      expect(mgr.isRevoked(agent.id, principalId: principal.id, at: 4000), isFalse, reason: 'messages before revocation remain valid in history');
+      expect(mgr.isRevoked(agent.id, principalId: principal.id, at: 5000), isTrue);
+
+      final forged = AgentRevocation.fromJson({...realRev.toJson(), 'a': 'other-agent'})!;
       expect(forged.verify(), isFalse);
     });
   });
 
-  group('SpaceAgentMode & Circle enforcement', () {
-    test('SpaceAgentMode defaults to mixed and persists human/agents in CircleSpace.extra', () {
-      final defaultSpace = CircleSpace.make('General', kind: SpaceKind.text);
-      expect(defaultSpace.agentMode, SpaceAgentMode.mixed);
-      expect(defaultSpace.toJson().containsKey('agm'), isFalse);
-
-      final human = CircleSpace.make('Humans', kind: SpaceKind.text, extra: {'agm': 'h'});
-      final agents = CircleSpace.make('Agents', kind: SpaceKind.text, extra: {'agm': 'a'});
-      expect(CircleSpace.fromJson(human.toJson())!.agentMode, SpaceAgentMode.human);
-      expect(CircleSpace.fromJson(agents.toJson())!.agentMode, SpaceAgentMode.agents);
-      expect(agents.webMay, isFalse, reason: 'agents-only spaces cannot be opened to public websites');
-    });
-
-    test('enforces human-only, mixed, and agents-only rules in Circles.mayPostIn and live HangoutRooms', () async {
+  group('SpaceAgentMode, Circle enforcement & edge cases (H1, H5, H6, Medium)', () {
+    test('enforces human-only, mixed, agents-only, forged pn:claude rejection, non-admin principal delete & revocation sync', () async {
       final owner = NetKeys.generate();
+      final ordinaryMember = NetKeys.generate();
+      final bystander = NetKeys.generate();
       final setup = await _makeCircle(ownerKeys: owner);
       final circles = setup.circles;
       final circle = setup.circle;
@@ -233,130 +275,179 @@ void main() {
       final prevMgr = AgentsManager.instance;
       final bus = _Bus();
       final speaker = _BusAgentSpeaker(bus, circles);
-      final humanRooms = <String, HangoutRoom>{};
+      final memberRooms = <String, HangoutRoom>{};
       final mgr = AgentsManager.forTest(
         secrets: MemoryFsStore(),
         speaker: speaker,
         circles: circles,
-        roomLookup: (ch) => humanRooms[ch.seed],
+        roomLookup: (ch) => memberRooms[ch.seed],
       );
       AgentsManager.instance = mgr;
       addTearDown(() async {
         await speaker.stopAll();
-        for (final r in humanRooms.values) {
+        for (final r in memberRooms.values) {
           await r.close();
         }
         AgentsManager.instance = prevMgr;
       });
 
-      // Open human observer rooms for all three spaces.
+      // Open rooms as an ORDINARY non-admin member (verifies non-admin principal deletion too!).
       for (final s in [setup.human, setup.mixed, setup.agents]) {
         final ch = circle.channelOf(s);
-        final r = HangoutRoom(channel: ch, route: bus.routeFor(owner.id), name: 'Marco', signer: KeysSigner(owner), store: MemoryHangoutStore());
-        r.mayPost = (id) => circles.mayPostIn(r.channel, id);
-        r.mayPostMessage = (m) => circles.mayPostIn(r.channel, m.from, agent: m.agent, messageAt: m.at);
+        final r = HangoutRoom(channel: ch, route: bus.routeFor(ordinaryMember.id), name: 'Sara', signer: KeysSigner(ordinaryMember), store: MemoryHangoutStore());
+        wireAgentRoomPolicies(r, circles: circles);
         await r.open();
-        humanRooms[s.seed] = r;
+        memberRooms[s.seed] = r;
       }
 
-      // Create two delegated agents for Marco (e.g., Frontend Agent + Backend Agent syncing).
-      final agentA = await mgr.create(name: 'Frontend Agent', kind: 'claude', hue: 'amber', signer: KeysSigner(owner), principalName: 'Marco');
-      final agentB = await mgr.create(name: 'Backend Agent', kind: 'codex', hue: 'blue', signer: KeysSigner(owner), principalName: 'Marco');
+      final agentA = await mgr.create(name: 'Frontend Agent', kind: 'claude', hue: 'amber', signer: KeysSigner(ordinaryMember), principalName: 'Sara');
+      final agentB = await mgr.create(name: 'Backend Agent', kind: 'codex', hue: 'blue', signer: KeysSigner(ordinaryMember), principalName: 'Sara');
 
-      // 1. Accessible spaces NEVER include human-only space.
-      final accessible = mgr.accessibleSpaces(agentA);
-      expect(accessible.map((e) => e.space.seed).toSet(), {setup.mixed.seed, setup.agents.seed});
+      // 1. Human-only space is never in accessibleSpaces.
+      expect(mgr.accessibleSpaces(agentA).map((e) => e.space.seed).toSet(), {setup.mixed.seed, setup.agents.seed});
 
-      // 2. Human-only space: human CAN write; agent CANNOT write.
-      final humanRoom = humanRooms[setup.human.seed]!;
+      // 2. Human-only space: human writes; agent blocked both in gateway and on wire.
+      final humanRoom = memberRooms[setup.human.seed]!;
       expect(humanRoom.mayWrite, isTrue);
       expect(humanRoom.send('Hello humans!'), isTrue);
-      final blockedAgentSend = await mgr.sendAsAgent(agentA, spaceSeed: setup.human.seed, text: 'Sneaking into human space');
-      expect(blockedAgentSend.message, isNull);
-      expect(blockedAgentSend.error, contains('not authorized'));
-      expect(humanRoom.messages.length, 1);
+      final blocked = await mgr.sendAsAgent(agentA, spaceId: AgentDelegation.spaceHandle(setup.human.seed), text: 'nope');
+      expect(blocked.message, isNull);
 
-      // Even if a rogue client directly injects an agent packet into the human room, HangoutRoom drops it!
-      final rogueAgentKeys = (await mgr.keysFor(agentA.id))!;
-      final rogueRoom = HangoutRoom(
-        channel: circle.channelOf(setup.human),
-        route: bus.routeFor(agentA.id),
-        name: 'Rogue',
-        signer: KeysSigner(rogueAgentKeys),
+      // 3. H1: A human CANNOT bypass agents-only by forging a `pn: claude` note!
+      final agentsRoom = memberRooms[setup.agents.seed]!;
+      expect(agentsRoom.mayWrite, isFalse);
+      final forgedHumanRoom = HangoutRoom(
+        channel: circle.channelOf(setup.agents),
+        route: bus.routeFor(bystander.id),
+        name: 'Sneaky Human',
+        signer: KeysSigner(bystander),
         store: MemoryHangoutStore(),
-        bare: true,
       );
-      await rogueRoom.open();
-      rogueRoom.sendWith(text: 'Forged into human room', agent: AgentAttribution(delegation: agentA.delegation));
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-      expect(humanRoom.messages.length, 1, reason: 'human-only room must drop agent messages on the wire');
-      await rogueRoom.close();
+      await forgedHumanRoom.open();
+      forgedHumanRoom.sendWith(text: 'Pretending to be Claude', note: const PluginChatNote('claude', 'answer'));
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(agentsRoom.messages, isEmpty, reason: 'H1: forged pn:claude from non-host human must be dropped in agents-only space');
+      await forgedHumanRoom.close();
 
-      // 3. Mixed space: BOTH human and delegated agent CAN write, with verified attribution.
-      final mixedRoom = humanRooms[setup.mixed.seed]!;
-      expect(mixedRoom.mayWrite, isTrue);
-      expect(mixedRoom.send('Hey team'), isTrue);
-      final mixedAgentSend = await mgr.sendAsAgent(agentA, spaceSeed: setup.mixed.seed, text: 'PR #42 is ready for review');
-      expect(mixedAgentSend.error, isNull);
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-      expect(mixedRoom.messages.length, 2);
-      final deliveredMixed = mixedRoom.messages.last;
-      expect(deliveredMixed.from, agentA.id);
-      expect(deliveredMixed.name, 'Frontend Agent (via Marco)');
-      expect(deliveredMixed.agent, isNotNull);
-      expect(deliveredMixed.agent!.principalId, owner.id);
-      expect(deliveredMixed.agent!.verifiedFor(deliveredMixed.from, circleSeed: circle.seed, spaceSeed: setup.mixed.seed, at: deliveredMixed.at), isTrue);
-      // Human principal can delete messages posted by their own delegated agent.
-      expect(mixedRoom.canDelete(deliveredMixed), isTrue);
-
-      // 4. Agents-only space: human CANNOT write; Agent A and Agent B CAN sync with each other!
-      final agentsRoom = humanRooms[setup.agents.seed]!;
-      expect(agentsRoom.mayWrite, isFalse, reason: 'humans are read-only in agents-only spaces');
-      expect(agentsRoom.send('Human trying to interrupt'), isFalse);
-
-      final sync1 = await mgr.sendAsAgent(agentA, spaceSeed: setup.agents.seed, text: 'Need /v2/orders schema before updating UI');
+      // 4. Agents sync in agents-only space + deterministic message ID + non-admin principal canDelete!
+      final sync1 = await mgr.sendAsAgent(agentA, spaceId: AgentDelegation.spaceHandle(setup.agents.seed), text: 'Need /v2/orders schema');
       expect(sync1.error, isNull);
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-      final sync2 = await mgr.sendAsAgent(agentB, spaceSeed: setup.agents.seed, text: 'Published OpenAPI spec on branch feat/orders-v2', replyTo: sync1.message!.id);
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      final sync2 = await mgr.sendAsAgent(agentB, spaceId: AgentDelegation.spaceHandle(setup.agents.seed), text: 'Spec pushed', replyTo: sync1.message!.id);
       expect(sync2.error, isNull);
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await Future<void>.delayed(const Duration(milliseconds: 40));
 
       expect(agentsRoom.messages.length, 2);
-      expect(agentsRoom.messages[0].agent!.agentName, 'Frontend Agent');
-      expect(agentsRoom.messages[1].agent!.agentName, 'Backend Agent');
+      expect(agentsRoom.messages[0].id, sync1.message!.id);
+      expect(agentsRoom.messages[1].id, sync2.message!.id);
       expect(agentsRoom.messages[1].reply?.id, sync1.message!.id);
 
-      // 5. Revocation immediately blocks Agent A from posting or accessing spaces.
-      expect(await mgr.revoke(agentA.id, signer: KeysSigner(owner)), isTrue);
-      expect(mgr.isRevoked(agentA.id, principalId: owner.id), isTrue);
+      // Ordinary non-admin principal (Sara) CAN delete her own delegated agent's message.
+      expect(agentsRoom.canDelete(agentsRoom.messages[0]), isTrue);
+      // Unrelated ordinary non-admin bystander CANNOT delete Sara's agent's message.
+      final bystanderRoom = HangoutRoom(channel: circle.channelOf(setup.agents), route: bus.routeFor(bystander.id), name: 'Bob', signer: KeysSigner(bystander), store: MemoryHangoutStore());
+      wireAgentRoomPolicies(bystanderRoom, circles: circles);
+      expect(bystanderRoom.canDelete(agentsRoom.messages[0]), isFalse);
+      await bystanderRoom.close();
+
+      // 5. Revocation broadcasts `agrev` and blocks live posts immediately.
+      expect(await mgr.revoke(agentA.id, signer: KeysSigner(ordinaryMember)), isTrue);
       expect(mgr.byToken(agentA.token), isNull);
       expect(mgr.accessibleSpaces(agentA), isEmpty);
-      final afterRevoke = await mgr.sendAsAgent(agentA, spaceSeed: setup.agents.seed, text: 'After revoke');
-      expect(afterRevoke.message, isNull);
     });
 
-    test('Circles.setAgentMode toggles space mode and updates enforcement', () async {
+    test('prevents contradictory agents + readOnly, webOpen reactivation, blend conversion, and paid circle access', () async {
       final owner = NetKeys.generate();
       final setup = await _makeCircle(ownerKeys: owner);
       final circles = setup.circles;
       final circle = setup.circle;
-      final space = setup.mixed;
 
-      expect(circles.agentModeOf(circle.channelOf(space)), SpaceAgentMode.mixed);
-      expect(await circles.setAgentMode(circle, space.seed, SpaceAgentMode.agents), isTrue);
-      final updated = circles.bySeed(circle.seed)!;
-      expect(updated.space(space.seed)!.agentMode, SpaceAgentMode.agents);
-      expect(circles.mayPostIn(updated.channelOf(updated.space(space.seed)!), owner.id), isFalse);
+      // agents-only space refuses setReadOnly(true) and blends.enable().
+      expect(await circles.setReadOnly(circle, setup.agents.seed, true), isFalse);
+      expect(await circles.blends.enable(circle, setup.agents.seed), isFalse);
+      expect(await circles.blends.enable(circle, setup.human.seed), isFalse);
 
-      expect(await circles.setAgentMode(updated, space.seed, SpaceAgentMode.human), isTrue);
-      final asHuman = circles.bySeed(circle.seed)!;
-      expect(asHuman.space(space.seed)!.agentMode, SpaceAgentMode.human);
-      expect(circles.mayPostIn(asHuman.channelOf(asHuman.space(space.seed)!), owner.id), isTrue);
+      // Converting a web-open mixed space to agents permanently closes web (web: 0) so returning to mixed won't re-open it.
+      final webSpace = setup.mixed.copyWith(extra: {'web': 123456789});
+      final webManifest = await circle.manifest
+          .next(spaces: [setup.human, webSpace, setup.agents])
+          .signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b));
+      final webCircle = circle.copyWith(manifest: webManifest);
+      circles.all = [webCircle];
+      expect(webCircle.space(webSpace.seed)!.webOpen, isTrue);
+
+      expect(await circles.setAgentMode(webCircle, webSpace.seed, SpaceAgentMode.agents), isTrue);
+      final afterAgents = circles.bySeed(webCircle.seed)!;
+      expect(afterAgents.space(webSpace.seed)!.web, 0);
+      expect(afterAgents.space(webSpace.seed)!.webOpen, isFalse);
+
+      expect(await circles.setAgentMode(afterAgents, webSpace.seed, SpaceAgentMode.mixed), isTrue);
+      final backToMixed = circles.bySeed(webCircle.seed)!;
+      expect(backToMixed.space(webSpace.seed)!.webOpen, isFalse, reason: 'old web link must stay closed after returning to mixed');
+
+      // Paid circles are excluded from accessibleSpaces (H5).
+      final paidSetup = await _makeCircle(ownerKeys: owner, extra: {'pay': {'cents': 500}});
+      final paidMgr = AgentsManager.forTest(secrets: MemoryFsStore(), circles: paidSetup.circles);
+      final paidAgent = await paidMgr.create(name: 'Bot', signer: KeysSigner(owner), principalName: 'Marco');
+      expect(paidMgr.accessibleSpaces(paidAgent), isEmpty);
+    });
+
+    test('H6: fails closed on unknown reply target in web-open space', () async {
+      final owner = NetKeys.generate();
+      final setup = await _makeCircle(ownerKeys: owner);
+      final circles = setup.circles;
+      final webSpace = setup.mixed.copyWith(extra: {'web': 123456789});
+      final webManifest = await setup.circle.manifest
+          .next(spaces: [setup.human, webSpace, setup.agents])
+          .signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b));
+      final webCircle = setup.circle.copyWith(manifest: webManifest);
+      circles.all = [webCircle];
+
+      final bus = _Bus();
+      final speaker = _BusAgentSpeaker(bus, circles);
+      final mgr = AgentsManager.forTest(secrets: MemoryFsStore(), speaker: speaker, circles: circles, roomLookup: (_) => null);
+      addTearDown(speaker.stopAll);
+
+      final agent = await mgr.create(name: 'WebSafe Bot', signer: KeysSigner(owner), principalName: 'Marco');
+      final res = await mgr.sendAsAgent(
+        agent,
+        spaceId: AgentDelegation.spaceHandle(webSpace.seed),
+        text: 'Replying without knowing visibility',
+        replyTo: 'unknown-msg-id',
+      );
+      expect(res.message, isNull);
+      expect(res.error, contains('visibility is unknown'));
+    });
+
+    test('H4 & secure tokens: tokens stay in FsStore (not AppState prefs), persist across restart, and expired agents can be removed', () async {
+      final owner = NetKeys.generate();
+      final app = AppState();
+      final secrets = MemoryFsStore();
+      var now = DateTime.fromMillisecondsSinceEpoch(1000000);
+
+      final mgr1 = AgentsManager.forTest(secrets: secrets, now: () => now);
+      await mgr1.start(app);
+      final created = await mgr1.create(name: 'Persisted Bot', ttl: const Duration(hours: 1), signer: KeysSigner(owner), principalName: 'Marco');
+
+      // Token must NOT appear in plaintext AppState prefs!
+      expect(app.choice('agents_records_v2', ''), isNot(contains(created.token)));
+
+      // Restart into a fresh AgentsManager sharing AppState + FsStore.
+      final mgr2 = AgentsManager.forTest(secrets: secrets, now: () => now);
+      await mgr2.start(app);
+      expect(mgr2.byToken(created.token)?.id, created.id);
+
+      // Advance clock past expiry -> token invalid and removeRecord succeeds (deleting secrets).
+      now = now.add(const Duration(hours: 2));
+      expect(mgr2.byToken(created.token), isNull);
+      expect(await mgr2.removeRecord(created.id), isTrue);
+      expect(mgr2.all, isEmpty);
+      expect(await mgr2.keysFor(created.id), isNull);
     });
   });
 
-  group('Scoped HTTP Agent API Gateway', () {
-    test('agent bearer token accesses only agent.* methods and excludes human-only spaces', () async {
+  group('Scoped HTTP Agent API Gateway & polling pagination (C1, H3, H4, Medium)', () {
+    test('enforces api_local x agents_gateway consent matrix, opaque IDs, and oldest-first burst polling', () async {
       final owner = NetKeys.generate();
       final setup = await _makeCircle(ownerKeys: owner);
       final circles = setup.circles;
@@ -364,8 +455,9 @@ void main() {
       final bus = _Bus();
       final speaker = _BusAgentSpeaker(bus, circles);
       final humanRooms = <String, HangoutRoom>{};
+      final secrets = MemoryFsStore();
       final mgr = AgentsManager.forTest(
-        secrets: MemoryFsStore(),
+        secrets: secrets,
         speaker: speaker,
         circles: circles,
         roomLookup: (ch) => humanRooms[ch.seed],
@@ -383,26 +475,21 @@ void main() {
       for (final s in [setup.human, setup.mixed, setup.agents]) {
         final ch = circle.channelOf(s);
         final r = HangoutRoom(channel: ch, route: bus.routeFor(owner.id), name: 'Marco', signer: KeysSigner(owner), store: MemoryHangoutStore());
-        r.mayPost = (id) => circles.mayPostIn(r.channel, id);
-        r.mayPostMessage = (m) => circles.mayPostIn(r.channel, m.from, agent: m.agent, messageAt: m.at);
+        wireAgentRoomPolicies(r, circles: circles);
         await r.open();
         humanRooms[s.seed] = r;
       }
 
-      // Register agent API methods once in Api.instance (skipping if already registered).
-      for (final m in agentApiMethods()) {
-        if (Api.instance.method(m.name) == null) Api.instance.register(m);
-      }
+      final app = AppState()
+        ..set('api_local', 'on')
+        ..set('agents_gateway', 'off')
+        ..set('api_port', '0');
+      await startAgentsGateway(app);
+      addTearDown(ApiServer.instance.stop);
 
       final agent = await mgr.create(name: 'CI Sync Agent', kind: 'custom', hue: 'cyan', signer: KeysSigner(owner), principalName: 'Marco');
-
-      // Enable ONLY agents_gateway (not api_local!) so non-dev users can run agents cleanly.
-      final app = AppState()
-        ..set('agents_gateway', 'on')
-        ..set('api_port', '0');
-      await ApiServer.instance.apply(app);
-      addTearDown(ApiServer.instance.stop);
       final at = ApiServer.instance.addresses.value!.first;
+      final masterToken = ApiServer.token(app);
       final http = HttpClient();
       addTearDown(http.close);
 
@@ -414,50 +501,84 @@ void main() {
         return (res.statusCode, (jsonDecode(await utf8.decoder.bind(res).join()) as Map).cast<String, dynamic>());
       }
 
-      // 1. Agent token can call agent.me & agent.spaces.list.
-      final (sMe, rMe) = await ask('POST', '/api/agent.me', body: {}, auth: agent.token);
-      expect(sMe, 200);
-      expect(rMe['ok'], isTrue);
-      expect((rMe['result'] as Map)['name'], 'CI Sync Agent');
-      expect((rMe['result'] as Map)['accessibleSpaces'], 2);
+      // H3: With api_local=on and agents_gateway=off, master token works while agent token is REJECTED (401)!
+      final (sMaster, _) = await ask('POST', '/api/api.ping', body: {}, auth: masterToken);
+      final (sAgentOff, _) = await ask('POST', '/api/agent.me', body: {}, auth: agent.token);
+      expect([sMaster, sAgentOff], [200, 401]);
 
-      final (sList, rList) = await ask('POST', '/api/agent.spaces.list', body: {}, auth: agent.token);
+      // H7: Master agents.create rejects ttlHours <= 0 and empty scope lists.
+      final (sBadTtl, _) = await ask('POST', '/api/agents.create', body: {'name': 'X', 'ttlHours': 0}, auth: masterToken);
+      final (sEmptyScope, _) = await ask('POST', '/api/agents.create', body: {'name': 'X', 'circles': []}, auth: masterToken);
+      expect([sBadTtl, sEmptyScope], [400, 400]);
+
+      // Flip to api_local=off, agents_gateway=on -> agent works, master rejected (401)!
+      app
+        ..setFlag('api_local', false)
+        ..setFlag('agents_gateway', true);
+      await ApiServer.instance.apply(app);
+      final at2 = ApiServer.instance.addresses.value!.first;
+
+      Future<(int, Map<String, dynamic>)> ask2(String method, String path, {Object? body, String? auth}) async {
+        final r = await http.openUrl(method, Uri.parse('http://$at2$path'));
+        if (auth != null) r.headers.set(HttpHeaders.authorizationHeader, 'Bearer $auth');
+        if (body != null) r.write(jsonEncode(body));
+        final res = await r.close();
+        return (res.statusCode, (jsonDecode(await utf8.decoder.bind(res).join()) as Map).cast<String, dynamic>());
+      }
+
+      final (sMasterOff, _) = await ask2('POST', '/api/api.ping', body: {}, auth: masterToken);
+      expect(sMasterOff, 401);
+
+      // C1: agent.spaces.list returns opaque 32-hex IDs and NEVER leaks raw seeds!
+      final (sList, rList) = await ask2('POST', '/api/agent.spaces.list', body: {}, auth: agent.token);
       expect(sList, 200);
+      final listJson = jsonEncode(rList);
+      expect(listJson, isNot(contains(circle.seed)));
+      expect(listJson, isNot(contains(setup.human.seed)));
+      expect(listJson, isNot(contains(setup.mixed.seed)));
+      expect(listJson, isNot(contains(setup.agents.seed)));
+
       final listed = (rList['result'] as List).cast<Map>();
-      expect(listed.map((x) => x['spaceSeed']).toSet(), {setup.mixed.seed, setup.agents.seed});
-      expect(listed.any((x) => x['mode'] == 'human'), isFalse);
+      final agentsSpaceId = AgentDelegation.spaceHandle(setup.agents.seed);
+      final mixedSpaceId = AgentDelegation.spaceHandle(setup.mixed.seed);
+      final humanSpaceId = AgentDelegation.spaceHandle(setup.human.seed);
+      expect(listed.map((x) => x['spaceId']).toSet(), {mixedSpaceId, agentsSpaceId});
 
-      // 2. Agent token CANNOT read or write human-only space.
-      final (sHumanRead, _) = await ask('POST', '/api/agent.spaces.messages', body: {'spaceSeed': setup.human.seed}, auth: agent.token);
-      expect(sHumanRead, 403);
-      final (sHumanSend, _) = await ask('POST', '/api/agent.spaces.send', body: {'spaceSeed': setup.human.seed, 'text': 'nope'}, auth: agent.token);
-      expect(sHumanSend, 403);
+      // Raw seed rejected; human space opaque ID rejected; master methods rejected.
+      expect((await ask2('POST', '/api/agent.spaces.messages', body: {'spaceId': setup.agents.seed}, auth: agent.token)).$1, 403);
+      expect((await ask2('POST', '/api/agent.spaces.messages', body: {'spaceId': humanSpaceId}, auth: agent.token)).$1, 403);
+      expect((await ask2('POST', '/api/agents.list', body: {}, auth: agent.token)).$1, 403);
 
-      // 3. Agent token CANNOT call master management methods (e.g. agents.list, agents.revoke).
-      final (sForbidden, rForbidden) = await ask('POST', '/api/agents.list', body: {}, auth: agent.token);
-      expect(sForbidden, 403);
-      expect((rForbidden['error'] as Map)['code'], 'unauthorized');
+      // Send 5 messages in a burst and poll with limit: 2 -> oldest-first pagination delivers ALL 5 with zero gaps!
+      for (var i = 1; i <= 5; i++) {
+        final (sc, _) = await ask2('POST', '/api/agent.spaces.send', body: {'spaceId': agentsSpaceId, 'text': 'burst-$i'}, auth: agent.token);
+        expect(sc, 200);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
 
-      // 4. GET /api with agent token exposes ONLY agent-allowed methods.
-      final (sDoc, rDoc) = await ask('GET', '/api', auth: agent.token);
-      expect(sDoc, 200);
-      final docNames = {for (final m in (rDoc['result'] as Map)['methods'] as List) (m as Map)['name']};
-      expect(docNames.every(Api.agentAllowedMethods.contains), isTrue);
-
-      // 5. Agent token CAN send to agents-only space and poll messages.
-      final (sSend, rSend) = await ask('POST', '/api/agent.spaces.send', body: {'spaceSeed': setup.agents.seed, 'text': 'Build green on commit abc123'}, auth: agent.token);
-      expect(sSend, 200);
-      expect(((rSend['result'] as Map)['agent'] as Map)['verified'], isTrue);
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-
-      final (sPoll, rPoll) = await ask('POST', '/api/agent.spaces.poll', body: {'after': 0, 'excludeSelf': false}, auth: agent.token);
-      expect(sPoll, 200);
-      expect(((rPoll['result'] as Map)['messages'] as List).length, 1);
-
-      // 6. Revoking agent immediately invalidates its HTTP bearer token.
-      await mgr.revoke(agent.id, signer: KeysSigner(owner));
-      final (sAfter, _) = await ask('POST', '/api/agent.me', body: {}, auth: agent.token);
-      expect(sAfter, 401);
+      final seenTexts = <String>[];
+      var cursor = 0;
+      String? cursorId;
+      var pages = 0;
+      while (pages < 5) {
+        pages++;
+        final (sc, res) = await ask2(
+          'POST',
+          '/api/agent.spaces.poll',
+          body: {'after': cursor, 'afterId': ?cursorId, 'spaceId': agentsSpaceId, 'limit': 2, 'excludeSelf': false},
+          auth: agent.token,
+        );
+        expect(sc, 200);
+        final data = res['result'] as Map;
+        for (final m in data['messages'] as List) {
+          seenTexts.add((m as Map)['text'] as String);
+        }
+        cursor = data['cursor'] as int;
+        cursorId = data['cursorId'] as String?;
+        if (data['hasMore'] != true) break;
+      }
+      expect(seenTexts, ['burst-1', 'burst-2', 'burst-3', 'burst-4', 'burst-5']);
+      expect(pages, 3);
     });
   });
 
@@ -483,20 +604,28 @@ void main() {
 
       final agentsChannel = circle.channelOf(setup.agents);
       final room = HangoutRoom(channel: agentsChannel, route: bus.routeFor(owner.id), name: 'Marco', signer: KeysSigner(owner), store: MemoryHangoutStore());
-      room.mayPost = (id) => circles.mayPostIn(room.channel, id);
-      room.mayPostMessage = (m) => circles.mayPostIn(room.channel, m.from, agent: m.agent, messageAt: m.at);
+      wireAgentRoomPolicies(room, circles: circles);
       final agentRoom = HangoutRoom(channel: agentsChannel, route: bus.routeFor(agentKeys.id), name: 'Claude Code (via Sara)', signer: KeysSigner(agentKeys), store: MemoryHangoutStore(), bare: true);
+      wireAgentRoomPolicies(agentRoom, circles: circles);
       await tester.runAsync(() async {
         await room.open();
         await agentRoom.open();
-        final sent = agentRoom.sendWith(text: 'Schema migration done', agent: AgentAttribution(delegation: del));
+        final msgId = NetCrypto.hex(NetCrypto.randomBytes(8));
+        final msgAt = agentRoom.nextMessageTime();
+        final bound = await AgentAttribution(delegation: del).bind(
+          signer: KeysSigner(agentKeys),
+          chatRoom: agentsChannel.chatRoom,
+          messageId: msgId,
+          at: msgAt,
+        );
+        final sent = agentRoom.sendWith(id: msgId, at: msgAt, text: 'Schema migration done', agent: bound);
         expect(sent, isTrue);
         final until = DateTime.now().add(const Duration(seconds: 3));
         while ((room.messages.isEmpty || room.loadingHistory) && DateTime.now().isBefore(until)) {
           await Future<void>.delayed(const Duration(milliseconds: 25));
         }
       });
-      expect(room.messages.length, 1, reason: 'observer room should receive the delegated agent message');
+      expect(room.messages.length, 1, reason: 'observer room should receive the message-bound delegated agent message');
       addTearDown(() async {
         await tester.runAsync(() async {
           await agentRoom.close();

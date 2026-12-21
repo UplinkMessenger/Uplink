@@ -113,12 +113,12 @@ List<Widget> agentsPane(BuildContext context, SettingsModel m) {
 String _scopeSummary(LocalAgentRecord rec) {
   final del = rec.delegation;
   final parts = <String>[
-    if (del.spaces.isNotEmpty)
+    if (del.allCircles)
+      'All circles (mixed & agents-only)'
+    else if (del.spaces.isNotEmpty)
       '${del.spaces.length} ${del.spaces.length == 1 ? 'space' : 'spaces'}'
-    else if (del.circles.isNotEmpty)
-      '${del.circles.length} ${del.circles.length == 1 ? 'circle' : 'circles'}'
     else
-      'All circles (mixed & agents-only)',
+      '${del.circles.length} ${del.circles.length == 1 ? 'circle' : 'circles'}',
     if (del.expiresAt != null) 'Expires ${messageWhen(DateTime.fromMillisecondsSinceEpoch(del.expiresAt!))}',
   ];
   return parts.join(' · ');
@@ -177,7 +177,8 @@ class _NewAgentScreenState extends State<NewAgentScreen> {
         name: name,
         kind: _kind,
         hue: _hue,
-        circlesScope: _circleSeed == null ? const [] : [_circleSeed!],
+        allCircles: _circleSeed == null,
+        circlesScope: _circleSeed == null ? const [] : [AgentDelegation.circleHandle(_circleSeed!)],
         ttl: _ttl,
       );
       if (!ApiServer.agentsOn(widget.app)) {
@@ -312,9 +313,10 @@ class AgentDetailScreen extends StatelessWidget {
         if (rec == null) return GhostPage(title: 'Agent', body: const Center(child: Tr('Agent not found.')));
         final spaces = AgentsManager.instance.accessibleSpaces(rec);
         final port = ApiServer.port(app);
+        final active = rec.activeAt();
         return GhostPage(
           title: rec.name,
-          subtitle: rec.revoked ? 'Revoked' : 'Delegated agent',
+          subtitle: rec.revoked ? 'Revoked' : (rec.delegation.isExpired() ? 'Expired' : 'Delegated agent'),
           body: SettingsPaneScope(
             finder: SettingsFinder(),
             child: ListView(
@@ -322,28 +324,28 @@ class AgentDetailScreen extends StatelessWidget {
               children: [
                 PaneSection(
                   title: 'Connection',
-                  description: const Tr('Keep this token private. It only grants access to agent.* methods for this agent within its allowed mixed and agents-only spaces.'),
+                  description: const Tr('Keep this token private. It only grants local loopback access (127.0.0.1) to agent.* methods within allowed mixed and agents-only spaces.'),
                   children: [
                     SettingRow(
                       key: const ValueKey('agent-copy-token'),
                       icon: _icon(Lucide.keyRound),
                       label: 'Copy agent token',
                       hint: const Tr('Authorization: Bearer agt_…'),
-                      onPress: rec.revoked ? null : () => copyWithFeedback(context, rec.token, 'Agent token copied'),
+                      onPress: !active ? null : () => copyWithFeedback(context, rec.token, 'Agent token copied'),
                     ),
                     SettingRow(
                       key: const ValueKey('agent-copy-mcp'),
                       icon: _icon(Lucide.terminal),
                       label: 'Copy MCP config',
-                      hint: const Tr('Ready to paste in Claude Code, Codex, Cursor, or Antigravity.'),
-                      onPress: rec.revoked ? null : () => copyWithFeedback(context, agentMcpConfigJson(rec, app), 'MCP config copied'),
+                      hint: const Tr('Paste into Claude Code, Codex, Cursor, or Antigravity (use the absolute path to tool/uplink-agent-mcp.mjs if outside the repo root).'),
+                      onPress: !active ? null : () => copyWithFeedback(context, agentMcpConfigJson(rec, app), 'MCP config copied'),
                     ),
                     SettingRow(
                       key: const ValueKey('agent-copy-curl'),
                       icon: _icon(Lucide.copy),
                       label: 'Copy curl example',
-                      hint: const Tr('Lists the spaces this agent can access.'),
-                      onPress: rec.revoked
+                      hint: const Tr('Lists the spaces this agent can access using opaque IDs.'),
+                      onPress: !active
                           ? null
                           : () => copyWithFeedback(
                                 context,
@@ -372,7 +374,7 @@ class AgentDetailScreen extends StatelessWidget {
                 ),
                 SizedBox(height: t.space(4)),
                 PaneSection(children: [
-                  if (!rec.revoked)
+                  if (active)
                     SettingRow(
                       key: const ValueKey('agent-revoke'),
                       icon: _icon(Lucide.trash2),
@@ -387,11 +389,12 @@ class AgentDetailScreen extends StatelessWidget {
                     )
                   else
                     SettingRow(
+                      key: const ValueKey('agent-remove'),
                       icon: _icon(Lucide.trash2),
                       label: 'Remove from list',
-                      onPress: () {
-                        AgentsManager.instance.removeRecord(rec.id);
-                        Navigator.of(context).maybePop();
+                      onPress: () async {
+                        await AgentsManager.instance.removeRecord(rec.id);
+                        if (context.mounted) Navigator.of(context).maybePop();
                       },
                     ),
                 ]),

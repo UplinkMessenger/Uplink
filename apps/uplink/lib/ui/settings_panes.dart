@@ -160,7 +160,7 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     folder('security', 'Privacy & security', Lucide.shieldCheck, 'system', ['security-switches', ...FeatureHome.safety.pages, 'encryption', if (Sms.browser) 'vpn', 'blocked', 'pay-to-dm', 'reports', 'usage'], inline: {'security-switches', 'usage'}),
     if (FeatureHome.storage.pages.any(each.containsKey))
       folder('storage', 'Storage', Lucide.trash2, 'system', FeatureHome.storage.pages.toList()),
-    folder('devices', StoreBuild.on ? 'Devices' : 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'keyboard']),
+    folder('devices', StoreBuild.on ? 'Devices' : 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'agents', 'keyboard']),
     folder('network', StoreBuild.on ? 'Routes' : 'Routes & VPN', Lucide.route, 'system', ['routes-switches', 'vpn', 'host-relay'], inline: {'routes-switches'}),
     folder('about-app', 'General', Lucide.slidersHorizontal, 'system', ['language', 'shortcuts', 'kept', 'updates', 'mac-updates', 'about', 'mac-about', 'browser-about', 'developer']),
   ]);

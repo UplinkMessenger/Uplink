@@ -45,6 +45,7 @@ import 'open_space.dart';
 import 'voice.dart';
 import 'voice_settings.dart';
 import 'whisper_audio.dart';
+import '../agents/agent_voice.dart' show wireAgentRoomPolicies;
 import '../analytics/analytics.dart';
 
 /// Someone calling a group: its channel, and who. Or, with [invite], a friend who invited this phone into a space.
@@ -1042,15 +1043,8 @@ class Voice extends ChangeNotifier {
     room.shut = (id) => Circles.instance.putOutOf(c, id);
     // Only whoever the circle's roles let write in this space is heard; in a read-only space, only its owner and admins,
     // and its room is the one bound to the owner's key, where the relay holds everyone else to it too
-    // (lib/circles/welcome.dart).
-    room.mayPost = (id) => Circles.instance.mayPostIn(room.channel, id);
-    room.mayPostMessage = (m) => Circles.instance.mayPostIn(
-          room.channel,
-          m.from,
-          agent: m.agent,
-          messageAt: m.at,
-          isCircleAssistant: m.note?.plugin == 'claude' || m.note?.plugin == 'codex',
-        );
+    // (lib/circles/welcome.dart). Delegated agents & human/mixed/agents modes share the exact same policy helper.
+    wireAgentRoomPolicies(room);
     // The automod (lib/automod/): in a circle's space, the circle's rules and its moderators; outside one, the space's
     // own signed rules. A circle's list changing may change its rules: what is held is looked at again.
     if (c.circle != null) {

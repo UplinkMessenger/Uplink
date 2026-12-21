@@ -24,6 +24,7 @@ import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;
 import '../voice/message_card.dart';
 import 'api.dart';
+import 'server.dart' show ApiServer;
 
 // --- what the methods answer with ------------------------------------------------------------------------------------
 
@@ -560,6 +561,18 @@ List<ApiMethod> appMethods(AppState app) {
   ];
 }
 
+/// Shared bootstrap for mobile and desktop (lib/main.dart & lib/desktop/main.dart):
+/// loads persisted delegated agents & tokens from secure storage, ensures
+/// `agent.*` / `agents.*` / `circles.*` API methods are registered, and applies
+/// the local HTTP gateway state.
+Future<void> startAgentsGateway(AppState state, {bool applyServer = true}) async {
+  await AgentsManager.instance.start(state);
+  for (final m in agentApiMethods()) {
+    if (Api.instance.method(m.name) == null) Api.instance.register(m);
+  }
+  if (applyServer) await ApiServer.instance.apply(state);
+}
+
 Map<String, Object?> _agentRecordJson(LocalAgentRecord r, {bool includeToken = false}) => {
       'id': r.id,
       'name': r.name,
@@ -567,6 +580,7 @@ Map<String, Object?> _agentRecordJson(LocalAgentRecord r, {bool includeToken = f
       'hue': r.hue,
       'principalId': r.delegation.principalId,
       'principalName': r.delegation.principalName,
+      'allCircles': r.delegation.allCircles,
       'circles': r.delegation.circles,
       'spaces': r.delegation.spaces,
       'issuedAt': r.delegation.issuedAt,
@@ -577,7 +591,7 @@ Map<String, Object?> _agentRecordJson(LocalAgentRecord r, {bool includeToken = f
       if (includeToken) 'token': r.token,
     };
 
-Map<String, Object?> _spaceMessageJson(HangoutMessage m, {required String circleSeed, required String spaceSeed}) => {
+Map<String, Object?> _spaceMessageJson(HangoutMessage m, {required String circleSeed, required String spaceSeed, required String chatRoom}) => {
       'id': m.id,
       'from': m.from,
       'name': m.name,
@@ -594,7 +608,7 @@ Map<String, Object?> _spaceMessageJson(HangoutMessage m, {required String circle
           'hue': m.agent!.hue,
           'principalId': m.agent!.principalId,
           'principalName': m.agent!.principalName,
-          'verified': m.agent!.verifiedFor(m.from, circleSeed: circleSeed, spaceSeed: spaceSeed, at: m.at),
+          'verified': m.agent!.verifiedFor(m.from, circleSeed: circleSeed, spaceSeed: spaceSeed, at: m.at, chatRoom: chatRoom, messageId: m.id),
         },
     };
 
@@ -616,12 +630,15 @@ LocalAgentRecord _resolveAgent(Map<String, Object?> p, AgentsManager mgr) {
 }
 
 /// Core API methods for delegated agents (`agent.*`) and Circle agent management (`agents.*`, `circles.*`).
+///
+/// Agent-facing endpoints (`agent.*`) expose and accept ONLY opaque 32-hex
+/// `circleId` and `spaceId` handles, never secret Circle or Space seeds.
 List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
   AgentsManager mgr() => manager ?? AgentsManager.instance;
   return [
     ApiMethod(
       name: 'agent.me',
-      summary: 'Identity, delegating human, scope, and accessible space count for the authenticated agent.',
+      summary: 'Identity, delegating human, opaque scope handles, and accessible space count for the authenticated agent.',
       params: const [ApiParam('agentId', 'string', 'Optional when authenticated with an agent bearer token.')],
       returns: 'object',
       run: (p) async {
@@ -632,17 +649,17 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
     ),
     ApiMethod(
       name: 'agent.spaces.list',
-      summary: 'Lists Circle spaces accessible to this agent (mixed and agents-only only; human-only spaces are never returned).',
+      summary: 'Lists Circle spaces accessible to this agent using opaque circleId/spaceId handles (mixed and agents-only only; human-only spaces are never returned).',
       params: const [ApiParam('agentId', 'string', 'Optional when authenticated with an agent bearer token.')],
-      returns: '[{"circleSeed", "circleName", "spaceSeed", "spaceName", "kind", "mode", "section"}...]',
+      returns: '[{"circleId", "circleName", "spaceId", "spaceName", "kind", "mode", "section"}...]',
       run: (p) async {
         final rec = _resolveAgent(p, mgr());
         return [
           for (final entry in mgr().accessibleSpaces(rec))
             {
-              'circleSeed': entry.circle.seed,
+              'circleId': AgentDelegation.circleHandle(entry.circle.seed),
               'circleName': entry.circle.name,
-              'spaceSeed': entry.space.seed,
+              'spaceId': AgentDelegation.spaceHandle(entry.space.seed),
               'spaceName': entry.space.name,
               'kind': entry.space.kind.name,
               'mode': entry.space.agentMode.name,
@@ -653,88 +670,115 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
     ),
     ApiMethod(
       name: 'agent.spaces.messages',
-      summary: 'Reads recent messages from an authorized mixed or agents-only Circle space.',
+      summary: 'Reads messages from an authorized mixed or agents-only Circle space by opaque spaceId.',
       params: const [
-        ApiParam('spaceSeed', 'string', 'The Circle space seed (from agent.spaces.list).', required: true),
-        ApiParam('circleSeed', 'string', 'Optional Circle seed to disambiguate.'),
+        ApiParam('spaceId', 'string', 'Opaque 32-hex space ID from agent.spaces.list.', required: true),
+        ApiParam('circleId', 'string', 'Optional opaque 32-hex Circle ID to disambiguate.'),
         ApiParam('limit', 'int', 'Maximum messages to return (default 50, max 200).', example: 50),
-        ApiParam('after', 'int', 'Return only messages strictly newer than this Unix ms timestamp.'),
+        ApiParam('after', 'int', 'Return oldest messages strictly newer than this Unix ms timestamp.'),
+        ApiParam('afterId', 'string', 'Optional message ID tie-breaker for messages sharing the exact same timestamp as "after".'),
         ApiParam('thread', 'string', 'Optional root message ID to filter a specific thread.'),
         ApiParam('agentId', 'string', 'Optional when authenticated with an agent bearer token.'),
       ],
       returns: '[message...]',
       run: (p) async {
         final rec = _resolveAgent(p, mgr());
-        final spaceSeed = _str(p, 'spaceSeed');
-        final circleSeed = p['circleSeed'] as String?;
-        final resolved = mgr().resolveSpace(rec, spaceSeed: spaceSeed, circleSeed: circleSeed);
+        final spaceId = _str(p, 'spaceId');
+        final circleId = p['circleId'] as String?;
+        final resolved = mgr().resolveSpace(rec, spaceId: spaceId, circleId: circleId);
         if (resolved == null) {
-          throw const ApiError('unauthorized', 'Space is not accessible to this agent (it may be human-only, read-only, or outside delegation scope).');
+          throw const ApiError('unauthorized', 'Space is not accessible to this agent (it may be human-only, read-only, paid, or outside delegation scope).');
         }
         final msgs = mgr().readMessages(
           rec,
-          spaceSeed: spaceSeed,
-          circleSeed: resolved.circle.seed,
+          spaceId: spaceId,
+          circleId: circleId,
           limit: _int(p, 'limit', 50),
           after: (p['after'] as num?)?.toInt(),
+          afterId: p['afterId'] as String?,
           thread: p['thread'] as String?,
         );
+        final chatRoom = resolved.circle.channelOf(resolved.space).chatRoom;
         return [
-          for (final m in msgs ?? const <HangoutMessage>[]) _spaceMessageJson(m, circleSeed: resolved.circle.seed, spaceSeed: resolved.space.seed),
+          for (final m in msgs ?? const <HangoutMessage>[])
+            _spaceMessageJson(m, circleSeed: resolved.circle.seed, spaceSeed: resolved.space.seed, chatRoom: chatRoom),
         ];
       },
     ),
     ApiMethod(
       name: 'agent.spaces.poll',
-      summary: 'Polls new messages across one or all authorized spaces since a timestamp (ideal for agent-to-agent sync loops).',
+      summary: 'Polls new messages oldest-first across one or all authorized spaces since a (cursor, cursorId) position without skipping bursts.',
       params: const [
-        ApiParam('after', 'int', 'Unix ms timestamp cursor (0 returns recent messages).', example: 0),
-        ApiParam('spaceSeed', 'string', 'Optional single space seed; omit to poll all authorized spaces.'),
-        ApiParam('limit', 'int', 'Maximum messages per space (default 50).', example: 50),
+        ApiParam('after', 'int', 'Unix ms timestamp cursor (0 returns from earliest buffered message).', example: 0),
+        ApiParam('afterId', 'string', 'Optional message ID tie-breaker at the exact "after" timestamp.'),
+        ApiParam('spaceId', 'string', 'Optional opaque space ID; omit to poll all authorized spaces.'),
+        ApiParam('limit', 'int', 'Maximum total messages to return (default 50, max 200).', example: 50),
         ApiParam('excludeSelf', 'bool', 'Exclude messages written by this agent itself (default true).', example: true),
         ApiParam('agentId', 'string', 'Optional when authenticated with an agent bearer token.'),
       ],
-      returns: '{"cursor": int, "messages": [...]}',
+      returns: '{"cursor": int, "cursorId": string|null, "hasMore": bool, "messages": [...]}',
       run: (p) async {
         final rec = _resolveAgent(p, mgr());
         final after = (p['after'] as num?)?.toInt() ?? 0;
-        final limit = _int(p, 'limit', 50);
+        final afterId = p['afterId'] as String?;
+        final cap = _int(p, 'limit', 50).clamp(1, 200);
         final excludeSelf = p['excludeSelf'] != false;
-        final onlySpace = p['spaceSeed'] as String?;
+        final onlySpace = p['spaceId'] as String?;
         final targets = onlySpace != null && onlySpace.isNotEmpty
-            ? [?mgr().resolveSpace(rec, spaceSeed: onlySpace)]
+            ? [?mgr().resolveSpace(rec, spaceId: onlySpace)]
             : mgr().accessibleSpaces(rec);
         if (onlySpace != null && onlySpace.isNotEmpty && targets.isEmpty) {
           throw const ApiError('unauthorized', 'Space is not accessible to this agent.');
         }
-        var cursor = after;
-        final out = <Map<String, Object?>>[];
+        final combined = <Map<String, Object?>>[];
         for (final entry in targets) {
-          final msgs = mgr().readMessages(rec, spaceSeed: entry.space.seed, circleSeed: entry.circle.seed, limit: limit, after: after) ?? const [];
+          final sId = AgentDelegation.spaceHandle(entry.space.seed);
+          final cId = AgentDelegation.circleHandle(entry.circle.seed);
+          final chatRoom = entry.circle.channelOf(entry.space).chatRoom;
+          // Fetch cap + 1 per space oldest-first so we can detect hasMore accurately.
+          final msgs = mgr().readMessages(
+                rec,
+                spaceId: sId,
+                circleId: cId,
+                limit: cap + 1,
+                after: after,
+                afterId: afterId,
+              ) ??
+              const [];
           for (final m in msgs) {
             if (excludeSelf && m.from == rec.id) continue;
-            if (m.at > cursor) cursor = m.at;
-            out.add({
-              'circleSeed': entry.circle.seed,
+            combined.add({
+              'circleId': cId,
               'circleName': entry.circle.name,
-              'spaceSeed': entry.space.seed,
+              'spaceId': sId,
               'spaceName': entry.space.name,
               'mode': entry.space.agentMode.name,
-              ..._spaceMessageJson(m, circleSeed: entry.circle.seed, spaceSeed: entry.space.seed),
+              ..._spaceMessageJson(m, circleSeed: entry.circle.seed, spaceSeed: entry.space.seed, chatRoom: chatRoom),
             });
           }
         }
-        out.sort((a, b) => (a['at'] as int).compareTo(b['at'] as int));
-        return {'cursor': cursor, 'messages': out};
+        combined.sort((a, b) {
+          final cmp = (a['at'] as int).compareTo(b['at'] as int);
+          return cmp != 0 ? cmp : (a['id'] as String).compareTo(b['id'] as String);
+        });
+        final hasMore = combined.length > cap;
+        final page = hasMore ? combined.sublist(0, cap) : combined;
+        final last = page.lastOrNull;
+        return {
+          'cursor': last == null ? after : last['at'] as int,
+          'cursorId': last == null ? afterId : last['id'] as String,
+          'hasMore': hasMore,
+          'messages': page,
+        };
       },
     ),
     ApiMethod(
       name: 'agent.spaces.send',
-      summary: 'Posts a message into an authorized mixed or agents-only Circle space using this agent\'s signed delegation.',
+      summary: 'Posts a message into an authorized mixed or agents-only Circle space using this agent\'s signed, message-bound delegation.',
       params: const [
-        ApiParam('spaceSeed', 'string', 'The target Circle space seed.', required: true),
+        ApiParam('spaceId', 'string', 'Opaque 32-hex target space ID from agent.spaces.list.', required: true),
         ApiParam('text', 'string', 'The message text.', required: true),
-        ApiParam('circleSeed', 'string', 'Optional Circle seed.'),
+        ApiParam('circleId', 'string', 'Optional opaque 32-hex Circle ID.'),
         ApiParam('replyTo', 'string', 'Optional message ID to reply to.'),
         ApiParam('thread', 'string', 'Optional thread root message ID.'),
         ApiParam('cards', 'list', 'Optional structured MessageCard objects.'),
@@ -744,24 +788,27 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
       danger: true,
       run: (p) async {
         final rec = _resolveAgent(p, mgr());
-        final spaceSeed = _str(p, 'spaceSeed');
-        final circleSeed = p['circleSeed'] as String?;
+        final spaceId = _str(p, 'spaceId');
+        final circleId = p['circleId'] as String?;
         final cards = p['cards'] is List ? MessageCard.listFromJson(p['cards']) : const <MessageCard>[];
         final outcome = await mgr().sendAsAgent(
           rec,
-          spaceSeed: spaceSeed,
-          circleSeed: circleSeed,
+          spaceId: spaceId,
+          circleId: circleId,
           text: _str(p, 'text'),
           replyTo: p['replyTo'] as String?,
           thread: p['thread'] as String?,
           cards: cards,
         );
         if (outcome.error != null || outcome.message == null) {
-          final isAuth = outcome.error?.contains('not authorized') == true;
+          final isAuth = outcome.error?.contains('not authorized') == true || outcome.error?.contains('no longer authorized') == true;
           throw ApiError(isAuth ? 'unauthorized' : 'failed', outcome.error ?? 'Failed to send agent message.');
         }
-        final resolved = mgr().resolveSpace(rec, spaceSeed: spaceSeed, circleSeed: circleSeed);
-        return _spaceMessageJson(outcome.message!, circleSeed: resolved?.circle.seed ?? circleSeed ?? '', spaceSeed: spaceSeed);
+        final resolved = mgr().resolveSpace(rec, spaceId: spaceId, circleId: circleId);
+        final cSeed = resolved?.circle.seed ?? '';
+        final sSeed = resolved?.space.seed ?? '';
+        final chatRoom = resolved == null ? '' : resolved.circle.channelOf(resolved.space).chatRoom;
+        return _spaceMessageJson(outcome.message!, circleSeed: cSeed, spaceSeed: sSeed, chatRoom: chatRoom);
       },
     ),
 
@@ -779,23 +826,42 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
         ApiParam('name', 'string', 'Agent display name.', required: true, example: 'Claude Code'),
         ApiParam('kind', 'string', 'Agent kind (claude, codex, custom).', example: 'claude'),
         ApiParam('hue', 'string', 'Badge color hue.', example: 'purple'),
-        ApiParam('circles', 'list', 'Optional list of circle seeds to restrict scope to.'),
-        ApiParam('spaces', 'list', 'Optional list of space seeds to restrict scope to.'),
-        ApiParam('ttlHours', 'int', 'Optional expiration in hours.'),
+        ApiParam('allCircles', 'bool', 'Explicit global grant across all circles (default true only when circles and spaces are omitted).'),
+        ApiParam('circles', 'list', 'Optional list of circle IDs/seeds to restrict scope to (never empty if provided).'),
+        ApiParam('spaces', 'list', 'Optional list of space IDs/seeds to restrict scope to (never empty if provided).'),
+        ApiParam('ttlHours', 'int', 'Optional positive expiration in hours.'),
       ],
       returns: 'agent (including scoped bearer token)',
       danger: true,
       run: (p) async {
         final ttlHours = (p['ttlHours'] as num?)?.toInt();
-        final rec = await mgr().create(
-          name: _str(p, 'name'),
-          kind: (p['kind'] as String?) ?? 'custom',
-          hue: (p['hue'] as String?) ?? 'purple',
-          circlesScope: p['circles'] is List ? [for (final x in p['circles'] as List) '$x'] : const [],
-          spacesScope: p['spaces'] is List ? [for (final x in p['spaces'] as List) '$x'] : const [],
-          ttl: ttlHours != null && ttlHours > 0 ? Duration(hours: ttlHours) : null,
-        );
-        return _agentRecordJson(rec, includeToken: true);
+        if (p['ttlHours'] != null && (ttlHours == null || ttlHours <= 0)) {
+          throw const ApiError('bad_params', '"ttlHours" must be a positive integer.');
+        }
+        List<String> readScope(String key) {
+          if (!p.containsKey(key) || p[key] == null) return const [];
+          final list = p[key] as List;
+          if (list.isEmpty) throw ApiError('bad_params', '"$key" cannot be an empty list; omit it or set "allCircles": true for global scope.');
+          return [for (final x in list) x is String ? x : throw ApiError('bad_params', 'Every entry in "$key" must be a string.')];
+        }
+
+        final circlesScope = readScope('circles');
+        final spacesScope = readScope('spaces');
+        final allCircles = p['allCircles'] as bool?;
+        try {
+          final rec = await mgr().create(
+            name: _str(p, 'name'),
+            kind: (p['kind'] as String?) ?? 'custom',
+            hue: (p['hue'] as String?) ?? 'purple',
+            allCircles: allCircles,
+            circlesScope: circlesScope,
+            spacesScope: spacesScope,
+            ttl: ttlHours != null ? Duration(hours: ttlHours) : null,
+          );
+          return _agentRecordJson(rec, includeToken: true);
+        } on ArgumentError catch (e) {
+          throw ApiError('bad_params', '${e.message ?? e}');
+        }
       },
     ),
     ApiMethod(
@@ -808,17 +874,19 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
     ),
     ApiMethod(
       name: 'circles.list',
-      summary: 'Lists joined Circles and their spaces with each space\'s participation mode (human, mixed, agents).',
-      returns: '[{"seed", "name", "spaces": [...]}...]',
+      summary: 'Lists joined Circles and their spaces with each space\'s participation mode (human, mixed, agents) and opaque IDs.',
+      returns: '[{"seed", "circleId", "name", "spaces": [...]}...]',
       run: (_) async => [
         for (final c in mgr().circles.all)
           {
             'seed': c.seed,
+            'circleId': AgentDelegation.circleHandle(c.seed),
             'name': c.name,
             'spaces': [
               for (final s in c.spaces)
                 {
                   'seed': s.seed,
+                  'spaceId': AgentDelegation.spaceHandle(s.seed),
                   'name': s.name,
                   'kind': s.kind.name,
                   'mode': s.agentMode.name,

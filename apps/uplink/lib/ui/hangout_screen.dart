@@ -2005,12 +2005,21 @@ class _Message extends StatelessWidget {
   Assistant? get _author => Assistant.hosted.where((a) => AssistantCircle(a).isAnswer(message, room.channel)).firstOrNull;
   bool get _assistant => _author != null;
 
-  /// Delegated agent attribution (lib/agents/agent.dart), verified for this space.
+  /// Delegated agent attribution (lib/agents/agent.dart), verified for this space and bound to this message.
   AgentAttribution? get _agent {
     final ag = message.agent;
     if (ag == null) return null;
     final circle = room.channel.circle ?? '';
-    return ag.verifiedFor(message.from, circleSeed: circle, spaceSeed: room.channel.seed, at: message.at) ? ag : null;
+    return ag.verifiedFor(
+      message.from,
+      circleSeed: circle,
+      spaceSeed: room.channel.seed,
+      at: message.at,
+      chatRoom: room.channel.chatRoom,
+      messageId: message.id,
+    )
+        ? ag
+        : null;
   }
 
   /// Someone else's message that mentions you: drawn so it stands out, as other chat apps draw one.
@@ -2140,7 +2149,7 @@ extension on _Message {
     final name = agent != null ? agent.agentName : (mine ? (own.isEmpty ? 'You' : own) : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name));
     final agentInk = agent == null ? null : agentColor(t, agent.hue, kind: agent.kind);
     void openAgent() {
-      if (agent != null) showAgentAttributionSheet(context, agent: agent, room: room, onPerson: onPerson);
+      if (agent != null) showAgentAttributionSheet(context, agent: agent, room: room, messageAt: m.at, messageId: m.id, onPerson: onPerson);
     }
 
     return FlatLine(
@@ -2158,7 +2167,7 @@ extension on _Message {
       badge: (size) => Row(mainAxisSize: MainAxisSize.min, children: [
         if (agent != null) ...[
           AgentTag(agent: agent),
-          AgentDelegationChip(agent: agent, room: room, onTap: openAgent),
+          Flexible(child: AgentDelegationChip(agent: agent, room: room, onTap: openAgent)),
         ] else if (_assistant)
           ClaudeTag(assistant: _author!)
         else

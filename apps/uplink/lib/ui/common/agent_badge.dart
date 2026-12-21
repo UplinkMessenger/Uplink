@@ -149,7 +149,9 @@ class AgentDelegationChip extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         AppIcon(Lucide.shieldCheck, size: 12, color: t.color('app-ink-3'), wash: false),
         const SizedBox(width: 3),
-        Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2'))),
+        Flexible(
+          child: Text(who, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2'))),
+        ),
       ]),
     );
     if (onTap == null) return pill;
@@ -168,27 +170,39 @@ String _principalName(HangoutRoom room, AgentAttribution agent) {
   return agent.principalName;
 }
 
-/// Opens a panel inspecting a delegated agent's cryptographic verification,
-/// delegating human, scope, expiry, and quick revocation (if owned locally).
+/// Opens a panel inspecting a delegated agent's cryptographic verification
+/// (both at the time the message was sent and right now), delegating human,
+/// scope, expiry, and quick revocation (if owned locally).
 Future<void> showAgentAttributionSheet(
   BuildContext context, {
   required AgentAttribution agent,
   required HangoutRoom room,
+  int? messageAt,
+  String? messageId,
   ValueChanged<String>? onPerson,
 }) {
   final t = context.tokens;
   final circle = room.channel.circle ?? '';
-  final verified = agent.verifiedFor(agent.agentId, circleSeed: circle, spaceSeed: room.channel.seed);
-  final revoked = AgentsManager.instance.isRevoked(agent.agentId, principalId: agent.principalId);
+  final verifiedWhenSent = agent.verifiedFor(
+    agent.agentId,
+    circleSeed: circle,
+    spaceSeed: room.channel.seed,
+    at: messageAt,
+    chatRoom: messageId == null ? null : room.channel.chatRoom,
+    messageId: messageId,
+  );
+  final revokedNow = AgentsManager.instance.isRevoked(agent.agentId, principalId: agent.principalId);
+  final expiredNow = agent.delegation.isExpired();
+  final currentStatus = revokedNow ? 'Revoked' : (expiredNow ? 'Expired' : 'Active');
   final mine = HangoutRoom.samePerson(agent.principalId, room.me);
   final local = AgentsManager.instance.byId(agent.agentId);
   final principalName = _principalName(room, agent);
   final del = agent.delegation;
-  final scopeLabel = del.spaces.isNotEmpty
-      ? '${del.spaces.length} ${del.spaces.length == 1 ? 'space' : 'spaces'}'
-      : del.circles.isNotEmpty
-          ? '${del.circles.length} ${del.circles.length == 1 ? 'circle' : 'circles'}'
-          : 'All circles';
+  final scopeLabel = del.allCircles
+      ? 'All circles'
+      : del.spaces.isNotEmpty
+          ? '${del.spaces.length} ${del.spaces.length == 1 ? 'space' : 'spaces'}'
+          : '${del.circles.length} ${del.circles.length == 1 ? 'circle' : 'circles'}';
   final expiryLabel = del.expiresAt == null ? 'Never (until revoked)' : messageWhen(DateTime.fromMillisecondsSinceEpoch(del.expiresAt!));
 
   return showPanel<void>(
@@ -222,9 +236,14 @@ Future<void> showAgentAttributionSheet(
             SizedBox(height: t.space(4)),
             PaneSection(children: [
               SettingRow(
-                icon: AppIcon(revoked ? Lucide.shield : (verified ? Lucide.shieldCheck : Lucide.info), size: 18),
-                label: 'Delegation signature',
-                value: Text(revoked ? 'Revoked' : (verified ? 'Verified' : 'Unverified')),
+                icon: AppIcon(verifiedWhenSent ? Lucide.shieldCheck : Lucide.info, size: 18),
+                label: 'Message signature',
+                value: Text(verifiedWhenSent ? 'Verified when sent' : 'Unverified'),
+              ),
+              SettingRow(
+                icon: AppIcon(revokedNow || expiredNow ? Lucide.shield : Lucide.shieldCheck, size: 18),
+                label: 'Current delegation status',
+                value: Text(currentStatus),
               ),
               SettingRow(
                 icon: AppIcon(Lucide.userRound, size: 18),

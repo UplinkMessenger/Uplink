@@ -530,7 +530,7 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
     final sms = _sms && _kind == SpaceKind.text && _agentMode != SpaceAgentMode.agents && _canText && me != null;
     final extra = <String, Object?>{
       if (sms) 'sms': {'by': me},
-      if (_agentMode != SpaceAgentMode.mixed) 'agm': _agentMode.wire,
+      if (_kind != SpaceKind.files && _agentMode != SpaceAgentMode.mixed) 'agm': _agentMode.wire,
     };
     final s = await Circles.instance.addSpace(circle, _name.text.trim().isEmpty ? (sms ? 'Texts' : spaceKindTitle(_kind)) : _name.text, kind: _kind, section: _section.text, extra: extra);
     if (!mounted) return;
@@ -558,31 +558,6 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
         child: _form([
             SizedBox(height: t.space(2)),
             SpaceKindCards(value: _kind, onChanged: (k) => setState(() => _kind = k)),
-            gap,
-            PaneSection(
-              title: 'Who can post',
-              description: Text(_agentMode.hint),
-              children: [
-                SettingRow(
-                  key: const ValueKey('new-space-agent-mode'),
-                  icon: AppIcon(spaceAgentModeIcon(_agentMode), size: 18),
-                  label: 'Participants',
-                  value: Text(_agentMode.label),
-                  onPress: () => showChoices(context, title: 'Who can post in this space?', choices: [
-                    for (final mode in SpaceAgentMode.values)
-                      Choice(
-                        mode.label,
-                        mode == _agentMode ? Lucide.check : spaceAgentModeIcon(mode),
-                        () => setState(() {
-                          _agentMode = mode;
-                          if (mode == SpaceAgentMode.agents) _sms = false;
-                        }),
-                        hint: mode.hint,
-                      ),
-                  ]),
-                ),
-              ],
-            ),
             // A texting space may be an SMS space, texted for by this phone.
             if (_kind == SpaceKind.text && _agentMode != SpaceAgentMode.agents && _canText) ...[
               gap,
@@ -634,6 +609,33 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
                   ),
               ],
             ),
+            if (_kind != SpaceKind.files) ...[
+              gap,
+              PaneSection(
+                title: 'Who can post',
+                description: Text(_agentMode.hint),
+                children: [
+                  SettingRow(
+                    key: const ValueKey('new-space-agent-mode'),
+                    icon: AppIcon(spaceAgentModeIcon(_agentMode), size: 18),
+                    label: 'Participants',
+                    value: Text(_agentMode.label),
+                    onPress: () => showChoices(context, title: 'Who can post in this space?', choices: [
+                      for (final mode in SpaceAgentMode.values)
+                        Choice(
+                          mode.label,
+                          mode == _agentMode ? Lucide.check : spaceAgentModeIcon(mode),
+                          () => setState(() {
+                            _agentMode = mode;
+                            if (mode == SpaceAgentMode.agents) _sms = false;
+                          }),
+                          hint: mode.hint,
+                        ),
+                    ]),
+                  ),
+                ],
+              ),
+            ],
             gap,
             _hued('green', PaneSection(children: [
               SettingRow(key: const ValueKey('circle-space-add'), icon: AppIcon(Lucide.plus, size: 18), label: _adding ? 'Adding…' : 'Add the space', onPress: _adding ? null : _add),

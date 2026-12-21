@@ -135,7 +135,12 @@ class ApiServer {
       final auth = r.headers.value(HttpHeaders.authorizationHeader) ?? '';
       final isMaster = on(app) && sameText(auth, 'Bearer ${token(app)}');
       LocalAgentRecord? agent;
-      if (!isMaster && (agentsOn(app) || on(app)) && auth.startsWith('Bearer ')) {
+      if (!isMaster && agentsOn(app) && auth.startsWith('Bearer ')) {
+        final remoteAddr = r.connectionInfo?.remoteAddress;
+        if (remoteAddr == null || !remoteAddr.isLoopback) {
+          await send(403, {'ok': false, 'error': const ApiError('unauthorized', 'Agent tokens are only accepted over local loopback (127.0.0.1).').toJson()});
+          return;
+        }
         agent = AgentsManager.instance.byToken(auth.substring(7).trim());
       }
       if (!isMaster && agent == null) {
