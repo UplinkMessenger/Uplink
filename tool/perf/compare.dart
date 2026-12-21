@@ -53,6 +53,7 @@ String benchmarkInputs(String tree) {
     if (tab <= 0) throw const FormatException('Invalid git tree');
     final path = entry.substring(tab + 1);
     if (path.startsWith('.github/readme/') ||
+        path.startsWith('site/tests/') ||
         const {'README.md', 'docs/CI.md', '.github/workflows/pr-ci.yml', 'tool/perf/compare.dart', 'test/release_perf_compare_test.dart'}.contains(path)) {
       continue;
     }

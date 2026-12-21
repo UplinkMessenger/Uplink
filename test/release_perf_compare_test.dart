@@ -75,11 +75,11 @@ void main() {
   test('controls require identical tracked app, dependencies, fixtures and assets', () {
     String blob(String path, {String id = 'abc'}) => '100644 blob $id\t$path\n';
     final tree = blob('lib/main.dart') + blob('test/themes_test.dart') + blob('pubspec.lock');
-    expect(benchmarkInputs(tree + blob('README.md') + blob('.github/readme/screen.webp')), benchmarkInputs(tree));
+    expect(benchmarkInputs(tree + blob('README.md') + blob('.github/readme/screen.webp') + blob('site/tests/index.html')), benchmarkInputs(tree));
     for (final path in ['lib/main.dart', 'test/themes_test.dart', 'pubspec.lock']) {
       expect(benchmarkInputs(tree.replaceFirst(blob(path), blob(path, id: 'def'))), isNot(benchmarkInputs(tree)));
     }
-    for (final path in ['assets/button.png', 'packages/ui/lib/button.dart', 'test/support/ci_benchmark.dart', 'new-input']) {
+    for (final path in ['assets/button.png', 'packages/ui/lib/button.dart', 'test/support/ci_benchmark.dart', 'site/map/world.pmtiles', 'new-input']) {
       expect(benchmarkInputs(tree + blob(path)), isNot(benchmarkInputs(tree)));
     }
     expect(benchmarkInputs(tree.replaceFirst('100644', '100755')), isNot(benchmarkInputs(tree)));
