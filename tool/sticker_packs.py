@@ -49,7 +49,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import effect_sprites  # noqa: E402
 
 ROOT = effect_sprites.ROOT
-OUT = os.path.join(ROOT, 'assets', 'stickers')
+OUT = os.path.join(ROOT, 'apps/uplink/assets', 'stickers')
 LOOK = os.path.join(ROOT, 'build', 'stickers')
 SIZE = 400          # pixels: a sticker's square as kept
 OVER = 2            # drawn this many times larger, then brought down: smooth edges

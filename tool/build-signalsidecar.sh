@@ -34,7 +34,7 @@ if [ "$want" = android ]; then
     AR_aarch64_linux_android="$tc/llvm-ar" CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$tc/aarch64-linux-android26-clang" \
     ANDROID_NDK_HOME="$ndk" rust aarch64-linux-android
   dest="$out/android"
-  [ "$2" = --ship ] && dest="$root/android/app/src/main/jniLibs/arm64-v8a"
+  [ "$2" = --ship ] && dest="$root/apps/uplink/android/app/src/main/jniLibs/arm64-v8a"
   mkdir -p "$dest"
   # The C++ library libsignal needs, which a phone does not have, is linked into the helper, so there is one file to
   # fetch: libsignalgo asks for it by the name the NDK gives the shared one, which names the static one here.

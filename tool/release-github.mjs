@@ -58,7 +58,7 @@ const fail = (why) => {
   process.exit(1);
 };
 
-const version = flag('version') ?? (readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8').match(/^version:\s*([0-9.]+)\+\d+/m) ?? fail('No version in pubspec.yaml.'))[1];
+const version = flag('version') ?? (readFileSync(join(ROOT, 'apps/uplink/pubspec.yaml'), 'utf8').match(/^version:\s*([0-9.]+)\+\d+/m) ?? fail('No version in pubspec.yaml.'))[1];
 if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`"${version}" is not a version.`);
 const target = flag('target') ?? (has('dry-run') ? undefined : verifyReleaseSource(ROOT));
 if (has('target') && !/^[0-9a-f]{40}$/.test(target)) fail('--target must be a full public commit SHA.');

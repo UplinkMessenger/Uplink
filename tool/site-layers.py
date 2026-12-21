@@ -16,7 +16,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-SHOTS = ROOT / "test" / "shots"
+SHOTS = ROOT / "apps/uplink/test" / "shots"
 OUT = ROOT / "apps/website/public" / "shots"
 
 # Each theme's background in the app, and how near a pixel must be to count as it (a bubble's grey is not). The site

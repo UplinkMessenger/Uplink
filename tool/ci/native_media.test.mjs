@@ -16,13 +16,13 @@ test('the native inventory covers each pinned player and its production inputs',
     assert.match(source.sha256, /^[a-f0-9]{64}$/, name);
     assert.match(source.url, /^https:\/\//, name);
   }
-  const lock = read('pubspec.lock');
+  const lock = read('apps/uplink/pubspec.lock');
   for (const os of ['windows', 'android', 'macos']) {
     const name = 'media_kit_libs_' + os + '_video';
     const path = 'native/media/' + name;
     const version = /^version: (.+)$/m.exec(read(path + '/pubspec.yaml'))[1];
     const entry = lock.split('  ' + name + ':\n')[1].split(/\n  \w/)[0];
-    assert.ok(entry.includes('path: "' + path + '"'));
+    assert.ok(entry.includes('path: "../../' + path + '"'));
     assert.ok(entry.includes('version: "' + version + '"'));
     const pinned = libraries.filter(lib => lib.in.includes(name + ' ' + version));
     for (const dep of ['FFmpeg', 'mpv', 'FreeType', 'HarfBuzz', 'libxml2', 'dav1d', 'FriBidi', 'libass', 'libplacebo']) {

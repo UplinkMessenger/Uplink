@@ -13,7 +13,7 @@ dependencies:
   # dashboard: the same code, not a copy. It brings the app's plugins and assets into this build too, which a package
   # of the relay host and its screens alone would not (see apps/relay/README.md).
   ghost_messaging:
-    path: ../..
+    path: ../uplink
   ghost_relay:
     path: ../../relay
   glacier:

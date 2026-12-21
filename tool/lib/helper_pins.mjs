@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const PINS_FILE = 'lib/inbox/helper_pins.g.dart';
+export const PINS_FILE = 'apps/uplink/lib/inbox/helper_pins.g.dart';
 
 const ROW = /^\s*'([a-z0-9-]+\/[a-z0-9-]+)': HelperPin\(file: '([^']+)', version: '([^']+)', sha256: '([0-9a-f]{64})', bytes: (\d+)\),$/;
 
@@ -55,7 +55,7 @@ export const officeSources = (name) => [
   'lib/platform_info.dart', 'lib/platform_info_io.dart', 'lib/files/received_file.dart', 'lib/files/file_kinds.dart', 'pubspec.lock',
 ];
 export const officeAdapter = name => ['teams','googlechat'].includes(name);
-export const sourceOf = (name) => officeAdapter(name) ? 'tool/adapters' : `sidecar/${{ gm: 'gmessages', tdjson: 'telegram' }[name] ?? name}`;
+export const sourceOf = (name) => officeAdapter(name) ? 'apps/uplink/tool/adapters' : `sidecar/${{ gm: 'gmessages', tdjson: 'telegram' }[name] ?? name}`;
 
 /**
  * The version of [name]'s source in the checkout at [root]: what its folder holds, as git names it (the folder's tree,
@@ -68,8 +68,11 @@ export function sourceVersion(root, name) {
   if (officeAdapter(name)) {
     const hash = createHash('sha256');
     for (const path of officeSources(name)) {
-      if (!existsSync(join(root,path))) return null;
-      hash.update(path).update('\0').update(readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n')).update('\0');
+      if (!existsSync(join(root, 'apps/uplink', path))) return null;
+      hash.update(path).update('\0').update(readFileSync(join(root, 'apps/uplink', path), 'utf8').replace(/\r\n/g, '\n')
+        // Hash workspace paths as they appeared before the Flutter project moved.
+        .replace('      path: ../../relay\n', '      path: relay\n')
+        .replace(/^      path: "\.\.\/\.\.\/(packages|native)\//gm, '      path: "$1/')).update('\0');
     }
     return hash.digest('hex').slice(0,12);
   }

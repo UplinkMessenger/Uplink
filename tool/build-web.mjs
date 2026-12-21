@@ -82,7 +82,8 @@ const fail = (words) => {
 const forApp = args.includes('--app');
 // Uplink Admin (apps/admin): its own project, built the same way, served from /app/admin/ beside the app.
 const forAdmin = args.includes('--admin');
-const project = forAdmin ? join(ROOT, 'apps', 'admin') : ROOT;
+const app = join(ROOT, 'apps/uplink');
+const project = forAdmin ? join(ROOT, 'apps', 'admin') : app;
 const target = forAdmin ? 'lib/main.dart' : 'lib/web/main.dart';
 const out = resolve(option('out', join(ROOT, 'build', forAdmin ? 'web-admin' : forApp ? 'web-app' : 'web')));
 const profile = args.includes('--profile');
@@ -95,7 +96,7 @@ if (!base.startsWith('/') || !base.endsWith('/')) fail(`--base starts and ends w
 if (hub && !goodHub(hub)) fail(`--hub is a wss:// address with a path (or ws:// to this computer, for a try here): ${hub}`);
 
 // 1. The page, before anything is built.
-const pageTest = spawnSync('flutter', ['test', 'test/web_build_test.dart'], { cwd: ROOT, stdio: 'inherit' });
+const pageTest = spawnSync('flutter', ['test', 'test/web_build_test.dart'], { cwd: app, stdio: 'inherit' });
 if (pageTest.status !== 0) fail('test/web_build_test.dart failed: the page in web/, or the app\'s block, is not what it must be. Nothing was built.');
 if (forAdmin) {
   const adminPage = spawnSync('flutter', ['test', 'test/web_page_test.dart'], { cwd: project, stdio: 'inherit' });
@@ -118,7 +119,7 @@ if (existsSync(join(ROOT, 'apps/extension', 'node_modules', '@noble', 'hashes'))
 
 // 3. The bootstrap in web/ and apps/admin/web/ opts out of service
 // worker registration. Leave the deprecated Flutter PWA flag unset.
-const version = /^version:\s*(\S+?)\+(\d+)/m.exec(readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8'));
+const version = /^version:\s*(\S+?)\+(\d+)/m.exec(readFileSync(join(ROOT, 'apps/uplink/pubspec.yaml'), 'utf8'));
 const built = spawnSync(
   'flutter',
   ['build', 'web', '-t', target, profile ? '--profile' : '--release', '--no-web-resources-cdn', '--csp', '--no-wasm-dry-run', `--base-href=${base}`, ...(hub ? [`--dart-define=GHOST_WEB_HUB=${hub}`] : []), `--dart-define=GHOST_WEB_CALLS=${withCalls}`, `--dart-define=GHOST_WEB_FILES=${withFiles}`, ...(version ? ['--dart-define=GHOST_BUILD=' + version[2]] : []), ...posthogDefine(), '-o', out],

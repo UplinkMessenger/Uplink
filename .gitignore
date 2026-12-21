@@ -26,6 +26,8 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+/apps/uplink/build/
+/apps/uplink/coverage/
 /coverage/
 
 # Debug symbols and obfuscation maps
@@ -33,23 +35,23 @@ app.*.symbols
 app.*.map.json
 
 # Android Studio build output
-/android/app/debug
-/android/app/profile
-/android/app/release
+/apps/uplink/android/app/debug
+/apps/uplink/android/app/profile
+/apps/uplink/android/app/release
 
 # Widget Preview related
 .widget_preview/
 *.apk
 
 # Android native libraries and sidecars
-/android/app/src/main/jniLibs/*/libc++_shared.so
-/android/app/src/main/jniLibs/*/libgmsidecar.so
-/android/app/src/main/jniLibs/*/libinstagramsidecar.so
-/android/app/src/main/jniLibs/*/liblinkedinsidecar.so
-/android/app/src/main/jniLibs/*/libmatrixsidecar.so
-/android/app/src/main/jniLibs/*/libmessengersidecar.so
-/android/app/src/main/jniLibs/*/libsignalsidecar.so
-/android/app/src/main/jniLibs/*/libwhatsappsidecar.so
+/apps/uplink/android/app/src/main/jniLibs/*/libc++_shared.so
+/apps/uplink/android/app/src/main/jniLibs/*/libgmsidecar.so
+/apps/uplink/android/app/src/main/jniLibs/*/libinstagramsidecar.so
+/apps/uplink/android/app/src/main/jniLibs/*/liblinkedinsidecar.so
+/apps/uplink/android/app/src/main/jniLibs/*/libmatrixsidecar.so
+/apps/uplink/android/app/src/main/jniLibs/*/libmessengersidecar.so
+/apps/uplink/android/app/src/main/jniLibs/*/libsignalsidecar.so
+/apps/uplink/android/app/src/main/jniLibs/*/libwhatsappsidecar.so
 
 # Local Go and Rust builds
 /native/link-check/target/

@@ -3,7 +3,7 @@
 # "update the update screen to use the loading_logo.mp4 and make it larger so it is visible, also on the phone add a
 # loading splash screen using the same logo").
 #
-#   sh tool/loading_logo.sh     tool/art/loading_logo.mp4 into assets/art/loading-logo.webp and loading-logo-still.webp
+#   sh tool/loading_logo.sh     tool/art/loading_logo.mp4 into apps/uplink/assets/art/loading-logo.webp and loading-logo-still.webp
 #
 # His film is the white logo turning on black, 960 square, 97 frames at 24 a second, coming back to where it began.
 # A film takes a player, a player takes a moment to start, and neither a computer's small splash nor a phone's first
@@ -25,8 +25,8 @@ for f in "$out"/frame_*.png; do
   magick "$f" -crop 640x548+159+192 +repage -colorspace Gray -level 3%,96% -colorspace sRGB -alpha off "$f"
 done
 # 42 ms a frame is the film's 24 a second; -loop 0 goes round for as long as it is shown.
-img2webp -loop 0 -lossy -q 75 -m 5 -d 42 "$out"/frame_*.png -o assets/art/loading-logo.webp
+img2webp -loop 0 -lossy -q 75 -m 5 -d 42 "$out"/frame_*.png -o apps/uplink/assets/art/loading-logo.webp
 # Its first frame by itself, for a device asked to move less: the logo where the film begins, drawn the same way and
 # the same size, so nothing differs but that it doesn't turn.
-cwebp -quiet -lossless -z 9 "$out/frame_001.png" -o assets/art/loading-logo-still.webp
-ls -l assets/art/loading-logo.webp assets/art/loading-logo-still.webp
+cwebp -quiet -lossless -z 9 "$out/frame_001.png" -o apps/uplink/assets/art/loading-logo-still.webp
+ls -l apps/uplink/assets/art/loading-logo.webp apps/uplink/assets/art/loading-logo-still.webp

@@ -66,7 +66,7 @@ jobs:
           fetch-depth: 2
 
       - name: Verify workflow permissions, action pins and relay publishing
-        run: node --test tool/ci/readme_header.test.mjs tool/ci/project_status.test.mjs tool/ci/workflow_inventory.test.mjs tool/ci/release_controls.test.mjs tool/ci/relay_policy.test.mjs tool/ci/relay_rollout_checks.test.mjs tool/ci/release_resume.test.mjs
+        run: node --test tool/ci/readme_header.test.mjs tool/ci/project_status.test.mjs tool/ci/workflow_inventory.test.mjs tool/ci/release_controls.test.mjs tool/ci/relay_policy.test.mjs tool/ci/relay_rollout_checks.test.mjs tool/ci/release_resume.test.mjs tool/ci/release_source.test.mjs
 
       - name: Verify website CI badge selection and rendering
         run: python3 -B -m unittest tool.ci.test_badges
@@ -121,26 +121,9 @@ jobs:
               return False
 
           root_app_paths = (
-              "lib/",
-              "apps/extension/",
-              "apps/website/",
-              "docs/plugins/",
-              "contracts/",
-              "test/",
-              "assets/",
-              "shaders/",
-              "web/",
-              "android/",
-              "ios/",
-              "macos/",
-              "linux/",
-              "windows/",
-              "tool/",
-              "relay/",
-              "packages/",
-              "pubspec.yaml",
-              "pubspec.lock",
-              "analysis_options.yaml",
+              "apps/uplink/", "apps/extension/", "apps/website/", "apps/admin/",
+              "docs/", "contracts/", "tool/", "relay/", "packages/", "native/", "sidecar/",
+              ".github/workflows/pr-ci.yml",
           )
 
           run_app = any_prefix(root_app_paths)
@@ -148,18 +131,18 @@ jobs:
           run_p2p = run_app or any_prefix((
               "native/p2p/",
               "packages/uplink_crypto/test/vectors/",
-              "test/vectors/",
+              "apps/uplink/test/vectors/",
               ".github/workflows/p2p-core.yml",
           ))
 
-          shared_app_deps = ("lib/", "pubspec.yaml", "pubspec.lock", "relay/", "packages/")
+          shared_app_deps = ("apps/uplink/", "native/", "relay/", "packages/")
 
           all_apps = [
               {
                   "name": "admin",
                   "dir": "apps/admin",
                   "os": "macos-26",
-                  "triggers": ("apps/admin/", "assets/", "shaders/", "web/", ".github/workflows/admin.yml", *shared_app_deps),
+                  "triggers": ("apps/admin/", ".github/workflows/admin.yml", *shared_app_deps),
               },
               {
                   "name": "relay-window",
@@ -285,6 +268,9 @@ jobs:
           PY
 
   app-analyze:
+    defaults:
+      run:
+        working-directory: apps/uplink
     name: App analyze
     needs: changes
     if: needs.changes.outputs.app == 'true'
@@ -308,6 +294,9 @@ jobs:
         run: flutter analyze --no-pub --no-fatal-infos lib test
 
   app-test:
+    defaults:
+      run:
+        working-directory: apps/uplink
     name: App tests (${{ matrix.shard }}/4)
     needs: [changes, p2p]
     if: needs.changes.outputs.app == 'true'
@@ -334,11 +323,11 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: test-p2p
-          path: build/qa/native
+          path: apps/uplink/build/qa/native
 
       - name: Prepare compiled adapters and a synthetic seek fixture
         run: |
-          bash tool/ci/ubuntu-packages.sh ffmpeg libmpv2
+          bash ../../tool/ci/ubuntu-packages.sh ffmpeg libmpv2
           python3 -c 'import ctypes; ctypes.CDLL("libmpv.so.2")'
           mkdir -p build/adapters
           for service in teams googlechat; do
@@ -354,8 +343,8 @@ jobs:
           GHOST_MLKEM_BENCH: '1'
           TZ: UTC
           UPLINK_LIVE: '0'
-          GHOST_P2P_LIB: ${{ github.workspace }}/build/qa/native/libghost_p2p.so
-          STREAM_FFMPEG: ${{ github.workspace }}/build/qa/stream-check.mkv
+          GHOST_P2P_LIB: ${{ github.workspace }}/apps/uplink/build/qa/native/libghost_p2p.so
+          STREAM_FFMPEG: ${{ github.workspace }}/apps/uplink/build/qa/stream-check.mkv
         run: |
           mkdir -p build/qa/reports
           dart tool/ci/offline_shard.dart "$SHARD" 4
@@ -364,11 +353,14 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: app-coverage-${{ matrix.shard }}
-          path: build/qa/reports/
+          path: apps/uplink/build/qa/reports/
           if-no-files-found: error
           retention-days: 14
 
   mac-native:
+    defaults:
+      run:
+        working-directory: apps/uplink
     name: Mac file channels, media, TDLib and CommonCrypto
     needs: changes
     if: needs.changes.outputs.app == 'true'
@@ -389,20 +381,23 @@ jobs:
       - name: Verify the published library against the app's pin
         run: flutter test --no-pub tool/ci/prepare_tdlib_test.dart
       - name: Verify the bundled media frameworks
-        run: bash tool/ci/prepare_mpv.sh
+        run: bash ../../tool/ci/prepare_mpv.sh
       - name: Run native suites and fail on skipped cases
         env:
-          UPLINK_MPV_FRAMEWORKS: ${{ github.workspace }}/build/qa/player/Frameworks
+          UPLINK_MPV_FRAMEWORKS: ${{ github.workspace }}/apps/uplink/build/qa/player/Frameworks
         run: dart tool/ci/optional_tests.dart --mac-ci
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: app-coverage-mac
-          path: build/qa/reports/
+          path: apps/uplink/build/qa/reports/
           if-no-files-found: error
           retention-days: 14
 
   browser:
+    defaults:
+      run:
+        working-directory: apps/uplink
     name: Chrome with both autoplay policies
     needs: changes
     if: needs.changes.outputs.app == 'true'
@@ -423,11 +418,14 @@ jobs:
         if: always()
         with:
           name: chrome-tests
-          path: build/qa/browser.jsonl
+          path: apps/uplink/build/qa/browser.jsonl
           if-no-files-found: error
           retention-days: 14
 
   ui-coverage:
+    defaults:
+      run:
+        working-directory: apps/uplink
     name: UI methods and line coverage
     needs: [changes, app-test, mac-native]
     if: always() && !cancelled() && needs.changes.outputs.app == 'true'
@@ -446,7 +444,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: app-coverage-*
-          path: build/qa/reports
+          path: apps/uplink/build/qa/reports
           merge-multiple: true
       - name: Include files no test imports and check all shards
         run: |
@@ -470,13 +468,16 @@ jobs:
         with:
           name: ui-coverage
           path: |
-            build/qa/*.json
-            build/qa/*.md
-            build/qa/reports/every.info
+            apps/uplink/build/qa/*.json
+            apps/uplink/build/qa/*.md
+            apps/uplink/build/qa/reports/every.info
           if-no-files-found: error
           retention-days: 30
 
   benchmark:
+    defaults:
+      run:
+        working-directory: apps/uplink
     name: Compare UI performance against the base commit
     needs: changes
     if: needs.changes.outputs.app == 'true'
@@ -504,20 +505,22 @@ jobs:
       - name: Measure both versions on this worker without coverage
         run: |
           mkdir -p build/qa
-          (cd build/previous && flutter pub get --enforce-lockfile)
+          prev=../../build/previous
+          if [[ -f "$prev/apps/uplink/pubspec.yaml" ]]; then prev="$prev/apps/uplink"; fi
+          (cd "$prev" && flutter pub get --enforce-lockfile)
           # Use the same order on both sides without replacing either suite.
-          cp test/support/ci_benchmark.dart build/previous/test/support/ci_benchmark.dart
+          cp test/support/ci_benchmark.dart "$prev"/test/support/ci_benchmark.dart
           # Fixed, counterbalanced measurements. A failed process stops the job.
           measure() {
             local dir="$1" label="$2"
-            (cd "$dir" && UPLINK_BENCH_BLOCK="${label##*-}" UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/build/qa/$label.json" \
+            (cd "$dir" && UPLINK_BENCH_BLOCK="${label##*-}" UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/apps/uplink/build/qa/$label.json" \
               flutter test --no-pub -j 1 test/support/ci_benchmark.dart)
           }
-          measure build/previous base-1
+          measure "$prev" base-1
           measure . current-1
           measure . current-2
-          measure build/previous base-2
-          measure build/previous base-3
+          measure "$prev" base-2
+          measure "$prev" base-3
           measure . current-3
       - name: Fail on a missing layout or timing regression
         run: |
@@ -528,7 +531,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: screen-performance
-          path: build/qa/
+          path: apps/uplink/build/qa/
           if-no-files-found: error
           retention-days: 30
 
