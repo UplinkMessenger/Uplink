@@ -22,7 +22,6 @@
 import { readPins, staleFor } from '../lib/helper_pins.mjs';
 import { resumed } from '../lib/built_ref.mjs';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -136,11 +135,10 @@ const found = (function find(dir) {
   return null;
 })(OUT);
 if (!found) fail(`No ${EXE} in run ${run}'s artifacts.`);
-const bytes = readFileSync(found);
 const exeChunks = writeChunkMap(found, OUT);
 // The least version let on (tool/require-version.mjs) is kept from the live description to this one.
 const minVersion = (await liveRelease())?.minVersion;
-const info = { version: versionName, versionCode: Number(versionCode), sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, url: EXE, chunks: exeChunks.feed, build: new Date().toISOString(), run: Number(run), ...(minVersion ? { minVersion } : {}) };
+const info = { version: versionName, versionCode: Number(versionCode), sha256: exeChunks.fileSha256, bytes: exeChunks.fileSize, url: EXE, chunks: exeChunks.feed, build: new Date().toISOString(), run: Number(run), ...(minVersion ? { minVersion } : {}) };
 info.sig = signer.sign(WINDOWS, info);
 writeFileSync(join(OUT, FEED), JSON.stringify(info, null, 2) + '\n');
 say(`ok ${EXE}: ${(info.bytes / 1e6).toFixed(1)} MB (${(exeChunks.bytes / 1024).toFixed(1)} KB chunk map), sha256 ${info.sha256.slice(0, 16)}…`);

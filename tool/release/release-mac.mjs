@@ -175,6 +175,8 @@ const clientArgs = ['GHOST_TEAMS_CLIENT_ID', 'GHOST_GCHAT_CLIENT_ID', 'GHOST_GCH
 // DeepFilterNet for calls (native/voicefx/deepfilter), built fresh so the app carries it; without it, RNNoise alone.
 say('> Building DeepFilterNet for calls');
 run('sh', [join(ROOT, 'native/voicefx/deepfilter/build.sh')], { cwd: ROOT });
+say('> Building the update engine');
+run('sh', [join(ROOT, 'tool/build/build-update.sh'), 'mac'], { cwd: ROOT });
 // The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), for both kinds of Mac in one file.
 const p2pCore = join(ROOT, 'build/p2p/mac/libghost_p2p.dylib');
 if (has('no-p2p')) {
@@ -213,6 +215,7 @@ if (existsSync(sidecarSource) && !fetched('gm')) {
 }
 
 mkdirSync(join(app, 'Contents/Frameworks'), { recursive: true });
+run('ditto', [join(ROOT, 'build/uplink-update/mac/libuplink_update.dylib'), join(app, 'Contents/Frameworks/libuplink_update.dylib')]);
 // The direct network's core beside it, where lib/net/p2p/node_ffi_io.dart opens it; signed with the rest below (its
 // own signature is nobody's: tool/build/build-p2p.sh). Left out with --no-p2p, and the app finds none.
 if (!has('no-p2p')) run('ditto', [p2pCore, join(app, 'Contents/Frameworks/libghost_p2p.dylib')]);
@@ -414,14 +417,13 @@ if (spawnSync('unzip', ['-Z1', zip], { encoding: 'utf8', maxBuffer: 64 * 1048576
 }
 const zip = join(OUT, ZIP);
 zipApp(app, zip);
-const bytes = readFileSync(zip);
 const zipChunks = writeChunkMap(zip, OUT);
 const chunkMaps = [zipChunks];
 // Under 220 MB, Signal's helper and all (Matt, 2026-11-16: "it's okay as long as our app bundle stays under 200mb";
 // raised on 2026-12-08, when 0.13.43's Notes editor took it to 204 MB: "Raise the limit to 220 MB"; and on 2026-12-09,
 // when 0.13.50's llama.cpp for the on-device Qwen added about 6 MB: "Raise to 240 MB"). MB here are MiB.
-if (bytes.length > 240 * 1048576) fail(`The Mac app's zip is ${(bytes.length / 1048576).toFixed(1)} MB: over 240 MB. Nothing was published.`);
-say(`  the zip is ${(bytes.length / 1048576).toFixed(1)} MB (${(zipChunks.bytes / 1024).toFixed(1)} KB chunk map)`);
+if (zipChunks.fileSize > 240 * 1048576) fail(`The Mac app's zip is ${(zipChunks.fileSize / 1048576).toFixed(1)} MB: over 240 MB. Nothing was published.`);
+say(`  the zip is ${(zipChunks.fileSize / 1048576).toFixed(1)} MB (${(zipChunks.bytes / 1024).toFixed(1)} KB chunk map)`);
 // --- what a person downloads: a disk image, notarised in its own right -------------------------------------------------
 
 /** The notarised app at [app] as the disk image [name] in build/release-mac, signed, notarised and stapled: how mac.json names it. */
@@ -466,21 +468,20 @@ function thinRelease({ arch, key, thin }) {
   if (notarised) notariseApp(thin);
   const zipName = `ghost-messaging-mac-${key}.zip`;
   zipApp(thin, join(OUT, zipName));
-  const zipped = readFileSync(join(OUT, zipName));
   const thinChunks = writeChunkMap(join(OUT, zipName), OUT);
   chunkMaps.push(thinChunks);
   const image = notarised ? makeDmg(thin, `ghost-messaging-mac-${key}.dmg`) : null;
   rmSync(dirname(thin), { recursive: true, force: true });
-  say(`ok the app for ${arch}: ${(zipped.length / 1048576).toFixed(1)} MB zipped (${(thinChunks.bytes / 1024).toFixed(1)} KB chunk map)`);
-  return { version: versionName, versionCode, sha256: createHash('sha256').update(zipped).digest('hex'), bytes: zipped.length, url: zipName, chunks: thinChunks.feed, ...(image ? { dmg: image } : {}) };
+  say(`ok the app for ${arch}: ${(thinChunks.fileSize / 1048576).toFixed(1)} MB zipped (${(thinChunks.bytes / 1024).toFixed(1)} KB chunk map)`);
+  return { version: versionName, versionCode, sha256: thinChunks.fileSha256, bytes: thinChunks.fileSize, url: zipName, chunks: thinChunks.feed, ...(image ? { dmg: image } : {}) };
 }
 const thins = Object.fromEntries(thinCopies.map((copy) => [copy.key, thinRelease(copy)]));
 
 const info = {
   version: versionName,
   versionCode,
-  sha256: createHash('sha256').update(bytes).digest('hex'),
-  bytes: bytes.length,
+  sha256: zipChunks.fileSha256,
+  bytes: zipChunks.fileSize,
   url: ZIP,
   chunks: zipChunks.feed,
   build: new Date().toISOString().replace(/\D/g, '').slice(0, 14),

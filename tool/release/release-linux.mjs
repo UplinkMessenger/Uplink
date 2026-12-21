@@ -21,7 +21,6 @@
  */
 import { resumed } from '../lib/built_ref.mjs';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -125,17 +124,10 @@ const files = [];
 const debFound = files.find((p) => p.endsWith(`/ghost-messaging_${versionName}_amd64.deb`));
 const tarFound = files.find((p) => p.endsWith(TAR));
 if (!debFound || !tarFound) fail(`No .deb and .tar.gz in run ${run}'s artifacts.`);
-// A file as the feed lists it: the name it is served under, its size and its SHA-256.
-const described = (path, url) => {
-  const bytes = readFileSync(path);
-  return { url, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
-};
-const deb = described(debFound, DEB);
-const tar = described(tarFound, TAR);
 const debChunks = writeChunkMap(debFound, OUT);
 const tarChunks = writeChunkMap(tarFound, OUT);
-deb.chunks = debChunks.feed;
-tar.chunks = tarChunks.feed;
+const deb = { url: DEB, bytes: debChunks.fileSize, sha256: debChunks.fileSha256, chunks: debChunks.feed };
+const tar = { url: TAR, bytes: tarChunks.fileSize, sha256: tarChunks.fileSha256, chunks: tarChunks.feed };
 deb.sig = signer.sign(LINUX_DEB, { version: versionName, versionCode: Number(versionCode), ...deb });
 tar.sig = signer.sign(LINUX_TAR, { version: versionName, versionCode: Number(versionCode), ...tar });
 // The least version let on (tool/require-version.mjs) is kept from the live description to this one.

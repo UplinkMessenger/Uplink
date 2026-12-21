@@ -14,6 +14,7 @@ import {
   decodeChunkMap,
   encodeChunkMap,
   gearTable,
+  nativeChunkMap,
   remoteInstallChunkMaps,
   writeChunkMap,
 } from '../lib/update_chunks.mjs';
@@ -47,6 +48,7 @@ test('FastCDC-32 and UCMAP01 match the cross-language golden vector', t => {
   assert.equal(gearTable()[0], 5797898);
   assert.equal(gearTable()[255], 3360335779);
   assert.deepEqual(encoded, encodedFile);
+  assert.deepEqual(nativeChunkMap(path), encoded);
   assert.equal(fromBuf.fileSha256, '963f21c518dd9b178077d6e9124a0a716d9b3b7115f994ee8eaf2c5f18c16652');
   assert.deepEqual(fromBuf.chunks.map(c => c.length), [72931, 39793, 68919, 18357]);
   assert.equal(encoded.length, 208);
@@ -62,6 +64,19 @@ test('FastCDC-32 and UCMAP01 match the cross-language golden vector', t => {
   assert.equal(decoded.fileSize, data.length);
   assert.equal(decoded.fileSha256, fromBuf.fileSha256);
   assert.deepEqual(decoded.chunks.map(c => c.length), [72931, 39793, 68919, 18357]);
+});
+
+test('Rust emits the original wire format across cut and buffer boundaries', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ucm-parity-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'résumé 1.apk');
+  for (const size of [0, 1, 16384, 16385, 65536, 262144, 524289, 4194305]) {
+    const data = deterministicBytes(size);
+    writeFileSync(path, data);
+    assert.deepEqual(nativeChunkMap(path), encodeChunkMap(chunkBuffer(data)), 'size ' + size);
+  }
+  writeFileSync(path, Buffer.alloc(1048576));
+  assert.deepEqual(nativeChunkMap(path), encodeChunkMap(chunkFile(path)));
 });
 
 test('decodeChunkMap rejects corrupt, truncated, mismatched, or out-of-bounds maps', () => {

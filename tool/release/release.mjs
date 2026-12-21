@@ -32,7 +32,7 @@
  * --version says otherwise.
  */
 import { spawnSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -202,6 +202,7 @@ if (existsSync(join(ROOT, 'native/bridges/matrix/SOURCE_URL'))) {
   say('> Building the Matrix helper for the phone');
   run('sh', [join(ROOT, 'tool/build/build-matrixsidecar.sh'), 'android'], { cwd: ROOT });
 }
+run('sh', [join(ROOT, 'tool/build/build-update.sh'), 'android'], { cwd: ROOT });
 // The direct network's core for the phone (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), built into
 // build/p2p/android, which the app's jniLibs take in. --no-p2p leaves it out, and takes away one built before so that
 // an old one is not packed by mistake: the app then has no direct route and is otherwise the same.
@@ -258,14 +259,14 @@ const out = join(ROOT, 'build/release');
 mkdirSync(out, { recursive: true });
 copyFileSync(built, join(out, APK));
 const contents = capture('unzip', ['-Z1', built]).split('\n');
+if (!contents.includes('lib/arm64-v8a/libuplink_update.so')) fail('Missing Android update engine in the APK.');
 for (const h of helpers) if (contents.some((f) => f.endsWith('/' + h.file))) fail(`The APK carries ${h.name}'s helper, which it is to fetch.`);
-const bytes = readFileSync(join(out, APK));
 const apkChunks = writeChunkMap(join(out, APK), out);
 const info = {
   version: versionName,
   versionCode,
-  sha256: createHash('sha256').update(bytes).digest('hex'),
-  bytes: bytes.length,
+  sha256: apkChunks.fileSha256,
+  bytes: apkChunks.fileSize,
   url: APK,
   chunks: apkChunks.feed,
   build: new Date().toISOString().replace(/\D/g, '').slice(0, 14),

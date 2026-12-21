@@ -23,6 +23,8 @@
  *     0..3   chunkLen (uint32)
  *     4..35  chunkSha256 (32 raw bytes)
  */
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -252,13 +254,28 @@ export function decodeChunkMap(raw, { expectedSize, expectedSha256 } = {}) {
   return { version, algo, avgBits, minChunk, maxChunk, fileSize, fileSha256, chunks };
 }
 
+const crate = fileURLToPath(new URL('../../native/uplink-update/', import.meta.url));
+let generator;
+
+// Build once per release process. Cargo checks freshness against the pinned
+// sources and lockfile. A broken generator must stop publication.
+export function nativeChunkMap(filePath) {
+  if (!generator) {
+    execFileSync('cargo', ['build', '--locked', '--release', '--bin', 'uplink-update', '--target-dir', 'target'], {
+      cwd: crate, stdio: 'inherit',
+    });
+    generator = join(crate, 'target', 'release', process.platform === 'win32' ? 'uplink-update.exe' : 'uplink-update');
+  }
+  return execFileSync(generator, [filePath], { maxBuffer: MAX_MAP_BYTES });
+}
+
 /**
  * Generates and writes `<outDir>/chunks/<artifact-sha256>.ucm` for [filePath].
  * Returns metadata suitable for publishing and embedding in the release feed as `chunks`.
  */
-export function writeChunkMap(filePath, outDir, options = {}) {
-  const chunked = chunkFile(filePath, options);
-  const encoded = encodeChunkMap(chunked);
+export function writeChunkMap(filePath, outDir) {
+  const encoded = nativeChunkMap(filePath);
+  const chunked = decodeChunkMap(encoded, { expectedSize: statSync(filePath).size });
   const fileName = `${chunked.fileSha256}.ucm`;
   const dir = join(outDir, 'chunks');
   mkdirSync(dir, { recursive: true });
