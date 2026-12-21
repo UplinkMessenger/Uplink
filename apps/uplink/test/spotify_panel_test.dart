@@ -186,6 +186,15 @@ class _Came implements rtc.RTCTrackEvent {
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
 
+  // WebRTC subscribes to device changes lazily. Keep that stream local
+  // whichever panel or connection test initializes it first.
+  setUp(() {
+    const events = EventChannel('FlutterWebRTC.Event');
+    final messenger = binding.defaultBinaryMessenger;
+    messenger.setMockStreamHandler(events, MockStreamHandler.inline(onListen: (_, _) {}));
+    addTearDown(() => messenger.setMockStreamHandler(events, null));
+  });
+
   testWidgets('a device that can\'t be the DJ says who can; a computer has Start', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
@@ -499,6 +508,8 @@ void main() {
     expect(track.enabled, isTrue);
     ear.set(volume: 0.5, silent: true);
     expect(track.enabled, isFalse);
+    await pumpEventQueue();
+    expect(volumes, contains('0.5'));
     made.single.onConnectionState!(rtc.RTCPeerConnectionState.RTCPeerConnectionStateConnected);
     made.single.onConnectionState!(rtc.RTCPeerConnectionState.RTCPeerConnectionStateFailed);
     expect(ups, [true, false]);
