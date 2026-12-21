@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/update_chunks.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
+import 'package:ghost_messaging/desktop/update_native.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:pointycastle/digests/sha256.dart';
 
@@ -65,6 +66,20 @@ void main() {
     expect(parsed.fileSize, data.length);
     expect(parsed.fileSha256, map.fileSha256);
   });
+
+  test('the native engine stages all matching chunks and hashes the result', () async {
+    final dir = Directory.systemTemp.createTempSync('ucm-native');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final data = _deterministicBytes(1200000);
+    final map = UpdateChunkMap.fromBytes(data);
+    final base = File('${dir.path}/old ü.zip')..writeAsBytesSync(data);
+    final partial = File('${dir.path}/new.zip.part');
+    final paths = [partial.path, base.path];
+    final flags = await stageUpdate(paths, map.encode(), map.chunks.length);
+    expect(flags, List.filled(map.chunks.length, 1));
+    expect(await nativeUpdateDigest(partial.path), map.fileSha256);
+    expect(await stageUpdate(paths, map.encode(), map.chunks.length), isNull, reason: 'never overwrite an existing file');
+  }, skip: !const bool.hasEnvironment('UPLINK_UPDATE_TEST_LIBRARY'));
 
   test('ChunkMapRef.tryParse enforces same-origin, size bounds, and hex digest', () {
     final feed = Uri.parse('https://satellite.im/linux.json');

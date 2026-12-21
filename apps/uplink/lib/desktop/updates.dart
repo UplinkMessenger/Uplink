@@ -6,7 +6,6 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:pointycastle/digests/sha256.dart';
 
 import '../net/crypto.dart';
 import '../net/required_version.dart';
@@ -731,16 +730,7 @@ class WindowsUpdateHost implements UpdateHost {
 }
 
 /// A file's SHA-256, in lower-case hex, read a piece at a time.
-Future<String> fileSha256(File file) async {
-  final digest = SHA256Digest();
-  final out = Uint8List(digest.digestSize);
-  await for (final chunk in file.openRead()) {
-    final b = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
-    digest.update(b, 0, b.length);
-  }
-  digest.doFinal(out, 0);
-  return out.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-}
+Future<String> fileSha256(File file) => updateFileSha256(file);
 
 /// How this Linux copy was put on the computer, which decides how it updates (GMFB-32).
 enum LinuxInstall {

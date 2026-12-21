@@ -51,6 +51,23 @@ class UpdateChunksTest {
     }
 
     @Test
+    fun nativeStagingUsesTheSameMap() {
+        org.junit.Assume.assumeTrue(java.lang.Boolean.getBoolean("uplink.test.native"))
+        val dir = Files.createTempDirectory("android-ucm").toFile()
+        try {
+            val data = deterministicBytes(1200000)
+            val map = UpdateChunks.chunkBytes(data)
+            val base = File(dir, "old ü.apk").apply { writeBytes(data) }
+            val partial = File(dir, "new.apk.part")
+            val flags = UpdateChunks.stageNative(partial, listOf(base), UpdateChunks.encode(map))
+            assertArrayEquals(ByteArray(map.chunks.size) { 1 }, flags)
+            assertArrayEquals(data, partial.readBytes())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun incrementalReconstructionSavesBandwidthAndFallsBackOnErrors() {
         val dir = Files.createTempDirectory("android-inc-test").toFile()
         val head = deterministicBytes(900 * 1024, 0x10101010)

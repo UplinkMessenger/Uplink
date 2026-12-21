@@ -1,0 +1,21 @@
+[package]
+name = "uplink-update"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Also used by the host-side JVM integration tests.
+android-jni = ["dep:jni"]
+
+[dependencies]
+sha2 = "=0.11.3"
+jni = { version = "=0.21.1", optional = true, default-features = false }
+
+[profile.release]
+strip = "debuginfo"

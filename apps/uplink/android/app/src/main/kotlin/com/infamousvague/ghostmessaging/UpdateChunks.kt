@@ -26,6 +26,28 @@ object UpdateChunks {
     const val DEFAULT_MIN_CHUNK = 16384
     const val DEFAULT_AVG_BITS = 16
     const val DEFAULT_MAX_CHUNK = 262144
+    private val nativeAvailable by lazy {
+        try {
+            System.loadLibrary("uplink_update")
+            true
+        } catch (_: UnsatisfiedLinkError) {
+            false // Local builds may omit the release library.
+        }
+    }
+
+    private external fun nativeStage(paths: ByteArray, map: ByteArray): ByteArray?
+
+    internal fun stageNative(output: File, bases: List<File>, map: ByteArray): ByteArray? {
+        if (!nativeAvailable) return null
+        val paths = (listOf(output) + bases).map { it.absolutePath }
+        if (paths.any { it.contains('\u0000') }) return null
+        return try {
+            nativeStage(paths.joinToString("\u0000").toByteArray(), map)
+        } catch (_: UnsatisfiedLinkError) {
+            null
+        }
+    }
+
     private const val MAX_BASE_SIZE = 500L * 1024L * 1024L
 
     data class ChunkMapRef(val url: String, val bytes: Long, val sha256: String)
@@ -265,87 +287,22 @@ object UpdateChunks {
         val targetSha = expectedSha256.lowercase()
         if (baseFiles.isEmpty()) return Outcome(false, fallbackReason = "no local base package")
 
+        val mapRaw: ByteArray
         val map = try {
-            val mapRaw = fetchChunkMap(chunkMapUrl, chunkMapBytes, chunkMapSha256.lowercase(), openConnection)
+            mapRaw = fetchChunkMap(chunkMapUrl, chunkMapBytes, chunkMapSha256.lowercase(), openConnection)
             parse(mapRaw, expectedSize = expectedBytes, expectedSha256 = targetSha)
         } catch (e: Exception) {
             return Outcome(false, fallbackReason = "chunk map unavailable: ${e.message}")
         }
 
-        val wanted = HashMap<String, MutableList<Int>>(map.chunks.size)
-        val wantedLengths = HashSet<Int>()
-        for (i in map.chunks.indices) {
-            val c = map.chunks[i]
-            wanted.getOrPut(c.sha256Hex) { ArrayList(1) }.add(i)
-            wantedLengths.add(c.length)
-        }
-        val filled = BooleanArray(map.chunks.size)
-        var rawReused = 0L
-
         try {
-            RandomAccessFile(outFile, "rw").use { out ->
-                out.setLength(0L)
-                val scanBuf = ByteArray(map.maxChunk * 2)
-                val md = MessageDigest.getInstance("SHA-256")
-
-                // Pass 1: stream each local base file once in bounded memory and copy matched chunks.
-                for (base in baseFiles) {
-                    if (wanted.isEmpty()) break
-                    if (!base.isFile || !base.canRead()) continue
-                    val baseSize = base.length()
-                    if (baseSize <= 0L || baseSize > MAX_BASE_SIZE) continue
-                    try {
-                        base.inputStream().use { input ->
-                            var bufLen = 0
-                            var pos = 0
-                            var eof = false
-                            while (wanted.isNotEmpty()) {
-                                if (bufLen - pos < map.maxChunk && !eof) {
-                                    if (pos > 0) {
-                                        System.arraycopy(scanBuf, pos, scanBuf, 0, bufLen - pos)
-                                        bufLen -= pos
-                                        pos = 0
-                                    }
-                                    while (bufLen < map.maxChunk) {
-                                        val n = input.read(scanBuf, bufLen, scanBuf.size - bufLen)
-                                        if (n < 0) {
-                                            eof = true
-                                            break
-                                        }
-                                        bufLen += n
-                                    }
-                                }
-                                val avail = bufLen - pos
-                                if (avail == 0) break
-                                val len = nextChunkLength(scanBuf, pos, avail, map.minChunk, map.avgBits, map.maxChunk)
-                                if (wantedLengths.contains(len)) {
-                                    md.reset()
-                                    md.update(scanBuf, pos, len)
-                                    val key = md.digest().toHex()
-                                    val indices = wanted.remove(key)
-                                    if (indices != null) {
-                                        for (idx in indices) {
-                                            val entry = map.chunks[idx]
-                                            if (entry.length != len || filled[idx]) continue
-                                            out.seek(entry.offset)
-                                            out.write(scanBuf, pos, len)
-                                            filled[idx] = true
-                                            rawReused += len.toLong()
-                                        }
-                                    }
-                                }
-                                pos += len
-                            }
-                        }
-                    } catch (_: Exception) {
-                        // Skip an unreadable candidate and continue with remaining bases.
-                    }
+            val flags = stageNative(outFile, baseFiles, mapRaw)
+            val outcome = RandomAccessFile(outFile, "rw").use { out ->
+                val filled = if (flags != null && flags.size == map.chunks.size) {
+                    BooleanArray(flags.size) { flags[it] == 1.toByte() }
+                } else {
+                    stagePortable(out, map, baseFiles)
                 }
-
-                if (rawReused == 0L || (expectedBytes >= 256L * 1024L && rawReused < (expectedBytes * minReuseRatio).toLong())) {
-                    return Outcome(false, fallbackReason = "insufficient local reuse ($rawReused/$expectedBytes bytes)")
-                }
-
                 val ranges = planMissingRanges(map.chunks, filled, gapMergeBytes = gapMergeBytes)
                 val plannedDownload = ranges.sumOf { it.length }
                 val netReused = expectedBytes - plannedDownload
@@ -406,6 +363,7 @@ object UpdateChunks {
                     }
                 }
                 out.fd.sync()
+                Outcome(true, reusedBytes = netReused, downloadedBytes = plannedDownload, rangesFetched = ranges.size)
             }
 
             if (outFile.length() != expectedBytes) {
@@ -414,17 +372,79 @@ object UpdateChunks {
             if (sha256File(outFile) != targetSha) {
                 return Outcome(false, fallbackReason = "assembled SHA-256 mismatch")
             }
-            val ranges = planMissingRanges(map.chunks, filled, gapMergeBytes = gapMergeBytes)
-            val plannedDownload = ranges.sumOf { it.length }
-            return Outcome(
-                usedIncremental = true,
-                reusedBytes = expectedBytes - plannedDownload,
-                downloadedBytes = plannedDownload,
-                rangesFetched = ranges.size,
-            )
+            return outcome
         } catch (e: Exception) {
             return Outcome(false, fallbackReason = "incremental error: ${e.message}")
         }
+    }
+
+    private fun stagePortable(out: RandomAccessFile, map: ChunkMap, baseFiles: List<File>): BooleanArray {
+        val wanted = HashMap<String, MutableList<Int>>(map.chunks.size)
+        val wantedLengths = HashSet<Int>()
+        for (i in map.chunks.indices) {
+            val c = map.chunks[i]
+            wanted.getOrPut(c.sha256Hex) { ArrayList(1) }.add(i)
+            wantedLengths.add(c.length)
+        }
+        val filled = BooleanArray(map.chunks.size)
+
+        out.setLength(0L)
+        val scanBuf = ByteArray(map.maxChunk * 2)
+        val md = MessageDigest.getInstance("SHA-256")
+
+        // Pass 1: stream each local base file once in bounded memory and copy matched chunks.
+        for (base in baseFiles) {
+            if (wanted.isEmpty()) break
+            if (!base.isFile || !base.canRead()) continue
+            val baseSize = base.length()
+            if (baseSize <= 0L || baseSize > MAX_BASE_SIZE) continue
+            try {
+                base.inputStream().use { input ->
+                    var bufLen = 0
+                    var pos = 0
+                    var eof = false
+                    while (wanted.isNotEmpty()) {
+                        if (bufLen - pos < map.maxChunk && !eof) {
+                            if (pos > 0) {
+                                System.arraycopy(scanBuf, pos, scanBuf, 0, bufLen - pos)
+                                bufLen -= pos
+                                pos = 0
+                            }
+                            while (bufLen < map.maxChunk) {
+                                val n = input.read(scanBuf, bufLen, scanBuf.size - bufLen)
+                                if (n < 0) {
+                                    eof = true
+                                    break
+                                }
+                                bufLen += n
+                            }
+                        }
+                        val avail = bufLen - pos
+                        if (avail == 0) break
+                        val len = nextChunkLength(scanBuf, pos, avail, map.minChunk, map.avgBits, map.maxChunk)
+                        if (wantedLengths.contains(len)) {
+                            md.reset()
+                            md.update(scanBuf, pos, len)
+                            val key = md.digest().toHex()
+                            val indices = wanted.remove(key)
+                            if (indices != null) {
+                                for (idx in indices) {
+                                    val entry = map.chunks[idx]
+                                    if (entry.length != len || filled[idx]) continue
+                                    out.seek(entry.offset)
+                                    out.write(scanBuf, pos, len)
+                                    filled[idx] = true
+                                }
+                            }
+                        }
+                        pos += len
+                    }
+                }
+            } catch (_: Exception) {
+                // Skip an unreadable candidate and continue with remaining bases.
+            }
+        }
+        return filled
     }
 
     private fun fetchChunkMap(

@@ -55,14 +55,51 @@ cmp "$new" rebuilt.bs
 wc -c "$new" update.xd update.bs
 ```
 
+## Rust engine and performance
+
+[The update engine](../native/uplink-update/src/lib.rs) generates the existing `UCMAP01` format. Node still handles release orchestration, signing and publication. Release machines need rustup and the [pinned toolchain](../native/uplink-update/rust-toolchain.toml). The first map in a process runs a locked Cargo build. A build or generator error stops publication. The CLI streams the package once, calculates chunk boundaries and hashes, and sends the same data to a second thread for the full SHA-256 digest. The release script uses the length and digest from the map header.
+
+Desktop loads the bundled library through Dart FFI on a worker isolate. Android calls it through JNI. Rust copies matching chunks into a fresh partial file and returns one flag per target chunk. Desktop also uses Rust for the final file digest. Android keeps its platform digest implementation. Both clients retain the portable implementations if the library is missing or fails. HTTP requests, range planning, final verification, installation checks and full-download fallback stay with the host.
+
+### Map generation on a release machine
+
+The old and new generators produced byte-identical maps for all eight original APK, DEB, tar and Windows installer assets from 0.15.12 and 0.15.13. These measurements use the four original 0.15.13 files. Each pair shows the former Node implementation followed by Node calling Rust.
+
+| Package | Wall time (ms) | CPU time (ms) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: |
+| Android APK | 440 → 210 | 471 → 295 | 188.8 → 58.9 |
+| Linux DEB | 322 → 164 | 348 → 220 | 149.8 → 58.0 |
+| Linux tar.gz | 402 → 202 | 428 → 280 | 180.3 → 58.8 |
+| Windows installer | 371 → 187 | 398 → 257 | 171.2 → 58.8 |
+
+The benchmark ran on Linux x86-64, AMD Ryzen AI 9 HX 370, Node 26.14.0, Rust 1.94.1, with inputs and outputs on tmpfs. Each value is the median of five runs after one warm-up, alternating order. Each run started a fresh Node process, called `writeChunkMap` and returned the saved map for byte comparison. The old path also read and hashed the whole package as the release scripts did at `55332ec51`. The new path includes Cargo's freshness check with an already built binary. CPU time is user plus system time reported by Linux `wait4`. Peak RSS is the largest reported process high-water mark, not a sum across concurrently running processes.
+
+This step saved about 0.16–0.23 seconds per artifact. Cold compilation, packaging, signing, notarization and upload are outside the measurement. Cold builds can cost more than the time saved on a single package.
+
+### Linux desktop reconstruction
+
+An AOT-compiled Dart client ran the same `downloadIncrementalUpdate` call with and without the bundled library. The test used the repackaged 0.15.12 and 0.15.13 Linux tar archives described above, a loopback HTTP server in the client process and five runs per mode in alternating order. Each reconstructed file passed a separate byte comparison against the target.
+
+| Client | Update wall time | Process CPU | Peak RSS | HTTP payload |
+| --- | ---: | ---: | ---: | ---: |
+| Dart | 7,490 ms | 7,424 ms | 59.9 MiB | 29,711,265 bytes |
+| Dart + Rust | 212 ms | 284 ms | 59.4 MiB | 29,711,265 bytes |
+
+Wall time covers fetching the map, scanning, copying, fetching missing ranges and verifying the final SHA-256. CPU and memory cover the whole process including the local server and comparison. Both modes fetched the same 46,504-byte map and 12 ranges totaling 29,664,761 bytes for a 102,014,176-byte target. The improvement comes from local processing. Real network latency and throughput can dominate update time. These numbers do not predict Android, macOS or Windows performance.
+
 ## Verification and rollout
 
-The combined local check passed 87 tests across Flutter (65), Node.js (20) and Kotlin/JUnit (2). The suites cover matching chunk boundaries across languages, reconstruction after shifted edits, signature checks, cache retention, missing or corrupt maps, invalid HTTP ranges and full-download fallback.
+Local checks passed 3 Rust tests, 24 Node tests, 66 Flutter tests with FFI enabled and 3 Kotlin/JUnit tests with JNI enabled. The client suites also ran without the native library, skipping the native-only assertions. They cover matching chunk boundaries across languages, reconstruction after shifted edits, signature checks, cache retention, missing or corrupt maps, invalid HTTP ranges and full-download fallback.
+
+Run from the repository root on Linux after resolving Flutter dependencies.
 
 ```sh
-node --test tool/ci/update_chunks.test.mjs tool/ci/release_*.test.mjs
+(cd native/uplink-update && cargo test --locked --all-features && cargo build --locked --release --lib)
+node --test tool/ci/update_chunks.test.mjs tool/ci/release_*.test.mjs tool/ci/workflow_inventory.test.mjs
+lib="$PWD/native/uplink-update/target/release/libuplink_update.so"
 cd apps/uplink
+flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$lib" test/desk_update*test.dart test/platform_info_test.dart test/aside_test.dart test/source_guards_test.dart
 flutter test --no-pub test/desk_update*test.dart test/platform_info_test.dart test/aside_test.dart test/source_guards_test.dart
 ```
 
-Android verification compiled the updater and its tests against Android API 36 and ran `UpdateChunksTest` directly with JUnit 4.13.2 on the JVM. The full Gradle test task also builds native media dependencies and was not completed. Before rollout, verify installation on native devices, measure the Windows and macOS packages, and confirm the production host serves both the maps and byte ranges.
+Android verification compiled the updater and its tests against Android API 36 and ran `UpdateChunksTest` directly with JUnit 4.13.2 on the JVM. To require JNI in this test, build the host library with `--features android-jni`, set `java.library.path` to its release directory and pass `-Duplink.test.native=true`. The ARM64 build also passed the exported-symbol and 16 KiB load-segment alignment checks. The full Gradle test task and native Windows and macOS builds were not run for this change. Before rollout, verify installation on native devices and confirm the production host serves both the maps and byte ranges.

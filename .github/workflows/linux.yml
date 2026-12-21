@@ -94,6 +94,16 @@ jobs:
         run: flutter build linux --release --build-name="$VERSION" --build-number="$BUILD" --dart-define="GHOST_BUILD=$BUILD" --dart-define="GHOST_VERSION=$VERSION" --dart-define="KLIPY_APP_KEY=$KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$GHOST_GCHAT_CLIENT_SECRET"
         working-directory: apps/uplink
 
+      - name: Build the update engine
+        uses: ./.github/actions/uplink-rust
+        with:
+          crate: native/uplink-update
+          library: libuplink_update.so
+          rebuild: ${{ inputs.rebuild_native || false }}
+
+      - name: Include the update engine
+        run: cp native/uplink-update/target/release/libuplink_update.so apps/uplink/build/linux/x64/release/bundle/lib/libuplink_update.so
+
       # The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
       # what its Cargo.lock names, with the Rust its rust-toolchain.toml names: in the app's lib folder as
       # libghost_p2p.so, where the app looks for it, so in the .deb and the folder alike. Left out (p2p: no), the app

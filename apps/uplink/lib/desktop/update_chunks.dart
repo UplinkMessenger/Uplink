@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:pointycastle/digests/sha256.dart';
 
 import 'update_download.dart';
+import 'update_native.dart';
 
 /// Reference to a release artifact's optional content-defined chunk map (`UCMAP01`).
 class ChunkMapRef {
@@ -383,86 +384,21 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
   }
 
   final UpdateChunkMap map;
+  final Uint8List mapBytes;
   try {
-    final mapBytes = await _fetchChunkMap(client, chunks);
+    mapBytes = await _fetchChunkMap(client, chunks);
     map = UpdateChunkMap.parse(mapBytes, expectedSize: bytes, expectedSha256: targetSha);
   } catch (e) {
     return IncrementalOutcome.fallback('chunk map unavailable: $e');
   }
 
-  // Build reverse lookup: chunk sha256 -> target chunk indices.
-  final wanted = <String, List<int>>{};
-  final wantedLengths = <int>{};
-  for (var i = 0; i < map.chunks.length; i++) {
-    final c = map.chunks[i];
-    (wanted[c.sha256Hex] ??= <int>[]).add(i);
-    wantedLengths.add(c.length);
-  }
-  final filled = List<bool>.filled(map.chunks.length, false);
-  final cdc = FastCdc32(minChunk: map.minChunk, avgBits: map.avgBits, maxChunk: map.maxChunk);
-
-  final out = await outFile.open(mode: FileMode.writeOnly);
+  final flags = await stageUpdate([outFile.path, for (final base in baseFiles) base.path], mapBytes, map.chunks.length);
+  final out = await outFile.open(mode: flags == null ? FileMode.writeOnly : FileMode.writeOnlyAppend);
   var outClosed = false;
-  var rawReused = 0;
   try {
-    // Pass 1: stream each local base file once in bounded memory and copy matched chunks.
-    final scanBuf = Uint8List(map.maxChunk * 2);
-    for (final base in baseFiles) {
-      if (wanted.isEmpty) break;
-      if (!base.existsSync()) continue;
-      final baseSize = base.lengthSync();
-      if (baseSize <= 0 || baseSize > _maxBaseSize) continue;
-      RandomAccessFile? raf;
-      try {
-        raf = await base.open(mode: FileMode.read);
-        var bufLen = 0;
-        var pos = 0;
-        var fileOff = 0;
-        while (wanted.isNotEmpty) {
-          if (bufLen - pos < map.maxChunk && fileOff < baseSize) {
-            if (pos > 0) {
-              scanBuf.setRange(0, bufLen - pos, scanBuf, pos);
-              bufLen -= pos;
-              pos = 0;
-            }
-            while (bufLen < map.maxChunk && fileOff < baseSize) {
-              final n = await raf.readInto(scanBuf, bufLen, scanBuf.length);
-              if (n <= 0) break;
-              bufLen += n;
-              fileOff += n;
-            }
-          }
-          final avail = bufLen - pos;
-          if (avail == 0) break;
-          final len = cdc.nextLength(scanBuf, pos, avail);
-          if (wantedLengths.contains(len)) {
-            final slice = Uint8List.sublistView(scanBuf, pos, pos + len);
-            final key = _sha256Bytes(slice);
-            final indices = wanted.remove(key);
-            if (indices != null) {
-              for (final idx in indices) {
-                final entry = map.chunks[idx];
-                if (entry.length != len || filled[idx]) continue;
-                await out.setPosition(entry.offset);
-                await out.writeFrom(slice);
-                filled[idx] = true;
-                rawReused += len;
-              }
-            }
-          }
-          pos += len;
-        }
-      } catch (_) {
-        // Ignore an unreadable/corrupt local candidate and continue with any remaining bases.
-      } finally {
-        await raf?.close();
-      }
-    }
-
-    if (rawReused == 0 || (bytes >= 256 * 1024 && rawReused < (bytes * minReuseRatio).floor())) {
-      return IncrementalOutcome.fallback('insufficient local reuse ($rawReused/$bytes bytes)');
-    }
-
+    final filled = flags == null
+        ? await _stagePortable(map, baseFiles, out)
+        : [for (final flag in flags) flag == 1];
     final ranges = planMissingRanges(map.chunks, filled, gapMergeBytes: gapMergeBytes);
     final plannedDownload = ranges.fold<int>(0, (sum, r) => sum + r.length);
     final netReused = bytes - plannedDownload;
@@ -560,7 +496,7 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
     if (!outFile.existsSync() || outFile.lengthSync() != bytes) {
       return const IncrementalOutcome.fallback('assembled file size mismatch');
     }
-    final actualSha = await _sha256File(outFile);
+    final actualSha = await updateFileSha256(outFile);
     if (actualSha != targetSha) {
       return const IncrementalOutcome.fallback('assembled file SHA-256 mismatch');
     }
@@ -579,6 +515,73 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
       } catch (_) {}
     }
   }
+}
+
+Future<List<bool>> _stagePortable(UpdateChunkMap map, List<File> baseFiles, RandomAccessFile out) async {
+  // Build reverse lookup: chunk sha256 -> target chunk indices.
+  final wanted = <String, List<int>>{};
+  final wantedLengths = <int>{};
+  for (var i = 0; i < map.chunks.length; i++) {
+    final c = map.chunks[i];
+    (wanted[c.sha256Hex] ??= <int>[]).add(i);
+    wantedLengths.add(c.length);
+  }
+  final filled = List<bool>.filled(map.chunks.length, false);
+  final cdc = FastCdc32(minChunk: map.minChunk, avgBits: map.avgBits, maxChunk: map.maxChunk);
+
+  // Pass 1: stream each local base file once in bounded memory and copy matched chunks.
+  final scanBuf = Uint8List(map.maxChunk * 2);
+  for (final base in baseFiles) {
+    if (wanted.isEmpty) break;
+    if (!base.existsSync()) continue;
+    final baseSize = base.lengthSync();
+    if (baseSize <= 0 || baseSize > _maxBaseSize) continue;
+    RandomAccessFile? raf;
+    try {
+      raf = await base.open(mode: FileMode.read);
+      var bufLen = 0;
+      var pos = 0;
+      var fileOff = 0;
+      while (wanted.isNotEmpty) {
+        if (bufLen - pos < map.maxChunk && fileOff < baseSize) {
+          if (pos > 0) {
+            scanBuf.setRange(0, bufLen - pos, scanBuf, pos);
+            bufLen -= pos;
+            pos = 0;
+          }
+          while (bufLen < map.maxChunk && fileOff < baseSize) {
+            final n = await raf.readInto(scanBuf, bufLen, scanBuf.length);
+            if (n <= 0) break;
+            bufLen += n;
+            fileOff += n;
+          }
+        }
+        final avail = bufLen - pos;
+        if (avail == 0) break;
+        final len = cdc.nextLength(scanBuf, pos, avail);
+        if (wantedLengths.contains(len)) {
+          final slice = Uint8List.sublistView(scanBuf, pos, pos + len);
+          final key = _sha256Bytes(slice);
+          final indices = wanted.remove(key);
+          if (indices != null) {
+            for (final idx in indices) {
+              final entry = map.chunks[idx];
+              if (entry.length != len || filled[idx]) continue;
+              await out.setPosition(entry.offset);
+              await out.writeFrom(slice);
+              filled[idx] = true;
+            }
+          }
+        }
+        pos += len;
+      }
+    } catch (_) {
+      // Ignore an unreadable/corrupt local candidate and continue with any remaining bases.
+    } finally {
+      await raf?.close();
+    }
+  }
+  return filled;
 }
 
 Future<Uint8List> _fetchChunkMap(HttpClient client, ChunkMapRef ref) async {
@@ -614,7 +617,9 @@ String _sha256Bytes(Uint8List bytes) {
   return _hexOf(out, 0, out.length);
 }
 
-Future<String> _sha256File(File file) async {
+Future<String> updateFileSha256(File file) async {
+  final native = await nativeUpdateDigest(file.path);
+  if (native != null) return native;
   final digest = SHA256Digest();
   final out = Uint8List(digest.digestSize);
   await for (final chunk in file.openRead()) {
