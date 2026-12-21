@@ -49,9 +49,14 @@ class ProfilePictures extends ChangeNotifier {
   /// A short mark of [picture]: what a greeting carries in its place. '' for none.
   static String hashOf(String picture) {
     if (picture.isEmpty) return '';
+    hashesMade++;
     final d = SHA256Digest().process(Uint8List.fromList(utf8.encode(picture)));
     return [for (final b in d.take(6)) b.toRadixString(16).padLeft(2, '0')].join();
   }
+
+  /// How many times a picture was hashed for its mark ([hashOf]), for a test to count.
+  @visibleForTesting
+  static int hashesMade = 0;
 
   /// [id]'s picture where it is here (and, given [hash], only that one); null where not.
   String? of(String id, {String? hash}) {

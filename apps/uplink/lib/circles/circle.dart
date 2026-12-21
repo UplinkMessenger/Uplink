@@ -545,7 +545,14 @@ class CircleManifest {
   }
 
   /// What a full picture says of the stand-in it belongs to ([pictureFile]): a few bytes of its hash.
-  static String pictureMark(String picture) => NetCrypto.hex(NetCrypto.sha256(utf8.encode(picture)).sublist(0, 6));
+  static String pictureMark(String picture) {
+    pictureMarksMade++;
+    return NetCrypto.hex(NetCrypto.sha256(utf8.encode(picture)).sublist(0, 6));
+  }
+
+  /// How many times a stand-in was hashed for its mark ([pictureMark]), for a test to count.
+  @visibleForTesting
+  static int pictureMarksMade = 0;
 
   /// Who was put out of the circle by its owner or an admin (`rm`, ids). Every member's app leaves them out: not
   /// listed, not heard in its spaces or calls, and their own app leaves the circle and keeps out of it. A build from
