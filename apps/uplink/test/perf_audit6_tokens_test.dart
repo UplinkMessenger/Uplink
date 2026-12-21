@@ -446,7 +446,9 @@ void main() {
       for (var i = 0; i < 1000; i++) {
         t.resolve(hueWash);
       }
-      perf('lens-layout1', 'characters tested against a pattern in 1,000 resolves of a face\'s wash (${hueWash.length} characters)', Tokens.debugWordTests - before, 'tests');
+      perf('lens-layout1', 'characters tested for being part of a word in 1,000 resolves of a face\'s wash (${hueWash.length} characters)', Tokens.debugWordTests - before, 'tests');
+      // One for the one `var(` the expression has at its top: 37 for each resolve while every character was tried.
+      expect(Tokens.debugWordTests - before, 1000);
       final micros = medianMicros(() {
         for (var i = 0; i < 20000; i++) {
           t.resolve(hueWash);
@@ -466,5 +468,51 @@ void main() {
     for (final value in ['calc(var(--a) * 2)', 'var(--b)', 'env(inset, 0px) var(--none)', 'myvar(--a) -env(inset)']) {
       expect(t.resolve(value), resolveAsWritten(t, const {'inset': '4px'}, value));
     }
+  });
+
+  // lens-layout1, its second half, held to what it answered: a `var(` or `env(` is one only where no word runs into it.
+  group('an expression resolves to what it did', () {
+    test('a var() or env() that is the end of a longer word is left as written', () {
+      const env = {'inset': '4px'};
+      final t = Tokens.root(TokenSheet.parse(':root { --a: 1px; --b: var(--a) var(--none, 2px); --ring: var(--ring); }'), env: env);
+      expect(t.resolve('var(--a)'), '1px');
+      expect(t.resolve('calc(var(--a) * 2)'), 'calc(1px * 2)');
+      expect(t.resolve('var(--a)var(--a) var(--b)'), '1px1px 1px 2px');
+      expect(t.resolve('env(inset) env(none, 0px) var(--none)x'), '4px 0px x');
+      expect(t.resolve('var(--ring, 3px)'), '3px');
+      // Every letter the pattern `[\\w-]` took for a word's, before a `var(` and before an `env(`: left alone.
+      const word = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-';
+      for (final letter in word.split('')) {
+        expect(t.resolve('${letter}var(--a)'), '${letter}var(--a)', reason: letter);
+        expect(t.resolve('x ${letter}env(inset)'), 'x ${letter}env(inset)', reason: letter);
+      }
+      // And every other letter up to U+024F, with a few beyond: not a word's, so the var() after it is one.
+      final others = [for (var unit = 1; unit < 0x250; unit++) String.fromCharCode(unit), '\u2014', '\u4e2d', '\ufeff', '\u{1F600}'].where((c) => !word.contains(c) && c != '(' && c != ')');
+      for (final letter in others) {
+        expect(t.resolve('${letter}var(--a)'), '${letter}1px', reason: 'U+${letter.codeUnitAt(0).toRadixString(16)}');
+        expect(t.resolve('${letter}env(inset)'), '${letter}4px', reason: 'U+${letter.codeUnitAt(0).toRadixString(16)}');
+      }
+      for (final value in ['(var(--a))', ')var(--a)', '((env(inset)))']) {
+        expect(t.resolve(value), resolveAsWritten(t, env, value));
+      }
+    });
+
+    testWidgets('every value the app\'s stylesheets declare, in each theme and under a hue', (tester) async {
+      final sheet = await loadSheet(tester);
+      const env = {'safe-area-inset-top': '24px', 'safe-area-inset-bottom': '0px'};
+      var tried = 0;
+      for (final theme in ['light', 'dark']) {
+        final root = Tokens.root(sheet, attrs: {'platform': 'desktop', 'theme': theme}, env: env);
+        for (final t in [root, root.child(attrs: {'hue': 'blue'}), root.child(classes: {'app-side'})]) {
+          for (final rule in sheet.rules) {
+            for (final value in rule.declarations.values) {
+              expect(t.resolve(value), resolveAsWritten(t, env, value), reason: value);
+              tried++;
+            }
+          }
+        }
+      }
+      expect(tried, greaterThan(5000));
+    });
   });
 }

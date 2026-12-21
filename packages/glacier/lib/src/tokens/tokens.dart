@@ -201,12 +201,8 @@ class Tokens {
     var i = 0;
     while (i < value.length) {
       final isVar = value.startsWith('var(', i), isEnv = value.startsWith('env(', i);
-      assert(() {
-        if (i > 0) debugWordTests++;
-        return true;
-      }());
-      final wordBefore = i > 0 && RegExp(r'[\w-]').hasMatch(value[i - 1]);
-      if ((!isVar && !isEnv) || wordBefore) {
+      // Part of a longer word (`my-var(`) it is not a `var()`: asked only where one could start, of the letter itself.
+      if ((!isVar && !isEnv) || (i > 0 && _inWord(value.codeUnitAt(i - 1)))) {
         out.write(value[i]);
         i++;
         continue;
@@ -234,6 +230,16 @@ class Tokens {
       i = end;
     }
     return out.toString();
+  }
+
+  /// Whether a UTF-16 unit is a letter a CSS word is written in here, as the pattern `[\w-]` has it: `A` to `Z`, `a`
+  /// to `z`, a digit, `_` or `-`.
+  static bool _inWord(int unit) {
+    assert(() {
+      debugWordTests++;
+      return true;
+    }());
+    return (unit >= 0x61 && unit <= 0x7a) || (unit >= 0x41 && unit <= 0x5a) || (unit >= 0x30 && unit <= 0x39) || unit == 0x5f || unit == 0x2d;
   }
 
   /// Where the first comma outside any brackets is, or -1: what parts a `var()`'s name from its fallback.

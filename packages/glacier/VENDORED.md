@@ -29,4 +29,6 @@ Local addition (2026-12-21): `Tokens.child` hands back the scope it already made
 of its own, for as long as its tokens stand and the sheet keeps its rules, no more than 256 at once (Uplink's sixth
 performance audit: every face, file badge and circle mark mounted made a scope of its own, a pass over every rule of
 the sheet with nothing remembered, for one of a dozen colours). Equal scopes resolve to equal values, so nothing is
-drawn differently. Copy it upstream with the next sync.
+drawn differently. And `Tokens.resolve` asks whether a word runs into a `var(` or `env(` only where one starts, of the
+letter's own code, where it tried the pattern `[\w-]` before every character of the expression: the same answers.
+Copy both upstream with the next sync.
