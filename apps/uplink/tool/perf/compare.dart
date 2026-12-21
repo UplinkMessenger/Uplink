@@ -43,30 +43,58 @@ Map<String, Timing> blockTimings(List<Report> reports) {
   return pooled;
 }
 
-// Compare complete tracked trees from the two Actions checkouts. Ignore only
-// documentation and reporting files outside the measured Flutter programs.
-// New paths, dependencies, fixtures and asset changes count by default.
-String benchmarkInputs(String tree) {
+// Only use a source inventory if every process reported the same test
+// program. Missing evidence keeps the ordinary timing gate in effect.
+Set<String>? sharedTestSources(List<List<String>> inventories) {
+  if (inventories.length != 6) return null;
+  final sources = inventories.first.toSet();
+  if (!sources.containsAll(const ['test/support/ci_benchmark.dart', 'test/release_ui_test.dart', 'test/themes_test.dart', 'test/flutter_test_config.dart'])) return null;
+  for (final files in inventories) {
+    if (files.length != sources.length || !files.toSet().containsAll(sources)) return null;
+  }
+  return sources;
+}
+
+// Preserve paths and modes even for unrelated tests. Production files,
+// dependencies, assets and imported test fixture contents always count.
+String benchmarkInputs(String tree, {Set<String>? sources}) {
+  const app = 'apps/uplink/';
+  final testSource = RegExp(r'^test/(?:\w+_test|support/\w+)\.dart$');
   final inputs = <String>[];
   for (final entry in const LineSplitter().convert(tree)) {
     final tab = entry.indexOf('\t');
     if (tab <= 0) throw const FormatException('Invalid git tree');
     final path = entry.substring(tab + 1);
     if (path.startsWith('.github/readme/') ||
-        const {'README.md', 'docs/CI.md', '.github/workflows/pr-ci.yml', 'apps/uplink/tool/perf/compare.dart', 'apps/uplink/test/release_perf_compare_test.dart'}.contains(path)) {
+        const {'README.md', 'docs/CI.md', '.github/workflows/pr-ci.yml', 'apps/uplink/tool/perf/compare.dart'}.contains(path)) {
       continue;
     }
-    inputs.add(entry);
+    final relative = path.startsWith(app) ? path.substring(app.length) : '';
+    if (sources != null && entry.startsWith('100644 blob ') && testSource.hasMatch(relative) && !sources.contains(relative)) {
+      inputs.add('100644 unimported-test\t$path');
+    } else {
+      inputs.add(entry);
+    }
   }
   if (inputs.isEmpty) throw const FormatException('Empty benchmark input tree');
   return inputs.join('\n');
 }
 
-String _checkoutInputs(String dir) {
+String _checkoutInputs(String dir, Set<String> sources) {
   if (!Directory('$dir/.git').existsSync() && !File('$dir/.git').existsSync()) throw StateError('Missing checkout at $dir');
   final tree = Process.runSync('git', ['-C', dir, 'ls-tree', '--full-tree', '-r', 'HEAD']);
   if (tree.exitCode != 0) throw StateError('Cannot read the benchmark inputs at $dir');
-  return benchmarkInputs(tree.stdout as String);
+  return benchmarkInputs(tree.stdout as String, sources: sources);
+}
+
+bool _isControl(String directory) {
+  final files = [
+    for (final side in ['current', 'base'])
+      for (var i = 1; i <= 3; i++) File('$directory/$side-$i.json.sources.json'),
+  ];
+  if (files.any((file) => !file.existsSync())) return false;
+  final sources = sharedTestSources([for (final file in files) List<String>.from(jsonDecode(file.readAsStringSync()) as List)]);
+  return sources != null && _checkoutInputs('../..', sources) == _checkoutInputs('../../build/previous', sources);
 }
 
 Comparison compareBlocks(List<Report> current, List<Report> baseline, {bool control = false}) {
@@ -153,7 +181,7 @@ void main(List<String> args) {
   }
   Report read(String path) => jsonDecode(File(path).readAsStringSync()) as Report;
   List<Report> series(String prefix) => [for (var i = 1; i <= 3; i++) read('${args.last}/$prefix-$i.json')];
-  final control = args.first == '--ci-blocks' && _checkoutInputs('../..') == _checkoutInputs('../../build/previous');
+  final control = args.first == '--ci-blocks' && _isControl(args.last);
   final result = blocks
       ? compareBlocks(series('current'), series('base'), control: control)
       : compare(read(args.first), args.length == 2 ? read(args.last) : null);

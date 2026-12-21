@@ -91,6 +91,27 @@ void main() {
     expect(() => benchmarkInputs('bad'), throwsFormatException);
   });
 
+  test('controls require all six processes to agree on the loaded test sources', () {
+    const files = ['test/support/ci_benchmark.dart', 'test/release_ui_test.dart', 'test/themes_test.dart', 'test/flutter_test_config.dart', 'test/support/list_harness.dart'];
+    final inputs = List.filled(6, files);
+    expect(sharedTestSources(inputs.sublist(1)), isNull);
+    expect(sharedTestSources(List.filled(6, files.sublist(1))), isNull);
+    expect(sharedTestSources([...inputs.take(5), [...files, 'test/new.dart']]), isNull);
+    expect(sharedTestSources([...inputs.take(5), [...files.take(4), files.first]]), isNull);
+    final sources = sharedTestSources([...inputs.take(5), files.reversed.toList()]);
+    expect(sources, files.toSet());
+
+    String input(String path, String id) => benchmarkInputs('100644 blob $id\tapps/uplink/$path\n', sources: sources);
+    for (final file in [...files, 'lib/ui/thread.dart', 'test/fixtures/example.json', 'test/fixtures/example.dart', 'assets/image.png', 'pubspec.lock']) {
+      expect(input(file, 'abc'), isNot(input(file, 'def')), reason: file);
+    }
+    expect(input('test/other_test.dart', 'abc'), input('test/other_test.dart', 'def'));
+    expect(input('test/support/other.dart', 'abc'), input('test/support/other.dart', 'def'));
+    expect(benchmarkInputs('100644 blob abc\tapps/uplink/test/other_test.dart\n'), isNot(benchmarkInputs('100644 blob def\tapps/uplink/test/other_test.dart\n')));
+    expect(input('test/other_test.dart', 'abc'), isNot(input('test/new_test.dart', 'abc')));
+    expect(input('test/other_test.dart', 'abc'), isNot(benchmarkInputs('100755 blob abc\tapps/uplink/test/other_test.dart\n', sources: sources)));
+  });
+
   test('controls report drift but reject missing, partial, extra or incompatible data', () {
     final base = List.filled(3, report());
     final slow = List.filled(3, report(us: 20000));

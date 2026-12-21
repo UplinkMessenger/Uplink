@@ -520,7 +520,7 @@ jobs:
           measure() {
             local dir="$1" label="$2"
             (cd "$dir" && UPLINK_BENCH_BLOCK="${label##*-}" UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/apps/uplink/build/qa/$label.json" \
-              flutter test --no-pub -j 1 test/support/ci_benchmark.dart)
+              flutter test --no-pub --enable-vmservice -j 1 test/support/ci_benchmark.dart)
           }
           measure "$prev" base-1
           measure . current-1
