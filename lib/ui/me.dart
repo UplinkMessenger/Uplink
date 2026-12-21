@@ -8,14 +8,12 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_icons/svg_path.dart';
 
 import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/svg_path.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../me/network_marks.g.dart';
 import '../plugins/company_marks.g.dart' show companyMarks;

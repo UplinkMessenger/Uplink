@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../voice/voice.dart' show SpaceKind;
 import 'semantic_colors.dart';
 

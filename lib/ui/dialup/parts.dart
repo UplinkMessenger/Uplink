@@ -3,8 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../art/app_icon.dart' show AppIcon, LucideIcon;
-import '../../art/lucide.g.dart' show Lucide;
+import '../../art/app_icon.dart' show AppIcon, Lucide, LucideIcon;
 import '../../kit/settings_type.dart';
 import '../../packs/pack_paint.dart';
 import 'bevel.dart';

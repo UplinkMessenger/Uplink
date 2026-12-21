@@ -6,7 +6,7 @@ import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/standalone/welcome.dart';
-import 'package:ghost_messaging/ui/orbit_scene.dart';
+import 'package:ghost_messaging/ui/orbit/orbit_scene.dart';
 import 'package:ghost_messaging/ui/secure_reminder.dart';
 import 'package:ghost_messaging/ui/account_screens.dart';
 import 'package:ghost_relay/accounts.dart';

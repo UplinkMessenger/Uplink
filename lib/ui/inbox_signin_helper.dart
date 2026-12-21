@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../art/plugin_icon.dart';
 import '../desktop/private_browser.dart';
 import '../inbox/account_helper.dart';
@@ -14,7 +13,6 @@ import '../inbox/curl_sync.dart';
 import '../inbox/inbox.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'common.dart';
 import '../l10n/words.dart';

@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../export_chat.dart';
 import '../files/file_platform.dart';
 import '../files/files_store.dart';

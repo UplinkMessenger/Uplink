@@ -22,7 +22,6 @@ import 'package:glacier/glacier.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';

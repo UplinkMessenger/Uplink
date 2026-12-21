@@ -9,8 +9,7 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
+import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../ui/spotify_panel.dart';
 import '../voice/channels.dart';

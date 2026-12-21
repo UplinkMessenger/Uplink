@@ -10,7 +10,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../automod/automod.dart';
 import '../automod/automod_ai.dart';
 import '../local_ai.dart';

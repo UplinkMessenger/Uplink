@@ -7,7 +7,7 @@ import 'dart:io';
 /// nothing more, and holds them. Says `OPEN <open> <refused>` once it has tried them all, then `STILL <n>` every 200 ms
 /// with how many the far end hasn't closed. Closing its stdin ends it.
 ///
-///   dart test/support/lan_flood.dart <port> <count>
+///   `dart test/support/lan_flood.dart <port> <count>`
 Future<void> main(List<String> args) => runZonedGuarded(() => _flood(args), (_, _) {})!;
 
 Future<void> _flood(List<String> args) async {

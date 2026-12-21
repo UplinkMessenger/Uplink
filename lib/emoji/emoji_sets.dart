@@ -1,4 +1,4 @@
-import 'platform_info.dart';
+import '../platform_info.dart';
 
 /// The emoji sets the person chooses between in Settings › Look (Matt, 2026-11-13: "give the user a suite of emoji
 /// libraries to choose from"). Each but the phone's own is a font the app carries (assets/emoji/, with its licence in

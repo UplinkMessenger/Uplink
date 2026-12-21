@@ -21,8 +21,6 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/registry.dart';
 import '../../plugins/wallet.dart';

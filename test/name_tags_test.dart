@@ -2,12 +2,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/kit/settings_type.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
-import 'package:ghost_messaging/ui/name_tags.dart';
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/space_call_harness.dart';
 
-/// The name tags (lib/ui/name_tags.dart): twenty, each with its emblem; the plate as long as the name, short or long;
+/// The name tags (lib/ui/name_tags/name_tags.dart): twenty, each with its emblem; the plate as long as the name, short or long;
 /// a tag this build hasn't got is the name alone.
 void main() {
   const names = ['Jo', 'Maya Chen', 'xX_GalacticWanderer_Xx'];
@@ -78,12 +78,13 @@ void main() {
         ['brackets', 'squiggle'],
       );
       for (final s in nameplateStyles) {
-        if (s.cap != PlateCap.none && s.glyph == PlateGlyph.emblem)
+        if (s.cap != PlateCap.none && s.glyph == PlateGlyph.emblem) {
           expect(
             nameTagEmblems[s.art],
             isNotEmpty,
             reason: '${s.id} has its emblem',
           );
+        }
         expect(
           CosmeticCatalog.find(CosmeticKind.nameplate, s.id)?.price,
           500,

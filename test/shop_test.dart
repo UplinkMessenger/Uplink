@@ -3,11 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
-import 'package:ghost_messaging/ui/shop_page.dart';
+import 'package:ghost_messaging/ui/shop/shop_page.dart';
 
 import 'support/space_call_harness.dart';
 
-// The shop (lib/ui/shop_page.dart; Matt, 2026-11-30: "a shop area in the app that can be accessed from the profile page
+// The shop (lib/ui/shop/shop_page.dart; Matt, 2026-11-30: "a shop area in the app that can be accessed from the profile page
 // via a CTA button, include the upcoming name effects ... for sale via stardust names should be about 500 stardust").
 
 Finder _key(String k) => find.byKey(ValueKey(k));

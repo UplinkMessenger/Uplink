@@ -9,7 +9,7 @@ import '../kit/picture_decode.dart';
 import '../me/cosmetics.dart';
 import 'crystal_valley.dart';
 import 'ion_name.dart';
-import 'name_tags.dart' show CodedCardFrame, LotusDecoration, ProfileFramePainter;
+import 'name_tags/name_tags.dart' show CodedCardFrame, LotusDecoration, ProfileFramePainter;
 import 'shader_cosmetics.dart';
 import 'shader_name.dart';
 
@@ -48,7 +48,7 @@ class DressedFace extends StatelessWidget {
               : CustomPaint(key: ValueKey('border-${b.id}'), size: Size.square(size), painter: _RingStandIn(b));
         }
         if (d != null && d.style == NameStyle.frame) {
-          // Drawn from code (lib/ui/name_tag_avatar_frames.dart), its wings and cradle partly behind the face.
+          // Drawn from code (lib/ui/name_tags/name_tag_avatar_frames.dart), its wings and cradle partly behind the face.
           behind = LotusDecoration(key: ValueKey('decoration-behind-${d.id}'), id: cosmetics.decoration, face: size, behind: true);
           around = LotusDecoration(key: ValueKey('decoration-${d.id}'), id: cosmetics.decoration, face: size, behind: false);
         } else if (d != null && d.style == NameStyle.shader) {
@@ -452,7 +452,7 @@ class _CardFrameState extends State<CardFrame> {
       return CrystalValleyFrame(piece: piece, profileGround: widget.profileGround, child: widget.child);
     }
     if (piece.style == NameStyle.frame) {
-      // Drawn from code round the card (lib/ui/name_tag_profile_frames.dart), its wings and galaxy partly behind it.
+      // Drawn from code round the card (lib/ui/name_tags/name_tag_profile_frames.dart), its wings and galaxy partly behind it.
       return Stack(clipBehavior: Clip.none, children: [
         Positioned.fill(child: IgnorePointer(child: CodedCardFrame(key: ValueKey('frame-behind-${piece.id}'), id: widget.id, behind: true))),
         widget.child,

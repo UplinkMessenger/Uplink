@@ -9,11 +9,9 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../custom_css.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import 'common.dart';
 import '../l10n/words.dart';
 

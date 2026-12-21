@@ -7,11 +7,9 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../kit/settings_kit.dart';
 import '../inbox/inbox.dart' show InboxPresence;
-import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../me/name_chain.dart' show NameChainVerdict;
 import '../me/picture_make.dart';
@@ -27,7 +25,7 @@ import 'common.dart';
 import 'cosmetics_picker.dart';
 import 'shell.dart' show AppShell;
 import '../me/cosmetics.dart' show CosmeticKind;
-import 'shop_page.dart' show ShopCta;
+import 'shop/shop_page.dart' show ShopCta;
 import 'profile_card.dart' show ProfileFace;
 import 'settings_profile.dart';
 import 'sign_up_from.dart';
@@ -400,7 +398,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ],
                       ),
                       if (!desktop || me.picture.isNotEmpty || me.picturesPast.isNotEmpty) SizedBox(height: t.space(6)),
-                      // The shop, where Stardust buys name effects (lib/ui/shop_page.dart; Matt, 2026-11-30: "a shop area in the
+                      // The shop, where Stardust buys name effects (lib/ui/shop/shop_page.dart; Matt, 2026-11-30: "a shop area in the
                       // app that can be accessed from the profile page via a CTA button").
                       const ShopCta(),
                       SizedBox(height: t.space(4)),

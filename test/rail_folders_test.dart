@@ -13,7 +13,7 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/ui/nav_bar.dart' show NavItem;
 import 'package:ghost_messaging/ui/nav_rail.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';

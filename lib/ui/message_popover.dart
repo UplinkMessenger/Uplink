@@ -6,7 +6,6 @@ import '../kit/context_menu.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../effects.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';

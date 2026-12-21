@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../art/plugin_icon.dart';
 
 /// Every icon Settings draws, by the name the web app imports it under from `@glacier/icons` (a proxy over

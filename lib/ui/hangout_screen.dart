@@ -1,4 +1,4 @@
-import '../chat_map_data.dart';
+import '../topics/chat_map_data.dart';
 import '../vault/host.dart' show vaultPlugin;
 import '../vault/vault_screen.dart' show openVault;
 import '../composer_handoff.dart';
@@ -6,7 +6,7 @@ import '../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, Cir
 import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async';
 import 'dart:math' as math;
-import 'command_palette.dart' show ChatSearch;
+import 'command_palette/command_palette.dart' show ChatSearch;
 import '../app_seen.dart';
 
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -26,10 +26,7 @@ import '../circles/claude.dart' show AssistantCircle;
 import 'claude_ui.dart' show ClaudeFace, ClaudeTag, assistantColor;
 import 'link_cards.dart';
 import '../notion/notion.dart' show NotionLink;
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../kit/semantic_colors.dart';
 import '../voice/channels.dart';
 import '../voice/hangout.dart';
@@ -110,7 +107,7 @@ import '../me/me.dart' show Me;
 import '../friends/buddies.dart' show Buddies;
 import '../me/pictures.dart';
 import 'cosmetics_ui.dart' show DressedFace;
-import 'name_tags.dart' show NameTag, nameplateStyle;
+import 'name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import 'message_hover_bar.dart';
 import 'mention_field.dart';
 import 'poll_card.dart';

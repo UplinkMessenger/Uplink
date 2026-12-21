@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/circles/circle_keys.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
 import 'package:ghost_messaging/net/crypto.dart';

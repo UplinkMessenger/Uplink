@@ -7,7 +7,7 @@ import 'package:ghost_messaging/accent.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/me/me.dart' show MemoryMeStore;
 import 'package:ghost_messaging/desktop/platform.dart' show computerWord, desktopName;
-import 'package:ghost_messaging/emoji_sets.dart';
+import 'package:ghost_messaging/emoji/emoji_sets.dart';
 import 'package:ghost_messaging/files/file_kinds.dart' show FileKind;
 import 'package:ghost_messaging/files/files_model.dart' show SpaceFile;
 import 'package:ghost_messaging/keys.dart';

@@ -3,7 +3,7 @@
 // with anything missed in circles dms and chats highlighted first".
 //
 // The switch under the pane's words (lib/ui/shell.dart), the dashboard in the pane's place while it is on
-// (lib/ui/tldr_dashboard.dart), and what it reads (lib/tldr.dart): texts and friends' conversations from the phone,
+// (lib/ui/tldr/tldr_dashboard.dart), and what it reads (lib/tldr/tldr.dart): texts and friends' conversations from the phone,
 // another network's chats, a space of one's own and a circle's spaces. Pictures in build/tldr.
 
 import 'dart:async';
@@ -12,12 +12,11 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/summary_pacer.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -31,13 +30,12 @@ import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/snooze.dart';
 import 'package:ghost_messaging/summaries.dart';
 import 'package:ghost_messaging/tldr.dart';
-import 'package:ghost_messaging/tldr_layout.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar, IconTap;
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/thread.dart';
-import 'package:ghost_messaging/ui/tldr_dashboard.dart';
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';

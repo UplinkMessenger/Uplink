@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/kit/graphite.dart';

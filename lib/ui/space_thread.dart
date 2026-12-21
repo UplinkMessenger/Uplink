@@ -8,7 +8,7 @@
 /// chat draws a message (SpaceLine, lib/ui/hangout_screen.dart): its files, reactions, mentions and edits with it.
 library;
 
-import '../chat_map_data.dart';
+import '../topics/chat_map_data.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 

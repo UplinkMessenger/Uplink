@@ -1,8 +1,6 @@
 import 'dart:io' show File;
 
 import '../analytics/analytics.dart';
-import '../files/file_kinds.dart';
-import '../files/files_model.dart';
 import '../files/files_store.dart';
 import '../me/me.dart' show Me;
 import '../platform_info.dart';

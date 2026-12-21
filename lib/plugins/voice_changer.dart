@@ -9,7 +9,7 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../ui/voice_changer_ui.dart';
 import '../voice/channels.dart';
 import '../voice/voice_changer.dart';

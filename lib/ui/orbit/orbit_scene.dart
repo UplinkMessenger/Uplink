@@ -6,12 +6,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../app_seen.dart';
-import '../desktop/window_size.dart';
-import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../l10n/words.dart';
-import 'window_chrome.dart';
+import '../../app_seen.dart';
+import '../../desktop/window_size.dart';
+import '../../art/app_icon.dart';
+import '../../l10n/words.dart';
+import '../window_chrome.dart';
 
 part 'orbit_motion.dart';
 part 'orbit_launch.dart';

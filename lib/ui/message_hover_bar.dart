@@ -7,9 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
 
-import '../art/app_icon.dart' show AppIcon, LucideIcon;
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
+import '../art/app_icon.dart';
 import '../kit/settings_type.dart' show pageText;
 import 'common.dart' show MessageMenuScope, MenuTarget;
 import '../l10n/words.dart';

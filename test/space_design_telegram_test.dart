@@ -3,8 +3,6 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
-import 'package:ghost_messaging/art/lucide_more.dart';
 import 'package:ghost_messaging/ui/call_layouts.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart' show RoleTag;
 import 'package:ghost_messaging/ui/ripple_avatar.dart';

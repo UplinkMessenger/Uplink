@@ -10,7 +10,7 @@ import 'package:ghost_messaging/ui/common.dart' show GhostLogo;
 import 'package:ghost_messaging/ui/launch_gate.dart' show PhoneSplash;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
-import 'package:ghost_messaging/ui/tldr_dashboard.dart' show tldrChoice;
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart' show tldrChoice;
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:glacier/glacier.dart';
 

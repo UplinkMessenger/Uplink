@@ -2134,7 +2134,7 @@ List<AvatarFrame> _wrapSet() {
 // 1,000, 2,000, 3,000 and 5,000 a level (lib/me/cosmetics.dart, the catalog's `lotus`). It climbs as the plate does:
 // the galaxy cradle under the chin alone, then its silver rail, then the core at its middle (Moonfae's orb or
 // Prismatic's hub, the wings chosen from here), then the two pairs of wings opening from under the chin, then the fifth
-// level's stars. It is worn as 'lotus-<level>-<wings>', so everyone draws it at its wearer's level and as they chose.
+// level's stars. It is worn as `lotus-<level>-<wings>`, so everyone draws it at its wearer's level and as they chose.
 
 /// How many levels the Lotus frame has.
 const lotusTop = 5;
@@ -2142,7 +2142,7 @@ const lotusTop = 5;
 final _lotusShape = RegExp(r'^lotus-([1-5])-(prismatic|moonfae)$');
 final _lotusMade = <String, AvatarFrame>{};
 
-/// The Lotus frame [worn] names: 'lotus-<level>-<wings>'; the top level with Prismatic's wings for plain 'lotus' (what
+/// The Lotus frame [worn] names: `lotus-<level>-<wings>`; the top level with Prismatic's wings for plain 'lotus' (what
 /// it is shown as before it is bought) or anything else of its.
 AvatarFrame lotusFrameOf(String worn) {
   final m = _lotusShape.firstMatch(worn);

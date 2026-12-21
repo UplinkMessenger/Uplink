@@ -7,11 +7,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../files/file_platform.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../voice/channels.dart';
 import '../voice/voice.dart' show VoiceChannel;
 import '../voice/soundboard.dart';

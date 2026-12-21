@@ -5,8 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/emoji_data.dart';
-import 'package:ghost_messaging/emoji_shortcodes.dart';
+import 'package:ghost_messaging/emoji/emoji.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Person;
@@ -21,7 +20,7 @@ import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 
 /// Emoji by shortcode in the composer (GMFB-22, Matt, Mac 0.12.6: "typing :joy: or something should expand the emoji
-/// to the joy emoji and auto suggest with a popup"): the rules (lib/emoji_shortcodes.dart), then a space's chat and a
+/// to the joy emoji and auto suggest with a popup"): the rules (lib/emoji/emoji_shortcodes.dart), then a space's chat and a
 /// conversation of texts on the screen (lib/ui/emoji_suggestions.dart).
 final _data = EmojiData.parse(File('assets/emoji/emoji.tsv').readAsStringSync());
 final _codes = EmojiShortcodes.of(_data);

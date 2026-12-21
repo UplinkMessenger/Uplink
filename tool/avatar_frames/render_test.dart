@@ -1,4 +1,4 @@
-// Draws each candidate avatar frame (avatarFrames, lib/ui/name_tag_avatar_frames.dart) for the picker page
+// Draws each candidate avatar frame (avatarFrames, lib/ui/name_tags/name_tag_avatar_frames.dart) for the picker page
 // (tool/avatar_frames/site):
 //
 //   flutter test tool/avatar_frames/render_test.dart
@@ -23,7 +23,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
-import 'package:ghost_messaging/ui/name_tags.dart';
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart';
 import 'package:ghost_messaging/ui/profile_card.dart' show ProfileFace;
 import 'package:ghost_messaging/ui/text_scale.dart';
 import 'package:glacier/glacier.dart';

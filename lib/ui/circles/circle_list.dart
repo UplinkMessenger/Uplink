@@ -26,7 +26,6 @@ import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circle.dart';
 import '../../files/files_store.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../sms.dart' show Person, Sms;

@@ -10,7 +10,7 @@ import 'package:ghost_messaging/ui/conversations.dart' show ConversationsScreen;
 import 'package:ghost_messaging/ui/feedback_screen.dart' show FeedbackScreen;
 import 'package:ghost_messaging/ui/thread.dart' show ThreadScreen;
 import 'package:ghost_messaging/ui/window_chrome.dart' show MacChrome;
-import 'package:ghost_messaging/ui/tldr_dashboard.dart' show tldrChoice;
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart' show tldrChoice;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/loading_logo.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';

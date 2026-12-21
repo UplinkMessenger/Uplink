@@ -10,7 +10,7 @@ import 'package:glacier/glacier.dart';
 
 import '../kit/settings_kit.dart' show PaneRow, SettingRow;
 import 'dialup/bevel.dart' show isBevelChrome;
-import 'skeleton.dart';
+import 'common/skeleton.dart';
 
 /// [child], laid out as it is and drawn in bones. It can't be pressed, isn't read aloud and its animations rest.
 /// [label], what is being waited for, is read in its place; null inside a [Skeleton] that says it for several.

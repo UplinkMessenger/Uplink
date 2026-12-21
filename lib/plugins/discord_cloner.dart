@@ -15,7 +15,7 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../ui/discord_cloner_screen.dart' show DiscordClonerRow;
 
 class DiscordClonerPlugin extends UplinkPlugin {

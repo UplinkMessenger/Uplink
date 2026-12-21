@@ -11,7 +11,7 @@ import '../account/account.dart';
 import '../app_seen.dart';
 import '../app_state.dart';
 import '../desktop/notices.dart';
-import '../emoji_sets.dart';
+import '../emoji/emoji_sets.dart';
 import '../files/files_store.dart' show FilesStore;
 import '../keys.dart';
 import '../kit/settings_css.dart';

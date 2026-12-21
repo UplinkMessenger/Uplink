@@ -17,7 +17,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../me/me.dart';
 import '../../circles/sms_space.dart';
@@ -25,7 +24,6 @@ import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../voice/channels.dart';
 import '../../voice/hangout.dart' show HangoutRoom;
 import '../../voice/voice.dart';
@@ -649,7 +647,7 @@ class CirclePerson {
   /// (GMFB-80: the members list drew everyone's initial).
   final HangoutRoom? room;
 
-  /// The nameplate they wear (lib/ui/name_tags.dart), as a space they are in heard it; yours for you. '' for none.
+  /// The nameplate they wear (lib/ui/name_tags/name_tags.dart), as a space they are in heard it; yours for you. '' for none.
   final String nameplate;
 
   String get role => owner ? 'Owner' : (admin ? 'Admin' : 'Member');

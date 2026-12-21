@@ -12,7 +12,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../art/lucide.g.dart';
+import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../invites/link_relay.dart';
 import '../../net/net.dart' show Net;
@@ -20,8 +20,7 @@ import '../../net/relay_choice.dart' show relayHostForLinks, relayInUseWords;
 import '../../circles/invite_word.dart';
 import '../../invites/invite_relay.dart' show InviteRelayError;
 import '../../kit/graphite.dart';
-import '../../kit/settings_kit.dart' show settingsHue;
-import '../../kit/settings_type.dart';
+import '../../kit/settings_kit.dart';
 import '../../voice/channels.dart';
 import '../common.dart';
 import '../conversations.dart' show ConversationsScreen;

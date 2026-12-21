@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/art/stardust_icon.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/ui/stardust_pass.dart';
 
 import 'support/space_call_harness.dart';

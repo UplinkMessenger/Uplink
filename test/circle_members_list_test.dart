@@ -14,7 +14,7 @@ import 'package:ghost_messaging/ui/hangout_screen.dart' show SpacePicture;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar;
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show CirclePerson, circleAdminInk, circleHueInk;
-import 'package:ghost_messaging/ui/name_tags.dart' show GalaxyFrame, GalaxyWings, NameTag, galaxyId, galaxyTop;
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart' show GalaxyFrame, GalaxyWings, NameTag, galaxyId, galaxyTop;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart' show VoiceMember, VoiceSession;

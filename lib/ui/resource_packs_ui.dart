@@ -4,7 +4,6 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../custom_theme.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';

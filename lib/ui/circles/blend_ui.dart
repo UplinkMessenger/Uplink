@@ -10,12 +10,10 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../voice/channels.dart' show Voice;
 import '../../voice/hangout.dart' show HangoutRoom;
 import '../../voice/voice.dart' show SpaceKind, VoiceChannel;

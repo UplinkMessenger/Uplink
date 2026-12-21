@@ -7,7 +7,7 @@ import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/summary_language.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/app_seen.dart';
-import 'package:ghost_messaging/chat_topics.dart';
+import 'package:ghost_messaging/topics/chat_topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/packet.dart';

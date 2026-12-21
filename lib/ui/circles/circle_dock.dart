@@ -8,7 +8,6 @@
 library;
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../nav_bar.dart';
 import '../special_badges.dart' show uplinkLogoIcon;

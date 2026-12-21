@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/ui.dart';
 

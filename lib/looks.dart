@@ -1,6 +1,4 @@
-import 'art/app_icon.dart' show LucideIcon;
-import 'art/lucide.g.dart';
-import 'art/lucide_more.dart';
+import 'art/app_icon.dart';
 import 'app_state.dart';
 import 'custom_theme.dart';
 

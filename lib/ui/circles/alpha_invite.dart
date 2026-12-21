@@ -18,7 +18,6 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../circles/invite_word.dart';
 import '../../l10n/words.dart';

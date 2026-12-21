@@ -8,7 +8,6 @@ import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'boned.dart';

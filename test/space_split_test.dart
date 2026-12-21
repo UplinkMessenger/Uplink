@@ -26,7 +26,7 @@ import 'support/list_harness.dart';
 /// view with the third screenshot content at the top and the chat and compose bar at the bottom leaving the sidebar
 /// unchanged so you can still quickly navigate the circle"). Joining showed a sparse list of who is in it with the
 /// call's buttons floating at its foot, and opening the space pushed the call over the whole window, the circle's list
-/// under it. Run with --update-goldens and SPLIT_SHOTS=before or after, the pictures are build/space-split/<that>/*.png.
+/// under it. Run with --update-goldens and SPLIT_SHOTS=before or after, the pictures are `build/space-split/<that>/*.png`.
 Future<void> _fonts() async {
   final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
   await loader.load();

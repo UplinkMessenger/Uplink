@@ -3,9 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../voice/space_groups.dart';
 import '../voice/voice.dart';
 import 'common.dart';

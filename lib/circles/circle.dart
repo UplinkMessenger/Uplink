@@ -529,7 +529,7 @@ class CircleManifest {
   /// where the sidebar's top wears its colour.
   String? get banner => extra['bn'] is String && (extra['bn'] as String).length <= circleBannerMax ? extra['bn'] as String : null;
 
-  /// Its invite word (`iw`, Matt, 2026-11-19: "add the custom invite code word as a default feature"): satellite.im/c/<word>,
+  /// Its invite word (`iw`, Matt, 2026-11-19: "add the custom invite code word as a default feature"): `satellite.im/c/<word>`,
   /// held on the relay for the circle's link (lib/circles/invite_word.dart). Null where it has none; a build from before
   /// reads none.
   String? get inviteWord => extra['iw'] is String && (extra['iw'] as String).length <= 32 ? extra['iw'] as String : null;

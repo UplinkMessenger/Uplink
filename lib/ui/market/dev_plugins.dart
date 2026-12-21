@@ -19,10 +19,8 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../art/plugin_icon.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_files.dart';
 import '../../plugins/pack/pack.dart';
 import '../../plugins/plugin.dart';

@@ -15,11 +15,8 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../kit/usage_meter.dart';
 import '../l10n/words.dart';
 import '../me/me.dart' show Me;

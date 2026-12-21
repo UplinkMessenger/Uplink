@@ -8,8 +8,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
-import 'package:ghost_messaging/files/file_kinds.dart';
-import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/media_inside.dart' show NotPlayable;
 import 'package:ghost_messaging/net/crypto.dart';

@@ -11,7 +11,7 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/conversations.dart' show ConversationsScreen;
-import 'package:ghost_messaging/ui/name_tags.dart' show NameTag;
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart' show NameTag;
 import 'package:ghost_messaging/ui/nav_bar.dart' show NavRing;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';

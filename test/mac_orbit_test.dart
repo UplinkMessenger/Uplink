@@ -5,7 +5,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/window_size.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
-import 'package:ghost_messaging/ui/orbit_scene.dart';
+import 'package:ghost_messaging/ui/orbit/orbit_scene.dart';
 
 import 'support/list_harness.dart';
 

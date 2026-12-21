@@ -15,9 +15,7 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../souls/souls_send.dart';
 import '../stardust/stardust_v2.dart';

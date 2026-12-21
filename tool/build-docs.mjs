@@ -17,7 +17,7 @@
  *   apps/website/docs/pages/<slug>.html each page's body: plain HTML with the mock tags below, `<h2 id>` for its outline
  *   apps/website/docs/docs.css, docs.js the frame's style and behaviour (theme, sidebar, search, outline)
  *   packages/glacier/assets/css/tokens.css  Glacier's own tokens, copied so the mocks are drawn with the app's sizes
- *   lib/art/lucide.g.dart, lib/art/lucide_more.dart  the app's icons (Phosphor duotone): only those a page uses go in the sprite
+ *   packages/uplink_icons/lib/lucide.g.dart, packages/uplink_icons/lib/lucide_more.dart  the app's icons (Phosphor duotone): only those a page uses go in the sprite
  *   docs/plugins/examples/*.uplinkplugin  the example plugins, copied byte for byte into
  *                                    apps/website/public/docs/examples/ (below)
  *   apps/website/docs/api/app-methods.json    the app's API as its own registry describes it (test/api_reference_test.dart writes it)
@@ -74,7 +74,7 @@
  *                                                                        (a space's row; kind voice, text, files, sms or open)
  *   <steps><step title>…</step></steps>   numbered steps        <note kind=tip|warn|alpha|soon title>…</note>
  *   <ui>Settings › Me</ui>  a place in the app                 <soon/>  a Coming soon badge
- *   <icon-names/>  every icon name a plugin may use, read from lib/art/lucide.g.dart
+ *   <icon-names/>  every icon name a plugin may use, read from packages/uplink_icons/lib/lucide.g.dart
  *   <example-file name="bills"/>  an example plugin's whole file, from docs/plugins/examples
  *   <api-methods/>  every method of the app's API: what it takes, what it answers, a call to try
  *   <relay-routes group="market"/>  one group of the relay's HTTP routes, the same way
@@ -170,7 +170,7 @@ function rail(a) {
 }
 
 // Every icon name a plugin may give (apps/website/docs/pages/plugin-format.html): the keys of the app's Lucide.all, read from
-// lib/art/lucide.g.dart so the list is always the app's own, less the three the app keeps for itself (ghost, its own
+// packages/uplink_icons/lib/lucide.g.dart so the list is always the app's own, less the three the app keeps for itself (ghost, its own
 // mark; store, the Marketplace's ring; shield-check, "Can't reach the internet").
 function iconNames() {
   const src = readFileSync(join(ROOT, 'packages/uplink_icons/lib/lucide.g.dart'), 'utf8');

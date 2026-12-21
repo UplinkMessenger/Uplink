@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide_more.dart';
 import '../games/game_activity.dart';
 import '../kit/settings_type.dart' show pageText;
 import 'spotify_panel.dart' show songClock;

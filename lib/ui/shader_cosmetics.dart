@@ -18,7 +18,6 @@ library;
 
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/widgets.dart';
 
 import '../me/cosmetics.dart';

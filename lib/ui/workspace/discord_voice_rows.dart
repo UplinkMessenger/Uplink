@@ -13,7 +13,6 @@ import 'package:glacier/glacier.dart';
 import '../profile_card.dart' show showProfile, ProfileSubject;
 import '../../kit/graphite.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../inbox/account_helper.dart';
 import '../../inbox/discord_voice.dart';
 import '../../kit/semantic_colors.dart';

@@ -672,7 +672,7 @@ class Circles extends ChangeNotifier {
         // Someone else's claim (another admin set it), or the relay away: it is let go a year after it was last set.
       }
     }
-    final ok = await _publish(c, (m) => m.next(extra: {...m.extra}..remove('iw')..addAll({if (word != null) 'iw': word})));
+    final ok = await _publish(c, (m) => m.next(extra: {...m.extra}..remove('iw')..addAll({'iw': ?word})));
     if (!ok) throw StateError('The circle couldn\'t be changed.');
   }
 
@@ -2012,7 +2012,7 @@ class Circles extends ChangeNotifier {
     // The owner alone names where payments go (review M-3), and signs the terms with their identity.
     if (s == null || s.id != have.manifest.ownerId) return false;
     final was = have.manifest.pay;
-    final signed = pay == null ? null : pay.signedWith(NetCrypto.hex(await s.sign(pay.signedText)));
+    final signed = pay?.signedWith(NetCrypto.hex(await s.sign(pay.signedText)));
     final ok = await _publish(have, (m) => m.next(extra: m.withPay(signed)));
     // Newly sold (or sold again): whoever holds the key now, paid or not, is given no new one unless they may.
     if (ok && signed != null && signed.sellsAccess && (was == null || !was.sellsAccess)) await rotateKey(bySeed(c.seed) ?? have);

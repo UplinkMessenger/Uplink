@@ -5,7 +5,7 @@
 // Tier 1 is simple (a wash, a line: the name as the app draws it), 3 is advanced (a framed plate, a medallion, an
 // effect), 2 is between. This round (2026-12-02) is plates put together from parts, to mix and match.
 import 'package:flutter/widgets.dart';
-import 'package:ghost_messaging/ui/name_tags.dart';
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart';
 
 class Candidate {
   const Candidate(this.name, this.tier, this.plate, {this.group = '', this.parts = const {}, this.still = false});
@@ -198,7 +198,7 @@ Candidate mix(String wings, String background, String frame) {
 /// backgrounds and frames above stay for later.
 const lockedBackground = 'galaxy', offeredFrames = ['uplink', 'filigree'];
 
-/// This round: the app's own Galaxy plate (lib/ui/name_tag_galaxy.dart), each of the wings in each frame on offer, the
+/// This round: the app's own Galaxy plate (lib/ui/name_tags/name_tag_galaxy.dart), each of the wings in each frame on offer, the
 /// first Matt's own (Prismatic, Uplink): its top level moving, and its levels below it still (Matt, 2026-12-02: "have
 /// them start at level 1 where it's just the galaxy frame ... level 5 gets the additional star sparkles").
 final candidates = <Candidate>[

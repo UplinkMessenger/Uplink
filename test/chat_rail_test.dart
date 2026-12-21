@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/chat_topics.dart';
+import 'package:ghost_messaging/topics/chat_topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/chat_rail.dart';
@@ -717,7 +717,7 @@ void main() {
       await settle(tester);
     });
 
-    // Asked 2026-12-13: the map understands topics (lib/chat_topics.dart). A group moves from a new game to Maya's dog
+    // Asked 2026-12-13: the map understands topics (lib/topics/chat_topics.dart). A group moves from a new game to Maya's dog
     // to being broke and back to the game: four stretches on the map, the game's two in one colour, each named, and a
     // press on a name goes to where that stretch begins.
     group('topics', () {

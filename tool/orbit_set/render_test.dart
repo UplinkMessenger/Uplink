@@ -1,5 +1,5 @@
 // Draws the Orbit set for its page (tool/orbit_set/site): the Orbit avatar frames, the nameplates made to match them
-// (orbitPlates, lib/ui/name_tag_profile_frames.dart) and both pieces at the five levels they would be sold at:
+// (orbitPlates, lib/ui/name_tags/name_tag_profile_frames.dart) and both pieces at the five levels they would be sold at:
 //
 //   flutter test tool/orbit_set/render_test.dart
 //
@@ -23,7 +23,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
-import 'package:ghost_messaging/ui/name_tags.dart';
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart';
 import 'package:ghost_messaging/ui/profile_card.dart' show ProfileFace;
 import 'package:ghost_messaging/ui/text_scale.dart';
 import 'package:glacier/glacier.dart';

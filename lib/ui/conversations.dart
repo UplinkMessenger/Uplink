@@ -1,4 +1,4 @@
-import '../chat_map_warmup.dart';
+import '../topics/topics.dart';
 import 'sidebar_typing.dart';
 import 'group_drawer.dart' show showGroupDrawer;
 import 'blocking.dart';
@@ -12,7 +12,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'chat_settings.dart' show ChatSettingsScreen;
-import 'command_palette.dart' show ChatSearch;
+import 'command_palette/command_palette.dart' show ChatSearch;
 import 'new_group.dart' show NewGroupScreen;
 import 'interaction_motion.dart';
 import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
@@ -24,12 +24,9 @@ import '../app_state.dart';
 import '../conversation_feed.dart';
 import '../art/app_icon.dart';
 import '../art/pixel_emoji.dart';
-import '../art/ghost_icons.dart';
-import '../art/lucide.g.dart';
 import '../backgrounds.dart' show lookCorner, lookRim;
 import '../kit/fold.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../inbox/scams.dart';
 import '../plugins/codes.dart' show CodesPlugin;
 import '../plugins/human_check.dart' show heldCount, openHeld;
@@ -37,7 +34,6 @@ import '../inbox/human_check.dart' show HumanCheck;
 import '../plugins/spam.dart' show SpamPlugin;
 import '../plugins/list.dart';
 import '../plugins/plugin.dart' show MessageFacts, PluginAction, PluginHost, PluginSource, RowLook;
-import '../art/lucide_more.dart';
 import '../art/plugin_icon.dart';
 import '../plugins/registry.dart' show AppStore, PluginSection;
 import '../plugins/ui.dart' show FilterButton, InboxBarTheme, MarkAllRead, PluginRow;
@@ -50,8 +46,6 @@ import 'account_screens.dart' show ChangePasswordScreen, ShowWordsScreen;
 import 'secure_reminder.dart';
 import 'common.dart';
 import 'followed_topics.dart';
-import '../followed_topics.dart' show FollowedTopics;
-import '../topic_suggestions.dart';
 import 'voice_screen.dart';
 import 'hangout_screen.dart';
 import '../circles/circles.dart';
@@ -161,7 +155,7 @@ abstract class ConversationList {
   /// Every unread conversation in the tab shown marked read.
   Future<void> markShownRead();
 
-  // What the command palette asks besides (lib/ui/command_palette.dart; Matt, 2026-12-11: "I think adding the command
+  // What the command palette asks besides (lib/ui/command_palette/command_palette.dart; Matt, 2026-12-11: "I think adding the command
   // pallete is good either way"): each is what a row or a menu of the list already does.
 
   /// How many conversations, chats and spaces are unread in the tab shown: what [markShownRead] would mark, and the

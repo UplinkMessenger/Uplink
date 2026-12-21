@@ -5,7 +5,7 @@
 /// - [EmojiShortcodes.match]: the emoji it finds, best first.
 /// - [EmojiShortcodes.expand]: a whole ":joy:" put in as 😂 as its closing colon is typed.
 ///
-/// The names are the shortcodes in assets/emoji/emoji.tsv (emojibase-data, MIT; lib/emoji_data.dart reads it), the
+/// The names are the shortcodes in assets/emoji/emoji.tsv (emojibase-data, MIT; lib/emoji/emoji_data.dart reads it), the
 /// Slack and GitHub names among them: joy, heart, thumbsup and +1, fire, sob, tada, 100, ok_hand and the rest. Nothing
 /// here draws anything: lib/ui/emoji_suggestions.dart puts it on the composer.
 library;

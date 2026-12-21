@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-import '../emoji_sets.dart';
+import '../emoji/emoji_sets.dart';
 
 /// Emoji in a browser (Matt: "the full web client"). A page draws every letter itself, so emoji need one of the
 /// app's own fonts; the four of them are eleven megabytes, which a browser would otherwise fetch before the page's

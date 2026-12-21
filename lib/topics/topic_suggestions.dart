@@ -3,18 +3,18 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show WidgetsBinding, WidgetsBindingObserver, AppLifecycleState;
 
-import 'app_state.dart';
-import 'circles/circles.dart' show Circles;
+import '../app_state.dart';
+import '../circles/circles.dart' show Circles;
 import 'followed_topics.dart';
-import 'friends/buddies.dart';
-import 'inbox/inbox.dart';
-import 'inbox/merged_chats.dart';
-import 'sms.dart';
-import 'snooze.dart';
-import 'summaries.dart';
-import 'voice/channels.dart' show Voice;
-import 'voice/recorder.dart' show CallRecorder;
-import 'voice/scribe.dart' show CallScribe;
+import '../friends/buddies.dart';
+import '../inbox/inbox.dart';
+import '../inbox/merged_chats.dart';
+import '../sms.dart';
+import '../snooze.dart';
+import '../summaries.dart';
+import '../voice/channels.dart' show Voice;
+import '../voice/recorder.dart' show CallRecorder;
+import '../voice/scribe.dart' show CallScribe;
 
 /// The index only retains references. The timeline checks them again to
 /// show the actual quotes, and confirmation checks both revisions again.

@@ -1,8 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
 import '../ui/common.dart' show openDocs;

@@ -25,14 +25,11 @@ import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../kit/settings_type.dart' show pageText;
+import '../kit/settings_kit.dart' show pageText, settingsHue;
 import '../kit/graphite.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../circles/circles.dart';
 import '../kit/semantic_colors.dart';
-import '../kit/settings_kit.dart' show settingsHue;
 import '../inbox/inbox.dart' show InboxNetwork;
 import '../inbox/workspaces.dart';
 import '../l10n/words.dart';

@@ -8,11 +8,8 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../gm/google_signin_flow.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../net/crypto.dart';
 import '../net/net.dart';
 import '../sms.dart';

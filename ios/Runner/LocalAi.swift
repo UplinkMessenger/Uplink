@@ -205,7 +205,7 @@ final class LocalAi: NSObject {
   }
 
   /// What a part of a conversation (a line a text, each starting with who sent it) is about, in one to three words, as
-  /// the chat's map names it (lib/chat_topics.dart): one of [earlier], the chat's topics so far, where it is back on
+  /// the chat's map names it (lib/topics/chat_topics.dart): one of [earlier], the chat's topics so far, where it is back on
   /// one. Nil where it can't say.
   static func topic(_ text: String, earlier: [String], language: String? = nil) async -> String? {
     #if canImport(FoundationModels)

@@ -16,7 +16,7 @@ import 'dart:async';
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../inbox/inbox.dart';
 
 /// One network's card in the Marketplace. It keeps no switch of its own ([OwnSwitch]): on is the network's own

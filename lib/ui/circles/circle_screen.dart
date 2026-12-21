@@ -14,7 +14,6 @@ import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../circles/sms_space.dart' show smsTexterOf;
 import '../../files/files_store.dart';

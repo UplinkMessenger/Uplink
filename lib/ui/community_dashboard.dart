@@ -3,15 +3,14 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/graphite.dart';
 import '../kit/settings_type.dart';
 import '../tldr.dart';
 import 'common.dart';
 import 'shell.dart';
-import 'tldr_dashboard.dart';
+import 'tldr/tldr_dashboard.dart';
 
-export '../tldr.dart' show TldrScope;
+export '../tldr/tldr.dart' show TldrScope;
 
 void _open(BuildContext context, TldrScope scope) {
   // A rail menu can be opened from the shell's own context.

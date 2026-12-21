@@ -6,9 +6,9 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
-import 'ai/qwen.dart';
-import 'ai/summary_language.dart';
-import 'app_state.dart';
+import '../ai/qwen.dart';
+import '../ai/summary_language.dart';
+import '../app_state.dart';
 
 abstract final class ChatMapStore {
   // Hash the exact input instead of keeping a second copy of the transcript.

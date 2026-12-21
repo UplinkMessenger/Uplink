@@ -25,7 +25,7 @@ class Cosmetics {
   /// The frame round the profile card (Matt, 2026-11-30, the Space Station set).
   final String frame;
 
-  /// The nameplate behind the name (lib/ui/name_tags.dart; Matt, 2026-12-02).
+  /// The nameplate behind the name (lib/ui/name_tags/name_tags.dart; Matt, 2026-12-02).
   final String nameplate;
 
   static const none = Cosmetics();
@@ -122,10 +122,10 @@ enum CosmeticKind {
 
 /// How a name effect is drawn: a texture from the art ([texture]), or the app's own ([gradient], a slow
 /// [shimmer] across it, a [glow], a [rainbow] that turns, a [thruster] firing off its end (lib/ui/ion_name.dart), or a
-/// GPU [shader] of its own, shaders/names/<id>.frag (lib/ui/shader_name.dart). A decoration or a profile effect is its
-/// art ([texture]) or a [shader] of its own, shaders/<kind's folder>/<id>.frag (lib/ui/shader_cosmetics.dart); a
+/// GPU [shader] of its own, `shaders/names/<id>.frag` (lib/ui/shader_name.dart). A decoration or a profile effect is its
+/// art ([texture]) or a [shader] of its own, `shaders/<kind's folder>/<id>.frag` (lib/ui/shader_cosmetics.dart); a
 /// decoration may also be a [frame] drawn from the Galaxy plate's parts round the picture, partly behind it
-/// (lib/ui/name_tag_avatar_frames.dart).
+/// (lib/ui/name_tags/name_tag_avatar_frames.dart).
 enum NameStyle { texture, gradient, shimmer, glow, rainbow, thruster, shader, frame }
 
 /// One piece in the catalog: its kind, the id it is sent as, and what it is called.
@@ -139,11 +139,11 @@ class Cosmetic {
   /// The pack it comes in, given to some people only ([CosmeticPack]); null for a piece anyone may wear.
   final CosmeticPack? pack;
 
-  /// Its price in the shop, in Stardust (lib/ui/shop_page.dart; the relay charges its own, Handles.shopPrices); null for
+  /// Its price in the shop, in Stardust (lib/ui/shop/shop_page.dart; the relay charges its own, Handles.shopPrices); null for
   /// a piece not sold. A piece with a price is worn only by someone who bought it.
   final int? price;
 
-  /// What it is bought as, and kept as bought: '<kind>:<id>'.
+  /// What it is bought as, and kept as bought: `<kind>:<id>`.
   String get shopId => '${kind.wire}:$id';
 
   /// Whether someone holding [held] (Me.held: their packs and what they bought) may put it on.
@@ -320,7 +320,7 @@ class CosmeticCatalog {
     // level 1 where it's just the galaxy frame, then level 2 gets the top and bottom silver bits, level 3 gets the dot
     // and level 4 gets the wings, level 5 gets the additional star sparkles, have the badge cost additional stardust to
     // level up"): 5,000 Stardust, then 1,000, 2,000, 3,000 and 5,000 a level; its wings and frame chosen by whoever
-    // wears it (lib/ui/name_tag_galaxy.dart).
+    // wears it (lib/ui/name_tags/name_tag_galaxy.dart).
     Cosmetic(CosmeticKind.nameplate, 'galaxy', 'Galaxy', Color(0xFF3A4A80), second: Color(0xFFB8C6FF), price: 5000, levels: [1000, 2000, 3000, 5000], choices: [
       PieceChoice('wings', 'Wings', [('prismatic', 'Prismatic'), ('moonfae', 'Moonfae')], from: 3),
       PieceChoice('frame', 'Frame', [('uplink', 'Uplink'), ('filigree', 'Filigree')]),
@@ -328,14 +328,14 @@ class CosmeticCatalog {
     // The Lotus frame (Matt, 2026-12-03: "finish the lotus animations for both wing types and deploy with the same
     // pricing as the nametag"): the Galaxy plate's parts round the picture, its two pairs of wings opening from under
     // the chin; priced and levelled as the Galaxy plate, its wings chosen from its core, at level 3
-    // (lib/ui/name_tag_avatar_frames.dart).
+    // (lib/ui/name_tags/name_tag_avatar_frames.dart).
     Cosmetic(CosmeticKind.decoration, 'lotus', 'Lotus', Color(0xFF3A4A80), second: Color(0xFFB8C6FF), style: NameStyle.frame, price: 5000, levels: [1000, 2000, 3000, 5000], choices: [
       PieceChoice('wings', 'Wings', [('prismatic', 'Prismatic'), ('moonfae', 'Moonfae')], from: 3),
     ]),
     // The Orbit set (Matt, 2026-12-03: "prepare them for listing at half the price of the current galaxy / wing frames",
     // then "list the orbit set in the next update"): the Orbit frame round the picture and the Orbit plate behind the
     // name, sold apart, each 2,500 Stardust and then 500, 1,000, 1,500 and 2,500 a level; the core's wings chosen from
-    // level 3 (lib/ui/name_tag_profile_frames.dart).
+    // level 3 (lib/ui/name_tags/name_tag_profile_frames.dart).
     Cosmetic(CosmeticKind.decoration, 'orbit', 'Orbit', Color(0xFF3A4A80), second: Color(0xFFB8C6FF), style: NameStyle.frame, price: 2500, levels: [500, 1000, 1500, 2500], choices: [
       PieceChoice('wings', 'Wings', [('prismatic', 'Prismatic'), ('moonfae', 'Moonfae')], from: 3),
     ]),
@@ -344,7 +344,7 @@ class CosmeticCatalog {
     ]),
     // The Star Spine profile frame (Matt, 2026-12-03: "Let's go with version 54 and add it to the profile frames", then
     // "commit and release it for the same prices as the others"): the galaxy down the card's edge, its band round the
-    // card, the core, the wings and the stars, levelled and priced as the Galaxy plate (lib/ui/name_tag_profile_frames.dart).
+    // card, the core, the wings and the stars, levelled and priced as the Galaxy plate (lib/ui/name_tags/name_tag_profile_frames.dart).
     Cosmetic(CosmeticKind.frame, 'star-spine', 'Star Spine', Color(0xFF3A4A80), second: Color(0xFFB8C6FF), style: NameStyle.frame, price: 5000, levels: [1000, 2000, 3000, 5000], choices: [
       PieceChoice('wings', 'Wings', [('prismatic', 'Prismatic'), ('moonfae', 'Moonfae')], from: 3),
     ]),
@@ -354,7 +354,7 @@ class CosmeticCatalog {
     Cosmetic(CosmeticKind.frame, crystalValley, 'Crystal Valley', Color(0xFFC2A3FF), second: Color(0xFF75F2FF), price: 1000),
     // The nameplates (Matt, 2026-12-02: "create 20 name tags we can use ... make nameplates like these examples"): a
     // sculpted plate behind the name, a medallion at its left, an effect round it, all drawn from code
-    // (lib/ui/name_tags.dart), sold in the shop for 500 Stardust in 0.13.0; retired the same week, when only Brackets,
+    // (lib/ui/name_tags/name_tags.dart), sold in the shop for 500 Stardust in 0.13.0; retired the same week, when only Brackets,
     // Squiggle and Galaxy were to be sold, and kept for whoever bought one.
     Cosmetic(CosmeticKind.nameplate, 'uplink', 'Uplink', Color(0xFF8B5CF6), second: Color(0xFF5FE3FF), price: 500, retired: true),
     Cosmetic(CosmeticKind.nameplate, 'rocket', 'Liftoff', Color(0xFF3A2A9C), second: Color(0xFFFFA23D), price: 500, retired: true),

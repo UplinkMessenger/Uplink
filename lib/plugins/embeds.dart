@@ -20,14 +20,13 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+import 'package:uplink_icons/svg_path.dart';
 
 import '../ui/common.dart' show MenuTarget, linkMenu;
 import '../ui/boned.dart';
 import '../ui/photo_stack.dart';
 import '../ui/skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/svg_path.dart';
 import '../kit/settings_type.dart';
 import '../links.dart';
 import '../net/net.dart';

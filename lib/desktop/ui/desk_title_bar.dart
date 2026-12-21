@@ -6,8 +6,6 @@ import '../../ui/common.dart' show Choice, MenuTarget, showChoices;
 import '../../ui/app_scale.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart' show Sms;

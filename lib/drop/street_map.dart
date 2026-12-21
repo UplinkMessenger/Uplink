@@ -11,7 +11,6 @@ import 'package:latlong2/latlong.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../ui/common.dart';
 import 'wire.dart';
 

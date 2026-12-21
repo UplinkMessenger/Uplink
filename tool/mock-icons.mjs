@@ -1,4 +1,4 @@
-// Writes apps/website/public/mock/icons.svg: the app's own icons (lib/art/lucide.g.dart, lib/art/lucide_more.dart: Phosphor's
+// Writes apps/website/public/mock/icons.svg: the app's own icons (packages/uplink_icons/lib/lucide.g.dart, packages/uplink_icons/lib/lucide_more.dart: Phosphor's
 // duotone paths on its 256 grid, under Lucide's names) as one sprite of <symbol>s for the website's HTML mocks of
 // the app (apps/website/public/mock/mock.css). The body is the wash, a fifth of the ink as the app paints it (icon_wash.dart
 // phosphorWash), the outline the ink; `--gm-wash: 0` on an icon drops the wash (AppIcon's wash: false).

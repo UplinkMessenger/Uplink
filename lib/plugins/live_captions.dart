@@ -9,7 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../voice/captions.dart';
 import '../voice/channels.dart';

@@ -16,7 +16,6 @@ import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../island_notice.dart';
 import '../app_state.dart';
@@ -37,7 +36,7 @@ import 'cosmetics_ui.dart';
 import 'special_badges.dart';
 import 'dialup/dialup.dart' show Bevel, BevelStyle, isBevelChrome;
 import 'ion_name.dart' show MovesOnlyWhen;
-import 'name_tags.dart' show NameTag, nameplateStyle;
+import 'name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import 'nav_bar.dart' show HoverTip, NavItem, NavRing;
 import 'nav_rail.dart';
 import 'plugins_page/plugin_art.dart' show PluginHues;
@@ -157,7 +156,7 @@ class _ProfileBubbleState extends State<ProfileBubble> {
               child: MovesOnlyWhen(
                 moving: state.hovered || state.focused,
                 child: nameplateStyle(me.cosmetics.nameplate) != null
-                  // On the plate itself, as a name sits on it in a chat (lib/ui/name_tags.dart), drawn crisp on the
+                  // On the plate itself, as a name sits on it in a chat (lib/ui/name_tags/name_tags.dart), drawn crisp on the
                   // panel's own tone; made smaller to fit the panel, never cut, a step clear of its top and foot.
                   ? SizedBox(
                       key: const ValueKey('profile-panel-name'),

@@ -13,12 +13,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide_more.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../circles/paid_circle.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../platform_info.dart';
 import '../../store_build.dart';

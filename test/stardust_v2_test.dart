@@ -15,7 +15,7 @@ import 'package:ghost_messaging/stardust/stardust_here.dart';
 import 'package:ghost_messaging/stardust/stardust_typed.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/stardust/stardust_voucher.dart' show Eip712;
-import 'package:ghost_messaging/ui/shop_page.dart';
+import 'package:ghost_messaging/ui/shop/shop_page.dart';
 import 'package:ghost_messaging/ui/stardust_onchain.dart';
 import 'package:ghost_messaging/ui/wallet/stardust_move.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart';

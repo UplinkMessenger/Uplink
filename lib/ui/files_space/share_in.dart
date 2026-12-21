@@ -15,12 +15,10 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../files/file_platform.dart';
 import '../../files/files_store.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../plugins/pack/pack.dart' show InstalledPlugins, isPackFileName;
 import '../../sms.dart';
 import '../../voice/channels.dart';

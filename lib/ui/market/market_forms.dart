@@ -12,11 +12,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../art/plugin_icon.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_api.dart' show marketIsOwn;
 import '../../market/market_models.dart';
 import '../../net/net.dart';

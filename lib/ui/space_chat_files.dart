@@ -24,7 +24,6 @@ import 'media_menu.dart';
 import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../backgrounds.dart';
 import '../circles/circles.dart' show Circles, CirclePerm;
 import '../files/files_store.dart';

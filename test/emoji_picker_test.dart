@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/emoji_data.dart';
+import 'package:ghost_messaging/emoji/emoji_data.dart';
 import 'package:ghost_messaging/ui/emoji_picker.dart';
 
 import 'support/space_call_harness.dart';

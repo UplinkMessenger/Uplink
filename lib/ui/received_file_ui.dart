@@ -7,7 +7,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../files/file_kinds.dart' show FileKind;
 import '../files/file_platform.dart';
 import '../files/files_model.dart' show SpaceFile;

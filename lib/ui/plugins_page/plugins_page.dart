@@ -25,13 +25,10 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
-import '../../art/app_icon.dart' show AppIcon, LucideIcon;
-import '../../art/lucide.g.dart';
+import '../../art/app_icon.dart';
 import '../../art/plugin_icon.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_icons.dart' show settingsOutline;
-import '../../kit/settings_type.dart';
 import '../../market/listing_plugin.dart';
 import '../../market/market_state.dart';
 import '../../plugins/pack/pack.dart' show DevPack, InstalledPack, InstalledPlugins, packAddressIssue, packIdOf, packLabels;

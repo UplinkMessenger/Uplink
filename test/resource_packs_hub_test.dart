@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
@@ -178,7 +177,7 @@ Uint8List _pack(int rgb) {
   return Uint8List.fromList(ZipEncoder().encode(archive));
 }
 
-/// The hub on this machine: its list at /manifest.js and each archive at /archive/<commit>.zip; [status] where set
+/// The hub on this machine: its list at /manifest.js and each archive at `/archive/<commit>.zip`; [status] where set
 /// answers every request with it.
 class _Hub {
   _Hub._(this._server);

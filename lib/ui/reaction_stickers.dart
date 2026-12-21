@@ -15,7 +15,6 @@ import 'interaction_motion.dart';
 import 'chat_rows.dart' show SendBubble;
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/message_menu.dart';
 import '../kit/settings_type.dart' show pageText;

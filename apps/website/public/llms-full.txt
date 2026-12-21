@@ -6539,7 +6539,7 @@ Not in a browser, as its own About says (`notInBrowserYet`, `lib/web/settings.da
 - `lib/ui/settings.dart` and `settings_panes.dart` are Settings, built from the rows in `lib/kit`. `lib/ui/network.dart` is Settings › Routes: each route, the relay in use, Direct, and what checking the relay found.
 - `lib/desktop/ui` is what only a computer has: the set-up wizard, the title bar, the update bar. A computer's own voice messages are `lib/desktop/desk_voice.dart` and `desk_player.dart`.
 - `lib/art` holds the icons, `lib/looks.dart` the looks, `lib/custom_theme.dart` a look of the person's own, and `lib/effects.dart`, `stickers.dart` and `reactions.dart` what texts can wear.
-- What a message's words can do: formatting markers drawn as bold, code, quotes and spoilers (`lib/message_format.dart`), and emoji by shortcode as they are typed (`lib/emoji_shortcodes.dart`).
+- What a message's words can do: formatting markers drawn as bold, code, quotes and spoilers (`lib/message_format.dart`), and emoji by shortcode as they are typed (`lib/emoji/emoji_shortcodes.dart`).
 - What a conversation can do: be snoozed until a time (`lib/snooze.dart`), be exported as a Markdown file (`lib/export_chat.dart`), and have a person or a message in it reported (`lib/safety/abuse_report.dart`, `lib/ui/report_sheet.dart`).
 
 ## The app's own API

@@ -1,8 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
-import 'package:ghost_messaging/kit/settings_type.dart';
 import 'package:ghost_messaging/relay_host/words.dart' show viaWords;
 import 'package:ghost_messaging/ui/host_relay.dart' show HostRelayPane;
 import 'package:glacier/glacier.dart';

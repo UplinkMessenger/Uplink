@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -299,7 +298,7 @@ void main() {
     test('what each may do: the owner everything, an admin with no role everything, everyone the circle\'s default, a role its own', () async {
       final owner = NetKeys.generate(), admin = NetKeys.generate(), mod = NetKeys.generate(), member = NetKeys.generate();
       final ownerKey = NetCrypto.hex(owner.public);
-      final grant = (NetKeys k) => NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, k.id)));
+      String grant(NetKeys k) => NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, k.id)));
       final mods = CircleRole.make('Mods', hue: 'green', perms: {CirclePerm.spaces, CirclePerm.invite});
       final quiet = CircleRole.make('Quiet', perms: {});
       final base = CircleManifest(owner: ownerKey, version: 1, name: 'C', adminGrants: {admin.id: grant(admin), mod.id: grant(mod)});

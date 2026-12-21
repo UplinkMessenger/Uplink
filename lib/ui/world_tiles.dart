@@ -26,7 +26,6 @@ import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
 import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../platform_info.dart';
 import '../site.dart';
 import '../l10n/words.dart';

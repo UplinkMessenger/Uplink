@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../kit/graphite.dart';
 import '../l10n/words.dart';
 import '../plugins/portable_sync.dart';

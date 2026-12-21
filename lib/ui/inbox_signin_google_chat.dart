@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../inbox/office_flutter.dart' show GoogleChatConnection;
 import '../inbox/inbox.dart';
 import '../kit/semantic_colors.dart';

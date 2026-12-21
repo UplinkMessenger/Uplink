@@ -15,7 +15,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/fx_cache.dart' show FxCache;
 import 'package:ghost_messaging/ui/ion_name.dart' show IonClock;
-import 'package:ghost_messaging/ui/name_tags.dart' show NameTag;
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart' show NameTag;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart' show CallBanner;

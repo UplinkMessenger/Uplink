@@ -42,7 +42,7 @@ enum KeyCommand {
   forward('Forward', 'To where you came back from', group: 'Go to'),
   // GMFB-41 (from the Uplink gap review: "Customization: ... keybinds"): moving between conversations and formatting
   // what is written.
-  // The command palette since 2026-12-11 (lib/ui/command_palette.dart; Matt: "I think adding the command pallete is
+  // The command palette since 2026-12-11 (lib/ui/command_palette/command_palette.dart; Matt: "I think adding the command pallete is
   // good either way"): it was Jump to a conversation, the quick switcher, and is kept under its old name, so the keys
   // someone chose for it are still its keys.
   quickSwitch('Command palette', 'Go to a conversation, a circle or a page by name, or run a command', group: 'Conversations'),
@@ -313,7 +313,7 @@ class Keys extends ChangeNotifier {
   /// Whether [c] is a command of something this device has: not the calls' where there are no calls (a browser, for
   /// now: Sms.callsHere), nor Plugins where there are none (a browser, which has nowhere to keep a plugin). One
   /// that isn't is on no key ([commandFor]), and in neither Settings' list of shortcuts nor the command palette
-  /// (lib/ui/settings_shortcuts.dart, lib/ui/command_palette.dart). Everywhere else, every one is.
+  /// (lib/ui/settings_shortcuts.dart, lib/ui/command_palette/command_palette.dart). Everywhere else, every one is.
   static bool offered(KeyCommand c) => c == KeyCommand.miniWindow ? CallMini.here : c.group == 'Calls' ? Sms.callsHere : c == KeyCommand.plugins ? !Sms.browser : true;
 
   /// The command [e] is, given whether the cursor is in a text field ([typing]): one on a key alone is not taken

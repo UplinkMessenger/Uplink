@@ -8,7 +8,6 @@ library;
 import 'dart:typed_data';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../art/plugin_icon.dart';
 import '../plugins/pack/pack.dart';
 import '../plugins/plugin.dart';

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert' show base64Decode;
 import 'composer_box.dart' show ComposerBox, ComposerField;
 import 'cosmetics_ui.dart';
-import 'name_tags.dart' show NameTag, nameplateStyle;
+import 'name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -12,7 +12,6 @@ import 'package:glacier/glacier.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../games/game_activity.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart' show MergedChats;
@@ -749,7 +748,7 @@ class _ProfileCardState extends State<_ProfileCard> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           if (!graphite) Row(children: [
             Flexible(
-              // On their nameplate where they wear one (lib/ui/name_tags.dart; Matt, 2026-12-03: "The nametag doesn't
+              // On their nameplate where they wear one (lib/ui/name_tags/name_tags.dart; Matt, 2026-12-03: "The nametag doesn't
               // show up when looking at a profile"), with room above and below for what it draws past its box; else in
               // their name effect.
               child: nameplateStyle(dress.nameplate) != null

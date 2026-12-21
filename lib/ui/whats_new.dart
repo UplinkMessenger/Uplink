@@ -3,9 +3,6 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/ghost_icons.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../art/plugin_icon.dart';
 import '../changelog.dart';
 import '../kit/settings_type.dart';
@@ -180,9 +177,9 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   // 0.13.71: uplinkmessenger.com in links (lib/site.dart); the computer's own vault for secrets (lib/desktop/system_vault.dart).
   (['links say uplinkmessenger.com'], Lucide.link),
   (['safer keys on windows and linux'], Lucide.shieldCheck),
-  // 0.13.70: the chat map's summaries, TL;DR's, off unless chosen (lib/chat_topics.dart).
+  // 0.13.70: the chat map's summaries, TL;DR's, off unless chosen (lib/topics/chat_topics.dart).
   (['summaries on the chat map'], Lucide.listTree),
-  // 0.13.69: chat map topics (lib/chat_topics.dart), moving channels (lib/inbox/workspace_layout.dart), who is in a
+  // 0.13.69: chat map topics (lib/topics/chat_topics.dart), moving channels (lib/inbox/workspace_layout.dart), who is in a
   // Discord voice channel (the helper's fix), and the Discord cloner (lib/discord_clone/).
   (['chat map topics'], Lucide.listTree),
   (['move channels'], Lucide.gripVertical),
@@ -304,7 +301,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['android status bar'], Lucide.smartphone),
   // 0.13.54: the profile panel (lib/ui/profile_bubble.dart), rail folders (lib/ui/rail_folders.dart), Discord servers
   // chosen and muted (lib/inbox/workspaces.dart), the typing quill (lib/typing.dart), TL;DR's summarizing card
-  // (lib/ui/tldr_dashboard.dart), the Claude chat pinned (lib/claude/claude_network.dart), friend requests counted
+  // (lib/ui/tldr/tldr_dashboard.dart), the Claude chat pinned (lib/claude/claude_network.dart), friend requests counted
   // (lib/friends/buddies.dart) and Stardust from Uplink's relay (lib/me/me.dart).
   (['profile panel'], Lucide.circleUser),
   (['rail folders'], Lucide.folder),
@@ -367,7 +364,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['vpn signs once'], Lucide.keyRound),
   (['invite friends'], Lucide.userPlus),
   (['stardust waiting for you'], Lucide.lock),
-  // The TL;DR dashboard (lib/ui/tldr_dashboard.dart): out in 0.13.42 with no note of its own, so named in the next
+  // The TL;DR dashboard (lib/ui/tldr/tldr_dashboard.dart): out in 0.13.42 with no note of its own, so named in the next
   // release's (Matt, 2026-12-08: "Yes, next notes").
   (['tl;dr dashboard'], Lucide.layoutGrid),
   // 0.13.42: the relay map moves (lib/ui/world_tiles.dart), a hosted relay's zone city (lib/relay_host/zone_place.dart).

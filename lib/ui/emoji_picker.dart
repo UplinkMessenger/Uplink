@@ -2,7 +2,7 @@
 /// from other apps we've built"): Ghost Keyboard's emoji panel (a tab for each group, recent first, a skin tone, a
 /// search by name, keyword or shortcode) as a sheet over the chat, the way the sticker sheet comes up
 /// (lib/ui/sticker_picker.dart). It stays up while emoji are picked, each going into the box where the cursor is; a
-/// press outside it, or Escape, puts it away. The data is lib/emoji_data.dart.
+/// press outside it, or Escape, puts it away. The data is lib/emoji/emoji_data.dart.
 library;
 
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -16,8 +16,7 @@ import 'common.dart' show PopoverBody, showPanel;
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../emoji_data.dart';
+import '../emoji/emoji_data.dart';
 import '../kit/graphite.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';

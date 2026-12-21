@@ -3,7 +3,7 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../analytics/analytics.dart';
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../inbox/people.dart' show Reach;

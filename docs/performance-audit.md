@@ -152,7 +152,7 @@ asking, which notifications need).
 
 ## Looked at and fine
 
-Icon paths are parsed once (`lib/art/svg_path.dart`); token lookups are cached per theme; the conversation list is
+Icon paths are parsed once (`packages/uplink_icons/lib/svg_path.dart`); token lookups are cached per theme; the conversation list is
 lazy and keyed; contact-photo futures are cached; effects, ripple avatars and spinners stop by themselves; glass blur
 is in menus, popovers and call screens, not the everyday screen (and `--dart-define=GHOST_PLAIN=true` turns the kit's
 blur off: an option for the Linux build); game sensing does not run on Linux.

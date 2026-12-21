@@ -8,7 +8,7 @@ import 'package:ghost_messaging/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/ui/fx_cache.dart';
-import 'package:ghost_messaging/ui/name_tags.dart';
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart';
 import 'package:glacier/glacier.dart';
 
 // Matt, 2026-12-04: "any chat where my profile nameplate is rendered is laggy same with the profile border we need to

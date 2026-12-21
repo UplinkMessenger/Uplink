@@ -17,7 +17,7 @@ import 'package:ghost_messaging/ui/cosmetics_picker.dart';
 import 'package:ghost_messaging/ui/shader_cosmetics.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/profile.dart';
-import 'package:ghost_messaging/ui/shop_page.dart' show ShopCta, ShopPage;
+import 'package:ghost_messaging/ui/shop/shop_page.dart' show ShopCta, ShopPage;
 import 'package:ghost_messaging/net/net.dart';
 
 import 'support/list_harness.dart';

@@ -5,7 +5,6 @@ import 'package:glacier/glacier.dart';
 
 import 'app_state.dart';
 import 'art/app_icon.dart';
-import 'art/lucide.g.dart';
 import 'looks.dart';
 import 'sms.dart';
 import 'kit/graphite.dart';

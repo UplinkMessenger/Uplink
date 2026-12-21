@@ -4,7 +4,7 @@ library;
 
 import 'package:uplink_plugin_kit/format.dart';
 
-import '../../art/lucide.g.dart';
+import '../../art/app_icon.dart';
 import '../../platform_info.dart';
 import '../../sms.dart';
 import '../../store_build.dart' show appStoreBuild;

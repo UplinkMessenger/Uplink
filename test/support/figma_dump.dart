@@ -23,9 +23,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/art/icon_wash.dart' show iconWash;
 import 'package:ghost_messaging/looks.dart' show ghostPlatformOverride;
 import 'package:glacier/glacier.dart';
+import 'package:uplink_icons/icon_wash.dart' show iconWash;
 
 /// The folder the dumps go to, or null when nobody asked for them.
 String? get figmaDumpDir => Platform.environment['FIGMA_DUMP'];

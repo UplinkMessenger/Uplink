@@ -150,7 +150,7 @@ rmSync(join(out, 'fallback-fonts'), { recursive: true, force: true });
 const manifestPath = join(out, 'assets', 'FontManifest.json');
 const families = JSON.parse(readFileSync(manifestPath, 'utf8'));
 const emoji = families.filter((f) => f.family.startsWith('Ghost Emoji '));
-if (emoji.length !== 4) fail(`expected the four emoji sets in the font list, found ${emoji.length}: lib/emoji_sets.dart and pubspec.yaml have changed, and lib/web/emoji.dart with this script must follow.`);
+if (emoji.length !== 4) fail(`expected the four emoji sets in the font list, found ${emoji.length}: lib/emoji/emoji_sets.dart and pubspec.yaml have changed, and lib/web/emoji.dart with this script must follow.`);
 for (const f of emoji) {
   for (const font of f.fonts) {
     if (!existsSync(join(out, 'assets', font.asset))) fail(`the build has no ${font.asset}.`);

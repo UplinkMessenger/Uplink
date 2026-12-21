@@ -49,7 +49,6 @@ import '../plugins/pack/pack.dart' show InstalledPlugins, PackNotice, registryId
 import 'market/marketplace_screen.dart';
 import '../art/app_icon.dart';
 import '../art/loading_logo.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../friends/buddies.dart';
 import '../net/circle_fallback.dart';
@@ -59,7 +58,6 @@ import '../sms.dart';
 import '../sounds.dart';
 import 'common.dart';
 import 'new_group.dart';
-import '../art/lucide_more.dart';
 import '../art/plugin_icon.dart';
 import 'call_float.dart' show CallFloatLayer;
 import 'call_mini.dart' show toggleCallMini;
@@ -70,7 +68,7 @@ import '../voice/channels.dart';
 import '../voice/friend_calls.dart';
 import '../voice/open_space.dart' show OpenSpaces;
 import '../voice/voice.dart' show VoiceChannel;
-import 'command_palette.dart';
+import 'command_palette/command_palette.dart';
 import 'compose.dart';
 import 'dialup/dialup.dart';
 import 'contacts.dart';
@@ -80,7 +78,7 @@ import 'nav_bar.dart';
 import 'nav_rail.dart';
 import 'files_space/my_files.dart' show MyFilesScreen, myFilesHere;
 import 'wallet/wallet_home.dart' show WalletHome;
-import 'shop_page.dart' show ShopPage;
+import 'shop/shop_page.dart' show ShopPage;
 import '../account/account.dart' show Account;
 import '../files/drive.dart' show Drive;
 import 'profile.dart' show openProfileEditor;
@@ -93,8 +91,8 @@ import 'settings_panes.dart' show settingsGroupLabel, settingsSections;
 import 'swipe_back.dart';
 import 'notes_screen.dart';
 import '../tldr.dart' show TldrScope;
-import 'tldr_dashboard.dart' show TldrDashboard, TldrPane, TldrSwitch;
-import '../topic_suggestions.dart';
+import 'tldr/tldr_dashboard.dart' show TldrDashboard, TldrPane, TldrSwitch;
+import '../topics/topic_suggestions.dart';
 import '../keys.dart';
 import '../inbox/inbox.dart';
 import '../inbox/workspaces.dart';
@@ -871,7 +869,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   /// Does what [command] is for: asked by its keys ([_key]) and by its row in the command palette
-  /// (lib/ui/command_palette.dart), so the two never differ. False where it did nothing here (no call to mute, nowhere
+  /// (lib/ui/command_palette/command_palette.dart), so the two never differ. False where it did nothing here (no call to mute, nowhere
   /// to go back to), which lets a key go on to whatever else wants it. Push to talk is not done here: it is a key
   /// held, and [_key] keeps it.
   bool runCommand(KeyCommand command) {
@@ -967,7 +965,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// The command palette is up (KeyCommand.quickSwitch).
   bool _switcher = false;
 
-  /// Opens the command palette (lib/ui/command_palette.dart): the conversations, circles and people by name, the
+  /// Opens the command palette (lib/ui/command_palette/command_palette.dart): the conversations, circles and people by name, the
   /// app's places and Settings' pages, and what the app can do, each run from one field. It was the quick switcher
   /// (GMFB-41), and keeps its keys.
   void quickSwitch({ChatSearch? search}) => setState(() {
@@ -2527,7 +2525,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               // (lib/ui/circles/alpha_invite.dart); under a call ringing and a friend's invite, which it gives way to.
               if (!StoreBuild.on) const PositionedDirectional(start: 0, end: 0, top: 0, child: AlphaInviteBanner()),
               const PositionedDirectional(start: 0, end: 0, top: 0, child: CircleInviteBanner()),
-              // The command palette (KeyCommand.quickSwitch; lib/ui/command_palette.dart): it takes no room here and
+              // The command palette (KeyCommand.quickSwitch; lib/ui/command_palette/command_palette.dart): it takes no room here and
               // draws over everything while up. What it lists is made only while it is up.
               PositionedDirectional(
                 start: 0,

@@ -6,7 +6,6 @@ library;
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 
 /// The ways round the app, each with the name, the line and the icon Settings › Developer shows for it.
 enum NavStyle {

@@ -2,12 +2,11 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/cosmetics.dart';
 import 'cosmetics_ui.dart';
-import 'name_tags.dart' show NameTag, nameplateStyle;
+import 'name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import 'nav_bar.dart' show HoverTip;
 
 /// Graphite's shared profile header. A personal photo or equipped banner

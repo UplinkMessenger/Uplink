@@ -7,7 +7,7 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../me/me.dart';
 import 'common.dart' show IconTap;

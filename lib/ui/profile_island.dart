@@ -228,7 +228,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   }
 
   /// Your name, a step after your face: what the island shows while it holds nothing else. On the nameplate you wear
-  /// (lib/ui/name_tags.dart), drawn crisp on the island's own tone, a step clear of its top and foot, and made smaller
+  /// (lib/ui/name_tags/name_tags.dart), drawn crisp on the island's own tone, a step clear of its top and foot, and made smaller
   /// to fit [room], never cut, as it was on the frame the island replaced; plain where you wear none, in your name
   /// effect, and cut short where the foot has no room for all of it.
   ///

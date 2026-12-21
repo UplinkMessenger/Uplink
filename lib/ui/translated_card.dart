@@ -5,10 +5,8 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../art/lucide.g.dart';
-import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide_more.dart';
+import '../app_state.dart';
 import '../backgrounds.dart' show lookCorner, theirBubble, theirRim;
 import '../kit/settings_type.dart';
 import '../plugins/plugin.dart';

@@ -19,13 +19,13 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_icons/svg_path.dart';
 
-import '../me/cosmetics.dart' show CosmeticCatalog;
-import 'crystal_valley.dart';
-import 'fx_cache.dart';
-import 'ion_name.dart' show IonClock;
+import '../../me/cosmetics.dart' show CosmeticCatalog;
+import '../crystal_valley.dart';
+import '../fx_cache.dart';
+import '../ion_name.dart' show IonClock;
 
-import '../art/svg_path.dart';
 
 part 'name_tag_emblems.g.dart';
 part 'name_tag_inline.dart';
@@ -195,7 +195,7 @@ class NameplateStyle {
         trim = PlateTrim.full,
         level = 0;
 
-  /// An inline plate (lib/ui/name_tag_inline.dart): one that sits on the name's own line, the name kept as the app
+  /// An inline plate (lib/ui/name_tags/name_tag_inline.dart): one that sits on the name's own line, the name kept as the app
   /// draws it unless the plate says otherwise. [ink] left out keeps the app's own ink for the name.
   const NameplateStyle.inline({
     required this.id,
@@ -315,7 +315,7 @@ class NameplateStyle {
   /// one; until then a stand-in landscape in the plate's colours.
   final bool badgeArt;
 
-  /// The sculpted piece at the plate's left (lib/ui/name_tag_signature.dart), in place of a medallion.
+  /// The sculpted piece at the plate's left (lib/ui/name_tags/name_tag_signature.dart), in place of a medallion.
   final PlateSig? sig;
 
   /// How much of a signature plate's frame is drawn ([PlateTrim]).

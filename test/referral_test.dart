@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/art/stardust_icon.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/me/locked_souls.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;

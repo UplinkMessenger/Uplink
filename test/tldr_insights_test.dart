@@ -3,8 +3,6 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/tldr.dart';
-import 'package:ghost_messaging/tldr_insights.dart';
-import 'package:ghost_messaging/tldr_layout.dart';
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 
 void main() {

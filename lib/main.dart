@@ -1,4 +1,4 @@
-import 'chat_map_warmup.dart';
+import 'topics/chat_map_warmup.dart';
 import 'ui/username_prompt.dart' show usernamePromptLive;
 import 'api/api.dart';
 import 'api/methods.dart';
@@ -49,7 +49,7 @@ import 'standalone/unreadable.dart';
 import 'desktop/platform.dart' show KeychainUnavailable;
 import 'standalone/wake.dart';
 import 'standalone/welcome.dart';
-import 'emoji_sets.dart';
+import 'emoji/emoji_sets.dart';
 import 'kit/settings_css.dart';
 import 'net/net.dart';
 import 'net/p2p/node_factory.dart';

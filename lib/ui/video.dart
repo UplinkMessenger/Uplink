@@ -7,7 +7,6 @@ import 'media_menu.dart';
 import 'text_attachment.dart' show textAttachmentFile, textFileName;
 import 'skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'common.dart';

@@ -11,7 +11,7 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
-import 'app_state.dart';
+import '../app_state.dart';
 
 @immutable
 class EmojiEntry {

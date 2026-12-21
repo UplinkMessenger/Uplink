@@ -7,11 +7,9 @@ import 'slider_track.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../circles/circles.dart' hide roomHashOf;
 import '../circles/relay_offers.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../net/net.dart';
 import '../platform_info.dart';

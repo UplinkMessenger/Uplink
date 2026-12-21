@@ -9,7 +9,7 @@ import 'interaction_motion.dart';
 
 import 'skeleton.dart' show SkeletonPicture;
 import '../analytics/analytics.dart';
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../files/file_platform.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';

@@ -5,7 +5,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../l10n/words.dart';
 import '../net/circle_fallback.dart';
 import 'common.dart';

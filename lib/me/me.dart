@@ -2028,7 +2028,7 @@ class Me extends ChangeNotifier {
   List<String> get _gifted => _giftedHeard ?? [for (final p in (_app?.choice('me_packs', '') ?? '').split(',')) if (p.isNotEmpty) p];
   List<String>? _giftedHeard;
 
-  /// What this person has bought in the shop (lib/ui/shop_page.dart): `<kind>:<id>` each, as the relay last said.
+  /// What this person has bought in the shop (lib/ui/shop/shop_page.dart): `<kind>:<id>` each, as the relay last said.
   List<String> get owned => _ownedHeard ?? [for (final p in (_app?.choice('me_owned', '') ?? '').split(',')) if (p.isNotEmpty) p];
   List<String>? _ownedHeard;
 

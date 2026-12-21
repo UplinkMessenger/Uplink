@@ -7,7 +7,6 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../kit/settings_type.dart';
 import '../me/me.dart';

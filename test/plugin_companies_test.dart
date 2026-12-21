@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/plugins/codes.dart';
-import 'package:ghost_messaging/art/svg_path.dart';
 import 'package:ghost_messaging/plugins/companies.dart';
 import 'package:ghost_messaging/plugins/company_marks.g.dart';
 import 'package:ghost_messaging/plugins/ui.dart' show BrandFace;
+import 'package:uplink_icons/svg_path.dart';
 
 // Who a sign-in code is from (lib/plugins/companies.dart; Matt, 2026-11-14: "have the codes section try to parse the
 // company that's sending the code and show their company logo as the code profile picture like coinbase discover

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/emoji_data.dart';
+import 'package:ghost_messaging/emoji/emoji_data.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/pictures.dart';
 import 'package:ghost_messaging/sms.dart' show Sms, SmsCalls;

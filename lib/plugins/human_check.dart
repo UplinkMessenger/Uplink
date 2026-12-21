@@ -17,7 +17,7 @@ import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../app_state.dart';
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../inbox/human_check.dart';
 import '../inbox/inbox.dart';
 import '../kit/settings_type.dart';

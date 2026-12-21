@@ -13,8 +13,6 @@ import 'package:glacier/glacier.dart';
 
 import '../settings_hover.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart';
 import '../../market/listing_plugin.dart' show StuckPackPlugin;

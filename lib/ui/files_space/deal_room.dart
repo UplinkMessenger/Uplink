@@ -12,11 +12,9 @@ import 'package:glacier/glacier.dart';
 
 import '../boned.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../files/deal_link.dart';
 import '../../files/files_store.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../me/me.dart';
 import '../../net/hub_carrier.dart' show NetSigner;
 import '../../sms.dart';

@@ -4,10 +4,8 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../voice/soundboard.dart' show Soundboard;
 import '../voice/live_changer.dart';
 import '../voice/voice_changer.dart';

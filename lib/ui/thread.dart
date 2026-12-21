@@ -1,11 +1,11 @@
-import '../chat_map_data.dart';
+import '../topics/topics.dart';
 import 'blocking.dart';
 import '../drop/host.dart';
 import '../drop/screen.dart';
 import '../vault/host.dart';
 import '../vault/vault_screen.dart';
 import 'dart:async';
-import 'command_palette.dart' show ChatSearch;
+import 'command_palette/command_palette.dart' show ChatSearch;
 import 'media_menu.dart';
 import 'conversations.dart' show ConversationsScreen;
 import '../composer_handoff.dart';
@@ -26,9 +26,7 @@ import '../art/app_icon.dart';
 import '../app_state.dart';
 import '../mentions.dart';
 import 'circles/blend_invite.dart' show BlendLinkCard, blendLinkIn, blendLinkLabel, openBlendInvite;
-import '../art/lucide.g.dart';
 import '../art/pixel_emoji.dart';
-import '../art/lucide_more.dart';
 import '../dm_reply.dart';
 import '../notes_to_self.dart';
 import 'flat_line.dart' show FlatQuote, FlatLine, faceOfPicture;
@@ -67,7 +65,6 @@ import 'text_attachment.dart';
 import 'boned.dart';
 import 'common.dart';
 import 'followed_topics.dart';
-import '../followed_topics.dart' show FollowedTopics;
 import 'synced_draft.dart';
 import 'snooze_ui.dart';
 import '../snooze.dart';
@@ -150,7 +147,7 @@ class ThreadScreen extends StatefulWidget implements UsagePage {
 
 /// The friend by username a conversation with [people] is with, where they can be called: one person, a friend. Not a
 /// [group]'s, whose call is its space. The conversation's own buttons ask it, and the command palette for the
-/// conversation open (lib/ui/command_palette.dart).
+/// conversation open (lib/ui/command_palette/command_palette.dart).
 Buddy? callableFriend(List<Person> people, {bool group = false}) {
   if (group || people.length != 1 || !people.first.address.startsWith('@')) return null;
   final name = people.first.address.substring(1).toLowerCase();

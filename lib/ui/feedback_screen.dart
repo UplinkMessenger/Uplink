@@ -10,13 +10,10 @@ import 'package:glacier/glacier.dart';
 
 import 'interaction_motion.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../feedback/feedback_api.dart';
 import '../files/file_kinds.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../net/net.dart';
 import '../net/official_relays.dart' show sharedHubFor, sharedHubHere;

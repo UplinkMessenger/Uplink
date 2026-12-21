@@ -14,8 +14,6 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/locked_souls.dart';
@@ -29,7 +27,7 @@ import 'feedback_screen.dart' show FeedbackButton;
 import 'market/market_forms.dart' show openSettingsMe;
 import 'nav_bar.dart' show HoverTip;
 import 'referral_page.dart' show InviteCodeCard, ReferralPage;
-import 'shop_page.dart' show ShopPage;
+import 'shop/shop_page.dart' show ShopPage;
 import 'special_badges.dart';
 import 'stardust_guide.dart' show showStardustGuide;
 import 'stardust_onchain.dart';

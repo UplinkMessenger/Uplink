@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,7 +21,7 @@ import 'package:ghost_messaging/ui/shell.dart' show AppShell;
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 
-/// The add-me link (GMFB-34: "A uplinkmessenger.com/add/<username> link and QR code that opens a friend request").
+/// The add-me link (GMFB-34: "A `uplinkmessenger.com/add/<username>` link and QR code that opens a friend request").
 class _Friends implements BuddiesPort {
   final asked = <String>[];
   @override

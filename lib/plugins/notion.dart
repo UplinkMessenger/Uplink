@@ -18,7 +18,7 @@ import 'dart:typed_data' show BytesBuilder;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../notion/notion.dart';
 import '../platform_info.dart';

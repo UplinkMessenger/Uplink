@@ -9,7 +9,7 @@ import '../../account/account.dart';
 import '../../app_state.dart';
 import '../../art/loading_logo.dart';
 import '../../kit/settings_type.dart' show pageText;
-import '../../ui/orbit_scene.dart' show OrbitLaunch;
+import '../../ui/orbit/orbit_scene.dart' show OrbitLaunch;
 import '../updates.dart';
 import '../window_size.dart';
 

@@ -4,7 +4,7 @@ import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_type.dart' show pageText;
 import 'package:ghost_messaging/ui/flat_line.dart';
-import 'package:ghost_messaging/ui/name_tags.dart' show NameTag;
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart' show NameTag;
 
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';

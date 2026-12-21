@@ -1,0 +1,52 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ui/name_raster_cache.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('name rasters reuse identical layout and distinguish color, scale and width', () {
+    final cache = NameRasterCache();
+    NameRaster render({Color? lit, double width = double.infinity, double scale = 1}) => cache.of(
+      text: 'Alice',
+      style: const TextStyle(fontSize: 14),
+      maxLines: 1,
+      maxWidth: width,
+      dpr: 1,
+      scaler: TextScaler.linear(scale),
+      lit: lit,
+    );
+
+    final mask = render();
+    expect(render().image, same(mask.image));
+    expect(render(lit: const Color(0xff1188ff)).image, isNot(same(mask.image)));
+    expect(render(scale: 2).size.height, greaterThan(mask.size.height));
+    expect(render(width: 12).size.width, lessThan(mask.size.width));
+    expect(cache.count, 4);
+    cache.clear();
+    expect(cache.count, 0);
+  });
+
+  test('recently painted names survive eviction and evicted images remain usable', () {
+    final cache = NameRasterCache();
+    NameRaster render(int index) => cache.of(
+      text: 'Name $index',
+      style: const TextStyle(fontSize: 12),
+      maxLines: 1,
+      maxWidth: 100,
+      dpr: 1,
+      scaler: TextScaler.noScaling,
+    );
+
+    final first = render(0), second = render(1);
+    for (var i = 2; i < 96; i++) {
+      render(i);
+    }
+    expect(render(0).image, same(first.image));
+    render(96);
+    expect(cache.count, 96);
+    expect(render(0).image, same(first.image));
+    expect(render(1).image, isNot(same(second.image)));
+    expect(second.image.width, greaterThan(0));
+  });
+}

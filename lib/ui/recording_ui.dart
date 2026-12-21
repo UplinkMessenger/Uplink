@@ -12,15 +12,12 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import 'hangout_screen.dart' show SpaceSplit;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../files/file_platform.dart';
 import '../files/files_store.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../voice/channels.dart';
 import '../plugins/record_call.dart';
 import '../plugins/scribe.dart' show ScribePlugin;

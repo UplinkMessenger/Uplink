@@ -5,14 +5,14 @@ library;
 
 import 'dart:convert';
 
-import 'app_state.dart';
-import 'friends/buddies.dart' show Buddies;
-import 'friends/file_card.dart' show FileCard;
-import 'inbox/inbox.dart';
-import 'sms.dart';
-import 'ui/chat_rail.dart' show RailMark;
-import 'voice/channels.dart' show Voice;
-import 'voice/hangout.dart' show HangoutMessage;
+import '../app_state.dart';
+import '../friends/buddies.dart' show Buddies;
+import '../friends/file_card.dart' show FileCard;
+import '../inbox/inbox.dart';
+import '../sms.dart';
+import '../ui/chat_rail.dart' show RailMark;
+import '../voice/channels.dart' show Voice;
+import '../voice/hangout.dart' show HangoutMessage;
 
 abstract final class ChatMapData {
   static String inboxKey(String network, String chat) => 'inbox:$network:$chat';

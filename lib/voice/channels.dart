@@ -725,7 +725,7 @@ class Voice extends ChangeNotifier {
   }
 
   /// [c]'s messages as this device holds them, the oldest first, its threads' replies among them: what the TL;DR
-  /// dashboard reads a day of (lib/tldr.dart) without making a room for a space that has none open.
+  /// dashboard reads a day of (lib/tldr/tldr.dart) without making a room for a space that has none open.
   List<HangoutMessage> messagesIn(VoiceChannel c) => _messagesOf(c);
 
   /// When the newest message in [c]'s chat came, a reply in one of its threads among them: what [unreadIn] counts, so

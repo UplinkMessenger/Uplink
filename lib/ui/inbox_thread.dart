@@ -5,7 +5,7 @@
 /// files, reactions and edits; what is written in its box goes into the thread on the network itself.
 library;
 
-import '../chat_map_data.dart';
+import '../topics/chat_map_data.dart';
 import '../inbox/account_helper.dart';
 import '../inbox/alerts.dart';
 import '../app_seen.dart';

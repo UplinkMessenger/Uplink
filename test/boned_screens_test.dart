@@ -14,7 +14,7 @@ import 'package:ghost_messaging/ui/contacts.dart';
 import 'package:ghost_messaging/ui/profile_card.dart' show FaceToProfile;
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/sticker_picker.dart';
-import 'package:ghost_messaging/ui/tldr_dashboard.dart';
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';

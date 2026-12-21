@@ -8,7 +8,6 @@ import 'package:glacier/glacier.dart';
 
 import '../account/account.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../desktop/platform.dart';
 import '../files/file_platform.dart';
 import '../files/files_store.dart';
@@ -16,7 +15,6 @@ import '../friends/buddies.dart';
 import '../friends/file_card.dart';
 import '../keys.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../net/crypto.dart';
 import '../platform_info.dart';
 import '../sms.dart';

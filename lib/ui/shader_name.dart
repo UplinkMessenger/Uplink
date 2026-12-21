@@ -1,28 +1,16 @@
-/// The gift name effects drawn by GPU shaders (shaders/names/<id>.frag; Matt, 2026-11-30: "come up with 5 new name
-/// effects I can give out to people that show up as locked but can be gifted through the admin panel", chosen from
-/// the "Gift Name Effects" preview page: Prism, Embers, Nebula, Quantum, Ghost Trail and eighteen more).
+/// Gift shaders share a cached alpha mask for each rendered name.
 ///
-/// One widget runs any of them, made to be drawn many times over (a name on every message in a busy chat), as the Ion
-/// Thruster is (lib/ui/ion_name.dart):
-/// - Each effect is one shader, loaded the first time anyone shows it and kept for the app's life.
-/// - The name is drawn once, white, into a picture ([_Masks]), shared by every place the same name shows at the same
-///   size; the shader works out everything else from that picture and the time.
-/// - Every effect runs on the Ion Thruster's one clock ([IonClock], 30 frames a second, only while one is shown), and
-///   each name repaints inside its own [RepaintBoundary].
-/// - Where motion is turned down it stands still. Where the shader can't run (or before it has loaded), the name alone.
-///
-/// The name keeps its own size in the layout; the effect is drawn over a box round it (glows, flames, rays and hearts
-/// reach past the letters), a little over what is beside it, as a flame or a glow would be.
+/// [IonClock] drives visible, animated names. The text remains in the
+/// layout for baseline alignment and accessibility.
 library;
 
-import 'dart:collection';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import 'ion_name.dart' show IonClock;
+import 'name_raster_cache.dart';
 
 /// The shaders, loaded once each, by effect id.
 class _Programs {
@@ -44,50 +32,15 @@ class _Programs {
   }
 }
 
-/// The names drawn white into pictures, kept by text, style, width and pixel ratio, the most recently used [most]. One
-/// that falls out is not disposed: a name still on screen may be drawing it, and it is freed once nothing holds it.
-class _Masks {
-  static final _kept = LinkedHashMap<String, ({ui.Image image, Size size})>();
-  static const most = 96;
-
-  static ({ui.Image image, Size size}) of({required String text, required TextStyle style, required int maxLines, required double maxWidth, required double dpr, required TextScaler scaler}) {
-    final key = '$text|${style.fontSize}|${style.fontWeight}|${style.fontFamily}|${style.letterSpacing}|${maxWidth.floor()}|$maxLines|$dpr|${scaler.scale(10)}';
-    final had = _kept.remove(key);
-    if (had != null) return _kept[key] = had;
-    final tp = TextPainter(
-      text: TextSpan(text: text, style: style.copyWith(color: const Color(0xFFFFFFFF), foreground: null, background: null, shadows: const [])),
-      maxLines: maxLines,
-      ellipsis: '…',
-      textDirection: TextDirection.ltr,
-      textScaler: scaler,
-    )..layout(maxWidth: maxWidth.isFinite ? math.max(0, maxWidth) : double.infinity);
-    final size = Size(tp.width, tp.height);
-    final rec = ui.PictureRecorder();
-    final c = Canvas(rec)..scale(dpr);
-    tp.paint(c, Offset.zero);
-    final image = rec.endRecording().toImageSync(math.max(1, (size.width * dpr).ceil()), math.max(1, (size.height * dpr).ceil()));
-    tp.dispose();
-    final made = (image: image, size: size);
-    _kept[key] = made;
-    while (_kept.length > most) {
-      _kept.remove(_kept.keys.first);
-    }
-    return made;
-  }
-
-  @visibleForTesting
-  static int get count => _kept.length;
-  @visibleForTesting
-  static void clear() => _kept.clear();
-}
+final _masks = NameRasterCache();
 
 /// For a test: how many names are kept drawn, and forgetting them.
 @visibleForTesting
-int shaderMasksKept() => _Masks.count;
+int shaderMasksKept() => _masks.count;
 @visibleForTesting
-void shaderMasksClear() => _Masks.clear();
+void shaderMasksClear() => _masks.clear();
 
-/// [text] in [style] with the gift name effect [effect] (an id: shaders/names/<effect>.frag). As big as the text in the
+/// [text] in [style] with the gift name effect [effect] (an id: `shaders/names/<effect>.frag`). As big as the text in the
 /// layout, read as the text by a screen reader; the effect is drawn over it and round it.
 class ShaderNameText extends StatefulWidget {
   const ShaderNameText(this.text, {super.key, required this.effect, required this.style, this.maxLines = 1});
@@ -218,7 +171,7 @@ class _ShaderNamePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final fs = scaler.scale(style.fontSize ?? 14);
-    final name = _Masks.of(text: text, style: style, maxLines: maxLines, maxWidth: size.width, dpr: dpr, scaler: scaler);
+    final name = _masks.of(text: text, style: style, maxLines: maxLines, maxWidth: size.width, dpr: dpr, scaler: scaler);
     final top = (size.height - name.size.height) / 2;
     final s = shader;
     if (s == null) {

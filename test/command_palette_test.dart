@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart' show FilesStore, SpaceFile;
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
@@ -22,7 +21,7 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
-import 'package:ghost_messaging/ui/command_palette.dart';
+import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
 import 'package:ghost_messaging/ui/compose.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
@@ -40,7 +39,7 @@ import 'package:glacier/glacier.dart';
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart' show SpaceHarness;
 
-// The command palette (lib/ui/command_palette.dart; Matt, 2026-12-11: "I think adding the command pallete is good
+// The command palette (lib/ui/command_palette/command_palette.dart; Matt, 2026-12-11: "I think adding the command pallete is good
 // either way"): the quick switcher's field, grown to go anywhere in the app and run what the app can do. What it
 // lists with nothing typed and with something typed, that each kind of row does what the app's own row, button or key
 // for it does, and that the rows a device or a moment has no use for are not there.

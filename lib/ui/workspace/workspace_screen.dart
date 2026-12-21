@@ -6,7 +6,7 @@
 /// make one, the people, search, sign the workspace out.
 library;
 
-import '../../chat_map_warmup.dart';
+import '../../topics/chat_map_warmup.dart';
 import '../sidebar_typing.dart';
 import 'dart:async';
 import 'dart:io';
@@ -22,8 +22,6 @@ import '../../plugins/workspace_collections.dart';
 import 'workspace_collections.dart';
 import '../../art/app_icon.dart';
 import '../../analytics/analytics.dart' show UsagePage;
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/semantic_colors.dart';
 import '../../inbox/account_helper.dart';
 import '../../inbox/discord_voice.dart' show DiscordVoiceChannel;

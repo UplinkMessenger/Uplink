@@ -5,14 +5,11 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../desktop/ui/qr.dart';
 import '../friends/add_link.dart';
 import '../friends/buddies.dart';
 import '../friends/pending_add_link.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../net/net.dart';
 import '../net/relay_choice.dart';

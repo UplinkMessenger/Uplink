@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide_more.dart';
 import '../me/verified_numbers.dart';
 import 'special_badges.dart';
 import 'nav_bar.dart' show HoverTip;

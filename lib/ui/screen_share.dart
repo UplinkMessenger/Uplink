@@ -19,8 +19,6 @@ import 'slider_track.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../desktop/platform.dart' show MacPlatform;
 import '../inbox/discord_voice.dart' show DiscordVoiceRoute, isDiscordVoice;
 import '../kit/settings_type.dart';

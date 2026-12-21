@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../desktop/platform.dart' show MacPlatform;
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';

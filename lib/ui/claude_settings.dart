@@ -16,8 +16,6 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../circles/claude.dart' show ClaudeError, ClaudeHost;
 import '../claude/assistant.dart';
 import '../claude/claude_dm.dart';
@@ -28,7 +26,6 @@ import '../claude/claude_runner.dart';
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../platform_info.dart';
 import '../plugins/settings.dart' show pluginPagesGroup;

@@ -184,13 +184,13 @@ class Api {
   Future<Map<String, Object?>> answer(Map<String, Object?> request, {required String via}) async {
     final id = request['id'];
     final name = request['method'];
-    if (name is! String) return {if (id != null) 'id': id, 'ok': false, 'error': const ApiError('bad_params', '"method" is needed').toJson()};
+    if (name is! String) return {'id': ?id, 'ok': false, 'error': const ApiError('bad_params', '"method" is needed').toJson()};
     final params = request['params'];
     try {
       final result = await call(name, params is Map ? params.cast<String, Object?>() : const {}, via: via);
-      return {if (id != null) 'id': id, 'ok': true, 'result': jsonSafe(result)};
+      return {'id': ?id, 'ok': true, 'result': jsonSafe(result)};
     } on ApiError catch (e) {
-      return {if (id != null) 'id': id, 'ok': false, 'error': e.toJson()};
+      return {'id': ?id, 'ok': false, 'error': e.toJson()};
     }
   }
 }

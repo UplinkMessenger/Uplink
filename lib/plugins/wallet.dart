@@ -16,8 +16,7 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
+import '../art/app_icon.dart';
 import '../ui/wallet/wallet_screen.dart';
 
 class WalletPlugin extends UplinkPlugin {

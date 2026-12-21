@@ -23,7 +23,7 @@ import 'skeleton.dart' show SkeletonPicture;
 import 'cosmetics_ui.dart' show NameEffectText;
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'dialup/parts.dart' show DialupFace;
-import 'name_tags.dart' show NameTag, nameplateStyle;
+import 'name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import 'plugin_note_card.dart' show NoteWords;
 import 'photo_stack.dart';
 import 'reaction_stickers.dart' show ReactionChips, ReactionLoaders;
@@ -77,7 +77,7 @@ class FlatLine extends StatelessWidget {
   /// The name effect its sender wears (lib/me/cosmetics.dart), drawn in the name's letters; none where empty.
   final String nameEffect;
 
-  /// The nameplate its sender wears (lib/ui/name_tags.dart), drawn behind the name in place of its name effect, as in
+  /// The nameplate its sender wears (lib/ui/name_tags/name_tags.dart), drawn behind the name in place of its name effect, as in
   /// the members list (Matt, 2026-12-02: "The plate should also show in spaces chats"); none where empty or unknown.
   final String nameplate;
 

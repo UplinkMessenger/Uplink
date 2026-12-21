@@ -1,4 +1,4 @@
-import '../chat_map_warmup.dart';
+import '../topics/chat_map_warmup.dart';
 import '../ui/username_prompt.dart' show usernamePromptLive;
 import 'links.dart';
 import 'dart:async';
@@ -87,7 +87,7 @@ import '../standalone/welcome.dart';
 import '../ui/account_screens.dart' show RestartScreen, SignInScreen;
 import '../ui/common.dart' show RightClick, push, toast, Choice, showChoices;
 import '../ui/sync_watch.dart' show ColdSyncWatch;
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../inbox/workspaces.dart' show InboxWorkspaces;
 import '../net/kept_files.dart' show keptDir;
 import 'review_sync.dart';

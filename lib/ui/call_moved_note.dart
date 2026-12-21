@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide_more.dart';
 import '../voice/channels.dart';
 import 'common.dart';
 import '../l10n/words.dart';

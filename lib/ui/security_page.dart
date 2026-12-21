@@ -14,10 +14,8 @@ import 'package:glacier/glacier.dart';
 
 import '../app_lock/app_lock.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../net/net.dart' show Net;
 import '../net/tunnel/tor_state.dart';

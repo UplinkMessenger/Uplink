@@ -4,12 +4,10 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../friends/groups.dart';
 import '../kit/settings_kit.dart';
 import '../kit/semantic_colors.dart';
-import '../kit/settings_type.dart';
 import '../net/carrier.dart';
 import '../net/hub_link.dart';
 import '../net/lan/lan_carrier.dart';

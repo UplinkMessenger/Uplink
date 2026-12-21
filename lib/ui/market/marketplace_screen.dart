@@ -11,7 +11,6 @@ import 'package:glacier/glacier.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
 import '../../market/market_state.dart';
 import '../../market/market_api.dart';

@@ -16,9 +16,7 @@ import 'package:glacier/glacier.dart';
 
 import '../boned.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_api.dart';
 import '../../net/net.dart' show Net;
 import '../../wallet/wallet.dart';

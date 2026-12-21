@@ -25,12 +25,9 @@ import '../app_state.dart';
 import '../me/me.dart' show Me;
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../backgrounds.dart';
 import '../effects.dart';
-import '../emoticons.dart';
-import '../emoji_sets.dart';
+import '../emoji/emoji.dart';
 import '../ai/qwen.dart';
 import '../ai/summary_language.dart';
 import '../ai/summary_pacer.dart';
@@ -41,7 +38,6 @@ import '../kit/settings_kit.dart';
 import '../plugins/catalog.dart';
 import '../plugins/registry.dart' show PluginRegistry, AppStore;
 import '../plugins/settings.dart';
-import '../kit/settings_type.dart';
 import '../custom_css.dart';
 import '../custom_theme.dart';
 import '../looks.dart';
@@ -1117,7 +1113,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
         hint: app.enterSends ? const Tr('Shift + Enter starts a new line.') : const Tr('Enter starts a new line.'),
         control: GlacierSwitch(checked: app.enterSends, onCheckedChange: (v) => app.setFlag('enter_sends', v), ariaLabel: 'Enter sends'),
       ),
-      // GMFB-128 (tintin): ":D" and the like become emoji as they are typed (lib/emoticons.dart). On unless switched off.
+      // GMFB-128 (tintin): ":D" and the like become emoji as they are typed (lib/emoji/emoticons.dart). On unless switched off.
       SettingRow(
         label: 'Faces to emoji',
         control: GlacierSwitch(key: const ValueKey('emoticons'), checked: app.flag(Emoticons.key, fallback: true), onCheckedChange: (v) => app.setFlag(Emoticons.key, v), ariaLabel: 'Faces to emoji'),

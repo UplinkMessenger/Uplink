@@ -16,7 +16,7 @@ library;
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import 'codes.dart';
 import 'ui.dart';
 

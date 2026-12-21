@@ -7,7 +7,7 @@ import 'package:ghost_messaging/ai/summary_language.dart';
 import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/ai/tldr_cache.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/chat_map_store.dart';
+import 'package:ghost_messaging/topics/chat_map_store.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/sms.dart';

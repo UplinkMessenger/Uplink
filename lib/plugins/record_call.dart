@@ -28,7 +28,7 @@ import 'dart:io';
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart';
 import '../net/file_seal.dart';

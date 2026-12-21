@@ -52,10 +52,7 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../chat_topics.dart';
-import '../chat_map_data.dart';
-import '../chat_map_store.dart';
+import '../topics/topics.dart';
 import '../kit/settings_type.dart' show pageText;
 import '../l10n/words.dart';
 import '../summaries.dart';

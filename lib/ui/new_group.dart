@@ -3,7 +3,6 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../friends/friends.dart';
 import '../friends/groups.dart';
 import '../kit/settings_type.dart';

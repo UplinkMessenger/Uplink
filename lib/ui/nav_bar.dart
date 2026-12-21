@@ -8,8 +8,7 @@ import 'package:glacier/glacier.dart';
 import '../kit/graphite.dart';
 import '../art/app_icon.dart';
 import '../kit/semantic_colors.dart';
-import '../kit/settings_kit.dart' show settingsHue;
-import '../kit/settings_type.dart';
+import '../kit/settings_kit.dart';
 import 'dialup/dialup.dart';
 
 /// One place the navigation pill goes to: one ring.

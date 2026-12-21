@@ -12,7 +12,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../art/stardust_icon.dart';
+import '../../art/app_icon.dart';
 import '../../wallet/chains.dart';
 import '../boned.dart' show BoneWhole;
 
