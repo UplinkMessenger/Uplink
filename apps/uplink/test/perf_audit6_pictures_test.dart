@@ -550,6 +550,7 @@ void main() {
         await tester.pump();
       }
       _perf('lens-images4', 'face builder runs when 30 other people\'s pictures arrive under 40 mounted faces', builds, 'builds');
+      expect(builds, 0, reason: 'none of the 40 has a new picture (1,200 before)');
 
       // One of the 40's own picture comes: that face has it.
       builds = 0;
@@ -557,6 +558,7 @@ void main() {
       ProfilePictures.instance.keep('a0', picture);
       await tester.pump();
       _perf('lens-images4', 'face builder runs when the picture of one of the 40 arrives', builds, 'builds');
+      expect(builds, 1, reason: 'that face alone (40 before)');
       expect(given['a0'], picture, reason: 'their face is given their picture');
       expect(find.descendant(of: find.byKey(const ValueKey('face-a0')), matching: find.byType(ColoredBox)), findsOneWidget);
       expect(given['a1'], isNull);
@@ -594,6 +596,7 @@ void main() {
         await tester.pump();
       }
       _perf('lens-images4', 'face builder runs for 10 friends\' notices with no picture changed, under 40 mounted faces', builds, 'builds');
+      expect(builds, 0, reason: 'no face has a new picture (400 before)');
 
       // Her picture changes in the list: her face follows.
       final newer = _weight(400, 8);
@@ -603,6 +606,7 @@ void main() {
       buddies.notifyListeners();
       await tester.pump();
       _perf('lens-images4', 'face builder runs when one friend\'s picture changes, under 40 mounted faces', builds, 'builds');
+      expect(builds, 1, reason: 'her face alone (40 before)');
       expect(given['a3'], newer);
       // No longer a friend: no picture of theirs.
       buddies.all = [];
@@ -629,6 +633,7 @@ void main() {
       Me.instance.setPicture(ProfilePicture(sharp: mine, small: mine));
       await tester.pump();
       _perf('lens-images4', 'face builder runs when this person\'s own picture changes, under 40 mounted faces', builds, 'builds');
+      expect(builds, 1, reason: 'their own face alone (40 before)');
       expect(given[room.me], mine, reason: 'their own face has the new picture');
       builds = 0;
       for (var i = 0; i < 10; i++) {
@@ -636,6 +641,7 @@ void main() {
         await tester.pump();
       }
       _perf('lens-images4', 'face builder runs for 10 notices from this person\'s profile with the picture unchanged', builds, 'builds');
+      expect(builds, 0, reason: 'no face has a new picture (400 before)');
       Me.instance.setPicture(null);
       await tester.pump();
       expect(given[room.me], '', reason: 'taken away, their face is without it');
