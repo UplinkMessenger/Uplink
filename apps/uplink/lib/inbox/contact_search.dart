@@ -13,12 +13,17 @@ import 'workspaces.dart';
 /// Each source can answer independently, including when the phone is offline.
 class ContactSearch extends ChangeNotifier {
   ContactSearch() {
-    _sources.addListener(_changed);
+    _inbox.addListener(_changed);
+    _friends.addListener(_friendsChanged);
     _accounts = _linked();
+    _hadPhone = hasPhone;
     _search();
   }
 
-  final _sources = Listenable.merge([Inbox.instance.changes, Friends.instance, Buddies.instance]);
+  // Told apart: a friend's change always shows here, while most of what a network says (someone typing, a receipt,
+  // a message) changes nobody in the list.
+  final _inbox = Inbox.instance.changes;
+  final _friends = Listenable.merge([Friends.instance, Buddies.instance]);
   List<InboxNetwork> get networks => Inbox.instance.ready;
   bool get hasPhone => !Sms.browser && Sms.texts;
   bool get showFilters => networks.isNotEmpty || Friends.instance.friends.isNotEmpty || Buddies.instance.friends.isNotEmpty;
@@ -44,6 +49,23 @@ class ContactSearch extends ChangeNotifier {
   @visibleForTesting
   static int gathered = 0;
 
+  /// [people] as last put together, until something it is made from changes: null says to make it again. Whatever
+  /// sets it null tells the listeners too.
+  List<Someone>? _people;
+
+  /// The linked accounts [_people] was made for ([_linked]), so a page drawn again for a reason of its own still sees
+  /// a block or a sign-out that nobody told of.
+  List<(InboxNetwork, String?, String, int)>? _peopleFor;
+  late bool _hadPhone;
+
+  void _friendsChanged() {
+    _people = null;
+    _changed();
+  }
+
+  /// A network said something. The page is drawn again only where that changed who is listed or how: the accounts
+  /// linked, or someone in a network's [InboxNetwork.directory]. The directory is still read at each telling, which is
+  /// little next to putting the list together and drawing the page.
   void _changed() {
     final now = _linked();
     final removed = filter != 'all' && (!showFilters || !{'friends', if (hasPhone) 'phone', for (final n in networks) n.id}.contains(filter));
@@ -52,8 +74,40 @@ class ContactSearch extends ChangeNotifier {
       _local.clear();
       if (removed) filter = 'all';
       _search();
+    } else if (_people != null) {
+      for (final n in networks) {
+        final had = _local[n];
+        if (had?.$1 == n.stamp) continue;
+        final there = n.directory;
+        // Left as it was read before where it differs: [people] reads it again as it makes the list.
+        if (had == null || !_sameContacts(had.$2, there)) {
+          _people = null;
+          break;
+        }
+        _local[n] = (n.stamp, there);
+      }
     }
-    notifyListeners();
+    // The Phone filter is offered by this, which no listener tells of.
+    if (_hadPhone != hasPhone) {
+      _hadPhone = hasPhone;
+      _people = null;
+    }
+    if (_people == null) notifyListeners();
+  }
+
+  /// Whether two readings of a network's people list the same people, in the same order, each as they were: every
+  /// field of [InboxContact], which has no == of its own.
+  static bool _sameContacts(List<InboxContact> a, List<InboxContact> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i], y = b[i];
+      if (identical(x, y)) continue;
+      if (x.network != y.network || x.id != y.id || x.name != y.name || x.number != y.number || x.avatar != y.avatar ||
+          x.handle != y.handle || x.workspace != y.workspace || x.workspaceName != y.workspaceName || x.fromLookup != y.fromLookup) {
+        return false;
+      }
+    }
+    return true;
   }
 
   void type(String value) {
@@ -78,6 +132,7 @@ class ContactSearch extends ChangeNotifier {
   void _search({bool debounce = false}) {
     final generation = ++_generation;
     _timer?.cancel();
+    _people = null;
     failed.clear();
     _hits.clear();
     _phone = const [];
@@ -91,7 +146,10 @@ class ContactSearch extends ChangeNotifier {
     Future<void> read<T>(String source, Future<T> Function() fetch, void Function(T) take) async {
       try {
         final result = await fetch().timeout(const Duration(seconds: 8));
-        if (generation == _generation) take(result);
+        if (generation == _generation) {
+          take(result);
+          _people = null;
+        }
       } catch (_) {
         if (generation == _generation) failed.add(source);
       } finally {
@@ -125,6 +183,8 @@ class ContactSearch extends ChangeNotifier {
   /// when the search matched a different alias. A phone search can also find
   /// contacts outside the initial list of frequently used numbers.
   List<Someone> get people {
+    final had = _people, linked = _linked();
+    if (had != null && listEquals(linked, _peopleFor)) return had;
     final book = <(String?, String?), Map<String, String?>>{
       for (final c in [..._recent, ..._phone]) (c['address'], c['name']): c,
     };
@@ -176,14 +236,16 @@ class ContactSearch extends ChangeNotifier {
       }
       return s.reaches.any((r) => r.kind == filter && r.contact != null && contactAnswers(r.contact!, query));
     }
-    return friendsFirst(narrowed(people, filter).where(matches).toList());
+    _peopleFor = linked;
+    return _people = friendsFirst(narrowed(people, filter).where(matches).toList());
   }
 
   @override
   void dispose() {
     _generation++;
     _timer?.cancel();
-    _sources.removeListener(_changed);
+    _inbox.removeListener(_changed);
+    _friends.removeListener(_friendsChanged);
     super.dispose();
   }
 }

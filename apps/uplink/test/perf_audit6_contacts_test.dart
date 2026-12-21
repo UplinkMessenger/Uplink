@@ -92,6 +92,8 @@ void main() {
       _perf('convlist6', 'times the Contacts page is told to draw again, for 50 network events that change nobody', told, 'notifications');
       _perf('convlist6', 'times the whole list is put together again (merge, keys, sort), for the same 50 events', ContactSearch.gathered, 'gathers');
       _perf('convlist6', 'times the network\'s people are walked to see whether they changed, for the same 50 events', net.walks, 'walks');
+      expect(told, 0, reason: 'nobody changed: nothing to draw');
+      expect(ContactSearch.gathered, 0, reason: 'nobody changed: the list as it was');
       expect(net.walks, 50, reason: 'the network is still asked who is there, once an event');
       expect([for (final s in search.people) s.name], before);
     });
@@ -140,6 +142,17 @@ void main() {
 
       // A chat that became a group is no longer someone to write to.
       expect(after(() => net.held[0] = InboxChat(network: 'fake', id: net.held[0].id, title: net.held[0].title, date: net.held[0].date, group: true)), (1, 1));
+      expect(search.people, hasLength(249));
+
+      // Nothing at all: as it was, however often it is read.
+      final same = search.people;
+      expect(after(() {}), (0, 0));
+      expect(identical(search.people, same), isTrue);
+
+      // A page drawn again for a reason of its own still sees a network gone that told nobody.
+      net.online = false;
+      expect(search.people, hasLength(200));
+      net.online = true;
       expect(search.people, hasLength(249));
     });
 
@@ -229,6 +242,7 @@ void main() {
       }
       _perf('convlist6', 'widgets built again on the Contacts page, for 50 network events that change nobody', built, 'widget builds');
       _perf('convlist6', 'of those, contact rows built again', rows, 'row builds');
+      expect(built, 0, reason: 'nobody changed: nothing drawn again');
 
       // A new name is on the page at the next frame.
       net.held[0] = _chat(0, title: 'Aaron Renamed');
