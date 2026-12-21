@@ -42,7 +42,9 @@ class FlatLine extends StatelessWidget {
     this.nameEffect = '',
     this.nameplate = '',
     this.badge,
+    this.badgeFlex = 0,
     this.mentionsMe = false,
+    this.accentTint,
     this.onMenu,
     this.onPerson,
     this.onPersonMenu,
@@ -82,9 +84,16 @@ class FlatLine extends StatelessWidget {
   /// A mark after the name, at a size that stands on the name's line.
   final Widget Function(double size)? badge;
 
+  /// Fixed labels keep their natural width. A badge with flexible text can
+  /// share the remaining space with the name and timestamp.
+  final int badgeFlex;
+
   /// Someone else's message that mentions you: on a wash of the accent with a bar of it at its edge, as Slack and Discord
   /// mark one.
   final bool mentionsMe;
+
+  /// Optional subtle accent tint/bar (used for delegated agent messages when not already highlighted by [mentionsMe]).
+  final Color? accentTint;
 
   /// Pressed and held, or pressed with a mouse's other button.
   final VoidCallback? onMenu;
@@ -154,10 +163,14 @@ class FlatLine extends StatelessWidget {
       onSecondaryTap: onMenu,
       child: Container(
         // The bar on the side the face and the words are: the right where the app is drawn right to left.
-        decoration: mentionsMe ? BoxDecoration(color: t.color('app-accent').withValues(alpha: 0.10), border: BorderDirectional(start: BorderSide(color: t.color('app-accent'), width: 3))) : null,
+        decoration: mentionsMe
+            ? BoxDecoration(color: t.color('app-accent').withValues(alpha: 0.10), border: BorderDirectional(start: BorderSide(color: t.color('app-accent'), width: 3)))
+            : accentTint != null
+                ? BoxDecoration(color: accentTint!.withValues(alpha: 0.05), border: BorderDirectional(start: BorderSide(color: accentTint!.withValues(alpha: 0.55), width: 2.5)))
+                : null,
         // The gap above a run's first message is outside the wash, so a mention's is as tight above as below.
-        margin: EdgeInsets.only(top: first && mentionsMe ? t.space(2) : 0),
-        padding: mentionsMe
+        margin: EdgeInsets.only(top: first && (mentionsMe || accentTint != null) ? t.space(2) : 0),
+        padding: mentionsMe || accentTint != null
             ? EdgeInsetsDirectional.fromSTEB(t.space(1), first ? t.space(1) : 2, t.space(1), first ? t.space(1) : 2)
             : EdgeInsetsDirectional.only(top: first ? (t.graphite ? t.space(5) : t.space(3)) : 2, start: t.space(1), end: t.space(1)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -180,7 +193,7 @@ class FlatLine extends StatelessWidget {
                             : NameEffectText(name, key: const ValueKey('flat-line-name'), id: nameEffect, style: pageText(t, authorSize, weight: 'semibold', color: nameInk ?? t.color('app-ink')))),
                       ),
                       // A little larger than the 15 it was, its middle where it was against the name.
-                      if (badge != null) Baseline(baseline: 20, baselineType: TextBaseline.alphabetic, child: badge!(19)),
+                      if (badge != null) Flexible(flex: badgeFlex, child: Baseline(baseline: 20, baselineType: TextBaseline.alphabetic, child: badge!(19))),
                       SizedBox(width: t.space(2)),
                       // Cut short rather than past the line's end where the pane is narrow (the members beside it).
                       Flexible(child: Text(messageWhen(at), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.6875rem') : t.fontSize('xs'), color: t.color('app-ink-3')))),

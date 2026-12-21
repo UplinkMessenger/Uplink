@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData, HardwareKe
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../agents/agent.dart' show SpaceAgentMode;
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../art/plugin_icon.dart';
@@ -37,6 +38,7 @@ import '../files_space/files_screen.dart' show askFileWords;
 import '../../voice/channels.dart';
 import '../../voice/voice.dart' show SpaceKind;
 import '../common.dart';
+import '../common/agent_badge.dart' show spaceAgentModeIcon;
 import '../dialup/bevel.dart';
 import '../shell.dart';
 import 'arrange_spaces.dart';
@@ -827,6 +829,7 @@ class _SectionBody extends StatelessWidget {
                 // Shared with another circle, or only opened to it so far (lib/circles/blend.dart isBlended).
                 if (s.isBlended) 'Blend'.t else if (s.isBlend) 'Open to blend'.t,
                 if (s.adminsOnly) 'Admins only'.t else if (readOnlyOf(s)) 'Read only'.t,
+                if (s.agentMode != SpaceAgentMode.mixed) s.agentMode.label,
                 if (m.overrides[s.seed] case final per?) _count(per.length, 'role changed', 'roles changed'),
               ].join(' · ')),
               value: s.adminsOnly || readOnlyOf(s) ? const AppIcon(Lucide.lock, size: 15) : null,
@@ -1206,7 +1209,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
               ),
             ],
             gap,
-            PaneSection(key: const ValueKey('space-settings-chat'), title: 'Chat', children: [rows.slow, ?rows.readOnly]),
+            PaneSection(key: const ValueKey('space-settings-chat'), title: 'Chat', children: [rows.slow, ?rows.agentMode, ?rows.readOnly]),
             if (rows.web.isNotEmpty) ...[
               gap,
               PaneSection(
@@ -1243,7 +1246,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
 /// The rows that say what a space is and how it behaves, each where it fits the space's kind (null where it doesn't):
 /// its name, kind and heading; slow mode and read-only for its chat; and Admins only for its call. The circle's settings
 /// list them together on a space's page; a space's own settings (SpaceSettingsPage) group them by what they're for.
-({Widget name, Widget kind, Widget heading, Widget slow, Widget? readOnly, Widget? adminsOnly, List<Widget> web}) _spaceRows(BuildContext context, Circle c, CircleSpace s) {
+({Widget name, Widget kind, Widget heading, Widget slow, Widget? agentMode, Widget? readOnly, Widget? adminsOnly, List<Widget> web}) _spaceRows(BuildContext context, Circle c, CircleSpace s) {
   final circles = Circles.instance;
   final m = c.manifest;
   final edit = circles.can(c, CirclePerm.spaces);
@@ -1286,8 +1289,32 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
                   ])
               : null,
         ),
+    agentMode: (s.isBlend || s.kind == SpaceKind.files)
+        ? null
+        : SettingRow(
+            key: const ValueKey('space-agent-mode'),
+            icon: AppIcon(spaceAgentModeIcon(s.agentMode), size: 18),
+            label: 'Participants',
+            hint: Text(s.agentMode.hint),
+            value: Text(s.agentMode.label),
+            onPress: edit
+                ? () => showChoices(context, title: 'Who can post in ${s.name}?', choices: [
+                      for (final mode in SpaceAgentMode.values)
+                        if (mode != SpaceAgentMode.agents || m.systemSpace != s.seed)
+                          Choice(
+                            mode.label,
+                            mode == s.agentMode ? Lucide.check : spaceAgentModeIcon(mode),
+                            () async {
+                              final ok = await circles.setAgentMode(circles.bySeed(c.seed) ?? c, s.seed, mode);
+                              if (!ok && context.mounted) toast(context, 'Couldn\'t change ${s.name}', tone: GlacierToastTone.danger);
+                            },
+                            hint: mode.hint,
+                          ),
+                    ])
+                : null,
+          ),
         // Only the owner and admins write here; the relay holds everyone else to it too (lib/circles/welcome.dart).
-    readOnly: !(s.kind != SpaceKind.files && !s.isBlend)
+    readOnly: !(s.kind != SpaceKind.files && !s.isBlend && s.agentMode != SpaceAgentMode.agents)
         ? null
         :
           SettingRow(
@@ -1414,6 +1441,7 @@ class _SpacePermissionsState extends State<_SpacePermissions> {
         rows.kind,
         rows.heading,
         rows.slow,
+        ?rows.agentMode,
         ?rows.readOnly,
         ?rows.adminsOnly,
         ...rows.web,

@@ -238,9 +238,10 @@ class CircleBlends {
   }
 
   /// Makes [seed], a space of [c], a blend: its first key, said in its room. Whoever may manage [c]'s spaces.
+  /// Exclusive `human` or `agents` spaces must be changed to `mixed` before becoming a multi-circle blend.
   Future<bool> enable(Circle c, String seed) async {
     final s = c.space(seed);
-    if (s == null || s.isBlend || !_c.can(c, CirclePerm.spaces)) return false;
+    if (s == null || s.isBlend || s.agentMode != SpaceAgentMode.mixed || !_c.can(c, CirclePerm.spaces)) return false;
     if (!await _setSpace(c, seed, (s) => s.withBlendHost(BlendHost.fresh()))) return false;
     await _queued();
     return true;
