@@ -16,8 +16,8 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-// As tool/release/deploy-site.mjs names them (HELPERS, MAC_THIN): the two must agree.
-const PATHS = ['/helpers/*', '/ghost-messaging-mac-arm64.zip', '/ghost-messaging-mac-arm64.dmg', '/ghost-messaging-mac-x64.zip', '/ghost-messaging-mac-x64.dmg'];
+// As tool/release/deploy-site.mjs names them (HELPERS, CHUNKS, MAC_THIN): the two must agree.
+const PATHS = ['/helpers/*', '/chunks/*', '/ghost-messaging-mac-arm64.zip', '/ghost-messaging-mac-arm64.dmg', '/ghost-messaging-mac-x64.zip', '/ghost-messaging-mac-x64.dmg'];
 const RELEASE = '/opt/ghost-sms-release';
 // Asked on the box itself after the change, by name: the page, a release file, and a file under /helpers/. The site's
 // name, and the backend's, which is where a copy of the app asks for a helper (lib/site.dart's backendUrl).
@@ -31,9 +31,9 @@ const fail = (message) => {
 const REMOTE = String.raw`set -e
 SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
 CF=/etc/caddy/Caddyfile
-# The helpers' folder, and a line in it to ask for: a file there is named by its own SHA-256 and never changed.
-$SUDO mkdir -p ${RELEASE}/helpers
-$SUDO chmod 755 ${RELEASE} ${RELEASE}/helpers
+# The helpers' and chunk maps' folders: files there are named by SHA-256 and never mutated in place.
+$SUDO mkdir -p ${RELEASE}/helpers ${RELEASE}/chunks
+$SUDO chmod 755 ${RELEASE} ${RELEASE}/helpers ${RELEASE}/chunks
 echo "Uplink's helpers for other networks, each in a folder named by its SHA-256 (tool/release/release-helpers.mjs)." | $SUDO tee ${RELEASE}/helpers/README.txt >/dev/null
 $SUDO chmod 644 ${RELEASE}/helpers/README.txt
 $SUDO awk -v add='${PATHS.join(' ')}' '

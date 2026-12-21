@@ -59,6 +59,7 @@ import { verifyReleaseSource } from '../lib/release_source.mjs';
 import { requireNotes } from '../lib/notes.mjs';
 import { requireGuards } from '../lib/guards.mjs';
 import { macFetches, readPins, sourceVersion, staleFor } from '../lib/helper_pins.mjs';
+import { remoteInstallChunkMaps, writeChunkMap } from '../lib/update_chunks.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 // The site's address since 2026-11-15 (tool/release/deploy-site.mjs); /opt/ghost-sms-* keep their names on the box.
@@ -414,11 +415,13 @@ if (spawnSync('unzip', ['-Z1', zip], { encoding: 'utf8', maxBuffer: 64 * 1048576
 const zip = join(OUT, ZIP);
 zipApp(app, zip);
 const bytes = readFileSync(zip);
+const zipChunks = writeChunkMap(zip, OUT);
+const chunkMaps = [zipChunks];
 // Under 220 MB, Signal's helper and all (Matt, 2026-11-16: "it's okay as long as our app bundle stays under 200mb";
 // raised on 2026-12-08, when 0.13.43's Notes editor took it to 204 MB: "Raise the limit to 220 MB"; and on 2026-12-09,
 // when 0.13.50's llama.cpp for the on-device Qwen added about 6 MB: "Raise to 240 MB"). MB here are MiB.
 if (bytes.length > 240 * 1048576) fail(`The Mac app's zip is ${(bytes.length / 1048576).toFixed(1)} MB: over 240 MB. Nothing was published.`);
-say(`  the zip is ${(bytes.length / 1048576).toFixed(1)} MB`);
+say(`  the zip is ${(bytes.length / 1048576).toFixed(1)} MB (${(zipChunks.bytes / 1024).toFixed(1)} KB chunk map)`);
 // --- what a person downloads: a disk image, notarised in its own right -------------------------------------------------
 
 /** The notarised app at [app] as the disk image [name] in build/release-mac, signed, notarised and stapled: how mac.json names it. */
@@ -464,10 +467,12 @@ function thinRelease({ arch, key, thin }) {
   const zipName = `ghost-messaging-mac-${key}.zip`;
   zipApp(thin, join(OUT, zipName));
   const zipped = readFileSync(join(OUT, zipName));
+  const thinChunks = writeChunkMap(join(OUT, zipName), OUT);
+  chunkMaps.push(thinChunks);
   const image = notarised ? makeDmg(thin, `ghost-messaging-mac-${key}.dmg`) : null;
   rmSync(dirname(thin), { recursive: true, force: true });
-  say(`ok the app for ${arch}: ${(zipped.length / 1048576).toFixed(1)} MB zipped`);
-  return { version: versionName, versionCode, sha256: createHash('sha256').update(zipped).digest('hex'), bytes: zipped.length, url: zipName, ...(image ? { dmg: image } : {}) };
+  say(`ok the app for ${arch}: ${(zipped.length / 1048576).toFixed(1)} MB zipped (${(thinChunks.bytes / 1024).toFixed(1)} KB chunk map)`);
+  return { version: versionName, versionCode, sha256: createHash('sha256').update(zipped).digest('hex'), bytes: zipped.length, url: zipName, chunks: thinChunks.feed, ...(image ? { dmg: image } : {}) };
 }
 const thins = Object.fromEntries(thinCopies.map((copy) => [copy.key, thinRelease(copy)]));
 
@@ -477,6 +482,7 @@ const info = {
   sha256: createHash('sha256').update(bytes).digest('hex'),
   bytes: bytes.length,
   url: ZIP,
+  chunks: zipChunks.feed,
   build: new Date().toISOString().replace(/\D/g, '').slice(0, 14),
   minimumSystemVersion: String(plist.LSMinimumSystemVersion ?? ''),
   // The least version let on (tool/require-version.mjs) is kept from the live description to this one.
@@ -534,16 +540,17 @@ const keepConnection = has('keep-connection');
 say('> Logging in to the box');
 box.logIn();
 const STAGE = '/tmp/ghost-messaging-mac-stage';
-box.ssh(`rm -rf ${STAGE} && mkdir -p ${STAGE}`);
+box.ssh(`rm -rf ${STAGE} && mkdir -p ${STAGE}/chunks`);
 say(`> Uploading (${(info.bytes / 1e6).toFixed(1)} MB)`);
 box.rsync(['--progress'], zip, `${STAGE}/${ZIP}`);
 if (dmg) box.rsync(['--progress'], join(OUT, DMG), `${STAGE}/${DMG}`);
 // The app for each kind of Mac (--thin): its zip, and its disk image where one was made.
 const more = Object.values(thins).flatMap((t) => [{ name: t.url, sha256: t.sha256 }, ...(t.dmg ? [{ name: t.dmg.url, sha256: t.dmg.sha256 }] : [])]);
 for (const f of more) box.rsync(['--progress'], join(OUT, f.name), `${STAGE}/${f.name}`);
+for (const m of chunkMaps) box.rsync([], m.path, `${STAGE}/chunks/${m.fileName}`);
 box.rsync([], join(OUT, FEED), `${STAGE}/${FEED}`);
 say('> Publishing');
-// The zip first, whole, by rename; mac.json last, so no installed copy is told of a zip still arriving. The live
+// The zip and chunk maps first, whole, by rename; mac.json last, so no installed copy is told of a zip still arriving. The live
 // two are kept outside the web root first.
 box.ssh(`set -e
 SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
@@ -552,6 +559,7 @@ stamp=$(date -u +%Y%m%d%H%M%S)
 $SUDO mkdir -p ${RELEASE} ${BACKUPS}
 if [ -f ${RELEASE}/${FEED} ]; then $SUDO mkdir -p ${BACKUPS}/mac-before-$stamp && $SUDO cp -p ${RELEASE}/${FEED} ${RELEASE}/${ZIP} ${BACKUPS}/mac-before-$stamp/; fi
 if [ -f ${RELEASE}/${DMG} ]; then $SUDO cp -p ${RELEASE}/${DMG} ${BACKUPS}/mac-before-$stamp/ 2>/dev/null || true; fi
+${remoteInstallChunkMaps(chunkMaps, STAGE, RELEASE)}
 $SUDO install -m 644 -o root -g root ${STAGE}/${ZIP} ${RELEASE}/.${ZIP}.new
 $SUDO mv -f ${RELEASE}/.${ZIP}.new ${RELEASE}/${ZIP}
 ${dmg ? `[ "$(sha256sum ${STAGE}/${DMG} | cut -d' ' -f1)" = "${dmg.sha256}" ] || { echo "x the disk image arrived changed"; exit 1; }

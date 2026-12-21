@@ -12,10 +12,12 @@ import '../net/crypto.dart';
 import '../net/required_version.dart';
 import '../net/tunnel/tunnel.dart' show directClient;
 import 'linux_voice.dart' show findProgram;
+import 'update_chunks.dart';
 import 'update_download.dart';
 import 'update_keys.dart';
 import '../site.dart';
 
+export 'update_chunks.dart' show ChunkMapRef;
 export 'update_download.dart' show UpdateProblem;
 
 /// The Mac app's own updates, so a copy that is installed is never installed again by hand.
@@ -64,7 +66,7 @@ const linuxFeed = '$backendUrl/linux.json';
 
 /// A release, as its description gives it.
 class MacRelease {
-  const MacRelease({required this.version, required this.build, required this.sha256, required this.bytes, required this.url, this.signature, this.minVersion});
+  const MacRelease({required this.version, required this.build, required this.sha256, required this.bytes, required this.url, this.signature, this.minVersion, this.chunks});
   final String version;
 
   /// The oldest version still let on (lib/net/required_version.dart), where the description names one: unsigned, as
@@ -82,6 +84,9 @@ class MacRelease {
   /// The release key's signature over this file ([UpdateSignature]), 64 bytes in hex; null where the description
   /// carries none (mac.json, whose zip the Mac's half checks for Matt's Developer ID instead).
   final String? signature;
+
+  /// Optional content-defined chunk map for incremental download ([downloadIncrementalUpdate]).
+  final ChunkMapRef? chunks;
 
   /// The least and the most a zip of this app could be: a description outside them is not one.
   static const smallest = 1 << 20;
@@ -124,7 +129,8 @@ class MacRelease {
     if (at.scheme != feed.scheme || at.host != feed.host || at.port != feed.port) return null;
     final signature = sig is String && RegExp(r'^[0-9a-fA-F]{128}$').hasMatch(sig) ? sig.toLowerCase() : null;
     final min = said['minVersion'];
-    return MacRelease(version: version, build: build, sha256: sha256.toLowerCase(), bytes: bytes, url: at, signature: signature, minVersion: min is String && RegExp(r'^\d+\.\d+\.\d+$').hasMatch(min) ? min : null);
+    final chunks = ChunkMapRef.tryParse(file['chunks'], feed);
+    return MacRelease(version: version, build: build, sha256: sha256.toLowerCase(), bytes: bytes, url: at, signature: signature, minVersion: min is String && RegExp(r'^\d+\.\d+\.\d+$').hasMatch(min) ? min : null, chunks: chunks);
   }
 }
 
@@ -445,6 +451,8 @@ class MacUpdates extends ChangeNotifier {
       final zip = await _fetch(found, here);
       final answer = await _host.install(zip.path, sha256: found.sha256, bytes: found.bytes);
       if (answer == 'ready') {
+        // Keep the previous base until the platform has accepted the new package.
+        _pruneOtherFiles(Directory(here.dir), keepPath: zip.path);
         _set(MacUpdatePhase.ready);
         // Never where that asks for a password, which only a press may bring up.
         // Nor while a call or anything else is under way unless this copy is too old to go on (RequiredVersion), when
@@ -506,47 +514,140 @@ class MacUpdates extends ChangeNotifier {
     }
   }
 
-  /// Brings the zip down into the app's own folder for it, which holds nothing else: what was there goes first.
+  /// Brings the release archive into the app's update folder, reusing matching chunks from any prior
+  /// cached package when a chunk map is published and automatically falling back to a full download.
+  /// Keeps at most the latest downloaded package on disk after a successful transfer.
   Future<File> _fetch(MacRelease release, InstalledMac here) async {
     final dir = Directory(here.dir);
-    if (dir.existsSync()) {
-      for (final old in dir.listSync()) {
-        try {
-          old.deleteSync(recursive: true);
-        } catch (_) {}
-      }
-    }
     dir.createSync(recursive: true);
     // Named as published, with the build before the extension: ghost-messaging-mac-500.zip, …-setup-36.exe.
     final name = release.url.pathSegments.isEmpty || release.url.pathSegments.last.isEmpty ? 'update' : release.url.pathSegments.last;
     final dot = name.lastIndexOf('.');
     final file = File('${dir.path}${PlatformInfo.pathSeparator}${dot > 0 ? '${name.substring(0, dot)}-${release.build}${name.substring(dot)}' : '$name-${release.build}'}');
-    final client = _client()..connectionTimeout = const Duration(seconds: 15);
-    try {
-      var said = 0.0;
-      await downloadUpdate(
-        client: client,
-        url: release.url,
-        bytes: release.bytes,
-        file: file,
-        onProgress: (got) {
-          _progress = got / release.bytes;
-          if (_progress - said >= 0.01) {
-            said = _progress;
-            notifyListeners();
-          }
-        },
-      );
+    final part = File('${file.path}.part');
+
+    // Collect candidate prior packages before removing anything, and tidy stale .part files.
+    final candidates = <File>[];
+    for (final entry in dir.listSync(followLinks: false)) {
+      if (entry is! File) {
+        try {
+          entry.deleteSync(recursive: true);
+        } catch (_) {}
+        continue;
+      }
+      if (entry.path.endsWith('.part')) {
+        try {
+          entry.deleteSync();
+        } catch (_) {}
+        continue;
+      }
+      if (entry.path == file.path) continue;
+      try {
+        final size = entry.lengthSync();
+        if (size > 0 && size <= MacRelease.largest) candidates.add(entry);
+      } catch (_) {}
+    }
+    candidates.sort((a, b) {
+      try {
+        return b.lastModifiedSync().compareTo(a.lastModifiedSync());
+      } catch (_) {
+        return 0;
+      }
+    });
+    final baseFiles = candidates.length > 2 ? candidates.sublist(0, 2) : candidates;
+
+    // If this exact verified release is already cached, reuse it without hitting the network.
+    if (file.existsSync() && file.lengthSync() == release.bytes && await fileSha256(file) == release.sha256) {
       _progress = 1;
       notifyListeners();
       return file;
+    }
+
+    var said = 0.0;
+    void reportProgress(int got) {
+      _progress = got / release.bytes;
+      if (_progress - said >= 0.01) {
+        said = _progress;
+        notifyListeners();
+      }
+    }
+
+    var assembled = false;
+    final chunks = release.chunks;
+    if (chunks != null && baseFiles.isNotEmpty) {
+      final incClient = _client()..connectionTimeout = const Duration(seconds: 15);
+      try {
+        final outcome = await downloadIncrementalUpdate(
+          client: incClient,
+          artifactUrl: release.url,
+          bytes: release.bytes,
+          sha256: release.sha256,
+          chunks: chunks,
+          baseFiles: baseFiles,
+          outFile: part,
+          onProgress: reportProgress,
+        );
+        assembled = outcome.usedIncremental;
+      } catch (_) {
+        assembled = false;
+      } finally {
+        incClient.close(force: true);
+      }
+      if (!assembled) {
+        try {
+          if (part.existsSync()) part.deleteSync();
+        } catch (_) {}
+        _progress = 0;
+        said = 0.0;
+      }
+    }
+
+    if (!assembled) {
+      final client = _client()..connectionTimeout = const Duration(seconds: 15);
+      try {
+        await downloadUpdate(
+          client: client,
+          url: release.url,
+          bytes: release.bytes,
+          file: part,
+          onProgress: reportProgress,
+        );
+      } catch (_) {
+        try {
+          if (part.existsSync()) part.deleteSync();
+        } catch (_) {}
+        rethrow;
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    try {
+      if (file.existsSync()) file.deleteSync();
+      part.renameSync(file.path);
     } catch (_) {
       try {
-        if (file.existsSync()) file.deleteSync();
+        if (part.existsSync()) part.deleteSync();
       } catch (_) {}
       rethrow;
-    } finally {
-      client.close(force: true);
+    }
+    _progress = 1;
+    notifyListeners();
+    return file;
+  }
+
+  static void _pruneOtherFiles(Directory dir, {required String keepPath}) {
+    final List<FileSystemEntity> entries;
+    try {
+      entries = dir.listSync(followLinks: false);
+    } on FileSystemException {
+      return;
+    }
+    for (final entry in entries) {
+      if (entry.path == keepPath) continue;
+      try {
+        entry.deleteSync(recursive: true);
+      } catch (_) {}
     }
   }
 }
@@ -834,9 +935,7 @@ class LinuxUpdateHost implements UpdateHost {
           } catch (_) {}
           return 'The update does not hold Uplink';
         }
-        try {
-          file.deleteSync();
-        } catch (_) {}
+        // Keep the verified archive in the update cache so the next release can reuse its unchanged chunks.
         _staged = app;
         return 'ready';
     }

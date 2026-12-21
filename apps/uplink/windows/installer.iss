@@ -34,7 +34,8 @@ OutputBaseFilename=ghost-messaging-setup
 SetupIconFile=runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\ghost_messaging.exe
 Compression=lzma2/max
-SolidCompression=yes
+; Compress each file independently so unchanged DLLs and assets keep identical byte runs across releases for incremental updates.
+SolidCompression=no
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
