@@ -7,8 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart' show UsageLabeled;
-import '../l10n/words.dart';
 import '../art/app_icon.dart';
+import '../l10n/words.dart';
 import 'fold.dart';
 import 'graphite.dart';
 import 'settings_icons.dart';

@@ -6,21 +6,21 @@ import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../circles/claude.dart';
-import '../claude/assistant.dart';
 import '../circles/claude_fix.dart';
-import '../plugins/notion.dart' show NotionCircle, NotionPlugin;
+import '../claude/assistant.dart';
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../platform_info.dart';
-import '../voice/voice.dart' show SpaceKind;
-import 'common.dart';
 import '../l10n/words.dart';
+import '../platform_info.dart';
+import '../plugins/notion.dart' show NotionCircle, NotionPlugin;
+import '../voice/voice.dart' show SpaceKind;
+import 'boned.dart';
+import 'common.dart';
 import 'common/assistant_badge.dart';
 
 export 'common/assistant_badge.dart';

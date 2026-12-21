@@ -14,11 +14,11 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import '../ai/qwen.dart';
 import '../ai/summary_sync.dart';
 import '../app_state.dart';
-import 'chat_map_store.dart';
 import '../local_ai.dart';
 import '../perf/profile.dart';
 import '../summaries.dart';
 import '../ui/chat_rail.dart' show RailMark;
+import 'chat_map_store.dart';
 
 /// Inclusive mark indices, newest first. A section starts on an actual
 /// message. Intervening system events occupy space but don't count as speech.

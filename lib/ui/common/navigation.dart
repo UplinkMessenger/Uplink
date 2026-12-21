@@ -5,7 +5,6 @@ import '../../art/app_icon.dart';
 import '../../site.dart';
 import '../../sms.dart';
 import '../dialup/dialup.dart';
-
 import 'buttons.dart';
 
 /// Opens a page from the right, as Ghost Keyboard's settings pages do. Under Dial-Up it simply appears, as the era's

@@ -8,12 +8,8 @@ import 'package:flutter/foundation.dart';
 
 import '../ai/qwen.dart';
 import '../ai/summary_pacer.dart';
-import '../perf/profile.dart';
-import '../app_state.dart';
 import '../app_seen.dart';
-import '../platform_info.dart';
-import 'chat_map_data.dart';
-import 'chat_topics.dart';
+import '../app_state.dart';
 import '../claude/claude_network.dart' show ClaudeNetwork;
 import '../edits.dart';
 import '../friends/buddies.dart' show Buddies;
@@ -22,6 +18,8 @@ import '../inbox/merged_chats.dart';
 import '../inbox/scams.dart' show scamOf;
 import '../inbox/threads.dart';
 import '../inbox/workspaces.dart';
+import '../perf/profile.dart';
+import '../platform_info.dart';
 import '../reactions.dart';
 import '../sms.dart';
 import '../snooze.dart';
@@ -31,6 +29,8 @@ import '../ui/chat_rail.dart' show ChatRail, RailMark;
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;
 import '../voice/voice.dart' show VoiceChannel;
+import 'chat_map_data.dart';
+import 'chat_topics.dart';
 
 class ChatMapWarmup {
   ChatMapWarmup({bool? phone}) : _phone = phone ?? (PlatformInfo.isAndroid || PlatformInfo.isIOS);

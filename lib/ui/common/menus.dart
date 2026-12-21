@@ -15,7 +15,6 @@ import '../../l10n/words.dart';
 import '../../sms.dart';
 import '../dialup/dialup.dart';
 import '../interaction_motion.dart';
-
 import 'buttons.dart';
 import 'dates.dart';
 

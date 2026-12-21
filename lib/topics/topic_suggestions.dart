@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart' show WidgetsBinding, WidgetsBindingObserve
 
 import '../app_state.dart';
 import '../circles/circles.dart' show Circles;
-import 'followed_topics.dart';
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart';
@@ -15,6 +14,7 @@ import '../summaries.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/recorder.dart' show CallRecorder;
 import '../voice/scribe.dart' show CallScribe;
+import 'followed_topics.dart';
 
 /// The index only retains references. The timeline checks them again to
 /// show the actual quotes, and confirmation checks both revisions again.

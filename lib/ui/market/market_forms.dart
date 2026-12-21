@@ -50,9 +50,7 @@ String marketDate(int ms) {
 /// The words a Marketplace that couldn't be reached is said in, on every screen that reads it.
 const String marketUnreachableWords = 'Couldn\'t reach the Marketplace. Try again in a moment.';
 
-/// Where the app's hub isn't Uplink's own: plugins are reviewed on ours alone (MarketApi.live), so the line
-/// names the server this app uses and where to switch back: Settings › Routes, as that section has been called since
-/// Matt renamed it (2026-11-19: "Rename 'Network' to 'Routes'"), which is on the phone alone.
+/// Explain where plugin reviews are available and how to switch back.
 String marketServerWords(String hub) => 'Plugins are reviewed on Uplink\'s own server, and this app uses ${Uri.tryParse(hub)?.host.ifEmpty(hub) ?? hub}. Switch back in Settings › Routes${Sms.remote ? ' on your phone' : ''} to submit.';
 
 /// The first [most] of [issues] a line each, and one saying how many more where there are more: a stranger's package

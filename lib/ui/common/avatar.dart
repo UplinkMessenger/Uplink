@@ -18,7 +18,6 @@ import '../../sms.dart';
 import '../../standalone/chats.dart' show UsernameChats;
 import '../boned.dart';
 import '../dialup/dialup.dart';
-
 import 'assistant_badge.dart' show ClaudeFace;
 import 'skeleton.dart' show SkeletonPicture;
 

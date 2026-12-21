@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Builds web/argon2id.js: the one piece of JavaScript the app in a browser carries beside itself (Matt: "the full web
- * client"). Signing in stretches the password with Argon2id (64 MiB, 3 passes). In Dart compiled to JavaScript that
+ * Builds web/argon2id.js: the web sign-in worker, from the extension’s pinned dependency.
+ * Signing in stretches the password with Argon2id (64 MiB, 3 passes). In Dart compiled to JavaScript that
  * took 37 seconds, on the page's own thread, with the page frozen; @noble/hashes' takes about a second. It is the one
  * the browser extension already uses for the same accounts (apps/extension/src/ghost/crypto.ts), built from the extension's
  * own pinned copy, so nothing new is trusted.
  *
- *   (cd extension && npm ci)             once: the extension's packages, each checked against package-lock.json
+ *   (cd apps/extension && npm ci)        once: the extension's packages, each checked against package-lock.json
  *   node tool/web/build-argon2.mjs       writes web/argon2id.js; commit what it writes
  *   node tool/web/build-argon2.mjs --check   fails if web/argon2id.js is not what this would write
  *

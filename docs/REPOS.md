@@ -18,6 +18,16 @@ uses the same Flutter package and the host page in [web](../web/).
 | [tool/art](../tool/art/) | Source images and animation inputs for asset generators |
 | [test](../test/) and [integration_test](../integration_test/) | Automated checks, fixtures and golden images. See [Testing](TESTING.md) |
 
+## Flutter imports
+
+Shared controls live in [lib/ui/common/](../lib/ui/common/). Screens that combine controls can import
+[common.dart](../lib/ui/common.dart). Inside a component, import the individual files it uses to avoid
+a dependency on unrelated screens. The [icon exports](../lib/art/app_icon.dart) and
+[settings kit](../lib/kit/settings_kit.dart) follow the same pattern.
+
+Related features have their own entry points for [emoji](../lib/emoji/emoji.dart),
+[chat topics](../lib/topics/topics.dart) and [summaries](../lib/tldr.dart).
+
 ## Website
 
 The [website](../apps/website/) is separate from the Flutter browser client.

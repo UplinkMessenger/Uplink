@@ -8,7 +8,6 @@ import '../../l10n/words.dart';
 import '../boned.dart';
 import '../dialup/dialup.dart';
 import '../window_chrome.dart';
-
 import 'buttons.dart';
 
 /// The page under every screen: the ground, a bar with the way back (or a big title), its actions, and the body.
