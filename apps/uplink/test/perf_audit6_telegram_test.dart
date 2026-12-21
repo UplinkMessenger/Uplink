@@ -302,6 +302,7 @@ void main() {
         }
       }
       perf('tg1', 'tellings of the whole network for 100 messages come in, each said by TDLib in 3 updates', told, 'notifications');
+      expect(told, 300, reason: 'once for each update: the last message and its place were told of apart');
       expect(tg.chats.first.id, '${_person(99)}');
       expect(tg.unreadChats, 100);
     });
@@ -357,6 +358,7 @@ void main() {
           await settle();
         }
         perf('tg1', 'tellings of the whole network for 100 × $what', told, 'notifications');
+        expect(told, 0, reason: '$what: nothing to tell');
         all += told;
       }
       perf('tg1', 'tellings of the whole network for ${again.length * 100} updates that say only what is held (${again.length} kinds)', all, 'notifications');
@@ -365,6 +367,24 @@ void main() {
       expect((now.title, now.snippet, now.unread, now.pinned, now.muted, now.cold, now.stranger, now.date), (row.title, row.snippet, row.unread, row.pinned, row.muted, row.cold, row.stranger, row.date));
       expect((now.snippet, now.unread, now.pinned, now.muted, now.cold, now.avatar), ('Photo', 1, true, true, true, '/tg/photos/700.jpg'));
       expect((still.id, still.media.single.path, still.reactions.single.count), (message.id, '/tg/photos/501.jpg', 2));
+    });
+
+    test('a person heard of by another way first is told of when Telegram says them', () async {
+      final (tg, td) = await signedIn();
+      // getUser's answer, for a profile card: kept, and nothing told of it.
+      final before = td.answer;
+      td.answer = (r) => r['@type'] == 'getUser' ? _user(9001, name: 'Ann') : before(r);
+      expect((await tg.profileOf(user: '9001'))!.name, 'Ann');
+      final id = _groupAt(3);
+      td.say({'@type': 'updateChatLastMessage', 'chat_id': id, 'last_message': _message(20, id, from: 9001, at: soon, content: {'@type': 'messageChatJoinByLink'}), 'positions': [_place(_t0 * 4 + soon)]});
+      await settle();
+      expect(tg.chats.first.snippet, 'Someone joined with an invite link');
+      var told = 0;
+      tg.addListener(() => told++);
+      // The same words as the answer's: the line in the list has the name now.
+      td.say({'@type': 'updateUser', 'user': _user(9001, name: 'Ann')});
+      await settle();
+      expect((told, tg.chats.first.snippet), (1, 'Ann joined with an invite link'));
     });
 
     test('100 people made contacts', () async {
@@ -376,6 +396,7 @@ void main() {
         await settle();
       }
       perf('tg1', 'tellings of the whole network for 100 people made contacts', told, 'notifications');
+      expect(told, 100);
       expect(tg.contacts, hasLength(60 + 100));
     });
   });
@@ -557,6 +578,25 @@ void main() {
       final id = _groupAt(50);
       final c = await after({'@type': 'updateNewChat', 'chat': _chat(id, 'A new one', _group(id), last: _message(1, id, from: _person(1), at: soon, text: 'hi all'), places: [_place(_t0 * 5)], unread: 1)}, id);
       expect((c.title, c.snippet, c.unread, c.group), ('A new one', 'hi all', 1, true));
+    });
+
+    test('its person known as a bot', () async {
+      final id = _person(3);
+      expect(tg.chatById('$id')!.service, isFalse);
+      expect((await after({'@type': 'updateUser', 'user': _user(id, bot: true)}, id)).service, isTrue);
+    });
+
+    test('the names in the line of something that happened', () async {
+      final id = _groupAt(3);
+      final joined = await after({
+        '@type': 'updateChatLastMessage', 'chat_id': id,
+        'last_message': _message(20, id, from: 9001, at: soon, content: {'@type': 'messageChatAddMembers', 'member_user_ids': [9002, 9003]}),
+        'positions': [_place(_t0 * 4 + soon)],
+      }, id);
+      expect(joined.snippet, 'Someone added Someone, Someone');
+      expect((await after({'@type': 'updateUser', 'user': _user(9001, name: 'Ann')}, id)).snippet, 'Ann added Someone, Someone');
+      expect((await after({'@type': 'updateUser', 'user': _user(9003, name: 'Bo')}, id)).snippet, 'Ann added Someone, Bo');
+      expect((await after({'@type': 'updateUser', 'user': _user(9001, name: 'Anna')}, id)).snippet, 'Anna added Someone, Bo');
     });
 
     // Read as something else is told, before this change is (the avatars hear of a status in the middle of
