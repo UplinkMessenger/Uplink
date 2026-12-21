@@ -84,7 +84,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
 
   /// The group of friends this conversation is, where it is one (lib/friends/groups.dart).
   Group? get _ghost => Groups.instance.ofThread(widget.thread);
-  bool get _group => widget.people.length > 1 || _ghost != null;
+  bool get _group => widget.people.length > 1 || _ghost != null || gmGroupOf(widget.people) != null;
 
   void _groupsChanged() {
     if (mounted) setState(() {});
@@ -272,7 +272,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
               padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
               children: [
                 Column(mainAxisSize: MainAxisSize.min, children: [
-                  if (people.length == 1) FaceToProfile(address: people.first.address, child: Avatar(people: people, size: t.lenOf('4.5rem'))) else Avatar(people: people, size: t.lenOf('4.5rem')),
+                  if (!_group && people.length == 1) FaceToProfile(address: people.first.address, child: Avatar(people: people, size: t.lenOf('4.5rem'))) else Avatar(people: people, size: t.lenOf('4.5rem')),
                   SizedBox(height: t.space(3)),
                   bonedWhile(waiting && people.isEmpty && ghost == null, label: 'Loading…',
                     Text(title, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink')))),

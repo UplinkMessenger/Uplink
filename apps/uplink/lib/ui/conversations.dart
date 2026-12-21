@@ -1428,7 +1428,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       Choice(c.muted ? 'Unmute' : 'Mute notifications', c.muted ? Lucide.bell : GhostIcons.bellOff, () => _mute(c)),
       Choice(c.archived ? 'Unarchive' : 'Archive', c.archived ? Lucide.archiveRestore : Lucide.archive, () => _archive(c)),
       // A conversation with one person linked to their chats elsewhere (lib/ui/merged_chat_ui.dart).
-      if (c.people.length == 1 && c.groupId == null) combineChoice(context, ChatLinks.text(c.people.first.address), c.title),
+      if (c.people.length == 1 && !c.group) combineChoice(context, ChatLinks.text(c.people.first.address), c.title),
       // On a computer, blocking and deleting are offered when the phone it is paired with does them for one.
       if (!c.group && c.people.isNotEmpty && Sms.can('setBlocked'))
         blockChoice(context, BlockTarget.number(c.people.first.address, c.title, thread: c.id), blocked: c.blocked, done: _load),

@@ -245,6 +245,7 @@ class Friends extends ChangeNotifier {
   /// as Ben's number and stood in for him (found in review, 2026-11-23).
   static String digits(String address) {
     final t = address.trim();
+    if (isGmPlaceholder(t)) return t;
     if (t.startsWith('@')) return t.toLowerCase();
     final d = address.replaceAll(RegExp(r'[^0-9]'), '');
     return d.length >= 7 ? (d.length > 10 ? d.substring(d.length - 10) : d) : t.toLowerCase();
@@ -2415,6 +2416,7 @@ class Friends extends ChangeNotifier {
   /// caller sends them as a text.
   Future<bool> sendText(String address, String words) async {
     lastRefusal = null;
+    if (isGmPlaceholder(address)) return false;
     // Notes to self (GMFB-88): kept, and copied to this account's other devices; sent to nobody.
     if (isNotes(address)) return _note(words);
     if (!_started || !isFriend(address) || !_port.internet) return false;

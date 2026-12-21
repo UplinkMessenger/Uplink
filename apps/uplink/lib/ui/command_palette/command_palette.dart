@@ -335,7 +335,7 @@ class CommandPaletteState extends State<CommandPalette> {
     if (list != null) {
       for (final c in list.every) {
         if (after != null && c.date.millisecondsSinceEpoch <= after) continue;
-        if (c.people.length == 1 && c.groupId == null) written.add(keyOf(c.people.first.address));
+        if (c.people.length == 1 && !c.group) written.add(keyOf(c.people.first.address));
         final hay = _hay[c] ??= '${c.title}\n${[for (final p in c.people) '${p.label} ${p.address}'].join(' ')}'.toLowerCase();
         if (terms.every(hay.contains)) out.add(_conversation(list, c, group));
       }

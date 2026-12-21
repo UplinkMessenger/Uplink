@@ -20,7 +20,7 @@ import 'package:ghost_messaging/friends/groups.dart' show Group;
 import 'package:ghost_messaging/net/moves.dart';
 import 'package:ghost_messaging/native_client.dart';
 import 'package:ghost_messaging/platform_info.dart';
-import 'package:ghost_messaging/sms.dart' show Person, Sms, SmsCalls, VoicePlayback;
+import 'package:ghost_messaging/sms.dart' show Person, Sms, SmsCalls, VoicePlayback, gmGroupUnavailable;
 import 'package:ghost_messaging/stickers.dart';
 import 'package:ghost_messaging/ui/chat_settings.dart';
 import 'package:ghost_messaging/ui/chat_rail.dart';
@@ -86,8 +86,10 @@ class _Friends extends Friends {
   bool connected = false;
   final routed = <(String, String)>[];
   bool deliver = true;
+  Completer<bool>? checkingRoute;
   @override
   Future<bool> sendText(String address, String words) async {
+    if (checkingRoute case final pending?) return pending.future;
     if (!address.startsWith('@')) return false;
     routed.add((address, words));
     return deliver;
@@ -163,7 +165,7 @@ class _Phone {
     messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
       final a = (call.arguments as Map?) ?? const {};
       calls.add(call);
-      if (call.method == 'send') await sending?.future;
+      if (call.method == 'send' || call.method == 'sendGmGroup') await sending?.future;
       if (errors.contains(call.method)) throw PlatformException(code: 'failed', message: '${call.method} refused');
       switch (call.method) {
         case 'status':
@@ -185,6 +187,7 @@ class _Phone {
         case 'draft':
           return kept;
         case 'send':
+        case 'sendGmGroup':
         case 'sendSticker':
         case 'sendPictures':
           return 9;
@@ -299,6 +302,66 @@ void main() {
   }
 
   String words(WidgetTester t) => t.widget<EditableText>(find.byType(EditableText)).controller.text;
+  const groupWriter = Person(address: _mayaAddress, name: 'Maya', gmGroup: 'gm:shortcut:chosen');
+  for (final accepted in [true, false]) {
+    testWidgets('a delayed Google group reply leaves the next draft intact (accepted $accepted)', (t) async {
+      await open(t, person: groupWriter, draft: 'First reply');
+      final pending = phone.sending = Completer<void>();
+      if (!accepted) phone.errors.add('sendGmGroup');
+      await tap(t, _key('send'));
+      expect(words(t), 'First reply');
+      expect(phone.args('sendGmGroup').single, {
+        'thread': 9,
+        'conv': groupWriter.gmGroup,
+        'body': 'First reply',
+        'attachments': [],
+      });
+      await t.enterText(find.byType(EditableText), 'New draft');
+      pending.complete();
+      await settle(t);
+      await t.pump(const Duration(seconds: 1));
+      expect(words(t), 'New draft');
+      expect(phone.args('setDraft').last['text'], 'New draft');
+      expect(phone.args('sendGmGroup'), hasLength(1));
+      expect(phone.args('send'), isEmpty);
+      if (!accepted) expect(find.textContaining('sendGmGroup refused'), findsOneWidget);
+      await close(t);
+    });
+  }
+
+  testWidgets('a Google group text retry removes the failed copy only after acceptance', (t) async {
+    await open(t, person: groupWriter, lines: [_line('Keep this group', state: 'failed')]);
+    final pending = phone.sending = Completer<void>();
+    await choose(t, 'Keep this group', 'Send again');
+    expect(phone.args('sendGmGroup').single['conv'], groupWriter.gmGroup);
+    expect(phone.args('sendGmGroup').single['body'], 'Keep this group');
+    expect(phone.args('deleteMessage'), isEmpty);
+    pending.complete();
+    await settle(t);
+    expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('a Google group retry never sends a caption without its attachment', (t) async {
+    await open(t, person: groupWriter, lines: [
+      {
+        ..._line('Trip notes', kind: 'mms', state: 'failed'),
+        'parts': [
+          {'id': 20, 'type': 'application/pdf', 'name': 'notes.pdf'},
+        ],
+      },
+    ]);
+    await choose(t, 'Trip notes', 'Send again');
+    expect(find.textContaining(gmGroupUnavailable), findsOneWidget);
+    expect(phone.args('sendGmGroup'), isEmpty);
+    expect(phone.args('resendMms'), isEmpty);
+    expect(phone.args('send'), isEmpty);
+    expect(phone.args('deleteMessage'), isEmpty);
+    expect(phone.messages.single['parts'], isNotEmpty);
+    await close(t);
+  });
+
   testWidgets('a group attributes typing by member, restores a refused message, and never falls back to SMS', (
     t,
   ) async {
@@ -539,6 +602,49 @@ void main() {
     await tap(t, _key('send'));
     expect(phone.args('send').single['attachments'], phone.picks.take(5));
     await close(t);
+  });
+
+  testWidgets('a direct send already in progress cannot be routed by a replacement thread ID', (t) async {
+    phone = _Phone()..install();
+    final active = ValueNotifier(9);
+    addTearDown(active.dispose);
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      ValueListenableBuilder<int>(
+        valueListenable: active,
+        builder: (_, thread, _) => ThreadScreen(thread: thread, people: const [_maya], draft: 'Earlier reply'),
+      ),
+      AppState(),
+    );
+    final route = friends.checkingRoute = Completer<bool>();
+    await tap(t, _key('send'));
+    expect(phone.args('send'), isEmpty);
+    active.value = 12;
+    await settle(t);
+    expect(t.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 12);
+    route.complete(false);
+    await settle(t);
+    expect(phone.args('send').single['thread'], 9);
+    expect(phone.args('send').single['body'], 'Earlier reply');
+    await close(t);
+  });
+
+  testWidgets('a direct send already in progress keeps its original thread after the page closes', (t) async {
+    await open(t, draft: 'Meet shortly');
+    final route = friends.checkingRoute = Completer<bool>();
+    await tap(t, _key('send'));
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+    route.complete(false);
+    await settle(t);
+    expect(phone.args('send').single, {
+      'addresses': [_maya.address],
+      'body': 'Meet shortly',
+      'attachments': [],
+      'thread': 9,
+    });
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('a delayed refusal preserves a newer draft and offers the unsent text to copy', (t) async {
@@ -1019,6 +1125,7 @@ void main() {
         await settle(t);
         expect(words(t), 'Held draft');
         expect(phone.args('send').single, {
+          'thread': 9,
           'addresses': [_maya.address],
           'body': 'Example text',
           'attachments': [],

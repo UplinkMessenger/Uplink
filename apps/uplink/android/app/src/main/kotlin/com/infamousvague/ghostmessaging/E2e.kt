@@ -41,6 +41,7 @@ object E2e {
 
     /** A person's number as conversations are told apart by it: its last ten digits, or the address in lower case. */
     fun norm(address: String): String {
+        if (GmGroup.placeholder(address)) return address.trim()
         val digits = address.filter { it.isDigit() }
         return if (digits.length >= 7) digits.takeLast(10) else address.trim().lowercase()
     }

@@ -14,10 +14,10 @@ class GroupNoticeTest {
     fun aGroupGoesToItsGroupOrAThreadOfItsOwnNeverToTheWritersThread() {
         val dm = 4L
         // Google Messages named only the newest writer: their one-to-one is what the addresses come to.
-        assertEquals(517L, GmBridge.pickThread(group = true, named = 517L, synthetic = -99L) { dm })
-        assertEquals(-99L, GmBridge.pickThread(group = true, named = null, synthetic = -99L) { dm })
-        // A one-to-one is still found by its person.
-        assertEquals(dm, GmBridge.pickThread(group = false, named = 517L, synthetic = -99L) { dm })
+        val first = GmBridge.pickThread(group = true, conv = "group-a") { error("used writer") }
+        val second = GmBridge.pickThread(group = true, conv = "group-b") { error("used writer") }
+        assertTrue(first < 0 && second < 0 && first != second)
+        assertEquals(dm, GmBridge.pickThread(group = false, conv = "direct") { dm })
     }
 
     @Test

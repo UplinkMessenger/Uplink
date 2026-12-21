@@ -506,7 +506,9 @@ object Desk : DeskHost {
         override fun contact(address: String) = store.contact(address)
         override fun photo(uri: String) = store.photo(uri)
         override fun part(id: Long) = store.readPart(id)
-        override fun send(addresses: List<String>, body: String) = Sender.send(context, addresses, body)
+        override fun send(addresses: List<String>, body: String, thread: Long?) = Sender.send(context, addresses, body, sourceThread = thread)
+        override fun sendGmGroup(thread: Long, conv: String, body: String) =
+            GmBridge.sendGroup(context, thread, conv, body, emptyList())
         // Told to the phone's own screen alone: a computer that heard "changed" would read the conversation again
         // and mark it read again, round and round.
         override fun markRead(thread: Long) { store.markRead(thread); Notifier.cancel(context, thread); Bus.changedOnPhone(thread) }
@@ -597,7 +599,8 @@ object Desk : DeskHost {
 
         override fun sendSticker(addresses: List<String>, name: String, picture: ByteArray) = Sender.sendSticker(context, addresses, picture, name)
 
-        override fun sent(key: String): Long? = sent.getLong("k:$key", -1).takeIf { it >= 0 }
+        // Bridge threads have negative IDs. Only -1 means no destination.
+        override fun sent(key: String): Long? = sent.getLong("k:$key", -1).takeUnless { it == -1L }
 
         override fun remember(key: String, thread: Long) {
             val order = (sent.getString("order", "") ?: "").split('\n').filter { it.isNotEmpty() } + key

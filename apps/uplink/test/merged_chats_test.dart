@@ -281,6 +281,20 @@ void main() {
       expect(tester.getRect(find.text('Route 1')).left, greaterThan(tester.getRect(find.text('Route 2')).left));
     });
 
+    test('a Google group with one writer stays out of that writer’s linked private chats', () {
+      final merged = MergedChats.instance;
+      ChatLinks.instance.link('text:kevin', 'telegram:t-kev');
+      final dm = _conversation(ListPhone.conversation(7, 'kevin', 'direct', minutes: 2));
+      final group = _conversation({
+        ...ListPhone.conversation(-99, 'kevin', 'group', minutes: 1),
+        'people': [{'address': 'kevin', 'gmGroup': 'gm:shortcut:group'}],
+      });
+      merged.noteTexts([dm, group]);
+      expect(merged.textOf('kevin'), same(dm));
+      expect(merged.foldsText(group), isFalse);
+      expect(merged.foldsText(dm), isTrue);
+    });
+
     test('a conversation kept with the phone\'s messages (an Uplink friend\'s) is one of the person\'s chats; words go to it over Uplink', () async {
       final phone = ListPhone([ListPhone.conversation(7, 'kevin', 'You: later', name: 'Kevin', minutes: 1)])..install();
       phone.messages[7] = [

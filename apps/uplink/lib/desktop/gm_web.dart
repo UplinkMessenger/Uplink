@@ -5,6 +5,7 @@ import '../inbox/account_helper.dart' show AccountHelper;
 import '../inbox/helper_start.dart';
 import '../inbox/helper_store.dart';
 import '../platform_info.dart';
+import '../sms.dart' show gmGroupUnavailable, isGmPlaceholder;
 
 import 'package:flutter/foundation.dart';
 
@@ -413,6 +414,7 @@ class GmWeb extends ChangeNotifier {
   /// An address as two writings of it are compared: a number's last ten digits, a business by its id whichever way it
   /// is written (an id has digits in it too, and is nobody's number), anything else in lower case.
   static String _digits(String address) {
+    if (isGmPlaceholder(address)) return address.trim();
     final business = businessKey(address);
     if (business != null) return 'business:$business';
     final d = address.replaceAll(RegExp(r'[^0-9]'), '');
@@ -444,9 +446,12 @@ class GmWeb extends ChangeNotifier {
       'date': (c['time'] as num?)?.toInt() ?? 0,
       'count': 1,
       'people': [
+        if (c['group'] == true && others.isEmpty) {'address': '', 'gmGroup': 'desktop:${c['id']}'},
         for (final p in others)
           // A business that writes by RCS is called what Google Messages calls it, and is nobody's contact (Person.business).
-          if (businessKey('${p['number'] ?? ''}') != null)
+          if (c['group'] == true)
+            {'address': '${p['number'] ?? ''}', 'name': p['name'], 'gmGroup': 'desktop:${c['id']}'}
+          else if (businessKey('${p['number'] ?? ''}') != null)
             {'address': '${p['number'] ?? ''}', 'name': null, 'business': (p['name'] as String?)?.isNotEmpty == true ? p['name'] : ('${c['name'] ?? ''}'.isNotEmpty ? c['name'] : null)}
           else
             {'address': '${p['number'] ?? ''}', 'name': (p['name'] as String?)?.isNotEmpty == true ? p['name'] : null},
@@ -468,16 +473,19 @@ class GmWeb extends ChangeNotifier {
     };
   }
 
-  /// The desktop's list with Google Messages' folded in: a conversation of the phone's with the same people as one
-  /// of Google Messages' is left out, since Google Messages has all of it; the rest are kept; newest first.
+  /// Fold duplicate direct chats only. Two groups can have exactly the same participants.
   List<dynamic> fold(List<dynamic> phone, {bool archived = false}) {
     if (!paired || conversations.isEmpty) return phone;
     final mine = [for (final c in conversations.values) if (!archived || c['archived'] == true) c];
-    final keys = {for (final c in mine) keyOf(c)};
-    final kept = [
-      for (final p in phone)
-        if (!keys.contains(peopleKey([for (final x in ((p as Map)['people'] as List? ?? const [])) '${(x as Map)['address'] ?? ''}'])) || p['group'] != null) p,
-    ];
+    final keys = {for (final c in mine) if (c['group'] != true) keyOf(c)};
+    bool duplicate(Map row) {
+      final people = row['people'] as List? ?? const [];
+      if (row['group'] != null || people.length != 1) return false;
+      final person = people.single as Map;
+      final address = '${person['address'] ?? ''}';
+      return person['gmGroup'] == null && !isGmPlaceholder(address) && keys.contains(peopleKey([address]));
+    }
+    final kept = [for (final p in phone) if (!duplicate(p as Map)) p];
     final all = [...kept, for (final c in mine) row(c)];
     all.sort((a, b) => (b['date'] as num).compareTo(a['date'] as num));
     return all;
@@ -579,13 +587,22 @@ class GmWeb extends ChangeNotifier {
     return file.readAsBytes();
   }
 
-  /// The conversation [addresses] are with, among Google Messages'; null where there is none.
+  /// Only direct chats can be selected by address. Multiple groups may have exactly the same members.
   String? convFor(List<String> addresses) {
+    if (addresses.length != 1 || isGmPlaceholder(addresses.single)) return null;
     final key = peopleKey(addresses);
-    for (final c in conversations.values) {
-      if (keyOf(c) == key) return '${c['id']}';
+    final matches = conversations.values.where((c) => c['group'] != true && keyOf(c) == key);
+    return matches.length == 1 ? matches.single['id'] as String? : null;
+  }
+
+  Future<int> sendGroup(int thread, String selected, String body) async {
+    final id = convOf(thread);
+    if (!paired || !connected || inactive || id == null || selected != 'desktop:$id' ||
+        conversations[id]?['group'] != true || conversations[id]?['id'] != id ||
+        conversations.keys.where((c) => threadBase - _hash(c) == thread).length != 1) {
+      throw StateError(gmGroupUnavailable);
     }
-    return null;
+    return send(id, body);
   }
 
   /// Sends words into one of Google Messages' conversations; answers the thread it is shown under.

@@ -114,6 +114,8 @@ void main() {
     expect(phone.asked, isNot(anyOf(contains('conversationsPage'), contains('archivedCount'))));
     expect(() => calls.invokeMethod('threadFor', {'addresses': ['+15551234567']}), throwsA(isA<StateError>().having((e) => e.message, 'says', textsOffWords)));
     expect(() => calls.invokeMethod('send', {'addresses': ['+15551234567'], 'body': 'x'}), throwsA(isA<StateError>()));
+    await expectLater(calls.invokeMethod('sendGmGroup', {'thread': -42, 'conv': 'gm:shortcut:one', 'body': 'x'}), throwsStateError);
+    expect(phone.asked, isNot(contains('sendGmGroup')));
   });
 
   test('sending, where things stand, contacts: friends by username added to the phone\'s', () async {

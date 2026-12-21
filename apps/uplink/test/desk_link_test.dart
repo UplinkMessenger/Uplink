@@ -313,6 +313,9 @@ void main() {
     final me = Me.forTest();
     await me.followPhone(Sms.instance.me);
     expect(me.phoneSaid, contains('Update Uplink on your phone'));
+    // An older phone cannot accept a group destination. Never retry through its ordinary send.
+    await expectLater(Sms.instance.sendGmGroup(-42, 'gm:shortcut:group', 'stay in group'), throwsA(isA<PhoneError>()));
+    expect(phone.sent, isEmpty);
     // What it always did, it still does.
     expect(await Sms.instance.send(['+15550100'], 'still texts'), 7);
   });
@@ -336,6 +339,9 @@ void main() {
     await until(() => !link.online);
     // Still shown from what was read last.
     expect((await Sms.instance.conversations()).length, 2);
+    // A live group reply must never be converted to an offline text for the last writer.
+    await expectLater(Sms.instance.sendGmGroup(-42, 'gm:shortcut:group', 'do not queue'), throwsA(isA<LinkDown>()));
+    expect(bridge.waiting, 0);
     final thread = await Sms.instance.send(['+15550100'], 'Typed while you were away');
     expect(thread, 7);
     expect(bridge.waiting, 1);

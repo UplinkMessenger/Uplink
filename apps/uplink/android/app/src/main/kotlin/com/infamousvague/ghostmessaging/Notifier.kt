@@ -218,7 +218,8 @@ object Notifier {
         // A group only the bridge has (its people named only as they write): still a group, under the name Google
         // Messages gave it, never titled as the one who wrote.
         val bridgedGroup = if (thread >= 0) null else try { GmBridge.Db.get(context).conversations().firstOrNull { it.thread == thread && it.group } } catch (_: Exception) { null }
-        val group = people.size > 1 || bridgedGroup != null
+        val googleGroup = bridgedGroup != null || people.any { it["gmGroup"] != null || GmGroup.placeholder(it["address"] as String) }
+        val group = people.size > 1 || googleGroup
         val title = store.threadName(thread) ?: bridgedGroup?.title?.takeIf { it.isNotBlank() } ?: people.joinToString(", ") { Store.shown(it) }
         val me = Person.Builder().setName("You").build()
         val senders = LinkedHashMap<String, Person>()
@@ -293,7 +294,9 @@ object Notifier {
                 }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
             ).build())
         }
-        builder.addAction(reply).addAction(read)
+        // Only Google Messages can offer a reply to an unresolved group.
+        if (!googleGroup) builder.addAction(reply)
+        builder.addAction(read)
         val n = builder.build()
         // The home screen's widgets count it too (GhostWidgets.kt).
         GhostWidgets.refresh(context)
@@ -512,14 +515,13 @@ object Notifier {
     }
 
     /** A message in [thread] did not go: says to whom, and opens the conversation to try again. */
-    fun failed(context: Context, thread: Long) {
-        if (thread < 0) return
-        val people = Store(context).threadPeople(thread)
-        val who = people.joinToString(", ") { Store.shown(it) }
+    fun failed(context: Context, thread: Long, groupReply: Boolean = false) {
+        if (thread < 0 && !groupReply) return
+        val who = if (groupReply) "" else Store(context).threadPeople(thread).joinToString(", ") { Store.shown(it) }
         val n = Notification.Builder(context, channel(context, Tone.PROBLEM))
             .setSmallIcon(R.drawable.ic_stat_ghost)
             .setContentTitle("Message not sent")
-            .setContentText(if (who.isEmpty()) "Open the chat to retry." else "Open your chat with $who to retry.")
+            .setContentText(if (groupReply) GmGroup.unavailable else if (who.isEmpty()) "Open the chat to retry." else "Open your chat with $who to retry.")
             .setContentIntent(open(context, thread))
             .setAutoCancel(true)
             .build()
@@ -558,7 +560,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val thread = intent.getLongExtra(Notifier.EXTRA_THREAD, -1)
-        if (thread < 0) return
+        if (thread == -1L || (thread < 0 && intent.action != REPLY)) return
         val chat = when (intent.action) { CHAT_REPLY -> "reply"; CHAT_READ -> "read"; CHAT_MUTE -> "mute"; else -> null }
         if (chat != null) {
             val text = if (chat == "reply") RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()?.trim() else null
@@ -576,12 +578,33 @@ class NotificationActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()?.trim()
-                if (!text.isNullOrEmpty()) {
-                    val people = store.threadPeople(thread).map { it["address"] as String }
-                    if (people.isNotEmpty()) Sender.send(context, people, text)
-                }
-                store.markRead(thread)
-                Notifier.seen(context, thread)
+                if (text.isNullOrEmpty()) return
+                // A notification from before an upgrade may still have an address-only Reply button.
+                val pending = goAsync()
+                Thread {
+                    try {
+                        var group = thread < 0
+                        try {
+                            val people = store.threadPeople(thread)
+                            group = group || people.any { it["gmGroup"] != null || GmGroup.placeholder(it["address"] as String) }
+                            check(!group && people.isNotEmpty())
+                            Sender.send(context, people.map { it["address"] as String }, text, sourceThread = thread)
+                        } catch (_: Exception) {
+                            val draft = store.draft(thread).orEmpty()
+                            store.setDraft(thread, if (draft.isBlank()) text else "$draft\n$text")
+                            Notifier.failed(context, thread, groupReply = group)
+                            return@Thread
+                        }
+                        store.markRead(thread)
+                        Notifier.seen(context, thread)
+                    } catch (e: Exception) {
+                        android.util.Log.w("Notifier", "Quick reply update failed: ${e.javaClass.simpleName}")
+                    } finally {
+                        Bus.changed(thread)
+                        pending.finish()
+                    }
+                }.start()
+                return
             }
             READ -> {
                 store.markRead(thread)

@@ -52,7 +52,8 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
   GlacierToastController? _toasts;
 
   /// Sharing what a conversation wears is the phone's to do: a computer's choice is its own.
-  bool get _canSync => widget.thread != null && widget.people.isNotEmpty && !Sms.remote;
+  // Background sharing sends an ordinary text. A group notice may identify only its last writer.
+  bool get _canSync => widget.thread != null && widget.people.isNotEmpty && gmGroupOf(widget.people) == null && !Sms.remote;
   // The choices kept for this conversation: whether it syncs, and the background its people were last sent.
   String get _syncKey => 'chat_bg_sync_${widget.thread}';
   String get _syncedKey => 'chat_bg_synced_${widget.thread}';
