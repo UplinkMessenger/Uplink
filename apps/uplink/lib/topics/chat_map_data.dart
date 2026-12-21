@@ -5,6 +5,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:meta/meta.dart' show visibleForTesting;
+
 import '../app_state.dart';
 import '../friends/buddies.dart' show Buddies;
 import '../friends/file_card.dart' show FileCard;
@@ -42,16 +44,23 @@ abstract final class ChatMapData {
     summarize: m.mine || m.senderId.isEmpty || !network.isBlocked(m.senderId),
   );
 
-  static RailMark space(HangoutMessage m, String? me) => RailMark(
-    id: m.id,
-    at: m.at,
-    who: m.from == me ? 'me' : m.from,
-    mine: m.from == me,
-    name: m.from == me ? 'You' : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name),
-    text: m.text,
-    attachment: m.text.isEmpty ? m.what : '',
-    summarize: m.from == me || !Buddies.instance.isBlocked(m.from),
-  );
+  /// How many marks [space] has made, for a test to count (test/perf_audit6_circlechat_test.dart).
+  @visibleForTesting
+  static int spaceCalls = 0;
+
+  static RailMark space(HangoutMessage m, String? me) {
+    spaceCalls++;
+    return RailMark(
+      id: m.id,
+      at: m.at,
+      who: m.from == me ? 'me' : m.from,
+      mine: m.from == me,
+      name: m.from == me ? 'You' : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name),
+      text: m.text,
+      attachment: m.text.isEmpty ? m.what : '',
+      summarize: m.from == me || !Buddies.instance.isBlocked(m.from),
+    );
+  }
 
   static bool isNotice(Message m) => const {'key', 'background', 'group', 'call', 'device', 'moved', 'contested'}.contains(m.notice);
 

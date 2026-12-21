@@ -2737,12 +2737,18 @@ Iterable<String> spaceCircleMembers(HangoutRoom room) {
   return {...Circles.instance.seenIn(circle).keys, ...Circles.instance.presentIn(circle)};
 }
 
+/// How many messages have been looked at for a person's name ([_nameOf]), for a test to count
+/// (test/perf_audit6_circlechat_test.dart).
+@visibleForTesting
+int spaceNameVisits = 0;
+
 /// A person's name in [room], from the nearest place that knows it: as they say it here now, as their last message
 /// had it, as the space's circle saw them, as Voice knows them; else "Someone" with the start of their id.
 String _nameOf(HangoutRoom room, String id) {
   final said = room.present[id]?.name;
   if (said != null && said.isNotEmpty) return said;
   for (final m in room.messages.reversed) {
+    spaceNameVisits++;
     if (m.from == id && m.name.isNotEmpty) return m.name;
   }
   // Someone seen elsewhere in the space's circle, by the name they gave there.
@@ -3582,6 +3588,10 @@ class SpaceComposerState extends State<SpaceComposer> {
     }
     return people;
   }
+
+  /// Who "@" offers here now, for a test to compare (test/perf_audit6_circlechat_test.dart).
+  @visibleForTesting
+  List<MentionPerson> get mentionableForTest => _mentionable();
 
   /// The list over the composer, as the words and the cursor are now.
   void _findMentions() {

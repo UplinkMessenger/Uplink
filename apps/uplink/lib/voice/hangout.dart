@@ -2813,6 +2813,11 @@ class HangoutRoom extends ChangeNotifier {
     }
   }
 
+  /// How many held messages a history lot's entries have been compared with, for a test to count
+  /// (test/perf_audit6_circlechat_test.dart).
+  @visibleForTesting
+  static int historyLookups = 0;
+
   /// A device's history ('hist'), handed over by [from]. Its own person's entries are taken on its word, as ever: an
   /// entry carries nobody's word but theirs. Anyone else's only signed whole, once the seals are found to be its writer's
   /// (and its edit's, its writer's too): one with someone else's name on it and no seal would be [from]'s to make up (the
@@ -2832,7 +2837,10 @@ class HangoutRoom extends ChangeNotifier {
       if (x == null || !roster.can(x.from, Perm.toWrite(x.thread)) || roster.banned.contains(x.from) || (shut?.call(x.from) ?? false) || !_posts(x.from)) continue;
       // Refused before, or taken away here: nothing to check.
       if (_refused.contains('${x.id}|${x.from}') || _gone[x.id] == x.from) continue;
-      final held = _moderation.heldMessage(x.id) ?? messages.where((h) => h.id == x.id).firstOrNull;
+      final held = _moderation.heldMessage(x.id) ?? messages.where((h) {
+        historyLookups++;
+        return h.id == x.id;
+      }).firstOrNull;
       // Held already, and not edited since as this has it: nothing to take, nor check.
       if (held != null && !((x.edited ?? 0) > (held.edited ?? 0))) continue;
       final own = samePerson(x.from, from);

@@ -513,7 +513,14 @@ class Circles extends ChangeNotifier {
   final Map<String, Map<String, String>> _seen = {};
 
   /// Who has been seen in [c], by id, with their name ('' where none was given).
-  Map<String, String> seenIn(Circle c) => {for (final e in (_seen[c.seed] ?? const <String, String>{}).entries) e.key: bareName(e.value)};
+  Map<String, String> seenIn(Circle c) {
+    seenInCalls++;
+    return {for (final e in (_seen[c.seed] ?? const <String, String>{}).entries) e.key: bareName(e.value)};
+  }
+
+  /// How many times [seenIn] has made its map, for a test to count (test/perf_audit6_circlechat_test.dart).
+  @visibleForTesting
+  static int seenInCalls = 0;
 
   // A greeting can populate _seen before any history has arrived. Only a
   // cached or previously displayed roster is safe to show during a replay.
