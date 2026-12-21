@@ -197,7 +197,8 @@ class _TldrDashboardState extends State<TldrDashboard> {
 
   bool _available(TldrWidget id) => switch (id) {
     TldrWidget.circles || TldrWidget.handoffs || TldrWidget.planChanges => widget.scope == null,
-    TldrWidget.callRewind => CallRecorder.supported && widget.scope?.network == null,
+    // A layout saved on a different platform must remain editable here.
+    TldrWidget.callRewind => widget.scope?.network == null,
     TldrWidget.dms || TldrWidget.chats => widget.scope?.hasDms ?? true,
     _ => true,
   };

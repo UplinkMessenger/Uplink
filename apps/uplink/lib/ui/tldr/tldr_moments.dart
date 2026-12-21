@@ -20,12 +20,12 @@ class _PlanChangesState extends State<_PlanChanges> {
     return ListenableBuilder(
       listenable: accounts,
       builder: (context, _) {
-        const empty = 'No confirmed changes in followed topics';
+        final empty = 'No confirmed changes in followed topics'.t;
         final store = FollowedTopics(widget.day.app);
         final topics = store.all.where((t) => t.change != null).toList();
         if (widget.day.scope != null || topics.isEmpty || widget.items.isEmpty) {
           input = read = null;
-          return _Plots(const [], empty.t);
+          return _Plots(const [], empty);
         }
         final slot = _WidgetStyle.of(context);
         final key = (FollowedTopics.owner, store.snapshot, widget.day.cards, slot.options);
@@ -62,7 +62,7 @@ class _PlanChangesState extends State<_PlanChanges> {
           future: read,
           builder: (context, result) {
             // FutureBuilder retains its last value during a replacement read.
-            if (result.connectionState != ConnectionState.done || !store.active || !result.hasData) return _Plots(const [], empty.t);
+            if (result.connectionState != ConnectionState.done || !store.active || !result.hasData) return _Plots(const [], empty);
             final sources = result.data!;
             final pages = <_PlotPage>[];
             for (final topic in topics) {
@@ -113,7 +113,7 @@ class _PlanChangesState extends State<_PlanChanges> {
                 );
               }
             }
-            return _Plots(pages, empty.t);
+            return _Plots(pages, empty);
           },
         );
       },
@@ -168,15 +168,16 @@ class _CallRewindState extends State<_CallRewind> {
 
   @override
   Widget build(BuildContext context) {
-    const empty = 'No saved transcripts with shared files';
+    final empty = 'No saved transcripts with shared files'.t;
     final current = owner;
-    if (!CallRecorder.supported || current == null || widget.day.scope?.network != null) return _Plots(const [], empty.t);
+    if (!CallRecorder.supported) return _Plots(const [], 'Call rewind needs a device that supports call recording.'.t);
+    if (current == null || widget.day.scope?.network != null) return _Plots(const [], empty);
     final files = <String, List<DashboardMessage>>{};
     for (final m in widget.items) {
       final space = m.event.space;
       if (space != null && m.event.assets.isNotEmpty) (files[space.seed] ??= []).add(m);
     }
-    if (files.isEmpty) return _Plots(const [], empty.t);
+    if (files.isEmpty) return _Plots(const [], empty);
     List<DashboardMessage> during(Recording r) => [
       for (final m in files[r.seed] ?? const <DashboardMessage>[])
         if (!m.event.line.at.isBefore(r.at) && m.event.line.at.isBefore(r.at.add(Duration(seconds: r.seconds)))) m,
@@ -195,7 +196,7 @@ class _CallRewindState extends State<_CallRewind> {
     return FutureBuilder(
       future: read,
       builder: (context, result) {
-        if (result.connectionState != ConnectionState.done || !result.hasData) return _Plots(const [], empty.t);
+        if (result.connectionState != ConnectionState.done || !result.hasData) return _Plots(const [], empty);
         final pages = <_PlotPage>[];
         for (final saved in result.data!) {
           final r = saved.recording;
@@ -259,7 +260,7 @@ class _CallRewindState extends State<_CallRewind> {
             );
           }
         }
-        return _Plots(pages, empty.t);
+        return _Plots(pages, empty);
       },
     );
   }
