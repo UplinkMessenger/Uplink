@@ -564,11 +564,93 @@ void main() {
 
   group('convlist8: a row\'s preview words', () {
     test('how often a snippet is parsed for 1,000 askings over 20 snippets', () {
+      // Snippets of this test's own, so what another test left kept is not counted on.
+      final own = [for (final s in _snippets) 'own: $s'];
       final before = reactionParses;
       for (var i = 0; i < 1000; i++) {
-        _oldPreview(_snippets[i % _snippets.length]);
+        previewWords(own[i % own.length]);
       }
       _perf('convlist8', 'parses of a snippet as a reaction for 1,000 previews over 20 snippets', reactionParses - before, 'parses');
+      expect(reactionParses - before, own.length, reason: 'it was 1,000: one for each asking');
+    });
+
+    test('one preview, timed as the row worked it out and as it is kept (indicative)', () {
+      final own = [for (final s in _snippets) 'timed: $s'];
+      int median(String Function(String) words) {
+        final rounds = <int>[];
+        for (var r = 0; r < 21; r++) {
+          final watch = Stopwatch()..start();
+          for (var i = 0; i < 20000; i++) {
+            words(own[i % own.length]);
+          }
+          rounds.add(watch.elapsedMicroseconds * 1000 ~/ 20000);
+        }
+        rounds.sort();
+        return rounds[rounds.length ~/ 2];
+      }
+
+      // Both in this one run, so the machine's load weighs on both alike.
+      _perf('convlist8', 'one preview worked out from its snippet as the row did, median of 21 rounds of 20,000 (noisy timing)', median(_oldPreview), 'ns');
+      _perf('convlist8', 'one preview from the words kept, median of 21 rounds of 20,000 (noisy timing)', median(previewWords), 'ns');
+    });
+
+    test('the words kept are the words the row worked out before', () {
+      final table = [
+        ..._snippets,
+        'Loved an image',
+        'Liked “ok”',
+        'Disliked “no”',
+        'Emphasized “now”',
+        'Questioned “really”',
+        'Reacted 😂 to an image',
+        'Removed a like from “ok”',
+        '❤️ to nothing quoted',
+        'Reacted to nothing',
+        '📎 plans.pdf · 2 MB\nGhost file: {"n":"plans.pdf"}',
+        'I sent you 5 MON\nWallet payment: 0xabc',
+        'My wallet address is 0x1234\nWallet address: 0x1234',
+        'I sent you 3 souls\nSouls receipt: 0123456789abcdef0123456789abcdef',
+        'I sent you 3 Stardust\nStardust receipt: 0123456789abcdef',
+        '[the plan](https://example.com/plan) is here',
+        '~~gone~~ *leaning* __under__',
+        '```\ncode in a block\n```',
+        '\n\nleading lines',
+        'تمام، أراك في السابعة',
+        'x' * 500,
+        'y' * 501,
+        '${'z ' * 1000}z',
+        '❤️ to “${'long ' * 500}”',
+      ];
+      for (final s in table) {
+        // Twice: worked out, then from what is kept.
+        expect(previewWords(s), _oldPreview(s), reason: s.length > 60 ? '${s.substring(0, 60)}…' : s);
+        expect(previewWords(s), _oldPreview(s));
+      }
+      expect(previewWords('Reacted 🎉 to “We won”'), 'Reacted 🎉 to “We won”');
+      expect(previewWords('Loved “See you at seven”'), 'Reacted ❤️ to “See you at seven”');
+      expect(previewWords('one\ntwo\nthree'), 'one two three');
+      // A long one is not kept: asked twice, parsed twice.
+      final long = 'q' * 501;
+      final before = reactionParses;
+      previewWords(long);
+      previewWords(long);
+      expect(reactionParses - before, 2);
+    });
+
+    test('no more than 512 snippets are kept, and one let go is worked out again', () {
+      final first = 'kept: first';
+      previewWords(first);
+      var before = reactionParses;
+      previewWords(first);
+      expect(reactionParses - before, 0);
+      // Enough others to fill it, whatever it held: it is emptied, and filled again.
+      for (var i = 0; i < 1100; i++) {
+        expect(previewWords('filler $i\nline'), 'filler $i line');
+      }
+      before = reactionParses;
+      expect(previewWords(first), 'kept: first');
+      previewWords(first);
+      expect(reactionParses - before, 1);
     });
 
     testWidgets('how often a row\'s snippet is parsed as the pointer goes over it', (tester) async {
@@ -601,6 +683,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       _perf('convlist8', 'parses of a row\'s snippet for the pointer going over the row and off it 10 times', reactionParses - before, 'parses');
+      expect(reactionParses - before, 0, reason: 'it was 20: one as the pointer came, one as it went');
       expect(find.text('Reacted 🎉 to “We won”'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });

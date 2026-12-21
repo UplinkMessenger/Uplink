@@ -2536,6 +2536,27 @@ String notePreviewWords(String note, {int most = 200}) {
   return words.length <= most ? words : '${words.substring(0, most).trimRight()}…';
 }
 
+/// What a conversation's row says of its newest message, from its [snippet]: a reaction in words, a card without the
+/// line that is the app's, the marks of formatting gone, all on one line.
+///
+/// A row worked this out at every build and at every move of the pointer onto it or off it (three patterns matched,
+/// a look for links, a dozen strings made and dropped: the sixth performance audit, convlist8). The words are kept
+/// for the snippets last asked about, by the whole snippet. Nothing in them follows the language or the reading
+/// direction: [ownWords] is the row's own to add.
+String previewWords(String snippet) {
+  // A long one is worked out each time, as before, so nothing large is held.
+  if (snippet.length > 500) return _previewOf(snippet);
+  final had = _previews[snippet];
+  if (had != null) return had;
+  if (_previews.length >= 512) _previews.clear();
+  return _previews[snippet] = _previewOf(snippet);
+}
+
+String _previewOf(String snippet) =>
+    (reactionSnippet(snippet) ?? MessageFormat.plain(FileCard.preview(walletPreview(SoulsCard.preview(snippet))))).replaceAll('\n', ' ');
+
+final Map<String, String> _previews = {};
+
 class ConversationRow extends StatelessWidget {
   const ConversationRow({super.key, required this.conversation, required this.onPress, required this.onLongPress, this.onSecondary, this.selecting = false, this.selected = false, this.summary, this.badge, this.nameBadge, this.unreadCount, this.live, this.face, this.timed = true, this.mentioned = false, this.notes, this.typing, this.loadingPreview = false});
   final Conversation conversation;
@@ -2750,7 +2771,7 @@ class ConversationRow extends StatelessWidget {
                       ),
                       TextSpan(text: summary),
                     ])
-                  : TextSpan(text: c.error ? 'Not sent' : ownWords((reactionSnippet(c.snippet) ?? MessageFormat.plain(FileCard.preview(walletPreview(SoulsCard.preview(c.snippet))))).replaceAll('\n', ' '))),
+                  : TextSpan(text: c.error ? 'Not sent' : ownWords(previewWords(c.snippet))),
           maxLines: t.graphite ? 1 : 2,
           overflow: TextOverflow.ellipsis,
           style: pageText(t, t.graphite ? t.lenOf('0.78125rem') : t.fontSize('sm'), weight: unread ? (t.graphite ? 'semibold' : 'medium') : 'regular', color: t.color(unread ? 'app-ink' : t.graphite ? 'app-ink-3' : 'app-ink-2'), height: 1.35),
@@ -2812,7 +2833,7 @@ class ConversationRow extends StatelessWidget {
                   ? TextSpan(text: '» $summary', style: const TextStyle(fontStyle: FontStyle.italic))
                   : c.error
                       ? TextSpan(text: 'Not sent', style: TextStyle(color: selected ? d.onHighlight : t.danger))
-                      : TextSpan(text: (reactionSnippet(c.snippet) ?? MessageFormat.plain(FileCard.preview(walletPreview(SoulsCard.preview(c.snippet))))).replaceAll('\n', ' '));
+                      : TextSpan(text: previewWords(c.snippet));
           return DecoratedBox(
             decoration: BoxDecoration(
               color: selected ? d.highlight : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
