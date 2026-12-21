@@ -51,7 +51,9 @@ List<Widget> agentsPane(BuildContext context, SettingsModel m) {
                   valueListenable: ApiServer.instance.addresses,
                   builder: (context, at, _) => ValueListenableBuilder<String?>(
                     valueListenable: ApiServer.instance.problem,
-                    builder: (context, problem, _) => Text(problem ?? (at == null ? 'Off' : 'Listening at ${at.join(', ')}')),
+                    // The master API can share this server and bind to the LAN.
+                    // Agents are accepted only on its loopback address.
+                    builder: (context, problem, _) => Text(!gatewayOn ? 'Off' : problem ?? (at == null ? 'Off' : 'Listening at ${at.first}')),
                   ),
                 ),
                 control: GlacierSwitch(

@@ -2164,6 +2164,7 @@ extension on _Message {
           : (_assistant ? ClaudeFace(size: size, assistant: _author!) : ChatFace(room: room, id: m.from, name: name, size: size)),
       nameInk: agentInk ?? (_assistant ? assistantColor(_author!) : spaceNameInk(t, room, m.from)),
       accentTint: agentInk,
+      badgeFlex: agent == null ? 0 : 2,
       badge: (size) => Row(mainAxisSize: MainAxisSize.min, children: [
         if (agent != null) ...[
           AgentTag(agent: agent),

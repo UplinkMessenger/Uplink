@@ -1,8 +1,26 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import http from 'node:http';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 import { MCP_TOOLS, handleRpcMessage } from './uplink-agent-mcp.mjs';
+
+test('CLI polling passes both cursor fields when resuming across spaces', async (t) => {
+  const server = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    res.end(JSON.stringify({ ok: true, result: { path: req.url, params: JSON.parse(body) } }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const script = fileURLToPath(new URL('uplink-agent-mcp.mjs', import.meta.url));
+  const { stdout } = await promisify(execFile)(process.execPath, [script, '--cli', 'poll', '42', '', 'm7'], {
+    env: { ...process.env, UPLINK_AGENT_TOKEN: 'agt_test', UPLINK_AGENT_URL: `http://127.0.0.1:${server.address().port}` },
+  });
+  assert.deepEqual(JSON.parse(stdout), { path: '/api/agent.spaces.poll', params: { after: 42, afterId: 'm7' } });
+});
 
 test('uplink-agent-mcp handles initialize, notifications, invalid requests, and opaque spaceId tool calls', async (t) => {
   const seen = [];

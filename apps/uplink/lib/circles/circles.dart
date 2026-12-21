@@ -778,7 +778,7 @@ class Circles extends ChangeNotifier {
   /// to `mixed` later never silently reactivates an old public link.
   Future<bool> setAgentMode(Circle c, String seed, SpaceAgentMode mode) {
     final space = c.space(seed);
-    if (space == null || space.isBlend || !can(c, CirclePerm.spaces)) return Future.value(false);
+    if (space == null || space.isBlend || space.kind == SpaceKind.files || !can(c, CirclePerm.spaces)) return Future.value(false);
     if (mode == SpaceAgentMode.agents && c.manifest.systemSpace == seed) return Future.value(false);
     return _publish(c, (m) => m.next(
           spaces: [
@@ -789,7 +789,8 @@ class Circles extends ChangeNotifier {
                   if (mode != SpaceAgentMode.mixed) next['agm'] = mode.wire;
                   if (mode == SpaceAgentMode.agents) {
                     next.remove('rdo');
-                    if (s.webOpen) next['web'] = 0;
+                    // A read-only space can still carry a dormant web link.
+                    if ((s.web ?? 0) > 0) next['web'] = 0;
                   }
                   return next;
                 }())
@@ -807,7 +808,8 @@ class Circles extends ChangeNotifier {
 
   /// Makes [seed] [c]'s system space (null: none), read-only as it becomes one.
   Future<bool> setSystemSpace(Circle c, String? seed) {
-    if (!can(c, CirclePerm.circle) || !can(c, CirclePerm.spaces) || (seed != null && c.space(seed) == null)) return Future.value(false);
+    if (!can(c, CirclePerm.circle) || !can(c, CirclePerm.spaces)) return Future.value(false);
+    if (seed != null && c.space(seed)?.agentMode.allowsHumans != true) return Future.value(false);
     return _publish(c, (m) => m.next(
           spaces: seed == null ? null : [for (final s in m.spaces) s.seed == seed ? s.copyWith(extra: {...s.extra, 'rdo': true}) : s],
           extra: m.withSystemSpace(seed),

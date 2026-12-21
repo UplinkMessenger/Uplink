@@ -740,13 +740,14 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
                 rec,
                 spaceId: sId,
                 circleId: cId,
-                limit: cap + 1,
+                limit: cap,
                 after: after,
                 afterId: afterId,
+                excludeSelf: excludeSelf,
+                lookAhead: true,
               ) ??
               const [];
           for (final m in msgs) {
-            if (excludeSelf && m.from == rec.id) continue;
             combined.add({
               'circleId': cId,
               'circleName': entry.circle.name,

@@ -621,6 +621,7 @@ List<SettingsSection> _sectionsEach() => [
   ),
   SettingsSection(
     id: 'agents',
+    when: (_) => !PlatformInfo.isWeb,
     label: 'Agents',
     icon: _icon(LucideMore.cpu),
     hue: 'purple',

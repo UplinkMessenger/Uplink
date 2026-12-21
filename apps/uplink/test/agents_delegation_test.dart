@@ -364,6 +364,7 @@ void main() {
 
       // agents-only space refuses setReadOnly(true) and blends.enable().
       expect(await circles.setReadOnly(circle, setup.agents.seed, true), isFalse);
+      expect(await circles.setSystemSpace(circle, setup.agents.seed), isFalse);
       expect(await circles.blends.enable(circle, setup.agents.seed), isFalse);
       expect(await circles.blends.enable(circle, setup.human.seed), isFalse);
 
@@ -384,6 +385,19 @@ void main() {
       expect(await circles.setAgentMode(afterAgents, webSpace.seed, SpaceAgentMode.mixed), isTrue);
       final backToMixed = circles.bySeed(webCircle.seed)!;
       expect(backToMixed.space(webSpace.seed)!.webOpen, isFalse, reason: 'old web link must stay closed after returning to mixed');
+
+      // Making a space read-only hides its web link without clearing the timestamp.
+      // The agent-mode change must retire that link even while it is hidden.
+      circles.all = [webCircle];
+      expect(await circles.setReadOnly(webCircle, webSpace.seed, true), isTrue);
+      final readOnly = circles.bySeed(webCircle.seed)!;
+      expect(readOnly.space(webSpace.seed)!.webOpen, isFalse);
+      expect(await circles.setAgentMode(readOnly, webSpace.seed, SpaceAgentMode.agents), isTrue);
+      expect(await circles.setAgentMode(circles.bySeed(webCircle.seed)!, webSpace.seed, SpaceAgentMode.mixed), isTrue);
+      expect(circles.bySeed(webCircle.seed)!.space(webSpace.seed)!.webOpen, isFalse);
+
+      final files = await circles.addSpace(circles.bySeed(webCircle.seed)!, 'Documents', kind: SpaceKind.files);
+      expect(await circles.setAgentMode(circles.bySeed(webCircle.seed)!, files!.seed, SpaceAgentMode.agents), isFalse);
 
       // Paid circles are excluded from accessibleSpaces (H5).
       final paidSetup = await _makeCircle(ownerKeys: owner, extra: {'pay': {'cents': 500}});
@@ -579,6 +593,34 @@ void main() {
       }
       expect(seenTexts, ['burst-1', 'burst-2', 'burst-3', 'burst-4', 'burst-5']);
       expect(pages, 3);
+
+      // A full page of our own posts must not hide the next incoming message.
+      final room = humanRooms[setup.mixed.seed]!;
+      room.messages = [
+        for (var i = 0; i < 3; i++) HangoutMessage(id: 'a$i', from: agent.id, name: agent.name, text: 'ours', at: 10),
+        for (var i = 0; i < 201; i++) HangoutMessage(id: 'b${i.toString().padLeft(3, '0')}', from: owner.id, name: 'Marco', text: 'message $i', at: 10),
+      ];
+      Future<Map> poll(int limit, {String? afterId}) async {
+        final (status, response) = await ask2(
+          'POST',
+          '/api/agent.spaces.poll',
+          body: {'spaceId': mixedSpaceId, 'limit': limit, 'after': afterId == null ? 0 : 10, 'afterId': ?afterId},
+          auth: agent.token,
+        );
+        expect(status, 200);
+        return response['result'] as Map;
+      }
+
+      final small = await poll(2);
+      expect((small['messages'] as List).map((m) => m['id']), ['b000', 'b001']);
+      expect(small['hasMore'], isTrue);
+      final full = await poll(200);
+      expect(full['messages'], hasLength(200));
+      expect(full['cursorId'], 'b199');
+      expect(full['hasMore'], isTrue);
+      final last = await poll(200, afterId: full['cursorId'] as String);
+      expect((last['messages'] as List).single['id'], 'b200');
+      expect(last['hasMore'], isFalse);
     });
   });
 

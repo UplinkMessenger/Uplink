@@ -42,6 +42,7 @@ class FlatLine extends StatelessWidget {
     this.nameEffect = '',
     this.nameplate = '',
     this.badge,
+    this.badgeFlex = 0,
     this.mentionsMe = false,
     this.accentTint,
     this.onMenu,
@@ -82,6 +83,10 @@ class FlatLine extends StatelessWidget {
 
   /// A mark after the name, at a size that stands on the name's line.
   final Widget Function(double size)? badge;
+
+  /// Fixed labels keep their natural width. A badge with flexible text can
+  /// share the remaining space with the name and timestamp.
+  final int badgeFlex;
 
   /// Someone else's message that mentions you: on a wash of the accent with a bar of it at its edge, as Slack and Discord
   /// mark one.
@@ -188,7 +193,7 @@ class FlatLine extends StatelessWidget {
                             : NameEffectText(name, key: const ValueKey('flat-line-name'), id: nameEffect, style: pageText(t, authorSize, weight: 'semibold', color: nameInk ?? t.color('app-ink')))),
                       ),
                       // A little larger than the 15 it was, its middle where it was against the name.
-                      if (badge != null) Flexible(child: Baseline(baseline: 20, baselineType: TextBaseline.alphabetic, child: badge!(19))),
+                      if (badge != null) Flexible(flex: badgeFlex, child: Baseline(baseline: 20, baselineType: TextBaseline.alphabetic, child: badge!(19))),
                       SizedBox(width: t.space(2)),
                       // Cut short rather than past the line's end where the pane is narrow (the members beside it).
                       Flexible(child: Text(messageWhen(at), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.6875rem') : t.fontSize('xs'), color: t.color('app-ink-3')))),

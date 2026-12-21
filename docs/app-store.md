@@ -47,6 +47,7 @@ Each with the guideline it would fail. The Settings sections and built-in plugin
 | Human check | plugin `humancheck` | Sent from the person's account on another network, which this build has none of. |
 | Updates | Settings › Updates, What's new, the update card over the conversations, the look for a newer version as the app opens and as each page does, every update call (lib/sms.dart, lib/main.dart, lib/ui/conversations.dart) | The app downloading and installing itself; the App Store updates an App Store app (2.5.2, 2.4.5). |
 | Developer mode, the app's API, Admin | Settings: developer, api, admin; lib/app_state.dart, lib/api | A hidden switch (2.3.1) that turns on scripts driving the app (2.5.2) and handing out Stardust. |
+| Local agent gateway | Settings › Agents, lib/api/server.dart | This build disables the local HTTP server used by delegated agents. |
 | Resource packs | lib/packs/resource_pack.dart | Drawn from a game's own pictures: someone else's work (5.2.1). The looks are drawn in plain stone. |
 | curl sync | lib/inbox/curl_sync.dart | Fetches and shares other apps' sign-ins. |
 | The Alpha pack's gift sheet ("Thanks for testing Uplink early") | lib/ui/pack_gift.dart | Reads as a test version (2.2). The pack is worn all the same. |

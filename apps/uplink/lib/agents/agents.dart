@@ -431,7 +431,8 @@ class AgentsManager extends ChangeNotifier {
   /// When [after] is provided, returns the **oldest** up to [limit] messages
   /// strictly after `(after, afterId)` so cursor-based polling never skips
   /// intermediate messages during bursts. When [after] is null, returns the
-  /// most recent [limit] messages.
+  /// most recent [limit] messages. Polling can request one extra matching
+  /// message to determine whether another page exists.
   List<HangoutMessage>? readMessages(
     LocalAgentRecord agent, {
     required String spaceId,
@@ -440,6 +441,8 @@ class AgentsManager extends ChangeNotifier {
     int? after,
     String? afterId,
     String? thread,
+    bool excludeSelf = false,
+    bool lookAhead = false,
   }) {
     final target = resolveSpace(agent, spaceId: spaceId, circleId: circleId);
     if (target == null) return null;
@@ -452,15 +455,16 @@ class AgentsManager extends ChangeNotifier {
       return false;
     }
 
-    final filtered = [
-      for (final m in room.messages)
-        if (passesCursor(m) && (thread == null || m.thread == thread || m.id == thread)) m,
-    ];
     final cap = limit.clamp(1, 200);
-    if (after != null) {
-      return filtered.length > cap ? filtered.sublist(0, cap) : filtered;
-    }
-    return filtered.length > cap ? filtered.sublist(filtered.length - cap) : filtered;
+    // Apply all filters before paging. Otherwise a burst of the agent's own
+    // posts can fill the page and leave the cursor stuck before incoming mail.
+    final matching = room.messages.where((m) =>
+        (!excludeSelf || m.from != agent.id) &&
+        passesCursor(m) &&
+        (thread == null || m.thread == thread || m.id == thread));
+    if (after != null) return matching.take(lookAhead ? cap + 1 : cap).toList();
+    final recent = matching.toList();
+    return recent.length > cap ? recent.sublist(recent.length - cap) : recent;
   }
 
   bool _checkRateLimit(String agentId) {

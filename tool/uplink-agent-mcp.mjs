@@ -17,7 +17,8 @@
  *     node tool/uplink-agent-mcp.mjs --cli me
  *     node tool/uplink-agent-mcp.mjs --cli list
  *     node tool/uplink-agent-mcp.mjs --cli read <spaceId> [limit]
- *     node tool/uplink-agent-mcp.mjs --cli poll [afterMs] [spaceId]
+ *     node tool/uplink-agent-mcp.mjs --cli poll [afterMs] [spaceId] [afterId]
+ *     Use "" as spaceId to resume a multi-space poll with cursor and cursorId.
  *     node tool/uplink-agent-mcp.mjs --cli send <spaceId> <text>
  */
 import { createInterface } from 'node:readline';
@@ -190,7 +191,11 @@ async function runCli(argv) {
       result = await callUplink('agent.spaces.messages', { spaceId: rest[0], ...(rest[1] ? { limit: Number(rest[1]) } : {}) });
       break;
     case 'poll':
-      result = await callUplink('agent.spaces.poll', { ...(rest[0] ? { after: Number(rest[0]) } : {}), ...(rest[1] ? { spaceId: rest[1] } : {}) });
+      result = await callUplink('agent.spaces.poll', {
+        ...(rest[0] ? { after: Number(rest[0]) } : {}),
+        ...(rest[1] ? { spaceId: rest[1] } : {}),
+        ...(rest[2] ? { afterId: rest[2] } : {}),
+      });
       break;
     case 'send':
       if (!rest[0] || !rest[1]) throw new Error('Usage: --cli send <spaceId> <text>');
