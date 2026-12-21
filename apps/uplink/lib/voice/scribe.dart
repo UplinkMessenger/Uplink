@@ -119,6 +119,15 @@ class CallScribe extends ChangeNotifier {
   /// The plain text attachment for sharing a transcript.
   String textPathOf(Recording r) => _file(r, 'txt').path;
 
+  /// Dashboard reads should never start transcription or block on file I/O.
+  Future<Transcript?> readSaved(Recording r) async {
+    try {
+      return Transcript.fromJson(jsonDecode(await _file(r, 'transcript.json').readAsString()));
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// [r]'s words, where they were written out already.
   Transcript? of(Recording r) {
     try {

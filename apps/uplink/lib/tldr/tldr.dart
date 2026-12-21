@@ -84,9 +84,11 @@ typedef TldrLine = ({String who, String text, DateTime at, bool mine});
 /// thumbnails and reminders can refer back to the exact room and message.
 /// These objects are never serialized into the layout or sent to the model.
 class TldrEvent {
-  const TldrEvent(this.line, {this.id, this.space, this.tagged = false, this.assets = const []});
+  const TldrEvent(this.line, {this.id, this.space, this.tagged = false, this.assets = const [], this.replyTo, this.thread});
   final TldrLine line;
   final String? id;
+  /// Message IDs are meaningful only within their original chat or space.
+  final String? replyTo, thread;
   final VoiceChannel? space;
   final bool tagged;
   final List<TldrAsset> assets;
@@ -822,6 +824,8 @@ class TldrDay extends ChangeNotifier {
           TldrEvent(
             (who: m.mine ? 'You'.t : (m.sender.isNotEmpty ? m.sender : (c.group ? '' : c.title)), text: words, at: m.date, mine: m.mine),
             id: m.id,
+            replyTo: m.replyTo,
+            thread: m.thread,
             tagged: m.mentioned || me != null && me.isNotEmpty && m.mentions.any((mention) => mention.user == me),
             assets: [
               for (final f in m.media)
@@ -984,6 +988,8 @@ class TldrDay extends ChangeNotifier {
             ),
             id: m.id,
             space: v,
+            replyTo: m.reply?.id,
+            thread: m.thread,
             tagged: room?.mentionsMe(m) ?? false,
             assets: [for (final f in m.files) TldrAsset(InboxMedia.kindOf(f.mime), f.name, thumb: f.thumb)],
           ),
@@ -1019,7 +1025,11 @@ class TldrDay extends ChangeNotifier {
       if (scope?.network == null) ..._spaceCards(from),
       if (scope == null) ..._circleCards(from),
     ]).take(most).toList();
-    final sign = [?scope?.name, for (final c in cards) '${_summaryKey(c)}|${_replyKey(c)}|${c.unread}|${c.count}|${c.mentioned}|${c.mention}|${c.title}'].join('\n');
+    final sign = [
+      ?scope?.name,
+      for (final c in cards)
+        '${_summaryKey(c)}|${_replyKey(c)}|${c.unread}|${c.count}|${c.mentioned}|${c.mention}|${c.title}|${_eventKey(c)}',
+    ].join('\n');
     refresh?.end();
     if (!force && sign == _sign && mapEquals(previous, _sources)) return;
     _sign = sign;
@@ -1035,6 +1045,13 @@ class TldrDay extends ChangeNotifier {
 
   /// A card's sentence is for its messages as they stood: a new one, or one read, and it is made again.
   static String _summaryKey(TldrCard c) => '${c.key}@${c.last.millisecondsSinceEpoch}@${_input(c)}';
+
+  // A provider may fill in a reply, mention or attachment without changing
+  // the summary text, last message or unread count.
+  static int _eventKey(TldrCard c) => Object.hashAll(c.events.map((e) => Object.hash(
+    e.id, e.line, e.space?.room, e.thread, e.replyTo, e.tagged,
+    e.assets.isEmpty ? 0 : Object.hashAll(e.assets.map((a) => (a.kind, a.label))),
+  )));
 
   static String _replyKey(TldrCard c) => '${c.replyKey}@${c.replyLines.lastOrNull?.at.millisecondsSinceEpoch}@${c.replyLines.length}';
 

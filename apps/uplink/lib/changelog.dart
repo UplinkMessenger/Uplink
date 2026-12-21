@@ -24,6 +24,12 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.15', '2026-12-21', [
+    'Choose from nine new widgets in the TL;DR dashboard editor. Your current layout stays the same.',
+    'See where linked conversations move between apps, find links shared across chats and compare when topics come up.',
+    'See how far back a mention is, expand the messages around it and follow individual reply branches.',
+    'Review who heard an earlier plan, find friends in voice rooms and jump to the moment a file was shared in a transcribed call.',
+  ]),
   ReleaseNotes('0.15.14', '2026-12-21', [
     'Animated names now fit the available width more precisely when you resize a chat or change your text size.',
     'Updated the desktop helpers that connect your chats to Discord, Google Messages, Instagram, Messenger, Slack and X.',

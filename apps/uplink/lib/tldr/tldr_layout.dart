@@ -22,7 +22,16 @@ enum TldrWidget {
   activity(6, 5, 3),
   drafts(4, 5, 3),
   decisions(5, 6, 3),
-  feed(5, 6, 3);
+  feed(5, 6, 3),
+  handoffs(6, 5, 4),
+  buriedMentions(6, 5, 4),
+  linkEchoes(6, 5, 4),
+  planChanges(6, 5, 4),
+  seatingChart(6, 5, 4),
+  replyBranches(6, 5, 4),
+  callRewind(6, 5, 4),
+  topicTides(6, 5, 4),
+  contextZoom(6, 5, 4);
 
   const TldrWidget(this.width, this.height, this.minimum);
   final int width, height, minimum;

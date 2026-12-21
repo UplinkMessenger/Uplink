@@ -8,7 +8,7 @@ void _openEvent(BuildContext context, DashboardMessage m, {String? draft}) {
   final shell = AppShell.maybeOf(context);
   if (c.opens case final InboxChat chat when c.network != null) {
     if (c.message != null) {
-      openInboxChat(context, c.network!, chat, message: id, root: c.message?.thread, response: draft);
+      openInboxChat(context, c.network!, chat, message: id, root: id == null ? c.message?.thread : m.event.thread, response: draft);
       return;
     }
     final page = InboxChatScreen(network: c.network!, chatId: chat.id, fallback: chat, showMessage: id, draft: draft);
@@ -130,6 +130,7 @@ class _LiveState extends State<_Live> {
           }
         }
         final rooms = _liveRooms(widget.day).where((r) => o.sources.isEmpty || o.sources.contains(r.id)).toList();
+        if (slot.id == TldrWidget.seatingChart) return _seatingChart(context, rooms);
         final total = rooms.fold<int>(0, (n, r) => n + r.people.length);
         Widget list(bool large, {BuildContext? drawer}) => ListView.builder(
           primary: false,
@@ -601,6 +602,7 @@ class _ExtraWidget extends StatelessWidget {
     final id = slot.id;
     switch (id) {
       case TldrWidget.live:
+      case TldrWidget.seatingChart:
         return _Live(day, editing);
       case TldrWidget.favorites:
         final cards = day.conversations
@@ -652,6 +654,22 @@ class _ExtraWidget extends StatelessWidget {
         return _Panel(id: id, child: _Decisions(day.app, items, o, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled));
       case TldrWidget.media:
         return _Media(items, o);
+      case TldrWidget.planChanges:
+        return _PlanChanges(day, items);
+      case TldrWidget.callRewind:
+        return _CallRewind(day, items);
+      case TldrWidget.handoffs:
+        return ListenableBuilder(listenable: ChatLinks.instance, builder: (context, _) => _handoffs(context, items));
+      case TldrWidget.buriedMentions:
+        return _buriedMentions(context, items);
+      case TldrWidget.contextZoom:
+        return _contextZoom(context, items);
+      case TldrWidget.linkEchoes:
+        return _linkEchoes(context, items);
+      case TldrWidget.replyBranches:
+        return _replyBranches(context, items);
+      case TldrWidget.topicTides:
+        return _topicTides(context, items, day.now);
       default:
         throw StateError('Unknown widget $id');
     }

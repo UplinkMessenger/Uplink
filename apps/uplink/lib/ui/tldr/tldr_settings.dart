@@ -187,7 +187,7 @@ class _WidgetSettingsState extends State<_WidgetSettings> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final id = widget.slot.id;
-    final isLive = id == TldrWidget.live;
+    final isLive = id == TldrWidget.live || id == TldrWidget.seatingChart;
     final upcoming = id == TldrWidget.upcoming;
     final cards = widget.day.conversations.where(
       (c) => switch (id) {
