@@ -32,3 +32,8 @@ the sheet with nothing remembered, for one of a dozen colours). Equal scopes res
 drawn differently. And `Tokens.resolve` asks whether a word runs into a `var(` or `env(` only where one starts, of the
 letter's own code, where it tried the pattern `[\w-]` before every character of the expression: the same answers.
 Copy both upstream with the next sync.
+
+Local addition (2026-12-21): `Tokens.len`, `color`, `oklch`, `duration` and `curve` keep their answers by the name
+alone, a map for each kind, where every read wrote the kind and the name together into a new string to look its answer
+up by; and `space` has the names of the kit's steps written once (Uplink's sixth performance audit: a widget reads
+these at every build). The same answers, and the same errors. Copy it upstream with the next sync.

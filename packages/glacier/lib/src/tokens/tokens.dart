@@ -269,12 +269,21 @@ class Tokens {
     return (_typed['$kind $key'] ??= make()) as T;
   }
 
+  /// The same for the kinds a widget reads at every build (a length, a colour, a time, a curve), each by the name
+  /// alone: no string is put together to look one up, and a name written in the code is found by what it is. A local
+  /// addition (VENDORED.md).
+  final Map<String, double> _lenByName = <String, double>{};
+  final Map<String, Color> _colorByName = <String, Color>{};
+  final Map<String, Oklch> _oklchByName = <String, Oklch>{};
+  final Map<String, Duration> _durationByName = <String, Duration>{};
+  final Map<String, Curve> _curveByName = <String, Curve>{};
+
   // --- by name ---------------------------------------------------------------------------------------------------
 
   /// A length in logical pixels, a time in milliseconds, or a plain number. [em] is the font size an `em` in it
   /// measures, where the property is one.
   double len(String name, {double? em}) {
-    final value = em == null ? _cached('len', name, () => evalNumber(_need(name), css)) : evalNumber(_need(name), css.withEm(em));
+    final value = em == null ? (_lenByName[name] ??= evalNumber(_need(name), css)) : evalNumber(_need(name), css.withEm(em));
     return _rules.contains(name) ? css.border(value) : value;
   }
 
@@ -284,14 +293,14 @@ class Tokens {
 
   double number(String name) => len(name);
 
-  Color color(String name) => _cached('color', name, () => evalColor(_need(name), ctx: css).toColor());
+  Color color(String name) => _colorByName[name] ??= evalColor(_need(name), ctx: css).toColor();
 
   /// The colour in the space the sheets write it in, for mixing.
-  Oklch oklch(String name) => _cached('oklch', name, () => evalColor(_need(name), ctx: css));
+  Oklch oklch(String name) => _oklchByName[name] ??= evalColor(_need(name), ctx: css);
 
-  Duration duration(String name) => _cached('duration', name, () => evalDuration(_need(name)));
+  Duration duration(String name) => _durationByName[name] ??= evalDuration(_need(name));
 
-  Curve curve(String name) => _cached('curve', name, () => evalCurve(_need(name)));
+  Curve curve(String name) => _curveByName[name] ??= evalCurve(_need(name));
 
   /// A property written as a time and an easing together, as the app's `--app-pop` is.
   ({Duration duration, Curve curve}) transition(String name) => _cached('transition', name, () => evalTransition(_need(name)));
@@ -370,7 +379,8 @@ class Tokens {
   // --- the kit's own scales, by their short names ---------------------------------------------------------------------
 
   /// `--glacier-space-N`: 0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24.
-  double space(int step) => len('glacier-space-$step');
+  double space(int step) => len(step >= 0 && step < _spaceNames.length ? _spaceNames[step] : 'glacier-space-$step');
+  static final List<String> _spaceNames = [for (var step = 0; step <= 24; step++) 'glacier-space-$step'];
 
   /// `--glacier-radius-NAME`: none, xs, sm, md, lg, xl, 2xl, full.
   double radius(String name) => len('glacier-radius-$name');

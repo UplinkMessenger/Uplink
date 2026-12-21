@@ -440,6 +440,8 @@ void main() {
         t.curve('glacier-ease-out');
       }
       perf('cosmetics6', 'strings built to look up 10,000 kept reads (colour, length, oklch, time, curve)', Tokens.debugKeysBuilt - before, 'strings');
+      // One for each read while every kind was kept under its kind and name written together.
+      expect(Tokens.debugKeysBuilt - before, 0);
 
       final color = medianMicros(() {
         for (var i = 0; i < 200000; i++) {
@@ -453,6 +455,96 @@ void main() {
       });
       perf('cosmetics6', 'one kept t.color(name), median of 9 runs of 200,000 (noisy, debug VM)', (color / 200000 * 1000).round(), 'ns');
       perf('cosmetics6', 'one kept t.space(3), median of 9 runs of 200,000 (noisy, debug VM)', (space / 200000 * 1000).round(), 'ns');
+    });
+
+    test('a read by name answers as it did: each kind its own, nothing kept that was not answered', () {
+      final sheet = TokenSheet.parse('''
+        :root {
+          --pad: 12px; --wide: 0.5em; --glacier-hairline: 1px; --app-line: 1px; --glacier-space-3: 12px; --glacier-space-40: 160px;
+          --ink: #ff0000; --quick: 150ms; --ease: cubic-bezier(0.16, 1, 0.3, 1); --empty: ; --word: bold;
+        }
+        .night { --ink: #0000ff; --pad: 20px; }
+      ''');
+      Tokens make() => Tokens.root(sheet, css: const CssContext(dpr: 2.625));
+      final t = make();
+      for (var pass = 0; pass < 2; pass++) {
+        expect(t.len('pad'), 12);
+        expect(t.len('--pad'), 12);
+        expect(t.number('pad'), 12);
+        expect(t.space(3), 12);
+        expect(t.space(40), 160, reason: 'a step past the kit\'s scale is still read by its name');
+        expect(() => t.space(7), throwsA(isA<CssFormatException>()));
+        expect(() => t.space(-1), throwsA(isA<CssFormatException>()));
+        expect(t.color('ink').toARGB32(), 0xFFFF0000);
+        expect(t.color('--ink').toARGB32(), 0xFFFF0000);
+        expect(t.oklch('ink').toColor().toARGB32(), 0xFFFF0000);
+        expect(t.duration('quick'), const Duration(milliseconds: 150));
+        expect(t.curve('ease'), isA<Cubic>().having((c) => [c.a, c.b, c.c, c.d], 'its four numbers', [0.16, 1, 0.3, 1]));
+        expect(t.curve('ease'), same(t.curve('ease')));
+        // One name read as two kinds is two answers: a time is also a number of milliseconds, a colour also an Oklch.
+        expect(t.len('quick'), 150);
+        expect(t.oklch('ink'), isA<Oklch>());
+        expect(t.color('ink'), isA<Color>());
+        // A rule's width is whole device pixels wherever it is read, and only by the names the kit knows it by.
+        expect(t.len('glacier-hairline'), const CssContext(dpr: 2.625).border(1));
+        expect(t.len('app-line'), closeTo(2 / 2.625, 1e-9));
+        expect(t.len('--glacier-hairline'), 1);
+        // A length in em is measured against the size given each time, and what was measured so is not kept.
+        expect(t.len('wide', em: 10), 5);
+        expect(t.len('wide', em: 30), 15);
+        expect(t.len('wide'), make().len('wide'));
+        expect(t.len('wide'), 8);
+        // Nothing declares it, it is empty, or it is not of the kind: an error every time, never an answer kept.
+        expect(() => t.len('none'), throwsA(isA<CssFormatException>()));
+        expect(() => t.color('none'), throwsA(isA<CssFormatException>()));
+        expect(() => t.len('empty'), throwsA(isA<CssFormatException>()));
+        expect(() => t.color('word'), throwsA(isA<CssFormatException>()));
+        expect(() => t.duration('word'), throwsA(isA<CssFormatException>()));
+        expect(() => t.color('pad'), throwsA(isA<CssFormatException>()));
+        expect(t.len('pad'), 12);
+      }
+      // A scope's own value where it has one, the page's where it has not, each kept by the tokens asked.
+      final night = t.child(classes: {'night'});
+      expect(night.color('ink').toARGB32(), 0xFF0000FF);
+      expect(night.len('pad'), 20);
+      expect(night.duration('quick'), const Duration(milliseconds: 150));
+      expect(t.color('ink').toARGB32(), 0xFFFF0000);
+      expect(t.len('pad'), 12);
+    });
+
+    testWidgets('every token of the app\'s stylesheets reads by name as it reads by value', (tester) async {
+      final sheet = await loadSheet(tester);
+      var colors = 0, lens = 0;
+      for (final theme in ['light', 'dark']) {
+        final t = Tokens.root(sheet, attrs: {'platform': 'desktop', 'theme': theme});
+        final names = {for (final rule in sheet.rules) ...rule.declarations.keys};
+        for (final name in names) {
+          // Whichever kind the token is, read twice (worked out, then kept) and held to the expression's own answer.
+          Object? of(Object? Function() read) {
+            try {
+              return read();
+            } on CssFormatException {
+              return null;
+            }
+          }
+
+          final color = of(() => t.color(name));
+          if (color != null) {
+            expect(t.color(name), color, reason: name);
+            expect(color, Tokens.root(sheet, attrs: t.attrs).colorOf('var($name)'), reason: name);
+            expect(t.oklch(name).toColor(), color, reason: name);
+            colors++;
+          }
+          final len = of(() => t.len(name));
+          if (len != null && name != '--glacier-hairline' && name != '--app-line') {
+            expect(t.len(name), len, reason: name);
+            expect(len, Tokens.root(sheet, attrs: t.attrs).lenOf('var($name)'), reason: name);
+            lens++;
+          }
+        }
+      }
+      expect(colors, greaterThan(200));
+      expect(lens, greaterThan(200));
     });
 
     testWidgets('cosmetics6: text styles', (tester) async {
