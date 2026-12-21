@@ -487,13 +487,21 @@ void main() {
     }
 
     testWidgets('a list of conversations: read aloud as loading, moving, and cut off at the foot without a scroll', (tester) async {
-      await draw(tester, const SkeletonCards(label: 'Loading your conversations…'));
+      var touches = 0;
+      await draw(tester, Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (_) => touches++,
+        child: const SkeletonCards(label: 'Loading your conversations…'),
+      ));
       expect(find.bySemanticsLabel('Loading your conversations…'), findsOneWidget);
       expect(find.byType(Boned), findsOneWidget);
       expect(tester.hasRunningAnimations, isTrue, reason: 'the light passes: the app is seen to be alive');
       expect(tester.takeException(), isNull, reason: 'more rows than fit, and nothing overflows');
-      await tester.drag(find.byKey(const ValueKey('skeleton-cards')), const Offset(0, -300));
+      final cards = find.byKey(const ValueKey('skeleton-cards'));
+      expect(cards.hitTestable(), findsNothing, reason: 'placeholder rows must ignore touches');
+      await tester.dragFrom(tester.getCenter(cards), const Offset(0, -300));
       await tester.pump();
+      expect(touches, 1, reason: 'the containing page received the drag');
       expect(tester.getTopLeft(find.byType(ConversationRow).first).dy, 0, reason: 'bones are not a list to scroll');
       await _shot('cards-phone');
     });
