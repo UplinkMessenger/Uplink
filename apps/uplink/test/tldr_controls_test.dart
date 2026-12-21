@@ -3,6 +3,7 @@ import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/composer_handoff.dart';
 import 'package:ghost_messaging/chat/mentions.dart';
@@ -98,6 +99,8 @@ void main() {
       },
     );
     Inbox.instance = Inbox.of([network]);
+    // Model discovery caches a future tied to the widget test’s fake clock.
+    Qwen.instance.debugReset();
     LocalAi.instance.debugReset();
     LocalAi.debugCalls = (method, args) async => switch (method) {
       'status' => 'available',
@@ -112,6 +115,7 @@ void main() {
     Sms.calls = calls.original;
     Inbox.instance = null;
     LocalAi.debugCalls = null;
+    Qwen.instance.debugReset();
     LocalAi.instance.debugReset();
     Scheduled.instance.reset();
     Snoozed.instance.reset();
