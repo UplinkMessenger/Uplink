@@ -21,6 +21,14 @@ import 'hub_pair.dart';
 /// What the tests of a relay hosted from the app stand on (test/relay_host_test.dart and the rest): a host as the app
 /// makes one, but for what it keeps and where, and installs on it in memory.
 
+/// The sibling relay has no package config on a clean Flutter worker. Resolve
+/// its imports with the same locked packages as the in-process host. An
+/// explicitly selected external checkout keeps its own dependency graph.
+List<String> relayTestEntrypoint({bool external = false}) => [
+  if (!external) '--packages=${File('.dart_tool/package_config.json').absolute.path}',
+  'bin/relay.dart',
+];
+
 /// What the app keeps for the host: its choices and its secrets.
 class Kept {
   final choices = <String, String>{};

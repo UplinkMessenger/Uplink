@@ -31,7 +31,10 @@ Future<Uri> _upstream(Directory dir) async {
   final root = Platform.environment['FLUTTER_ROOT'];
   final proc = await Process.start(
     root == null ? 'dart' : '$root/bin/dart',
-    ['bin/relay.dart', '--config', '${dir.path}/relay.env', '--host', '127.0.0.1', '--port', '$port', '--data', dir.path],
+    [
+      ...relayTestEntrypoint(external: const bool.hasEnvironment('UPLINK_TEST_RELAY_DIR')),
+      '--config', '${dir.path}/relay.env', '--host', '127.0.0.1', '--port', '$port', '--data', dir.path,
+    ],
     workingDirectory: const String.fromEnvironment('UPLINK_TEST_RELAY_DIR', defaultValue: '../../services/relay'),
     includeParentEnvironment: false,
     environment: {'GHOST_FED': 'open', 'GHOST_FED_CIRCLES': 'on', 'GHOST_PUBLIC_HUB': '$via', 'GHOST_FILES_SPACE_QUOTA': '10000000'},

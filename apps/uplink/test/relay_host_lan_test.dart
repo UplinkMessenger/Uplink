@@ -80,7 +80,7 @@ void main() {
     final via = 'ws://127.0.0.1:$port/hub';
     final data = await Directory.systemTemp.createTemp('relay-public-');
     addTearDown(() => data.delete(recursive: true));
-    final relay = await Process.start(_dart, ['bin/relay.dart', '--host', '127.0.0.1', '--port', '$port', '--data', data.path],
+    final relay = await Process.start(_dart, [...relayTestEntrypoint(), '--host', '127.0.0.1', '--port', '$port', '--data', data.path],
         workingDirectory: '../../services/relay', environment: {'GHOST_FED': 'open', 'GHOST_FED_STANDING': 'open', 'GHOST_PUBLIC_HUB': via}, includeParentEnvironment: false);
     addTearDown(() => relay.kill(ProcessSignal.sigkill));
     final relayLines = _Lines(relay);
