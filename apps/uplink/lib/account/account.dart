@@ -13,6 +13,7 @@ import '../files/files_store.dart' show FilesStore;
 import '../files/folder_sync.dart' show FolderSync;
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
+import '../github/github.dart';
 import '../inbox/account_helper.dart' show AccountHelper;
 import '../inbox/inbox.dart' show Inbox, InboxNetwork;
 import '../me/lookup_budget.dart';
@@ -1010,6 +1011,8 @@ class Account extends ChangeNotifier {
     // And the account's drive, My files, made from the first of them: stopped before anything here waits.
     final p = profiles;
     final drive = p is AccountLeavesDrive ? (p as AccountLeavesDrive).leaveDrive().catchError((_) {}) : null;
+    final githubOwner = address ?? '';
+    final leavingGitHub = GitHub.leave(githubOwner);
     store.set('acct_address', '');
     store.set('inbox_links', '');
     store.set('acct_sealed', '');
@@ -1024,6 +1027,11 @@ class Account extends ChangeNotifier {
     if (store.choice('kept_key', '').isNotEmpty) store.set('kept_key', '');
     await port.secretKeep(_words, '');
     await port.secretKeep(_pwKey, '');
+    try {
+      await leavingGitHub;
+      final name = GitHub.vaultKey(githubOwner);
+      if ((await port.secretRead(name) ?? '').isNotEmpty) await port.secretKeep(name, '');
+    } catch (_) {}
     // And what a start over made here keeps (lib/account/recovery.dart): the old words and the new.
     try {
       if ((await port.secretRead(Recovery.secretName) ?? '').isNotEmpty) await port.secretKeep(Recovery.secretName, '');

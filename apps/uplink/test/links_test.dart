@@ -12,6 +12,11 @@ void main() {
     expect(shown('HTTPS://Example.com'), ['HTTPS://Example.com']);
   });
 
+  test('bare GitHub repositories use https without matching lookalikes or email addresses', () {
+    expect(opens('See (github.com/org/name/pull/2).'), ['https://github.com/org/name/pull/2']);
+    expect(opens('evilgithub.com/a/b x.github.com/a/b person@github.com/a/b'), isEmpty);
+  });
+
   test('what ends the sentence is not part of the link', () {
     expect(shown('Look at https://example.com/a.'), ['https://example.com/a']);
     expect(shown('(https://example.com/a), then'), ['https://example.com/a']);

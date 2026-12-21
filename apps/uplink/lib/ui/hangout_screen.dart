@@ -3964,6 +3964,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       if (_editing == null && _picked.isNotEmpty) SpacePickedStrip(files: _picked, onRemove: (p) => setState(() => _picked.remove(p))),
       if (_editing == null && widget.thread == null) ScheduledStrip(to: schedule),
       ComposerBox(
+        draft: (_text, _focus),
         // Feedback is asked for over the chat's own box, once (FeedbackTab), not over its thread's beside it.
         asksFeedback: widget.thread == null,
         typing: _typing,

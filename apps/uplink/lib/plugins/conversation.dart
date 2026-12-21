@@ -12,6 +12,7 @@ import '../app_state.dart';
 import '../local_ai.dart' show AiLine;
 import '../sms.dart';
 import '../ui/common.dart';
+import '../ui/link_cards.dart';
 import 'list.dart' show PluginEffects, SmsEffects;
 import 'plugin.dart';
 import 'registry.dart';
@@ -112,7 +113,10 @@ class ConversationPlugins {
     final store = AppStore(AppState.of(context));
     final facts = SmsFacts.message(m, thread: thread, people: people());
     final tags = _tagsOf(m.key, facts, store);
-    return registry.widgets(Slots.underMessage, context, MessagePlace(facts, tags), store);
+    return [
+      ...linkCardsUnder(context, facts.text, registry: registry, padded: false),
+      ...registry.widgets(Slots.underMessage, context, MessagePlace(facts, tags), store),
+    ];
   }
 
   /// The facts the plugins' text rules are asked about [m] by ([TextRule]: a translation), with [text], its

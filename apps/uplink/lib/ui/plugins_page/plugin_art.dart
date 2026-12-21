@@ -122,6 +122,7 @@ Widget hueGlow(PluginHues c, {required double radius}) => IgnorePointer(
 /// A plugin's symbol, [size] across in [color]: its icon, or for a network (lib/plugins/networks.dart) the network's
 /// own mark, as Settings › Connections draws it.
 Widget pluginSymbol(GhostPlugin plugin, double size, Color color, {double strokeWidth = 2}) {
+  if (plugin.id == 'github') return NetworkMark(me.networkOf('github'), size: size * 0.92, tint: color);
   if (plugin is NetworkPlugin) {
     final known = me.networks.where((n) => n.id == plugin.network).firstOrNull ?? me.Network(plugin.network, plugin.name, 'blue', plugin.name[0], signIn: false);
     return NetworkMark(known, size: size * 0.92, tint: color);

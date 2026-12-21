@@ -7,7 +7,7 @@ library;
 const Set<String> reservedPluginNames = {
   'appointments', 'autoleveler', 'claude', 'cleaner', 'codes', 'debtcollectors', 'deliveriestracking', 'discord',
   'codex', 'discordcloner',
-  'fooddelivery', 'gameactivity', 'googlechat', 'humancheck', 'instagram', 'kindsoftext', 'likelyscams', 'linkpreviews',
+  'fooddelivery', 'gameactivity', 'github', 'googlechat', 'humancheck', 'instagram', 'kindsoftext', 'likelyscams', 'linkpreviews',
   'livecaptions', 'matrix', 'messenger', 'microsoftteams', 'musicactivity', 'notificationsreceipts', 'notion', 'paymentreminders',
   'performance', 'political', 'quickactions', 'quiethours', 'recordcall', 'replies', 'salessolicitors', 'scribe', 'signal',
   'slack', 'soundboard', 'spam', 'spamfilter', 'spotify', 'telegram', 'translate', 'unknownnumbers',

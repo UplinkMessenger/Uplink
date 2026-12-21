@@ -28,7 +28,6 @@ import '../ui/photo_stack.dart';
 import '../ui/skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
-import '../links.dart';
 import '../net/net.dart';
 import '../net/relay_web.dart' show relayHttpAt;
 import '../sms.dart';
@@ -367,14 +366,6 @@ class EmbedsPlugin extends UplinkPlugin {
 
   @override
   List<PluginReach> get reaches => const [PluginReach(Lucide.globe, 'The site a link goes to', 'Asked what the link is by your relay, given the link and nothing else, so the site never sees your network address. What it answers is kept while the app is open.')];
-
-  @override
-  List<SlotFill> get slots => [
-        Slots.underMessage.fill((context, place, prefs) {
-          final links = MessageLink.find(place.facts.text).map((l) => l.address).toSet().take(2);
-          return [for (final url in links) EmbedCard(url: url, others: prefs.flag('others'))];
-        }),
-      ];
 
   @override
   PluginSettingsPage? get settingsPage => PluginSettingsPage(

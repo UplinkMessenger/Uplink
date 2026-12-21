@@ -7,7 +7,7 @@ This is the implementation guide for the selected fixes, settings migration and 
 ## Where to find things
 
 - Open **Settings** to manage the 15 core features. Messages includes Replies and Translate. Privacy & security includes Spam filter and Unknown numbers. Notifications & sounds includes Quiet hours. Voice & video includes Record call, Scribe and Auto leveler. Presence includes the two activity sources. Wallet has its own controls.
-- Cleaner is under **Storage** and Performance is under **Developer**. Ten optional tools, including Live captions and Human check, remain in Plugins.
+- Cleaner is under **Storage** and Performance is under **Developer**. Eleven optional tools, including [GitHub](github-previews.md), Live captions and Human check, remain in Plugins.
 - Use **Connections** or the network's Marketplace entry to connect, manage or disconnect. Both read the same device choice. A circle-only feature directs an administrator to a circle. The catalog records each destination, default and scope.
 - Existing feature IDs, preference keys and per-circle choices stay in place for the entire move. There is no bulk enable step or destructive conversion to reverse on rollback. The internal registry still runs features in their new settings homes. Existing opt-ins for recording, downloads, activity sharing and Wallet still apply.
 
