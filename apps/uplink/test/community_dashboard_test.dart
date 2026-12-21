@@ -13,6 +13,7 @@ import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/tldr.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
+import 'package:ghost_messaging/ui/community_dashboard.dart' show CommunityDashboardRow;
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
@@ -441,5 +442,22 @@ void main() {
     expect(_key('tldr-widget-mentions'), findsNothing);
     expect(Circles.instance.unread(circle), 2);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a standalone circle shortcut opens only its dashboard and leaves unread channels intact', (tester) async {
+    final current = _circle('6'), other = _circle('7');
+    final scope = TldrScope.circle(current)..setEnabled(app, true);
+    await pumpScreen(tester, await loadSheet(tester), Center(child: CommunityDashboardRow(scope: scope)), app, size: const Size(1024, 760));
+    expect(AppShellState.live, isNull);
+    await _press(tester, _key('tldr-row-${scope.key}'));
+    expect(_key('tldr-dashboard-${scope.key}'), findsOneWidget);
+    expect(_key('tldr-dashboard-${TldrScope.circle(other).key}'), findsNothing);
+    expect(Circles.instance.unread(current), 2);
+    expect(Circles.instance.unread(other), 2);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byType(TldrDashboard), findsNothing);
+    expect(_key('tldr-row-${scope.key}'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 }

@@ -186,13 +186,15 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
 
   bool _picking = false;
 
+  bool _mayAdd() {
+    if (_store.canUpload(_c)) return true;
+    toast(context, "Your role here can't add files.", tone: GlacierToastTone.danger);
+    return false;
+  }
+
   /// Upload: files chosen in the device's picker go up into the folder shown.
   Future<void> _pick() async {
-    if (_picking) return;
-    if (!_store.canUpload(_c)) {
-      toast(context, 'Your role here can\'t add files.', tone: GlacierToastTone.danger);
-      return;
-    }
+    if (_picking || !_mayAdd()) return;
     if (!FilePlatform.canPick) {
       toast(context, 'Files can\'t be chosen on this device yet.');
       return;
@@ -244,9 +246,8 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
   /// ([PickedFile.owned]) and the person's own files go up apart, so the store knows which it was handed.
   void _add(List<PickedFile> picked) {
     if (picked.isEmpty || !mounted) return;
-    if (!_store.canUpload(_c)) {
+    if (!_mayAdd()) {
       _discardCopies(picked);
-      toast(context, 'Your role here can\'t add files.', tone: GlacierToastTone.danger);
       return;
     }
     for (final owned in [true, false]) {
@@ -257,11 +258,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
 
   /// A browser's files picked or dropped, up into the folder shown, where this person's role may add.
   void _addSources(List<FileSource> picked) {
-    if (picked.isEmpty || !mounted) return;
-    if (!_store.canUpload(_c)) {
-      toast(context, 'Your role here can\'t add files.', tone: GlacierToastTone.danger);
-      return;
-    }
+    if (picked.isEmpty || !mounted || !_mayAdd()) return;
     _store.uploadSources(_c, picked, folder: _folder);
   }
 
@@ -730,8 +727,6 @@ class FilesBones extends StatelessWidget {
 
   static SpaceFile _file(int i) => SpaceFile(id: 'bone-$i', name: boneWords(20, i), size: 240000 + i * 91000, mime: 'application/octet-stream', sha: '', key: Uint8List(0), prefix: Uint8List(0), by: '', byName: boneWords(8, i), at: DateTime.now().millisecondsSinceEpoch - i * 86400000);
 
-  static void _nothing() {}
-
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -745,7 +740,7 @@ class FilesBones extends StatelessWidget {
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), 0),
               gridDelegate: _tiles(t, box.maxWidth - t.space(3) * 2),
               itemCount: 24,
-              itemBuilder: (context, i) => FileTile(file: _file(i), store: store, onPressed: _nothing, onMenu: _nothing),
+              itemBuilder: (context, i) => FileTile(file: _file(i), store: store, onPressed: null, onMenu: null),
             ))
           : ListView.builder(
               key: const ValueKey('skeleton-files'),
@@ -753,7 +748,7 @@ class FilesBones extends StatelessWidget {
               physics: const NeverScrollableScrollPhysics(),
               padding: EdgeInsets.all(t.space(3)),
               itemCount: 24,
-              itemBuilder: (context, i) => FileRow(file: _file(i), store: store, onPressed: _nothing, onMenu: _nothing),
+              itemBuilder: (context, i) => FileRow(file: _file(i), store: store, onPressed: null, onMenu: null),
             ),
     );
   }
@@ -806,8 +801,8 @@ class FileRow extends StatelessWidget {
   const FileRow({super.key, required this.file, required this.store, required this.onPressed, required this.onMenu, this.showFolder = false, this.selected});
   final SpaceFile file;
   final FilesStore store;
-  final VoidCallback onPressed;
-  final VoidCallback onMenu;
+  final VoidCallback? onPressed;
+  final VoidCallback? onMenu;
   final bool showFolder;
   final bool? selected;
 
@@ -913,7 +908,7 @@ class _BrowserEntry extends StatelessWidget {
   final bool? selected;
   final bool folder, cached;
   final Transfer? transfer;
-  final VoidCallback onPressed, onMenu;
+  final VoidCallback? onPressed, onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -974,8 +969,8 @@ class FileTile extends StatelessWidget {
   /// The space the file is in, which its picture is brought down from; none in a skeleton's tile, which has none.
   final VoiceChannel? channel;
   final FilesStore store;
-  final VoidCallback onPressed;
-  final VoidCallback onMenu;
+  final VoidCallback? onPressed;
+  final VoidCallback? onMenu;
 
   @override
   Widget build(BuildContext context) {

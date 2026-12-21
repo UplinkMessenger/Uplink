@@ -116,8 +116,8 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
   }
 
   /// Let go: the row springs back, and the stage it was let go in is done.
-  void _letGo([DragEndDetails? _]) {
-    final stage = _stage;
+  void _letGo([DragEndDetails? release]) {
+    final stage = release == null ? SwipeStage.none : _stage;
     _from = _dx;
     _pulled = 0;
     _stage = SwipeStage.none;
@@ -160,37 +160,43 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
         onHorizontalDragEnd: _letGo,
         onHorizontalDragCancel: _letGo,
         child: _clip(
-          child: Stack(children: [
-            if (_dx != 0)
-              Positioned.fill(
-                child: _inCard(AnimatedContainer(
-                  duration: const Duration(milliseconds: 120),
-                  color: ground,
-                  alignment: left ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-                  padding: EdgeInsets.symmetric(horizontal: t.space(5)),
-                  child: AnimatedScale(
-                    scale: armed ? 1.12 : 1,
+          child: Listener(
+            // Flutter sends onEnd for an accepted drag even when the OS
+            // cancelled its pointer. An interrupted swipe cannot commit.
+            behavior: HitTestBehavior.translucent,
+            onPointerCancel: (_) => _stage = SwipeStage.none,
+            child: Stack(children: [
+              if (_dx != 0)
+                Positioned.fill(
+                  child: _inCard(AnimatedContainer(
                     duration: const Duration(milliseconds: 120),
-                    // The word joins the picture once enough is uncovered to hold it whole.
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      if (!left) AppIcon(icon, size: 20, color: ink),
-                      if (_dx.abs() > 136) ...[
-                        if (!left) SizedBox(width: t.space(2)),
-                        Text(label, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
-                        if (left) SizedBox(width: t.space(2)),
-                      ],
-                      if (left) AppIcon(icon, size: 20, color: ink),
-                    ]),
-                  ),
-                )),
+                    color: ground,
+                    alignment: left ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+                    padding: EdgeInsets.symmetric(horizontal: t.space(5)),
+                    child: AnimatedScale(
+                      scale: armed ? 1.12 : 1,
+                      duration: const Duration(milliseconds: 120),
+                      // The word joins the picture once enough is uncovered to hold it whole.
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (!left) AppIcon(icon, size: 20, color: ink),
+                        if (_dx.abs() > 136) ...[
+                          if (!left) SizedBox(width: t.space(2)),
+                          Text(label, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+                          if (left) SizedBox(width: t.space(2)),
+                        ],
+                        if (left) AppIcon(icon, size: 20, color: ink),
+                      ]),
+                    ),
+                  )),
+                ),
+              Transform.translate(
+                offset: Offset(_dx, 0),
+                // The row is solid while it is off its place, so what it uncovers does not show through it.
+                // In a card the face is solid of itself, and the room round it shows the action, not the page.
+                child: _dx == 0 || widget.card != null ? widget.child : ColoredBox(color: t.color('glacier-bg'), child: widget.child),
               ),
-            Transform.translate(
-              offset: Offset(_dx, 0),
-              // The row is solid while it is off its place, so what it uncovers does not show through it.
-              // In a card the face is solid of itself, and the room round it shows the action, not the page.
-              child: _dx == 0 || widget.card != null ? widget.child : ColoredBox(color: t.color('glacier-bg'), child: widget.child),
-            ),
-          ]),
+            ]),
+          ),
         ),
       );
     });

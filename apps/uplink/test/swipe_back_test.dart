@@ -34,6 +34,37 @@ void main() {
     expect(find.text('list'), findsOneWidget);
   });
 
+  testWidgets('Cancelling a long back swipe keeps the page and releases the navigator', (tester) async {
+    final nav = await open(tester);
+    final drag = await tester.startGesture(const Offset(18, 250));
+    await drag.moveBy(const Offset(35, 0));
+    await drag.moveBy(const Offset(485, 0));
+    await tester.pump();
+    expect(nav.userGestureInProgress, isTrue);
+    await drag.cancel();
+    await tester.pumpAndSettle();
+    expect(onChannel(tester), isTrue);
+    expect(nav.userGestureInProgress, isFalse);
+    await tester.timedDrag(find.text('channel'), const Offset(500, 0), const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('list'), findsOneWidget);
+  });
+
+  testWidgets('A reversed back swipe resting at its start finishes immediately', (tester) async {
+    final nav = await open(tester);
+    final drag = await tester.startGesture(const Offset(35, 250));
+    await drag.moveBy(const Offset(35, 0));
+    await drag.moveBy(const Offset(140, 0));
+    await tester.pump();
+    expect(nav.userGestureInProgress, isTrue);
+    await drag.moveBy(const Offset(-280, 0));
+    await tester.pump(const Duration(seconds: 1));
+    await drag.up();
+    await tester.pump();
+    expect(onChannel(tester), isTrue);
+    expect(nav.userGestureInProgress, isFalse);
+  });
+
   testWidgets('a short pull settles back', (tester) async {
     final nav = await open(tester);
     await tester.timedDrag(find.text('channel'), const Offset(120, 0), const Duration(seconds: 1));

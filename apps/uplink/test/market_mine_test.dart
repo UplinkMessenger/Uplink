@@ -77,6 +77,16 @@ void main() {
 
   String status(WidgetTester tester, String sid) => tester.widget<Text>(_key('market-mine-status-$sid')).data!;
 
+  test('suggested versions stay valid and leave a change of series to the author', () {
+    expect(nextVersion('1.2.99998'), '1.2.99999');
+    expect(nextVersion('1.2.99999'), '1.2.99999');
+    expect(nextVersion('pending'), 'pending');
+    expect(needsVersionBump('pending', '1.0.0'), isFalse);
+    expect(needsVersionBump('1.0.0', 'pending'), isFalse);
+    expect(needsVersionBump('1.2.99999', '1.2.99999'), isTrue);
+    expect(needsVersionBump('1.3.0', '1.2.99999'), isFalse);
+  });
+
   test('each status in words, a withdrawal by review with its reason', () {
     SubmissionView v(String status, {String? listing, int? revokedAt}) => SubmissionView(sid: 'a' * 24, plugin: 'mybills', version: '1.0.0', status: status, listing: listing, revokedAt: revokedAt, revokedWhy: revokedAt == null ? null : 'It mutes texts it shouldn\'t');
     expect(submissionStatusWords(v('submitted')), 'Waiting for review');
@@ -93,6 +103,7 @@ void main() {
     expect(resubmitVersion(v('approved')), '1.0.1');
     expect(resubmitVersion(v('changes_requested')), '1.0.0');
     expect(resubmitVersion(v('changes_requested'), current: '1.2.0'), '1.2.1');
+    expect(resubmitVersion(v('changes_requested'), current: 'unknown'), '1.0.0');
   });
 
   testWidgets('no identity, nothing yet, and a Marketplace that can\'t be reached', (tester) async {
@@ -132,6 +143,46 @@ void main() {
     expect(find.descendant(of: _key('market-mine-notes'), matching: find.text('Say what it marks read in its description.')), findsOneWidget);
     expect(find.descendant(of: _key('market-mine-notes'), matching: find.textContaining('Reviewer · ')), findsOneWidget);
     expect(find.text('Reads texts from numbers not in your contacts'), findsOneWidget, reason: 'what it can do, from its package');
+  });
+
+  testWidgets('a refused submission list shows the returned explanation', (t) async {
+    relay.answers['GET /market/mine'] = (
+      status: 422,
+      body: {'ok': false, 'error': 'invalid', 'message': 'The submission list is unavailable'},
+    );
+    await page(t);
+    expect(find.text('The submission list is unavailable'), findsOneWidget);
+    expect(find.text(marketUnreachableWords), findsNothing);
+  });
+
+  testWidgets('a broken screenshot does not hide its neighbor and Back reloads review status', (t) async {
+    final bad = Uint8List.fromList([1, 2, 3]);
+    final shots = [bad, billsIcon];
+    final sid = relay.store.put(
+      bills(shots: shots.map(sha256Hex).toList()),
+      status: 'submitted',
+      shots: shots,
+    );
+    await page(t);
+    await t.tap(_key('market-mine-$sid'));
+    await settle(t);
+    final broken = _key('market-mine-shot-0');
+    final good = _key('market-mine-shot-1');
+    for (
+      var i = 0;
+      i < 100 && find.descendant(of: broken, matching: find.byType(RawImage)).evaluate().isNotEmpty;
+      i++
+    ) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await t.pump();
+    }
+    expect(broken, findsOneWidget);
+    expect(find.descendant(of: broken, matching: find.byType(RawImage)), findsNothing);
+    expect(find.descendant(of: good, matching: find.byType(Image)), findsOneWidget);
+    relay.store.submissions[sid]!['status'] = 'changes_requested';
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(status(t, sid), 'Changes asked for');
   });
 
   testWidgets('Withdraw asks, then sends route 13; Copy the package', (tester) async {

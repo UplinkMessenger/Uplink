@@ -7,6 +7,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/appearance/look_file.dart';
 import 'package:ghost_messaging/files/file_platform.dart';
+import 'package:ghost_messaging/native_client.dart';
 import 'package:ghost_messaging/ui/custom_theme_editor.dart';
 
 import 'support/chat_saves.dart';
@@ -49,6 +50,32 @@ void main() {
     ListPhone([]).install();
     app = AppState();
   });
+
+  for (final save in [false, true]) {
+    testWidgets('an iPhone refuses an unsupported look ${save ? 'export' : 'import'} before opening a file', (t) async {
+      final previous = NativeClient.overrideForTest;
+      NativeClient.overrideForTest = NativeClient.iphone;
+      addTearDown(() => NativeClient.overrideForTest = previous);
+      expect(lookFilesHere, isFalse);
+      final requests = <String>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/system'), (call) async {
+        requests.add(call.method);
+        return null;
+      });
+      await pumpScreen(t, await loadSheet(t), const Text('Appearance'), app);
+      final context = t.element(find.text('Appearance'));
+      if (save) {
+        await exportLook(context, app, theme);
+      } else {
+        await importLook(context, app);
+      }
+      await settle(t);
+      expect(find.text(save ? "This device can't save files yet" : "This device can't open files yet"), findsOneWidget);
+      expect(requests, isEmpty);
+      expect(CustomTheme.saved(app), isEmpty);
+      await t.pump(const Duration(seconds: 7));
+    });
+  }
 
   for (final missing in [false, true]) {
     test('import releases every temporary look and leaves the original untouched (missing first copy $missing)', () async {

@@ -271,8 +271,6 @@ class NavRail extends StatelessWidget {
       end: true,
       feedback: const SizedBox.shrink(),
       onDrop: (d, _) => order.place(present, d.id),
-      onMove: (_) {},
-      onMenu: () {},
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: _places(context)),
     ));
     return out;

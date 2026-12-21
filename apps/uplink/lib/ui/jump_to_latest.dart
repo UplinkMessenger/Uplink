@@ -29,9 +29,9 @@ typedef ScrollSpot = ({double offset, Object? seen, int? held, String? fit});
 /// nothing, and opens at its newest as it always did.
 ///
 /// Keyed by the chat: `sms:<thread>`, `inbox:<network>:<chat>`, `space:<room>`.
-class ScrollMemory {
-  ScrollMemory._();
-
+abstract final class ScrollMemory {
+  /// Only chats left above the newest messages retain a position. A new
+  /// controller reads this map when its list attaches, even after a switch.
   static final Map<String, ScrollSpot> _spots = {};
 
   static ScrollSpot? of(String chat) => _spots[chat];

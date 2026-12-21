@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/native_client.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/export_ui.dart';
@@ -123,6 +124,16 @@ void main() {
     }
     expect(parts, isEmpty);
   }
+
+  testWidgets('a device without file export explains the limitation before loading any attachments', (t) async {
+    NativeClient.overrideForTest = NativeClient.iphone;
+    addTearDown(() => NativeClient.overrideForTest = null);
+    await open(t);
+    expect(find.text("This device can't save files yet"), findsOneWidget);
+    expect(find.text('Markdown'), findsNothing);
+    expect(parts, isEmpty);
+    await t.pump(const Duration(seconds: 6));
+  });
 
   Future<void> select(WidgetTester t, String choice) async {
     await t.tap(find.text(choice));

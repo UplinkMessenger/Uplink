@@ -88,15 +88,20 @@ void main() {
           // On the return trip the sender was just mounted as the receiver.
           // Its Files refresh can still have callbacks on Flutter's clock.
           // Keep both clocks moving while the single upload is in flight.
-          var uploaded = false;
+          var waitingForPeer = false;
           await waitForUi(tester, '$name to appear after upload', () {
-            if (!uploaded && sender.of(space).files.values.any((f) => f.name == name)) {
-              uploaded = true;
+            final sent = sender.of(space).files;
+            if (!waitingForPeer && sent.values.any((f) => f.name == name)) {
+              waitingForPeer = true;
               debugPrintSynchronously(JourneyStep.filesNotification.marker);
             }
-            return recipient.of(space).files.values.any((f) => f.name == name);
+            // An early receiver notification does not guarantee the sender
+            // has indexed the file needed by the delete action below.
+            return recipient.of(space).files.values.any((f) => f.name == name && sent[f.id]?.name == name);
           }, within: const Duration(seconds: 30));
           final received = recipient.of(space).files.values.singleWhere((f) => f.name == name);
+          final sent = sender.of(space).files[received.id]!;
+          expect(sent.by, from.id);
           expect(received.by, from.id);
           expect(recipient.canChange(space, received), isFalse);
           debugPrintSynchronously(JourneyStep.filesSearch.marker);
@@ -115,7 +120,7 @@ void main() {
           final saved = await networkStep(tester, () => recipient.fetch(space, received));
           expect(File(saved).readAsBytesSync(), bytes);
           debugPrintSynchronously(JourneyStep.filesDelete.marker);
-          final deleted = await networkStep(tester, () => sender.delete(space, sender.of(space).files[received.id]!));
+          final deleted = await networkStep(tester, () => sender.delete(space, sent));
           expect(deleted, isTrue);
           debugPrintSynchronously(JourneyStep.filesRemoval.marker);
           await waitForUi(tester, '$name removed from receiver', () => !recipient.of(space).files.containsKey(received.id) && row.evaluate().isEmpty);

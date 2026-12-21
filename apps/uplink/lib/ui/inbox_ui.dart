@@ -2899,9 +2899,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
 
   /// Send separately so a secret never becomes a draft or joins a queued attachment.
   Future<void> _shareVault() async {
+    // A vault handoff is offered only for the chat itself. A stale action
+    // must never retarget it to a thread after the composer changes.
+    if (widget.thread != null) return;
     final network = _n;
     final chat = widget.chatId;
-    final thread = widget.thread;
     // Linked chats may switch destinations automatically on an incoming message.
     final merged = network is MergedChats ? network : null;
     final target = merged?.target(chat);
@@ -2913,15 +2915,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       unencrypted: false,
       send: (value) async {
         if (!mounted || !identical(_n, network) || widget.chatId != chat ||
-            widget.thread != thread || _replying != null || _sendingFiles || merged?.target(chat) != target ||
+            widget.thread != null || _replying != null || _sendingFiles || merged?.target(chat) != target ||
             (member?.network ?? network).account != account) {
           throw StateError('Chat changed');
         }
-        if (thread == null) {
-          await network.send(chat, value);
-        } else {
-          await network.replyInThread(chat, thread, value);
-        }
+        await network.send(chat, value);
       },
     ));
   }
@@ -3124,14 +3122,12 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         _sendingFiles = true;
       });
       _text.clear();
-      final thread = widget.thread;
       try {
+        // Replies and thread attachments have already returned through
+        // the verified original destination above.
         await _submit(
-          () => thread != null
-              ? _n.sendFilesInThread(widget.chatId, thread, files, caption: text)
-              : _n.sendFiles(widget.chatId, files, caption: text),
+          () => _n.sendFiles(widget.chatId, files, caption: text),
           files: files.length,
-          thread: thread != null,
         );
       } catch (e) {
         if (mounted) {

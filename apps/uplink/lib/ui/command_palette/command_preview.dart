@@ -744,9 +744,8 @@ class _CommandPreviewState extends State<_CommandPreview> {
             t,
             i,
             _Hit(
-              PaletteRow(
+              PaletteRow._label(
                 CommandDescriptor(id: 'loading-$i', label: boneWords(18, i), group: ''),
-                () {},
                 icon: Lucide.search,
               ),
               _kind == _Kind.all ? _Kind.people : _kind,

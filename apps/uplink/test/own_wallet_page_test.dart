@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
+import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/ui/wallet/coin_icon.dart' show NetworkIcon;
 import 'package:ghost_messaging/ui/wallet/own_approve.dart';
 import 'package:ghost_messaging/ui/wallet/stardust_move.dart';
@@ -14,6 +15,7 @@ import 'package:ghost_messaging/wallet/eth_tx.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
+import 'package:ghost_messaging/wallet/wc/wc_client.dart';
 import 'package:ghost_messaging/wallet/wc/wc_relay.dart';
 
 import 'support/list_harness.dart';
@@ -36,6 +38,23 @@ ChainRpc _monad() => ChainRpc(OwnChain.chain, post: (url, body) async {
       };
       return (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': 1, 'result': result}));
     });
+
+/// A saved session still attached after the peer stopped sharing a Monad address.
+class _MissingAccount extends Wallet {
+  _MissingAccount() : super(vault: MemoryVault());
+  @override
+  bool get loaded => true;
+  @override
+  Future<void> load() async {}
+  @override
+  final WcSession session = WcSession(
+    topic: 'offline',
+    symKey: const [],
+    peer: const WcPeer(name: 'Travel'),
+    accounts: const ['eip155:1:$_address'],
+    expiry: 0,
+  );
+}
 
 void main() {
   late FakeWcRelay relay;
@@ -65,6 +84,45 @@ void main() {
     expect(ownFundWords(test: false), contains('network called Monad'));
     expect(ownFundWords(test: false), isNot(contains('faucet')));
     expect(ownFundWords(test: true), contains('faucet.monad.xyz'));
+  });
+
+  test('the deployment notice names the network when the token is unavailable', () {
+    expect(ownStardustUnavailableWords(needsLink: false, network: 'Monad'), contains('Not on Monad yet.'));
+  });
+
+  testWidgets('a session missing a Monad address never offers the other network for copying', (t) async {
+    final w = _MissingAccount();
+    wallets.add(w);
+    await pumpScreen(t, await loadSheet(t), WalletScreen(wallet: w), AppState());
+    expect(find.textContaining('Travel shared no account on Monad.'), findsOneWidget);
+    expect(find.text(_address), findsNothing);
+    expect(t.widget<SettingRow>(find.byKey(const ValueKey('wallet-address-143'))).onPress, isNull);
+    await done(t);
+  });
+
+  testWidgets('the Stardust balance opens only this wallet on the token explorer', (t) async {
+    final opened = <String>[];
+    final w = await built(t);
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      WalletScreen(
+        wallet: w,
+        open: (url) async {
+          opened.add(url);
+          return true;
+        },
+      ),
+      AppState(),
+    );
+    final row = find.byKey(const ValueKey('wallet-own-stardust'));
+    await t.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
+    await settle(t);
+    await t.tap(row);
+    await settle(t);
+    expect(opened, [StardustChain.monadTestnet.holdingsPage(_address)]);
+    expect(relay.dialled, isEmpty);
+    await done(t);
   });
 
   testWidgets('the built-in wallet offers the same address when funding and when copying', (t) async {

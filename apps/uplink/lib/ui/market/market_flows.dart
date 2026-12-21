@@ -118,6 +118,8 @@ Future<void> removeStorePack(BuildContext context, GhostPlugin plugin) async {
 /// can do that the copy here can't, where there is any (a new host, a new tab, a new permission).
 Future<void> updateStorePack(BuildContext context, ListingPlugin l, {MarketState? market}) async {
   final m = market ?? MarketState.instance;
+  final why = listingWhyNot(l);
+  if (why != null) return toast(context, why, tone: GlacierToastTone.danger);
   final grew = packGrew(l.pack, m.installed.storeOf(l.pack.id)?.pack);
   if (grew.reaches.isEmpty && grew.adds.isEmpty) return _update(context, l, m);
   final accepted = await showMarketConsent(context, pack: l.pack, plugin: l, changes: grew);

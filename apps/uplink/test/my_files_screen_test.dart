@@ -251,6 +251,18 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('My files opens as a page outside a shell and returns to the caller', (t) async {
+      await pumpScreen(t, await loadSheet(t), const SizedBox(key: ValueKey('entry')), AppState());
+      openMyFiles(t.element(_key('entry')));
+      await settle(t);
+      expect(_key('my-files'), findsOneWidget);
+      expect(find.byType(MyFilesScreen), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      expect(_key('entry'), findsOneWidget);
+      expect(find.byType(MyFilesScreen), findsNothing);
+    });
+
     testWidgets('a device with no account to make it from says so, and shows no files page', (tester) async {
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, MyFilesScreen(drive: () async => null, store: store), AppState());

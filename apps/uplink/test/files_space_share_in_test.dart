@@ -18,6 +18,7 @@ import 'package:ghost_messaging/ui/files_space/file_badge.dart';
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/ui/files_space/share_in.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart';
@@ -384,6 +385,42 @@ void main() {
       expect(t.widget<FilesSpaceScreen>(find.byType(FilesSpaceScreen)).channel, _own);
       await t.pumpWidget(const SizedBox());
     });
+
+    if (Platform.isMacOS) {
+      testWidgets('a native window drop reaches the selected Files store only after confirmation', (t) async {
+        final old = FilesStore.instance;
+        final oldSpaces = Voice.instance.own;
+        final root = Directory.systemTemp.createTempSync('files-drop-');
+        final store = FilesStore.instance = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: root);
+        addTearDown(() async {
+          Voice.instance.own = oldSpaces;
+          Voice.instance.notifyListeners();
+          FilesStore.instance = old;
+          await store.clear();
+          root.deleteSync(recursive: true);
+        });
+        Voice.instance.own = [_own];
+        final original = File('${root.path}/new.txt')..writeAsStringSync('new');
+        final key = GlobalKey<NavigatorState>();
+        FilesShareIn.attach(key);
+        Voice.instance.notifyListeners();
+        await pumpScreen(t, await loadSheet(t), Navigator(key: key, onGenerateRoute: (_) =>
+          PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox())), AppState());
+        final event = const StandardMethodCodec().encodeMethodCall(MethodCall('dropped', {'paths': [original.path]}));
+        await t.binding.defaultBinaryMessenger.handlePlatformMessage('ghost_desktop/drop', event, (_) {});
+        await settle(t);
+        expect(find.text('Add “new.txt” to'), findsOneWidget);
+        expect(store.transfers, isEmpty);
+        await t.tap(find.text('Hand-ins'));
+        await settle(t);
+        expect(store.transfers.single.name, 'new.txt');
+        expect(store.transfers.single.space.seed, _own.seed);
+        await t.runAsync(() => store.cancel(store.transfers.single));
+        await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(seconds: 6));
+        expect(original.readAsStringSync(), 'new');
+      });
+    }
 
     testWidgets('a drop on the window asks where only while no Files space is showing', (tester) async {
       final sheet = await loadSheet(tester);

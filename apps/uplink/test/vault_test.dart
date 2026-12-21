@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
@@ -49,11 +50,26 @@ class _RemoteStore implements VaultStore {
   Future<void> close() async {}
 }
 
+class _ClosingStore extends _RemoteStore {
+  final released = Completer<void>();
+  int closes = 0;
+
+  @override
+  Future<void> commit(Json document) async => throw const FileSystemException();
+
+  @override
+  Future<void> close() {
+    closes++;
+    return released.future;
+  }
+}
+
 class _Buddies extends Buddies {
-  _Buddies(this.id) : super(_Port());
+  _Buddies(this.id, [this.key = 'fake']) : super(_Port());
+  final String key;
   final String id;
   @override
-  ({String id, String key}) get me => (id: id, key: 'fake');
+  ({String id, String key}) get me => (id: id, key: key);
 }
 
 class _Messages extends Fake implements Friends {
@@ -218,7 +234,10 @@ void main() {
     await expectLater(v.redeem(g.id, bob, verified: () => true), deniedAccess);
     expect(v.closed, isTrue);
     expect(v.items, isEmpty);
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await v.close();
+    final reopened = await open(owner);
+    expect(reopened.items.single.title, secret.title);
+    await reopened.close();
   });
 
   test(
@@ -357,7 +376,7 @@ void main() {
       timers: false,
     );
     Net.instance.id = account;
-    Buddies.instance = _Buddies(account);
+    Buddies.instance = _Buddies(account, local == null ? 'fake' : base64Encode(local.public));
     MacPlatform.useSystemVaultForTest = true;
     SystemVault.readForTest = (k) async => secure[k];
     SystemVault.writeForTest = (k, v) async {
@@ -568,6 +587,60 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await waitForCleanup(tester, VaultHost.waitForClose(account));
   }
+
+  test('a successful first save survives a temporarily unavailable confirmation read', () async {
+    var unavailable = false;
+    final initial = DeviceStore(
+      root: root,
+      readKey: (k) async => unavailable ? null : secure[k],
+      writeKey: (k, v) async {
+        secure[k] = v;
+        unavailable = true;
+      },
+    );
+    final v = await Vault.unlock(owner, initial);
+    await expectLater(v.createFolder('Example'), deniedAccess);
+    await v.close();
+    final reopened = await open(owner);
+    expect(reopened.folders.values.single, 'Example');
+    await reopened.close();
+  });
+
+  test('an interrupted first save keeps the data when the device actually committed it', () async {
+    final initial = DeviceStore(
+      root: root,
+      readKey: (k) async => secure[k],
+      writeKey: (k, v) async {
+        secure[k] = v;
+        throw const FileSystemException();
+      },
+    );
+    final v = await Vault.unlock(owner, initial);
+    await expectLater(v.createFolder('Example'), deniedAccess);
+    await v.close();
+    final reopened = await open(owner);
+    expect(reopened.folders.values.single, 'Example');
+    await reopened.close();
+  });
+
+  test('host shutdown waits for the existing file close after a failed save', () async {
+    final store = _ClosingStore();
+    final account = newVaultId();
+    final vault = await Vault.unlock(account, store);
+    final host = VaultHost(AppState(), vault, () => true, (_, _) {}, () {});
+    await expectLater(vault.createFolder('Example'), deniedAccess);
+    expect(vault.closed, isTrue);
+    host.close();
+    host.close();
+    var closed = false;
+    final pending = VaultHost.waitForClose(account).then((_) => closed = true);
+    await Future<void>.delayed(Duration.zero);
+    expect(closed, isFalse);
+    expect(store.closes, 1);
+    store.released.complete();
+    await pending;
+    expect(closed, isTrue);
+  });
 
   testWidgets('Vault stays closed until a newly configured PIN is used to authenticate', (t) async {
     final fixture = await installVault();
@@ -906,6 +979,32 @@ void main() {
     );
   }
 
+  testWidgets('a failed device write closes the editor and releases the store for a later unlock', (t) async {
+    final f = await installVault();
+    f.device.accepts = true;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpScreen(t, await loadSheet(t), VaultScreen(grant: () => true), f.app, size: const Size(500, 1000));
+    await tapEntry(t, 'Unlock Vault');
+    await tapEntry(t, 'Save your first secret');
+    final fields = find.byType(EditableText);
+    await t.enterText(fields.first, 'Example draft');
+    await t.enterText(fields.last, 'temporary sample');
+    SystemVault.writeForTest = (_, _) async => false;
+    await tapEntry(t, 'Save item');
+    await waitForEntry(t, 'Vault locked');
+    expect(find.textContaining('Secure storage unavailable.'), findsOneWidget);
+    expect(find.byType(EditableText), findsNothing);
+    await waitForCleanup(t, VaultHost.waitForClose(f.account));
+    SystemVault.writeForTest = (k, v) async {
+      secure[k] = v;
+      return true;
+    };
+    await tapEntry(t, 'Unlock Vault');
+    await waitForEntry(t, 'Save your first secret');
+    expect(find.text('Example draft'), findsNothing);
+    await closeScreen(t, f.account);
+  });
+
   testWidgets(
     'a shared collection refresh must not reveal another secret automatically',
     (tester) async {
@@ -1011,6 +1110,17 @@ void main() {
       expect(find.text('456789'), findsNothing);
       expect(find.text(second.value), findsNothing);
       expect(find.text('555555'), findsNothing);
+      // Two notices before the next response invalidate the open preview.
+      subscription.pause();
+      await exchange.changed(grant);
+      await tester.pump();
+      await exchange.changed(grant);
+      await waitForEntry(tester, 'Access changed. Unlock to check again.');
+      expect(find.text('Reveal secret'), findsNothing);
+      subscription.resume();
+      await waitForCleanup(tester, VaultHost.waitForClose(viewer.id));
+      await tap('Unlock Vault');
+      await waitForEntry(tester, 'Reveal secret');
       await owner.revoke(grant.id);
       // Simulate a lost revocation notification and subsequent request timeout.
       await tester.pump(const Duration(seconds: 11));
@@ -1026,10 +1136,11 @@ void main() {
     },
   );
 
-  testWidgets(
-    'a verified contact can receive only the requested grant and access can be revoked',
-    (tester) async {
-      final (:app, friend: _, :viewer, inbound: _) = await connect(tester);
+  for (final consume in [true, false]) {
+    testWidgets('a verified contact receives only the requested grant (consume one-use card: $consume)', (
+      tester,
+    ) async {
+      final (:app, :friend, :viewer, :inbound) = await connect(tester);
       final account = viewer.id;
       final previous = Friends.instance;
       final messages = _Messages();
@@ -1039,9 +1150,7 @@ void main() {
         final v = await Vault.unlock(account, DeviceStore());
         final folder = await v.createFolder('Home');
         await v.createFolder('Empty');
-        await v.save(
-          Secret('Router', SecretKind.wifi, 'MyWifi', password, folder: folder),
-        );
+        await v.save(Secret('Router', SecretKind.wifi, 'MyWifi', password, folder: folder));
         await v.close();
       });
       await pumpScreen(
@@ -1054,19 +1163,20 @@ void main() {
       );
       Future<void> tap(String label) => tapEntry(tester, label);
       await tap('Unlock Vault');
+      SafetyNumber.setVerified(app, id: friend.id, key: friend.key, on: false);
       await tap('Empty');
-      expect(
-        find.text('Add an item to this collection before sharing.'),
-        findsOneWidget,
-      );
+      expect(find.text('Add an item to this collection before sharing.'), findsOneWidget);
       await tap('@maya');
+      expect(find.textContaining('Safety number with'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(verifiedBuddy(app, friend.id), isFalse);
+      expect(find.text('Recipient'), findsNothing);
+      SafetyNumber.setVerified(app, id: friend.id, key: friend.key, on: true);
       expect(find.text('Send a locked card'), findsNothing);
       await back(tester);
       await tap('Home');
-      expect(
-        find.text('This includes current and future items in the collection.'),
-        findsOneWidget,
-      );
+      expect(find.text('This includes current and future items in the collection.'), findsOneWidget);
       await tap('@maya');
       expect(find.byType(GlacierSwitch), findsNothing);
       await tap('Expires');
@@ -1082,10 +1192,7 @@ void main() {
       await back(tester);
       await tap('Router');
       await tap('Edit item');
-      expect(
-        find.textContaining('Saving shares this version with @maya'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Saving shares this version with @maya'), findsOneWidget);
       await tap('No collection');
       expect(find.textContaining('Saving shares'), findsNothing);
       await tap('Save item');
@@ -1099,10 +1206,7 @@ void main() {
       await tester.pump();
       messages.online = false;
       await tap('Share with @maya');
-      await waitForEntry(
-        tester,
-        'Could not complete that action. Check the details and connection.',
-      );
+      await waitForEntry(tester, 'Could not complete that action. Check the details and connection.');
       expect(messages.deliveries, hasLength(1));
       messages.online = true;
       await tap('Share with @maya');
@@ -1115,25 +1219,44 @@ void main() {
       expect(find.textContaining(' · Revoke'), findsNWidgets(2));
       const collectionGrant = 'Home · Until revoked · Revoke';
       await tap(collectionGrant);
-      for (
-        var i = 0;
-        i < 160 && find.text(collectionGrant).evaluate().isNotEmpty;
-        i++
-      ) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
+      for (var i = 0; i < 160 && find.text(collectionGrant).evaluate().isNotEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
         await tester.pump();
       }
       expect(find.text(collectionGrant), findsNothing);
-      await tap('Router · One use · 10 min left · Revoke');
+      if (consume) {
+        // A one-use card consumed on a second in-memory device updates the
+        // owner's access list without requiring a navigation or manual refresh.
+        final board = Switchboard(me: friend.id, peers: Book()..all[viewer.id] = viewer, carriers: [inbound]);
+        await board.start();
+        final recipient = await Vault.unlock(friend.id, _RemoteStore());
+        final exchange = VaultExchange(recipient, (id) => id == viewer.id, (id, data) async {
+          await board.send(viewer, Envelope(kind: 'vault.v1', body: data, ack: false));
+        });
+        final subscription = board.received.listen((message) {
+          if (message.sealed && message.envelope.kind == 'vault.v1') {
+            unawaited(exchange.receive(message.peer.id, message.envelope.body));
+          }
+        });
+        final received = exchange.request(viewer.id, single.id);
+        await waitForCleanup(tester, received.then<void>((_) {}));
+        final value = await received;
+        expect(value.once, isTrue);
+        expect(value.items.single.title, 'Router');
+        await waitForCleanup(tester, subscription.cancel());
+        exchange.close();
+        await waitForCleanup(tester, board.dispose());
+        await waitForCleanup(tester, recipient.close());
+      } else {
+        await tap('Router · One use · 10 min left · Revoke');
+      }
       await waitForEntry(tester, 'No outstanding shares');
       // Flush the switchboard's delayed receipt write for the change notices.
       await tester.pump(const Duration(seconds: 3));
       await closeScreen(tester, account);
       await waitForCleanup(tester, Net.instance.shutdown());
-    },
-  );
+    });
+  }
 
   testWidgets('removing an item also removes access for a former friend', (t) async {
     final (:app, :friend, :viewer, inbound: _) = await connect(t);

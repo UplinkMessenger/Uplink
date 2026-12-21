@@ -1,4 +1,5 @@
 import 'chat/dm_reply.dart';
+import 'native_client.dart';
 import 'platform_info.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -1215,7 +1216,7 @@ class Sms {
 
   /// Asks the phone whether this start has a screen ([noScreen]); it has wherever that can't be asked.
   Future<bool> hasScreen() async {
-    if (remote || !PlatformInfo.isAndroid) return true;
+    if (remote || NativeClient.current != NativeClient.android) return true;
     try {
       return await _calls.invokeMethod<bool>('screen') ?? true;
     } catch (_) {

@@ -3721,8 +3721,11 @@ class SpaceComposerState extends State<SpaceComposer> {
   /// copied into the app's folder first, as a Files space's are). They wait over the box to go with the next message,
   /// up to the most one takes ([HangoutMessage.mostFiles]).
   Future<void> _attach() async {
-    if (!FilePlatform.canPickPictures) {
-      toast(context, 'Files can\'t be chosen on this device yet.');
+    // The choices sheet may still be open after the room or the member's role changes.
+    if (!mounted) return;
+    final available = FilePlatform.canPickPictures;
+    if (!available || !_mayAttach) {
+      toast(context, available ? 'Your role here can\'t send files.' : 'Files can\'t be chosen on this device yet.', tone: GlacierToastTone.danger);
       return;
     }
     try {

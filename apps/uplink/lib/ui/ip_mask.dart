@@ -29,8 +29,8 @@ String ipMaskHint() => 'Calls and direct links with friends go through the relay
 String ipMaskFooter() => 'Anyone who isn\'t your friend never learns it either way, and link previews are always fetched by the relay. The relay itself still sees your address, as any server does: a VPN hides it from that too.'.t;
 
 /// Turns masking on or off, and says so where there is somewhere to say it.
-Future<void> setIpMask(BuildContext? context, bool on) async {
-  await Net.instance.setMasked(on);
+Future<void> setIpMask(BuildContext? context, bool on, {Net? net}) async {
+  await (net ?? Net.instance).setMasked(on);
   if (context != null && context.mounted) {
     try {
       toast(context, on ? 'Your IP address is masked'.t : 'Your IP address is no longer masked'.t);

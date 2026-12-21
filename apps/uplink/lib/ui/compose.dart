@@ -298,7 +298,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
                     person: Person(address: '', name: boneWords(13, i)),
                     line: boneWords(20, i + 2),
                     mark: _read ? const AppIcon(Lucide.messageSquare, size: 18) : null,
-                    onPress: () {},
+                    onPress: null,
                   ),
                 ),
             ],
@@ -324,7 +324,7 @@ class _ContactRow extends StatelessWidget {
   const _ContactRow({super.key, required this.person, required this.line, required this.onPress, this.mark});
   final Person person;
   final String line;
-  final VoidCallback onPress;
+  final VoidCallback? onPress;
 
   /// The mark of the network they are on, at the row's end, for someone found there.
   final Widget? mark;

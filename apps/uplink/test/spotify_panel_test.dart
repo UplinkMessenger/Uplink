@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -569,4 +570,46 @@ void main() {
       await sam.leave();
     });
   });
+
+  for (final revoked in [false, true]) {
+    testWidgets('Enter submits once and preserves the next pasted track during lookup, permission revoked=$revoked', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      addTearDown(tester.view.reset);
+      final call = await _call(tester);
+      final music = SpotifyMusic.instance;
+      final old = music.lookUp;
+      final canSpeak = music.maySpeak;
+      addTearDown(() {
+        music.lookUp = old;
+        music.maySpeak = canSpeak;
+      });
+      final pending = Completer<Song>();
+      final asked = <String>[];
+      music.lookUp = (id) {
+        asked.add(id);
+        return pending.future;
+      };
+      await _says(tester, call, _state(songsOf: 0));
+      await h.shoot(tester, const SpotifyScreen(), 'typing-another-song-$revoked', size: SpaceHarness.computer, dir: '../build/spotify');
+      final input = find.byType(EditableText);
+      await tester.enterText(input, 'https://open.spotify.com/track/$a');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(asked, [a]);
+      expect(find.text('Adding…'), findsOneWidget);
+      const next = 'https://open.spotify.com/track/$b';
+      await tester.enterText(input, next);
+      await tester.pump();
+      if (revoked) music.maySpeak = (_) => false;
+      pending.complete(songs.first);
+      await tester.pump();
+      await tester.runAsync(settle);
+      await tester.pump();
+      expect(asked, [a]);
+      expect(music.mayChoose, !revoked);
+      expect(tester.widget<EditableText>(input).controller.text, next);
+      expect(find.byKey(const ValueKey('spotify-add-problem')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 }

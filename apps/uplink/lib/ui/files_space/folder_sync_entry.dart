@@ -18,7 +18,7 @@ import '../../platform_info.dart';
 import '../common.dart';
 import '../../l10n/words.dart';
 
-typedef FolderPickerHost = ({String system, Future<ProcessResult> Function(String, List<String>) run});
+typedef FolderPickerHost = ({String? system, Future<ProcessResult> Function(String, List<String>) run});
 
 /// The computer's own "choose a folder", asked of the system with nothing new built into the app: the Mac's
 /// (`choose folder` through osascript), Windows' folder dialog (through PowerShell), and GNOME's zenity or KDE's

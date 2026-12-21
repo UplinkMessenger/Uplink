@@ -178,6 +178,28 @@ void main() {
       expect(t.takeException(), isNull);
     });
 
+    testWidgets('a cached proof without an explorer link announces no unavailable action', (t) async {
+      failed = true;
+      final opened = <String>[];
+      final pill = NameOnMonadPill(username: 'matt', id: id, open: (url) async => opened.add(url));
+      await show(t, pill);
+      expect(find.text('Verified on Monad'), findsOneWidget);
+      final previous = OwnChain.names;
+      addTearDown(() => OwnChain.names = previous);
+      OwnChain.names = null;
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        Center(child: pill),
+        AppState(),
+        size: const Size(500, 400),
+        theme: 'dark',
+      );
+      expect(find.bySemanticsLabel(RegExp('^@matt is held by this account on Monad[.]')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Open it on')), findsNothing);
+      expect(opened, isEmpty);
+    });
+
     testWidgets('a profile with a known owner but no confirmed claim opens the contract page', (t) async {
       failed = true;
       final opened = <String>[];

@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/folder_sync.dart';
@@ -77,6 +78,19 @@ void main() {
   FolderSync sync() => FolderSync(data: () => Directory('${dir.path}/app/folder-sync'), drive: () async => _NoDrive(), home: () => '${dir.path}/home', own: () => ['${dir.path}/app'], quiet: Duration.zero);
 
   group('desktop folder chooser', () {
+    test('the current desktop uses its own folder dialog and respects cancellation', () async {
+      final tools = <String>[];
+      final choice = await pickSyncFolder('Work', null, (
+        system: null,
+        run: (tool, args) async {
+          tools.add(tool);
+          return ProcessResult(10, 1, '', '');
+        },
+      ));
+      expect(choice, isNull);
+      expect(tools.single, endsWith(PlatformInfo.isMacOS ? 'osascript' : PlatformInfo.isLinux ? 'zenity' : 'powershell.exe'));
+    });
+
     for (final system in ['macos', 'windows', 'linux']) {
       test('$system preserves a selected path, including spaces at the end of its name', () async {
         final calls = <String>[];

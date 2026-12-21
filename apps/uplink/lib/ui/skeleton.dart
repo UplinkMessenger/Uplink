@@ -43,11 +43,10 @@ class SkeletonCards extends StatelessWidget {
         label: label,
         count: most,
         fill: !shrink,
-        row: (context, i) => ConversationRow(conversation: standIn(i), onPress: _nothing, onLongPress: _nothing),
+        row: (context, i) => ConversationRow(conversation: standIn(i), onPress: null, onLongPress: null),
       );
 
   Key? get fillKey => shrink ? null : const ValueKey('skeleton-cards');
-  static void _nothing() {}
 }
 
 /// One message of a chat in bones: whose it is, its place in its run, and how long its words are.

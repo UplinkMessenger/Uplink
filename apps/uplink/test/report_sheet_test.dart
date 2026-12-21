@@ -16,6 +16,7 @@ import 'package:ghost_messaging/plugins/pack/pack.dart' show InstalledPlugins;
 import 'package:ghost_messaging/safety/abuse_report.dart';
 import 'package:ghost_messaging/ui/market/people_reports_page.dart';
 import 'package:ghost_messaging/ui/report_sheet.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
 
 import 'support/space_call_harness.dart';
 
@@ -369,5 +370,36 @@ void main() {
     ], reviewer);
     expect(rows.first.opened!.report.subjectUsername, 'x');
     expect(rows.last.opened, isNull);
+  });
+
+  testWidgets('the reviewer adapter surfaces a denied local storage request', (t) async {
+    final requests = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      requests.add(call.method);
+      throw PlatformException(code: 'locked');
+    });
+    await expectLater(reviewerKeysLive(), throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'locked')));
+    expect(requests, ['identityExport']);
+  });
+
+  testWidgets('a space report without an identity explains how to sign in before trying any transport', (tester) async {
+    final voice = Voice.instance;
+    final original = voice.route;
+    voice.testRoute = null;
+    addTearDown(() => voice.testRoute = original);
+    expect(Net.instance.hub, isNull);
+    expect(voice.signer, isNull);
+    final report = AbuseReport(
+      kind: 'message',
+      reason: ReportReason.harassment,
+      subjectId: _target.id,
+      place: 'space',
+      placeName: 'Garden club',
+      messages: _target.messages,
+      at: 1,
+    );
+    await expectLater(sendReportLive(report), throwsA(isA<MarketError>()
+        .having((e) => e.code, 'code', 'no_identity')
+        .having((e) => e.message, 'advice', contains('Settings › Me'))));
   });
 }

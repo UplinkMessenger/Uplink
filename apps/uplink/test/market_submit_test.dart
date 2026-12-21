@@ -227,6 +227,23 @@ void main() {
     expect(said.any((l) => l.contains('Copy the amount')), isTrue);
   });
 
+  testWidgets('an invalid development copy reports its own error without filling the submission', (t) async {
+    await named(t, 'maya');
+    state.setFlag('dev_mode', true);
+    final here = await ready();
+    final bad = packFile(billsJson(), (j) => j['hue'] = 'chartreuse');
+    expect((await here.loadDev(bad, const DevSource('paste'))).code, 'invalid');
+    await form(t);
+    await t.tap(_key('market-submit-dev'));
+    await settle(t);
+    await t.tap(find.text('mybills').last);
+    await settle(t);
+    expect(find.textContaining("mybills doesn't load"), findsOneWidget);
+    expect(_key('market-submit-name'), findsNothing);
+    expect(relay.store.checks, 0);
+    await t.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('Use one in development: a plugin loaded in Settings › Developer fills the form as it is', (tester) async {
     await named(tester, 'maya');
     state.setFlag('dev_mode', true);
@@ -467,6 +484,49 @@ void main() {
       expect(chunks(cleaned).where((c) => c != 'IDAT').toList(), ['IHDR', 'IEND']);
       expect(pngProblem(cleaned, min: 64, max: 2400), isNull);
     });
+  });
+
+  testWidgets('an invalid starting version stays editable when a listed version arrives', (t) async {
+    await named(t, 'maya');
+    relay.store.put(packFile(billsJson(), (j) => j['developer'] = 'maya'), status: 'approved');
+    await form(
+      t,
+      start: billsPack(id: 'mybills'),
+      startVersion: 'pending',
+    );
+    final watch = Stopwatch()..start();
+    while (market.currentVersionOf('mybills') == null && watch.elapsed < const Duration(seconds: 5)) {
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await t.pump();
+    }
+    expect(market.currentVersionOf('mybills'), '1.0.0');
+    expect(
+      t
+          .widget<EditableText>(find.descendant(of: _key('market-submit-version'), matching: find.byType(EditableText)))
+          .controller
+          .text,
+      'pending',
+    );
+    expect(sendable(t), isFalse);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('when no sample matches, a screenshot is never attached', (t) async {
+    await named(t, 'maya');
+    await form(t);
+    await paste(
+      t,
+      packFile(billsJson(), (j) {
+        for (final tag in (j['rules'] as Map)['tags'] as List) {
+          (tag as Map)['any'] = ['fixture-only reference {amount} 7327991'];
+        }
+      }),
+    );
+    await t.tap(_key('market-submit-shot-samples'));
+    await settle(t);
+    expect(find.textContaining('None of the sample texts go to'), findsOneWidget);
+    expect(_key('market-submit-shot-0'), findsNothing);
+    await t.pump(const Duration(seconds: 6));
   });
 
   testWidgets('the draft: kept leaving and coming back; a corrected copy keeps what was changed; another plugin asks', (tester) async {

@@ -6,6 +6,7 @@ import 'api/remote.dart';
 import 'api/server.dart';
 import 'dart:async';
 import 'dart:io' show Directory, File, HttpOverrides;
+import 'native_client.dart';
 import 'platform_info.dart';
 import 'dart:ui' show FramePhase, FrameTiming, PlatformDispatcher;
 
@@ -147,7 +148,7 @@ Future<void> main() async {
   // where the person chose one, straight otherwise. Installed before anything connects; what was chosen is read below.
   HttpOverrides.global = TunnelHttpOverrides();
   // On a computer this is the companion to the phone's app (lib/desktop): the same screens, asking the phone.
-  if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) return desktopMain();
+  if (NativeClient.current == NativeClient.desktop) return desktopMain();
   return phoneMain();
 }
 
@@ -211,13 +212,14 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // with an Android phone as a computer is (lib/desktop) stays that phone's companion.
   // Never in the App Store build (lib/store_build.dart), which is Uplink of its own and pairs with no phone: App Review
   // turns down an app that needs another phone platform (2.3.10), and couldn't try it.
-  if (PlatformInfo.isIOS && !StoreBuild.on && File('${DeskStore.defaultDir().path}/pairing.json').existsSync()) return desktopMain();
+  final iphone = NativeClient.current == NativeClient.iphone;
+  if (iphone && !StoreBuild.on && File('${DeskStore.defaultDir().path}/pairing.json').existsSync()) return desktopMain();
   // The loading splash (lib/ui/launch_gate.dart): the logo turning, up as the first frame and before anything below
   // is read; the app goes under it at the end of this, and the splash comes off as soon as the app has drawn under
   // it.
   final launch = LaunchGate.show();
   CallRecorder.reconcileWork();
-  if (PlatformInfo.isIOS) {
+  if (iphone) {
     if (!await openStandalonePhone(StandaloneCalls.defaultDir())) return;
   } else {
     // The phone's friends by username are kept in Dart, beside its texts (lib/standalone/overlay.dart): an iPhone

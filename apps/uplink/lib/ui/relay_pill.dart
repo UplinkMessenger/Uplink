@@ -240,7 +240,7 @@ class _RelayPillState extends State<RelayPill> {
                       autofocus: true,
                       child: _fitCard(context, (width) => RelayCard(
                         width: width,
-                        privacy: PrivacyRows(net: _net, tunnel: _tunnel, onMask: (on) => unawaited(setIpMask(widget.under() ?? context, on)), onTor: (on) => unawaited(_tor(on))),
+                        privacy: PrivacyRows(net: _net, tunnel: _tunnel, onMask: (on) => unawaited(setIpMask(widget.under() ?? context, on, net: _net)), onTor: (on) => unawaited(_tor(on))),
                         relays: _relays,
                         added: _added,
                         net: _net,

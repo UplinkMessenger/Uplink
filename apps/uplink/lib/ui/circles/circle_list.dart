@@ -520,7 +520,7 @@ class _LoadingSpaces extends StatelessWidget {
           final space = CircleSpace(seed: '$i'.padLeft(64, '0'), name: boneWords(13, i), kind: SpaceKind.text);
           return CircleSpaceTile(
             space: CircleSpaceView(space: space, channel: circle.channelOf(space), lastMessage: boneWords(23, i + 1)),
-            onPress: () {},
+            onPress: null,
           );
         },
       );
@@ -689,7 +689,7 @@ class CircleVoicePeople extends StatelessWidget {
 class CircleSpaceTile extends StatelessWidget {
   const CircleSpaceTile({super.key, required this.space, required this.onPress, this.onLongPress, this.selected = false});
   final CircleSpaceView space;
-  final VoidCallback onPress;
+  final VoidCallback? onPress;
   final VoidCallback? onLongPress;
   final bool selected;
 

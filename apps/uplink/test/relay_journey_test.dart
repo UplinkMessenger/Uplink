@@ -3,12 +3,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 
+import 'live/live_kit.dart' show networkStep;
 import 'support/relay_app.dart';
 import 'support/relay_net.dart';
 import 'support/relay_pairs.dart';
 import 'support/request_journey.dart';
 
 void main() {
+  testWidgets('a failed network step preserves the original error without repeating the action', (t) async {
+    final failure = StateError('transfer failed');
+    var attempts = 0;
+    await expectLater(networkStep<void>(t, () async {
+      attempts++;
+      throw failure;
+    }), throwsA(same(failure)));
+    expect(attempts, 1);
+    expect(await networkStep<String?>(t, () async => null), isNull);
+  });
+
   testWidgets('one transfer can wait for both a pending widget refresh and a network callback', (tester) async {
     var refresh = false;
     var arrived = false;

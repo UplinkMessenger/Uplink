@@ -33,7 +33,8 @@ dart tool/ci/browser_tests.dart build/qa/browser.jsonl
 ```
 
 The VM silently omits browser-only files. The [offline browser runner](../apps/uplink/tool/ci/browser_tests.dart) discovers those
-files and launches muted Chrome. It tests Web Audio under both autoplay policies. A skipped case needs a real pass
+files and launches muted Chrome. It runs the composer accessibility checks on both the VM and Chrome, checks the
+browser map geometry, and tests Web Audio under both autoplay policies. A skipped case needs a real pass
 under the other policy. Both raw logs sit beside the merged file. Browser tests contribute to the test results
 separately from VM line coverage. Set `CHROME_EXECUTABLE` to use a specific Chrome or Chromium binary.
 
@@ -71,6 +72,22 @@ ffmpeg -loglevel error -f lavfi -i testsrc2=duration=20:size=640x360:rate=24 \
   -c:v libx264 -threads 2 -preset veryfast -g 24 -b:v 1200k -pix_fmt yuv420p build/qa/stream-check.mkv
 STREAM_FFMPEG="$PWD/build/qa/stream-check.mkv" flutter test --no-pub test/files_stream_ffmpeg_test.dart
 ```
+
+## Reproduce the Mac CI coverage
+
+Run these commands from `apps/uplink` on macOS with submodules initialized. The preparation steps check the pinned
+TDLib library and build the player frameworks. The second Flutter run enables launch diagnostics, the review build
+and a dummy Discord client ID. The profile test uses a simulated approval and platform channel.
+
+```sh
+flutter pub get --enforce-lockfile
+flutter test --no-pub tool/ci/prepare_tdlib_test.dart
+bash ../../tool/ci/prepare_mpv.sh
+UPLINK_MPV_FRAMEWORKS="$PWD/build/qa/player/Frameworks" dart tool/ci/optional_tests.dart --mac-ci
+```
+
+CI requires both `build/qa/reports/mac.info` and `build/qa/reports/mac-launch.info` alongside the four VM reports.
+Each run must finish with every expected suite present and no failed or skipped cases.
 
 ## Run the native and helper checks without skips
 
@@ -185,8 +202,10 @@ all possible pairings. A and B have distinct keys and connections inside the sam
 
 * The UI sends and accepts a friend request. Real stores exchange direct messages in both directions and confirm delivery.
   Calling uses the app's signalling and the recipient's decline button. This path skips media capture.
-* Each direction uploads 8,193 random bytes. The receiver searches Files, checks permissions and exact downloaded bytes,
-  and observes deletion. Transfers use FilesStore. The app shares the blob service across the fleet.
+* Each direction uploads 8,193 random bytes once. The sender and receiver must both see the file in FilesStore
+  within 30 seconds. The receiver searches Files, checks permissions and exact downloaded bytes, and observes
+  deletion. The app shares the blob service across the fleet. If this fails, check the last step in the live report
+  for the affected relay pair before repeating a network test.
 * Chrome separately joins a private voice channel through two hubs. It uses synthetic devices and relay-only ICE.
   The test requires increasing inbound audio energy and decoded video frames on both connections, then remote mute,
   unmute and departure. Native microphone and speaker testing still requires the [device tests](../integration_test).

@@ -10,7 +10,7 @@ import 'package:ghost_messaging/app_lock/app_lock.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/l10n/words.dart';
-import 'package:ghost_messaging/ui/account_screens.dart' show RestartScreen;
+import 'package:ghost_messaging/ui/account_screens.dart' show RecoveryWordsGrid, RestartScreen;
 import 'package:ghost_messaging/ui/common.dart' show push;
 import 'package:ghost_messaging/ui/computers.dart' show PairButton;
 import 'package:ghost_messaging/ui/start_over_screens.dart';
@@ -313,13 +313,34 @@ void main() {
     expect(find.text('Sign in to your account first.'), findsOneWidget);
   });
 
+  void expectNumberedWords(WidgetTester tester, List<String> words) {
+    final grid = find.byType(RecoveryWordsGrid);
+    expect(grid, findsOneWidget);
+    final labels = tester.widgetList<Text>(find.descendant(of: grid, matching: find.byType(Text))).toList();
+    expect(labels, hasLength(words.length * 2));
+    for (var i = 0; i < words.length; i++) {
+      expect(labels[2 * i].data, '${i + 1}');
+      // Keep generated words out of CI diagnostics if a position is wrong.
+      expect(labels[2 * i + 1].data == words[i], isTrue, reason: 'Wrong word at position ${i + 1}');
+    }
+  }
+
+  testWidgets('Start over retains both numbered positions when the first word repeats', (tester) async {
+    Recovery.instance = r = Recovery(phone.account);
+    final words = List.generate(12, (i) => i == 7 ? 'sample0' : 'sample$i');
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, StartOverScreen(step: StartOverStep.words, draft: AccountDraft(words, 'preview')), AppState());
+    await settle(tester);
+    expectNumberedWords(tester, words);
+  });
+
   testWidgets('the new words shown, three of them checked, and a new password required, typed the same twice', (tester) async {
     Recovery.instance = r = Recovery(phone.account);
     final draft = phone.account.draft();
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, StartOverScreen(step: StartOverStep.words, draft: draft), AppState());
     await settle(tester);
-    expect(find.text(draft.words.first), findsOneWidget);
+    expectNumberedWords(tester, draft.words);
     await tester.scrollUntilVisible(find.byKey(const ValueKey('start-over-written')), 200, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.byKey(const ValueKey('start-over-written')));
     await settle(tester);

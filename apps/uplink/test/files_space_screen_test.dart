@@ -484,6 +484,18 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('a standalone Files pane keeps local view choices without an app preference store', (t) async {
+      await pumpScreen(t, await loadSheet(t), FilesSpaceScreen(channel: space, store: store), AppState());
+      final app = t.widget<WidgetsApp>(find.byType(WidgetsApp));
+      await t.pumpWidget(app);
+      await settle(t);
+      expect(find.byType(FileRow), findsWidgets);
+      await t.tap(find.bySemanticsLabel('Grid'));
+      await settle(t);
+      expect(find.byType(FileTile), findsWidgets);
+      expect(find.byType(FileRow), findsNothing);
+    });
+
     testWidgets('hovering reveals file actions without moving or resizing any row', (tester) async {
       await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState(), size: const Size(1230, 810), platform: 'desktop');
       final first = find.byType(FileRow).first, second = find.byType(FileRow).last;
@@ -502,6 +514,16 @@ void main() {
         await settle(tester);
         expect(tester.getRect(action), slot);
         expect(action.hitTestable(), findsOneWidget);
+        final mark = find.descendant(of: action, matching: find.byType(GlacierFocusRing));
+        final focus = Focus.of(tester.element(mark));
+        focus.requestFocus();
+        await settle(tester);
+        await mouse.moveTo(Offset.zero);
+        await settle(tester);
+        expect(focus.hasFocus, isTrue);
+        expect(action.hitTestable(), findsOneWidget, reason: 'focus keeps the menu button visible after hover ends');
+        focus.unfocus();
+        await settle(tester);
         expect(rows.map(tester.getRect).toList(), bounds);
       }
       await mouse.moveTo(Offset.zero);

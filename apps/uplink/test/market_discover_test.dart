@@ -237,6 +237,12 @@ void main() {
     await tester.tap(find.descendant(of: _key('plugins-detail-xbills'), matching: _key('plugins-add-xbills')), warnIfMissed: false);
     await settle(tester);
     expect(_key('market-consent'), findsNothing);
+    await addListing(tester.element(_key('plugins-detail-xbills')), market.listings.single);
+    await settle(tester);
+    expect(find.text('Needs a newer Uplink'), findsNWidgets(2));
+    expect(installed.store, isEmpty);
+    await tester.pump(const Duration(seconds: 6));
+
     // A computer of its own, with no phone's texts.
     Sms.standalone = true;
     await listed(tester, [billsPack(id: 'parcels', name: 'Parcels')]);
@@ -700,6 +706,12 @@ void main() {
     await page(tester, marketPluginsScreen(open: 'xbills'));
     expect(_key('plugins-detail-xbills'), findsOneWidget);
     expect(_key('plugins-update-xbills'), findsNothing);
+    await updateStorePack(tester.element(_key('plugins-detail-xbills')), market.listings.single);
+    await settle(tester);
+    expect(find.text('Needs a newer Uplink'), findsWidgets);
+    expect(_key('market-consent'), findsNothing);
+    expect(installed.storeOf('bills')!.version, '1.0.0');
+    await tester.pump(const Duration(seconds: 6));
   });
 
   testWidgets('Update all says what was updated and what stopped the rest', (tester) async {

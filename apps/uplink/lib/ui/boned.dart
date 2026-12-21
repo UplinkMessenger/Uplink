@@ -63,7 +63,7 @@ class BonedRow extends StatelessWidget implements PaneRow {
   final int label, hint, value;
   final Widget? control;
 
-  /// The row is a button, with a chevron.
+  /// Keep the button's chevron in the placeholder layout.
   final bool press;
 
   /// What is being waited for, on the first of several.
@@ -72,8 +72,6 @@ class BonedRow extends StatelessWidget implements PaneRow {
   /// [count] of them.
   static List<Widget> many(int count, {Widget? icon, double? face, int label = 18, int hint = 0, int value = 0, Widget? control, bool press = false, String said = 'Loading'}) =>
       [for (var i = 0; i < count; i++) BonedRow(i: i, icon: icon, face: face, label: label, hint: hint, value: value, control: control, press: press, said: i == 0 ? said : null)];
-
-  static void _nothing() {}
 
   @override
   Widget build(BuildContext context) => Boned(
@@ -84,7 +82,7 @@ class BonedRow extends StatelessWidget implements PaneRow {
           hint: hint == 0 ? null : Text(boneWords(hint, i + 2)),
           value: value == 0 ? null : Text(boneWords(value, i + 4)),
           control: control,
-          onPress: press ? _nothing : null,
+          reserveChevron: press,
         ),
       );
 }

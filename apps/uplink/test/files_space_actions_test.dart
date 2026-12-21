@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/native_client.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -228,7 +229,10 @@ void main() {
     final f = file(88, 'recab12.mp4');
     store.put(team, [f]);
     await pumpScreen(t, await loadSheet(t), const SizedBox(key: ValueKey('opener')), state);
-    openSpaceFile(t.element(find.byKey(const ValueKey('opener'))), team, f, store: store);
+    final previous = FilesStore.instance;
+    FilesStore.instance = store;
+    addTearDown(() => FilesStore.instance = previous);
+    openSpaceFile(t.element(find.byKey(const ValueKey('opener'))), team, f);
     await settle(t);
     expect(t.widget<FilePreviewScreen>(find.byType(FilePreviewScreen)).mixer, isTrue);
     expect(find.text('Try again'), findsOneWidget);
@@ -315,6 +319,51 @@ void main() {
     expect(find.byType(EditableText), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets('Save in the file inspector passes the selected cached file to the native exporter', (t) async {
+    NativeClient.overrideForTest = NativeClient.android;
+    addTearDown(() => NativeClient.overrideForTest = null);
+    final saved = <Map>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method != 'saveFile') return null;
+      saved.add(call.arguments as Map);
+      return true;
+    });
+    final path = store.cachedPath(notes);
+    File(path)..createSync(recursive: true)..writeAsBytesSync(List.filled(notes.size, 65));
+    await pumpScreen(t, await loadSheet(t), FilesSpaceScreen(channel: team, store: store), state,
+      size: const Size(1230, 820), platform: 'desktop');
+    final inspector = find.byKey(const ValueKey('files-inspector'));
+    expect(find.descendant(of: inspector, matching: find.text(notes.name)), findsWidgets);
+    final save = find.descendant(of: inspector, matching: find.text('Save'));
+    expect(save, findsOneWidget);
+    await t.ensureVisible(save);
+    await t.tap(save);
+    await settle(t);
+    expect(saved.single['name'], notes.name);
+    expect(saved.single['path'], path);
+    expect(File(path).existsSync(), isTrue);
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  if (Platform.isMacOS) {
+    testWidgets('a native drop cannot add files after permission was lost', (t) async {
+      await t.runAsync(store.clear);
+      final roles = _Roles();
+      store = FilesStore.forTest(base: null, signer: me, data: root, rules: (_) => roles);
+      store.put(team, [notes]);
+      final original = File('${root.path}/source.txt')..writeAsStringSync('original');
+      await show(t);
+      roles.canAdd = false;
+      final event = const StandardMethodCodec().encodeMethodCall(MethodCall('dropped', {'paths': [original.path]}));
+      await t.binding.defaultBinaryMessenger.handlePlatformMessage('ghost_desktop/drop', event, (_) {});
+      await settle(t);
+      expect(find.text("Your role here can't add files."), findsOneWidget);
+      expect(store.transfers, isEmpty);
+      expect(original.readAsStringSync(), 'original');
+      await t.pump(const Duration(seconds: 6));
+    });
+  }
 
   if (Platform.isMacOS) {
     for (final target in ['same folder', 'different folder', 'another space', 'closed pane', 'deleted folder']) {
@@ -493,6 +542,58 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('deleting a nested folder offers to move files to the immediate parent', (t) async {
+    final nested = file(44, 'minutes.txt', folder: 'Work/Review');
+    store.put(team, [nested], folders: {'Work', 'Work/Review'});
+    await show(t);
+    await press(t, 'folder-Work');
+    await press(t, 'folder-Work/Review');
+    await t.longPress(find.byKey(const ValueKey('crumb-Work/Review')));
+    await settle(t);
+    await choose(t, 'Delete');
+    expect(find.text('It all moves up to Work'), findsOneWidget);
+    expect(store.of(team).files[nested.id]?.folder, 'Work/Review');
+  });
+
+  testWidgets('the upload button explains unavailable device pickers', (t) async {
+    NativeClient.overrideForTest = NativeClient.iphone;
+    addTearDown(() => NativeClient.overrideForTest = null);
+    await show(t);
+    await press(t, 'files-upload');
+    expect(find.text("Files can't be chosen on this device yet."), findsOneWidget);
+    expect(store.transfers, isEmpty);
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('closing a pane during an Android import removes its temporary copy', (t) async {
+    NativeClient.overrideForTest = NativeClient.android;
+    addTearDown(() => NativeClient.overrideForTest = null);
+    final copy = File('${root.path}/picked.txt')..writeAsStringSync('copy');
+    final kept = Completer<Map<String, Object>>();
+    var copies = 0;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method == 'pickFiles') return ['content://provider/item'];
+      if (call.method == 'keepFile') {
+        copies++;
+        return kept.future;
+      }
+      return null;
+    });
+    await show(t);
+    await press(t, 'files-upload');
+    expect(copies, 1);
+    await t.pumpWidget(const SizedBox());
+    kept.complete({'path': copy.path, 'name': 'picked.txt', 'size': 4});
+    await settle(t);
+    await t.runAsync(() async {
+      for (var i = 0; i < 100 && copy.existsSync(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    });
+    expect(copy.existsSync(), isFalse);
+    expect(store.transfers, isEmpty);
+  });
+
   testWidgets('a populated folder warns before moving its files up or removing its contents', (t) async {
     await show(t);
     await press(t, 'folder-Work');
@@ -516,11 +617,17 @@ void main() {
     final deepest = file(6, 'bottom.txt', folder: path);
     store.put(team, [deepest], folders: paths);
     await show(t);
+    final newFolder = t.widget<IconTap>(find.byKey(const ValueKey('folder-new'))).onPressed!;
     for (final folder in paths) {
       await press(t, 'folder-$folder');
     }
     expect(find.byKey(const ValueKey('folder-new')), findsNothing);
+    // A command captured before entering the last folder must still enforce the limit.
+    newFolder();
+    await settle(t);
+    expect(find.text('Folders go at most ${SpaceFile.maxDepth} deep.'), findsOneWidget);
     expect(store.of(team).folders, hasLength(SpaceFile.maxDepth));
+    await t.pump(const Duration(seconds: 6));
     expect(find.byKey(ValueKey('file-${deepest.id}')), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });

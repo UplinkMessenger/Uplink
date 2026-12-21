@@ -548,6 +548,11 @@ class _TldrDashboardState extends State<TldrDashboard> {
 
     Widget content(TldrSlot slot) {
       final id = slot.id;
+      final options = slot.options;
+      final editing = _editing != null;
+      late final filter = DashboardFilter(options, day.now);
+      late final items = filter.timeline(day.cards);
+      // Keep the renderer exhaustive so a newly saved widget always has a view.
       return switch (id) {
         TldrWidget.brief => brief(slot),
         TldrWidget.mentions => inbox(),
@@ -569,14 +574,30 @@ class _TldrDashboardState extends State<TldrDashboard> {
             _pick(card, reveal: true);
           },
         ),
-        _ => _ExtraWidget(
-          slot: slot,
-          day: day,
-          editing: _editing != null,
-          drafts: _drafts,
-          configure: () => _configure(slot),
-          discard: (key) => setState(() => _drafts.remove(key)),
+        TldrWidget.live => _Live(day, editing),
+        TldrWidget.favorites => _favoritesPanel(day, filter, options, () => _configure(slot)),
+        TldrWidget.drafts => _Drafts(
+          day.conversations.where(filter.accepts).toList(),
+          _drafts,
+          (key) => setState(() => _drafts.remove(key)),
+          options,
         ),
+        TldrWidget.needsReply => _Panel(
+          id: id,
+          child: _Messages(needsReply(items), options, empty: 'All caught up'.t, icon: id.icon, day: editing ? null : day, compactTitle: slot.title),
+        ),
+        TldrWidget.feed => _Panel(
+          id: id,
+          child: _Messages(items, options, empty: 'No matching messages'.t, icon: id.icon, reminders: true),
+        ),
+        TldrWidget.trending => _Panel(id: id, child: _Topics(_topicCache[items] ??= dashboardTopics(items), options)),
+        TldrWidget.followUps => _FollowUps(items.where((m) => m.event.id != null).toList(), options, day),
+        TldrWidget.activity => _Panel(id: id, child: _Pulse(items, day.now, options)),
+        TldrWidget.decisions => _Panel(
+          id: id,
+          child: Builder(builder: (context) => _Decisions(day.app, items, options, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled)),
+        ),
+        TldrWidget.media => _Media(items, options),
       };
     }
 

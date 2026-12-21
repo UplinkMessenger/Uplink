@@ -49,6 +49,11 @@ Future<void> walletCopy(BuildContext context, String text, String said) => copyW
 /// What [c] receives and what an exchange calls it: the wallet's page and the wallet page's Deposit say it alike.
 String walletReceiveWords(WalletChain c) => 'MON, and USDC on Monad. From an exchange, withdraw to your address on the network called Monad. If it isn\'t offered there, the exchange can\'t send to Monad.'.t;
 
+/// Distinguish an unlinked account from a network without the token.
+String ownStardustUnavailableWords({required bool needsLink, required String network}) => needsLink
+    ? 'No wallet is linked to your account yet.'.t
+    : 'Not on {network} yet. Your Stardust is kept by Uplink until it is.'.tf({'network': network});
+
 /// How MON gets into the Uplink wallet: the testnet's faucet where it is on Monad's testnet ([test]), else an exchange.
 String ownFundWords({required bool test}) => test
     ? 'Monad\'s testnet faucet (faucet.monad.xyz) gives test MON for nothing: paste your address there. Coins on Monad\'s main network or any other don\'t arrive here.'.t
@@ -232,16 +237,15 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
           // There is nothing to withdraw or deposit: it is in the wallet already.
           if (linkedElsewhere)
             const SizedBox.shrink()
-          else if (v2 != null)
+          else if (v2Here)
             SettingRow(
               key: const ValueKey('wallet-own-stardust'),
               icon: const StardustIcon(),
               label: 'Stardust',
-              hint: v2Here ? null : const Tr('Another wallet is linked to your account, so Stardust can\'t be spent from here.'),
               value: v2Page == null ? v2Held : _toExplorer(t, v2Held),
               onPress: v2Page == null ? null : () => _go(v2Page),
             )
-          else if (stardust != null) ...[
+          else if (v2 == null && stardust != null) ...[
             SettingRow(
               key: const ValueKey('wallet-own-stardust'),
               icon: const StardustIcon(),
@@ -268,7 +272,13 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
               ),
             ],
           ] else
-            SettingRow(key: const ValueKey('wallet-own-stardust'), icon: const StardustIcon(), label: 'Stardust', hint: Text('Not on {network} yet. Your Stardust is kept by Uplink until it is.'.tf({'network': chain.name})), value: Text('—', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
+            SettingRow(
+              key: const ValueKey('wallet-own-stardust'),
+              icon: const StardustIcon(),
+              label: 'Stardust',
+              hint: Text(ownStardustUnavailableWords(needsLink: v2 != null, network: chain.name)),
+              value: v2Held,
+            ),
         ],
       ),
       // Stardust put aside for posts in paid circles, and taking it back (lib/ui/circles/circle_paid.dart).

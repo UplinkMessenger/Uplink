@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
-import '../tool/ci/optional_tests.dart' show checkOptional, optionalSuites;
+import '../tool/ci/optional_tests.dart' show checkOptional, launchSuites, macSuites, optionalSuites;
 
 void main() {
-  List<String> run({bool finished = true, bool skip = false, bool missing = false, bool failed = false}) {
+  List<String> run({List<String> expected = optionalSuites, bool finished = true, bool skip = false, bool missing = false, bool failed = false}) {
     final log = <String>[];
     var next = 0;
-    for (final path in optionalSuites.skip(missing ? 1 : 0)) {
+    for (final path in expected.skip(missing ? 1 : 0)) {
       final suite = next++;
       log.add(
         jsonEncode({
@@ -34,7 +34,20 @@ void main() {
       }
     }
     if (finished) log.add(jsonEncode({'type': 'done', 'success': true}));
-    return checkOptional(log, root: '/app');
+    return checkOptional(log, root: '/app', expected: expected);
+  }
+
+  for (final entry in {'mac': macSuites, 'mac-launch': launchSuites}.entries) {
+    test('${entry.key} requires each suite and rejects incomplete, failed or skipped cases', () {
+      final suites = entry.value;
+      expect(suites, isNotEmpty);
+      expect(suites.toSet(), hasLength(suites.length));
+      expect(run(expected: suites), isEmpty);
+      expect(run(expected: suites, missing: true).single, contains(suites.first));
+      expect(run(expected: suites, skip: true), hasLength(suites.length));
+      expect(run(expected: suites, failed: true), hasLength(suites.length));
+      expect(run(expected: suites, finished: false).single, contains('finish'));
+    });
   }
 
   test('a completed native test log must include every suite', () {

@@ -31,6 +31,7 @@ import 'package:ghost_messaging/ui/name_watch_words.dart';
 import 'package:ghost_messaging/ui/nav_bar.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/vpn/vpn.dart' show Vpn;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/friend_calls.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -540,6 +541,28 @@ void main() {
     slack.flush();
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 15));
+  });
+
+  testWidgets('the VPN popover opens settings in the existing desktop pane', (tester) async {
+    final previous = Vpn.instance;
+    final vpn = Vpn(offered: false);
+    Vpn.instance = vpn;
+    addTearDown(() {
+      Vpn.instance = previous;
+      vpn.dispose();
+    });
+    final shell = await open(tester, title: true);
+    await tester.tap(find.byKey(const ValueKey('vpn-pill')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('vpn-card-settings')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('vpn-card')), findsNothing);
+    expect(shell.settingsOpen, isTrue);
+    expect(shell.paneShowing, 'settings');
+    expect(shell.history.now!.section, 'vpn');
+    shell.closeSettings();
+    await settle(tester);
+    expect(shell.settingsOpen, isFalse);
   });
 
   testWidgets('system back from a selected settings category closes both panes on desktop', (tester) async {

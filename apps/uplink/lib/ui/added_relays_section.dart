@@ -88,14 +88,16 @@ class _AddedRelaysBoxState extends State<AddedRelaysBox> {
       _adding = true;
       _problem = null;
     });
-    final problem = await _relays.add(_address.text);
+    final submitted = _address.text;
+    final problem = await _relays.add(submitted);
     if (!mounted) return;
+    final unchanged = submitted == _address.text;
     setState(() {
       _adding = false;
-      _problem = problem;
+      _problem = unchanged ? problem : null;
     });
     if (problem == null) {
-      _address.clear();
+      if (unchanged) _address.clear();
       toast(context, 'Relay added'.t);
     }
   }

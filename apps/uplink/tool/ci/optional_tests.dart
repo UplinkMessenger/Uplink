@@ -36,6 +36,7 @@ const macSuites = [
   'test/media_player_test.dart',
   'test/messaging_tool_actions_test.dart',
   'test/paste_images_test.dart',
+  'test/settings_summary_actions_test.dart',
 ];
 
 List<String> checkOptional(List<String> lines, {required String root, List<String> expected = optionalSuites}) {
@@ -62,7 +63,11 @@ List<String> checkOptional(List<String> lines, {required String root, List<Strin
   ];
 }
 
-const launchSuites = ['test/phone_launch_test.dart', 'test/desktop_launch_test.dart'];
+const launchSuites = [
+  'test/phone_launch_test.dart',
+  'test/desktop_launch_test.dart',
+  'test/discord_profile_check_test.dart',
+];
 
 // Keep the ordinary Mac build as well as both opt-in launch paths in the
 // combined coverage report. A failure or skip in either run fails this job.
@@ -95,6 +100,9 @@ Future<void> main(List<String> args) async {
     await _runMac('mac-launch', launchSuites, flags: const [
       '--dart-define=GHOST_FRAME_LOG=true',
       '--dart-define=UPLINK_REVIEW=true',
+      // Only the build-time availability check uses this dummy ID. The
+      // profile test supplies its own approval UI and platform channel.
+      '--dart-define=UPLINK_DISCORD_CLIENT_ID=123456789012345678',
     ]);
     return;
   }

@@ -399,10 +399,10 @@ class _LoadingMembers extends StatelessWidget {
           if (i == 0 || i == 4) {
             return _MemberHeading(
               group: (id: 'members', title: boneWords(9, i), people: const []),
-              count: 4, closed: false, onToggle: () {},
+              count: 4, closed: false, onToggle: null,
             );
           }
-          return CircleMemberRow(person: CirclePerson(id: 'bone-$i', name: boneWords(12, i), here: i < 4), onPress: () {});
+          return CircleMemberRow(person: CirclePerson(id: 'bone-$i', name: boneWords(12, i), here: i < 4), onPress: null);
         },
       );
 }
@@ -413,7 +413,7 @@ class _MemberHeading extends StatelessWidget {
   final String? hue;
   final int count;
   final bool closed;
-  final VoidCallback onToggle;
+  final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -527,7 +527,7 @@ class CircleMemberRow extends StatelessWidget {
   const CircleMemberRow({super.key, required this.person, required this.onPress, this.background, this.onMenu});
   final VoidCallback? onMenu;
   final CirclePerson person;
-  final VoidCallback onPress;
+  final VoidCallback? onPress;
   final Color? background;
 
   /// How tall a nameplate is drawn in a row, the room round it for its wings and the like included (GMFB-107).

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -85,6 +86,24 @@ void main() {
     expect(c.actions.map((a) => a.label), ['Follow', 'Site']);
     expect(c.openable.map((a) => a.link), ['https://trade.example/t/1'], reason: 'an id alone is for the app that made it');
     expect(c.data, {'trade': '1'});
+  });
+
+  testWidgets('card actions use the system opener once per link, keeping the title and button destinations separate', (tester) async {
+    final message = HangoutMessage.fromJson(((v['messages'] as List).first as Map)['json'] as Map<String, dynamic>, 'someone')!;
+    final links = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method != 'openLink') return null;
+      links.add(call.arguments['url'] as String);
+      return true;
+    });
+    await pumpScreen(tester, await loadSheet(tester), Center(child: MessageCardView(card: message.cards.first)), AppState(), size: const Size(500, 600));
+    expect(links, isEmpty);
+    await tester.tap(find.text('Open trade'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(links, ['https://trade.example/t/123/open']);
+    await tester.tap(find.text('BTC/USDT long'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(links, ['https://trade.example/t/123/open', 'https://trade.example/t/123']);
   });
 
   for (final direction in TextDirection.values) {

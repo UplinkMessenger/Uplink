@@ -578,84 +578,28 @@ void _remind(BuildContext context, DashboardMessage m) {
   );
 }
 
-class _ExtraWidget extends StatelessWidget {
-  const _ExtraWidget({
-    required this.slot,
-    required this.day,
-    required this.editing,
-    required this.drafts,
-    required this.configure,
-    required this.discard,
-  });
-  final TldrSlot slot;
-  final TldrDay day;
-  final bool editing;
-  final Map<String, String> drafts;
-  final VoidCallback configure;
-  final ValueChanged<String> discard;
-
-  @override
-  Widget build(BuildContext context) {
-    final o = slot.options;
-    final filter = DashboardFilter(o, day.now);
-    final id = slot.id;
-    switch (id) {
-      case TldrWidget.live:
-        return _Live(day, editing);
-      case TldrWidget.favorites:
-        final cards = day.conversations
-            .where(filter.accepts)
-            .where(
-              (c) =>
-                  o.sources.isNotEmpty ||
-                  switch (c.opens) {
-                    final Conversation chat => chat.pinned,
-                    final InboxChat chat => c.network?.isPinned(chat) ?? chat.pinned,
-                    _ => false,
-                  },
-            )
-            .toList();
-        return _Panel(
-          id: id,
-          trailing: (_) => IconTap(icon: Lucide.settings, label: 'Choose favorites'.t, onPressed: configure, size: 16, box: 36),
-          child: cards.isEmpty
-              ? Center(
-                  child: _Action(icon: Lucide.pin, words: 'Choose favorites'.t, onPressed: configure),
-                )
-              : _Favorites(cards, o),
-        );
-      case TldrWidget.drafts:
-        return _Drafts(day.conversations.where(filter.accepts).toList(), drafts, discard, o);
-      default:
-        break;
-    }
-    final items = filter.timeline(day.cards);
-    switch (id) {
-      case TldrWidget.needsReply:
-        final pending = needsReply(items);
-        return _Panel(
-          id: id,
-          child: _Messages(pending, o, empty: 'All caught up'.t, icon: id.icon, day: editing ? null : day, compactTitle: slot.title),
-        );
-      case TldrWidget.feed:
-        return _Panel(
-          id: id,
-          child: _Messages(items, o, empty: 'No matching messages'.t, icon: id.icon, reminders: true),
-        );
-      case TldrWidget.trending:
-        return _Panel(id: id, child: _Topics(_topicCache[items] ??= dashboardTopics(items), o));
-      case TldrWidget.followUps:
-        return _FollowUps(items.where((m) => m.event.id != null).toList(), o, day);
-      case TldrWidget.activity:
-        return _Panel(id: id, child: _Pulse(items, day.now, o));
-      case TldrWidget.decisions:
-        return _Panel(id: id, child: _Decisions(day.app, items, o, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled));
-      case TldrWidget.media:
-        return _Media(items, o);
-      default:
-        throw StateError('Unknown widget $id');
-    }
-  }
+Widget _favoritesPanel(TldrDay day, DashboardFilter filter, TldrOptions o, VoidCallback configure) {
+  final cards = day.conversations
+      .where(filter.accepts)
+      .where(
+        (c) =>
+            o.sources.isNotEmpty ||
+            switch (c.opens) {
+              final Conversation chat => chat.pinned,
+              final InboxChat chat => c.network?.isPinned(chat) ?? chat.pinned,
+              _ => false,
+            },
+      )
+      .toList();
+  return _Panel(
+    id: TldrWidget.favorites,
+    trailing: (_) => IconTap(icon: Lucide.settings, label: 'Choose favorites'.t, onPressed: configure, size: 16, box: 36),
+    child: cards.isEmpty
+        ? Center(
+            child: _Action(icon: Lucide.pin, words: 'Choose favorites'.t, onPressed: configure),
+          )
+        : _Favorites(cards, o),
+  );
 }
 
 bool _small(BoxConstraints box) => box.maxHeight < 148 || box.maxWidth < 240;

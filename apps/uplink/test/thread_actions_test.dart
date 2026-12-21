@@ -18,11 +18,13 @@ import 'package:ghost_messaging/friends/file_card.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/groups.dart' show Group;
 import 'package:ghost_messaging/net/moves.dart';
+import 'package:ghost_messaging/native_client.dart';
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/sms.dart' show Person, Sms, SmsCalls, VoicePlayback;
 import 'package:ghost_messaging/stickers.dart';
 import 'package:ghost_messaging/ui/chat_settings.dart';
-import 'package:ghost_messaging/ui/common.dart' show IconTap, RightClick;
+import 'package:ghost_messaging/ui/chat_rail.dart';
+import 'package:ghost_messaging/ui/common.dart' show Avatar, IconTap, RightClick;
 import 'package:ghost_messaging/ui/emoji_picker.dart' show EmojiSheet;
 import 'package:ghost_messaging/ui/jump_to_latest.dart' show JumpToLatest, ScrollMemory;
 import 'package:ghost_messaging/ui/message_line.dart';
@@ -1799,6 +1801,47 @@ void main() {
     expect(find.textContaining('resendMms refused'), findsOneWidget);
     expect(find.text('Keep its parts'), findsOneWidget);
     expect(phone.args('deleteMessage'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('A group uses the known sender avatar and keeps an unknown number separate', (t) async {
+    const other = '+15550100198';
+    phone = _Phone()
+      ..messages.addAll([
+        _line('Unknown sender', mine: false, id: 7, address: other),
+        _line('Maya here', mine: false, id: 6),
+      ])
+      ..install();
+    await pumpScreen(t, await loadSheet(t), const ThreadScreen(thread: 9, people: [
+      _maya, Person(address: '+15550100197', name: 'Chris'),
+    ]), AppState());
+    await settle(t);
+    final face = t.widget<ChatRail>(find.byType(ChatRail)).face!;
+    expect((face(_mayaAddress, '', false, 24) as Avatar).people.single.name, 'Maya Chen');
+    expect((face(other, '', false, 24) as Avatar).people.single.address, other);
+    expect((face('', '', true, 24) as Avatar).people.single.name, 'You');
+    final faces = t.widgetList<Avatar>(find.byType(Avatar)).where((a) => a.people.length == 1);
+    final people = faces.map((face) => face.people.single).toList();
+    expect(people.where((p) => p.address == _mayaAddress).first.name, 'Maya Chen');
+    expect(people.where((p) => p.address == other).first.label, other);
+    await close(t);
+  });
+
+  testWidgets('A failed Android file picker leaves Notes open with the same draft and no phantom attachment', (t) async {
+    final previous = NativeClient.overrideForTest;
+    NativeClient.overrideForTest = NativeClient.android;
+    addTearDown(() => NativeClient.overrideForTest = previous);
+    const self = Person(address: notesAddress, name: 'Notes');
+    await open(t, person: self, draft: 'Keep this note');
+    phone.errors.add('pickFiles');
+    await tap(t, _key('plus'));
+    await tap(t, find.text('Files'));
+    expect(phone.args('pickFiles'), hasLength(1));
+    expect(find.textContaining("Couldn't add that:"), findsOneWidget);
+    expect(find.textContaining('pickFiles refused'), findsOneWidget);
+    expect(t.widget<EditableText>(find.byType(EditableText).first).controller.text, 'Keep this note');
+    expect(_press('Remove picture'), findsNothing);
+    expect(phone.args('send'), isEmpty);
     await close(t);
   });
 

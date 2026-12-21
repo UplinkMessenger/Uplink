@@ -705,6 +705,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
     this.onPress,
     this.onMenu,
     this.pressIsMenu = false,
+    this.reserveChevron = false,
     this.layout = SettingRowLayout.trailing,
     this.disabled = false,
     this.disabledReason,
@@ -744,6 +745,9 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
   /// The press itself brings up the thing's menu (a paired computer's, a recording's), so a hold or a mouse's other
   /// button brings up the same: a menu is never the left button's only.
   final bool pressIsMenu;
+
+  /// Keep the trailing chevron in loading layouts without installing a tap handler.
+  final bool reserveChevron;
 
   /// `trailing` seats the control at the row's end; `stacked` gives it the full width below the text.
   final SettingRowLayout layout;
@@ -828,7 +832,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
               SizedBox(width: gap),
               if (layout == SettingRowLayout.adaptive) SizedBox(width: math.min(width * .55, t.lenOf(graphite ? '17rem' : '19rem')), child: trailing) else trailing,
             ],
-            if (onPress != null) ...[
+            if (onPress != null || reserveChevron) ...[
               SizedBox(width: graphite ? 6 : gap),
               ExcludeSemantics(child: graphite
                   ? AppIcon(settingsOutline(Lucide.chevronRight), size: 16, strokeWidth: 1.8, color: t.color('app-ink-3'))

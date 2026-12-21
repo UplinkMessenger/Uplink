@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -55,7 +56,19 @@ void main() {
       await expectLater(worldTiles()!, throwsA(isA<FileSystemException>()));
     });
     worldTilesForTests = null;
-    await t.runAsync(loadWorldOverview);
+    // Count opportunities to process input instead of imposing a timing
+    // threshold that varies with the host and the current test load.
+    var yields = 0;
+    await t.runAsync(() => runZoned(
+      loadWorldOverview,
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, delay, callback) {
+          if (delay == Duration.zero) yields++;
+          return parent.createTimer(zone, delay, callback);
+        },
+      ),
+    ));
+    expect(yields, greaterThanOrEqualTo(16));
     final marker = GlobalKey();
     Future<void> show(bool moves) async {
       await pumpScreen(

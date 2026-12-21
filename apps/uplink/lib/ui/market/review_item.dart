@@ -710,12 +710,19 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
 
   Future<void> _revokeFor(ReviewRow row, NetSigner signer, String name, String words) async {
     if (words.isEmpty || words.length > 200 || !packTextOk(words)) return toast(context, 'Say why in one line of up to 200 characters.', tone: GlacierToastTone.danger);
-    final why = _revokeWhy;
+    // A refresh can replace the listing while either question is open.
+    // A valid new package must never inherit consent to withdraw the old one.
+    String? changed() => row.view.sha256 == _sha && row.plugin == _row?.plugin
+        ? _revokeWhy
+        : 'The package changed. Review it again before withdrawing it.';
+    final why = changed();
     if (why != null) return toast(context, why, tone: GlacierToastTone.danger);
     if (!await _confirm('Withdraw $name?', 'It\'s switched off on every device that has it, with "$words" on its page. This can\'t be undone.', 'Withdraw this version', danger: true)) return;
     // The package as worked out here, in case it changed while the sheet was up.
     final plugin = _idInPackage(), sha = _sha;
-    if (_revokeWhy != null || plugin == null) return;
+    if (!mounted || plugin == null) return;
+    final problem = changed();
+    if (problem != null) return toast(context, problem, tone: GlacierToastTone.danger);
     await _act(() async {
       final reviewer = _api.reviewer;
       final r = reviewer == null ? await signRevocation(signer, plugin: plugin, sha256: sha, why: words) : await reviewer.revoke(plugin, sha, words);

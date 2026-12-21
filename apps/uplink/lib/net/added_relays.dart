@@ -111,16 +111,26 @@ class AddedRelays extends ChangeNotifier {
     final list = urls;
     if (list.contains(url)) return null;
     if (list.length >= most) return 'You can keep $most relays here. Remove one to add another.';
-    final check = await _check(url);
+    final RelayCheck check;
+    try {
+      check = await _check(url);
+    } catch (_) {
+      return 'No Uplink relay answered there.';
+    }
+    // A check can finish after another addition or a removal. Commit to
+    // the current list and recheck the limit so those changes survive.
+    final current = urls;
+    if (current.contains(url)) return null;
     if (!check.ok) return check.problem;
+    if (current.length >= most) return 'You can keep $most relays here. Remove one to add another.';
     _status[url] = AddedRelayStatus(up: true, ms: check.took?.inMilliseconds, talks: check.relay?.fed ?? false, at: DateTime.now(), place: check.place);
-    _keep([...list, url]);
+    _keep([...current, url]);
     return null;
   }
 
   /// Takes [url] off the list. The relay in use stays in use: moving off it is Routes' "Go back to Uplink's relay".
   void remove(String url) {
-    final list = urls;
+    final list = urls.toList();
     if (!list.remove(url)) return;
     _status.remove(url);
     _keep(list);
@@ -158,8 +168,12 @@ class AddedRelays extends ChangeNotifier {
     _asking = true;
     try {
       final now = DateTime.now();
+      final previous = {..._status};
       final answers = await Future.wait(list.map((u) => _check(u).catchError((Object e) => RelayCheck.failed('$e'))));
+      final current = urls.toSet();
       for (var i = 0; i < list.length; i++) {
+        // A removed relay, or one removed and added anew, has moved on.
+        if (!current.contains(list[i]) || !identical(previous[list[i]], _status[list[i]])) continue;
         final a = answers[i];
         _status[list[i]] = AddedRelayStatus(up: a.ok, ms: a.ok ? a.took?.inMilliseconds : null, talks: a.relay?.fed ?? false, at: now, place: a.ok ? a.place : _status[list[i]]?.place);
       }

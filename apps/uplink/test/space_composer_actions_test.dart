@@ -98,6 +98,31 @@ void main() {
     }
   }
 
+  testWidgets('a stale file menu cannot open the picker after posting access is revoked', (tester) async {
+    var calls = 0;
+    final room = await show(
+      tester,
+      uploads: _Uploads(),
+      picker: ({int most = 50}) async {
+        calls++;
+        return [];
+      },
+    );
+    await tester.tap(_button('plus'));
+    await settle(tester);
+    expect(find.text('Photos and files'), findsOneWidget);
+    room.mayPost = (_) => false;
+    expect(spaceMayAttach(room), isFalse);
+    await tester.tap(find.text('Photos and files'));
+    await settle(tester);
+    expect(calls, 0);
+    expect(find.textContaining("Your role here can't send files"), findsOneWidget);
+    expect(find.byType(SpacePickedStrip), findsNothing);
+    room.mayPost = (_) => true;
+    await add(tester);
+    expect(calls, 1);
+  });
+
   testWidgets('accepted attachments count once, overflow is explained, and only the previewed files are sent', (tester) async {
     final uploads = _Uploads();
     final asked = <int>[];

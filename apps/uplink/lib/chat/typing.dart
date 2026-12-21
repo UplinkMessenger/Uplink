@@ -245,26 +245,28 @@ class BusyLine extends StatelessWidget {
               child: Semantics(
                 liveRegion: true,
                 label: words,
-                child: ExcludeSemantics(
-                  child: Row(children: [
-                    if (live) ...[TypingQuill(color: ink), SizedBox(width: t.space(1) + 2)],
-                    Expanded(child: Text(words, key: const ValueKey('busy-words'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: ink))),
-                    if (onStop != null)
-                      Semantics(
-                        button: true,
-                        label: 'Stop'.t,
-                        child: GestureDetector(
-                          key: const ValueKey('busy-stop'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: onStop,
-                          child: Padding(
-                            padding: EdgeInsetsDirectional.only(start: t.space(2)),
-                            child: Text('Stop'.t, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-2'))),
-                          ),
+                container: true,
+                explicitChildNodes: true,
+                child: Row(children: [
+                  if (live) ...[TypingQuill(color: ink), SizedBox(width: t.space(1) + 2)],
+                  Expanded(child: ExcludeSemantics(child: Text(words, key: const ValueKey('busy-words'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: ink)))),
+                  if (onStop != null)
+                    Semantics(
+                      button: true,
+                      label: 'Stop'.t,
+                      excludeSemantics: true,
+                      onTap: onStop,
+                      child: GestureDetector(
+                        key: const ValueKey('busy-stop'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onStop,
+                        child: Padding(
+                          padding: EdgeInsetsDirectional.only(start: t.space(2)),
+                          child: Text('Stop'.t, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-2'))),
                         ),
                       ),
-                  ]),
-                ),
+                    ),
+                ]),
               ),
             ),
     );

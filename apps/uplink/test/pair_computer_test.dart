@@ -85,6 +85,20 @@ void main() {
     expect(find.byType(PairComputerScreen), findsNothing);
   });
 
+  testWidgets('a malformed pairing response shows a safe error and allows a retry', (tester) async {
+    await open(tester, const PairComputerScreen(), 'pair-retry');
+    await press(tester, 'Paste the code instead');
+    await tester.enterText(find.byType(EditableText), 'GHOSTPAIR1:invalid-response');
+    await press(tester, 'Pair with this code');
+    expect(find.text('That code could not be used.'), findsOneWidget);
+    expect(find.textContaining('is not a subtype'), findsNothing);
+    await tester.enterText(find.byType(EditableText), 'GHOSTPAIR1:fresh');
+    await press(tester, 'Pair with this code');
+    expect(find.text('Looking for Studio Mac'), findsOneWidget);
+    expect(find.text('That code could not be used.'), findsNothing);
+    await press(tester, 'Cancel');
+  });
+
   testWidgets('a code on the clipboard begins at once: the link form too, whatever its case', (tester) async {
     await open(tester, const PairComputerScreen(), 'pair-pasted');
     clipboard = ' GhostMsg://pair/xyz ';
@@ -273,6 +287,7 @@ class _Android {
         return scan;
       case 'deskBegin':
         final code = '${args['code']}';
+        if (code == 'GHOSTPAIR1:invalid-response') return [];
         if (!code.startsWith('GHOSTPAIR1:') && !code.toLowerCase().startsWith('ghostmsg://pair/')) throw PlatformException(code: 'bad', message: 'That isn\'t a pairing code.');
         state = {'phase': 'waiting', 'name': 'Studio Mac', 'mode': 'both', 'offered': 'both', 'relay': 'https://relay.example:7843/hub'};
         return state;

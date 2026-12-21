@@ -11,6 +11,7 @@ import 'package:ghost_messaging/market/market_state.dart';
 import 'package:ghost_messaging/market/team_protocol.dart';
 import 'package:ghost_messaging/market/team_uplink.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
+import 'package:ghost_messaging/wallet/wallet.dart' show WalletError;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
@@ -255,6 +256,129 @@ void main() {
     await expectLater(client.resolveSealedReport('0123456789abcdef'), login);
     await expectLater(client.reviewQueue(), throwsA(isA<MarketError>().having((e) => e.code, 'code', 'review_denied')));
   });
+
+  testWidgets('closing a submission while its icon and screenshot decode never redraws a disposed review', (t) async {
+    final sid = relay.store.put(bills(change: (j) => j['shots'] = [sha256Hex(billsIcon)]), shots: [billsIcon]);
+    await show(t, ReviewItemScreen(sid, api: api));
+    expect(_key('market-review-listing'), findsOneWidget);
+    expect(relay.asked.where((r) => r.url.path == '/market/submissions/$sid/shots/0'), hasLength(1));
+    await t.pumpWidget(const SizedBox());
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await settle(t);
+    expect(t.takeException(), isNull);
+    expect(relay.store.decided, isEmpty);
+  });
+
+  testWidgets('a refused decision leaves the submission available without an automatic retry', (t) async {
+    final sid = relay.store.put(bills());
+    relay.store.decideRefusals.add((
+      status: 422,
+      body: {'ok': false, 'error': 'invalid', 'message': 'Decision declined'},
+    ));
+    await show(t, ReviewItemScreen(sid, api: api));
+    await t.tap(_key('market-review-start'));
+    await settle(t);
+    expect(find.text('Decision declined'), findsOneWidget);
+    expect(_key('market-review-again'), findsNothing);
+    expect(relay.store.decided, hasLength(1));
+    expect(relay.store.submissions[sid]!['status'], 'submitted');
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  TeamReviewer reviewer(String? Function() refusal) {
+    final wallet = OwnWallet.fromSeed(List.filled(64, 7));
+    final address = wallet.address.toLowerCase();
+    final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
+    final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
+    return TeamReviewer(
+      address,
+      roster,
+      current: () => address,
+      sign: (text) async {
+        final message = refusal();
+        if (message != null) throw WalletError(message);
+        return wallet.signText(text);
+      },
+    );
+  }
+
+  testWidgets('a reviewer can decline the wallet request then approve the update and retire just the older version', (
+    t,
+  ) async {
+    await ready(keys: const []);
+    var decline = false;
+    final team = reviewer(() => decline ? 'Review cancelled' : null);
+    final previous = bills();
+    relay.store.put(previous, status: 'approved');
+    final sid = relay.store.put(bills(version: '1.1.0'));
+    await show(t, ReviewItemScreen(sid, api: api.forReview(team)));
+    await t.tap(_key('market-review-revoke-previous'));
+    await settle(t);
+    decline = true;
+    await t.tap(_key('market-review-approve'));
+    await settle(t);
+    expect(find.text('Review cancelled'), findsOneWidget);
+    expect(relay.store.decided, isEmpty);
+    expect(pressable(t, 'market-review-approve'), isTrue);
+    await t.pump(const Duration(seconds: 6));
+    decline = false;
+    await t.tap(_key('market-review-approve'));
+    await settle(t);
+    final revokes = relay.store.decided.single['revokes'] as List;
+    final previousVersion = PackRevocation.fromJson(revokes.single as Map);
+    expect(previousVersion.sha256, sha256Hex(previous));
+    expect(previousVersion.why, contains('1.1.0'));
+  });
+
+  testWidgets('a cancelled wallet withdrawal keeps the listing and releases its controls', (t) async {
+    await ready(keys: const []);
+    var declined = false;
+    final team = reviewer(() => declined ? 'Withdrawal cancelled' : null);
+    final sid = relay.store.put(bills(), status: 'approved');
+    await show(t, ReviewItemScreen(sid, api: api.forReview(team)));
+    await t.tap(_key('market-review-revoke'));
+    await settle(t);
+    await t.enterText(find.byType(EditableText).last, 'Old version');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await settle(t);
+    declined = true;
+    await t.tap(find.text('Withdraw this version').last);
+    await settle(t);
+    expect(find.text('Withdrawal cancelled'), findsOneWidget);
+    expect(relay.store.decided, isEmpty);
+    expect(pressable(t, 'market-review-revoke'), isTrue);
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  for (final timing in ['reason', 'confirmation']) {
+    testWidgets('a refresh replacing a package during the withdrawal $timing cancels the old action', (t) async {
+      final sid = relay.store.put(bills(), status: 'approved');
+      await show(t, ReviewItemScreen(sid, api: api));
+      final refresh = t.widget<IconTap>(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Refresh')).onPressed!;
+      Future<void> replace() async {
+        final next = relay.store.put(bills(version: '1.1.0'), status: 'approved');
+        relay.store.submissions[sid] = {...relay.store.submissions[next]!, 'sid': sid};
+        refresh();
+        await settle(t);
+      }
+
+      await t.tap(_key('market-review-revoke'));
+      await settle(t);
+      await t.enterText(find.byType(EditableText).last, 'Old version only');
+      if (timing == 'reason') await replace();
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await settle(t);
+      if (timing == 'confirmation') {
+        await replace();
+        await t.tap(find.text('Withdraw this version').last);
+        await settle(t);
+      }
+      expect(find.textContaining('The package changed'), findsOneWidget);
+      expect(relay.store.decided, isEmpty);
+      expect(relay.store.submissions[sid]!['status'], 'approved');
+      await t.pump(const Duration(seconds: 6));
+    });
+  }
 
   testWidgets('Sign and publish sends a wallet approval for the inspected package and a device delegation', (tester) async {
     await ready(keys: const []);

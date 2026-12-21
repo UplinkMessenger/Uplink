@@ -8,7 +8,8 @@ import 'package:ghost_messaging/topics/topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/sms.dart' show Conversation, Message;
-import 'package:ghost_messaging/ui/common.dart' show IconTap;
+import 'package:ghost_messaging/ui/chat_rail.dart';
+import 'package:ghost_messaging/ui/common.dart' show Avatar, IconTap, PaneRoot;
 import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:ghost_messaging/ui/inbox_thread.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
@@ -358,6 +359,46 @@ void main() {
     expect(next.opens, 2);
   });
 
+  testWidgets('A channel preview in the idle pane opens and closes its own thread without replacing the preview', (tester) async {
+    final net = _Net(_channel());
+    final sheet = (await SpaceHarness.load(tester)).sheet;
+    ListPhone([]).install();
+    final app = AppState()..setFlag('tldr_dashboard', false)..set(NavStyle.pref, NavStyle.classic.name);
+    final frame = AppShell(
+      nothing: (_) => PaneRoot(isBeside: true, child: InboxChatScreen(network: net, chatId: 'c')),
+    );
+    await pumpScreen(tester, sheet, frame, app, size: const Size(1420, 920), platform: 'desktop');
+    await settle(tester);
+    final shell = tester.state<AppShellState>(find.byType(AppShell));
+    expect(shell.pageOpen, isFalse);
+    await tester.tap(find.text('2 replies'));
+    await settle(tester);
+    expect(shell.asideOpen, isNull);
+    final panel = find.byType(InboxThreadPanel);
+    expect(find.descendant(of: panel, matching: find.text('Added my part')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('thread-panel-close')));
+    await settle(tester);
+    expect(panel, findsNothing);
+    expect(find.text('Shipping the build now'), findsOneWidget);
+    expect(shell.pageOpen, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('A channel message without a sender cannot borrow a named sender’s avatar', (tester) async {
+    final net = _Net([
+      InboxMessage(id: 'first', text: 'Meet at three', date: _at(10), mine: false, sender: 'Maya Chen', senderId: 'U1'),
+      InboxMessage(id: 'second', text: 'I will be there', date: _at(16), mine: false),
+    ]);
+    await _page(tester, net);
+    final face = tester.widget<ChatRail>(find.byType(ChatRail)).face!;
+    expect((face('U1', 'Maya Chen', false, 24) as InboxFace).id, 'U1');
+    expect((face('orphan', 'Someone', false, 24) as InboxFace).id, isEmpty);
+    expect((face('U1', 'You', true, 24) as InboxFace).id, isEmpty);
+    final avatars = find.descendant(of: find.byType(InboxFace), matching: find.byType(Avatar));
+    final people = tester.widgetList<Avatar>(avatars).map((a) => a.people.single);
+    expect(people.map((p) => (p.address, p.name)), containsAll([('slack:U1', 'Maya Chen'), ('slack:Someone', 'Someone')]));
+  });
+
   testWidgets('Closing a nested chat restores the original subscription and reads its new messages', (tester) async {
     final net = _DelayedChat()..gate.complete();
     await _page(tester, net);
@@ -374,6 +415,20 @@ void main() {
     expect(find.text('While you were away'), findsOneWidget);
     expect(net.reads.last, 'c');
   });
+
+  for (final change in [false, true]) {
+    testWidgets('A deferred load error belongs only to the original profile (switch $change)', (tester) async {
+      final net = _DelayedChat();
+      await _page(tester, net);
+      if (change) net.account = '@another';
+      net.gate.completeError(StateError('Offline'));
+      await settle(tester);
+      expect(find.textContaining("Couldn't load messages:"), change ? findsNothing : findsOneWidget);
+      expect(net.reads, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    });
+  }
 
   testWidgets('Replacing a channel leaves the new channel watched until it closes', (tester) async {
     final net = _DelayedChat()..gate.complete();

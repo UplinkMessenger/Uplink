@@ -110,8 +110,12 @@ class VaultHost {
     await _closing[account];
   }
 
+  bool _detached = false;
+
   void close() {
-    if (vault.closed) return;
+    // A failed write closes the vault independently of its host.
+    if (_detached) return;
+    _detached = true;
     Net.instance.unlisten(_receive);
     exchange.close();
     _closing[vault.account] = vault.close().whenComplete(() {

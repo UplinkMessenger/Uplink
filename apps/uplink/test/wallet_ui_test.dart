@@ -190,14 +190,16 @@ void main() {
   }
 
   testWidgets('a disconnected wallet leads to connection settings without sharing anything', (tester) async {
-    final wallet = make();
+    final previous = Wallet.instance;
+    Wallet.instance = make();
+    addTearDown(() => Wallet.instance = previous);
     await pumpScreen(
       tester,
       await loadSheet(tester),
       Builder(
         builder: (context) {
           return GestureDetector(
-            onTap: () => shareWalletAddress(context, maya(), wallet: wallet),
+            onTap: () => shareWalletAddress(context, maya()),
             child: const Text('Share'),
           );
         },

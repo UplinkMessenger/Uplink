@@ -156,7 +156,9 @@ class _NameOnMonadPillState extends State<NameOnMonadPill> with _ProofOf {
             ],
           ]),
         );
-    if (page == null) return Semantics(label: tip, child: pill(null));
+    if (page == null) {
+      return Semantics(label: '{name} is held by this account on Monad.'.tf({'name': name}), child: pill(null));
+    }
     return HoverTip(
       message: tip,
       below: true,

@@ -43,15 +43,8 @@ String listingWords(PluginState? p) => switch (p?.listing) {
 /// The version "Submit a new version" starts at, from [s]: one higher in its last part where it was approved, the same
 /// where changes were asked for (or it wasn't taken), and in any case higher than [current], the version listed.
 String resubmitVersion(SubmissionView s, {String? current}) {
-  var v = s.status == 'approved' ? nextVersion(s.version) : s.version;
-  if (current != null) {
-    try {
-      if (compareVersions(v, current) <= 0) v = nextVersion(current);
-    } on FormatException {
-      // Not versions: left as it is, for the form to say.
-    }
-  }
-  return v;
+  final v = s.status == 'approved' ? nextVersion(s.version) : s.version;
+  return current != null && needsVersionBump(v, current) ? nextVersion(current) : v;
 }
 
 /// Marketplace › My submissions: a section for each plugin sent, with its listing and a row for each version.

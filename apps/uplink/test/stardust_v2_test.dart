@@ -658,6 +658,14 @@ void main() {
       expect(_key('wallet-own-stardust'), findsNothing);
       expect(_key('stardust-links'), findsNothing);
       expect(find.textContaining('SDUST'), findsNothing);
+      Me.instance.seedChain(_chain(wallet: null, balance: 0, locked: 1200));
+      await tester.pump();
+      expect(find.text('No wallet is linked to your account yet.'), findsOneWidget);
+      expect(find.textContaining('Another wallet is linked'), findsNothing);
+      expect(_key('wallet-own-deposit'), findsNothing);
+      expect(_key('wallet-own-withdraw'), findsNothing);
+      expect(find.textContaining('SDUST'), findsNothing);
+
       // Linked to this one again: its Stardust shows.
       Me.instance.seedChain(_chain(balance: 62122));
       await tester.pump();

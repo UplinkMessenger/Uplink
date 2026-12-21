@@ -243,6 +243,69 @@ void main() {
     await mouse.removePointer();
   });
 
+  testWidgets('A horizontal row finds its vertical viewport and follows a replaced scroll position', (tester) async {
+    final accents = (await tester.runAsync(AccentSheets.load))!;
+    final app = AppState()..setLook(Look.values.first);
+    final scroll = ScrollController();
+    final bounce = ValueNotifier(false);
+    addTearDown(scroll.dispose);
+    addTearDown(bounce.dispose);
+    var more = 0;
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: GlacierTheme(
+        sheet: accents.of(app),
+        attrs: ghostAttrs(app, 'desktop'),
+        child: Overlay(initialEntries: [
+          OverlayEntry(builder: (_) => Column(children: [
+            const SizedBox(height: 90),
+            Expanded(child: ValueListenableBuilder(
+              valueListenable: bounce,
+              builder: (_, ios, _) => SingleChildScrollView(
+                key: const ValueKey('timeline'),
+                controller: scroll,
+                physics: ios ? const BouncingScrollPhysics() : const ClampingScrollPhysics(),
+                child: Column(children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: 940, height: 230,
+                      child: MessageHoverBar(
+                        quick: const ['👍'],
+                        onReact: (_) {},
+                        onMore: () => more++,
+                        child: const ColoredBox(key: ValueKey('wide'), color: Color(0xFF888888)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 1150),
+                ]),
+              ),
+            )),
+          ])),
+        ]),
+      ),
+    ));
+    final viewport = tester.getRect(find.byKey(const ValueKey('timeline')));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(find.byKey(const ValueKey('wide'))));
+    await tester.pump(MessageHoverBar.showAfter);
+    final bar = find.byKey(const ValueKey('message-hover-bar'));
+    expect(tester.getRect(bar).top, greaterThanOrEqualTo(viewport.top));
+    final old = scroll.position;
+    bounce.value = true;
+    await tester.pump();
+    expect(scroll.position, isNot(same(old)));
+    scroll.jumpTo(80);
+    await tester.pump();
+    expect(tester.getRect(bar).top, greaterThanOrEqualTo(viewport.top));
+    expect(tester.getRect(bar).right, lessThanOrEqualTo(viewport.right));
+    await tester.tap(find.byKey(const ValueKey('hover-more')), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(more, 1);
+    await mouse.removePointer();
+  });
+
   testWidgets('the bar stays inside the list, off the chat\'s header, at the top and as the list scrolls', (tester) async {
     final accents = (await tester.runAsync(AccentSheets.load))!;
     final app = AppState()..setLook(Look.values.first);

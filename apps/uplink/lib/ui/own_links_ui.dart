@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
+import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -108,10 +108,7 @@ Future<void> askOpenOwnLink(BuildContext context, OwnLink link, String name, {bo
       title: '${mine ? 'Your link' : '$name says this is theirs'}. It goes to:\n${link.address}',
       choices: [
         Choice('Open ${link.host}', Lucide.externalLink, () => unawaited(Sms.instance.openLink(link.address)), hint: 'In your browser'),
-        Choice('Copy the address', Lucide.copy, () {
-          unawaited(Clipboard.setData(ClipboardData(text: link.address)));
-          toast(context, 'Copied');
-        }),
+        Choice('Copy the address', Lucide.copy, () => copyWithFeedback(context, link.address, 'Copied')),
       ],
     );
 

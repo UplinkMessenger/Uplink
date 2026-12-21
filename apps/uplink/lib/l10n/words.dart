@@ -115,13 +115,15 @@ class Words extends ChangeNotifier {
 
   AppState? _app;
   Future<void>? _loading;
+  int _revision = 0;
+  String? _pending;
 
   /// Follows [app]'s choice from now on, loading the language it means.
   Future<void> follow(AppState app, {AssetBundle? bundle}) {
     _app?.removeListener(_changed);
     _app = app..addListener(_changed);
     _bundle = bundle;
-    return use(meant(app.choice(key, automatic)));
+    return _loading = use(meant(app.choice(key, automatic)));
   }
 
   AssetBundle? _bundle;
@@ -130,11 +132,14 @@ class Words extends ChangeNotifier {
     final app = _app;
     if (app == null) return;
     final want = meant(app.choice(key, automatic));
-    if (want != _language) _loading = use(want);
+    if (want != (_pending ?? _language)) _loading = use(want);
   }
 
   /// Draws [language] from now on: its words loaded, and every page drawn again in it.
   Future<void> use(String language) async {
+    // A later selection, even a return to English, supersedes this load.
+    final revision = ++_revision;
+    _pending = language;
     final bundle = _bundle ?? rootBundle;
     Map<String, String> now = const {};
     var all = _all;
@@ -145,13 +150,15 @@ class Words extends ChangeNotifier {
         all = en.length;
         now = {
           for (final e in there.entries)
-            if (en[e.key] case final english? when e.value.trim().isNotEmpty) english: e.value,
+            if (e.value.trim().isNotEmpty) ?en[e.key]: e.value,
         };
       } catch (e) {
         debugPrint('words: $language not loaded: $e');
         language = 'en';
       }
     }
+    if (revision != _revision) return;
+    _pending = null;
     _language = language;
     _now = now;
     _all = all;
@@ -166,6 +173,8 @@ class Words extends ChangeNotifier {
   /// Sets the words directly (a test): English → its translation.
   @visibleForTesting
   void setForTest(String language, Map<String, String> words) {
+    _revision++;
+    _pending = null;
     _language = language;
     _now = words;
     notifyListeners();

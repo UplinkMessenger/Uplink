@@ -97,6 +97,19 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('A bubble handed to a host expands its own thread once without native navigation', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final asked = _phone();
+    final opened = <int>[];
+    await pumpScreen(tester, await loadSheet(tester), BubbleConversation(thread: 9, openInApp: opened.add), AppState());
+    await tester.tap(find.bySemanticsLabel('Open in Uplink'));
+    await settle(tester);
+    expect(opened, [9]);
+    expect(asked.any((call) => call.method == 'openInApp'), isFalse);
+    await tester.pumpWidget(const SizedBox());
+    semantics.dispose();
+  });
+
   testWidgets('the Android bubble entry point loads only the requested thread', (tester) async {
     final asked = _phone();
     SpaceHistory.instance.dirForTest = null;

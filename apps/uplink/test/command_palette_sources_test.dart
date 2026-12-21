@@ -23,6 +23,7 @@ import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/boned.dart' show BonedList;
 import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
 import 'package:ghost_messaging/ui/nav_style.dart';
@@ -1027,6 +1028,15 @@ void main() {
     await open(t);
     await tap(t, by('filter-files'));
     await type(t, 'Petals');
+    final waiting = find.byWidgetPredicate((w) => w is BonedList && w.label == 'Searching…');
+    final placeholders = t.widgetList<GlacierPressable>(
+      find.descendant(of: waiting, matching: find.byType(GlacierPressable)),
+    );
+    expect(placeholders, isNotEmpty);
+    expect(placeholders.every((row) => row.onPressed == null), isTrue);
+    expect(rows(), isEmpty);
+    await key(t, LogicalKeyboardKey.enter);
+    expect(shell.paletteOpen, isTrue);
     await tap(t, by('saved'));
     await hit(t, 'manage:0');
     await hit(t, 'test');

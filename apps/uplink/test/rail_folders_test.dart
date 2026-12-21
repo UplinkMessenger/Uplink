@@ -494,6 +494,12 @@ void main() {
       await tester.tap(find.text('Change theme'));
       await settle(tester);
       expect(selected, ['theme']);
+      await tester.longPress(ring);
+      await settle(tester);
+      expect(find.text('Change theme'), findsOneWidget);
+      await tester.tap(find.text('Change theme'));
+      await settle(tester);
+      expect(selected, ['theme', 'theme']);
     });
   }
 

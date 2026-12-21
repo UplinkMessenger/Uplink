@@ -100,11 +100,21 @@ String packSummary(PluginPack p) {
   ].join(' · ');
 }
 
+/// Leave malformed input for the form to explain instead of overwriting it.
+bool needsVersionBump(String version, String current) =>
+    packVersionPattern.hasMatch(version) &&
+    packVersionPattern.hasMatch(current) &&
+    compareVersions(version, current) <= 0;
+
 /// [version] with its last part one higher (1.2.3 → 1.2.4), or as it is where it isn't a version.
 String nextVersion(String version) {
   final m = packVersionPattern.firstMatch(version);
   if (m == null) return version;
-  return '${m.group(1)}.${m.group(2)}.${int.parse(m.group(3)!) + 1}';
+  final patch = int.parse(m.group(3)!);
+  // A patch component is limited to five digits. Leave the choice of a
+  // new minor or major version to the author when that range is exhausted.
+  if (patch == 99999) return version;
+  return '${m.group(1)}.${m.group(2)}.${patch + 1}';
 }
 
 /// One of the form's screenshots: new bytes the app made (a plain PNG), or one kept from an earlier submission of the
@@ -248,7 +258,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   void _changedLater() {
     if (!mounted) return;
     final pack = _pack, current = _current;
-    final bump = pack != null && current != null && !_changed.contains('version') && _notNewer(_version.text.trim(), current);
+    final bump = pack != null && current != null && !_changed.contains('version') && needsVersionBump(_version.text.trim(), current);
     if (bump) _version.text = nextVersion(current);
     setState(_reparse);
     if (bump) {
@@ -305,7 +315,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     _shelf = mine('shelf') ? d!.shelf ?? pack.shelf : pack.shelf;
     _labels = mine('labels') ? [...?d!.labels] : [...pack.labels];
     final current = _market.currentVersionOf(pack.id);
-    _version.text = mine('version') ? d!.version ?? pack.version : (startVersion ?? (current != null && _notNewer(pack.version, current) ? nextVersion(current) : pack.version));
+    _version.text = mine('version') ? d!.version ?? pack.version : (startVersion ?? (current != null && needsVersionBump(pack.version, current) ? nextVersion(current) : pack.version));
     _whatsNew.text = mine('whatsNew') ? d!.whatsNew ?? '' : (pack.whatsNew ?? '');
     _support.text = mine('support') ? d!.support ?? '' : (pack.support ?? '');
     _notes.text = d?.notes ?? '';
@@ -335,14 +345,6 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
       if (s.kept) unawaited(_thumbOf(s));
     }
     unawaited(_maybeCheck());
-  }
-
-  static bool _notNewer(String a, String b) {
-    try {
-      return compareVersions(a, b) <= 0;
-    } on FormatException {
-      return false;
-    }
   }
 
   /// A kept screenshot's thumbnail: route 12 for an earlier submission that holds it, shown only where its bytes are it.
@@ -479,7 +481,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     final out = <String>[];
     final current = _current;
     final version = _version.text.trim();
-    if (current != null && packVersionPattern.hasMatch(version) && _notNewer(version, current)) out.add('Version: higher than $current, the version listed.');
+    if (current != null && needsVersionBump(version, current)) out.add('Version: higher than $current, the version listed.');
     if (current != null && _whatsNew.text.trim().isEmpty) out.add('What\'s new: say what\'s new in this version.');
     final check = _check;
     if (check != null) out.add(check.message);

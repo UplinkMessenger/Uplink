@@ -12,6 +12,7 @@ import 'package:ghost_messaging/inbox/matrix.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
+import 'package:ghost_messaging/native_client.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/inbox_signin_helper.dart';
 import 'package:ghost_messaging/ui/inbox_signin_matrix.dart';
@@ -413,6 +414,30 @@ void main() {
     expect(find.byType(MatrixSignInScreen), findsNothing);
     await close(t);
   });
+
+  for (final phone in [NativeClient.android, NativeClient.iphone]) {
+    testWidgets('A wide $phone window still shows phone instructions and hides desktop launch', (t) async {
+      final previous = NativeClient.overrideForTest;
+      NativeClient.overrideForTest = phone;
+      addTearDown(() => NativeClient.overrideForTest = previous);
+      ListPhone([]).install();
+      final n = _Helper();
+      addTearDown(n.dispose);
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        HelperSignInScreen(network: n, synced: () async => null),
+        AppState(),
+        size: const Size(1024, 1366),
+      );
+      await press(t, 'I understand, sign in to X');
+      expect(find.textContaining('Do steps 1 and 2 on a computer'), findsOneWidget);
+      expect(find.text('Open in a private window'), findsNothing);
+      expect(find.text('Copy the link'), findsOneWidget);
+      expect(n.submissions, isEmpty);
+      await close(t);
+    });
+  }
 
   testWidgets('a private-window launch failure offers the copied URL and the synced account requires all four digits', (
     t,

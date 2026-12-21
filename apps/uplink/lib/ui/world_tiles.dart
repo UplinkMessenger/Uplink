@@ -343,8 +343,9 @@ Future<List<_Tile>> _loadOverview() async {
       if (tile.layers.isNotEmpty) {
         result.add((x: x, y: y, extent: tile.layers.first.extent, land: land, water: water, borders: borders));
       }
-      // Give Flutter web a chance to paint between tiles on first use.
-      if (kIsWeb) await Future<void>.delayed(Duration.zero);
+      // Decoding all 16 tiles in a single UI event also blocks input on
+      // native devices. Let the engine paint and handle input between tiles.
+      await Future<void>.delayed(Duration.zero);
     }
   }
   return _decoded = result;

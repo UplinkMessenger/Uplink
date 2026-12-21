@@ -197,5 +197,14 @@ void main() {
     expect(find.descendant(of: find.byType(UpdateCard), matching: find.text('Uplink 0.14.12 is ready')), findsOneWidget);
     expect(find.text('Relaunch now'), findsOneWidget);
     expect(tester.getSize(find.byType(UpdateCard)).width, 412);
+    final progress = find.descendant(of: find.byType(UpdateCard), matching: find.byType(FractionallySizedBox));
+    expect(progress, findsNothing);
+    for (final fraction in <double?>[null, 0.4, 1.0]) {
+      await say(tester, UpdateState(phase: 'downloading', available: '0.14.13', auto: false, progress: fraction));
+      expect(tester.widget<FractionallySizedBox>(progress).widthFactor, fraction ?? 0.04);
+      expect(find.text('Relaunch now'), findsNothing);
+    }
+    await say(tester, const UpdateState(phase: 'installing', available: '0.14.13'));
+    expect(progress, findsNothing);
   });
 }

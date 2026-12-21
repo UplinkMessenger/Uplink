@@ -2472,8 +2472,8 @@ class ConversationRow extends StatelessWidget {
   /// What its unread texts come to, in a line, by the phone's own model (lib/summaries.dart): shown in place of the
   /// last words, marked as a summary.
   final String? summary;
-  final VoidCallback onPress;
-  final VoidCallback onLongPress;
+  final VoidCallback? onPress;
+  final VoidCallback? onLongPress;
 
   /// A mouse's other button, where it is not the long press: a network's chat, which a finger slides and does not
   /// hold, has a menu for a mouse alone (2026-11-29).

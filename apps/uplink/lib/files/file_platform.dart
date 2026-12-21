@@ -1,6 +1,7 @@
 import '../desktop/linux_dialogs.dart';
 import 'dart:async';
 import 'dart:io';
+import '../native_client.dart';
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
@@ -34,8 +35,8 @@ class FilePlatform {
   static const _drop = MethodChannel('ghost_desktop/drop');
 
   /// Whether this is a computer's app, or the Android phone's: never a browser, which has neither's channels.
-  static bool get _desktop => !kIsWeb && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux);
-  static bool get _phone => !kIsWeb && PlatformInfo.isAndroid;
+  static bool get _desktop => NativeClient.current == NativeClient.desktop;
+  static bool get _phone => NativeClient.current == NativeClient.android;
 
   /// A page in a browser whose build has Files spaces (Sms.browserFiles): it picks, takes drops and saves through
   /// lib/files/browser_files.dart, with files that are no paths.
@@ -43,10 +44,10 @@ class FilePlatform {
 
   /// An iPhone or iPad of its own: pictures from Photos (ios/Runner/DeskChannels.swift `pickPictures`), each copied into
   /// the app's folder first, so they go once they are up, as a phone's do. No other kind of file yet.
-  static bool get _photos => !kIsWeb && PlatformInfo.isIOS && Sms.standalone;
+  static bool get _photos => NativeClient.current == NativeClient.iphone && Sms.standalone;
 
   /// Whether this device can choose files at all.
-  static bool get canPick => _phone || _desktop || _browser;
+  static bool get canPick => NativeClient.current.nativeFiles || _browser;
 
   /// Whether this device can choose pictures to go with a message: wherever it can choose files, and an iPhone or iPad
   /// from Photos.
@@ -119,7 +120,7 @@ class FilePlatform {
   }
 
   /// Whether a file can be saved out of the app here (an iPhone's Files export is not built yet).
-  static bool get canSave => _phone || _desktop || _browser;
+  static bool get canSave => NativeClient.current.nativeFiles || _browser;
 
   /// Saves the file at [path] where the person says, under [name]: where it went in words, or null where it was not
   /// saved.

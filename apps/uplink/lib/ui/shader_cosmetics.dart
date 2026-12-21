@@ -23,8 +23,7 @@ import 'ion_name.dart' show IonClock;
 
 /// The cycle a profile effect runs, in seconds, as the shaders have it (life() in each): played at its fullest, wound
 /// down, at rest, wound back up. A decoration doesn't run it.
-class ShaderCycle {
-  ShaderCycle._();
+abstract final class ShaderCycle {
   static const play = 7.0, down = 2.2, rest = 7.0, up = 1.8;
   static const period = play + down + rest + up;
 

@@ -36,13 +36,13 @@ class SwipeBackRoute<T> extends PageRouteBuilder<T> {
     controller!.value = (controller!.value - dx / width).clamp(0.0, 1.0);
   }
 
-  void _end(double velocity) {
+  void _end(double velocity, {bool cancelled = false}) {
     final c = controller!;
     final nav = navigator;
-    final go = velocity.abs() >= flick ? velocity > 0 : c.value < 0.5;
+    final go = !cancelled && (velocity.abs() >= flick ? velocity > 0 : c.value < 0.5);
     if (go) {
       nav?.pop();
-    } else {
+    } else if (c.value < 1) {
       c.animateTo(1, duration: transitionDuration * (1 - c.value), curve: Curves.easeOutCubic);
     }
     // The gesture is over once the page has settled, so the rest of the way is straight too.
@@ -80,6 +80,14 @@ class _SwipeBack extends StatefulWidget {
 class _SwipeBackState extends State<_SwipeBack> {
   bool _on = false;
 
+  // An accepted drag ends with onEnd even when the OS cancels the
+  // pointer. Finish it here first so that cancellation cannot pop a route.
+  void _cancel() {
+    if (!_on) return;
+    _on = false;
+    widget.route._end(0, cancelled: true);
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, box) => RawGestureDetector(
@@ -103,14 +111,14 @@ class _SwipeBackState extends State<_SwipeBack> {
                   _on = false;
                   widget.route._end(d.primaryVelocity ?? 0);
                 }
-                ..onCancel = () {
-                  if (!_on) return;
-                  _on = false;
-                  widget.route._end(0);
-                },
+                ..onCancel = _cancel,
             ),
           },
-          child: widget.child,
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerCancel: (_) => _cancel(),
+            child: widget.child,
+          ),
         ),
       );
 }

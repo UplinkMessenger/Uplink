@@ -283,8 +283,8 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
       }
     } on PlatformException catch (e) {
       if (mounted) setState(() => _problem = e.message ?? 'That code could not be used.');
-    } catch (e) {
-      if (mounted) setState(() => _problem = '$e');
+    } catch (_) {
+      if (mounted) setState(() => _problem = 'That code could not be used.');
     }
   }
 

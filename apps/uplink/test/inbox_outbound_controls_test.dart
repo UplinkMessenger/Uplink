@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -37,6 +38,17 @@ class _Network extends FakeNetwork {
   ({String words, bool live})? busyIn(String chatId, {String? thread}) {
     if (!busy) return null;
     return (words: 'Working ${++checks}', live: true);
+  }
+
+  final stopped = <(String, String?)>[];
+  @override
+  bool canStopIn(String chatId, {String? thread}) => busy;
+
+  @override
+  void stopIn(String chatId, {String? thread}) {
+    stopped.add((chatId, thread));
+    busy = false;
+    notifyChat(chatId);
   }
 
   late final pending = Completer<void>();
@@ -110,6 +122,36 @@ void main() {
   Future<void> close(WidgetTester t) async {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 5));
+  }
+
+  for (final accessible in [false, true]) {
+    testWidgets('Stop cancels work in the current channel once (screen reader $accessible)', (t) async {
+      final semantics = t.ensureSemantics();
+      network.busy = true;
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        Center(child: InboxBusyLine(network: network, chatId: 'chat')),
+        AppState(),
+      );
+      final stop = find.byKey(const ValueKey('busy-stop'));
+      expect(stop, findsOneWidget);
+      if (accessible) {
+        final button = find.bySemanticsLabel('Stop');
+        expect(button, findsOneWidget);
+        final node = t.getSemantics(button);
+        expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+        node.owner!.performAction(node.id, SemanticsAction.tap);
+      } else {
+        await t.tap(stop);
+      }
+      await settle(t);
+      semantics.dispose();
+      expect(network.stopped, [('chat', null)]);
+      expect(stop, findsNothing);
+      expect(find.textContaining('Working'), findsNothing);
+      await close(t);
+    });
   }
 
   testWidgets('The busy indicator refreshes while work is active and stops after the last update', (t) async {

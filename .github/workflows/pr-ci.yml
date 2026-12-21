@@ -453,7 +453,7 @@ jobs:
           merge-multiple: true
       - name: Include files no test imports and check all shards
         run: |
-          for shard in vm0 vm1 vm2 vm3 mac; do test -s "build/qa/reports/$shard.info"; done
+          for shard in vm0 vm1 vm2 vm3 mac mac-launch; do test -s "build/qa/reports/$shard.info"; done
           dart tool/coverage.dart every build/every_test.dart
           flutter test --no-pub --coverage --coverage-path=build/qa/reports/every.info build/every_test.dart
           dart tool/coverage.dart report build/qa/reports/*.info --out build/qa/coverage.json --summary build/qa/coverage.md

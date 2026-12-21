@@ -1,5 +1,5 @@
 import 'dart:convert';
-import '../platform_info.dart';
+import '../native_client.dart';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
 import 'package:flutter/widgets.dart';
@@ -72,7 +72,10 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
 
   AccountHelper get _n => widget.network;
   HelperService get _s => _n.service;
-  bool get _computer => !PlatformInfo.isAndroid && !PlatformInfo.isIOS;
+  bool get _computer => switch (NativeClient.current) {
+    NativeClient.iphone || NativeClient.android => false,
+    NativeClient.desktop || NativeClient.browser || NativeClient.other => true,
+  };
 
   @override
   void dispose() {

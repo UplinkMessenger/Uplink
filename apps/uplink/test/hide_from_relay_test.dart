@@ -29,6 +29,32 @@ class _Core extends Fake implements TorCore {
   void stop() => state = TorState.off;
 }
 
+class _AccountStatus extends Fake with ChangeNotifier implements Net {
+  @override
+  bool postQuantumElsewhere = true;
+  @override
+  bool postQuantum = false;
+  @override
+  bool masked = false;
+
+  void siblingDisconnected() {
+    postQuantumElsewhere = false;
+    notifyListeners();
+  }
+
+  @override
+  void setPostQuantum(bool on) {
+    postQuantum = on;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setMasked(bool on) async {
+    masked = on;
+    notifyListeners();
+  }
+}
+
 void main() {
   late ServerSocket proxy;
 
@@ -73,6 +99,37 @@ void main() {
     expect(Tunnel.onChanged, next);
   });
 
+
+  testWidgets('the security shield distinguishes a local choice from another device’s protection', (t) async {
+    final account = _AccountStatus();
+    final globalMask = Net.instance.masked;
+    addTearDown(account.dispose);
+    await show(t, Builder(builder: (context) => Column(
+      children: securityPage(context, net: account, open: (id, {seek}) => fail('unexpected route $id')),
+    )));
+    Finder toggle(String name) => find.descendant(of: find.byKey(ValueKey('security-$name')), matching: find.byType(GlacierSwitch));
+    int enabled() => int.parse(t.widget<Text>(find.byKey(const ValueKey('security-count'))).data!.split(' ').first);
+    final before = enabled();
+    expect(find.text('On, from another of your devices'), findsOneWidget);
+    expect(account.postQuantum, isFalse);
+    account.siblingDisconnected();
+    await settle(t);
+    expect(find.textContaining('Off: P-256 alone'), findsOneWidget);
+    expect(enabled(), before - 1);
+    await t.tap(toggle('pq'));
+    await settle(t);
+    expect(account.postQuantum, isTrue);
+    expect(enabled(), before);
+    await t.ensureVisible(toggle('ip-mask'));
+    await settle(t);
+    await t.tap(toggle('ip-mask'));
+    await settle(t);
+    expect(account.masked, isTrue);
+    expect(enabled(), before + 1);
+    expect(Net.instance.masked, globalMask);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
 
   testWidgets('the security overview reflects local settings and explains a refused saved route', (t) async {
     final app = AppState()

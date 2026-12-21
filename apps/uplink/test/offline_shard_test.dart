@@ -12,7 +12,8 @@ void main() {
     final chrome = paths.where(browserOnly).toList();
     final vm = paths.where((p) => !browserOnly(p)).toList();
     final all = [for (var i = 0; i < 4; i++) ...selectShard(vm, i, 4)];
-    expect(chrome, contains(sound));
+    expect(chrome, containsAll([sound, 'test/browser/world_overview_test.dart', 'test/browser/composer_semantics_test.dart']));
+    expect(all, contains('test/composer_accessibility_test.dart'));
     expect(all, containsAll(['test/release_ui_test.dart', 'test/live_once_test.dart', 'test/performance_test.dart']));
     expect(all, isNot(contains('test/relay_media_browser_test.dart')));
     expect([...all, ...chrome]..sort(), paths);
