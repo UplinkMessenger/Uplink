@@ -21,7 +21,6 @@
  */
 import { resumed } from '../lib/built_ref.mjs';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -31,6 +30,7 @@ import { verifyReleaseSource } from '../lib/release_source.mjs';
 import { requireNotes } from '../lib/notes.mjs';
 import { RUNS_IN, finished, runnerFor, started } from '../lib/runners.mjs';
 import { LINUX_DEB, LINUX_TAR, updateSigner } from '../lib/update_sign.mjs';
+import { remoteInstallChunkMaps, writeChunkMap } from '../lib/update_chunks.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 // The site's address since 2026-11-15 (tool/release/deploy-site.mjs); /opt/ghost-sms-* keep their names on the box.
@@ -124,20 +124,17 @@ const files = [];
 const debFound = files.find((p) => p.endsWith(`/ghost-messaging_${versionName}_amd64.deb`));
 const tarFound = files.find((p) => p.endsWith(TAR));
 if (!debFound || !tarFound) fail(`No .deb and .tar.gz in run ${run}'s artifacts.`);
-// A file as the feed lists it: the name it is served under, its size and its SHA-256.
-const described = (path, url) => {
-  const bytes = readFileSync(path);
-  return { url, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
-};
-const deb = described(debFound, DEB);
-const tar = described(tarFound, TAR);
+const debChunks = writeChunkMap(debFound, OUT);
+const tarChunks = writeChunkMap(tarFound, OUT);
+const deb = { url: DEB, bytes: debChunks.fileSize, sha256: debChunks.fileSha256, chunks: debChunks.feed };
+const tar = { url: TAR, bytes: tarChunks.fileSize, sha256: tarChunks.fileSha256, chunks: tarChunks.feed };
 deb.sig = signer.sign(LINUX_DEB, { version: versionName, versionCode: Number(versionCode), ...deb });
 tar.sig = signer.sign(LINUX_TAR, { version: versionName, versionCode: Number(versionCode), ...tar });
 // The least version let on (tool/require-version.mjs) is kept from the live description to this one.
 const minVersion = (await liveRelease())?.minVersion;
 const info = { version: versionName, versionCode: Number(versionCode), ...deb, tar, build: new Date().toISOString(), run: Number(run), ...(minVersion ? { minVersion } : {}) };
 writeFileSync(join(OUT, FEED), JSON.stringify(info, null, 2) + '\n');
-say(`ok ${DEB}: ${(deb.bytes / 1e6).toFixed(1)} MB; ${TAR}: ${(tar.bytes / 1e6).toFixed(1)} MB`);
+say(`ok ${DEB}: ${(deb.bytes / 1e6).toFixed(1)} MB (${(debChunks.bytes / 1024).toFixed(1)} KB chunk map); ${TAR}: ${(tar.bytes / 1e6).toFixed(1)} MB (${(tarChunks.bytes / 1024).toFixed(1)} KB chunk map)`);
 
 // The box and its login: tool/lib/box.mjs, from ~/.config/uplink/release.env.
 const { BOX_ENV_KEYS, boxSshOptions, openBox } = await import('../lib/box.mjs');
@@ -146,13 +143,15 @@ const box = openBox(loadEnv(BOX_ENV_KEYS), boxSshOptions({ connectTimeout: 20 })
 say('> Logging in to the box');
 box.logIn();
 const STAGE = '/tmp/ghost-messaging-linux-stage';
-box.ssh(`rm -rf ${STAGE} && mkdir -p ${STAGE}`);
+box.ssh(`rm -rf ${STAGE} && mkdir -p ${STAGE}/chunks`);
 say(`> Uploading (${((deb.bytes + tar.bytes) / 1e6).toFixed(1)} MB)`);
 box.rsync(['--progress'], debFound, `${STAGE}/${DEB}`);
 box.rsync(['--progress'], tarFound, `${STAGE}/${TAR}`);
+box.rsync([], debChunks.path, `${STAGE}/chunks/${debChunks.fileName}`);
+box.rsync([], tarChunks.path, `${STAGE}/chunks/${tarChunks.fileName}`);
 box.rsync([], join(OUT, FEED), `${STAGE}/${FEED}`);
 say('> Publishing');
-// The packages first, whole, by rename; linux.json last. The live three are kept outside the web root first.
+// The packages and chunk maps first, whole, by rename; linux.json last. The live three are kept outside the web root first.
 box.ssh(`set -e
 SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
 [ "$(sha256sum ${STAGE}/${DEB} | cut -d' ' -f1)" = "${deb.sha256}" ] || { echo "x the .deb arrived changed"; exit 1; }
@@ -160,6 +159,7 @@ SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
 stamp=$(date -u +%Y%m%d%H%M%S)
 $SUDO mkdir -p ${RELEASE} ${BACKUPS}
 if [ -f ${RELEASE}/${FEED} ]; then $SUDO mkdir -p ${BACKUPS}/linux-before-$stamp && $SUDO cp -p ${RELEASE}/${FEED} ${RELEASE}/${DEB} ${RELEASE}/${TAR} ${BACKUPS}/linux-before-$stamp/ 2>/dev/null || true; fi
+${remoteInstallChunkMaps([debChunks, tarChunks], STAGE, RELEASE)}
 for f in ${DEB} ${TAR} ${FEED}; do
   $SUDO install -m 644 -o root -g root ${STAGE}/$f ${RELEASE}/.$f.new
   $SUDO mv -f ${RELEASE}/.$f.new ${RELEASE}/$f

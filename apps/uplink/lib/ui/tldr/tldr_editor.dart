@@ -34,6 +34,15 @@ extension _WidgetLabels on TldrWidget {
     TldrWidget.drafts => 'Drafts'.t,
     TldrWidget.decisions => 'Decisions & action items'.t,
     TldrWidget.feed => 'Custom feed'.t,
+    TldrWidget.handoffs => 'Handoffs'.t,
+    TldrWidget.buriedMentions => 'Buried mentions'.t,
+    TldrWidget.linkEchoes => 'Link echoes'.t,
+    TldrWidget.planChanges => 'Change of plans'.t,
+    TldrWidget.seatingChart => 'Seating chart'.t,
+    TldrWidget.replyBranches => 'Reply branches'.t,
+    TldrWidget.callRewind => 'Call rewind'.t,
+    TldrWidget.topicTides => 'Topic tides'.t,
+    TldrWidget.contextZoom => 'Context zoom'.t,
   };
 
   LucideIcon get icon => switch (this) {
@@ -56,6 +65,15 @@ extension _WidgetLabels on TldrWidget {
     TldrWidget.drafts => Lucide.penLine,
     TldrWidget.decisions => Lucide.listChecks,
     TldrWidget.feed => Lucide.listFilter,
+    TldrWidget.handoffs => Lucide.route,
+    TldrWidget.buriedMentions => Lucide.atSign,
+    TldrWidget.linkEchoes => Lucide.link,
+    TldrWidget.planChanges => Lucide.history,
+    TldrWidget.seatingChart => Lucide.users,
+    TldrWidget.replyBranches => Lucide.gitBranch,
+    TldrWidget.callRewind => Lucide.play,
+    TldrWidget.topicTides => Lucide.waves,
+    TldrWidget.contextZoom => Lucide.zoomIn,
   };
 }
 

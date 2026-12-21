@@ -21,6 +21,8 @@ import '../../chat/composer_handoff.dart';
 import '../../friends/buddies.dart' show Buddies;
 import '../../inbox/account_helper.dart' show AccountHelper;
 import '../../inbox/inbox.dart' show InboxChat, Inbox;
+import '../../inbox/chat_links.dart';
+import '../../inbox/merged_chats.dart' show MergedChats;
 import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
@@ -33,6 +35,11 @@ import '../../sms.dart' show Conversation, Person, Sms;
 import '../../chat/snooze.dart';
 import '../../summaries.dart';
 import '../../tldr.dart';
+import '../../tldr/visual_insights.dart';
+import '../../topics/followed_topics.dart';
+import '../../voice/recorder.dart' show CallRecorder, Recording;
+import '../../voice/scribe.dart' show CallScribe, Transcript;
+import '../recording_float.dart' show showRecordingPlayback;
 import '../../chat/typing.dart' show Typing;
 import '../../voice/channels.dart' show Voice;
 import '../../voice/voice.dart' show VoiceChannel;
@@ -59,6 +66,9 @@ part 'tldr_widgets.dart';
 part 'tldr_settings.dart';
 part 'tldr_extras.dart';
 part 'tldr_activity.dart';
+part 'tldr_visuals.dart';
+part 'tldr_plots.dart';
+part 'tldr_moments.dart';
 
 /// The idle conversation pane shows TL;DR until the person switches back to the logo.
 const tldrChoice = 'tldr_dashboard';
@@ -186,7 +196,8 @@ class _TldrDashboardState extends State<TldrDashboard> {
   TldrLayout get _defaultLayout => widget.scope?.hasDms == false ? TldrLayout.community : TldrLayout.daily;
 
   bool _available(TldrWidget id) => switch (id) {
-    TldrWidget.circles => widget.scope == null,
+    TldrWidget.circles || TldrWidget.handoffs || TldrWidget.planChanges => widget.scope == null,
+    TldrWidget.callRewind => CallRecorder.supported && widget.scope?.network == null,
     TldrWidget.dms || TldrWidget.chats => widget.scope?.hasDms ?? true,
     _ => true,
   };
@@ -428,7 +439,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
   Widget _panels(BuildContext context, List<TldrCard> cards, TldrLayout layout) {
     final t = context.tokens;
     final day = _day!;
-    day.clockSensitive = layout.slots.any((s) => s.options.hours > 0 || s.id == TldrWidget.activity);
+    day.clockSensitive = layout.slots.any((s) => s.options.hours > 0 || s.id == TldrWidget.activity || s.id == TldrWidget.topicTides);
     if (layout.slots.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 40),
@@ -576,7 +587,15 @@ class _TldrDashboardState extends State<TldrDashboard> {
           cards: filtered(id),
           onPick: _pickConversation,
         ),
-        TldrWidget.live => _Live(day, editing),
+        TldrWidget.live || TldrWidget.seatingChart => _Live(day, editing),
+        TldrWidget.planChanges => _PlanChanges(day, items),
+        TldrWidget.callRewind => _CallRewind(day, items),
+        TldrWidget.handoffs => ListenableBuilder(listenable: ChatLinks.instance, builder: (context, _) => _handoffs(context, items)),
+        TldrWidget.buriedMentions => Builder(builder: (context) => _buriedMentions(context, items)),
+        TldrWidget.contextZoom => Builder(builder: (context) => _contextZoom(context, items)),
+        TldrWidget.linkEchoes => Builder(builder: (context) => _linkEchoes(context, items)),
+        TldrWidget.replyBranches => Builder(builder: (context) => _replyBranches(context, items)),
+        TldrWidget.topicTides => Builder(builder: (context) => _topicTides(context, items, day.now)),
         TldrWidget.favorites => _favoritesPanel(day, filter, options, () => _configure(slot)),
         TldrWidget.drafts => _Drafts(
           day.conversations.where(filter.accepts).toList(),

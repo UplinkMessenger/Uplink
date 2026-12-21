@@ -59,6 +59,8 @@ android {
     // and is otherwise the same.
     sourceSets { getByName("main") { jniLibs.srcDir("../../../../build/p2p/android") } }
 
+    sourceSets { getByName("main") { jniLibs.srcDir("../../../../build/uplink-update/android") } }
+
     // voicefx (native/voicefx): RNNoise and the microphone's gain, for calls (VoiceFx.kt).
     externalNativeBuild {
         cmake { path = file("src/main/cpp/CMakeLists.txt") }

@@ -121,7 +121,7 @@ const _stop = {
   'want',
 };
 
-List<DashboardTopic> dashboardTopics(List<DashboardMessage> messages) {
+List<DashboardTopic> dashboardTopics(List<DashboardMessage> messages, {int? limit = 20}) {
   final groups = <String, List<DashboardMessage>>{};
   for (final item in messages) {
     final seen = <String>{};
@@ -141,7 +141,7 @@ List<DashboardTopic> dashboardTopics(List<DashboardMessage> messages) {
     if (a.name.startsWith('#') != b.name.startsWith('#')) return a.name.startsWith('#') ? -1 : 1;
     return a.name.compareTo(b.name);
   });
-  return topics.take(20).toList();
+  return limit == null ? topics : topics.take(limit).toList();
 }
 
 List<int> activityBuckets(List<DashboardMessage> items, DateTime now, int hours) {

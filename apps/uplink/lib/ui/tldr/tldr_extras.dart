@@ -8,7 +8,7 @@ void _openEvent(BuildContext context, DashboardMessage m, {String? draft}) {
   final shell = AppShell.maybeOf(context);
   if (c.opens case final InboxChat chat when c.network != null) {
     if (c.message != null) {
-      openInboxChat(context, c.network!, chat, message: id, root: c.message?.thread, response: draft);
+      openInboxChat(context, c.network!, chat, message: id, root: id == null ? c.message?.thread : m.event.thread, response: draft);
       return;
     }
     final page = InboxChatScreen(network: c.network!, chatId: chat.id, fallback: chat, showMessage: id, draft: draft);
@@ -130,6 +130,7 @@ class _LiveState extends State<_Live> {
           }
         }
         final rooms = _liveRooms(widget.day).where((r) => o.sources.isEmpty || o.sources.contains(r.id)).toList();
+        if (slot.id == TldrWidget.seatingChart) return _seatingChart(context, rooms);
         final total = rooms.fold<int>(0, (n, r) => n + r.people.length);
         Widget list(bool large, {BuildContext? drawer}) => ListView.builder(
           primary: false,

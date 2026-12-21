@@ -290,6 +290,11 @@ jobs:
       - name: Analyze app and tests
         run: flutter analyze --no-pub --no-fatal-infos lib test
 
+      - name: Exercise the desktop updater with the bundled Rust library
+        run: |
+          (cd ../../native/uplink-update && cargo build --locked --release --lib)
+          flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$GITHUB_WORKSPACE/native/uplink-update/target/release/libuplink_update.so" test/desk_update_chunks_test.dart
+
   app-test:
     defaults:
       run:
@@ -738,6 +743,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: native/p2p
+
+      - name: Check the native update engine and release map compatibility
+        working-directory: native/uplink-update
+        run: |
+          cargo test --locked --all-features
+          node --test ../../tool/ci/update_chunks.test.mjs
 
       - name: Run release tests
         run: cargo test --release --locked

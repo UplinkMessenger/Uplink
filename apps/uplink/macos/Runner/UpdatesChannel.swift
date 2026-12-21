@@ -75,11 +75,11 @@ final class UpdatesChannel: NSObject {
     return caches.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.infamousvague.ghostmessaging.mac", isDirectory: true)
   }
 
-  /// `<cache>/updates`: where Dart keeps the download (Dart empties it before each).
+  /// `<cache>/updates`: where Dart keeps the last package for reuse on the next update.
   static var downloads: URL? { cache?.appendingPathComponent("updates", isDirectory: true) }
 
-  /// `<cache>/update-install`: what an install leaves for the next launch and for its helper. Not [downloads], which
-  /// Dart empties.
+  /// `<cache>/update-install`: what an install leaves for the next launch and for its helper. Kept separate
+  /// from the package cache that Dart manages.
   static var state: URL? { cache?.appendingPathComponent("update-install", isDirectory: true) }
 
   /// The hidden folder an update is unpacked into, beside [app]: `.Uplink.app-update`, or `.Ghost Messaging.app-update` beside a copy installed under that name.
