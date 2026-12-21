@@ -327,8 +327,11 @@ void main() {
       }
       _perf('convlist3', 'whole passes for 1,000 lookups by username after the list changed', Buddies.debugPasses, 'passes');
       _perf('convlist3', 'walks for 1,000 lookups by id after the list changed', Buddies.debugIdScans, 'walks');
-      expect(passes, lessThanOrEqualTo(1000));
-      expect(scans, lessThanOrEqualTo(1000));
+      // Once for the list, however often it is asked (1,000 of each before the audit).
+      expect(passes, 1);
+      expect(scans, 1);
+      expect(Buddies.debugPasses, 1);
+      expect(Buddies.debugIdScans, 1);
     });
 
     test('how long asking whose install a username is takes (a timing, on a busy machine)', () {
@@ -354,6 +357,9 @@ void main() {
       expect(find.byType(Avatar), findsNWidgets(30));
       _perf('convlist3', 'whole passes of 200 friends as 30 faces are first drawn', Buddies.debugPasses, 'passes');
       _perf('convlist3', 'walks of the list by id as 30 faces are first drawn', Buddies.debugIdScans, 'walks');
+      // Once for the list, whoever asks first (30 and 60 before the audit).
+      expect(Buddies.debugPasses, lessThanOrEqualTo(1));
+      expect(Buddies.debugIdScans, lessThanOrEqualTo(1));
 
       // One presence event on our own system (someone came or went): every face asks again.
       Buddies.debugPasses = 0;
@@ -365,6 +371,9 @@ void main() {
       _perf('lens-state5', 'whole passes of 200 friends for one presence event, 30 faces', onePasses, 'passes');
       _perf('lens-state5', 'walks of the list by id for one presence event, 30 faces', oneScans, 'walks');
       expect(net.asked, 30, reason: 'each face asked who is on, once');
+      // 30 of each before the audit.
+      expect(onePasses, 0);
+      expect(oneScans, 0);
 
       // Ten more.
       Buddies.debugPasses = 0;
@@ -379,6 +388,9 @@ void main() {
       _perf('convlist3', 'walks of the list by id for 10 presence events, 30 faces', tenScans, 'walks');
       _perf('convlist3', 'times the faces asked who is on for 10 presence events, 30 faces (must stay 300)', net.asked, 'asks');
       expect(net.asked, 300);
+      // 300 of each before the audit.
+      expect(tenPasses, 0);
+      expect(tenScans, 0);
 
       // The list built again ten times (a message came, a row moved).
       Buddies.debugPasses = 0;
@@ -387,6 +399,9 @@ void main() {
       final listPasses = Buddies.debugPasses, listScans = Buddies.debugIdScans;
       _perf('convlist3', 'whole passes of 200 friends for 10 rebuilds of a list of 30 faces', listPasses, 'passes');
       _perf('convlist3', 'walks of the list by id for 10 rebuilds of a list of 30 faces', listScans, 'walks');
+      // 300 and 600 before the audit.
+      expect(listPasses, 0);
+      expect(listScans, 0);
 
       // And what a face shows still follows: someone comes on, a presence event says so, their face wears the dot.
       expect(find.byType(PresenceDot), findsNothing);

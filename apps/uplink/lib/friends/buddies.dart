@@ -312,7 +312,7 @@ class Buddies extends ChangeNotifier {
   List<Buddy> get roomFriends => [for (final b in shownFriends) if (!beyond(b)) b];
 
   /// How many times a list was gone through whole for one of each username ([onePerUsername]), and how many times
-  /// [all] was gone through for an id ([byId]): counted for test/perf_audit6_presence_test.dart.
+  /// [all] was gone through for its ids ([byId]): counted for test/perf_audit6_presence_test.dart.
   @visibleForTesting
   static int debugPasses = 0;
   @visibleForTesting
@@ -537,12 +537,25 @@ class Buddies extends ChangeNotifier {
   /// Contested [b] as claimant [c] would be: what a safety number is compared against.
   Buddy claimant(Buddy b, ({String id, String key}) c) => b.copyWith(id: c.id, key: c.key);
 
+  // Who each id is and who stands for each username, worked out once for a list and kept for as long as [all] is that
+  // same list. Every face asks both at every build and every presence event (Presence.of, lib/ui/common/avatar.dart),
+  // and each asking went through the whole list. [all] is only ever replaced by a new list, which is what drops
+  // these: a list changed in place would leave them saying what it was, so it never is. Each Buddies has its own.
+  List<Buddy>? _idsOf, _standingOf;
+  Map<String, Buddy> _ids = const {}, _standing = const {};
+
+  /// Whoever has the id [id] in [all], the first of them; null for nobody.
   Buddy? byId(String id) {
-    debugIdScans++;
-    for (final b in all) {
-      if (b.id == id) return b;
+    if (!identical(all, _idsOf)) {
+      debugIdScans++;
+      final ids = <String, Buddy>{};
+      for (final b in all) {
+        ids.putIfAbsent(b.id, () => b);
+      }
+      _ids = ids;
+      _idsOf = all;
     }
-    return null;
+    return _ids[id];
   }
 
   // --- on a computer paired with a phone
@@ -1143,8 +1156,11 @@ class Buddies extends ChangeNotifier {
   /// The friend by username [username] stands for: of those who said yes under it, the one [onePerUsername] picks, which
   /// is the record a conversation with `@username` is (UsernameChats.states). Never one who only asked, or was asked.
   Buddy? standingFor(String username) {
-    final name = tidyHandle(username);
-    return onePerUsername(friends).where((b) => b.username.toLowerCase() == name).firstOrNull;
+    if (!identical(all, _standingOf)) {
+      _standing = {for (final b in onePerUsername(friends)) b.username.toLowerCase(): b};
+      _standingOf = all;
+    }
+    return _standing[tidyHandle(username)];
   }
 
   /// The person blocked under username [username], if any: what a conversation with `@username` offers to unblock.
