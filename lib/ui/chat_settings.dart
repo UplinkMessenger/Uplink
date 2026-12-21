@@ -8,11 +8,8 @@ import 'interaction_motion.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/ghost_icons.dart';
-import '../art/lucide.g.dart';
 import '../backgrounds.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../friends/buddies.dart' show Buddies;
 import '../friends/friends.dart';
 import '../friends/groups.dart';
@@ -29,8 +26,7 @@ import '../friends/safety_number.dart';
 import 'export_ui.dart';
 import '../l10n/words.dart';
 
-/// One conversation's own settings, from the cog at its top (Matt, 2026-11-13: "we should have chat backgrounds be on
-/// a per chat setting, each chat should get it's own settings cog"): who is in it, its background and the colour of
+/// One conversation's own settings, from the cog at its top: who is in it, its background and the colour of
 /// your bubbles in it, its encryption, and whether it is muted or pinned.
 class ChatSettingsScreen extends StatefulWidget implements UsagePage {
   const ChatSettingsScreen({super.key, required this.thread, required this.people});
@@ -168,7 +164,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
           if (current()) setState(() => _readConversation = true);
         }
       }(),
-      // An RCS group's name is everyone's (Matt, 2026-11-18: "there is no rcs group chat name that is set for other users").
+      // An RCS group's name is everyone's.
       if (_group)
         () async {
           final rcs = await Sms.instance.isRcsGroup(widget.thread);
@@ -282,12 +278,11 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   ],
                 ]),
                 SizedBox(height: t.space(5)),
-                // A group can be given a name (Matt, 2026-11-14: "expand on the ability to create, name and manage
-                // groups like telegram"). It is this phone's own: a group text has nowhere to carry one. On a
+                // A group can be given a name. It is this phone's own: a group text has nowhere to carry one. On a
                 // computer it is asked of the phone, where the phone can (Sms.can).
                 // A group of friends has a name every member sees, which its admins give it; its members, with who
-                // is an admin; and, for an admin, adding a friend, making another admin and taking someone out
-                // (Matt: "create, name and manage groups like telegram"). Anyone can leave.
+                // is an admin; and, for an admin, adding a friend, making another admin and taking someone out.
+                // Anyone can leave.
                 if (ghost != null) ...[
                   if (ghost.amAdmin) ...[
                     PaneSection(title: 'Group name', footer: const Tr('Everyone in the group sees this name.'), children: [

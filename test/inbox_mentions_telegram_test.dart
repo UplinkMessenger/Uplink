@@ -2,8 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
 
-/// Telegram's @mentions (Matt, 2026-11-19: "when clicking on a @mention anywhere including signal and telegram chats
-/// show this profile popup"): TDLib's entities, as places in the words the app shows.
+/// Telegram's @mentions: TDLib's entities, as places in the words the app shows.
 Map<String, Object?> textMessage(String text, List<Map<String, Object?>> entities) => {
       '@type': 'message',
       'content': {

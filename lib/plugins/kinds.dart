@@ -1,9 +1,5 @@
 /// Kinds of text: what a text from someone who is not a contact is about, sorted on the phone so the list can show
-/// or hide each kind (Matt, 2026-11-14: "I'd like to have tabs for messages with a intelligent spam filter, debt
-/// collectors, political messages, payment reminders, tracking information, etc ... I'm thinking a filter dropdown
-/// where showing spam, political messages, and debt collectors are filtered out by default", and "also add in
-/// blocking of door to door sales and other sales messages like tree trimming, gutter cleaning, buying the house,
-/// etc").
+/// or hide each kind.
 ///
 /// Each kind is a section of the list that is a filter, not a tab ([ListSection.filter]): its conversations stay in
 /// Messages while it is shown, and leave it while it is hidden; the filter menu beside the tabs says which, and can
@@ -20,8 +16,7 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
+import '../art/app_icon.dart';
 import 'spam.dart';
 
 /// One kind of text.
@@ -258,8 +253,7 @@ const List<TextKind> textKinds = [
     ],
     weak: [r'bill', r'statement', r'payment', r'past due', r'balance', r'account ending', r'pay (?:now|online|here)'],
   ),
-  // Asked before deliveries, so "your Dasher is on the way" is food, not a parcel (Matt, 2026-11-14: "Add a food
-  // delivery text filter too").
+  // Asked before deliveries, so "your Dasher is on the way" is food, not a parcel.
   TextKind(
     id: 'food',
     label: 'Food delivery',
@@ -324,8 +318,7 @@ const List<TextKind> textKinds = [
     ],
     weak: [r'appointment', r'reservation', r'booking', r'reschedule', r'clinic', r'dentist', r'doctor', r'scheduled for'],
   ),
-  // Last, and shown: what a company tells you, which is no person's (Matt, 2026-11-14: "there is still a lot of
-  // messages that are unsorted that are spam or confirmation based things that land in personal messages").
+  // Last, and shown: what a company tells you, which is no person's.
   TextKind(
     id: 'notices',
     label: 'Notifications & receipts',
@@ -407,10 +400,8 @@ class KindsPlugin extends UplinkPlugin {
   @override
   LucideIcon get icon => Lucide.listFilter;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
-  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
-  // "plugin tags").
+  // Its card and page on the Plugins page.
+  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers.
   @override
   List<String> get labels => const ['sorting', 'filters'];
 
@@ -427,7 +418,7 @@ class KindsPlugin extends UplinkPlugin {
       ];
 
   /// How strict the sorting is: relaxed (strong signs only), balanced (one strong or two others), strict (one of
-  /// either). Matt, 2026-11-16: "detailed settings for the filtering with strictness settings".
+  /// either).
   static const levels = [
     SettingOption('relaxed', 'Relaxed', 'Only the surest signs: "paid for by", "attempt to collect a debt", "out for delivery". Less is sorted, and less by mistake.'),
     SettingOption('balanced', 'Balanced', 'One sure sign, or two lesser ones ("vote" and "election"), as the app ships.'),

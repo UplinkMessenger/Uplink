@@ -1,6 +1,4 @@
-// The window's top on Windows (lib/desktop/ui/desk_title_bar.dart; Matt, 2026-12-06: "Bring the titlebar Mac has over
-// to the windows app where it shows the pills for stardust, ip masking, the relay etc ... ideally just shift windows
-// buttons down over the titlebar and adjust the content accordingly"). While the app's strip is up, Windows draws no
+// The window's top on Windows (lib/desktop/ui/desk_title_bar.dart). While the app's strip is up, Windows draws no
 // title bar: the client area starts at the window's top (WM_NCCALCSIZE), so the strip is where the title bar was, and
 // the edges at the sides and bottom still resize it. Windows' own caption buttons can't be kept under a client area
 // the app draws over, so the strip draws minimise, maximise and close as Windows does and asks for them here; the top

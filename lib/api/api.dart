@@ -1,6 +1,4 @@
-/// Uplink's API (Matt, 2026-11-17: "build an entire API that we can use to interact with every aspect of the
-/// app frontend and backend and expose it all through a API section of the settings that shows up when developer mode
-/// is enabled it should serve as a complete list of documentation for the API as well as test areas").
+/// Uplink's API.
 ///
 /// One registry of methods, each named `group.verb` (`conversations.list`), with its parameters, what it answers and
 /// an example, and the code that does it. The same methods are called three ways, all off until turned on in
@@ -184,13 +182,13 @@ class Api {
   Future<Map<String, Object?>> answer(Map<String, Object?> request, {required String via}) async {
     final id = request['id'];
     final name = request['method'];
-    if (name is! String) return {if (id != null) 'id': id, 'ok': false, 'error': const ApiError('bad_params', '"method" is needed').toJson()};
+    if (name is! String) return {'id': ?id, 'ok': false, 'error': const ApiError('bad_params', '"method" is needed').toJson()};
     final params = request['params'];
     try {
       final result = await call(name, params is Map ? params.cast<String, Object?>() : const {}, via: via);
-      return {if (id != null) 'id': id, 'ok': true, 'result': jsonSafe(result)};
+      return {'id': ?id, 'ok': true, 'result': jsonSafe(result)};
     } on ApiError catch (e) {
-      return {if (id != null) 'id': id, 'ok': false, 'error': e.toJson()};
+      return {'id': ?id, 'ok': false, 'error': e.toJson()};
     }
   }
 }

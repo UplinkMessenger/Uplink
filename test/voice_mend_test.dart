@@ -7,8 +7,7 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// A call mends itself (Matt, 2026-11-23: "add better reconnect logic to calls it seems like they can get hung up if
-/// one person leaves or a new person joins everyone needs to re connect"). Each test is one way a call used to be left
+/// A call mends itself. Each test is one way a call used to be left
 /// with people in it who could not hear each other until they left and came back:
 /// - a device's connection to the relay dropping for a moment (everyone else lets go of it, and nothing was offered
 ///   again), and the relay itself restarting under everyone;

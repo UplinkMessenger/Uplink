@@ -1,6 +1,5 @@
-/// The chains the Wallet plugin sends on, and the arithmetic of coins and addresses. Monad alone (Matt, 2026-12-10:
-/// "Remove Ethereum from the app since we're operating on monad, it will just confuse users so just support Monad, USDC
-/// monad and Stardust"): MON and USDC on Monad from a connected wallet, MON and Stardust from the built-in one. Nothing
+/// The chains the Wallet plugin sends on, and the arithmetic of coins and addresses. Monad alone: MON and USDC on
+/// Monad from a connected wallet, MON and Stardust from the built-in one. Nothing
 /// here talks to anything: lib/wallet/rpc.dart reads a chain, and lib/wallet/wc/ asks a wallet to sign.
 ///
 /// **Coins are whole numbers.** An amount is its count of the smallest unit (wei for MON: 18 places),
@@ -179,8 +178,7 @@ class WalletAsset {
   /// Stardust, the token ("Stardust", SDUST, 18 places), on [OwnChain.chain]; null where it has no address there.
   static const WalletAsset? stardust = OwnChain.stardustToken == null ? null : WalletAsset._(chain: OwnChain.chain, symbol: 'SDUST', name: 'Stardust', places: 18, contract: OwnChain.stardustToken);
 
-  /// What the built-in wallet holds and sends (Matt, 2026-12-08: "Only stardust and monad so we can fund
-  /// transactions"): MON on its chain, which pays each transfer's fee, and Stardust.
+  /// What the built-in wallet holds and sends: MON on its chain, which pays each transfer's fee, and Stardust.
   static List<WalletAsset> get builtIn => [nativeOf(OwnChain.chain), ?stardust];
 
   /// Everything a card or a kept transfer may name: [all], and the built-in wallet's where they are others.

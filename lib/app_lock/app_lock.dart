@@ -31,7 +31,7 @@ import 'totp.dart';
 ///   each guess slow. The growing wait after wrong tries ([waitAfter]) is what holds on the lock screen itself, and it
 ///   goes by the device's clock.
 ///
-/// The optional second step (Matt, 2026-12-16: "the yubikey is an optional 2FA just like authy"): an authenticator
+/// The optional second step: an authenticator
 /// app's code ([Totp]), a security key ([SecurityKey]), or both, asked for after the PIN or the fingerprint where one is
 /// set ([second]). What it is and is not:
 /// - It is the same door as the PIN, one more lock on it: nothing the app keeps is sealed under the code or the key

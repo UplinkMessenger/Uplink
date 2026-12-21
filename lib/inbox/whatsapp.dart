@@ -23,14 +23,13 @@ abstract class WhatsAppLink {
   Future<void> close();
 }
 
-/// What the person is told before linking WhatsApp, and in WhatsApp's settings (Matt, 2026-11-17: "enable whatsapp
-/// but warn the user that it's unsupported by whatsapp").
+/// What the person is told before linking WhatsApp, and in WhatsApp's settings.
 const whatsAppWarning =
     'WhatsApp doesn\'t support or allow other apps. Uplink links as another of your devices, the way WhatsApp Web does, through the open-source whatsmeow library. WhatsApp may suspend or ban accounts it finds using unofficial apps. Use it at your own risk.';
 
-/// WhatsApp, linked to the person's account as another device, as WhatsApp Web is (Matt, 2026-11-17: "enable whatsapp
-/// but warn the user that it's unsupported by whatsapp"): the helper `whatsapp-sidecar` (sidecar/whatsapp, on
-/// whatsmeow, MPL-2.0) runs as a child process and speaks sidecar/whatsapp/PROTOCOL.md, as Signal's does.
+/// WhatsApp, linked to the person's account as another device, as WhatsApp Web is: the helper `whatsapp-sidecar`
+/// (sidecar/whatsapp, on whatsmeow, MPL-2.0) runs as a child process and speaks sidecar/whatsapp/PROTOCOL.md, as
+/// Signal's does.
 ///
 /// Signing in is WhatsApp's own linking: a QR code that WhatsApp on the person's phone scans (Settings › Linked devices
 /// › Link a device), or an eight-letter code typed there instead. Unlike Signal, WhatsApp gives a new linked device its

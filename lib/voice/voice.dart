@@ -26,10 +26,8 @@ export 'package:uplink_voice/media.dart';
 
 part 'whispers.dart';
 
-/// What a space is for (Matt, 2026-11-17: "each space should be able to act as a chat and a voice chat, or just a
-/// texting space. Additionally add full functionality for filesharing in a space when the space is designated a Files
-/// Space"). Every space has its chat room; only a [voice] one has a call, so a [text] or [files] one never shows Join
-/// and never asks the relay who is in a call room it does not have.
+/// What a space is for. Every space has its chat room; only a [voice] one has a call, so a [text] or [files] one
+/// never shows Join and never asks the relay who is in a call room it does not have.
 ///
 /// Carried as `k` wherever a space goes (its JSON, its link, the invite, the phone and computer in step), left out for
 /// [voice], so a space from before kinds is a voice one and an older build reading a newer space just sees a voice
@@ -62,11 +60,7 @@ enum SpaceKind {
   }
 }
 
-/// Voice and video channels (Matt, 2026-11-14: "I'd like to be able to jump in audio chats like discord has always
-/// open voice channels that you can jump in and out at any time and you can see who's connected and also toggle
-/// video on and off, also allow for group chat video and voice calls to hop in the voice and video channel at any time
-/// with the option to call the group. This will be our fist step towards a discord style server please make sure we
-/// stream at lossless quality").
+/// Voice and video channels.
 ///
 /// **A channel** is a room on the relay server's hub, named and opened by a seed only its members hold: a group's
 /// is made from the group's id (16 random bytes the members alone were given), one you make has a seed of its own,
@@ -115,11 +109,11 @@ class VoiceChannel {
 
   /// A circle's admins-only space (CircleSpace.adminsOnly): the circle owner's public key (33 bytes in hex), whose
   /// signed admin list the relay lets into its call; null for any other. Its call's [room] is then bound to that key
-  /// (relay/lib/hub.dart Hub.adminsOnlyName), so the relay keeps everyone else out (Matt, 2026-12-01: "make the relay
-  /// enforce it too"). Not kept in the space's JSON: the circle's list says it.
+  /// (relay/lib/hub.dart Hub.adminsOnlyName), so the relay keeps everyone else out. Not kept in the space's JSON: the
+  /// circle's list says it.
   final String? adminsOnlyBy;
 
-  /// Where a circle's space is open to websites (CircleSpace.webOpen; Matt, 2026-12-12): above 0 while it is, and its chat
+  /// Where a circle's space is open to websites (CircleSpace.webOpen): above 0 while it is, and its chat
   /// is sealed with the space's own [key], as a standalone space's is, so a page holding its [link] can read and write it.
   /// 0 where it was once: its link is about, so nothing is ever sealed with that key again. Null for every other space.
   /// Not kept in the space's JSON: the circle's list says it.
@@ -177,9 +171,8 @@ class VoiceChannel {
   /// circle are not carried.
   Map<String, Object> toJson() => {'s': seed, 'n': name, if (mine) 'm': 1, if (owner.isNotEmpty) 'o': owner, if (kind != SpaceKind.voice) 'k': kind.wire};
 
-  /// A link anyone can open in a browser to hop in, as a guest or signed up (site/join; Matt, 2026-11-14: "Make the
-  /// voice hangouts possible to share via a link so people can join to talk anonymously or sign up through the
-  /// browser similar to a zoom meeting"). The seed is in the part after the #, which a browser never sends to any
+  /// A link anyone can open in a browser to hop in, as a guest or signed up (apps/website/public/join). The seed is
+  /// in the part after the #, which a browser never sends to any
   /// server, so the link opens the channel and the relay still can't read it. Whoever has it is in, as with a
   /// meeting link.
   ///
@@ -414,8 +407,7 @@ class MendTimes {
 /// never offer each other at once. What is said (offers, answers, ways to connect, and each member's name, muted
 /// and video) is sealed with the channel's key and sent to the room, naming who it is for where it is for one.
 ///
-/// **Mending** (Matt, 2026-11-23: "add better reconnect logic to calls it seems like they can get hung up if one person
-/// leaves or a new person joins everyone needs to re connect"). A call used to be set up once, as each came in, and
+/// **Mending**. A call used to be set up once, as each came in, and
 /// never again: a connection that broke later, an answer that never arrived, or this device's own connection to the
 /// relay dropping for a moment (everyone else is told it went and lets go of it, and it was never offered to again)
 /// left people in the call who could not hear each other until they left and came back. Now:
@@ -697,8 +689,7 @@ class VoiceSession extends ChangeNotifier {
   /// The join each other member's last offer came from ('j'): a new one is another of their devices, or them again.
   final Map<String, Object?> _offerJoin = {};
 
-  // --- recording (Matt, 2026-11-19: "a "record call" plugin where it records the call to an MP4 with multiple named
-  // audio tracks") ---------------------------------------------------------------------------------------------------
+  // --- recording ---------------------------------------------------------------------------------------------------
   // Said in 'me', which every build reads only the fields it knows of: 'rs' this build shows recording and asks, 'r'
   // the recording this device makes, 'ry' and 'rn' the recordings this device's person let their voice be in, or not.
   // A voice is in a recording only once its own device said yes: lib/voice/recorder.dart taps nobody else.
@@ -743,7 +734,7 @@ class VoiceSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  // --- captions (Matt, 2026-11-19: "Live captions") ------------------------------------------------------------------
+  // --- captions ------------------------------------------------------------------
   // Each device writes out its own voice, where anyone in the call wants captions ('cw' in their state), and says the
   // words in the call's room ('cap': the words, and whether the line is done). An older build ignores both.
 
@@ -1266,8 +1257,7 @@ class VoiceSession extends ChangeNotifier {
   /// Those whose connection this device offered through the relay alone.
   final Set<String> _relayed = {};
 
-  /// An offer to [id]: through the relay alone first where there is one (Matt, 2026-11-21: "Try to negotiate over the
-  /// relay first"), [relayOnly] said for a second try.
+  /// An offer to [id]: through the relay alone first where there is one, [relayOnly] said for a second try.
   Future<void> _offer(String id, {bool? relayOnly, bool again = false}) async {
     _offered.add(id);
     _awaiting[id] = DateTime.now();

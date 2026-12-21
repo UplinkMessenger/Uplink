@@ -17,14 +17,12 @@ import 'package:glacier/glacier.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../custom_css.dart';
 import '../custom_theme.dart';
 import '../export_chat.dart' show writeExport;
 import '../files/file_platform.dart';
 import '../look_file.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import 'common.dart';
 import '../l10n/words.dart';
 

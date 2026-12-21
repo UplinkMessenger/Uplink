@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/threads.dart';
 
-/// A chat's messages told from its threads' (lib/inbox/threads.dart; Matt, 2026-12-02: "support threads from other app
-/// integrations like slack"): a thread's replies are off the chat and under the message it hangs from, and nothing
+/// A chat's messages told from its threads' (lib/inbox/threads.dart): a thread's replies are off the chat and under
+/// the message it hangs from, and nothing
 /// anyone said is ever in neither place.
 final _day = DateTime(2026, 12, 2, 9);
 InboxMessage _m(String id, int min, {String? thread, bool mine = false, String sender = 'Ann'}) =>

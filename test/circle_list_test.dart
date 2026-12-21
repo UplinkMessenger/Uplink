@@ -1,5 +1,4 @@
-// A circle's list, the one way a circle is drawn (Matt, 2026-11-17: "Lets remove the other views and focus on the list
-// view / layout it's the most practical of them all so far"): it draws a busy made-up circle without overflowing on a
+// A circle's list, the one way a circle is drawn: it draws a busy made-up circle without overflowing on a
 // small phone (360 wide), as a wide window's sidebar and across a whole 1180-wide window, in every look and brightness;
 // each space says what is going on in it (who is talking, how many files, the newest message); a press opens a space;
 // New space ends the list for whoever may add one; and nothing offers a choice of layout any more.
@@ -123,8 +122,6 @@ void main() {
   });
 
   testWidgets('the banner gives up its height as the list scrolls up, down to the header alone', (tester) async {
-    // Matt, 2026-11-19: "When scrolling up in a sidebar collapse the header background image to only take up the space
-    // where the header text and avatar is at the same time as we scroll".
     final m = sampleCircle.manifest;
     // A picture banner (any small PNG will do for its size), and a short screen so the list scrolls.
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -171,8 +168,6 @@ void main() {
   });
 
   testWidgets('a banner is behind the header, taller, with the back arrow, face and name drawn on it', (tester) async {
-    // Matt, 2026-11-19: "the background image for the header of circles needs to be taller and the back arrow and
-    // other header content should render inside the background image not above it".
     final png = await tester.runAsync(() async {
       final r = ui.PictureRecorder();
       final canvas = Canvas(r);
@@ -194,18 +189,16 @@ void main() {
       final banner = tester.getRect(find.byKey(const ValueKey('circle-banner-strip')));
       final back = tester.getRect(find.bySemanticsLabel('Back'));
       final name = tester.getRect(find.text('Night Owls').first);
-      // Set in a little from the screen's edges, rounded (Matt, 2026-11-19: "add just a bit of margin around the sidebar
-      // banner header and add some border radius to them so it's not edge to edge").
-      // Under the status bar (24 here), not behind its clock and battery (Matt, 2026-11-19: "add a safe area above in
-      // the app to give room for the top bar on the phone like the settings batteries and clock").
+      // Set in a little from the screen's edges, rounded.
+      // Under the status bar (24 here), not behind its clock and battery.
       expect(banner.top, inInclusiveRange(24 + 4, 24 + 16), reason: 'a little below the status bar');
       expect(banner.left, inInclusiveRange(4, 16), reason: 'in from the left');
       expect(412 - banner.right, inInclusiveRange(4, 16), reason: 'in from the right');
       expect(find.ancestor(of: find.byKey(const ValueKey('circle-banner-strip')), matching: find.byType(ClipRRect)), findsWidgets, reason: 'rounded');
       expect(banner.height, greaterThan(110), reason: 'taller, less its margin and the status bar over it');
       expect(banner.contains(back.center) && banner.contains(name.center), isTrue, reason: 'the header is inside it');
-      // Lined up inside it, a margin from every edge (Matt, 2026-11-19: "the header doesn't line up with the header
-      // background image correctly"): the circle's face touched, and on the Mac crossed, the picture's rounded top.
+      // Lined up inside it, a margin from every edge: the circle's face touched, and on the Mac crossed, the
+      // picture's rounded top.
       final face = tester.getRect(look == Look.ghost
           ? find.byType(TreeTitle)
           : find.descendant(of: find.byType(CirclePage), matching: find.byType(CircleFace)).last);
@@ -213,13 +206,12 @@ void main() {
         expect(r.top - banner.top, greaterThanOrEqualTo(8), reason: '$what clear of the banner\'s top');
         expect(r.left - banner.left, greaterThanOrEqualTo(8), reason: '$what clear of the banner\'s left');
       }
-      // The arrow's whole round mark, which shows on hover and press, inside the banner (Matt, 2026-11-19: "when hovering
-      // the back arrow the hover state goes over the left edge of the banner"), and almost flush with its top-left corner
+      // The arrow's whole round mark, which shows on hover and press, inside the banner, and almost flush with its
+      // top-left corner
       // ("remove the extra padding on the left of the back arrow and some from the top as well so it sits almost flush
       // when hovered with the border of the background image"); on the left only since 2026-11-20.
       expect(back.left - banner.left, inInclusiveRange(1, 4), reason: 'the back arrow\'s hover mark just inside the banner\'s left');
-      // Level with the circle's face and name, not at the top corner (Matt, 2026-11-20: "the back arrow should be
-      // horizontally centered with the header text on the sidebar").
+      // Level with the circle's face and name, not at the top corner.
       expect((back.center.dy - face.center.dy).abs(), lessThanOrEqualTo(1), reason: 'centred on the face beside it');
       expect(back.top - banner.top, greaterThan(4), reason: 'no longer pinned to the top');
       expect(back.bottom, lessThanOrEqualTo(banner.bottom), reason: 'and inside its foot');
@@ -302,8 +294,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // Matt, 2026-11-24: "also show a list of connected users in the sidebar under the voice space with profile pictures
-  // and names like discord does".
   testWidgets('who is in a voice space\'s call is listed under it, a face and a name each, and a press opens the space', (tester) async {
     final sample = sampleCircleView();
     CircleSpaceView? opened;
@@ -334,8 +324,7 @@ void main() {
       expect(at.left, greaterThan(name.left), reason: '$who set in under the space\'s name');
     }
     expect(find.descendant(of: people, matching: find.byType(Avatar)), findsNWidgets(3), reason: 'a face each');
-    // Each face starts where the space's name does (Matt, 2026-11-25: "left align the users in the list of users
-    // connected a call with the title text"): the ring's room round it is not a margin before it.
+    // Each face starts where the space's name does: the ring's room round it is not a margin before it.
     for (final face in tester.widgetList<Avatar>(find.descendant(of: people, matching: find.byType(Avatar)))) {
       expect(tester.getRect(find.byWidget(face)).left, moreOrLessEquals(name.left, epsilon: 0.5), reason: 'the face under the name\'s first letter');
     }
@@ -390,8 +379,6 @@ void main() {
     await keep(tester, 'threads');
   });
 
-  // Matt, 2026-12-10: "threads show way too many threads on circles, instead make it just show the top 3 most recently
-  // interacted with threads in the sidebar on circles spaces".
   testWidgets('a space lists only its three most lately replied-to threads, newest first', (tester) async {
     final sample = sampleCircleView();
     final general = sample.spaces.firstWhere((s) => s.name == 'General');

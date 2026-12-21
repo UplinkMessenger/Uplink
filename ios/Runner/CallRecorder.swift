@@ -9,9 +9,8 @@ import Flutter
 #endif
 
 /// A call's voices, each to a file of its own, and the MP4 made of them, on the Mac and the iPhone (the same file in
-/// macos/Runner and ios/Runner; lib/voice/recorder.dart; Matt, 2026-11-19: "a "record call" plugin where it records the
-/// call to an MP4 with multiple named audio tracks"). As android CallRecorder.kt: 48 kHz mono 16-bit, each held to the
-/// clock, silence where a voice came late or stopped.
+/// macos/Runner and ios/Runner; lib/voice/recorder.dart). As android CallRecorder.kt: 48 kHz mono 16-bit, each held
+/// to the clock, silence where a voice came late or stopped.
 ///
 /// - This device's own voice: the block VoiceFx has just cleaned ([mic], from VoiceFx's capture hook), silence while
 ///   muted.

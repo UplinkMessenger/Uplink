@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/plugins/codes.dart';
 import 'package:ghost_messaging/plugins/list.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
@@ -12,8 +12,7 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
 
-/// A plugin from another developer as the app runs it (lib/plugins/pack/pack_plugin.dart; Matt, 2026-11-20: "I would
-/// like users to be able to develop and submit their own plugins to our plugin marketplace"): the docs' Bills and
+/// A plugin from another developer as the app runs it (lib/plugins/pack/pack_plugin.dart): the docs' Bills and
 /// Parcels on the format's sample texts, alone and beside the built-ins; what such a plugin never sees; its rows, its
 /// buttons and the host they go through; its rule for texts as they come and its one-shot mute; its settings and the
 /// words its page and consent sheet say; and its pause when it slows the app down, timed by a clock the test drives.

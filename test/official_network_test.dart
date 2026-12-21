@@ -9,10 +9,7 @@ import 'support/hub_pair.dart';
 import 'support/relay_app.dart';
 import 'support/relay_net.dart';
 
-/// Uplink's official relays as one network (Matt, 2026-12-06: "All official relays should work together in a mesh so
-/// usernames are not suffixed and all users can be on different relays and still part of the same overall network";
-/// then, of a Mac on New Jersey whose friends on the box had become `kevin@deepspaceshipping.co` and that could send to
-/// nobody, "Fix it, then release", "also make sure all old messages and stuff still load and history and whatnot").
+/// Uplink's official relays as one network.
 /// Real hubs with real federation in memory (test/support/relay_net.dart), named as the box and New Jersey are.
 void main() {
   late RelayNet net;

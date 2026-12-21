@@ -152,7 +152,7 @@ void main() {
     final face = tester.getRect(_card);
     expect(banner.contains(face.topLeft) && banner.contains(face.bottomRight), isTrue);
     expect(banner.contains(tester.getCenter(_key('profile-name'))), isTrue);
-    // Cut to the corners of its border, a popover's own (Matt, 2026-12-18: "rounded too much").
+    // Cut to the corners of its border, a popover's own.
     final corners = BorderRadius.circular(tester.element(_card).tokens.radius('lg'));
     expect(tester.widget<ClipRRect>(find.ancestor(of: _key('profile-content'), matching: find.byType(ClipRRect)).first).borderRadius, corners);
     expect(find.ancestor(of: _key('profile-content'), matching: find.byWidgetPredicate((w) => w is Container && switch (w.foregroundDecoration) {

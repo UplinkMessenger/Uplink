@@ -18,8 +18,7 @@ import '../site.dart';
 
 export 'update_download.dart' show UpdateProblem;
 
-/// The Mac app's own updates, so a copy that is installed is never installed again by hand (Matt, 2026-11-13:
-/// "install the app on my mac and make sure it has OTA updates so we don't need to reinstall again").
+/// The Mac app's own updates, so a copy that is installed is never installed again by hand.
 ///
 /// - **What it reads** is `https://satellite.im/mac.json`, which tool/release-mac.mjs puts beside the phone app's
 ///   `apk.json`: `{ version, versionCode, sha256, bytes, url }`, the url being the zip of the app beside it. A newer
@@ -51,7 +50,7 @@ export 'update_download.dart' show UpdateProblem;
 const macFeed = '$backendUrl/mac.json';
 
 /// Where an installed Windows app reads of a newer one: tool/release-windows.mjs's description of the installer
-/// beside it (Matt, 2026-11-15: "also we need an auto updated for windows").
+/// beside it.
 const windowsFeed = '$backendUrl/windows.json';
 
 /// The build number a Windows build was made with (`--dart-define=GHOST_BUILD=…` in
@@ -94,7 +93,7 @@ class MacRelease {
   ///
   /// With [own] (a Mac's kind of processor, 'arm64' or 'x64'), the release is the one described whole under that key
   /// where the description has one (mac.json's `arm64`: `{version, versionCode, sha256, bytes, url}`), and the one at
-  /// its top otherwise. The Mac app is two downloads since 2026-12-11 (Matt: "Two downloads"), one for Apple silicon
+  /// its top otherwise. The Mac app is two downloads since 2026-12-11, one for Apple silicon
   /// and one for Intel; the top of mac.json stays the last release that ran on both, which a copy from before the two
   /// takes first, and which then takes its own.
   static MacRelease? parse(String text, Uri feed, {String? part, String? own}) {

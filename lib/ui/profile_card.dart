@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert' show base64Decode;
 import 'composer_box.dart' show ComposerBox, ComposerField;
 import 'cosmetics_ui.dart';
-import 'name_tags.dart' show NameTag, nameplateStyle;
+import 'name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -12,7 +12,6 @@ import 'package:glacier/glacier.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../games/game_activity.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart' show MergedChats;
@@ -62,8 +61,7 @@ import '../circles/circles.dart' show Circles;
 import 'circles/circle_settings.dart' show RoleChip;
 import 'notes_screen.dart';
 
-/// Who a profile card is about (Matt, 2026-11-19: "when clicking on a @mention anywhere including signal and telegram
-/// chats show this profile popup with actions available for the user in context of where it's placed"): someone on
+/// Who a profile card is about: someone on
 /// Uplink, by their id on the hub or their username, or someone on another network ([network]), by its own id or
 /// username. [room] is the space it was opened in, for what makes sense there.
 class ProfileSubject {
@@ -173,10 +171,9 @@ Future<void> showProfile(BuildContext context, ProfileSubject who, {List<Choice>
     ..._actions(context, who, ghost, includeCopy: !graphite),
     ...more,
   ];
-  // Their frame round the whole sheet, the card and what can be done under it (Matt, 2026-12-03: "the alpha frame
-  // doesn't cover the whole user profile frame"); it was round the card alone, ending part way down.
-  // Their profile effect over the whole sheet too, inside its edge, never in the way of a touch (Matt, 2026-12-03: "the
-  // profile popup effects don't stretch to fit the full frame"): it was over the card alone, stopping above the choices.
+  // Their frame round the whole sheet, the card and what can be done under it; it was round the card alone, ending
+  // part way down. Their profile effect over the whole sheet too, inside its edge, never in the way of a touch: it
+  // was over the card alone, stopping above the choices.
   final dress = ghost?.cosmetics ?? Cosmetics.none;
   Widget dressed(Widget sheet) {
     var s = sheet;
@@ -559,8 +556,7 @@ class _ProfileCardState extends State<_ProfileCard> {
     // On Uplink, by their id or, for an "@name" written in a message, their username: the verified mark and the badges
     // are asked of the relay either way (lib/me/verified_numbers.dart), so a mention by name shows them too.
     final known = g != null && (g.id.isNotEmpty || g.username.isNotEmpty);
-    // Shaped as Discord's profile (Matt, 2026-11-20: "display badges on the users profile popup and redesign the
-    // profile popup to be more like discords"): a banner in their colour, the face over its lower edge in a ring of the
+    // Shaped as Discord's profile: a banner in their colour, the face over its lower edge in a ring of the
     // card's own colour, their badges' marks in a small tray to its right, the name large, then a panel of what is
     // known of them, About me, Badges by name, Where (this circle) and their links, and the field to write to them.
     // What their profile wears (GMFB-34): only someone on Uplink has any.
@@ -749,8 +745,8 @@ class _ProfileCardState extends State<_ProfileCard> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           if (!graphite) Row(children: [
             Flexible(
-              // On their nameplate where they wear one (lib/ui/name_tags.dart; Matt, 2026-12-03: "The nametag doesn't
-              // show up when looking at a profile"), with room above and below for what it draws past its box; else in
+              // On their nameplate where they wear one (lib/ui/name_tags/name_tags.dart), with room above and below
+              // for what it draws past its box; else in
               // their name effect.
               child: nameplateStyle(dress.nameplate) != null
                   ? Padding(
@@ -764,7 +760,7 @@ class _ProfileCardState extends State<_ProfileCard> {
           if (!graphite) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
           if (graphite && bio.isNotEmpty)
             Text(bio, style: pageText(t, 13.5, color: const Color(0xFFD1D1D6), height: 1.52)),
-          // Their username backed on Monad, held by this very account there (Matt, 2026-12-10; name_on_monad.dart): a
+          // Their username backed on Monad, held by this very account there (name_on_monad.dart): a
           // pill that opens the transaction on the explorer. On Uplink only; nothing where it isn't there.
           if (who.network == null && g != null && g.username.isNotEmpty)
             Padding(
@@ -800,14 +796,13 @@ class _ProfileCardState extends State<_ProfileCard> {
           if (g != null && g.friend && !g.me) ...[
             SizedBox(height: graphite ? 10 : t.space(3)),
             EmojiSuggestions(suggester: _shortcodes),
-            // The box every conversation writes in, Send inside it at its end (Matt, 2026-11-19: "move the send message
-            // button inside the input like we have on the rest of the app as well within that drawer").
+            // The box every conversation writes in, Send inside it at its end.
             ListenableBuilder(
               listenable: _dm,
               builder: (context, _) => ComposerBox(
                 key: const ValueKey('profile-dm'),
                 typing: false,
-                // Its edges on the card's, lined up with the choices under it (Matt, 2026-11-19).
+                // Its edges on the card's, lined up with the choices under it.
                 flush: true,
                 ground: t.color('app-paper'),
                 ends: [

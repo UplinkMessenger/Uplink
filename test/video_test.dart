@@ -1,8 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sms.dart';
 
-// How large a video came, as the conversation says it under the video (lib/ui/video.dart; Matt, 2026-11-14: "the
-// videos sent from iphone are extremely low quality").
+// How large a video came, as the conversation says it under the video (lib/ui/video.dart).
 
 void main() {
   test('a video\'s own size and its file\'s, in words', () {

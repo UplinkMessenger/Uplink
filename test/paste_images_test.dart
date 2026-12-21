@@ -6,8 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/paste_images.dart';
 
-/// A picture pasted on a computer goes to the message field the cursor is in, and to none that can take no more (Matt,
-/// 2026-11-20: "pasting a screenshot into the compose bar isn't adding attachements"; lib/ui/paste_images.dart).
+/// A picture pasted on a computer goes to the message field the cursor is in, and to none that can take no more
+/// (lib/ui/paste_images.dart).
 void main() {
   testWidgets('menu and keyboard share the clipboard and ignore an image arriving after focus moves', (tester) async {
     final controller = TextEditingController();

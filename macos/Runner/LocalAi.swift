@@ -13,8 +13,7 @@ import FoundationModels
 #endif
 
 /// Replies to choose from and summaries, by the small language model Apple keeps on the device (the same file in
-/// macos/Runner and ios/Runner; lib/local_ai.dart; Matt, 2026-11-26: "add more intelligent auto replies using a very
-/// lightweight local AI that summarizes text and whatnot"). It is Apple Intelligence's own model, through the
+/// macos/Runner and ios/Runner; lib/local_ai.dart). It is Apple Intelligence's own model, through the
 /// FoundationModels framework (macOS 26 and iOS 26 on): nothing of ours is downloaded and nothing leaves the device.
 /// Where the device has no such model (older systems, Apple Intelligence off or not here) `status` says so and the
 /// app keeps to its own replies.
@@ -205,7 +204,7 @@ final class LocalAi: NSObject {
   }
 
   /// What a part of a conversation (a line a text, each starting with who sent it) is about, in one to three words, as
-  /// the chat's map names it (lib/chat_topics.dart): one of [earlier], the chat's topics so far, where it is back on
+  /// the chat's map names it (lib/topics/chat_topics.dart): one of [earlier], the chat's topics so far, where it is back on
   /// one. Nil where it can't say.
   static func topic(_ text: String, earlier: [String], language: String? = nil) async -> String? {
     #if canImport(FoundationModels)

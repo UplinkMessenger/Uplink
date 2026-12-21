@@ -4,9 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/chat_map_data.dart';
-import 'package:ghost_messaging/chat_map_warmup.dart';
-import 'package:ghost_messaging/chat_topics.dart';
+import 'package:ghost_messaging/topics/topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/sms.dart' show Conversation, Message;
@@ -22,8 +20,7 @@ import 'package:ghost_messaging/ui/thread_aside.dart';
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart' show SpaceHarness;
 
-/// Threads of a chat on another network (Matt, 2026-12-02: "make threads have an aside when clicking on them to view
-/// them, and support threads from other app integrations like slack"): a thread's replies are off the chat with a line
+/// Threads of a chat on another network: a thread's replies are off the chat with a line
 /// under the message it hangs from; the line opens the thread in the aside at the window's end in a wide window, in a
 /// panel beside the chat where there is no shell, as a page on a phone; and what is written there goes into the thread
 /// on the network itself.
@@ -614,8 +611,7 @@ void main() {
     // The line of the thread that is open is drawn held down: found again by the eye.
     expect(tester.widget<ThreadLine>(find.byKey(const ValueKey('thread-line-1'))).open, isTrue);
     expect(tester.widget<ThreadLine>(find.byKey(const ValueKey('thread-line-2'))).open, isFalse);
-    // Its head is as tall as the chat's, the rules under the two one line across the window (Matt, 2026-12-10: "make
-    // the thread aside top header the same height as the header on the main chat so they line up when on desktop view").
+    // Its head is as tall as the chat's, the rules under the two one line across the window.
     final chatRule = tester.getRect(find.descendant(of: find.byType(InboxChatScreen), matching: find.byKey(const ValueKey('page-rule'))));
     final threadRule = tester.getRect(find.byKey(const ValueKey('thread-rule')));
     expect((threadRule.top, threadRule.bottom), (chatRule.top, chatRule.bottom));
@@ -645,7 +641,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // Matt, 2026-12-10: "make the thread aside resizable like the member list".
   for (final rtl in [false, true]) {
     testWidgets('the line between the chat and its thread is dragged to make the thread wider or narrower, kept, and put back with a double tap${rtl ? ' (mirrored)' : ''}', (tester) async {
       final app = AppState()..set(NavStyle.pref, NavStyle.classic.name);
@@ -710,8 +705,8 @@ void main() {
     expect(find.descendant(of: panel, matching: find.text('No replies yet')), findsOneWidget);
     final box = find.descendant(of: panel, matching: find.byType(EditableText));
     expect(tester.widget<EditableText>(box).focusNode.hasFocus, isTrue, reason: 'opened to write in: its box has the keys');
-    // Written in the chat's own composer (Matt, 2026-12-02: "the threads compose should use the same one as the main
-    // chat not this custom one"): the same buttons in the same places, greyed out where a thread takes words alone.
+    // Written in the chat's own composer: the same buttons in the same places, greyed out where a thread takes words
+    // alone.
     final composer = find.descendant(of: panel, matching: find.byType(InboxComposer));
     expect(find.byType(InboxComposer), findsNWidgets(2), reason: 'the chat\'s, and the thread\'s');
     expect(tester.widget<InboxComposer>(composer).thread, '3');

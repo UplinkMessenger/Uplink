@@ -14,8 +14,7 @@ import 'package:ghost_messaging/ui/files_space/file_badge.dart';
 
 import 'support/list_harness.dart';
 
-/// Previews in a Files space's list and grid (Matt, 2026-11-18: "Please make the files have previews in the files page
-/// in the app like gifs images and videos having a frame from the first minute of the video").
+/// Previews in a Files space's list and grid.
 void main() {
   Future<Uint8List> png(int w, int h) async {
     final r = ui.PictureRecorder();

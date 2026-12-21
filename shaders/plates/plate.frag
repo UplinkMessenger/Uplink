@@ -1,5 +1,5 @@
 #version 460 core
-// The panels of the nameplates that move (lib/ui/name_tag_inline.dart; Matt, 2026-12-02: "I want more advanced
+// The panels of the nameplates that move (lib/ui/name_tags/name_tag_inline.dart; Matt, 2026-12-02: "I want more advanced
 // nameplates and ones with GPU shader effects"): one shader, many effects, chosen by uMode. It fills the plate's panel,
 // which the app has already cut to the plate's shape; the name is drawn over it. Every length is in plate heights, so
 // an effect looks the same on a small plate and a large one.
@@ -130,7 +130,7 @@ void main() {
   }
   if (m == 10) {
     // Galaxy: a slow spiral of dust and stars, the dust swirling and the stars twinkling. Each motion turns a whole
-    // number of times in ten seconds (plateLoop, lib/ui/name_tags.dart), so the galaxy comes round without a jump.
+    // number of times in ten seconds (plateLoop, lib/ui/name_tags/name_tags.dart), so the galaxy comes round without a jump.
     float spin = t * TAU / 10.;
     vec2 o = vec2(w * .5, .5);
     vec2 d = (p - o) * vec2(.55, 1.);

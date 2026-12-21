@@ -1,4 +1,4 @@
-// Uplink's code quality report (Matt, 2026-12-11: "code quality reports, unit tests, e2e tests, and more"): reads what
+// Uplink's code quality report: reads what
 // each language's own tools said, adds what can be read straight from the source, and says how it all stands beside
 // the last run. Run by CI, tool/ci/messaging-quality.yml; docs/QUALITY.md says what each measure is and why.
 //
@@ -73,7 +73,7 @@ final _notOurs = RegExp(
   r'|^native/voicefx/(rnnoise|signalsmith)/'
   r'|^native/wireguardkit/'
   // The site's built bundles, and the libraries it serves as they come (tool/build-hero3d.mjs, tool/map-tiles.mjs, …).
-  r'|^site/(calls3d|hero3d)\.js$|^site/map/(maplibre|pmtiles)|^site/(pair|sdk|docs)/'
+  r'|^apps/website/public/(calls3d|hero3d)\.js$|^apps/website/public/map/(maplibre|pmtiles)|^apps/website/public/(pair|sdk|docs)/'
   r'|(^|/)web/(argon2id|flutter_bootstrap)\.js$'
   r'|\.(g|freezed)\.dart$|\.d\.ts$'
   r'|(^|/)generated_plugin_registrant\.|GeneratedPluginRegistrant\.',
@@ -85,8 +85,8 @@ final _flutterRunner = RegExp(r'(^|/)(windows|linux|macos|ios)/(runner|Runner|fl
 
 final _test = RegExp(r'(^|/)(test|tests|integration_test|test_driver)/|_test\.(dart|go)$|\.test\.tsx?$|(^|/)tests\.rs$');
 
-/// Documentation's examples and one-off artwork: read by people, or run once.
-final _aside = RegExp(r'^(docs-src/(sdk|api|book-tech)|email|dataroom)/');
+/// Samples and reference material for the documentation.
+final _aside = RegExp(r'^apps/website/docs/(sdk|api|book-tech)/');
 
 bool isOurs(String path) => !_notOurs.hasMatch(path);
 bool isTest(String path) => _test.hasMatch(path);

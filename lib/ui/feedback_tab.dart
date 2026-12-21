@@ -3,16 +3,13 @@ import 'package:glacier/glacier.dart';
 import '../analytics/analytics.dart' show Analytics, UsageEvent;
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide_more.dart';
 import '../l10n/words.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import 'common.dart' show IconTap;
 import 'feedback_screen.dart' show FeedbackButton;
 import 'update_banner.dart' show updateGradient;
 
-// Share feedback over the compose box (Matt, 2026-12-03: "add a dismissable share feedback banner that shows up after
-// using the app for a few messages above the chatbar / compose bar"): once someone has sent a few messages, a strip
+// Share feedback over the compose box: once someone has sent a few messages, a strip
 // tucked behind the top of the box a message is written in: Help us improve Uplink, Share feedback, and a cross. Pressed
 // either way it goes for good.
 

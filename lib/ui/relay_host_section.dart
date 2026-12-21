@@ -5,11 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../desktop/ui/qr.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../net/net.dart';
 import '../net/relay_choice.dart';
 import '../platform_info.dart';
@@ -22,9 +19,9 @@ import 'host_relay_public.dart';
 import 'network.dart' show movingWords, relayLimitsWords;
 import '../l10n/words.dart';
 
-/// Settings › Routes › Host a relay on this device (lib/relay_host; docs/OPEN_NETWORK.md, section 5; Matt, 2026-11-22:
-/// "i'd like everyone to be able to host a relay from their client"): the switch, said before it is pressed (what the
-/// host sees, how long it runs, the firewall's question, what a local network sees, and that satellite.im won't take its
+/// Settings › Routes › Host a relay on this device (lib/relay_host; docs/OPEN_NETWORK.md, section 5): the switch,
+/// said before it is pressed (what the host sees, how long it runs, the firewall's question, what a local network
+/// sees, and that satellite.im won't take its
 /// link yet); while it runs, how it stands and its limits, this app on it, its addresses on the network (with a QR code
 /// and a link to open) and over Direct, its port, its pass phrase, its link to satellite.im, and what its folder keeps. None
 /// on an iPhone or in a browser, which can't host one.

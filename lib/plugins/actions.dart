@@ -12,8 +12,6 @@ import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import '../ui/common.dart';
@@ -186,8 +184,7 @@ class ActionsPlugin extends UplinkPlugin {
   @override
   LucideIcon get icon => Lucide.sparkles;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
+  // Its card and page on the Plugins page.
   @override
   String get tagline => 'A button under a message for a date, an address or a number in it.';
 

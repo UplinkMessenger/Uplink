@@ -6,9 +6,9 @@ import 'package:uplink_crypto/signer.dart';
 import 'package:uplink_plugin_kit/review.dart';
 import 'package:uplink_plugin_kit/review_keys.dart';
 
-/// The review's signatures (lib/plugins/pack/review.dart; Matt, 2026-11-20: "I'd like to be able to verify them for the
-/// store through a review process"): the words each signs, signing and checking with a key made for the test, every
-/// way an approval, a withdrawal or a retirement can be wrong, and the keys and lists this build ships with.
+/// The review's signatures (lib/plugins/pack/review.dart): the words each signs, signing and checking with a key made
+/// for the test, every way an approval, a withdrawal or a retirement can be wrong, and the keys and lists this build
+/// ships with.
 void main() {
   const sha = '5c07c72f99f594ea3538046d4144515ed99756e9816b614a77a513c6afd562e7';
   final reviewer = KeysSigner(NetKeys.generate());

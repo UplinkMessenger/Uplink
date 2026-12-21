@@ -15,11 +15,8 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../kit/usage_meter.dart';
 import '../l10n/words.dart';
 import '../me/me.dart' show Me;
@@ -215,9 +212,8 @@ Future<void> _askBuy(BuildContext context, Vpn v, int gb) async {
   if (done && context.mounted) toast(context, '{n} GB added'.tf({'n': gb}));
 }
 
-/// The wallet that signs for the VPN (once, the first time), why the VPN asks for one, and its QR code (Matt, 2026-12-08: "I'd also like
-/// the VPN page to show the wallet connect QR code with a brief explanation of why the wallet needs to be enabled to
-/// use the VPN explain that it's using testnet funds not real funds"; the built-in wallet's code first, he chose).
+/// The wallet that signs for the VPN (once, the first time), why the VPN asks for one, and its QR code (the built-in
+/// wallet's code first, he chose).
 ///
 /// Where the built-in wallet signs, its address as a QR code, as Settings › Wallet shows it. Where this device has no
 /// wallet at all (it keeps no recovery words, and none is connected), a WalletConnect pairing code here on the page,

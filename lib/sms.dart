@@ -810,14 +810,13 @@ class Sms {
   // ignore: unnecessary_getters_setters
   static SmsCalls get calls => _calls;
 
-  /// An iPhone of its own (lib/standalone; Matt, 2026-11-15: "roll a version of the app that works without sms"):
+  /// An iPhone of its own (lib/standalone):
   /// no phone to ask, so the routes, the relay server's directory, friends by username and calls run here, as they do
   /// on the phone. Set before anything is drawn.
   static bool standalone = false;
 
-  /// A computer of its own ([standalone]) with a phone linked for its texts (lib/desktop/desk_texts.dart; Matt,
-  /// 2026-12-11: "linking a phone should be a secondary optional step that you can do just to sync things over the
-  /// network and sync SMS"): everything is the computer's, and the phone's texts are laid beside its conversations.
+  /// A computer of its own ([standalone]) with a phone linked for its texts (lib/desktop/desk_texts.dart): everything
+  /// is the computer's, and the phone's texts are laid beside its conversations.
   /// Set before anything is drawn.
   static bool phoneTexts = false;
 
@@ -825,9 +824,9 @@ class Sms {
   /// (linked the old way, or [phoneTexts]); not on a device of its own with none.
   static bool get texts => !standalone || phoneTexts;
 
-  /// An Android phone that passed texts by (lib/first_start.dart) and is not (yet) the texting app (Matt, 2026-11-20:
-  /// "rework the onboarding on mobile so that SMS is not required"): Android is asked for no conversations, which it
-  /// would refuse without the texting app's permissions; friends' chats, circles and the networks go on as ever.
+  /// An Android phone that passed texts by (lib/first_start.dart) and is not (yet) the texting app: Android is asked
+  /// for no conversations, which it would refuse without the texting app's permissions; friends' chats, circles and
+  /// the networks go on as ever.
   static bool textsOff = false;
 
   /// What these screens ask of is a paired Android phone (a computer, or an iPhone paired with one): the routes,
@@ -836,8 +835,7 @@ class Sms {
 
   /// Whether the app's own network (the routes, friends by username, the directory) runs here, under this install's
   /// identity: the phone, an iPhone of its own, a computer of its own, and a computer paired with a phone that has
-  /// taken the phone's identity for its friends and circles (lib/desktop/own_calls.dart; Matt, 2026-11-18: "I want
-  /// desktop to be able to run standalone for internal friends and circles ... even if the desktop is linked").
+  /// taken the phone's identity for its friends and circles (lib/desktop/own_calls.dart).
   static bool get ownNetwork => !paired || _calls is OwnNetworkCalls;
 
   /// A paired computer whose Settings › Me and friends are the phone's, asked across the link: one that has not taken
@@ -853,7 +851,7 @@ class Sms {
   /// A computer's window rather than a phone's screen: the sizes a window is read at (smaller bubbles and dock).
   static bool get computer => remote && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux || browserWide);
 
-  /// A page in a browser (lib/web; Matt: "the full web client"): a device of its own ([standalone]) that has no folder
+  /// A page in a browser (lib/web): a device of its own ([standalone]) that has no folder
   /// to keep files in, no helper programs, nothing native behind the app's channels and, in this first version, no
   /// calls unless its build has them. Screens leave out what would need one of those ([callsHere], and each place that asks this). Set before
   /// anything is drawn; false on every phone and computer.
@@ -891,7 +889,7 @@ class Sms {
     final calls = _calls;
     // The phone itself, straight by its channel or behind what keeps its friends by username (lib/standalone/overlay.dart):
     // everything. Missing the second hid Add an attachment, Stickers and the microphone on every Android phone from
-    // 71d8d197e (Matt, 2026-11-15: "Im missing the button to send picture and videos to people").
+    // 71d8d197e.
     if (calls is _ChannelCalls || calls is PhoneSide) return true;
     return calls is CapableCalls && (calls as CapableCalls).caps.contains(what);
   }
@@ -1070,7 +1068,7 @@ class Sms {
   /// This phone's signature over [message], r then s.
   Future<Uint8List> netSign(List<int> message) async => (await _calls.invokeMethod('netSign', {'message': Uint8List.fromList(message)})) as Uint8List;
 
-  // --- an Uplink account (lib/account; Matt, 2026-11-17: "We need to have a way to login to existing accounts") ----------
+  // --- an Uplink account (lib/account)
 
   /// This install's identity's private key, 32 bytes, for an account's sealed backup: an account made on an install
   /// that had its own key keeps that key, and a new device signing in gets it back. Asked only to seal it.
@@ -1209,9 +1207,9 @@ class Sms {
   /// What the phone lets the app do now, and Android asked to make it the default texting app.
   Future<SmsStatus> status() async => SmsStatus.from(await _calls.invokeMethod('status') as Map);
 
-  /// The app was started with no screen (android MainActivity.startScreenless; Matt, 2026-12-07: "I don't see stuff
-  /// like "new message from tintin" with a message preview"): a closed phone's look found something held for it at the
-  /// relay, and the app runs to take it and say who wrote and what. Nobody opened it, so it says it is put away
+  /// The app was started with no screen (android MainActivity.startScreenless): a closed phone's look found something
+  /// held for it at the relay, and the app runs to take it and say who wrote and what. Nobody opened it, so it says
+  /// it is put away
   /// (lib/main.dart), asks the person nothing, and counts no opening (lib/analytics). False again once a screen shows it.
   static bool noScreen = false;
 
@@ -1269,9 +1267,9 @@ class Sms {
   Future<List<Conversation>> conversations() async =>
       [for (final c in (await _calls.invokeMethod<List>('conversations')) ?? const []) Conversation.from(c as Map)];
 
-  /// Conversations, the newest first, a lot at a time (Matt, 2026-11-13: "see if we can load by most recent first so
-  /// that things are faster"): [limit] of them from the [offset]th row of Android's list. [pinned] adds what heads
-  /// the screen however old it is, for the first lot: the pinned ones, and the newest few unread ones (android
+  /// Conversations, the newest first, a lot at a time: [limit] of them from the [offset]th row of Android's list.
+  /// [pinned] adds what heads the screen however old it is, for the first lot: the pinned ones, and the newest few
+  /// unread ones (android
   /// Store.conversationsPage). [archived]: the archived ones alone, all at once.
   Future<ConversationPage> conversationsPage({int limit = 0, int offset = 0, bool pinned = false, bool archived = false, bool localOnly = false}) async {
     final answer = (await _calls.invokeMethod<Map>('conversationsPage', {'limit': limit, 'offset': offset, 'pinned': pinned, 'archived': archived, if (localOnly) 'localOnly': true})) ?? const {};
@@ -1598,16 +1596,14 @@ class Sms {
     final had = _parts.remove(id);
     // An empty file is not there yet either: a picture you send is written as a part first and its bytes after, and
     // read in between it came back empty, was kept, and the message drew as nothing but "Delivered" for as long as
-    // the app was open (Matt, 2026-11-19: "when I'm sending pictures and voice messages sometimes I don't see my
-    // outbound messages just the delivered tag").
+    // the app was open.
     final bytes = had ?? _calls.invokeMethod<Uint8List>('part', {'id': id}).then((b) => b == null || b.isEmpty ? null : b);
     _parts[id] = bytes;
     while (_parts.length > _partsKept) {
       _parts.remove(_parts.keys.first);
     }
     // Not there yet is not kept: a picture you sent can be asked for before its file is (Google Messages tells of the
-    // message before the phone has kept its copy), and was then blank for as long as the app was open (Matt,
-    // 2026-11-16: "the preview of the image I sent never loads").
+    // message before the phone has kept its copy), and was then blank for as long as the app was open.
     bytes.then((b) {
       if (b == null && identical(_parts[id], bytes)) _parts.remove(id);
     }, onError: (_) {
@@ -1758,7 +1754,7 @@ class Sms {
 
   /// What files shared in are, asked of the app that shares them without copying them (android MainActivity
   /// "describeFiles"): each one's address, name, size (-1 where the app doesn't say) and type. Addresses this app would
-  /// not copy (its own, a file:// one) are left out. Matt, 2026-11-17: "Finish the missing pieces that went unfinished".
+  /// not copy (its own, a file:// one) are left out.
   Future<List<({String uri, String name, int size, String mime})>> describeFiles(List<String> uris) async => [
         for (final m in (await _calls.invokeMethod<List>('describeFiles', {'uris': uris})) ?? const [])
           if (m is Map)
@@ -1798,8 +1794,7 @@ class Sms {
       Map<String, dynamic>.from((await _calls.invokeMethod<Map>('buddies', {'what': what})) ?? const {});
 
   /// On a paired computer: one of Settings › Me's asks, done by the phone (the 'me' call: android DeskCalls "me",
-  /// answered by the phone's [Me.forComputer]). Matt, 2026-11-14: "on desktop the phone number reads as unknown and is
-  /// not proxying the verification process".
+  /// answered by the phone's [Me.forComputer]).
   Future<Map<String, dynamic>> me(Map<String, Object?> what) async =>
       Map<String, dynamic>.from((await _calls.invokeMethod<Map>('me', {'what': what})) ?? const {});
 

@@ -16,12 +16,9 @@ import '../account/handover_hub.dart';
 import '../analytics/analytics.dart';
 import '../app_lock/app_lock.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../desktop/ui/qr.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../net/net.dart' show Net;
 import '../sms.dart';
 import 'app_lock_ui.dart' show PinPad;
@@ -184,7 +181,7 @@ bool _isPairingCode(String text) => text.trim().startsWith('GHOSTPAIR1:') || tex
 /// The phone's side: scan the new device's code, compare the six digits, pass this phone's own lock, and hand the
 /// account's recovery words to the new device, sealed to the key in its code.
 ///
-/// The lock asked before anything is sent (Matt, 2026-11-23: "Words, behind phone lock"):
+/// The lock asked before anything is sent:
 /// - the app's lock where one is set (GMFB-46): its fingerprint or face where that is switched on, otherwise, or where
 ///   that is put away, its PIN;
 /// - with no app lock, the phone's fingerprint or face where it has one;

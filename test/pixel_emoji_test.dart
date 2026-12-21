@@ -1,13 +1,12 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/art/pixel_emoji.dart';
 
-/// Emoji in square pixels under the look Runestone (lib/art/pixel_emoji.dart; Matt, 2026-11-27: "also add a shader to
-/// pixelate emoji"): which words are emoji, that each is drawn small and kept, and that no other look does it.
+/// Emoji in square pixels under the look Runestone (lib/art/pixel_emoji.dart): which words are emoji, that each is
+/// drawn small and kept, and that no other look does it.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const style = TextStyle(fontSize: 16, fontFamily: 'Inter Variable', fontFamilyFallback: ['Ghost Emoji Noto']);

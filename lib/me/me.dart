@@ -37,9 +37,9 @@ import '../stardust/stardust_bridge_api.dart';
 import 'chain_stardust.dart';
 import 'locked_souls.dart';
 
-/// A network an account can be linked on (Matt, 2026-11-14: "allow linking popular social like telegram, discord, x,
-/// etc"). Discord, Telegram and X are proved by signing in there; Bluesky, Mastodon and GitHub by a code put in the
-/// account's public profile, and those three say who an account follows, which the others do not let an app read.
+/// A network an account can be linked on. Discord, Telegram and X are proved by signing in there; Bluesky, Mastodon
+/// and GitHub by a code put in the account's public profile, and those three say who an account follows, which the
+/// others do not let an app read.
 class Network {
   const Network(this.id, this.name, this.hue, this.mark, {required this.signIn, this.example = 'username', this.where = '', this.soon = false});
   final String id;
@@ -331,9 +331,8 @@ class Me extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The verified number is this phone's own (Matt, 2026-11-19: "remove the duplicate "your number" setting it's
-  /// already handled under me"): told to Android's side, which leaves it out of a group picture message's people
-  /// where Android itself doesn't know the phone's number. Only on the phone; once for each number.
+  /// The verified number is this phone's own: told to Android's side, which leaves it out of a group picture
+  /// message's people where Android itself doesn't know the phone's number. Only on the phone; once for each number.
   String? _toldNumber;
   void _tellPhoneItsNumber() {
     final n = number;
@@ -580,8 +579,7 @@ class Me extends ChangeNotifier {
           links[network] = m['handle'] as String;
           _app?.setFlag('me_used', true);
           _write();
-          // An account linked or the number verified turns "Tell friends I'm here" on (Matt, 2026-11-14: "once an
-          // account is linked or the phone number verified, automatically tick tell friends I'm here"), unless the
+          // An account linked or the number verified turns "Tell friends I'm here" on, unless the
           // person has switched it off themselves, which stands.
           if (fresh && !listed && !(_app?.flag('me_listed_chosen', fallback: false) ?? false)) _list(true);
         }
@@ -625,8 +623,7 @@ class Me extends ChangeNotifier {
   String? phoneSaid;
 
   /// On a paired computer: makes [phone] who is asked ([asking]; Sms.me) and reads how things stand there, so
-  /// Settings › Me is as the phone has it and the number is verified through the phone (Matt, 2026-11-14: "on desktop
-  /// the phone number reads as unknown and is not proxying the verification process"). The computer has no
+  /// Settings › Me is as the phone has it and the number is verified through the phone. The computer has no
   /// conversation with the relay server of its own; the phone's install is the one a number belongs to, so the code
   /// is texted to it and checked as its.
   Future<void> followPhone(Future<Map<String, dynamic>> Function(Map<String, Object?> what) phone) async {
@@ -660,9 +657,8 @@ class Me extends ChangeNotifier {
   }
 
   /// On the phone: what a paired computer asks of Settings › Me ([followPhone] there). How things stand, and the
-  /// number's verification, and "Tell friends I'm here" (Matt, 2026-11-15: "tell friends i'm here toggle isn't
-  /// working on mac and windows only on mobile"); nothing else (a computer does not link accounts or change the watch
-  /// list).
+  /// number's verification, and "Tell friends I'm here"; nothing else (a computer does not link accounts or change
+  /// the watch list).
   Future<Object?> forComputer(Map<String, Object?> args) async {
     final what = (args['what'] as Map?)?.cast<String, Object?>() ?? args;
     switch (what['dir']) {
@@ -815,9 +811,9 @@ class Me extends ChangeNotifier {
     if (result['durable'] != true) throw MeError('This relay only has temporary storage.', code: 'volatile');
   }
 
-  // --- what this install keeps on the relay for itself (Matt, 2026-11-15: "add them to a ignore or archive list on my
-  // ghost account specifically"), sealed with a key made from its own private key, so the relay holds what it can't
-  // read ------------------------------------------------------------------------------------------------------------
+  // --- what this install keeps on the relay for itself, sealed with a key made from its own private key, so the
+  // relay holds what it can't
+  // read
 
   /// The key the kept lists are sealed with: made once on this install and kept in its preferences (the install's
   /// own private key is in Android's keystore, which never hands it out). The relay knows the install by its key, so
@@ -1096,8 +1092,7 @@ class Me extends ChangeNotifier {
     return opened;
   }
 
-  // --- a username (Matt, 2026-11-14: "create a profile and username under "me" to register a username and add
-  // friends on the platform") ---------------------------------------------------------------------------------------
+  // --- a username
 
   /// This install's username on the relay server, as the person typed it; null where none is claimed.
   /// Whether this install's own record is loaded ([start]): nothing is known of its username before.
@@ -1120,8 +1115,7 @@ class Me extends ChangeNotifier {
   String get bio => _app?.choice('me_bio', '') ?? '';
 
   /// This person's picture: a square base64 PNG (lib/me/pictures.dart), sent to friends with the name and line, and
-  /// to those in a space who look at their profile; '' for none (Matt, 2026-11-19: "build a profile section in the app
-  /// that allows us to set profile pictures and status messages").
+  /// to those in a space who look at their profile; '' for none.
   ///
   /// This is the small one (at most [ProfilePictures.oldMost]), which builds from before 0.10.4 are sent and a space's
   /// greeting names; [pictureSharp] is the one shown.
@@ -1155,9 +1149,9 @@ class Me extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The pictures this person had before, the newest first, [pastMost] at most (Matt, 2026-11-25: "store previous
-  /// profile pictures so you can roll back easily"): each as it was kept for their own screens, square base64. Kept on
-  /// this device alone. One is gone back to by making it a picture again ([profilePictureOf]) and [setPicture].
+  /// The pictures this person had before, the newest first, [pastMost] at most: each as it was kept for their own
+  /// screens, square base64. Kept on this device alone. One is gone back to by making it a picture again
+  /// ([profilePictureOf]) and [setPicture].
   List<String> get picturesPast {
     final kept = _app?.choice('me_picture_past', '') ?? '';
     if (kept.isEmpty) return const [];
@@ -1183,8 +1177,8 @@ class Me extends ChangeNotifier {
   String get status => _app?.choice('me_status', '') ?? '';
   static const statusMost = 80;
 
-  /// Whether friends are told this person's number and the accounts they linked, with their profile (Matt, 2026-11-19:
-  /// "show the users profile popup with linked numbers"). Off until switched on: nobody is told the number otherwise.
+  /// Whether friends are told this person's number and the accounts they linked, with their profile. Off until
+  /// switched on: nobody is told the number otherwise.
   bool get shareLinks => _app?.flag('me_share_links', fallback: false) ?? false;
   void setShareLinks(bool on) {
     if (on != shareLinks) _changedHere('words');
@@ -1320,7 +1314,7 @@ class Me extends ChangeNotifier {
 
   // --- this person's profile kept the same on each of the account's devices ------------------------------------------
 
-  // Matt, 2026-11-25: "on my mac i updated my profile picture and the banner but it didn't sync to my phone". The
+  // The
   // profile was put in place on a device once, as it signed in (Account.apply), and each kept its own after: friends
   // were told a change, the account's other devices never. Now each change made here is stamped by its part and told
   // to them (Buddies.profileKind), and a newer part one of them tells is taken in ([takeOwn]).
@@ -1412,8 +1406,7 @@ class Me extends ChangeNotifier {
   }
 
   /// The profile's words (its name, line, status, links, what it wears and what was chosen about it) kept on the relay
-  /// too, in the account's sealed slot beside the synced sign-ins and plugins (Matt, 2026-12-03: "when switching devices
-  /// I have to re apply cosmetics to the profile it should save to the relay"). The account's devices tell each other a
+  /// too, in the account's sealed slot beside the synced sign-ins and plugins. The account's devices tell each other a
   /// change (Buddies.profileKind), but only one that is on at that moment hears it; this is what a device that was
   /// away, or signed in later, finds. Newer there is taken here ([takeOwn]); newer here is written there. Nothing where
   /// no account is signed in to here or the relay can't be reached; a slot that can't be opened is never written over.
@@ -1586,7 +1579,7 @@ class Me extends ChangeNotifier {
   NameOnChain? chainSaid(String name) => _namesSaid[tidyHandle(name)]?.said;
 
   /// The relay's answer for [name] held to Monad's record, read straight from Monad. Where they disagree, the
-  /// chain wins (Matt, 2026-12-10): its holder is the one written to, unless that holder is an identity known to have
+  /// chain wins: its holder is the one written to, unless that holder is an identity known to have
   /// moved to new keys (it is no one now).
   Future<({String id, String key})?> _chainWins(String name, ({String id, String key})? found, Object? move) async {
     if (NameChain.contract == null) return found;
@@ -1876,8 +1869,8 @@ class Me extends ChangeNotifier {
 
   /// Signs in with [network] ("discord", "telegram", "x") in the browser [open] opens, and waits for it: what the relay
   /// heard of the account as it signed in (`handle`, and `about`: its `name` and `picture` address where the network
-  /// said them), for a profile to be filled in from (Matt, 2026-11-19: "sign up with discord ... loads your picture and
-  /// username"). The account is linked as it is from Settings › Me. Null where no browser could be opened.
+  /// said them), for a profile to be filled in from. The account is linked as it is from Settings › Me. Null where no
+  /// browser could be opened.
   Future<({String handle, Map<String, String> about})?> signInWith(String network, Future<bool> Function(String url) open, {Duration wait = const Duration(minutes: 10)}) async {
     final url = await signInAddress(network);
     final key = 'linked:$network';
@@ -2014,8 +2007,7 @@ class Me extends ChangeNotifier {
     _write();
   }
 
-  // --- souls (Matt, 2026-11-19: "Build a new points system into the app called souls, right now they will not have
-  // any use but I want to be able to give them out as rewards to people who submit bugs") ---------------------------
+  // --- souls
 
   /// This person's souls, and the special badges given them, as the relay last said (kept, so they show at once).
   int get souls => _soulsHeard ?? int.tryParse(_app?.choice('me_souls', '0') ?? '0') ?? 0;
@@ -2028,7 +2020,7 @@ class Me extends ChangeNotifier {
   List<String> get _gifted => _giftedHeard ?? [for (final p in (_app?.choice('me_packs', '') ?? '').split(',')) if (p.isNotEmpty) p];
   List<String>? _giftedHeard;
 
-  /// What this person has bought in the shop (lib/ui/shop_page.dart): `<kind>:<id>` each, as the relay last said.
+  /// What this person has bought in the shop (lib/ui/shop/shop_page.dart): `<kind>:<id>` each, as the relay last said.
   List<String> get owned => _ownedHeard ?? [for (final p in (_app?.choice('me_owned', '') ?? '').split(',')) if (p.isNotEmpty) p];
   List<String>? _ownedHeard;
 
@@ -2076,8 +2068,7 @@ class Me extends ChangeNotifier {
   String? get showcase => _showcaseHeard ?? (_app?.choice('me_showcase', '') ?? '').ifEmptyNull;
   String? _showcaseHeard;
 
-  /// Shows [badge] beside this person's name everywhere (one of [special]; '' for their highest), told to the relay
-  /// (Matt, 2026-11-20: "allow the user to choose one badge to showcase next to their names").
+  /// Shows [badge] beside this person's name everywhere (one of [special]; '' for their highest), told to the relay.
   Future<void> setShowcase(String badge) async {
     _showcaseHeard = badge;
     _app?.set('me_showcase', badge);
@@ -2097,9 +2088,7 @@ class Me extends ChangeNotifier {
     gifts.value = [...gifts.value, ...fresh];
   }
 
-  /// The gifts not yet shown, taken to be shown: the relay keeps them no longer (Matt, 2026-11-21: "notify a user when
-  /// they have recieved souls wiht a description for why ... next time they connect to the app (or immediatly if
-  /// they're connected in real time)").
+  /// The gifts not yet shown, taken to be shown: the relay keeps them no longer.
   List<SoulsGift> takeGifts() {
     final all = gifts.value;
     if (all.isEmpty) return const [];

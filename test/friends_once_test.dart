@@ -1,8 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 
-/// Friends shown once each (Matt, 2026-11-19: "my friends are duplicated I have two copies of all my friends on the
-/// app"): the same username under two ids is one friend in a list, the newest standing for them.
+/// Friends shown once each: the same username under two ids is one friend in a list, the newest standing for them.
 void main() {
   test('one per username, the newest of each, in the list\'s order, every id still kept', () {
     const kevinOld = Buddy(username: 'kevin', id: 'k1', key: 'a', name: 'Kevin', at: 1);

@@ -20,8 +20,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
-/// The automod (lib/automod/; Matt, 2026-12-11: "building in an Automod into our circles and the SDK to prevent hate
-/// speech, racism, bad usernames ... avoid flagging every message but it should be trusted to block most").
+/// The automod (lib/automod/).
 ///
 /// Its engine is the SDK's Dart one, copied (sdk dart/lib/src/automod.dart), and answers the SDK's shared
 /// cases (test/automod_vectors.json, a copy of sdk vectors/automod.json) as every Uplink library must; the

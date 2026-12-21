@@ -227,14 +227,11 @@ void main() {
     }
   });
 
-  // Matt, 2026-11-15: "Also use the same composer for telegram and if possible proxy the archive and delete messages
-  // too, if we can't actually delete telegram messages add them to a ignore or archive list".
   testWidgets('a chat slid is archived and pinned (in Uplink\'s own lists where the network keeps none); its page has the same composer, and a message is deleted', (tester) async {
     final sheet = await loadSheet(tester);
     telegram.listStore = AppState();
     await _shoot(tester, sheet, const ConversationsScreen(), '16-inbox-list-archive', dark: false);
-    // Slid left to Archive and let go, as a conversation of texts is (Matt, 2026-11-15: "Don't use a press and hold
-    // menu on telegram chats use the same slide solution normal messages use").
+    // Slid left to Archive and let go, as a conversation of texts is.
     final left = await tester.startGesture(tester.getCenter(find.text('Weekend crew')));
     await left.moveBy(const Offset(-30, 0));
     await left.moveBy(const Offset(-80, 0));
@@ -257,8 +254,7 @@ void main() {
     await tester.tap(find.text('Jo Park'));
     await settle(tester);
     expect(find.byType(ComposerBox), findsOneWidget);
-    // Laid out as a conversation of texts is (Matt, 2026-11-15: "The compose window should also use the exact same
-    // layout as messages"): + at its start, the microphone at its end while it is empty.
+    // Laid out as a conversation of texts is: + at its start, the microphone at its end while it is empty.
     expect(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Add an attachment'), findsOneWidget);
     expect(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Record a voice message'), findsOneWidget);
     // A picture is asked for as it is drawn; a file is its name and size.
@@ -279,7 +275,6 @@ void main() {
     expect(find.text('I know, how have you been?'), findsOneWidget);
   });
 
-  // Matt, 2026-11-15: "proxy telegram codes through to the codes tab as well".
   test('a sign-in code from Telegram\'s own account or a bot is a code; a friend\'s is not', () {
     final now = DateTime.now();
     InboxChat chat(String text, {bool service = true, bool mine = false}) => InboxChat(network: 'telegram', id: '1', title: 'Telegram', date: now, snippet: text, service: service, lastFromMe: mine);
@@ -289,7 +284,7 @@ void main() {
     expect(inboxCode(chat('Welcome to Telegram')), isNull);
   });
 
-  // A mouse can't slide a row: its other button has what the slides do (Matt, 2026-11-29: "Yes, right-click only").
+  // A mouse can't slide a row: its other button has what the slides do.
   // A finger held on the row still opens the chat, as he asked on 2026-11-15.
   testWidgets('a chat pressed with the mouse\'s other button has a menu that pins and archives it; held, it opens', (tester) async {
     final sheet = await loadSheet(tester);
@@ -319,8 +314,6 @@ void main() {
   });
 
   testWidgets('the filters sort Telegram\'s and Signal\'s chats as they sort texts: a kind hidden from Messages hides a chat of it too', (tester) async {
-    // Matt, 2026-11-16: "Filters should apply to all chats including telegram and signal make sure the filters are
-    // processing all chats".
     final sheet = await loadSheet(tester);
     final net = FakeNetwork('telegram', 'Telegram', [
       InboxChat(network: 'telegram', id: '10', title: 'Jo Park', date: now.subtract(const Duration(minutes: 2)), snippet: 'are you coming tonight?'),
@@ -348,8 +341,6 @@ void main() {
   });
 
   testWidgets('a sticker, sent or received, is drawn on its own with no bubble behind it; a photo caption also sits on the page', (tester) async {
-    // Matt, 2026-11-20: "stickers in telegram chat and others render inside chat bubbles instead of transparent
-    // backgrounds when sent and when recieved".
     final sheet = await loadSheet(tester);
     final dir = Directory.systemTemp.createTempSync('stickers');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -435,8 +426,6 @@ void main() {
     }
   });
 
-  // Matt, 2026-11-17: "move the connections to it's own sub setting, label it as such and put connecting to telegram etc
-  // all under that page so as to not crowd the main settings page there shuld be a sub section to pick and modify each".
   testWidgets('the networks are under Settings › Connections, each with a page of its own', (tester) async {
     final sections = inboxSettingsSections();
     expect(sections.map((s) => s.label), ['Connections', 'Telegram', 'Bluesky']);
@@ -462,8 +451,6 @@ void main() {
     }
   });
 
-  // Matt, 2026-11-16: "Show telegram and signal contacts when linked with icons to show which each is and filters, where
-  // contacts can be messages on multiple platforms as which you like to use when stating a conversation".
   testWidgets('contacts: Telegram\'s and Signal\'s with the phone\'s, one row a person with each place\'s mark, filters, and which way to write', (tester) async {
     final sheet = await loadSheet(tester);
     final phone = ListPhone(const [])
@@ -533,8 +520,6 @@ void main() {
     expect(phone.threads, ['+15551230005']);
   });
 
-  // Matt, 2026-11-16: "Tabbing out and into thr app doesnt clear the focus on the signal convo so the keyboard can't be
-  // toggled open".
   testWidgets('a chat\'s keyboard comes back on returning to the app, and on a press while the field has focus', (tester) async {
     final sheet = await loadSheet(tester);
     await _shoot(tester, sheet, InboxChatScreen(network: telegram, chatId: '10'), '16-inbox-chat-keys', dark: false);
@@ -568,8 +553,6 @@ void main() {
     expect(tester.testTextInput.isVisible, isTrue, reason: 'a press asks for the keyboard even with focus already there');
   });
 
-  // Matt, 2026-11-16: "I still can't mark telegram and signal messages as read with the read all even though they're
-  // marked as unread".
   testWidgets('Mark all read reads every unread chat, the ones a filter hides too, and in a network\'s own tab', (tester) async {
     final sheet = await loadSheet(tester);
     final signal = FakeNetwork('signal', 'Signal', [
@@ -588,7 +571,6 @@ void main() {
     expect(telegram.read, contains('10'));
   });
 
-  // Matt, 2026-11-16: "The mark read button should work for telegram and signal as well as standard messages".
   testWidgets('Mark all read counts and reads Telegram\'s and Signal\'s chats with the texts', (tester) async {
     final phone = ListPhone([
       ListPhone.conversation(1, '+15551230001', 'Sounds good, see you at 7!', name: 'Maya Chen', minutes: 4, unread: true),
@@ -626,7 +608,6 @@ void main() {
   });
 
   testWidgets('a link in a Signal or Telegram message is underlined, opens when pressed, and gets its card', (tester) async {
-    // Matt, 2026-11-16: "links are not expanding or clickable on telegram and signal chats".
     final opened = <String>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
       if (call.method == 'openLink') {
@@ -658,7 +639,6 @@ void main() {
     expect(opened.single, contains('example.com/menu'));
   });
 
-  // Matt, 2026-11-17: "clicking on a telegram or signal chat does not highlight it as selected in the sidebar".
   testWidgets('a Telegram chat opened beside the list is marked in it, as a conversation of texts is', (tester) async {
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1200, 800));

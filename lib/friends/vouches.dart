@@ -13,7 +13,7 @@ import '../net/crypto.dart';
 /// and the time in milliseconds, each on a line of its own. The account's key is in it, so a vouch for one key says
 /// nothing of another key that later takes the same username.
 ///
-/// A vouch is good for a year ([lasts]) from the time it was signed (Matt, 2026-11-23: "vouches expire after a year").
+/// A vouch is good for a year ([lasts]) from the time it was signed.
 /// The time is in what is signed and the year is fixed here, so nobody can make one last longer; Vouch for again
 /// renews it. An expired one is counted by nobody, carried to nobody, and dropped from what is kept. A taken-back word
 /// is kept as long as the vouch it took back could have lasted, and dropped after.

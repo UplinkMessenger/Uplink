@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes lib/ui/name_tag_emblems.g.dart from the emblems in tool/name_tags/emblems.py (the name tags' art: small flat
+"""Writes lib/ui/name_tags/name_tag_emblems.g.dart from the emblems in tool/name_tags/emblems.py (the name tags' art: small flat
 illustrations on a 64 grid, drawn as SVG). Each <path> becomes one layer: its path, its fill (a colour or a two-stop
 linear gradient over the path's bounds), its stroke, its opacity and its transform as a matrix.
 
@@ -13,7 +13,7 @@ sys.path.insert(0, HERE)
 import emblems  # noqa: E402
 
 ROOT = os.path.join(HERE, '..', '..')
-OUT = os.path.join(ROOT, 'lib', 'ui', 'name_tag_emblems.g.dart')
+OUT = os.path.join(ROOT, 'lib', 'ui', 'name_tags', 'name_tag_emblems.g.dart')
 
 
 def colour(hex_):

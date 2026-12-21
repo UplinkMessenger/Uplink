@@ -1,5 +1,5 @@
-/// What a holder of Stardust v2 signs to spend or send it (contracts/stardust/src/StardustV2.sol; Matt, 2026-12-09: "yes
-/// make it the only ledger", gas "Relay pays"): EIP-712 typed data under the token's own domain, `("Stardust", "2",
+/// What a holder of Stardust v2 signs to spend or send it (contracts/stardust/src/StardustV2.sol): EIP-712 typed data
+/// under the token's own domain, `("Stardust", "2",
 /// chainId, token)`, signed by the built-in wallet's key and handed to the relay, which alone submits it.
 ///
 /// - `Spend(address from,uint256 amount,bytes32 what,uint256 nonce,uint64 deadline)`: burns `amount` from `from` for

@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/ui/cosmetics_ui.dart';
-import 'package:ghost_messaging/ui/name_tags.dart';
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart';
 
 void main() {
   const id = 'crystal-valley';

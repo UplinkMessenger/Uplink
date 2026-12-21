@@ -13,8 +13,7 @@ import 'common.dart' show ButtonFeedback, MenuTarget, linkMenu, messageWhen;
 import 'skeleton.dart' show SkeletonPicture;
 import 'thread.dart' show LinkedText;
 
-/// An app's cards under its message ([InboxMessage.cards]; Matt, 2026-12-09: "get bot messages to show the detail cards
-/// under messages like updates I get from staging alerts in hellotrade"), each as Slack draws an attachment: the
+/// An app's cards under its message ([InboxMessage.cards]), each as Slack draws an attachment: the
 /// app's colour down its leading edge, then who, a title, the words, fields two to a row, a footer with its time, and
 /// buttons that open their address. Nothing on one answers back to the app; that is Slack's own to do.
 List<Widget> inboxCards(BuildContext context, InboxMessage m) => [

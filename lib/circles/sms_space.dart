@@ -1,5 +1,4 @@
-/// SMS spaces: a circle's texting space that people without the app are in by text (Matt, 2026-11-19: "a special space
-/// in the circle called a "SMS Space" to text members").
+/// SMS spaces: a circle's texting space that people without the app are in by text.
 ///
 /// **Whose phone.** One member's Android phone, the phone's texting app being this one, carries the space to the
 /// people who are in it by text: its "texter", named in the space's own entry of the circle's manifest
@@ -16,9 +15,8 @@
 ///
 /// The texter's app must be running for texts to go and come (it is kept connected to its circles' spaces).
 ///
-/// **Members with a number are in it by themselves** (Matt, 2026-11-19: "all users invited to a circle with phone
-/// numbers linked should get texts via the SMS channel in a circle and they should come back to that chat as well it
-/// shouldn't be a manual opt in"). The texter's phone asks each member's device that comes into the space (`sms?`,
+/// **Members with a number are in it by themselves**. The texter's phone asks each member's device that comes into
+/// the space (`sms?`,
 /// with a key made for this run); a device whose number is linked (Settings › Me › Number) answers with it, sealed to
 /// that key alone (`sms#`), so no other member, and not the relay, ever reads it. A device answers only the phone the
 /// circle names as the space's texter. Each is then texted as anyone added by hand is, and never their own messages.

@@ -6,8 +6,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/strangers.dart';
 
 
-/// Quiet hours and Unknown numbers (Matt, 2026-11-14: "let's add all of the additional ones to a plugins,
-/// some can be grouped into the same plugin").
+/// Quiet hours and Unknown numbers.
 void main() {
   test('Quiet hours: the hidden kinds are muted as they come, while chosen', () {
     final registry = PluginRegistry(const [KindsPlugin(), QuietPlugin()]);
@@ -28,7 +27,7 @@ void main() {
     for (final p in [QuietPlugin, StrangersPlugin]) {
       expect(shippedPlugins.where((s) => s.runtimeType == p), hasLength(1), reason: '$p ships');
     }
-    // Your day was unshipped (Matt, 2026-11-14: "remove the plugin that gives you the digest for now"), then deleted
+    // Your day was unshipped, then deleted
     // (2026-11-16: "Remove the your day plugin as well").
     expect(shippedPlugins.map((p) => p.id), isNot(contains('day')));
   });

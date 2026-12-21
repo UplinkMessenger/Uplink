@@ -4,7 +4,7 @@
 /// **Who is asked, and what they learn.** Those servers are Monad's own public ones. Each sees what was asked: a transfer's hash, or an address. Nothing is asked unless the
 /// Wallet plugin is added, and never from a browser.
 ///
-/// **Through the relay** (Matt, 2026-12-04: "Close the three leaks"): asked by the device itself, each server saw this
+/// **Through the relay**: asked by the device itself, each server saw this
 /// device's network address beside the wallet address or transfer it was asked about. Every question goes through the
 /// relay in use instead ([viaRelay]; relay/lib/chain_pass.dart), which passes it on with nothing of the device's, so
 /// the server sees the relay's address. A relay that passes none on (one from before, or hosted in an app) gives no

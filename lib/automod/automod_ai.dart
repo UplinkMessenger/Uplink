@@ -1,6 +1,4 @@
-// A local model's second look at what the automod held (Matt, 2026-12-11: "it should be able to use non LLM models
-// for quick flagging then review them with a local AI running on the admin panel (or on a relay later) but the base
-// moderation should be able to be good enough without the AI review").
+// A local model's second look at what the automod held.
 //
 // The automod stands on its own; this only advises. Its answer is one of [AutomodAiCall]'s, with a reason, shown beside
 // a held message in the review list. Where a space's rules say `act`, a moderator's device that has a model lets

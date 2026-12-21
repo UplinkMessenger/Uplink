@@ -1,7 +1,7 @@
 part of 'circles.dart';
 
 /// Circle relays offered to circles and granted by them (docs/CIRCLE_RELAYS.md, section 3, and its "Contracts between
-/// the stages"; Matt, 2026-12-06: "people within circles they're a part of can use to bolster the network").
+/// the stages").
 ///
 /// **The API, for the other stages.** One of these hangs off [Circles] ([Circles.relays]).
 ///
@@ -245,8 +245,8 @@ class CircleRelays extends ChangeNotifier {
   }
 
   /// A line in [c]'s system space where [relay] now stands otherwise than it did ([was]): offered, accepted, withdrawn
-  /// or declined, named by its host (Matt, 2026-12-06: "the offer isn't making it to the circle chat", then "And then
-  /// release"). A grant renewed, or an offer made again with new terms while it waits, says nothing new.
+  /// or declined, named by its host. A grant renewed, or an offer made again with new terms while it waits, says
+  /// nothing new.
   void _noteChange(Circle c, String relay, _RelayRecord r, CircleRelayStatus? was) {
     final o = r.offer;
     if (o == null) return;

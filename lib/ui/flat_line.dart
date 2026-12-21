@@ -1,10 +1,8 @@
 /// A message as a channel's line: everyone on the left, yourself too, a run's first message with the face, the name and
-/// the time over it, the words on the page with no bubble (Matt, 2026-11-18: "Id like the chats in circles to be more
-/// like discord or slack and keep the bubbles for dms and small groups").
+/// the time over it, the words on the page with no bubble.
 ///
 /// A circle's text space draws its chat so (lib/ui/hangout_screen.dart), and so does every group on another network
-/// (lib/ui/inbox_ui.dart; Matt, 2026-11-25: "For channels on slack and other groups please use the same chat UI without
-/// the bubbles we use with text channels on circles"): the one widget, [FlatLine], for both, so they cannot come to look
+/// (lib/ui/inbox_ui.dart): the one widget, [FlatLine], for both, so they cannot come to look
 /// apart. What is said in it (words, files, a poll, a sticker) is the chat's own to draw, as its `body`.
 ///
 /// Dial-Up draws neither: it writes every chat as a transcript (lib/ui/message_line.dart).
@@ -23,7 +21,7 @@ import 'skeleton.dart' show SkeletonPicture;
 import 'cosmetics_ui.dart' show NameEffectText;
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'dialup/parts.dart' show DialupFace;
-import 'name_tags.dart' show NameTag, nameplateStyle;
+import 'name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import 'plugin_note_card.dart' show NoteWords;
 import 'photo_stack.dart';
 import 'reaction_stickers.dart' show ReactionChips, ReactionLoaders;
@@ -77,8 +75,8 @@ class FlatLine extends StatelessWidget {
   /// The name effect its sender wears (lib/me/cosmetics.dart), drawn in the name's letters; none where empty.
   final String nameEffect;
 
-  /// The nameplate its sender wears (lib/ui/name_tags.dart), drawn behind the name in place of its name effect, as in
-  /// the members list (Matt, 2026-12-02: "The plate should also show in spaces chats"); none where empty or unknown.
+  /// The nameplate its sender wears (lib/ui/name_tags/name_tags.dart), drawn behind the name in place of its name effect, as in
+  /// the members list; none where empty or unknown.
   final String nameplate;
 
   /// A mark after the name, at a size that stands on the name's line.
@@ -97,8 +95,7 @@ class FlatLine extends StatelessWidget {
 
   /// Its reactions, as pills under what was said, as Discord and Slack show them ([ReactionChips]): pressed, yours goes
   /// on or off ([onReact], else the message's menu, [onMenu]); [onAddReaction] the pill with a plus. They were stickers
-  /// for a while (GMFB-91), and are pills again (Matt, 2026-12-03: "emoji reactions when not in DMs to be back in pill
-  /// shape").
+  /// for a while (GMFB-91), and are pills again.
   final List<({String emoji, int count, bool mine})> reactions;
   final Key? reactionsKey;
 
@@ -117,7 +114,7 @@ class FlatLine extends StatelessWidget {
   /// Whether two messages are too far apart in time to be of one run.
   static bool apart(DateTime a, DateTime b) => a.difference(b).abs() > pause;
 
-  // A little larger than it was at 2.25rem (Matt, 2026-12-03: "bump the size of profile pictures a bit in spaces").
+  // A little larger than it was at 2.25rem.
   static double faceSize(Tokens t) => t.lenOf(t.graphite ? '2rem' : '2.5rem');
 
   /// Where the words start, from the line's left edge.
@@ -143,11 +140,8 @@ class FlatLine extends StatelessWidget {
     final gutter = size + t.space(3);
     final maxWidth = math.min(MediaQuery.sizeOf(context).width - gutter - t.space(6), hasPhotos ? PhotoStack.maxAcross(context) : t.lenOf('34rem'));
     // A nameplate a little smaller than the name would be, with room round it for what it draws above and below its
-    // box, and its wings out in the gap by the face, short of the face itself (Matt, 2026-12-03: "shrink the nameplate
-    // just a bit and also add a bit more padding justify it to the left more so the wings can almost cut into the
-    // profile picture"; then, seeing 0.88 of the name's size in 0.13.2: "let's draw it a bit smaller still", and 0.8 in
-    // 0.13.3: "also make the nameplate in chat just a bit smaller"). The wings are at a plate's left in every script, by
-    // the face only where the face is at the left.
+    // box, and its wings out in the gap by the face, short of the face itself. The wings are at a plate's left in
+    // every script, by the face only where the face is at the left.
     final plated = first && nameplate.isNotEmpty && nameplateStyle(nameplate) != null;
     final roomy = plated && NameTag.standsOutOf(nameplate);
     // The light plates (a line under the name, brackets) at the name's own size, as other names in the chat are.
@@ -161,8 +155,7 @@ class FlatLine extends StatelessWidget {
       child: Container(
         // The bar on the side the face and the words are: the right where the app is drawn right to left.
         decoration: mentionsMe ? BoxDecoration(color: t.color('app-accent').withValues(alpha: 0.10), border: BorderDirectional(start: BorderSide(color: t.color('app-accent'), width: 3))) : null,
-        // The gap above a run's first message is outside the wash, so a mention's is as tight above as below (Matt,
-        // 2026-11-19: "the mention highlight has too much padding on the top").
+        // The gap above a run's first message is outside the wash, so a mention's is as tight above as below.
         margin: EdgeInsets.only(top: first && mentionsMe ? t.space(2) : 0),
         padding: mentionsMe
             ? EdgeInsetsDirectional.fromSTEB(t.space(1), first ? t.space(1) : 2, t.space(1), first ? t.space(1) : 2)
@@ -186,8 +179,7 @@ class FlatLine extends StatelessWidget {
                             ? FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: NameTag(name, key: const ValueKey('flat-line-plate'), id: nameplate, style: pageText(t, plateSize, weight: 'semibold')))
                             : NameEffectText(name, key: const ValueKey('flat-line-name'), id: nameEffect, style: pageText(t, authorSize, weight: 'semibold', color: nameInk ?? t.color('app-ink')))),
                       ),
-                      // A little larger than the 15 it was (Matt, 2026-12-03: "increase the size of the badges like team
-                      // uplink next to nametags"), its middle where it was against the name.
+                      // A little larger than the 15 it was, its middle where it was against the name.
                       if (badge != null) Baseline(baseline: 20, baselineType: TextBaseline.alphabetic, child: badge!(19)),
                       SizedBox(width: t.space(2)),
                       // Cut short rather than past the line's end where the pane is narrow (the members beside it).
@@ -273,8 +265,7 @@ class FlatQuote extends StatelessWidget {
 /// A quote's ground: a rounded fill with a bar [barWidth] wide down the side the words start from (the right where the
 /// app is drawn right to left), the bar clipped to the fill's corners. Drawn here rather than as a one-sided border
 /// with rounded corners, which Flutter paints as one rounded box cut out of another sharing three of its edges: the Mac
-/// app's renderer (Impeller) flashed the whole window white on a redraw while one was on the screen (Matt, 2026-12-05:
-/// "it seems to only start flashing after replying to a message then when replies are off the screen it stops").
+/// app's renderer (Impeller) flashed the whole window white on a redraw while one was on the screen.
 class QuoteGround extends StatelessWidget {
   const QuoteGround({super.key, required this.fill, required this.bar, required this.radius, required this.padding, required this.child, this.barWidth = 3, this.margin});
   final Color fill;
@@ -309,8 +300,7 @@ class _QuoteGroundPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)), Paint()..color = fill);
     // The bar as a shape of its own, its outer corners following the fill's, with no clip: clipping inside the painter
-    // still flashed the Mac's window white on every redraw after a reply (Matt, 2026-12-06: "if you reply to a message
-    // every message after flashes the screen at you").
+    // still flashed the Mac's window white on every redraw after a reply.
     final w = math.min(barWidth, size.width);
     final corner = Radius.elliptical(w, math.min(radius, size.height / 2));
     final strip = Rect.fromLTWH(rtl ? size.width - w : 0, 0, w, size.height);
@@ -324,8 +314,8 @@ class _QuoteGroundPainter extends CustomPainter {
   bool shouldRepaint(_QuoteGroundPainter old) => old.fill != fill || old.bar != bar || old.radius != radius || old.barWidth != barWidth || old.rtl != rtl;
 }
 
-/// "(edited)" after a message's words, small and faint, changed by its writer since (Matt, 2026-11-20: "I'd like to be
-/// able to edit messages sent in circles"). [onTap], where what it said before can be shown, makes it a press.
+/// "(edited)" after a message's words, small and faint, changed by its writer since. [onTap], where what it said
+/// before can be shown, makes it a press.
 /// After a message of this person's own the automod held as it went (lib/automod/): "(held for review)", as small as
 /// [editedMark].
 InlineSpan heldMark(TextStyle style, Color ink) =>

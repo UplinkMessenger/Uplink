@@ -12,4 +12,4 @@
 ## emoji.tsv (the emoji picker's list)
 
 Every emoji's name, keywords, skin tones and shortcodes, from emojibase-data (MIT, Copyright (c) 2017-2019 Miles
-Johnson): LICENSE-emojibase beside it. Made for Ghost Keyboard's emoji plugin and used here by lib/emoji_data.dart.
+Johnson): LICENSE-emojibase beside it. Made for Ghost Keyboard's emoji plugin and used here by lib/emoji/emoji_data.dart.

@@ -9,8 +9,8 @@ import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
 
 /// Usage events and a wallet's questions go through the relay in use, never straight to PostHog or a chain's servers,
-/// so those see the relay's address and not the device's (Matt, 2026-12-04: "Close the three leaks";
-/// lib/analytics/analytics.dart, lib/wallet/rpc.dart, relay/lib/usage_pass.dart and chain_pass.dart).
+/// so those see the relay's address and not the device's (lib/analytics/analytics.dart, lib/wallet/rpc.dart,
+/// relay/lib/usage_pass.dart and chain_pass.dart).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

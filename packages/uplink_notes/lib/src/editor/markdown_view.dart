@@ -25,7 +25,7 @@
 /// It says nothing to a screen reader and takes no taps, as the web's (`aria-hidden`, `pointer-events: none`), but
 /// for one: drawn at the page's own sizes with [MarkdownView.links], a tap on a link in it opens the link
 /// (media/links.dart `ReadLinks`), and every other press goes by it as before. A notebook's pages read straight
-/// through are drawn so (Matt, 2026-10-29: "Allow opening web links in the book view").
+/// through are drawn so.
 library;
 
 import 'package:flutter/rendering.dart';

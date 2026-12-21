@@ -8,8 +8,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// A server the person left out of Uplink (Matt, 2026-12-10: "allow picking and choosing which discord servers to sync
-// in uplink from the plugin settings page"): nothing of it is passed on, not even a message for them, and it is not
+// A server the person left out of Uplink: nothing of it is passed on, not even a message for them, and it is not
 // subscribed to; brought back in, it is subscribed to and heard again. It is still listed, to be brought back.
 func TestServersLeftOut(t *testing.T) {
 	h := setup(t)

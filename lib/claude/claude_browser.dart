@@ -1,7 +1,6 @@
-/// A browser for the Claude chat's tasks (Matt, 2026-12-10: "… in addition to being able to run headless browsers for
-/// taking screenshots (dont roll out a custom feature for the last just use claudes existing functionality through
-/// anthropics API)"): Anthropic's browser use tool (`browser_toolset_20260801`), whose member tools (navigate,
-/// screenshot, zoom, clicks, typing, read_page, find, tabs …) Claude calls by the API's own contract, and this runs, in
+/// A browser for the Claude chat's tasks: Anthropic's browser use tool (`browser_toolset_20260801`), whose member
+/// tools (navigate, screenshot, zoom, clicks, typing, read_page, find, tabs …) Claude calls by the API's own
+/// contract, and this runs, in
 /// a Chrome (or Chromium, Edge, Brave) started headless on this computer and driven over its DevTools protocol.
 ///
 /// - **One browser a task**, started at its first call with a fresh profile of its own (no cookies, no sign-ins of the

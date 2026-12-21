@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Cuts the effects' sprite sheets (docs/effect-sprites-prompt.md) into the sprites the app moves (lib/effects.dart).
+Cuts the effects' sprite sheets (docs/effects.md) into the sprites the app moves (lib/effects.dart).
 
 Matt, 2026-11-13: "the ghost messages assets are on the desktop, please wire them all and slice them up".
 
-    python3 tool/effect_sprites.py ~/Desktop/ghost_messages_assets      keeps the sheets in art/effects/, then cuts
-    python3 tool/effect_sprites.py                                      cuts the sheets already in art/effects/
+    python3 tool/effect_sprites.py ~/Desktop/ghost_messages_assets      keeps the sheets in tool/art/effects/, then cuts
+    python3 tool/effect_sprites.py                                      cuts the sheets already in tool/art/effects/
 
-A sheet is kept as a WebP that loses nothing of what is drawn (art/effects/balloons.webp), with the remover's halo
+A sheet is kept as a WebP that loses nothing of what is drawn (tool/art/effects/balloons.webp), with the remover's halo
 already cleared: that halo is two thirds of a sheet's weight as a PNG, and it is the first thing cut away here anyway.
 
 A sheet is a square picture, named for its effect (balloons.png), of about twelve separate sprites on a clear
@@ -27,7 +27,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SHEETS = os.path.join(ROOT, 'art', 'effects')
+SHEETS = os.path.join(ROOT, 'tool', 'art', 'effects')
 OUT = os.path.join(ROOT, 'assets', 'effects')
 LOOK = os.path.join(ROOT, 'build', 'effect-sprites')
 CELL = 4            # the sheet is looked over at a quarter of its size
@@ -135,7 +135,7 @@ def sheet_path(name):
 
 
 def keep(source):
-    """Keeps the sheet at [source] in art/effects/: every pixel as drawn, less the halo, in a file a quarter the size."""
+    """Keeps the sheet at [source] in tool/art/effects/: every pixel as drawn, less the halo, in a file a quarter the size."""
     name = os.path.splitext(os.path.basename(source))[0]
     px = np.array(Image.open(source).convert('RGBA'))
     px[px[..., 3] < CLEAR] = 0

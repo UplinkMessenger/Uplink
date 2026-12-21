@@ -5,7 +5,6 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../desktop/ui/desk_title_bar.dart' show DeskTitleBar;
 import '../kit/settings_type.dart';
 import '../sms.dart';
@@ -14,9 +13,9 @@ import 'window_chrome.dart' show MacChrome;
 import '../l10n/words.dart';
 
 /// What the update card and banner say, or null where there is nothing to say: no newer version, one being looked for,
-/// or one the app is fetching by itself (Matt, 2026-12-01: "download the update automatically so the banner just says
-/// relaunch now"): where automatic updates are on and this copy can put the update in place, nothing shows until it is
-/// down, and then "Uplink 0.12.86 is ready" with Relaunch now. "Is out", with Update now, is for a copy that won't
+/// or one the app is fetching by itself: where automatic updates are on and this copy can put the update in place,
+/// nothing shows until it is down, and then "Uplink 0.12.86 is ready" with Relaunch now. "Is out", with Update now,
+/// is for a copy that won't
 /// fetch it by itself (automatic updates off, or a copy that can't replace itself). [short] leaves the app's name out,
 /// for a column too narrow for it.
 String? updateWords(UpdateState u, {bool short = false}) {
@@ -79,9 +78,8 @@ class UpdateNotice extends ChangeNotifier {
 /// The indigo to violet to pink the update is drawn in: the one thing on the page that is not the page's own colours.
 const updateGradient = LinearGradient(begin: AlignmentDirectional.centerStart, end: AlignmentDirectional.centerEnd, colors: [Color(0xFF4F5BD5), Color(0xFF8B5CF6), Color(0xFFEC4899)]);
 
-/// At the top of the list of conversations, above its title and search, while a newer Uplink is waiting
-/// (Matt, 2026-11-14: "move the update banner on desktop and mobile to show at the top of the sidebar above where it
-/// says messages and has the search bar"): what version, Update now, and a cross. It is part of the list's column, so
+/// At the top of the list of conversations, above its title and search, while a newer Uplink is waiting: what
+/// version, Update now, and a cross. It is part of the list's column, so
 /// it pushes the title down rather than lying over anything, and where the list stands beside a pane (a
 /// folding phone opened out) it is as wide as the list. Not on a computer, whose window says it across its top
 /// ([UpdateUnder]). It used to hang over every page's content under its header.
@@ -202,8 +200,7 @@ class UpdateWatch extends NavigatorObserver {
 }
 
 /// A computer's window under its title bar: [child], and while there is an update to tell of, a banner over it across
-/// the whole window, the rail, the list and the page alike (Matt, 2026-12-18: "make the "update available" banner span
-/// the whole top of the app not just the sidebar"): the card's gradient and sparkles, what version and where it
+/// the whole window, the rail, the list and the page alike: the card's gradient and sparkles, what version and where it
 /// stands, Relaunch now once it is in place (Update now before), and a cross that puts it away for that version. It
 /// moves what is under it down, whichever page is open, and is the one place in the window that says it.
 class UpdateUnder extends StatefulWidget {

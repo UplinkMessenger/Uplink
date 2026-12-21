@@ -4,8 +4,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/files/file_kinds.dart';
-import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
@@ -14,8 +12,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// A circle's members (Matt, 2026-11-18: "I still don't see memebers i added in the members list on mobile even though
-/// they are posting files"): whoever added a file is one, and everyone once seen stays one after they have gone.
+/// A circle's members: whoever added a file is one, and everyone once seen stays one after they have gone.
 void main() {
   test('someone who only added a file is a member, and is still one when the file list is not at hand', () {
     final dir = Directory.systemTemp.createTempSync('ghost-circle-people');

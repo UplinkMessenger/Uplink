@@ -1,6 +1,5 @@
-/// A message's reactions as stickers slapped on its bubble (Matt, 2026-11-17: "Make reactions pin at randomish places
-/// slightly askue so multiple reactions look like stickers plastered on and around the message without overlapping
-/// text much"): each reaction its own emoji, tilted a little and set along the bubble's lower edge and its
+/// A message's reactions as stickers slapped on its bubble: each reaction its own emoji, tilted a little and set
+/// along the bubble's lower edge and its
 /// lower corners, half on the bubble and half off, so the words above stay clear. Where each goes and how far it leans
 /// comes from the message and the emoji, so a sticker stays where it landed however often the list is drawn.
 library;
@@ -15,7 +14,6 @@ import 'interaction_motion.dart';
 import 'chat_rows.dart' show SendBubble;
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/message_menu.dart';
 import '../kit/settings_type.dart' show pageText;
@@ -69,9 +67,8 @@ class ReactionStickers extends StatelessWidget {
     if (kinds.isEmpty) return bubble;
     final t = context.tokens;
     final total = kinds.fold<int>(0, (n, k) => n + k.count);
-    // One sticker for each reaction, not one a kind with a number (Matt, 2026-11-17: "show multiple reactions as
-    // multiple emoji's pinned on and around the message"): two hearts from two people are two hearts. Eight at most;
-    // the last of those says how many more there are.
+    // One sticker for each reaction, not one a kind with a number: two hearts from two people are two hearts. Eight
+    // at most; the last of those says how many more there are.
     const most = 8;
     // Taken a kind at a time so every kind shows before any is shown twice.
     final order = <String>[];
@@ -154,8 +151,7 @@ class _Sticker extends StatelessWidget {
 }
 
 /// The emoji to react with in a row, each a round to press, those already given ([mine]) ringed: over a message's menu
-/// where there is no room to put the reactions beside the message (a space's chat; Matt, 2026-11-20: "add reactions
-/// after done to spaces and circles").
+/// where there is no room to put the reactions beside the message (a space's chat).
 class ReactionPickRow extends MessageReactions {
   const ReactionPickRow({super.key, required super.emojis, required super.mine, required super.onPick, super.onMore});
 
@@ -218,9 +214,7 @@ class ReactionPickRow extends MessageReactions {
 
 /// A message's reactions as small pills under it, each its emoji and how many gave it, this person's ringed: pressed,
 /// this person's is put on or taken off ([onToggle]). How a circle's channel shows them, as Discord and Slack do; back
-/// from stickers outside a conversation with one person, a little roomier, with larger emoji (Matt, 2026-12-03: "emoji
-/// reactions when not in DMs to be back in pill shape and make the pills have a bit more padding than before and
-/// slightly larger emoji").
+/// from stickers outside a conversation with one person, a little roomier, with larger emoji.
 class ReactionChips extends StatelessWidget {
   const ReactionChips({super.key, required this.kinds, required this.onToggle, this.onAdd, this.who = const {}, this.loadWho = const {}});
   final List<({String emoji, int count, bool mine})> kinds;
@@ -297,8 +291,8 @@ class ReactionChips extends StatelessWidget {
   }
 }
 
-/// Who reacted, over [child] once the pointer has rested on it for [wait] (Matt, 2026-12-02: "hovering reactions for a
-/// half second should open a popover that shows who reacted"): each emoji in [who] and the names of those who gave it,
+/// Who reacted, over [child] once the pointer has rested on it for [wait]: each emoji in [who] and the names of those
+/// who gave it,
 /// "You" among them where it's yours. Gone as the pointer leaves. A pointer's alone: a touch presses the reaction as
 /// before. Nothing where no names are known.
 class ReactionWhoHover extends StatefulWidget {

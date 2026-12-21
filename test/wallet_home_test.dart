@@ -14,8 +14,7 @@ import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 import 'support/wallet_harness.dart';
 
-/// The wallet's own page from the rail (lib/ui/wallet/wallet_home.dart; Matt, 2026-12-10: "add a wallet icon in the
-/// sidebar to open the wallet ... make it a full screen experience with a sidebar and main content area"): its
+/// The wallet's own page from the rail (lib/ui/wallet/wallet_home.dart): its
 /// sidebar of places on a computer, chips on a phone, the numbers large and grouped, and each place's way in and out.
 const _words = 'test test test test test test test test test test test junk';
 const _address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';

@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
 import '../art/app_icon.dart';
-import '../art/lucide_more.dart';
 import '../plugins/ui.dart';
 import 'me.dart' show NetworkMark;
 import 'nav_bar.dart' show HoverTip;

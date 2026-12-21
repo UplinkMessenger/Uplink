@@ -1,7 +1,6 @@
 // A network's page under Settings › Connections while what it runs on is being fetched for this computer
 // (lib/inbox/helper_store.dart): how far along the download is, and a way to ask again where it failed.
 //
-// Matt, 2026-12-11: "go ahead and break out plugins and integrations as well and make them download into the app".
 import 'dart:async';
 import 'dart:io';
 

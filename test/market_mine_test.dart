@@ -18,10 +18,9 @@ import 'package:ghost_messaging/ui/market/submit_screen.dart';
 import 'support/list_harness.dart';
 import 'support/market_fakes.dart';
 
-/// Settings › Plugins › My submissions (lib/ui/market/my_submissions.dart; Matt, 2026-11-20: "I would like users to be able to
-/// develop and submit their own plugins to our plugin marketplace and I'd like to be able to verify them for the store
-/// through a review process", and "a listing process"): each status in words, the notes and a plugin's note, a blocked
-/// account, withdrawing, taking a plugin off the Marketplace and listing it again, a new version from an approved one,
+/// Settings › Plugins › My submissions (lib/ui/market/my_submissions.dart): each status in words, the notes and a
+/// plugin's note, a blocked account, withdrawing, taking a plugin off the Marketplace and listing it again, a new
+/// version from an approved one,
 /// and the toasts a developer hears without opening it, each change once.
 Finder _key(String k) => find.byKey(ValueKey(k));
 

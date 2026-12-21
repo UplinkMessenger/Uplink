@@ -10,8 +10,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../circles/circles.dart';
 import '../../circles/invite_word.dart';
 import '../../desktop/ui/qr.dart';
@@ -34,8 +32,7 @@ String circleInviteLink(Circle c) => c.inviteWord == null ? c.link : inviteWordL
 
 /// Raises the invite drawer for [c] over everything: the one a space has (lib/ui/invite_people.dart), friends sent the
 /// circle in the app, contacts texted its link with a copy waiting on the relay, the link and its QR code. Circles
-/// and spaces invite the same way (Matt, 2026-11-17: "when adding people to the space we should have a suggested list
-/// of our contacts to add"). [send], [compose] and [buddies] are for a test; the app's own otherwise.
+/// and spaces invite the same way. [send], [compose] and [buddies] are for a test; the app's own otherwise.
 Future<void> showCircleInvite(
   BuildContext context,
   Circle c, {

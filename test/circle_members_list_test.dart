@@ -14,7 +14,7 @@ import 'package:ghost_messaging/ui/hangout_screen.dart' show SpacePicture;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar;
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show CirclePerson, circleAdminInk, circleHueInk;
-import 'package:ghost_messaging/ui/name_tags.dart' show GalaxyFrame, GalaxyWings, NameTag, galaxyId, galaxyTop;
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart' show GalaxyFrame, GalaxyWings, NameTag, galaxyId, galaxyTop;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart' show VoiceMember, VoiceSession;
@@ -95,7 +95,6 @@ void main() {
     expect(groups.map((g) => g.people.single.id), ['a', 'b', 'c']);
   });
 
-  // Matt, 2026-12-18: "if users have multiple roles, their color should match the highest role they have".
   testWidgets('a name is in its highest role\'s colour, as the heading it is under', (tester) async {
     final h = await SpaceHarness.load(tester);
     final owner = NetKeys.generate(), me = NetKeys.generate();
@@ -275,9 +274,8 @@ void main() {
     expect(find.byKey(const ValueKey('circle-member-owner')), findsOneWidget);
     expect(find.text('Playing Hades II'), findsOneWidget);
     expect(find.byKey(const ValueKey('circle-member-dot-a1')), findsOneWidget);
-    // A little under the share anyone's face wears it (Matt, 2026-12-06: "make them a bit smaller than standard in the
-    // member list"), and away a grey disc with no grey outline (2026-12-05: "remove the border from the offline
-    // indicator circle").
+    // A little under the share anyone's face wears it, and away a grey disc with no grey outline (2026-12-05: "remove
+    // the border from the offline indicator circle").
     final face = tester.getSize(find.byType(CircleMemberFace).first).width;
     expect(tester.getSize(find.byKey(const ValueKey('circle-member-dot-a1'))), Size.square(Avatar.dotInListOn(face)));
     expect(Avatar.dotInListOn(face), lessThan(Avatar.dotOn(face)));
@@ -401,7 +399,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // Matt, 2026-12-04: "on some nameplates they're comically large please unify them all to be small". A plate with
+  // A plate with
   // nothing round it (brackets, a line under the name) was blown up to fill the whole line, twice a plain name's size.
   testWidgets('a plate is only ever made smaller to fit its line, never larger than a name alone', (tester) async {
     final h = await SpaceHarness.load(tester);

@@ -7,8 +7,7 @@ import 'sms.dart';
 /// The conversations the list shows, as they are read from wherever this device keeps them (the phone's own store, the
 /// phone a computer is paired with, an account's own chats): [items], the newest first, and how the reading stands.
 ///
-/// Matt, 2026-11-26: "Please go through and rework how we load chats into the sidebar and sort them to clean things
-/// up right now they don't always show the last message". The reading was the list's own, among its drawing
+/// The reading was the list's own, among its drawing
 /// (lib/ui/conversations.dart). Here it is one thing, with one rule: **a conversation's row is the newest reading of
 /// it, and a reading never puts an older copy over a newer one**.
 ///
@@ -97,8 +96,7 @@ class ConversationFeed extends ChangeNotifier {
   /// Whether [id] is among the conversations held.
   bool has(int id) => _items?.any((c) => c.id == id) ?? false;
 
-  /// Reads the conversations, the newest first (Matt, 2026-11-13: "Users with a ton of messages stored on their phone
-  /// are taking forever to load, see if we can load by most recent first so that things are faster").
+  /// Reads the conversations, the newest first.
   Future<void> load() async {
     final read = ++_reads;
     _reading = true;

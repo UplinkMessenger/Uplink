@@ -1,4 +1,4 @@
-/// What the app in a web page asks of the browser it is in (lib/web/main.dart; Matt: "the full web client"):
+/// What the app in a web page asks of the browser it is in (lib/web/main.dart):
 /// somewhere to keep things, being the only tab of itself, a link opened beside it, and starting again. The browser's
 /// own answers are in browser_web.dart, the one file here that speaks to JavaScript; anywhere else there is no
 /// browser to ask (browser_none.dart), and a test stands [MemoryBrowser] in.

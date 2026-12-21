@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="msvalidate.01" content="2A10BDF4A7D1DCC29A014D3A65024262">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uplink Messenger | Private group chat, voice and video</title>
+<meta name="description" content="Uplink is a free, open-source messenger for encrypted chats and calls with friends. Use it on Android, Mac, Windows, Linux or the web.">
+<link rel="canonical" href="https://uplinkmessenger.com/">
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#040406">
+<meta property="og:title" content="Uplink Messenger | Private group chat, voice and video">
+<meta property="og:site_name" content="Uplink">
+<meta property="og:description" content="Uplink is a free, open-source messenger for encrypted chats and calls with friends. Use it on Android, Mac, Windows, Linux or the web.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://uplinkmessenger.com/">
+<meta property="og:image" content="https://uplinkmessenger.com/art/orbit/home.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Uplink Messenger | Private group chat, voice and video">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://uplinkmessenger.com/art/orbit/home.jpg">
+<meta name="twitter:image:alt" content="Uplink Messenger | Private group chat, voice and video">
+<meta name="twitter:title" content="Uplink Messenger | Private group chat, voice and video">
+<meta name="twitter:description" content="Uplink is a free, open-source messenger for encrypted chats and calls with friends. Use it on Android, Mac, Windows, Linux or the web.">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://uplinkmessenger.com/#org","name":"Satellite.im","url":"https://uplinkmessenger.com/","logo":"https://uplinkmessenger.com/icon.png","founder":{"@type":"Person","name":"Matt Wisniewski"},"sameAs":["https://x.com/UplinkMessenger","https://github.com/UplinkMessenger","https://satellite.im/"]},{"@type":"WebSite","@id":"https://uplinkmessenger.com/#website","name":"Uplink","url":"https://uplinkmessenger.com/","inLanguage":"en","publisher":{"@id":"https://uplinkmessenger.com/#org"}},{"@type":"SoftwareApplication","@id":"https://uplinkmessenger.com/#app","name":"Uplink","url":"https://uplinkmessenger.com/","description":"A free, open-source messenger for private text, voice and video. Chats and calls with friends are encrypted on the device, with voice at up to 510 kb/s stereo, video up to 4K and files sent whole, on Android phones and Mac, Windows and Linux computers.","applicationCategory":"CommunicationApplication","operatingSystem":"Android, macOS, Windows, Linux, Web browser","softwareVersion":"0.13.57","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"isAccessibleForFree":true,"license":"https://opensource.org/license/mit","downloadUrl":"https://uplinkmessenger.com/download/","image":"https://uplinkmessenger.com/art/orbit/home.jpg","screenshot":"https://uplinkmessenger.com/design/inside/desktop-spaces.webp","author":{"@id":"https://uplinkmessenger.com/#org"},"publisher":{"@id":"https://uplinkmessenger.com/#org"}}]}</script>
+<!-- Inline Lucide icons (ISC) and Saira typeface (OFL). -->
+<script>
+  // The theme before anything is drawn: dark unless this visitor chose light (the toggle in the bar).
+  // A link ending #light shows the light page without changing what this visitor chose.
+  try { if (location.hash === '#light' || localStorage.getItem('theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (_) {}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,600;0,700;1,700;1,800;1,900&amp;display=swap">
+<link rel="stylesheet" href="/uplink.css">
+<!-- The app's screens are drawn in HTML by the mock kit (apps/website/public/mock): mock.css/js, then each section's own. -->
+<link rel="stylesheet" href="/mock/mock.css">
+<link rel="stylesheet" href="/mock/hero.css">
+<link rel="stylesheet" href="/mock/hero3d.css">
+<link rel="stylesheet" href="/mock/h3-plugins.css">
+<link rel="stylesheet" href="/mock/h3-space.css">
+<link rel="stylesheet" href="/mock/features.css">
+<link rel="stylesheet" href="/mock/calls3d.css">
+<link rel="stylesheet" href="/mock/pair3d.css">
+<link rel="stylesheet" href="/mock/community3d.css">
+<link rel="stylesheet" href="/mock/inbox.css">
+<link rel="stylesheet" href="/mock/blends.css">
+<script src="/mock/mock.js" defer></script>
+<script src="/mock/hero.js" defer></script>
+<script src="/mock/features.js" defer></script>
+<script src="/mock/inbox.js" defer></script>
+<script src="/mock/blends.js" defer></script>
+<script src="/news.js" defer></script>
+<link rel="stylesheet" href="/site.css?mxjlfu09">
+<link rel="stylesheet" href="/pages.css?mxjlfu09">
+</head>
+<script src="/pages.js?mxjlfu09" defer></script>
+</head>
+<body class="pv v12 pg-home">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-msg" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+    <symbol id="i-msgs" viewBox="0 0 24 24"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></symbol>
+    <symbol id="i-check2" viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+    <symbol id="i-userx" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5"/><path d="m22 8-5 5"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-coins" viewBox="0 0 24 24"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+    <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol>
+    <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
+    <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-foldersync" viewBox="0 0 24 24"><path d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v.5"/><path d="M12 10v4h4"/><path d="m12 14 1.535-1.605a5 5 0 0 1 8 1.5"/><path d="M22 22v-4h-4"/><path d="m22 18-1.535 1.605a5 5 0 0 1-8-1.5"/></symbol>
+    <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="i-funnel" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></symbol>
+    <symbol id="i-captions" viewBox="0 0 24 24"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4"/><path d="M15 15h2"/><path d="M7 11h2"/><path d="M13 11h4"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  </defs>
+</svg>
+
+
+
+<header class="u-bar pv-bar">
+  <div class="u-wrap">
+    <a class="u-brand" href="/"><img src="/art/uplink-logo.webp" width="1200" height="918" alt="Uplink"></a>
+    <nav class="u-nav pv-mega" aria-label="Sections">
+      <div class="pv-mega-g"><button type="button" aria-expanded="false">Product<svg class="u-i"><use href="#i-chev"/></svg></button>
+        <div class="pv-mega-p"><a href="/calls/">Voice and video</a><a href="/inbox/">One inbox</a><a href="/desktop/">Desktop</a><a href="/security/">Security</a><a href="/audit/">Security audit</a></div>
+      </div>
+      <div class="pv-mega-g"><button type="button" aria-expanded="false">Developers<svg class="u-i"><use href="#i-chev"/></svg></button>
+        <div class="pv-mega-p"><a href="/docs/">Docs</a><a href="/docs/sdk/">SDK</a><a href="/docs/sdk/web/">Website chat widget</a><a href="/docs/sdk/dashboard/">Create a chat room</a><a href="https://satellite.im/app/admin/">Open Uplink Admin</a><a href="/docs/uplink-admin/#download">Admin downloads</a><a href="/docs/under_the_hood/">Under the hood</a><a href="/docs/host-relay/">Host a relay</a><a href="https://github.com/UplinkMessenger" target="_blank" rel="noopener">GitHub</a></div>
+      </div>
+      <div class="pv-mega-g"><button type="button" aria-expanded="false">Company<svg class="u-i"><use href="#i-chev"/></svg></button>
+        <div class="pv-mega-p"><a href="/relays/">Relays</a><a href="/partners/">Partners</a></div>
+      </div>
+      <div class="pv-mega-g"><button type="button" aria-expanded="false">Provenance<svg class="u-i"><use href="#i-chev"/></svg></button>
+        <div class="pv-mega-p"><a href="/provenance/">Reorg</a><a href="/provenance/#seed">Previous seed round</a><a href="/provenance/audits/">Audit reports</a><a href="/provenance/contracts/">Contracts</a></div>
+      </div></nav>
+    <button class="u-icon-btn u-push" id="mode" type="button" aria-label="Switch to light mode"><svg class="u-i moon"><use href="#i-moon"/></svg><svg class="u-i sun"><use href="#i-sun"/></svg></button>
+    <a class="u-btn u-btn--solid u-btn--sm" href="/download/"><span>Get Uplink</span></a>
+    <button class="u-icon-btn pv-burger" type="button" aria-label="Menu" aria-controls="pv-drawer" aria-expanded="false"><svg class="u-i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </div>
+  <div class="pv-drawer" id="pv-drawer" hidden><div class="u-wrap"><a href="/calls/"><span class="ek-num">01</span>Voice and video</a><a href="/inbox/"><span class="ek-num">02</span>One inbox</a><a href="/desktop/"><span class="ek-num">03</span>Desktop</a><a href="/security/"><span class="ek-num">04</span>Security</a><a href="/audit/"><span class="ek-num">✓</span>Security audit</a><a href="/docs/sdk/web/"><span class="ek-num">&lt;/&gt;</span>Website chat widget</a><a href="/docs/sdk/dashboard/"><span class="ek-num">&lt;/&gt;</span>Create a chat room</a><a href="https://satellite.im/app/admin/"><span class="ek-num">&lt;/&gt;</span>Open Uplink Admin</a><a href="/docs/uplink-admin/#download"><span class="ek-num">&lt;/&gt;</span>Admin downloads</a><a href="/relays/"><span class="ek-num">05</span>Relays</a><a href="/partners/"><span class="ek-num">06</span>Partners</a><a href="/provenance/"><span class="ek-num">07</span>Reorg</a><a href="/provenance/#seed"><span class="ek-num">$</span>Previous seed round</a><a href="/provenance/audits/"><span class="ek-num">08</span>Audit reports</a><a href="/provenance/contracts/"><span class="ek-num">09</span>Contracts</a><a href="/download/"><span class="ek-num">↓</span>Download</a><a href="/docs/"><span class="ek-num">&lt;/&gt;</span>Docs</a><a href="/docs/sdk/"><span class="ek-num">&lt;/&gt;</span>SDK</a><a href="/docs/under_the_hood/"><span class="ek-num">&lt;/&gt;</span>Under the hood</a><a href="/docs/host-relay/"><span class="ek-num">&lt;/&gt;</span>Host a relay</a><a href="https://github.com/UplinkMessenger"><span class="ek-num">&lt;/&gt;</span>GitHub</a></div></div>
+  <nav class="pv-tick" aria-label="More from Uplink"><div class="pv-tick-track"><div class="pv-tick-run"><a href="/docs/"><svg class="u-i"><use href="#i-book"/></svg><b>Docs and help</b><small>How everything works</small></a><a href="/docs/the_book/"><svg class="u-i"><use href="#i-book"/></svg><b>The book</b><small>Uplink: The Complete Guide</small></a><a href="/docs/under_the_hood/"><svg class="u-i"><use href="#i-code"/></svg><b>Under the hood</b><small>The technical book</small></a><a href="/docs/sdk/"><svg class="u-i"><use href="#i-code"/></svg><b>SDK</b><small>Put Uplink’s chat in your app</small></a><a href="/docs/host-relay/#download"><svg class="u-i"><use href="#i-cloud"/></svg><b>Uplink Relay</b><small>Host one for your circles</small></a><a href="/uplink-keys.zip" download><svg class="u-i"><use href="#i-puzzle"/></svg><b>Chrome extension</b><small>Link your chat networks once</small></a></div><div class="pv-tick-run" aria-hidden="true"><a href="/docs/" tabindex="-1"><svg class="u-i"><use href="#i-book"/></svg><b>Docs and help</b><small>How everything works</small></a><a href="/docs/the_book/" tabindex="-1"><svg class="u-i"><use href="#i-book"/></svg><b>The book</b><small>Uplink: The Complete Guide</small></a><a href="/docs/under_the_hood/" tabindex="-1"><svg class="u-i"><use href="#i-code"/></svg><b>Under the hood</b><small>The technical book</small></a><a href="/docs/sdk/" tabindex="-1"><svg class="u-i"><use href="#i-code"/></svg><b>SDK</b><small>Put Uplink’s chat in your app</small></a><a href="/docs/host-relay/#download" tabindex="-1"><svg class="u-i"><use href="#i-cloud"/></svg><b>Uplink Relay</b><small>Host one for your circles</small></a><a href="/uplink-keys.zip" download tabindex="-1"><svg class="u-i"><use href="#i-puzzle"/></svg><b>Chrome extension</b><small>Link your chat networks once</small></a></div></div></nav>
+</header>
+
+<main>
+<div class="hero u-night u-stars" id="top">
+  <div class="u-slot u-slot--bg u-night"><img class="u-slot-img" src="/art/space/hero.webp" alt="" fetchpriority="high" onerror="this.remove()"></div>
+  <i class="u-needle u-needle--glow" aria-hidden="true"></i>
+  <div class="u-wrap">
+    <div>
+      <span class="u-tag"><b id="now">0.12.59</b><span>Private by design</span></span>
+      <h1 class="u-h1"><span>Private text,</span> voice and video. <em>In full quality.</em></h1>
+      <p class="u-lede">Chats and calls with friends are sealed on your device before they leave it, so our server passes them along and can't read them. Voice at up to 510 kb/s stereo, video up to 4K, and files sent whole, gigabytes at a time. On your phone and your computer.</p>
+      <div class="getit" data-getit>
+        <a class="dl main u-btn u-btn--solid getit-main" href="/app/"><span class="getit-face"><svg class="u-i"><use href="#i-down"/></svg><span><b class="getit-name">Get Uplink</b><small class="getit-ver">Free, straight from us</small></span></span></a>
+        <button class="u-btn u-btn--solid getit-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Other downloads"><span><svg class="u-i"><use href="#i-chev"/></svg></span></button>
+        <div class="getit-menu u-sticker" role="menu" hidden>
+          <a class="getit-item" role="menuitem" href="/uplink.apk" data-feed="apk" data-os="android"><svg class="u-i"><use href="#i-phone"/></svg><span>Android<small  data-version="apk"></small></span></a>
+          <a class="getit-item" role="menuitem" href="/uplink-mac.dmg" data-feed="mac" data-os="mac" hidden><svg class="u-i"><use href="#i-laptop"/></svg><span>Mac<small data-version="mac"></small></span></a>
+          <a class="getit-item" role="menuitem" href="/uplink-setup.exe" data-feed="windows" data-os="windows" hidden><svg class="u-i"><use href="#i-monitor"/></svg><span>Windows<small data-version="windows"></small></span></a>
+          <a class="getit-item" role="menuitem" href="/uplink-linux.deb" data-feed="linux" data-os="linux" hidden><svg class="u-i"><use href="#i-monitor"/></svg><span>Linux · Ubuntu, Debian<small data-version="linux"></small></span></a>
+          <span data-feed="linux" hidden><a class="getit-item" role="menuitem" href="/uplink-linux-x64.tar.gz" data-feed="linux-tar"><svg class="u-i"><use href="#i-monitor"/></svg><span>Linux · any, as .tar.gz<small>Unpack it and run the program in its folder</small></span></a></span>
+          <a class="getit-item" role="menuitem" href="/app/" target="_blank" rel="noopener" data-os="web"><svg class="u-i"><use href="#i-globe"/></svg><span>Open in browser<small>No download, nothing to install</small></span></a>
+        </div>
+      </div>
+      <a class="embed-link" href="/docs/sdk/web/"><svg class="u-i" aria-hidden="true"><use href="#i-code"/></svg>Add this live chat to your website <span aria-hidden="true">→</span></a>
+      <p class="note"><span><svg class="u-i"><use href="#i-lock"/></svg>End-to-end encrypted</span><span><svg class="u-i"><use href="#i-user"/></svg>No account needed</span><span><svg class="u-i"><use href="#i-code"/></svg>Open source</span></p>
+    </div>
+
+    <div class="stage stage--chat" id="stage" data-nosnippet>
+      <!-- The Duo, standing still and skewed, with a real chat on its outer screen. The phone is apps/website/public/hero3d.js held at
+           one pose (data-pose; apps/website/src/hero3d/main.js); the chat is the SDK's own element, /sdk/uplink-chat.js,
+           laid on the screen as the app's views were. The folding phone lifted apart is on /inbox/ now. -->
+      <div class="hero-fit" aria-hidden="true"><div class="hero-rings"><i></i><i></i><i></i></div></div>
+      <div class="h3" id="h3" data-pose="fold=0,tilt=16,yaw=0,spin=0,zoom=1">
+        <canvas class="h3-gl" aria-hidden="true"></canvas>
+        <div class="h3-space"><div class="h3-cam">
+          <div class="gm h3-screen" data-screen="cover">
+            <div class="h3-paper"></div>
+            <div class="gm h3-pane hero-chat" data-screen="cover" data-view="chat">
+              <div class="hc" id="hero-chat" data-circle="Alpha Testers" data-space="https://satellite.im/join/#a4c78831738878ff728727f0c71417f2ebbeb7d82b7be5c0140aa8e915f094ad.V2Vic2l0ZQ.033134b9ec211d376af16f0126420d2d28f273262bbf7bd6d4851877cc7e7bc94f.text">
+                <header class="gm-head hc-head">
+                  <span class="gm-av" data-hue="mint" style="--size:33px">W</span>
+                  <span class="gm-head__text"><span class="gm-head__name">Website</span><span class="gm-head__sub" id="hc-sub">Alpha Testers · connecting</span></span>
+                  <button class="hc-me" id="hc-me" type="button" hidden aria-label="Change your username"></button>
+                </header>
+                <div class="gm-thread hc-list" id="hc-list" role="log" aria-live="polite" aria-label="Messages" tabindex="0"></div>
+                <p class="hc-note" id="hc-note" role="status" hidden></p>
+                <form class="hc-join" id="hc-join" autocomplete="off">
+                  <b>Say something to the world</b>
+                  <div class="hc-says" id="hc-says" role="group" aria-label="Pick a message"></div>
+                  <input class="hc-join__input" id="hc-name" maxlength="32" placeholder="Your name here" aria-label="The name your message goes under" autocomplete="off">
+                  <button class="hc-join__go" id="hc-go" type="submit">Send it live</button>
+                </form>
+                <div class="hc-says hc-says--row" id="hc-quick" role="group" aria-label="Ready-made messages" hidden></div>
+                <form class="gm-composer hc-composer" id="hc-form" autocomplete="off" hidden>
+                  <input class="gm-composer__input" id="hc-input" placeholder="Message" aria-label="Message" maxlength="4000" autocomplete="off">
+                  <button class="gm-composer__send" aria-label="Send"><svg class="gm-i"><use href="/mock/icons.svg#arrow-up"/></svg></button>
+                </form>
+              </div>
+              <uplink-chat id="hero-engine" hidden></uplink-chat>
+            </div>
+          </div>
+        </div></div>
+        <svg class="h3-lines" aria-hidden="true"></svg>
+      </div>
+      <!-- Over the phone's edge, gone once it is pointed at, touched or written in; it lets every press through. -->
+      <div class="hero-fit hero-fit--over" aria-hidden="true"><p class="hero-call" id="hero-call"><span><svg class="u-i"><use href="#i-msgs"/></svg><b>This phone is live</b><i>Try it. Say hi!</i></span></p></div>
+      <p class="hero-live"><span class="u-tag"><b><i></i>Live</b><span>Alpha Testers · Website</span></span><span>Your message shows up here and in the app, live.</span></p>
+    </div>
+  </div>
+</div>
+
+<!-- A call to try, in the page. apps/website/public/call.js runs it; one part shows at a time. -->
+<div class="pv-tone" style="--ac:74,222,128"><section id="call" class="cl" aria-labelledby="call-h" data-state="start">
+  <div class="u-wrap cl-in">
+    <div class="cl-copy">
+      <span class="u-kicker">Try a call</span>
+      <h2 class="u-h2" id="call-h">Talk to a friend, <em>right here.</em></h2>
+      <p class="u-sub">Start a call, send your friend the code, and talk in your browsers. Nobody needs an account or a download.</p>
+      <ul class="cl-facts">
+        <li><svg class="u-i"><use href="#i-lock"/></svg>Sealed between the people in it</li>
+        <li><svg class="u-i"><use href="#i-shield"/></svg>Nobody in it sees your internet address</li>
+        <li><svg class="u-i"><use href="#i-user"/></svg>Up to six people</li>
+      </ul>
+    </div>
+    <div class="u-sticker cl-card">
+      <div class="cl-invite" data-for="invited" hidden>
+        <h3 class="u-h3">You’re invited to a call</h3>
+        <p><span class="cl-code" id="call-invite"></span></p>
+        <p id="call-here" role="status"></p>
+      </div>
+      <label class="cl-field" data-for="start invited"><span>Your name</span><input id="call-name" type="text" maxlength="24" placeholder="Guest" autocomplete="nickname"></label>
+      <div class="cl-ways" data-for="start">
+        <button class="u-btn u-btn--solid" id="call-start" type="button" onclick="this.dataset.early = 1"><span><svg class="u-i"><use href="#i-mic"/></svg>Start a call</span></button>
+        <p class="cl-or"><span>or join one</span></p>
+        <form class="cl-join" id="call-join" autocomplete="off">
+          <input id="call-code" type="text" placeholder="Code or link" aria-label="The call's code or link" autocapitalize="characters" spellcheck="false" autocomplete="off">
+          <button class="u-btn u-btn--line" type="submit"><span>Join</span></button>
+        </form>
+      </div>
+      <div class="cl-acts" data-for="invited" hidden>
+        <button class="u-btn u-btn--solid" id="call-enter" type="button"><span><svg class="u-i"><use href="#i-mic"/></svg>Join the call</span></button>
+        <button class="u-btn u-btn--line" id="call-not" type="button"><span>Not now</span></button>
+      </div>
+      <div class="cl-live" data-for="call" hidden>
+        <div class="cl-top"><span class="u-tag"><b>In a call</b><span id="call-count"></span></span></div>
+        <div class="cl-share">
+          <span class="cl-code" id="call-said"></span>
+          <button type="button" id="call-copy-code"><em>Copy code</em></button>
+          <button type="button" id="call-copy-link"><em>Copy link</em></button>
+          <button type="button" id="call-share" hidden><em>Share</em></button>
+        </div>
+        <ul class="cl-people" id="call-people" aria-label="In the call"></ul>
+        <p class="cl-alone" id="call-alone">Just you so far. Send the code or the link to a friend.</p>
+        <div class="cl-acts">
+          <button class="u-btn u-btn--line" id="call-mute" type="button" aria-pressed="false"><span></span></button>
+          <button class="u-btn cl-leave" id="call-leave" type="button"><span>Leave</span></button>
+        </div>
+      </div>
+      <div class="cl-done" data-for="over" hidden>
+        <h3 class="u-h3" id="call-over"></h3>
+        <p id="call-why"></p>
+        <div class="cl-acts">
+          <button class="u-btn u-btn--solid" id="call-again" type="button"><span>Join again</span></button>
+          <button class="u-btn u-btn--line" id="call-back" type="button"><span>Another call</span></button>
+        </div>
+      </div>
+      <p class="cl-note" id="call-note" role="status" hidden></p>
+    </div>
+  </div>
+</section></div>
+
+<div class="pv-tone " style="--ac:56,189,248"><div class="news-dock">
+  <section class="news u-sticker" id="news" aria-labelledby="news-h">
+    <span class="news-ic" aria-hidden="true"><svg class="u-i"><use href="#i-mail"/></svg></span>
+    <div class="news-copy">
+      <div class="news-top"><h2 id="news-h">Get the newsletter</h2><span class="news-count" hidden><svg class="u-i"><use href="#i-user"/></svg><b></b> subscribed</span></div>
+      <ul class="news-chips">
+        <li class="c-rel"><svg class="u-i"><use href="#i-rocket"/></svg>Releases</li>
+        <li class="c-next"><svg class="u-i"><use href="#i-sparkles"/></svg>What's coming</li>
+        <li class="c-alpha"><svg class="u-i"><use href="#i-flask"/></svg>Alpha builds</li>
+      </ul>
+    </div>
+    <div class="news-act">
+      <form class="news-form" novalidate>
+        <span class="news-field"><input type="email" name="email" placeholder="you@example.com" autocomplete="email" aria-label="Email address" required></span>
+        <span class="news-hp" aria-hidden="true"><input type="text" name="hpc4b27b6e-eb38-11e9-be00-06b4694bee2a" tabindex="-1" autocomplete="off"></span>
+        <button class="u-btn u-btn--solid" type="submit"><span><svg class="u-i"><use href="#i-send"/></svg>Subscribe</span></button>
+      </form>
+      <p class="news-said" role="status" aria-live="polite"></p>
+      <p class="news-small">Now and then, unsubscribe any time. Sent with EmailOctopus; protected by reCAPTCHA (Google's <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Privacy</a> and <a href="https://policies.google.com/terms" target="_blank" rel="noopener">Terms</a> apply).</p>
+    </div>
+  </section>
+</div>
+
+<!-- Security. The algorithms are the code's own (no RSA): lib/net/crypto.dart,
+     lib/net/forward_secrecy.dart (docs/FORWARD_SECRECY.md), lib/net/file_seal.dart, lib/circles/circle_keys.dart,
+     lib/ui/ip_mask.dart; calls are WebRTC, whose media is DTLS-SRTP. Tor through Arti and the relay hop shipped in
+     0.13.15 (Settings › Security › Mask my IP address › Hide it from your relay too). ML-KEM-768 beside P-256 is a choice
+     since 0.13.17 and the default from 0.13.18 (Settings › Security › Encryption method; docs/POST_QUANTUM.md); signatures are ECDSA P-256 with SHA-256 (NetKeys.sign). --></div>
+<div class="pv-tone glow" style="--ac:244,200,105"><section id="features">
+  <div class="head">
+    <div class="u-slot u-slot--bg u-slot--fade u-stars"><!-- waits for its new picture, /art/space/messages.webp --></div>
+    <div class="u-wrap u-center">
+      <span class="u-kicker">More than a messenger</span>
+      <h2 class="u-h2">Share files, sync folders, <em style="display:inline-block">record every voice.</em></h2>
+      <p class="u-sub" style="text-wrap:balance">Uplink also does the jobs you'd open another app for, and keeps them as private as your chats.</p>
+    </div>
+  </div>
+  <div class="u-wrap after-head">
+    <!-- The features, a card each, one open at a time (apps/website/public/mock/features.css and features.js: the script opens them in
+         turn and plays each one's stage; without it the cards show their words alone). A stage's markup is its last
+         frame, which is what shows where nothing may move. -->
+    <div class="ft">
+      <div class="ft-deck" data-ft-deck>
+
+        <article class="u-sticker ft-card is-open" data-ft="files">
+          <h3 class="u-h3 ft-name"><span class="u-badge"><svg class="u-i"><use href="#i-folder"/></svg></span><span class="ft-title">Shared files</span><span class="ft-num" aria-hidden="true">01</span></h3>
+          <div class="ft-body" id="ft-files">
+            <p class="ft-say">Every group gets a shared folder. A file goes up whole, gigabytes at a time, sealed on your device before it leaves.</p>
+            <div class="ft-meta"><ol class="ft-steps"><li>Drop a file in</li><li>Sealed, in pieces</li><li>Everyone has it</li></ol></div>
+            <div class="gm gm-fit ft-stage" data-mock="ft-files" aria-hidden="true" data-nosnippet inert>
+              <div class="gm-stage"><div class="gm-screen">
+                <div class="fd-bar">
+                  <span class="fd-ico"><svg class="gm-i"><use href="/mock/icons.svg#arrow-left"/></svg></span>
+                  <span class="fd-bar__text"><b>Shared</b><small>Book Club</small></span>
+                  <span class="fd-fill"></span>
+                  <span class="fd-ico fd-ico--muted"><svg class="gm-i"><use href="/mock/icons.svg#search"/></svg></span>
+                  <span class="gm-pillbtn"><svg class="gm-i gm-i--16"><use href="/mock/icons.svg#hard-drive-upload"/></svg>Upload</span>
+                </div>
+                <div class="fd-files">
+                  <div class="fd-file fd-file--new is-done" data-hue="purple">
+                    <span class="gm-tile"><svg class="gm-i"><use href="/mock/icons.svg#film"/></svg></span>
+                    <span class="fd-file__main">
+                      <span class="fd-file__top"><span class="fd-file__name">Highlights.mp4</span><span class="fd-file__hint">12.4 GB · You</span><span class="fd-faces"><span class="gm-av is-in" data-hue="magenta">M</span><span class="gm-av is-in" data-hue="amber">J</span><span class="gm-av is-in" data-hue="blue">S</span></span></span>
+                      <span class="fd-pieces"><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i><i class="is-up"></i></span>
+                    </span>
+                  </div>
+                  <div class="fd-file" data-hue="amber"><span class="gm-tile"><svg class="gm-i"><use href="/mock/icons.svg#folder"/></svg></span><span class="fd-file__main"><span class="fd-file__top"><span class="fd-file__name">Trip</span><span class="fd-file__hint">8 files</span></span></span><svg class="gm-i gm-chev"><use href="/mock/icons.svg#chevron-right"/></svg></div>
+                  <div class="fd-file" data-hue="blue"><span class="gm-tile"><svg class="gm-i"><use href="/mock/icons.svg#file-text"/></svg></span><span class="fd-file__main"><span class="fd-file__top"><span class="fd-file__name">menu.pdf</span><span class="fd-file__hint">1.2 MB · Maya</span></span></span></div>
+                  <div class="fd-file" data-hue="green"><span class="gm-tile"><svg class="gm-i"><use href="/mock/icons.svg#image"/></svg></span><span class="fd-file__main"><span class="fd-file__top"><span class="fd-file__name">Trail map.png</span><span class="fd-file__hint">3.4 MB · Jo</span></span></span></div>
+                  <div class="fd-drop">Drop to add them here</div>
+                </div>
+                <div class="fd-foot"><svg class="gm-i"><use href="/mock/icons.svg#lock"/></svg><span>Sealed end to end</span><span class="fd-fill"></span><span class="fd-room"><i></i></span><span class="js-free">41.8 GB free</span></div>
+                <div class="fd-drag" data-hue="purple"><span class="gm-tile"><svg class="gm-i"><use href="/mock/icons.svg#film"/></svg></span><span>Highlights.mp4<small>12.4 GB</small></span></div>
+                <div class="fd-toast">In Shared, for everyone in Book Club</div>
+                <i class="fd-tap"></i>
+              </div></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="u-sticker ft-card" data-ft="sync">
+          <h3 class="u-h3 ft-name"><span class="u-badge"><svg class="u-i"><use href="#i-foldersync"/></svg></span><span class="ft-title">Folder sync</span><span class="ft-num" aria-hidden="true">02</span></h3>
+          <div class="ft-body" id="ft-sync">
+            <p class="ft-say">Pick a folder on your computer and Uplink keeps it in step with your files. What you add there goes up, and what's added anywhere else comes down.</p>
+            <div class="ft-meta"><ol class="ft-steps"><li>Choose a folder</li><li>New files go up</li><li>Changes come down</li></ol></div>
+            <div class="gm gm-fit ft-stage" data-mock="ft-sync" aria-hidden="true" data-nosnippet inert>
+              <div class="gm-stage"><div class="gm-screen">
+                <div class="fs-pane fs-pane--disk">
+                  <div class="fs-chrome"><i></i><i></i><i></i><span>Trip</span></div>
+                  <div class="fs-path"><svg class="gm-i"><use href="/mock/icons.svg#folder-open"/></svg>~/Documents/Trip</div>
+                  <div class="fs-list js-disk"><div class="fs-file" data-hue="blue"><svg class="gm-i"><use href="/mock/icons.svg#file-text"/></svg><b>itinerary.pdf</b><small>212 KB</small></div><div class="fs-file" data-hue="green"><svg class="gm-i"><use href="/mock/icons.svg#image"/></svg><b>map.png</b><small>1.8 MB</small></div><div class="fs-file" data-hue="amber"><svg class="gm-i"><use href="/mock/icons.svg#image"/></svg><b>IMG_2041.jpg</b><small>3.4 MB</small></div></div>
+                </div>
+                <div class="fs-link"><svg class="gm-i gm-i--flat"><use href="/mock/icons.svg#refresh-cw"/></svg></div>
+                <div class="fs-pane fs-pane--drive">
+                  <div class="fs-head">My files</div>
+                  <div class="fs-call is-on">
+                    <svg class="gm-i"><use href="/mock/icons.svg#folder-input"/></svg>
+                    <span class="fs-call__text"><span class="fs-call__path">~/Documents/Trip</span><span class="fs-call__state">In step.</span></span>
+                    <span class="fs-call__act">Stop syncing</span>
+                  </div>
+                  <div class="fs-list js-drive"><div class="fs-file" data-hue="blue"><svg class="gm-i"><use href="/mock/icons.svg#file-text"/></svg><b>itinerary.pdf</b><small>212 KB</small></div><div class="fs-file" data-hue="green"><svg class="gm-i"><use href="/mock/icons.svg#image"/></svg><b>map.png</b><small>1.8 MB</small></div><div class="fs-file" data-hue="amber"><svg class="gm-i"><use href="/mock/icons.svg#image"/></svg><b>IMG_2041.jpg</b><small>3.4 MB</small></div></div>
+                </div>
+                <i class="fd-tap"></i>
+              </div></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="u-sticker ft-card" data-ft="rec">
+          <h3 class="u-h3 ft-name"><span class="u-badge"><svg class="u-i"><use href="#i-rec"/></svg></span><span class="ft-title">Multi-track recording</span><span class="ft-num" aria-hidden="true">03</span></h3>
+          <div class="ft-body" id="ft-rec">
+            <p class="ft-say">Record a call to one file with a track for each voice, named for them, so you can mute or edit one without the others. Everyone is asked first.</p>
+            <div class="ft-meta"><ol class="ft-steps"><li>Everyone is asked</li><li>A track per voice</li><li>Mute one, then save</li></ol><span class="u-tag ft-plug"><svg class="u-i"><use href="#i-puzzle"/></svg><span>Plugin</span></span></div>
+            <div class="gm gm-dark gm-fit ft-stage" data-mock="ft-rec" aria-hidden="true" data-nosnippet inert>
+              <div class="gm-stage"><div class="gm-screen fr">
+                <div class="fr-bar">
+                  <i class="fr-dot"></i><b class="fr-rec">REC</b><span class="fr-time">00:00:09.2</span><span class="fr-count"><span># Friday hang · </span><b class="js-count">3 tracks</b></span>
+                  <span class="fd-fill"></span>
+                  <span class="fr-mixer">Mixer<svg class="gm-i gm-i--flat"><use href="/mock/icons.svg#sliders-horizontal"/></svg></span>
+                  <span class="fr-stop"><i></i>Stop</span>
+                </div>
+                <div class="fr-rows" style="--t:9.2">
+                  <div class="fr-row fr-row--ruler"><div class="fr-cap">TRACKS</div><div class="fr-ruler"></div></div>
+                  <div class="fr-row" data-track="mix" style="--c:#7ee0a1"><div class="fr-head"><b>Everyone</b><span class="fr-keys"><i>Mix</i></span><span class="fr-meter"><i></i></span></div><div class="fr-lane"><div class="fr-clip"><span>Everyone</span><svg class="fr-wave" preserveAspectRatio="none"><path/></svg></div></div></div>
+                  <div class="fr-row" data-track="you" style="--c:#b79cff"><div class="fr-head"><b>You</b><span class="fr-keys"><i>A1</i><i class="fr-m">M</i><i>S</i></span><span class="fr-meter"><i></i></span></div><div class="fr-lane"><div class="fr-clip"><span>You</span><svg class="fr-wave" preserveAspectRatio="none"><path/></svg></div></div></div>
+                  <div class="fr-row" data-track="maya" style="--c:#4ea1ff;--from:1.5"><div class="fr-head"><b>Maya</b><span class="fr-keys"><i>A2</i><i class="fr-m">M</i><i>S</i></span><span class="fr-ask"></span><span class="fr-meter"><i></i></span></div><div class="fr-lane"><div class="fr-clip"><span>Maya</span><svg class="fr-wave" preserveAspectRatio="none"><path/></svg></div></div></div>
+                  <div class="fr-row is-muted" data-track="jo" style="--c:#ffb84d;--from:2.5"><div class="fr-head"><b>Jo</b><span class="fr-keys"><i>A3</i><i class="fr-m is-lit">M</i><i>S</i></span><span class="fr-ask"></span><span class="fr-meter"><i></i></span></div><div class="fr-lane"><div class="fr-clip"><span>Jo</span><svg class="fr-wave" preserveAspectRatio="none"><path/></svg></div></div></div>
+                  <i class="fr-playhead"></i>
+                </div>
+                <div class="fd-toast">Recording saved<i>Open</i></div>
+                <i class="fd-tap"></i>
+              </div></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="u-sticker ft-card" data-ft="plugins">
+          <h3 class="u-h3 ft-name"><span class="u-badge"><svg class="u-i"><use href="#i-puzzle"/></svg></span><span class="ft-title">Plugins</span><span class="ft-num" aria-hidden="true">04</span></h3>
+          <div class="ft-body" id="ft-plugins">
+            <p class="ft-say">The Marketplace adds what you want and nothing you don't: translation, a spam filter, call recording. Anyone can write a plugin, and each is reviewed.</p>
+            <div class="ft-meta"><ol class="ft-steps"><li>Open the Marketplace</li><li>Add one in a tap</li><li>It goes to work</li></ol></div>
+            <div class="gm gm-fit ft-stage" data-mock="ft-plugins" aria-hidden="true" data-nosnippet inert>
+              <div class="gm-stage"><div class="gm-screen fp">
+                <div class="fd-bar"><span class="fd-ico"><svg class="gm-i"><use href="/mock/icons.svg#arrow-left"/></svg></span><span class="fd-bar__text"><b>Discover</b><small>Marketplace</small></span><span class="fd-fill"></span><span class="fp-count">31 plugins · <b class="js-added">10</b> added</span></div>
+                <div class="fp-chips"><span class="gm-chip" aria-pressed="true">All</span><span class="gm-chip">Added<i class="js-added">10</i></span><span class="gm-chip">For circles</span><span class="gm-chip">Organise</span></div>
+                <div class="fp-grid">
+                  <div class="fp-plug js-translate is-added" data-hue="blue"><span class="gm-tile"><svg class="gm-i"><use href="/mock/icons.svg#languages"/></svg></span><span class="fp-plug__text"><b>Translate</b><small>Read texts in other languages</small></span><span class="fp-act"><svg class="gm-i"><use href="/mock/icons.svg#circle-check"/></svg>Added</span></div>
+                  <div class="fp-plug is-added" data-hue="green"><span class="gm-tile"><svg class="gm-i"><use href="/mock/icons.svg#key-round"/></svg></span><span class="fp-plug__text"><b>Codes</b><small>Sign-in codes in a tab of their own</small></span><span class="fp-act"><svg class="gm-i"><use href="/mock/icons.svg#circle-check"/></svg>Added</span></div>
+                  <div class="fp-plug" data-hue="coral"><span class="gm-tile"><svg class="gm-i"><use href="/mock/icons.svg#circle-dot"/></svg></span><span class="fp-plug__text"><b>Record call</b><small>A named track for each voice</small></span><span class="fp-act">Add</span></div>
+                  <div class="fp-plug is-added" data-hue="red"><span class="gm-tile"><svg class="gm-i"><use href="/mock/icons.svg#triangle-alert"/></svg></span><span class="fp-plug__text"><b>Spam filter</b><small>Spam in a tab of its own</small></span><span class="fp-act"><svg class="gm-i"><use href="/mock/icons.svg#circle-check"/></svg>Added</span></div>
+                </div>
+                <div class="fp-peek is-on is-translated">
+                  <div class="fp-peek__head"><span class="gm-av" data-hue="rose">L</span><b>Lucía</b><span class="fd-fill"></span><span class="fp-peek__tag"><svg class="gm-i"><use href="/mock/icons.svg#languages"/></svg>Translated on this phone</span></div>
+                  <div class="fp-peek__was">¿Nos vemos mañana a las ocho?</div>
+                  <div class="gm-msg gm-msg--in" data-g="solo"><div class="gm-bubble js-said">See you tomorrow at eight?</div></div>
+                </div>
+                <i class="fd-tap"></i>
+              </div></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="u-sticker ft-card" data-ft="sorting">
+          <h3 class="u-h3 ft-name"><span class="u-badge"><svg class="u-i"><use href="#i-funnel"/></svg></span><span class="ft-title">Spam filters</span><span class="ft-num" aria-hidden="true">05</span></h3>
+          <div class="ft-body" id="ft-sorting">
+            <p class="ft-say">Spam moves to its own tab. Strangers' texts are sorted by kind, and political ones stay hidden. Someone new answers a small question first. All on your device.</p>
+            <div class="ft-meta"><ol class="ft-steps"><li>Spam, in its own tab</li><li>Political texts hidden</li><li>Strangers are asked</li></ol><span class="u-tag ft-plug"><svg class="u-i"><use href="#i-puzzle"/></svg><span>Plugins</span></span></div>
+            <div class="gm gm-fit ft-stage" data-mock="ft-sorting" aria-hidden="true" data-nosnippet inert>
+              <div class="gm-stage"><div class="gm-screen fm">
+                <div class="fm-top">
+                  <div class="gm-seg fm-tabs">
+                    <span class="gm-seg__tab" aria-selected="true"><svg class="gm-i"><use href="/mock/icons.svg#message-circle"/></svg>Messages</span>
+                    <span class="gm-seg__tab"><svg class="gm-i"><use href="/mock/icons.svg#key-round"/></svg>Codes<i>4</i></span>
+                    <span class="gm-seg__tab js-spam"><svg class="gm-i"><use href="/mock/icons.svg#triangle-alert"/></svg>Spam<i class="js-spam-n">3</i></span>
+                  </div>
+                  <span class="gm-roundbtn fm-funnel js-funnel"><svg class="gm-i"><use href="/mock/icons.svg#funnel"/></svg><i class="js-hidden-n">7</i></span>
+                </div>
+                <div class="fm-list js-list">
+                  <div class="fm-heldrow js-heldrow is-out"><svg class="gm-i"><use href="/mock/icons.svg#shield-check"/></svg><span>1 held for a human check</span><svg class="gm-i"><use href="/mock/icons.svg#chevron-right"/></svg></div>
+                  <div class="fm-row is-unread js-kai"><span class="gm-av" data-hue="cyan">K</span><span class="fm-row__main"><b>Kai</b><small>12</small></span><time>now</time><i class="fm-dot"></i></div>
+                  <div class="fm-row is-unread"><span class="gm-av" data-hue="magenta">MC</span><span class="fm-row__main"><b>Maya Chen</b><small>Sounds good, see you at 7!</small></span><time>5:29 PM</time><i class="fm-dot"></i></div>
+                  <div class="fm-row"><span class="gm-av" data-hue="coral">D</span><span class="fm-row__main"><b>Dad</b><small>Call me when you land</small></span><time>12:33 PM</time></div>
+                  <div class="fm-row"><span class="gm-av" data-hue="indigo">RF</span><span class="fm-row__main"><b>Riley Fox</b><small>Only our two phones can read this now</small></span><time>Thu</time></div>
+                  <div class="fm-row"><span class="gm-av" data-hue="blue"><svg class="gm-i"><use href="/mock/icons.svg#user-round"/></svg></span><span class="fm-row__main"><b>+1 555 987 0009</b><small>Your package is out for delivery and will arrive by 8pm</small></span><time>Wed</time></div>
+                </div>
+                <div class="fm-foot"><b class="js-hidden-n">7</b> hidden · <u>Show</u></div>
+                <div class="fd-menu fm-menu">
+                  <div class="fd-menu__item"><svg class="gm-i"><use href="/mock/icons.svg#list-filter"/></svg><span>All</span></div>
+                  <i class="fm-sep"></i>
+                  <div class="fd-menu__item"><svg class="gm-i"><use href="/mock/icons.svg#message-circle"/></svg><span>Personal &amp; other</span><i>6</i><svg class="gm-i fm-tick"><use href="/mock/icons.svg#check"/></svg></div>
+                  <div class="fd-menu__item is-hidden js-political"><svg class="gm-i"><use href="/mock/icons.svg#landmark"/></svg><span>Political</span><i class="js-political-n">2</i></div>
+                  <div class="fd-menu__item is-hidden"><svg class="gm-i"><use href="/mock/icons.svg#megaphone"/></svg><span>Sales &amp; solicitors</span><i>2</i></div>
+                  <div class="fd-menu__item is-hidden"><svg class="gm-i"><use href="/mock/icons.svg#triangle-alert"/></svg><span>Spam</span><i class="js-spam-n">3</i></div>
+                  <div class="fd-menu__item"><svg class="gm-i"><use href="/mock/icons.svg#package"/></svg><span>Deliveries &amp; tracking</span><i>2</i><svg class="gm-i fm-tick"><use href="/mock/icons.svg#check"/></svg></div>
+                </div>
+                <div class="fm-held is-on is-passed">
+                  <div class="fm-held__head"><span class="gm-av" data-hue="cyan">K</span><span class="fm-held__who"><b>Kai</b><small class="js-state">Right answer · in Messages now</small></span><span class="fd-fill"></span><span class="fm-held__tag"><svg class="gm-i"><use href="/mock/icons.svg#shield-check"/></svg><span>Human check</span></span></div>
+                  <div class="fm-held__msgs">
+                    <div class="fm-say is-in"><div class="gm-msg gm-msg--in" data-g="solo"><div class="gm-bubble">Hey! What are you doing tonight?</div></div></div>
+                    <div class="fm-say is-in"><div class="gm-msg gm-msg--out" data-g="solo"><div class="gm-bubble">Automatic check from my messaging app: <span class="fm-more">I see messages from new people once they answer this. </span>What is seven plus five? Reply with the number.</div></div></div>
+                    <div class="fm-say is-in"><div class="gm-msg gm-msg--in" data-g="solo"><div class="gm-bubble">12</div></div></div>
+                  </div>
+                </div>
+                <i class="fd-tap"></i>
+              </div></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="u-sticker ft-card" data-ft="captions">
+          <h3 class="u-h3 ft-name"><span class="u-badge"><svg class="u-i"><use href="#i-captions"/></svg></span><span class="ft-title">Live captions</span><span class="ft-num" aria-hidden="true">06</span></h3>
+          <div class="ft-body" id="ft-captions">
+            <p class="ft-say">See what everyone in a call says, written out as they talk, each line named. Each voice is written out on its owner's device, never on a server.</p>
+            <div class="ft-meta"><ol class="ft-steps"><li>Turn captions on</li><li>Each line named</li><li>Made on each device</li></ol><span class="u-tag ft-plug"><svg class="u-i"><use href="#i-puzzle"/></svg><span>Plugin</span></span></div>
+            <div class="gm gm-fit ft-stage" data-mock="ft-captions" aria-hidden="true" data-nosnippet inert>
+              <div class="gm-stage"><div class="gm-screen fc is-noted">
+                <div class="fd-bar"><span class="fd-ico"><svg class="gm-i"><use href="/mock/icons.svg#arrow-left"/></svg></span><span class="fd-bar__text"><b>Friday hang</b><small>3 in voice</small></span><span class="fd-fill"></span><span class="fd-ico js-more"><svg class="gm-i"><use href="/mock/icons.svg#ellipsis"/></svg></span></div>
+                <div class="fc-faces">
+                  <div class="fc-face"><span class="gm-rip" data-gm-ripple data-level="0" data-who="maya">M</span>Maya<span class="fc-dev"><svg class="gm-i"><use href="/mock/icons.svg#smartphone"/></svg>phone</span></div>
+                  <div class="fc-face"><span class="gm-rip" data-gm-ripple data-level="0" data-who="jo">J</span>Jo<span class="fc-dev"><svg class="gm-i"><use href="/mock/icons.svg#laptop"/></svg>laptop</span></div>
+                  <div class="fc-face"><span class="gm-rip" data-gm-ripple data-level="0" data-who="sam">S</span>Sam<span class="fc-dev"><svg class="gm-i"><use href="/mock/icons.svg#smartphone"/></svg>phone</span></div>
+                </div>
+                <div class="fc-box is-on">
+                  <div class="fc-lines"><p><b>Jo</b><span>Works for me, Tuesday?</span></p><p><b>Sam</b><span>Tuesday it is</span></p></div>
+                  <div class="fc-note is-on"><svg class="gm-i"><use href="/mock/icons.svg#lock"/></svg>Written on each person's own device. No voice goes to a server.</div>
+                </div>
+                <div class="fd-menu">
+                  <div class="fd-menu__item js-captions"><svg class="gm-i"><use href="/mock/icons.svg#type"/></svg>Show captions</div>
+                  <div class="fd-menu__item"><svg class="gm-i"><use href="/mock/icons.svg#settings"/></svg>Voice settings…</div>
+                </div>
+                <i class="fd-tap"></i>
+              </div></div>
+            </div>
+          </div>
+        </article>
+
+      </div>
+      <div class="ft-ctl" hidden>
+        <span class="ft-hint">Plays by itself. Choose a card to jump to it.</span>
+        <button class="u-icon-btn ft-play" type="button" aria-pressed="false" aria-label="Pause the walkthroughs"><svg class="u-i i-pause"><use href="#i-pause"/></svg><svg class="u-i i-play"><use href="#i-play"/></svg></button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Built on Monad (see .mon above): the X picture's design. Addresses:
+     contracts/stardust/deployments/monad-testnet.json and OwnChain in lib/wallet/chains.dart. --></div>
+<!-- What the press wrote, between "More than a messenger" and the SDK. It was on the About page. -->
+<div class="pv-tone " style="--ac:251,113,133"><section class="press" id="press" aria-labelledby="press-h">
+  <div class="u-wrap">
+    <div class="press-top">
+      <div>
+        <span class="u-kicker">In the news</span>
+        <h2 class="u-h2" id="press-h">What they're <em>saying.</em></h2>
+      </div>
+      <p>Uplink is made by Satellite.im. Here's what the press wrote about us.</p>
+    </div>
+    <div class="press-list">
+      <a class="u-sticker press-card" href="https://www.spacedaily.com/reports/Satellite_IM_welcomes_users_to_first_fully_decentralized_Web3_communications_platform_999.html" target="_blank" rel="noopener">
+        <span class="press-out"><b>SpaceDaily</b><time datetime="2022-09-18">Sep 18, 2022</time></span>
+        <h3>Satellite IM welcomes users to first fully decentralized Web3 communications platform</h3>
+        <p>Our first desktop app launches: message friends, video chat in 4K and send big files, with nobody tracking your data.</p>
+        <span class="press-go">Read on SpaceDaily <svg class="u-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </a>
+      <a class="u-sticker press-card" href="https://www.crowdfundinsider.com/2022/08/194805-decentralized-communication-platform-satellite-im-finalizes-10-5m-round/" target="_blank" rel="noopener">
+        <span class="press-out"><b>Crowdfund Insider</b><time datetime="2022-08-16">Aug 16, 2022</time></span>
+        <h3>Decentralized Communication Platform Satellite IM Finalizes $10.5M Round</h3>
+        <p>Who backed the round, from Multicoin and Framework to Solana Ventures, Hashed and IDEO CoLab.</p>
+        <span class="press-go">Read on Crowdfund Insider <svg class="u-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </a>
+      <a class="u-sticker press-card" href="https://techstartups.com/2022/08/11/decentralized-tech-startup-satellite-im-closes-10-5-million-offer-worlds-first-web3-communications-platform-private-messaging/" target="_blank" rel="noopener">
+        <span class="press-out"><b>Tech Startups</b><time datetime="2022-08-11">Aug 11, 2022</time></span>
+        <h3>Decentralized tech startup Satellite IM closes $10.5M to offer the world’s first web3 communications platform with private messaging</h3>
+        <p>What we set out to build: open source, peer-to-peer voice, video and text, with your files spread across the network.</p>
+        <span class="press-go">Read on Tech Startups <svg class="u-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </a>
+      <a class="u-sticker press-card" href="https://www.theblock.co/news/business/2022-08-11-decentralized-communications-platform-satellite-im-closes-10-5-million-round-162676" target="_blank" rel="noopener">
+        <span class="press-out"><b>The Block</b><time datetime="2022-08-11">Aug 11, 2022</time></span>
+        <h3>Decentralized communications platform Satellite IM closes $10.5 million round</h3>
+        <p>Our $10.5 million seed round, led by Multicoin Capital and Framework Ventures.</p>
+        <span class="press-go">Read on The Block <svg class="u-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </a>
+    </div>
+  </div>
+</section></div>
+<div class="pv-tone " style="--ac:52,211,153"><section class="cmn u-night u-stars" id="community" aria-labelledby="cmn-h">
+  <span id="trading" aria-hidden="true"></span>
+  <div class="cmn-hero">
+    <div class="c3 m3" id="m3" aria-hidden="true" data-nosnippet inert>
+      <canvas class="c3-gl"></canvas>
+      <div class="c3-space"><div class="c3-cam">
+        <div class="gm c3-screen" data-screen="cover">
+          <div class="c3-paper"></div>
+          <div class="c3-pane cm">
+            <div class="cm-status"><span>9:41</span><span class="cm-status__r"><i></i><i></i><i></i></span></div>
+            <header class="cm-head">
+              <span class="cm-app"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,208a8,8,0,0,1-8,8H32a8,8,0,0,1-8-8V48a8,8,0,0,1,16,0V156.69l50.34-50.35a8,8,0,0,1,11.32,0L128,132.69,180.69,80H160a8,8,0,0,1,0-16h40a8,8,0,0,1,8,8v40a8,8,0,0,1-16,0V91.31l-58.34,58.35a8,8,0,0,1-11.32,0L96,123.31l-56,56V200H224A8,8,0,0,1,232,208Z"/></svg></span>
+              <div class="cm-head__t"><b>Alpha Desk</b><span><i class="cm-live"></i>#signals · 1,284 members</span></div>
+              <span class="cm-head__b"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z"/></svg></span>
+            </header>
+            <div class="cm-feed"><div class="cm-item cm-msg" data-at="0"><span class="cm-av" style="--h:200">KM</span><div class="cm-body"><div class="cm-who"><b>Kai Moreno</b><span class="cm-lead">Leader</span><time>9:31</time></div><p>Morning. Watching BTC at the 64k shelf, signal in a minute.</p></div></div><div class="cm-item cm-msg" data-at="2"><span class="cm-av" style="--h:200">KM</span><div class="cm-body"><div class="cm-who"><b>Kai Moreno</b><span class="cm-lead">Leader</span><time>9:32</time></div><div class="cm-card" style="--acc:#2fd696"><div class="cm-card__kind">Signal · Long</div><div class="cm-card__title">BTC/USDT</div><div class="cm-card__sub">Long, 3× · swing</div><div class="cm-card__facts"><span><small>Entry</small><b>64,210</b></span><span><small>Stop</small><b>63,100</b></span><span><small>Target</small><b>66,800</b></span></div><div class="cm-card__btns"><span class="is-main"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z"/></svg>Open trade</span><span>Comment</span></div><div class="cm-card__foot">Alpha Desk · signal #42</div></div></div></div><div class="cm-item cm-ev" data-at="4" style="--acc:var(--cm-green)"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M117.25,157.92a60,60,0,1,0-66.5,0A95.83,95.83,0,0,0,3.53,195.63a8,8,0,1,0,13.4,8.74,80,80,0,0,1,134.14,0,8,8,0,0,0,13.4-8.74A95.83,95.83,0,0,0,117.25,157.92ZM40,108a44,44,0,1,1,44,44A44.05,44.05,0,0,1,40,108Zm210.14,98.7a8,8,0,0,1-11.07-2.33A79.83,79.83,0,0,0,172,168a8,8,0,0,1,0-16,44,44,0,1,0-16.34-84.87,8,8,0,1,1-5.94-14.85,60,60,0,0,1,55.53,105.64,95.83,95.83,0,0,1,47.22,37.71A8,8,0,0,1,250.14,206.7Z"/></svg><span><b>128</b> members opened the trade</span></div><div class="cm-item cm-msg" data-at="5.5"><span class="cm-av" style="--h:320">PS</span><div class="cm-body"><div class="cm-who"><b>Priya S.</b><time>9:33</time></div><p>In at 64.25, stop under the shelf.</p></div></div><div class="cm-item cm-ev" data-at="7.5" style="--acc:var(--cm-green)"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,208a8,8,0,0,1-8,8H32a8,8,0,0,1-8-8V48a8,8,0,0,1,16,0V156.69l50.34-50.35a8,8,0,0,1,11.32,0L128,132.69,180.69,80H160a8,8,0,0,1,0-16h40a8,8,0,0,1,8,8v40a8,8,0,0,1-16,0V91.31l-58.34,58.35a8,8,0,0,1-11.32,0L96,123.31l-56,56V200H224A8,8,0,0,1,232,208Z"/></svg><span>BTC <b>64,980</b> ▲ 1.2%</span></div><div class="cm-item cm-msg" data-at="9"><span class="cm-av" style="--h:30">LP</span><div class="cm-body"><div class="cm-who"><b>Leo Park</b><time>9:41</time></div><p>That bounce was clean.</p></div></div><div class="cm-item cm-msg" data-at="11"><span class="cm-av" style="--h:200">KM</span><div class="cm-body"><div class="cm-who"><b>Kai Moreno</b><span class="cm-lead">Leader</span><time>9:48</time></div><div class="cm-card" style="--acc:#2fd696"><div class="cm-card__kind">Update · Target 1</div><div class="cm-card__title">BTC/USDT  +2.4%</div><div class="cm-card__sub">First target hit</div><div class="cm-card__facts"><span><small>Closed</small><b>50%</b></span><span><small>Stop</small><b>→ entry</b></span><span><small>Open</small><b>50%</b></span></div><div class="cm-card__btns"><span class="is-main"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z"/></svg>Open position</span><span>Comment</span></div><div class="cm-card__foot">Alpha Desk · signal #42</div></div></div></div><div class="cm-item cm-msg" data-at="13"><span class="cm-av" style="--h:270">MV</span><div class="cm-body"><div class="cm-who"><b>Mara V.</b><time>9:49</time></div><p>Banked half. Thanks Kai.</p></div></div><div class="cm-item cm-ev" data-at="14.5" style="--acc:#ffcf6b"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M248,80a28,28,0,1,0-51.12,15.77l-26.79,33L146,73.4a28,28,0,1,0-36.06,0L85.91,128.74l-26.79-33a28,28,0,1,0-26.6,12L47,194.63A16,16,0,0,0,62.78,208H193.22A16,16,0,0,0,209,194.63l14.47-86.85A28,28,0,0,0,248,80ZM128,40a12,12,0,1,1-12,12A12,12,0,0,1,128,40ZM24,80A12,12,0,1,1,36,92,12,12,0,0,1,24,80ZM193.22,192H62.78L48.86,108.52,81.79,149A8,8,0,0,0,88,152a7.83,7.83,0,0,0,1.08-.07,8,8,0,0,0,6.26-4.74l29.3-67.4a27,27,0,0,0,6.72,0l29.3,67.4a8,8,0,0,0,6.26,4.74A7.83,7.83,0,0,0,168,152a8,8,0,0,0,6.21-3l32.93-40.52ZM220,92a12,12,0,1,1,12-12A12,12,0,0,1,220,92Z"/></svg><span><b>Sam</b> joined as a paid member</span></div><div class="cm-item cm-msg" data-at="16.5"><span class="cm-av" style="--h:200">KM</span><div class="cm-body"><div class="cm-who"><b>Kai Moreno</b><span class="cm-lead">Leader</span><time>10:02</time></div><div class="cm-card" style="--acc:#ff5d6c"><div class="cm-card__kind">Signal · Short</div><div class="cm-card__title">ETH/USDT</div><div class="cm-card__sub">Short, 2× · intraday</div><div class="cm-card__facts"><span><small>Entry</small><b>3,412</b></span><span><small>Stop</small><b>3,480</b></span><span><small>Target</small><b>3,250</b></span></div><div class="cm-card__btns"><span class="is-main"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z"/></svg>Open trade</span><span>Comment</span></div><div class="cm-card__foot">Alpha Desk · signal #43</div></div></div></div><div class="cm-item cm-msg" data-at="18.5"><span class="cm-av" style="--h:150">DR</span><div class="cm-body"><div class="cm-who"><b>Dev R.</b><time>10:03</time></div><p>ETH looks heavy here, fading it too.</p></div></div><div class="cm-item cm-ev" data-at="20.5" style="--acc:#ff5d6c"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z"/></svg><span>Price alert: ETH crossed <b>3,400</b></span></div><div class="cm-item cm-msg" data-at="22"><span class="cm-av" style="--h:320">PS</span><div class="cm-body"><div class="cm-who"><b>Priya S.</b><time>10:05</time></div><p>Short filled at 3,410.</p></div></div><div class="cm-item cm-ev" data-at="23.5" style="--acc:var(--cm-green)"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M117.25,157.92a60,60,0,1,0-66.5,0A95.83,95.83,0,0,0,3.53,195.63a8,8,0,1,0,13.4,8.74,80,80,0,0,1,134.14,0,8,8,0,0,0,13.4-8.74A95.83,95.83,0,0,0,117.25,157.92ZM40,108a44,44,0,1,1,44,44A44.05,44.05,0,0,1,40,108Zm210.14,98.7a8,8,0,0,1-11.07-2.33A79.83,79.83,0,0,0,172,168a8,8,0,0,1,0-16,44,44,0,1,0-16.34-84.87,8,8,0,1,1-5.94-14.85,60,60,0,0,1,55.53,105.64,95.83,95.83,0,0,1,47.22,37.71A8,8,0,0,1,250.14,206.7Z"/></svg><span><b>96</b> members opened the trade</span></div><div class="cm-item cm-msg" data-at="25"><span class="cm-av" style="--h:200">KM</span><div class="cm-body"><div class="cm-who"><b>Kai Moreno</b><span class="cm-lead">Leader</span><time>10:07</time></div><p>Both running. Next update at the close.</p></div></div></div>
+            <div class="cm-compose"><span>Comment on a post…</span><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M227.32,28.68a16,16,0,0,0-15.66-4.08l-.15,0L19.57,82.84a16,16,0,0,0-2.49,29.8L102,154l41.3,84.87A15.86,15.86,0,0,0,157.74,248q.69,0,1.38-.06a15.88,15.88,0,0,0,14-11.51l58.2-191.94c0-.05,0-.1,0-.15A16,16,0,0,0,227.32,28.68ZM157.83,231.85l-.05.14,0-.07-40.06-82.3,48-48a8,8,0,0,0-11.31-11.31l-48,48L24.08,98.25l-.07,0,.14,0L216,40Z"/></svg></div>
+            <div class="cm-by">Chat by Uplink · sealed end to end</div>
+          </div>
+        </div>
+      </div></div>
+      <svg class="c3-lines"></svg>
+    </div>
+    <div class="u-wrap">
+      <div>
+        <span class="u-kicker">Uplink SDK</span>
+        <h2 id="cmn-h">Live chat for <em>your site or app.</em></h2>
+        <p class="cmn-sub">Embed a shared chat room with two lines of HTML. Let viewers chat beside a stream or readers comment on your posts. Build your own interface with the Uplink SDK.</p>
+        <code class="cmn-tag"><i>&lt;uplink-chat</i> space="…" mode="feed"<i>&gt;</i></code>
+        <ul class="cmn-uses" aria-label="Made for"><li><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,208a8,8,0,0,1-8,8H32a8,8,0,0,1-8-8V48a8,8,0,0,1,16,0V156.69l50.34-50.35a8,8,0,0,1,11.32,0L128,132.69,180.69,80H160a8,8,0,0,1,0-16h40a8,8,0,0,1,8,8v40a8,8,0,0,1-16,0V91.31l-58.34,58.35a8,8,0,0,1-11.32,0L96,123.31l-56,56V200H224A8,8,0,0,1,232,208Z"/></svg>Trading</li><li><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M58.34,101.66l-32-32a8,8,0,0,1,0-11.32l32-32A8,8,0,0,1,69.66,37.66L43.31,64,69.66,90.34a8,8,0,0,1-11.32,11.32Zm40,0a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0,0-11.32l-32-32A8,8,0,0,0,98.34,37.66L124.69,64,98.34,90.34A8,8,0,0,0,98.34,101.66ZM200,40H176a8,8,0,0,0,0,16h24V200H56V136a8,8,0,0,0-16,0v64a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Z"/></svg>Developer tools</li><li><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M200.77,53.89A103.27,103.27,0,0,0,128,24h-1.07A104,104,0,0,0,24,128c0,43,26.58,79.06,69.36,94.17A32,32,0,0,0,136,192a16,16,0,0,1,16-16h46.21a31.81,31.81,0,0,0,31.2-24.88,104.43,104.43,0,0,0,2.59-24A103.28,103.28,0,0,0,200.77,53.89Zm13,93.71A15.89,15.89,0,0,1,198.21,160H152a32,32,0,0,0-32,32,16,16,0,0,1-21.31,15.07C62.49,194.3,40,164,40,128a88,88,0,0,1,87.09-88h.9a88.35,88.35,0,0,1,88,87.25A88.86,88.86,0,0,1,213.81,147.6ZM140,76a12,12,0,1,1-12-12A12,12,0,0,1,140,76ZM96,100A12,12,0,1,1,84,88,12,12,0,0,1,96,100Zm0,56a12,12,0,1,1-12-12A12,12,0,0,1,96,156Zm88-56a12,12,0,1,1-12-12A12,12,0,0,1,184,100Z"/></svg>Creators</li><li><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,104a8,8,0,0,0,8-8V64a16,16,0,0,0-16-16H32A16,16,0,0,0,16,64V96a8,8,0,0,0,8,8,24,24,0,0,1,0,48,8,8,0,0,0-8,8v32a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V160a8,8,0,0,0-8-8,24,24,0,0,1,0-48ZM32,167.2a40,40,0,0,0,0-78.4V64H88V192H32Zm192,0V192H104V64H224V88.8a40,40,0,0,0,0,78.4Z"/></svg>Events</li><li><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M117.25,157.92a60,60,0,1,0-66.5,0A95.83,95.83,0,0,0,3.53,195.63a8,8,0,1,0,13.4,8.74,80,80,0,0,1,134.14,0,8,8,0,0,0,13.4-8.74A95.83,95.83,0,0,0,117.25,157.92ZM40,108a44,44,0,1,1,44,44A44.05,44.05,0,0,1,40,108Zm210.14,98.7a8,8,0,0,1-11.07-2.33A79.83,79.83,0,0,0,172,168a8,8,0,0,1,0-16,44,44,0,1,0-16.34-84.87,8,8,0,1,1-5.94-14.85,60,60,0,0,1,55.53,105.64,95.83,95.83,0,0,1,47.22,37.71A8,8,0,0,1,250.14,206.7Z"/></svg>Communities</li></ul>
+      </div>
+      <div class="c3-col"><div class="c3-stage" id="community-stage" aria-hidden="true" data-nosnippet></div></div>
+    </div>
+  </div>
+  <div class="u-wrap">
+    <div class="mon-tiles"><div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M240,128l-48,40H64L16,128,64,88H192Z" opacity=".22"/><path d="M69.12,94.15,28.5,128l40.62,33.85a8,8,0,1,1-10.24,12.29l-48-40a8,8,0,0,1,0-12.29l48-40a8,8,0,0,1,10.24,12.3Zm176,27.7-48-40a8,8,0,1,0-10.24,12.3L227.5,128l-40.62,33.85a8,8,0,1,0,10.24,12.29l48-40a8,8,0,0,0,0-12.29ZM162.73,32.48a8,8,0,0,0-10.25,4.79l-64,176a8,8,0,0,0,4.79,10.26A8.14,8.14,0,0,0,96,224a8,8,0,0,0,7.52-5.27l64-176A8,8,0,0,0,162.73,32.48Z"/></svg></span><b>One tag</b><p>Drop the chat into any web page or app, styled to match.</p></div><div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M184,80V208a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V80a8,8,0,0,1,8-8H176A8,8,0,0,1,184,80Z" opacity=".22"/><path d="M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z"/></svg></span><b>Cards that open your app</b><p>Orders, trades, tickets or listings, with facts and buttons.</p></div><div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M240,120a40,40,0,0,1-40,40H160V80h40A40,40,0,0,1,240,120Z" opacity=".22"/><path d="M248,120a48.05,48.05,0,0,0-48-48H160.2c-2.91-.17-53.62-3.74-101.91-44.24A16,16,0,0,0,32,40V200a16,16,0,0,0,26.29,12.25c37.77-31.68,77-40.76,93.71-43.3v31.72A16,16,0,0,0,159.12,214l11,7.33A16,16,0,0,0,194.5,212l11.77-44.36A48.07,48.07,0,0,0,248,120ZM48,199.93V40h0c42.81,35.91,86.63,45,104,47.24v65.48C134.65,155,90.84,164.07,48,199.93Zm131,8,0,.11-11-7.33V168h21.6ZM200,152H168V88h32a32,32,0,1,1,0,64Z"/></svg></span><b>Feeds</b><p>Leaders post, everyone comments under each post.</p></div><div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216.71,99.73l-15.6,93.59a8,8,0,0,1-7.89,6.68H62.78a8,8,0,0,1-7.89-6.68L39.29,99.73l.08,0a19.82,19.82,0,0,0,9.22-4.16h0L88,144l32-73.65h0a20,20,0,0,0,15.92,0h0L168,144l39.39-48.48h0a19.82,19.82,0,0,0,9.22,4.16Z" opacity=".22"/><path d="M248,80a28,28,0,1,0-51.12,15.77l-26.79,33L146,73.4a28,28,0,1,0-36.06,0L85.91,128.74l-26.79-33a28,28,0,1,0-26.6,12L47,194.63A16,16,0,0,0,62.78,208H193.22A16,16,0,0,0,209,194.63l14.47-86.85A28,28,0,0,0,248,80ZM128,40a12,12,0,1,1-12,12A12,12,0,0,1,128,40ZM24,80A12,12,0,1,1,36,92,12,12,0,0,1,24,80ZM193.22,192H62.78L48.86,108.52,81.79,149A8,8,0,0,0,88,152a7.83,7.83,0,0,0,1.08-.07,8,8,0,0,0,6.26-4.74l29.3-67.4a27,27,0,0,0,6.72,0l29.3,67.4a8,8,0,0,0,6.26,4.74A7.83,7.83,0,0,0,168,152a8,8,0,0,0,6.21-3l32.93-40.52ZM220,92a12,12,0,1,1,12-12A12,12,0,0,1,220,92Z"/></svg></span><b>Paid channels</b><p>Members pay to join, owners are paid directly.</p></div><div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M200,56H56A24,24,0,0,0,32,80V192a24,24,0,0,0,24,24H200a24,24,0,0,0,24-24V80A24,24,0,0,0,200,56ZM164,184H92a20,20,0,0,1,0-40h72a20,20,0,0,1,0,40Z" opacity=".22"/><path d="M200,48H136V16a8,8,0,0,0-16,0V48H56A32,32,0,0,0,24,80V192a32,32,0,0,0,32,32H200a32,32,0,0,0,32-32V80A32,32,0,0,0,200,48Zm16,144a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V80A16,16,0,0,1,56,64H200a16,16,0,0,1,16,16ZM72,108a12,12,0,1,1,12,12A12,12,0,0,1,72,108Zm88,0a12,12,0,1,1,12,12A12,12,0,0,1,160,108Zm4,28H92a28,28,0,0,0,0,56h72a28,28,0,0,0,0-56Zm-24,16v24H116V152ZM80,164a12,12,0,0,1,12-12h8v24H92A12,12,0,0,1,80,164Zm84,12h-8V152h8a12,12,0,0,1,0,24Z"/></svg></span><b>Bots that post</b><p>Send messages and cards from your server or the CLI.</p></div><div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,56v56c0,96-88,120-88,120S40,208,40,112V56a8,8,0,0,1,8-8H208A8,8,0,0,1,216,56Z" opacity=".22"/><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z"/></svg></span><b>Sealed end to end</b><p>The relay can't read a word. Your members, your keys.</p></div></div>
+    <ul class="cmn-foot"><li><a href="/docs/sdk/web/">Embed a live chat room</a></li><li><a href="/docs/sdk/embeds/">Cards in messages</a></li><li><a href="/docs/uplink-admin/">Uplink Admin</a></li><li><a href="https://github.com/UplinkMessenger/sdk" target="_blank" rel="noopener">The SDK on GitHub</a></li></ul>
+  </div>
+</section></div>
+<div class="pv-tone " style="--ac:150,132,255"><section class="mon u-night u-stars" id="monad" aria-labelledby="mon-h">
+  <div class="u-wrap">
+    <div class="mon-top">
+      <div class="mon-logos"><img src="/art/uplink-logo.webp" width="1200" height="918" alt="Uplink" loading="lazy"><span class="x" aria-hidden="true">×</span><svg role="img" aria-label="Monad" width="423" height="80" viewBox="0 0 423 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M39.6349 0C28.1892 0 0 28.4481 0 39.9998C0 51.5514 28.1892 80 39.6349 80C51.0805 80 79.2702 51.551 79.2702 39.9998C79.2702 28.4486 51.081 0 39.6349 0ZM33.4584 62.873C28.6319 61.5457 15.6554 38.6374 16.9708 33.7664C18.2863 28.8952 40.985 15.7995 45.8115 17.127C50.6383 18.4543 63.6148 41.3622 62.2994 46.2334C60.9839 51.1046 38.2849 64.2006 33.4584 62.873Z" fill="#6E54FF"/>
+<path d="M134.674 48.8651V48.8505L112.153 6.9305C111.71 6.10536 110.485 6.30298 110.318 7.22646L99.1026 69.4848C98.9927 70.0949 99.4571 70.6565 100.072 70.6565H108.749C109.225 70.6565 109.633 70.3128 109.718 69.84L116.25 33.5134L133.805 67.2906C134.174 68.0003 135.181 68.0003 135.55 67.2906L153.106 33.5134L159.637 69.84C159.722 70.3128 160.13 70.6565 160.606 70.6565H169.284C169.898 70.6565 170.363 70.0949 170.253 69.4848L159.037 7.22646C158.871 6.30298 157.646 6.10536 157.202 6.9305L134.674 48.8651Z" fill="white"/>
+<path d="M206.74 8.10352C188.876 8.10352 174.882 22.1133 174.882 40.0017C174.882 57.8902 188.876 71.9078 206.74 71.9078C224.558 71.9078 238.517 57.8941 238.517 40.0017C238.517 22.1094 224.558 8.10352 206.74 8.10352ZM206.74 61.227C195.091 61.227 185.964 51.9027 185.964 40.0017C185.964 28.1008 195.091 18.7843 206.74 18.7843C218.343 18.7843 227.436 28.1047 227.436 40.0017C227.436 51.8988 218.343 61.227 206.74 61.227Z" fill="white"/>
+<path d="M287.617 47.3188L250.262 6.74143C249.653 6.07969 248.556 6.51471 248.556 7.41797V69.6628C248.556 70.2117 248.997 70.6568 249.541 70.6568H258.571C259.115 70.6568 259.556 70.2117 259.556 69.6628V32.6151L296.829 73.269C297.437 73.9328 298.536 73.4982 298.536 72.594V10.349C298.536 9.80005 298.095 9.35503 297.552 9.35503H288.602C288.058 9.35503 287.617 9.80005 287.617 10.349V47.3188Z" fill="white"/>
+<path d="M308.114 70.6564H317.81C318.194 70.6564 318.543 70.431 318.704 70.0791L325.968 54.2025H349.197L356.298 70.0715C356.457 70.4275 356.808 70.6564 357.195 70.6564H367.717C368.443 70.6564 368.919 69.89 368.603 69.23L338.802 6.98899C338.443 6.24032 337.387 6.24032 337.028 6.98899L307.227 69.23C306.911 69.89 307.387 70.6564 308.114 70.6564ZM330.522 44.3519L337.741 28.5412L344.825 44.3519H330.522Z" fill="white"/>
+<path d="M392.141 9.35486H377.24C376.696 9.35486 376.255 9.79988 376.255 10.3488V69.6626C376.255 70.2115 376.696 70.6565 377.24 70.6565H392.141C410.616 70.6565 422.095 58.9115 422.095 40.0018C422.095 21.0921 410.616 9.35486 392.141 9.35486ZM392.141 60.1395H387.336V19.7901H392.141C404.134 19.7901 411.014 27.1575 411.014 40.0018C411.014 52.7993 404.134 60.1395 392.141 60.1395Z" fill="white"/>
+</svg></div>
+      <span class="mon-live"><i></i>Live on Monad testnet</span>
+    </div>
+    <h2 id="mon-h">Uplink is built<br>on <em>Monad.</em></h2>
+    <p class="mon-sub">Private messaging, with usernames, payments and our own token on a chain that settles in about a second. Monad runs Ethereum's contracts, so ours are plain Solidity checked on Sourcify, and fees are low enough that we pay them for you. Your messages never touch a chain.</p>
+    <div class="mon-tiles">
+      <div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,128c0,12.51-17.82,21.95-22.68,33.69-4.68,11.32,1.42,30.65-7.78,39.85s-28.53,3.1-39.85,7.78C150,214.18,140.5,232,128,232s-22-17.82-33.69-22.68c-11.32-4.68-30.65,1.42-39.85-7.78s-3.1-28.53-7.78-39.85C41.82,150,24,140.5,24,128s17.82-22,22.68-33.69C51.36,83,45.26,63.66,54.46,54.46S83,51.36,94.31,46.68C106.05,41.82,115.5,24,128,24S150,41.82,161.69,46.68c11.32,4.68,30.65-1.42,39.85,7.78s3.1,28.53,7.78,39.85C214.18,106.05,232,115.5,232,128Z" opacity=".22"/><path d="M225.86,102.82c-3.77-3.94-7.67-8-9.14-11.57-1.36-3.27-1.44-8.69-1.52-13.94-.15-9.76-.31-20.82-8-28.51s-18.75-7.85-28.51-8c-5.25-.08-10.67-.16-13.94-1.52-3.56-1.47-7.63-5.37-11.57-9.14C146.28,23.51,138.44,16,128,16s-18.27,7.51-25.18,14.14c-3.94,3.77-8,7.67-11.57,9.14C88,40.64,82.56,40.72,77.31,40.8c-9.76.15-20.82.31-28.51,8S41,67.55,40.8,77.31c-.08,5.25-.16,10.67-1.52,13.94-1.47,3.56-5.37,7.63-9.14,11.57C23.51,109.72,16,117.56,16,128s7.51,18.27,14.14,25.18c3.77,3.94,7.67,8,9.14,11.57,1.36,3.27,1.44,8.69,1.52,13.94.15,9.76.31,20.82,8,28.51s18.75,7.85,28.51,8c5.25.08,10.67.16,13.94,1.52,3.56,1.47,7.63,5.37,11.57,9.14C109.72,232.49,117.56,240,128,240s18.27-7.51,25.18-14.14c3.94-3.77,8-7.67,11.57-9.14,3.27-1.36,8.69-1.44,13.94-1.52,9.76-.15,20.82-.31,28.51-8s7.85-18.75,8-28.51c.08-5.25.16-10.67,1.52-13.94,1.47-3.56,5.37-7.63,9.14-11.57C232.49,146.28,240,138.44,240,128S232.49,109.73,225.86,102.82Zm-11.55,39.29c-4.79,5-9.75,10.17-12.38,16.52-2.52,6.1-2.63,13.07-2.73,19.82-.1,7-.21,14.33-3.32,17.43s-10.39,3.22-17.43,3.32c-6.75.1-13.72.21-19.82,2.73-6.35,2.63-11.52,7.59-16.52,12.38S132,224,128,224s-9.15-4.92-14.11-9.69-10.17-9.75-16.52-12.38c-6.1-2.52-13.07-2.63-19.82-2.73-7-.1-14.33-.21-17.43-3.32s-3.22-10.39-3.32-17.43c-.1-6.75-.21-13.72-2.73-19.82-2.63-6.35-7.59-11.52-12.38-16.52S32,132,32,128s4.92-9.15,9.69-14.11,9.75-10.17,12.38-16.52c2.52-6.1,2.63-13.07,2.73-19.82.1-7,.21-14.33,3.32-17.43S70.51,56.9,77.55,56.8c6.75-.1,13.72-.21,19.82-2.73,6.35-2.63,11.52-7.59,16.52-12.38S124,32,128,32s9.15,4.92,14.11,9.69,10.17,9.75,16.52,12.38c6.1,2.52,13.07,2.63,19.82,2.73,7,.1,14.33.21,17.43,3.32s3.22,10.39,3.32,17.43c.1,6.75.21,13.72,2.73,19.82,2.63,6.35,7.59,11.52,12.38,16.52S224,124,224,128,219.08,137.15,214.31,142.11ZM173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34Z"/></svg></span><b>Verified usernames</b><p>Every username is a record on Monad that anyone can check, held by your key alone.</p></div>
+      <div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M223.69,42.18l-58.22,192a8,8,0,0,1-14.92,1.25L108,148,20.58,105.45a8,8,0,0,1,1.25-14.92l192-58.22A8,8,0,0,1,223.69,42.18Z" opacity=".22"/><path d="M227.32,28.68a16,16,0,0,0-15.66-4.08l-.15,0L19.57,82.84a16,16,0,0,0-2.49,29.8L102,154l41.3,84.87A15.86,15.86,0,0,0,157.74,248q.69,0,1.38-.06a15.88,15.88,0,0,0,14-11.51l58.2-191.94c0-.05,0-.1,0-.15A16,16,0,0,0,227.32,28.68ZM157.83,231.85l-.05.14,0-.07-40.06-82.3,48-48a8,8,0,0,0-11.31-11.31l-48,48L24.08,98.25l-.07,0,.14,0L216,40Z"/></svg></span><b>Payments</b><p>Send MON and USDC to friends from the chat, each payment checked on the chain before it says it arrived.</p></div>
+      <div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M194.82,151.43l-55.09,20.3-20.3,55.09a7.92,7.92,0,0,1-14.86,0l-20.3-55.09-55.09-20.3a7.92,7.92,0,0,1,0-14.86l55.09-20.3,20.3-55.09a7.92,7.92,0,0,1,14.86,0l20.3,55.09,55.09,20.3A7.92,7.92,0,0,1,194.82,151.43Z" opacity=".22"/><path d="M197.58,129.06,146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144ZM144,40a8,8,0,0,1,8-8h16V16a8,8,0,0,1,16,0V32h16a8,8,0,0,1,0,16H184V64a8,8,0,0,1-16,0V48H152A8,8,0,0,1,144,40ZM248,88a8,8,0,0,1-8,8h-8v8a8,8,0,0,1-16,0V96h-8a8,8,0,0,1,0-16h8V72a8,8,0,0,1,16,0v8h8A8,8,0,0,1,248,88Z"/></svg></span><b>Stardust</b><p>Our token, earned in the app and spent in the shop. We cover the gas.</p></div>
+      <div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216.71,99.73l-15.6,93.59a8,8,0,0,1-7.89,6.68H62.78a8,8,0,0,1-7.89-6.68L39.29,99.73l.08,0a19.82,19.82,0,0,0,9.22-4.16h0L88,144l32-73.65h0a20,20,0,0,0,15.92,0h0L168,144l39.39-48.48h0a19.82,19.82,0,0,0,9.22,4.16Z" opacity=".22"/><path d="M248,80a28,28,0,1,0-51.12,15.77l-26.79,33L146,73.4a28,28,0,1,0-36.06,0L85.91,128.74l-26.79-33a28,28,0,1,0-26.6,12L47,194.63A16,16,0,0,0,62.78,208H193.22A16,16,0,0,0,209,194.63l14.47-86.85A28,28,0,0,0,248,80ZM128,40a12,12,0,1,1-12,12A12,12,0,0,1,128,40ZM24,80A12,12,0,1,1,36,92,12,12,0,0,1,24,80ZM193.22,192H62.78L48.86,108.52,81.79,149A8,8,0,0,0,88,152a7.83,7.83,0,0,0,1.08-.07,8,8,0,0,0,6.26-4.74l29.3-67.4a27,27,0,0,0,6.72,0l29.3,67.4a8,8,0,0,0,6.26,4.74A7.83,7.83,0,0,0,168,152a8,8,0,0,0,6.21-3l32.93-40.52ZM220,92a12,12,0,1,1,12-12A12,12,0,0,1,220,92Z"/></svg></span><b>Paid Communities via Circles</b><p>Charge for a circle once, by the period or per post, paid out on-chain through CirclePass.</p></div>
+      <div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,80V192a8,8,0,0,1-8,8H56a16,16,0,0,1-16-16V56A16,16,0,0,0,56,72H216A8,8,0,0,1,224,80Z" opacity=".22"/><path d="M216,64H56a8,8,0,0,1,0-16H192a8,8,0,0,0,0-16H56A24,24,0,0,0,32,56V184a24,24,0,0,0,24,24H216a16,16,0,0,0,16-16V80A16,16,0,0,0,216,64Zm0,128H56a8,8,0,0,1-8-8V78.63A23.84,23.84,0,0,0,56,80H216Zm-48-60a12,12,0,1,1,12,12A12,12,0,0,1,168,132Z"/></svg></span><b>Built-in wallet</b><p>Made from your account. Nothing to install, no extra words to keep.</p></div>
+      <div class="mon-tile"><span class="ic"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,56v56c0,96-88,120-88,120S40,208,40,112V56a8,8,0,0,1,8-8H208A8,8,0,0,1,216,56Z" opacity=".22"/><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z"/></svg></span><b>VPN data</b><p>Bought with Stardust, the first connection signed by your wallet.</p></div>
+    </div>
+    <div class="mon-chain">
+      <dl>
+        <div><dt>Usernames (UplinkNames)</dt><dd><a href="https://testnet.monadscan.com/address/0x012a2b1770c26b3134190013f3326D9935745407" target="_blank" rel="noopener">0x012a2b1770c26b3134190013f3326D9935745407</a></dd></div>
+        <div><dt>Stardust token (SDUST)</dt><dd><a href="https://testnet.monadscan.com/address/0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab" target="_blank" rel="noopener">0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab</a></dd></div>
+        <div><dt>Stardust bridge</dt><dd><a href="https://testnet.monadscan.com/address/0x792F43eF83F90c3577ee06D5C96921568E7e948D" target="_blank" rel="noopener">0x792F43eF83F90c3577ee06D5C96921568E7e948D</a></dd></div>
+        <div><dt>CirclePass (paid circles)</dt><dd><a href="https://testnet.monadscan.com/address/0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05" target="_blank" rel="noopener">0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05</a></dd></div>
+      </dl>
+      <p>For now Stardust and MON in Uplink are test coins on Monad's testnet, worth nothing. Mainnet comes after an outside audit. Stardust, paid circles and sending coins aren't in the iPhone app yet.</p>
+    </div>
+    <div class="mon-foot"><span>Sealed end to end · Open source · Android, Mac, Windows, Linux</span><a href="https://www.monad.xyz/" target="_blank" rel="noopener">monad.xyz</a></div>
+  </div>
+</section>
+
+<!-- In the news: press about Satellite.im, the company that makes Uplink, newest first. Each card links to the story; the
+     headline is the outlet's own, the line under it is ours. Add a story as one more <a class="press-card">. --></div>
+</main>
+<footer class="pv-foot">
+  <div class="u-wrap">
+    <div class="pv-foot-top">
+      <div class="pv-foot-brand"><a href="/"><img src="/art/uplink-logo.webp" width="1200" height="918" alt="Uplink" loading="lazy"></a><p>Private text, voice and video in full quality. By the founders of Satellite.im.</p>
+        <span class="u-social"><a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a><a href="https://github.com/UplinkMessenger" rel="me noopener" target="_blank">GitHub</a></span></div>
+      <div><b>Uplink</b><a href="/plugins/">Plugins</a><a href="/calls/">Voice and video</a><a href="/inbox/">One inbox</a><a href="/desktop/">Desktop</a><a href="/security/">Security</a><a href="/audit/">Security audit</a></div>
+      <div><b>More</b><a href="/relays/">Relays</a><a href="/partners/">Partners</a><a href="/download/">Download</a></div>
+      <div><b>Provenance</b><a href="/provenance/">Reorg</a><a href="/provenance/#seed">Previous seed round</a><a href="/provenance/audits/">Audit reports</a><a href="/provenance/contracts/">Contracts</a></div>
+      <div><b>Read</b><a href="/about/">About Uplink</a><a href="/docs/">Docs and help</a><a href="/docs/the_book/">The book</a><a href="/docs/under_the_hood/">Under the hood</a><a href="/docs/host-relay/#download">Host a relay</a><a href="/docs/sdk/">SDK</a><a href="/docs/sdk/web/">Website chat widget</a><a href="/uplink-keys.zip">Chrome extension</a></div>
+    </div>
+    <p class="pv-foot-fine">iMessage is not available to apps other than Apple’s own.</p>
+  </div>
+</footer>
+
+
+<script>
+  // Each release's own word for its version: apk.json (tool/release.mjs), mac.json (tool/release-mac.mjs) and
+  // windows.json (tool/release-windows.mjs) and linux.json (tool/release-linux.mjs), beside the downloads. A computer's
+  // button shows once its release is here.
+  const mb = (b) => (b / 1e6).toFixed(1) + ' MB';
+  for (const [id, feed] of [['apk', '/apk.json'], ['mac', '/mac.json'], ['windows', '/windows.json'], ['linux', '/linux.json']]) {
+    fetch(feed, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((info) => {
+        if (!info) return;
+        // Prefer the signed disk image for downloads. Installed copies update from the zip.
+        const file = info.dmg && /^[A-Za-z0-9._-]+$/.test(info.dmg.url) ? info.dmg : info;
+        for (const a of document.querySelectorAll('[data-feed="' + id + '"]')) {
+          if (/^[A-Za-z0-9._-]+$/.test(file.url)) a.href = '/' + file.url;
+          a.hidden = false;
+        }
+        for (const s of document.querySelectorAll('[data-version="' + id + '"]')) s.textContent = 'Version ' + info.version + ' · ' + mb(file.bytes ?? info.bytes);
+        // Linux's other download, the .tar.gz for any distribution (linux.json's tar).
+        if (id === 'linux' && info.tar && /^[A-Za-z0-9._-]+$/.test(info.tar.url)) {
+          for (const a of document.querySelectorAll('[data-feed="linux-tar"]')) a.href = '/' + info.tar.url;
+        }
+        // Keep the version in the HTML until the release feed responds.
+        if (id === 'apk' && document.getElementById('now')) document.getElementById('now').textContent = info.version;
+        pick();
+      })
+      .catch(() => {});
+  }
+
+  // Which download is this device's: the main button says it, and the arrow beside it lists the rest. An iPhone, or
+  // anything else, is given the app in the browser. Read again as each release's feed arrives (its button shows then).
+  const os = (() => {
+    const ua = navigator.userAgent, p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+    if (/android/i.test(ua)) return 'android';
+    if (/iphone|ipad|ipod/i.test(ua) || (/mac/i.test(p) && navigator.maxTouchPoints > 1)) return 'web';
+    if (/mac/i.test(p) || /mac os x/i.test(ua)) return 'mac';
+    if (/win/i.test(p) || /windows/i.test(ua)) return 'windows';
+    if (/linux|x11|cros/i.test(p + ' ' + ua)) return /cros/i.test(ua) ? 'web' : 'linux';
+    return 'web';
+  })();
+  const named = { android: 'Download for Android', mac: 'Download for Mac', windows: 'Download for Windows', linux: 'Download for Linux', web: 'Open Uplink in your browser' };
+  const getits = [...document.querySelectorAll('[data-getit]')];
+  const pick = () => {
+    for (const g of getits) {
+      const items = [...g.querySelectorAll('.getit-item[data-os]')];
+      const want = items.find((a) => a.dataset.os === os && !a.hidden) || items.find((a) => a.dataset.os === 'web');
+      const main = g.querySelector('.getit-main');
+      main.href = want.href;
+      for (const at of ['target', 'rel']) { if (want.hasAttribute(at)) main.setAttribute(at, want.getAttribute(at)); else main.removeAttribute(at); }
+      main.querySelector('.getit-name').textContent = named[want.dataset.os] || 'Get Uplink';
+      main.querySelector('.getit-ver').textContent = want.querySelector('small').textContent;
+      main.querySelector('use').setAttribute('href', want.dataset.os === 'web' ? '#i-globe' : '#i-down');
+      for (const a of items) a.classList.toggle('picked', a === want);
+    }
+  };
+  pick();
+  for (const g of getits) {
+    const more = g.querySelector('.getit-more'), menu = g.querySelector('.getit-menu');
+    const shut = () => { menu.hidden = true; more.setAttribute('aria-expanded', 'false'); };
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = menu.hidden;
+      for (const other of getits) if (other !== g) { other.querySelector('.getit-menu').hidden = true; other.querySelector('.getit-more').setAttribute('aria-expanded', 'false'); }
+      menu.hidden = !open;
+      more.setAttribute('aria-expanded', String(open));
+      // Up, where the hero would cut it off below (it hides what spills out of it): the room measured inside the hero,
+      // not the window, so a page scrolled down far enough that the button is near the top still opens it upward; then scrolled into view where it isn't.
+      if (open) {
+        g.classList.remove('up');
+        const box = g.closest('.hero');
+        if (box) {
+          const hero = box.getBoundingClientRect(), at = g.getBoundingClientRect(), need = menu.offsetHeight + 16;
+          if (need > hero.bottom - at.bottom && at.top - hero.top > need) g.classList.add('up');
+          const m = menu.getBoundingClientRect(), bar = document.querySelector('.u-bar')?.getBoundingClientRect().bottom || 0;
+          if (m.top < bar + 8) window.scrollBy({ top: m.top - bar - 16, behavior: 'smooth' });
+        }
+      }
+      if (open) menu.querySelector('.getit-item:not([hidden]):not(.picked)')?.focus();
+    });
+    document.addEventListener('click', (e) => { if (!g.contains(e.target)) shut(); });
+    g.addEventListener('keydown', (e) => { if (e.key === 'Escape') { shut(); more.focus(); } });
+  }
+
+  // Dark or light: the page's colours. The app's screens (apps/website/public/mock) follow html[data-theme] by CSS alone.
+  const root = document.documentElement, mode = document.getElementById('mode');
+  const shots = () => {
+    const light = root.dataset.theme === 'light';
+    mode.setAttribute('aria-label', light ? 'Switch to dark mode' : 'Switch to light mode');
+    document.querySelector('meta[name="theme-color"]').content = light ? '#f5f5f2' : '#040406';
+  };
+  if (root.dataset.theme === 'light') shots();
+  mode.addEventListener('click', () => {
+    if (root.dataset.theme === 'light') delete root.dataset.theme; else root.dataset.theme = 'light';
+    try { localStorage.setItem('theme', root.dataset.theme === 'light' ? 'light' : 'dark'); } catch (_) {}
+    shots();
+  });
+
+  // The hero's phone (apps/website/public/hero3d.js draws it). Until it has, the page shows the outer screen flat: at the size the
+  // phone will first be drawn, so nothing jumps when it arrives.
+  const stage = document.getElementById('stage'), h3 = document.getElementById('h3');
+  const fit = () => h3.style.setProperty('--h3-fit', Math.min((stage.clientWidth * 0.8) / 436, (stage.clientHeight * 0.86) / 624).toFixed(4));
+  if (stage && h3) { fit(); addEventListener('resize', fit); }
+</script>
+<script type="module">
+  // The flat cover is a working chat. Small screens can skip the model and WebGL entirely.
+  const params = new URLSearchParams(location.search);
+  const light = matchMedia('(max-width: 760px), (prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData;
+  if (!light || params.has('h3') || params.has('h3plain')) import('/hero3d.js');
+</script>
+<script src="/sdk/uplink-chat.js" defer></script>
+<script src="/hero-automod.js" defer></script>
+<script src="/hero-chat.js" defer></script>
+<script type="module" src="/call.js"></script>
+<script type="module">
+  // The page's 3D pictures after the hero (apps/website/public/calls3d.js, which brings three.js with it: the calls section's and
+  // the computer section's, and the community section's phone) are fetched as the first of their stages comes near, or at once where the page's
+  // address holds one at a moment (?c3t=..., ?p3t=...). Each begins by itself when its own stage is near.
+  const stages = ['calls-stage', 'pair-stage', 'community-stage'].map((id) => document.getElementById(id)).filter(Boolean);
+  if (stages.length) {
+    const held = new URLSearchParams(location.search);
+    const load = () => import('/calls3d.js').catch((e) => console.error('calls3d', e));
+    if (held.has('c3t') || held.has('p3t') || held.has('m3t') || !('IntersectionObserver' in window)) load();
+    else { const near = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { near.disconnect(); load(); } }, { rootMargin: '900px' }); for (const s of stages) near.observe(s); }
+  }
+</script>
+<script src="/stats.js" defer></script>
+<script>
+  // The relays' tiled map (apps/website/public/map/relay-map.js), fetched only as its section comes near and only where WebGL is.
+  (() => {
+    const g = document.getElementById('rm-tiles');
+    if (!g || !('IntersectionObserver' in window)) return;
+    try { const c = document.createElement('canvas'); if (!(c.getContext('webgl2') || c.getContext('webgl'))) return; } catch (_) { return; }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); import('/map/relay-map.js'); } }, { rootMargin: '600px 0px' });
+    io.observe(g.closest('.rm-frame') || g);
+  })();
+</script>
+<script>
+  // Provenance: both names asked of public DNS (Cloudflare's DNS over HTTPS) from the reader's own browser. The page
+  // shows the address written in it until the answers come, and keeps it where the lookup fails.
+  (() => {
+    const box = document.getElementById('prov-dns'), said = document.getElementById('prov-same');
+    if (!box || !('IntersectionObserver' in window)) return;
+    const ask = (name) => fetch('https://cloudflare-dns.com/dns-query?type=A&name=' + name, { headers: { accept: 'application/dns-json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => (j && j.Answer ? j.Answer.filter((a) => a.type === 1).map((a) => a.data).sort() : null));
+    const io = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      const dds = [...box.querySelectorAll('[data-dns]')];
+      Promise.all(dds.map((dd) => ask(dd.dataset.dns).catch(() => null))).then((got) => {
+        got.forEach((ips, i) => { if (ips && ips.length) dds[i].textContent = ips.join(', '); });
+        if (got.every((ips) => ips && ips.length) && got.every((ips) => ips.join() === got[0].join())) said.textContent = '✓ Same server, checked live';
+      });
+    }, { rootMargin: '400px 0px' });
+    io.observe(box);
+  })();
+</script>
+
+</body>
+</html>

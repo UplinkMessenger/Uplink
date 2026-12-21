@@ -5,7 +5,7 @@ import 'package:glacier/glacier.dart';
 
 import '../app_lock/app_lock.dart';
 import '../app_state.dart';
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../desktop/notices.dart';
 import '../island_notice.dart';
 import '../kit/settings_type.dart';

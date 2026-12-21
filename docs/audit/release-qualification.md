@@ -21,7 +21,7 @@ The 10,525 uncovered UI lines include 432 in threads, 429 in hangouts, 336 in co
 
 ## Changes and deployment
 
-- The public share viewer recognizes `.apng`. Only `site/d/deal.js` was deployed. Both satellite.im and uplinkmessenger.com returned SHA-256 `042190b70c30e4761dc44d830187a25d7b0c1a1d03ac36fb35d61ca690aa441b`.
+- The public share viewer recognizes `.apng`. Only `apps/website/public/d/deal.js` was deployed. Both satellite.im and uplinkmessenger.com returned SHA-256 `042190b70c30e4761dc44d830187a25d7b0c1a1d03ac36fb35d61ca690aa441b`.
 - Home keeps scroll containers and stable controls mounted when messages change. Home recorded 79 rebuilds against a limit below 80. The space view recorded 365 against a limit below 400.
 - The app orders rapid replies and vote withdrawals consistently. Marketplace root API requests handle an empty path. Friend persistence handles account closure and reminder chips fit narrow screens.
 - Added interaction checks for lock-screen calls, rejected sends, file operations, playback, roles, inboxes, private Vault edits, settings and relay setup. Profile image references use stock rendering with deterministic fixtures. Production sites and real accounts are unnecessary for these UI tests.

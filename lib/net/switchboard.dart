@@ -89,9 +89,7 @@ abstract class PeerBook {
   Peer? byId(String id);
 }
 
-/// Chooses a route for each thing sent, and makes one stream of what all of them bring (Matt, 2026-11-14:
-/// "implement a full relay system for the app that's replacable and swappable", "multiple sources to feed data to
-/// eachother from wifi locally, p2p, internet, sms, etc").
+/// Chooses a route for each thing sent, and makes one stream of what all of them bring.
 ///
 /// **Sending.** The routes are tried in the person's order ([order]; the relay's hub, then the direct route, then
 /// the local network, then SMS, where they have not said: the relay comes first, docs/OPEN_NETWORK.md). One is
@@ -118,8 +116,8 @@ abstract class PeerBook {
 /// takes the other's answer, and what is sent again goes again by each ([_sendAgain]).
 ///
 /// **Sealing.** Everything is sealed with the key the two installs share unless the sender says not to, and
-/// nothing unsealed is taken from someone a key is held for (Matt: "everything should habe the option for
-/// encryption"). With no key yet, only a greeting in the clear passes ([strangers]).
+/// nothing unsealed is taken from someone a key is held for. With no key yet, only a greeting in the clear passes
+/// ([strangers]).
 ///
 /// **Arriving.** A packet is put back together if it came in pieces, opened, told apart from copies that came
 /// another way, answered, and passed on ([received]).
@@ -508,8 +506,8 @@ class Switchboard {
       // Only something sealed is answered: an answer goes sealed with the key held for whoever sent it, and the other
       // end takes nothing in the clear but a greeting, which it never answers ([_arrived]). A friend request, or a
       // move passed on, asks an answer all the same (an envelope does unless told not to), and waited [ackWait] for
-      // one that never comes: Buddies.add took four seconds to return (found with the live suite, 2026-12-11; Matt:
-      // "start on … anything else you found"). What the route itself says of it (handed, kept, passed to another
+      // one that never comes: Buddies.add took four seconds to return (found with the live suite, 2026-12-11). What
+      // the route itself says of it (handed, kept, passed to another
       // relay or refused) is what tells, and comes with the route's own answer.
       final wait = sealed && envelope.ack && c.traits.live ? (_waiting[envelope.id] ??= Completer<void>()) : null;
       if (wait != null) waits = true;

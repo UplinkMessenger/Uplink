@@ -1,12 +1,7 @@
-/// A network's workspaces (Matt, 2026-12-08: "make it so slack workspaces show on the navigation rail and replicate a
-/// slack workspace as a circle layout so we can browse users and channels in a slack community from within the app
-/// make sure all features of slack are covered and update plugins to be able to support any of the new feature we
-/// need").
+/// A network's workspaces.
 ///
 /// A workspace is a community of its own on a network: Slack's workspaces (sidecar/slack/PROTOCOL.md, Workspaces) and
-/// Discord's servers (sidecar/discord/PROTOCOL.md, Servers; Matt, 2026-12-09: "have discord servers render the same way
-/// slack communities do where it's a clone of the actual server in Uplink so messages can go through the discord
-/// server when not DMs leaving out voice chats for now"). Each is a face on the navigation rail (lib/ui/nav_rail.dart)
+/// Discord's servers (sidecar/discord/PROTOCOL.md, Servers). Each is a face on the navigation rail (lib/ui/nav_rail.dart)
 /// and opens as a circle does (lib/ui/workspace/workspace_screen.dart): its channels, its direct messages, its people.
 /// Its chats are the network's own chats ([InboxNetwork.chats]); what is here is what a chat list cannot say: which
 /// workspace a chat is of, the channels not joined, who is in one, its topic, pins, search, profiles, presence and who
@@ -45,8 +40,7 @@ class InboxWorkspace {
   final bool connected;
 
   /// Muted as a whole in the service (a Discord server muted there), and until when (null: for as long as it is left
-  /// so). Its chats then count nothing on the rail and make no notification (Matt, 2026-12-09: "a muted server on
-  /// discord isn't muted on uplink").
+  /// so). Its chats then count nothing on the rail and make no notification.
   final bool muted;
   final DateTime? mutedUntil;
 
@@ -244,8 +238,7 @@ enum WorkspaceFeature {
   signInEach,
 
   /// Choosing which workspaces are in Uplink, each switched on or off on the network's settings page (Discord's, whose
-  /// one sign-in is every server; Matt, 2026-12-10: "allow picking and choosing which discord servers to sync in
-  /// uplink from the plugin settings page"). One switched off is left out: not on the rail, nothing of it loaded,
+  /// one sign-in is every server). One switched off is left out: not on the rail, nothing of it loaded,
   /// counted or notified. A new one is on. One left on can be hidden from the rail alone ([InboxWorkspaces.setHidden]).
   chooseSynced,
 }
@@ -429,7 +422,7 @@ List<(InboxNetwork, InboxWorkspace)> railWorkspaces() => [
 
 /// How many of a workspace's chats wait unread, and how many of those name this account. A chat muted in the service
 /// (a Discord channel, its category or its whole server muted there) counts nothing, as its row in the workspace
-/// shows no count either (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
+/// shows no count either.
 ({int unread, int mentions}) workspaceCounts(InboxNetwork n, InboxWorkspace ws) {
   final w = workspacesOf(n);
   if (w == null || ws.mutedNow) return (unread: 0, mentions: 0);

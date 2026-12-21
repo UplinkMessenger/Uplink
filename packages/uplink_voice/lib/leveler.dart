@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-/// The auto leveler (Matt, 2026-11-20: "build the auto leveler plugin that levels everyone's voice levels"): in a call,
+/// The auto leveler: in a call,
 /// each person is turned up or down on this device so everyone is heard at about the same loudness: the quiet friend
 /// brought up, the one shouting into their microphone brought down. Nothing is sent and nobody else's call changes;
 /// it is this device's playback, on top of each person's own volume and the output volume (RtcMedia._apply).

@@ -12,8 +12,7 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 import 'support/fake_video.dart';
 import 'support/list_harness.dart';
 
-/// Choosing a video's sound and subtitles (lib/ui/video_tracks.dart, lib/ui/video_screen.dart; Matt, 2026-11-18: "on
-/// the video player add support for switching audio and subtitles for files that support dual languages"): how tracks
+/// Choosing a video's sound and subtitles (lib/ui/video_tracks.dart, lib/ui/video_screen.dart): how tracks
 /// are named, which one the languages last chosen pick, the panel in the player's dock, and the phone's engine.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

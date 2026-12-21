@@ -31,7 +31,7 @@ class SpaceFile {
   });
 
   /// Whether who added it is known from their own signature on the entry ([OpTrust.signed]), not only the relay's
-  /// word: false for a file 0.9.2 added (Matt, 2026-11-17: "Finish the missing pieces that went unfinished").
+  /// word: false for a file 0.9.2 added.
   final bool verified;
 
   /// The blob's id on the relay (32 hex digits): also what each sealed chunk is bound to.
@@ -163,8 +163,7 @@ class SpaceFile {
 
   /// The largest file a space's list believes, and the largest small picture. Above the relay's own limit (50 GB a
   /// file by default since 2026-11-17, 2 GB on Uplink's relays since 2026-12-06, relay/lib/files.dart `FilesConfig.maxFile`) with room to grow: at 4 GiB, left from when
-  /// the relay kept about 2 GB, a 26 GB film went up whole and was listed, and every device then passed over its entry
-  /// (Matt, 2026-11-21: "it shows that I uploaded the odyssey but I don't see the file in the movies folder").
+  /// the relay kept about 2 GB, a 26 GB film went up whole and was listed, and every device then passed over its entry.
   /// 2^40 (a tebibyte), written out: `1 << 40` is 0 in a browser, where a shift keeps 32 bits, and every file would be
   /// over it (test/source_guards_test.dart).
   static const maxSize = 0x10000000000;
@@ -186,9 +185,9 @@ class SpaceFile {
 
   /// A folder's path, or null for the space's top: its names from the top down joined with slashes ("Trip/Day 2"),
   /// each one cleaned as a file's name is ([cleanName]) and cut to 80 characters, with no empty names and none of only
-  /// dots (no "..", which would climb out of the space), and at most [maxDepth] of them (Matt, 2026-11-18: "allow root
-  /// level folders in the file sharing tab and nested folders"). A one-level name from before is a path of one name,
-  /// as it was; 0.9.6 and older, which took the slashes out ("Trip_Day 2"), list a nested folder's files in a folder
+  /// dots (no "..", which would climb out of the space), and at most [maxDepth] of them. A one-level name from before
+  /// is a path of one name, as it was; 0.9.6 and older, which took the slashes out ("Trip_Day 2"), list a nested
+  /// folder's files in a folder
   /// of that name.
   static String? cleanFolder(Object? folder) {
     if (folder is! String) return null;
@@ -317,7 +316,7 @@ List<LoggedOp> checkAll(List<LoggedOp> log, String space) => [for (final e in lo
 /// a folder (`mv`), removed (`del`), and a folder made (`dir`), let go (`rmdir`) or renamed or moved with all it holds
 /// (`mvdir`). An older build reading a newer kind skips it.
 ///
-/// **Nested folders** (Matt, 2026-11-18: "allow root level folders in the file sharing tab and nested folders"). A
+/// **Nested folders**. A
 /// folder is a path ([SpaceFile.cleanFolder]) wherever one was a name: a file's `d`, a `mv`'s, a `dir`'s, a `rmdir`'s.
 /// A folder is kept from its `dir` (empty or not) until a `rmdir` lets it go, and a `rmdir` lets go of everything in it
 /// when it holds no file. `mvdir` (`d` to `to`; no `to` empties it into the folder it is in) is one entry, so a folder
@@ -357,8 +356,7 @@ class FileOp {
   /// roster revision [rv].
   ///
   /// `pr` alone is a number the relay hands out, so a relay could have shown different devices different entries
-  /// before it, or put one in ahead of it and numbered the rest again; `ph` ties the entry to the very bytes before it
-  /// (Matt, 2026-11-17: "Finish the missing pieces that went unfinished").
+  /// before it, or put one in ahead of it and numbered the rest again; `ph` ties the entry to the very bytes before it.
   static Future<Map<String, Object?>> sign(Map<String, Object?> op, {required String space, required int prev, String prevHash = '', required int rv, required Uint8List publicKey, required Future<Uint8List> Function(List<int>) sign}) async {
     final unsigned = {...op, 'g': {'sp': space, 'pr': prev, 'rv': rv, 'k': NetCrypto.hex(publicKey), 'ph': prevHash}}..remove('gs');
     final sig = await sign(utf8.encode('$signedWords${canonical(unsigned)}'));
@@ -505,8 +503,8 @@ class FilesList {
   /// roster put in the log before it ([rosters] reads those), or the one the relay had believed when the entry came
   /// ([LoggedOp.relayRv]), whichever is newer. So a ban or a demotion later doesn't undo what someone could do then, a
   /// demoted moderator signing under the roster from before can't get by on it once the newer one is shown, and a
-  /// promotion doesn't make good what they couldn't (Matt, 2026-11-17: "Finish the missing pieces that went
-  /// unfinished"). The revision its author says they held is a claim, not a fact: one newer than any shown (a revision
+  /// promotion doesn't make good what they couldn't. The revision its author says they held is a claim, not a fact:
+  /// one newer than any shown (a revision
   /// that doesn't exist yet, which a promotion later would make good) is let do only what both the newest shown and
   /// today's rules allow. Where a revision isn't known here, today's rules.
   ///

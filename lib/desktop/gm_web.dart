@@ -8,9 +8,7 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 
-/// Google Messages on this computer, the way messages.google.com reaches it (Matt, 2026-11-15: "I'd like to see if
-/// there is a way we can proxy messages from google messages to ghost so we can support RCS and other features";
-/// then "Both, notifications first" and "Yes, mautrix sidecar").
+/// Google Messages on this computer, the way messages.google.com reaches it.
 ///
 /// Paired once by a QR code scanned in Google Messages on the phone, the computer has the person's Google Messages
 /// conversations whole: RCS and texts, history, pictures and reactions. It is done by the sidecar (sidecar/gmessages,
@@ -499,7 +497,7 @@ class GmWeb extends ChangeNotifier {
       // with nothing in them are not texts (Matt, 2026-11-17, a thread full of them), as on the phone (GmWeb.kt).
       if ('${m['status'] ?? ''}'.contains('tombstone')) continue;
       // A picture message still coming down is told of with a stand-in ("Attachment", "SMS message from Jade") and
-      // again once it is had (Matt, 2026-11-18): left out until then, as on the phone (GmBridge.downloading).
+      // again once it is had: left out until then, as on the phone (GmBridge.downloading).
       if (downloading('${m['status'] ?? ''}')) continue;
       final words = notDownloaded('${m['status'] ?? ''}') ?? '${m['text'] ?? ''}';
       if (words.trim().isEmpty && (m['media'] as List? ?? const []).isEmpty) continue;

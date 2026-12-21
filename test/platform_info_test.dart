@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/platform_info_web.dart' as web;
 
-/// What kind of device this is (lib/platform_info.dart; Matt: "the full web client"): `dart:io`'s `Platform`'s own
+/// What kind of device this is (lib/platform_info.dart): `dart:io`'s `Platform`'s own
 /// answers wherever there is one, the browser's half where there isn't, and nothing in lib/ asking `Platform` itself,
 /// since in a browser the first that did would stop the app.
 void main() {

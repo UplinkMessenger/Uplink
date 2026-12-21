@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { webcrypto } from 'node:crypto';
 
-const tracker = readFileSync(new URL('../site/stats.js', import.meta.url), 'utf8');
+const tracker = readFileSync(new URL('../apps/website/public/stats.js', import.meta.url), 'utf8');
 function page({ referrer = '', href = 'https://satellite.im/add/private?utm_source=launch&utm_term=abc%40example.com#secret',
   blocked = false, privacy = {}, PerformanceObserver, store = new Map(), status = 200 } = {}) {
   const sent = [], listeners = {};
@@ -163,7 +163,7 @@ test('partner form reports validation, rate limiting, failure and completion wit
     window: { uplinkStats: (event, fields) => stats.push([event, fields.result]) },
     fetch: async () => ({ status, ok: status === 200 }),
   };
-  runInNewContext(readFileSync(new URL('../site/pages.js', import.meta.url), 'utf8'), site);
+  runInNewContext(readFileSync(new URL('../apps/website/public/pages.js', import.meta.url), 'utf8'), site);
   const submit = () => listeners.submit({ preventDefault() {} });
   await submit();
   elements.email.value = 'private@example.com';
@@ -190,7 +190,7 @@ test('call attempts from each route record a denied microphone without a name, c
     newCode: () => 'private', readCode: () => ({ code: 'private' }),
     openMic: async () => { throw Object.assign(Error('private'), { name: 'NotAllowedError' }); },
   };
-  const source = readFileSync(new URL('../site/call.js', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../apps/website/public/call.js', import.meta.url), 'utf8');
   runInNewContext(source.replace(/^import .*$/gm, ''), browser);
   await elements['call-start'].click();
   elements['call-join'].submit({ preventDefault() {} });
@@ -216,7 +216,7 @@ test('newsletter validation and captcha load failures are separate from complete
     window: { uplinkStats: (event, props) => stats.push([event, props]) },
     document: { getElementById: () => card, createElement: () => ({}), head: { appendChild: s => queueMicrotask(s.onerror) } },
   };
-  runInNewContext(readFileSync(new URL('../site/news.js', import.meta.url), 'utf8'), browser);
+  runInNewContext(readFileSync(new URL('../apps/website/public/news.js', import.meta.url), 'utf8'), browser);
   await handlers.submit({ preventDefault() {} });
   email.value = 'private@example.com';
   await handlers.submit({ preventDefault() {} });

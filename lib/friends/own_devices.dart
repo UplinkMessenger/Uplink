@@ -8,9 +8,7 @@ import 'dart:async';
 /// identity and was handed the key the account's devices seal copies with (lib/friends/handover.dart), so it sends and
 /// opens copies as any device of the account does, and signs in to nothing. It had no number to ask under and nobody to
 /// vouch for it, so it never asked for what it had missed and was never answered, and neither was its phone by it:
-/// every copy that failed to reach it once was missing there for good (Matt, 2026-12-07: "often times when i chat on
-/// mobile and then switch to desktop a bunch of the messages are missing and the sidebar of chats don't match up 1 to
-/// 1").
+/// every copy that failed to reach it once was missing there for good.
 ///
 /// So such a computer is a device of the account wherever it holds that key: it asks under the number every install
 /// has ([device]), its phone answers it by the name on the hub it said over the pairing's own link ([linked],

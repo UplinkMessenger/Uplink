@@ -1,11 +1,9 @@
-/// The other networks as plugins in the Marketplace (Matt, 2026-11-20: "I don't see instagram and others listed as
-/// plugins in the marketplace"; "i want all of them to be in the marketplace"): WhatsApp, Matrix, Microsoft Teams,
+/// The other networks as plugins in the Marketplace: WhatsApp, Matrix, Microsoft Teams,
 /// Google Chat, Messenger, Instagram, Discord, X and Slack, each a card with Add. (LinkedIn was one until 2026-11-21: lib/inbox/inbox.dart.)
 ///
 /// Its switch is the network's own (lib/inbox/inbox.dart, `inbox_on_<id>`), the one Settings › Connections shows: added
 /// here it is on there, and the other way round. Adding one starts it so it can be signed in to; removing it signs out.
-/// Telegram and Signal were the app's own connections, built in and always started, until 2026-12-11 (Matt: "I'd like
-/// to move telegram and signal to bridge plugins as well instead of baking them in by default"): they are the first
+/// Telegram and Signal were the app's own connections, built in and always started, until 2026-12-11: they are the first
 /// two cards now. Bluesky and Mastodon are not offered yet.
 ///
 /// On a computer, what a network runs on (its helper program, or Telegram's library) is fetched when it is first
@@ -16,7 +14,7 @@ import 'dart:async';
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../inbox/inbox.dart';
 
 /// One network's card in the Marketplace. It keeps no switch of its own ([OwnSwitch]): on is the network's own

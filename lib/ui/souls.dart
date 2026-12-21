@@ -1,6 +1,4 @@
-/// Souls, the app's points (Matt, 2026-11-19: "Build a new points system into the app called souls, right now they will
-/// not have any use but I want to be able to give them out as rewards to people who submit bugs, display the points in
-/// the top bar next to the feedback button with a flame icon next to them").
+/// Souls, the app's points.
 ///
 /// The relay keeps each person's souls (relay/lib/handles.dart) and tells the person as they are given (Me.souls,
 /// Me.gifts). Here: the count with its flame in the list's top bar, and a sheet about them under it.
@@ -14,8 +12,6 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/locked_souls.dart';
@@ -29,7 +25,7 @@ import 'feedback_screen.dart' show FeedbackButton;
 import 'market/market_forms.dart' show openSettingsMe;
 import 'nav_bar.dart' show HoverTip;
 import 'referral_page.dart' show InviteCodeCard, ReferralPage;
-import 'shop_page.dart' show ShopPage;
+import 'shop/shop_page.dart' show ShopPage;
 import 'special_badges.dart';
 import 'stardust_guide.dart' show showStardustGuide;
 import 'stardust_onchain.dart';
@@ -210,9 +206,7 @@ class _SoulsChipState extends State<SoulsChip> {
   void _gift() {
     if (!mounted || Me.instance.gifts.value.isEmpty) return;
     final all = Me.instance.takeGifts();
-    // Given while the app was away: a card that waits to be read, each with why (Matt, 2026-11-21: "notify a user when
-    // they have recieved souls wiht a description for why like "bug bounty" etc it should notify them next time they
-    // connect to the app (or immediatly if they're connected in real time)"). Given now: said as it comes.
+    // Given while the app was away: a card that waits to be read, each with why. Given now: said as it comes.
     if (all.any((g) => g.away)) {
       unawaited(showSoulsGifts(context, all));
       return;
@@ -232,8 +226,7 @@ class _SoulsChipState extends State<SoulsChip> {
       listenable: Me.instance,
       builder: (context, _) {
         final n = Me.instance.souls;
-        // With none of its own yet, a new account's chip shows what is locked for it, with a lock (Matt, 2026-12-08:
-        // "so it's still enticing for new users").
+        // With none of its own yet, a new account's chip shows what is locked for it, with a lock.
         // Stardust on chain (lib/me/chain_stardust.dart): what waits for a wallet to be linked is locked too.
         final locked = n == 0 ? (Me.instance.locked?.n ?? 0) + (Me.instance.chain?.locked ?? 0) : 0;
         final label = locked > 0 ? '{n} stardust locked'.tf({'n': soulsCount(locked)}) : '${soulsCount(n)} stardust';
@@ -359,8 +352,7 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
             listenable: Me.instance,
             builder: (context, _) {
               final n = Me.instance.souls;
-              // Matt, 2026-12-10: "Redo the stardust popup make it contain more iconography and less text and smaller
-              // buttons, additionally remove the badge selector from that area as its unrelated": the count, what is
+              // The count, what is
               // locked or on chain, and a row of small icon buttons where the paragraphs and the two wide buttons
               // were. Badges are chosen on the profile (lib/ui/profile.dart), not here.
               void then(void Function(NavigatorState nav) go) {
@@ -396,7 +388,7 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
                   SizedBox(height: t.space(3)),
                   ChainStardustCard(chain: chain),
                 ],
-                // Shown but not theirs yet (Matt, 2026-12-08: "can see what they WILL get").
+                // Shown but not theirs yet.
                 if (Me.instance.locked case final locked?) ...[
                   SizedBox(height: t.space(3)),
                   LockedSoulsCard(locked: locked, onVerify: () => then((nav) => openSettingsMe(nav.context))),
@@ -407,7 +399,7 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
                   SizedBox(height: t.space(4)),
                 ],
                 // Earned by reporting bugs and inviting friends, sent to a friend from a chat, spent in the shop
-                // (Matt, 2026-11-30: "also show the CTA for the shop where stardust is rendered"; none in the App Store
+                // (none in the App Store
                 // build, lib/store_build.dart).
                 Row(key: const ValueKey('souls-ways'), crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(
@@ -479,8 +471,8 @@ String? soulsRelayWords(String hubUrl) {
 }
 
 /// What is locked (lib/me/locked_souls.dart), on the Stardust sheet: how much, and what each part waits for, a line
-/// with an icon each and the days left, so a new account sees what it will have (Matt, 2026-12-08: "so it's still
-/// enticing for new users"). The whole of what it waits for is the heading's tip and what a screen reader says.
+/// with an icon each and the days left, so a new account sees what it will have. The whole of what it waits for is
+/// the heading's tip and what a screen reader says.
 class LockedSoulsCard extends StatelessWidget {
   const LockedSoulsCard({super.key, required this.locked, this.onVerify, this.now});
   final LockedSouls locked;

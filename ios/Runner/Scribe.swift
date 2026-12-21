@@ -8,7 +8,7 @@ import Flutter
 #endif
 
 /// Words from a recorded call, on the Mac and the iPhone (the same file in macos/Runner and ios/Runner;
-/// lib/voice/scribe.dart; Matt, 2026-11-19: "Start with the recording plugin, then scribe"): one track of a
+/// lib/voice/scribe.dart): one track of a
 /// recording's MP4 (one person's voice) read, cut where they pause, and each stretch heard by Apple's speech recognition
 /// on the device. As android Scribe.kt: each line has its time from the cut, and the track says whose voice it is.
 final class Scribe: NSObject {

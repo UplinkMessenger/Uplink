@@ -1,6 +1,5 @@
 /// A file that came with a text and is not a picture, a video or a sound: a contact's card, a PDF, a calendar
-/// invitation (Matt, 2026-11-25: "i got a text from Phill he sent an attachement but there is no way to preview it or
-/// download it"). It was drawn as its name in a pill that did nothing. Now a press reads it from the phone
+/// invitation. It was drawn as its name in a pill that did nothing. Now a press reads it from the phone
 /// ([Sms.part]) into a file of the app's own and offers what this device can do with it: open it in whichever app
 /// reads its kind, save it, share it (lib/files/file_platform.dart).
 library;
@@ -13,7 +12,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../backgrounds.dart' show lookCorner;
 import '../platform_info.dart';
 import '../files/file_platform.dart';

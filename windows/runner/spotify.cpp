@@ -1,6 +1,5 @@
-// Spotify in a circle's calls, the PC's half (lib/voice/spotify_app.dart WindowsSpotify, WindowsMusic; Matt, 2026-11-25:
-// "add a spotify plugin for circles that allows a user to add songs to a queue and play them from spotify" and "also make
-// sure this works on windows"): the `ghost/spotify` channel.
+// Spotify in a circle's calls, the PC's half (lib/voice/spotify_app.dart WindowsSpotify, WindowsMusic): the
+// `ghost/spotify` channel.
 //
 // - A song is played by opening its own address, `spotify:track:` and a track's id of 22 letters and digits, which is all
 //   that is ever opened. Spotify may only show it: lib/voice/spotify_deck.dart sees to that.

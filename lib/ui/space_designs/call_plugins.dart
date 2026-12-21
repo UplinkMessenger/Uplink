@@ -1,9 +1,8 @@
-/// The plugins' places in a call (Matt, 2026-11-19: "what are some plugins we could add to integrate with circles? I'd
-/// like to have a "record call" plugin"): what a call's menu offers of theirs (Slots.callControls) and what they put
+/// The plugins' places in a call: what a call's menu offers of theirs (Slots.callControls) and what they put
 /// over the call's page (Slots.callBanner).
 ///
 /// In a circle's space a plugin a circle may hold is on as the circle says (CircleManifest.pluginOn), not as this
-/// device's switch (Matt, 2026-11-19: "Some plugins should be serverside / cirlce side as well").
+/// device's switch.
 library;
 
 import 'package:flutter/services.dart';

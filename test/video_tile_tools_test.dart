@@ -10,10 +10,10 @@ import 'package:ghost_messaging/ui/voice_screen.dart' show TileTools;
 
 import 'support/space_call_harness.dart';
 
-/// The video tiles of a call. GMFB-70 (Matt): "Move the flip video setting to show up as a button hovered over the
+/// The video tiles of a call. GMFB-70: "Move the flip video setting to show up as a button hovered over the
 /// video when available and add it to the menu that pops up when tapping on a video": Flip camera is a small button
 /// over one's own picture, no longer a line of the call's menu. GMFB-68: on a computer the button there is Change
-/// camera. GMFB-71 (Matt): "Videos are still rectangular on mobile and don't show the whole camera resolution": a
+/// camera. GMFB-71: "Videos are still rectangular on mobile and don't show the whole camera resolution": a
 /// phone's tile is the shape of the picture in it.
 ///
 /// A call's people are laid out as the device chose (lib/ui/call_layouts.dart): the buttons over one's own picture are

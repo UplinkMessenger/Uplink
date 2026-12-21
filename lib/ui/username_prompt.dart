@@ -1,5 +1,4 @@
-/// The prompt to pick a username, for someone who has none (Matt, 2026-11-29: "make it so that if a user hasn't picked
-/// a username they get a prompt to set a username in a drawer with iconography and whatnot").
+/// The prompt to pick a username, for someone who has none.
 ///
 /// Most installs never see it: a new phone, a computer on its own and the app in a browser all start by choosing a
 /// username (lib/standalone/welcome.dart). It is for whoever reaches the app without one: a phone set up before
@@ -22,7 +21,6 @@ import 'package:glacier/glacier.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';

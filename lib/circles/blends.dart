@@ -5,7 +5,7 @@ part of 'circles.dart';
 /// and who may moderate whom. One of these hangs off [Circles] ([Circles.blends]); it keeps the lists heard and the
 /// keys held with the device's choices (`circles_blends`).
 ///
-/// **Invites** (Matt, 2026-11-29: "find ways to make it more intuitive to use and ways to send blend invites cleanly").
+/// **Invites**.
 /// Each invite is for one circle, and is made as it is sent, never ahead: to a friend in the app ([sendInvites], which
 /// reaches their device as a [BlendOffer], as a circle's invite does), to another circle of this device's at once
 /// ([bringIn], with no code at all), or as a link, a QR code or the share sheet ([invite]). The host's record says who
@@ -141,7 +141,7 @@ class CircleBlends {
   }
 
   /// Whether another circle shares the blend [seed] yet: a guest's always, a host's once a circle has accepted. A space
-  /// only opened to blend, with nobody else in it, is not drawn as one (Matt, 2026-11-29).
+  /// only opened to blend, with nobody else in it, is not drawn as one.
   bool blended(String seed) => guestsOf(seed).isNotEmpty || (hostOf(seed)?.host.joined.isNotEmpty ?? false);
 
   /// What the blend [seed]'s chat is told of its circles coming and going, oldest first.

@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/art/stardust_icon.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/me/locked_souls.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
@@ -10,8 +10,7 @@ import 'package:ghost_messaging/ui/souls.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Locked Stardust and referring a friend (Matt, 2026-12-08: "Make new accounts have the funds locked but in the account
-/// so they can't interact with them but can see what they WILL get ...", and "build a refferal system into the app").
+/// Locked Stardust and referring a friend.
 /// The relay's side is relay/test/stardust_locks_test.dart.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -53,7 +52,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(find.text('1,050 stardust locked'), findsOneWidget);
-    // A line with an icon each (Matt, 2026-12-10: "more iconography and less text"); the whole of what it waits for is
+    // A line with an icon each; the whole of what it waits for is
     // what a screen reader hears.
     expect(find.bySemanticsLabel(RegExp('from your welcome gift: yours to spend or withdraw once your account is 30 days old.*from friends you invited')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('souls-locked-phone')), matching: find.text('Not verified')), findsOneWidget);
@@ -126,7 +125,6 @@ void main() {
     expect(find.byKey(const ValueKey('referral-code')), findsNothing);
   });
 
-  // Matt, 2026-12-08: "on the friends page show a card for your affiliate code and the invite link".
   testWidgets('the Friends page\'s card: your invite code and link to copy, or how to get a code', (tester) async {
     final h = await SpaceHarness.load(tester);
     await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'matt'), ValueNotifier(0), () => null));

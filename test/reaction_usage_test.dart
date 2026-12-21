@@ -4,7 +4,7 @@ import 'package:ghost_messaging/reaction_usage.dart';
 import 'package:ghost_messaging/reactions.dart' show reactionChoices;
 
 /// GMFB-175 (kevin, Mac 0.13.63: "it would be cool to set preferred reactions to be under messages rather than just the
-/// preset"; Matt, 2026-12-15: "it should follow what they use most with a + button to open the emoji picker").
+/// preset").
 void main() {
   test('nothing given yet: ❤️ 👍 👎, and every row as it was', () {
     final app = AppState();

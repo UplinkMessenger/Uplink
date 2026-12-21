@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -17,9 +16,8 @@ import 'package:glacier/glacier.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Names in a circle's space take the colour of their highest coloured role in the circle (Matt, 2026-11-19: "users
-/// names are not updating in chat to reflect their role status"): the chat had coloured them by the space's own
-/// roles, so a role given in the circle never showed there.
+/// Names in a circle's space take the colour of their highest coloured role in the circle: the chat had coloured them
+/// by the space's own roles, so a role given in the circle never showed there.
 class _Route implements VoiceRoute {
   _Route(this.me);
   @override
@@ -96,7 +94,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  // Matt, 2026-12-18: "if users have multiple roles, their color should match the highest role they have".
   testWidgets('an admin who holds a lower coloured role too is in the admins\' colour, in the chat and in the call', (tester) async {
     final h = await SpaceHarness.load(tester);
     final me = NetKeys.generate(), owner = NetKeys.generate();

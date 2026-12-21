@@ -9,7 +9,7 @@ import 'interaction_motion.dart';
 
 import 'skeleton.dart' show SkeletonPicture;
 import '../analytics/analytics.dart';
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../files/file_platform.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
@@ -34,8 +34,8 @@ ImageProvider? localPictureSource(String? path) {
   return null;
 }
 
-/// A picture over everything, full screen (Matt, 2026-11-19: "when clicking a picture in a chat, like in a circle make
-/// it a full screen overlay"): on a dark ground, pinched or scrolled to zoom, a tap or Escape or the cross to go back.
+/// A picture over everything, full screen: on a dark ground, pinched or scrolled to zoom, a tap or Escape or the
+/// cross to go back.
 /// [thumb] shows at once while [file] comes ([coming]), so the picture is there the moment it is pressed. [more] is a
 /// button at the top for what else can be done with it (Save, Share, its details), done once the overlay has gone. Beside it, Copy and Save (Download
 /// on a computer) for the picture itself, wherever it was opened from (GMFB-92, Matt: "clicking should open fullscreen

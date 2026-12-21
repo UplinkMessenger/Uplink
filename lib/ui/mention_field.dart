@@ -8,15 +8,15 @@ import 'dialup/bevel.dart' show isBevelChrome;
 import 'markdown_field.dart';
 import 'ripple_avatar.dart';
 
-/// Writing mentions in a space's chat (Matt, 2026-11-19: "Add mentions support to spaces and circles with the @user
-/// prefix"): the composer's words with the mentions in them ([MentionController]), and the list of people that opens
-/// over the composer while an "@…" is being written ([MentionSuggestions]). lib/mentions.dart has the rules.
+/// Writing mentions in a space's chat: the composer's words with the mentions in them ([MentionController]), and the
+/// list of people that opens over the composer while an "@…" is being written ([MentionSuggestions]).
+/// lib/mentions.dart has the rules.
 
 /// A mention as it is drawn among words: in the accent, a little bolder, on a wash of it.
 TextStyle mentionStyle(Tokens t, {Color? on}) {
   final accent = t.color('app-accent');
   // Its wash as tall as its own letters, evenly above and below: at the words' own height (1.4) the line's extra room
-  // fell mostly above it (Matt, 2026-11-19: "the mention highlight has too much padding on the top"). The line keeps
+  // fell mostly above it. The line keeps
   // its height from the words around it.
   return TextStyle(
     color: on ?? accent,

@@ -17,8 +17,7 @@ import 'package:ghost_messaging/ui/circles/alpha_invite.dart' show alphaInviteWo
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// The relay check in the real alpha testers' circle (Matt, 2026-12-06: "wire this circle test up the the official
-/// alpha testers circle and create users for each relay so i can better ensure it's working in prod"). One user for
+/// The relay check in the real alpha testers' circle. One user for
 /// each of Uplink's relays, "Relay Madrid" and so on with the username relay.mad, each on its own relay, all members of
 /// Alpha Testers (found by its invite word, as the app's banner finds it); each says one line in its General chat (a
 /// blend with Deep Space Shipping, so its members read the lines too), and

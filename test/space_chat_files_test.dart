@@ -19,8 +19,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart';
 
-/// A space's chat with files, stickers and voice messages (Matt, 2026-11-18: "I also want full support for uploading
-/// attachements gifs stickers etc like we support in other chats"): the composer's buttons for someone who may write,
+/// A space's chat with files, stickers and voice messages: the composer's buttons for someone who may write,
 /// and what a message with files, a sticker or a voice message, and one on its way, look like.
 void main() {
   setUp(() {
@@ -93,7 +92,6 @@ void main() {
   });
 
   testWidgets('a picture pressed opens full screen over the chat; Escape or the cross takes it away', (tester) async {
-    // Matt, 2026-11-19: "when clicking a picture in a chat, like in a circle make it a full screen overlay".
     final sheet = await loadSheet(tester);
     final room = _room();
     room.store.keepMessages(room.channel.chatRoom, [

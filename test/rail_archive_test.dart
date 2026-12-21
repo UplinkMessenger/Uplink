@@ -17,7 +17,7 @@ import 'package:ghost_messaging/ui/shell.dart';
 
 import 'support/list_harness.dart';
 
-/// The rail has no Archive ring (Matt, 2026-12-04: "remove archived from the navigation rail"): beside it the way to
+/// The rail has no Archive ring: beside it the way to
 /// the archive is the Archived row at the foot of Messages, with how many are archived and, red as the ring's number
 /// was (GMFB-14), how many of them are unread. Open, the archive is in Messages' place, Home lit.
 Finder _key(String k) => find.byKey(ValueKey(k));
@@ -97,8 +97,8 @@ void main() {
     });
   }
 
-  // Home, in Uplink's mark, is the way back from anywhere (Matt, 2026-12-08: "convert it to be a global \"home\"
-  // button"): Settings, the archive and the conversation open beside the list are all put away.
+  // Home, in Uplink's mark, is the way back from anywhere: Settings, the archive and the conversation open beside the
+  // list are all put away.
   for (final platform in ['mobile', 'desktop']) {
     testWidgets('Home puts away Settings, the archive and the open conversation ($platform)', (tester) async {
       await frame(tester, platform: platform);

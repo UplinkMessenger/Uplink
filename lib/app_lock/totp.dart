@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
 
-/// An authenticator app's code as the app lock's optional second step (Matt, 2026-12-16: "the yubikey is an optional
-/// 2FA just like authy"): TOTP, RFC 6238, as Authy, Google Authenticator, 1Password and the rest make it. HMAC-SHA-1
+/// An authenticator app's code as the app lock's optional second step: TOTP, RFC 6238, as Authy, Google
+/// Authenticator, 1Password and the rest make it. HMAC-SHA-1
 /// of the 30-second step since 1970 under a secret both sides keep, cut down to six digits (RFC 4226's dynamic
 /// truncation).
 ///

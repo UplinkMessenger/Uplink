@@ -1,6 +1,5 @@
-/// What the Marketplace's developer and review screens share (Matt, 2026-11-20: "I would like users to be able to develop
-/// and submit their own plugins to our plugin marketplace and I'd like to be able to verify them for the store through a
-/// review process"): a submission's status in words, its date, the blocks that say why a screen can't be used here (no
+/// What the Marketplace's developer and review screens share: a submission's status in words, its date, the blocks
+/// that say why a screen can't be used here (no
 /// identity of this device's own, another server), the line for a Marketplace that couldn't be reached, a box of
 /// several lines, and a submission's tile.
 library;
@@ -12,11 +11,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../art/plugin_icon.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_api.dart' show marketIsOwn;
 import '../../market/market_models.dart';
 import '../../net/net.dart';
@@ -53,9 +50,7 @@ String marketDate(int ms) {
 /// The words a Marketplace that couldn't be reached is said in, on every screen that reads it.
 const String marketUnreachableWords = 'Couldn\'t reach the Marketplace. Try again in a moment.';
 
-/// Where the app's hub isn't Uplink's own: plugins are reviewed on ours alone (MarketApi.live), so the line
-/// names the server this app uses and where to switch back: Settings › Routes, as that section has been called since
-/// Matt renamed it (2026-11-19: "Rename 'Network' to 'Routes'"), which is on the phone alone.
+/// Explain where plugin reviews are available and how to switch back.
 String marketServerWords(String hub) => 'Plugins are reviewed on Uplink\'s own server, and this app uses ${Uri.tryParse(hub)?.host.ifEmpty(hub) ?? hub}. Switch back in Settings › Routes${Sms.remote ? ' on your phone' : ''} to submit.';
 
 /// The first [most] of [issues] a line each, and one saying how many more where there are more: a stranger's package

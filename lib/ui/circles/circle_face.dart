@@ -1,4 +1,4 @@
-/// A circle's face and the marks of its spaces' kinds (Matt, 2026-11-17: "use iconography and color where possible").
+/// A circle's face and the marks of its spaces' kinds.
 ///
 /// A circle wears one of the app's hues (lib/kit/settings_css.dart `data-hue`, settled into each look by app.css) and
 /// a Lucide icon, or its own small picture. A space's kind has one mark everywhere: headphones for chat and voice, a
@@ -14,8 +14,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../circles/circle.dart';
 import '../../files/files_store.dart';
 import '../../kit/settings_kit.dart';
@@ -134,8 +132,7 @@ class CircleFulls extends ImageProvider<String> {
   /// Where a stand-in's own size can't be read, a face this many pixels across or fewer is drawn from it. Until
   /// 0.12.64 this was the rule for every face, whatever its stand-in: a stand-in is 256 pixels across at best, but
   /// one that had to shrink to fit its circle's manifest is 128, 72 or fewer, and a face of 152 pixels (the 76 points
-  /// of a circle's settings on a computer) was drawn from that (Matt, 2026-11-29: "the space logos are uploading at a
-  /// low resolution").
+  /// of a circle's settings on a computer) was drawn from that.
   static const fullFrom = 160;
 
   @override
@@ -181,8 +178,8 @@ class CircleFace extends StatelessWidget {
   final bool? playAnimation;
   final String? semanticLabel;
 
-  /// Chosen, it wears a ring of its colour at its edge. Not in the rail, which draws its own halo round it a little apart
-  /// (Matt, 2026-11-20: "make sure the circle icons take up the full width there are double borders right now").
+  /// Chosen, it wears a ring of its colour at its edge. Not in the rail, which draws its own halo round it a little
+  /// apart.
   final bool ringed;
 
   static final Map<String, Uint8List?> _pictures = {};
@@ -257,8 +254,7 @@ class CircleFace extends StatelessWidget {
             }
 
             // A picture fills the round itself: clipped to it, a little zoomed so no edge of a square picture shows, with
-            // nothing of the circle's colour behind it to show round its rim (Matt, 2026-11-19: "the icons inside the
-            // sidebar rail for the circles bleed around the edges since they're square and not zoomed to fit"). Chosen,
+            // nothing of the circle's colour behind it to show round its rim. Chosen,
             // its ring is drawn over it.
             if (bytes != null && !bevel) {
               return SizedBox.square(

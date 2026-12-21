@@ -1,5 +1,4 @@
-/// Relays people add by hand (Matt, 2026-12-06: "i'd like to have a section to add more relays in the settings ... we'll
-/// simply have people manually add their relays for now"): a community relay someone runs (relay/, set up with
+/// Relays people add by hand: a community relay someone runs (relay/, set up with
 /// `relay init`), kept beside Uplink's official ones (official_relays.dart) in Settings › Routes › Relay server and the
 /// title bar's relay pill, timed while something shows them, and moved to the way any relay is ([Net.useRelay], asked
 /// first with what moving means).

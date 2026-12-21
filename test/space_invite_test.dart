@@ -18,8 +18,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-// Inviting people into a space (lib/ui/space_invite.dart; Matt, 2026-11-16: "make a way to invite friends from the
-// app into spaces and invite people into spaces through the app"): friends chosen and sent the space, a text already
+// Inviting people into a space (lib/ui/space_invite.dart): friends chosen and sent the space, a text already
 // written, the link copied; nothing offered to someone whose role may not invite; and the friend's app saying who
 // invited them. Pictures: test/shots/space-invite-*.png, space-invite-ring-*.png.
 

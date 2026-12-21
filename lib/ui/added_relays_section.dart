@@ -1,5 +1,4 @@
-/// "Your relays" on Settings › Routes › Relay server (Matt, 2026-12-06: "i'd like to have a section to add more relays
-/// in the settings ... we'll simply have people manually add their relays for now"): the relays added by hand
+/// "Your relays" on Settings › Routes › Relay server: the relays added by hand
 /// (lib/net/added_relays.dart), each with how it answers and whether it is in use, pressed to move to it as the title
 /// bar's pill does, and a field to add another, checked before it is kept.
 library;
@@ -11,9 +10,7 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../net/added_relays.dart';
 import '../net/net.dart';

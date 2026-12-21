@@ -1,5 +1,5 @@
 /// A recording's picture (GMFB-42: "Extend the Record call plugin so a recording can also capture the webcams and
-/// screenshares in the call, not just the audio tracks"; Matt, 2026-11-23: "One composed video").
+/// screenshares in the call, not just the audio tracks").
 ///
 /// The recording stays the MP4 it was, a track for everyone and a track for each voice, with one track of video put
 /// after them: every camera in the call in a grid, or, while someone shares a screen, the screen large and the
@@ -22,7 +22,7 @@
 ///
 /// - A Mac: macos/Runner/CallVideo.swift (Core Image over the plate, AVAssetWriter's H.264), and CallRecorder's mux
 ///   copies the track into the MP4.
-/// - Windows (Matt, 2026-11-26: "Build Windows too"): windows/runner/call_video.cpp (a renderer on each track through
+/// - Windows: windows/runner/call_video.cpp (a renderer on each track through
 ///   flutter_webrtc's `MediaTrackForId`, frames scaled over the plate there, Media Foundation's H.264 writer fed NV12),
 ///   and lib/voice/mp4_merge.dart puts the track in after the voices. Where that Windows has no H.264 encoder the
 ///   picture's file can't be begun, and the recording is the voices, as it is said to be when it starts.
@@ -132,7 +132,7 @@ abstract final class RecordingVideo {
   static const fps = 15;
 
   /// Bits a second for the picture: with a 128 kb/s track for everyone and for each of four voices, about half a
-  /// gigabyte for half an hour (Matt, 2026-11-23).
+  /// gigabyte for half an hour.
   static const bitrate = 1600000;
 
   /// Between tiles, and around them.

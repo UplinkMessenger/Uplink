@@ -12,7 +12,7 @@ import 'package:ghost_messaging/net/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 
 /// A deal room's link on a relay that is really there (relay/lib/shares.dart, lib/files/deal_link.dart), for the
-/// viewer (site/d/) to open:
+/// viewer (apps/website/public/d/) to open:
 ///
 ///     flutter test tool/net/live_deal_test.dart --dart-define=FILES=http://127.0.0.1:8799/files --dart-define=OUT=/tmp/deal.txt
 ///
@@ -72,7 +72,7 @@ void main() {
       memo.writeln('$i. Uplink keeps text, voice, video and files sealed end to end on every device.');
     }
     final text = await add('Seed memo.txt', 'text/plain', Uint8List.fromList(utf8.encode(memo.toString())));
-    final png = await add('Logo.png', 'image/png', File('site/icon.png').readAsBytesSync());
+    final png = await add('Logo.png', 'image/png', File('apps/website/public/icon.png').readAsBytesSync());
     final link = await rooms.make(filesBase: base, space: api.space, token: api.token, signer: me, life: DealLife.week, manifest: DealManifest(title: 'Project Lantern data room', from: 'Matt', files: [text, png], watermark: true, downloads: false));
     File(out).writeAsStringSync(link.url);
     // ignore: avoid_print

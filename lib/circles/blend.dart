@@ -1,8 +1,4 @@
-/// Blends: one space shared by several circles (Matt, 2026-11-29: "add a new feature called blends, blends will allow us
-/// to have spaces that transcend multiple circles we should be able to have any space have it enabled and it should
-/// allow users to connect to a voice chat from multiple circles as well mark blends with a three overlapping circles
-/// icon like a color blend of rgb for example. When in a blend text chat each message should have a tag with the circle
-/// name they're chatting from included").
+/// Blends: one space shared by several circles.
 ///
 /// **What it is.** Any space of a circle (its *host*) can be opened to blend by whoever may manage the circle's spaces.
 /// The host then invites other circles (*guests*, at most [blendCirclesMax] circles in all), each with an invite of its
@@ -54,7 +50,7 @@ String blendIdOf(String secret) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('g
 /// The place of the host circle in a blend's tags and moderators.
 const blendHostId = 'h';
 
-/// How long an invite nobody took up stays good (Matt, 2026-11-29: "ways to send blend invites cleanly"): after it, the
+/// How long an invite nobody took up stays good: after it, the
 /// host takes it back and makes a new key, since whoever holds the invite could read the blend with it.
 const blendInviteLasts = Duration(days: 7);
 
@@ -224,7 +220,7 @@ extension SpaceBlend on CircleSpace {
   bool get isBlend => blendHost != null || blendGuest != null;
 
   /// Whether another circle shares it yet: a guest's always, a host's once a circle has accepted. A space only opened
-  /// to blend, with no other circle in it, is not drawn as one (Matt, 2026-11-29).
+  /// to blend, with no other circle in it, is not drawn as one.
   bool get isBlended => blendGuest != null || (blendHost?.joined.isNotEmpty ?? false);
 
   /// This space with [host] as its host's record (none, with null).
@@ -242,7 +238,7 @@ extension SpaceBlend on CircleSpace {
 ///     [1: 2][32: seed][32: secret][33: the host owner's key][4: made, seconds since 1970][kind 0 hue 0 host's name 0 name]
 ///
 /// (the words in UTF-8, a zero byte between them; the kind as its wire word, empty for a voice space). Until 0.12.63 it
-/// was base64url of a JSON object (`{"s":…}`), which is still read. site/join/voice.js reads both, the same way.
+/// was base64url of a JSON object (`{"s":…}`), which is still read. apps/website/public/join/voice.js reads both, the same way.
 @immutable
 class BlendInvite {
   const BlendInvite({required this.seed, required this.secret, required this.hostOwner, required this.hostName, required this.hostHue, required this.name, required this.kind, this.made = 0});
@@ -441,8 +437,7 @@ class BlendRoster {
   /// The version of the host circle's manifest it was made from (`v`); 0 from a build before it was said. Two devices
   /// that may sign the host (one account's two Macs, or two admins) each say the list from the manifest they hold: one
   /// that hadn't yet heard of a circle coming in said it without it, later, and the circle was noted joining and leaving
-  /// over and over (GMFB-84; Matt, 2026-12-01: "my other circle joins and leaves the blend over and over (up to 6
-  /// times)"). Ordered by this before the time, the list from the older manifest loses.
+  /// over and over (GMFB-84). Ordered by this before the time, the list from the older manifest loses.
   final int version;
 
   /// The host first, then each guest that has accepted.

@@ -1,5 +1,5 @@
-/// The coins' and networks' own faces, for the wallet's pages, panel and cards (Matt, 2026-11-28: "Add icons for all the
-/// currencies"). Each is a disc in the coin's colour with its mark on it, drawn here (no picture is fetched):
+/// The coins' and networks' own faces, for the wallet's pages, panel and cards. Each is a disc in the coin's colour
+/// with its mark on it, drawn here (no picture is fetched):
 ///
 /// - **SDUST** uses the same two stars as the balance.
 /// - **MON**: Monad's hollow diamond, on its purple.
@@ -12,7 +12,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../art/stardust_icon.dart';
+import '../../art/app_icon.dart';
 import '../../wallet/chains.dart';
 import '../boned.dart' show BoneWhole;
 

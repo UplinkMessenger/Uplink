@@ -9,7 +9,7 @@ import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 
-/// An iPhone of its own (lib/standalone; Matt, 2026-11-15: "roll a version of the app that works without sms"): who
+/// An iPhone of its own (lib/standalone): who
 /// it is, the friends it reaches and the key each pair seals with, and the conversations it keeps.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

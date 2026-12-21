@@ -5,8 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../net/crypto.dart';
 import 'voice.dart' show SpaceKind;
 
-/// Roles and permissions in a hangout, as Discord has them (Matt, 2026-11-15: "Implement a permissions system similar
-/// to discord for hangouts ... make default roles such as admin, moderator, member").
+/// Roles and permissions in a hangout, as Discord has them.
 ///
 /// **Who decides.** A hangout has an owner: the install that made it, named by its public key in the channel itself
 /// (VoiceChannel.owner), so everyone who has the link knows it. The owner can do everything and can't be removed.
@@ -27,8 +26,7 @@ enum Perm {
   ban('Ban', 'Keep someone out for good'),
   manageMessages('Manage messages', 'Delete anyone\'s messages'),
 
-  // A Files space's (Matt, 2026-11-17: "add full functionality for filesharing in a space when the space is designated
-  // a Files Space"): members add files, moderators and admins rename or delete anyone's.
+  // A Files space's: members add files, moderators and admins rename or delete anyone's.
   uploadFiles('Add files', 'Add files to a Files space'),
   manageFiles('Manage files', 'Rename or delete anyone\'s files'),
 
@@ -80,7 +78,7 @@ class Role {
   /// Admin 30, moderator 20, member 10; others in between or below.
   final int rank;
 
-  /// The colour names are drawn in, as a Discord role's (Matt, 2026-11-17: "assign role colors like discord does"):
+  /// The colour names are drawn in, as a Discord role's:
   /// `#rrggbb`, chosen on the role's page; null takes [defaultColor]. Written into the roster only where chosen, so a
   /// roster nobody coloured reads the same to a build from before colours.
   final String? color;

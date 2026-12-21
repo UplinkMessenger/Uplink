@@ -11,9 +11,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// A circle's chat is a channel, as Slack and Discord draw one; a space of one's own or a group's keeps its bubbles
-/// (Matt, 2026-11-18: "Id like the chats in circles to be more like discord or slack and keep the bubbles for dms and
-/// small groups").
+/// A circle's chat is a channel, as Slack and Discord draw one; a space of one's own or a group's keeps its bubbles.
 HangoutRoom _room({required bool circle}) {
   final keys = NetKeys.generate(), owner = NetKeys.generate();
   final channel = VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: 'general', owner: NetCrypto.hex(owner.public), kind: SpaceKind.text, circle: circle ? 'c' * 64 : null);

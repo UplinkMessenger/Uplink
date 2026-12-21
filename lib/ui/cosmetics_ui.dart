@@ -9,7 +9,7 @@ import '../kit/picture_decode.dart';
 import '../me/cosmetics.dart';
 import 'crystal_valley.dart';
 import 'ion_name.dart';
-import 'name_tags.dart' show CodedCardFrame, LotusDecoration, ProfileFramePainter;
+import 'name_tags/name_tags.dart' show CodedCardFrame, LotusDecoration, ProfileFramePainter;
 import 'shader_cosmetics.dart';
 import 'shader_name.dart';
 
@@ -48,7 +48,7 @@ class DressedFace extends StatelessWidget {
               : CustomPaint(key: ValueKey('border-${b.id}'), size: Size.square(size), painter: _RingStandIn(b));
         }
         if (d != null && d.style == NameStyle.frame) {
-          // Drawn from code (lib/ui/name_tag_avatar_frames.dart), its wings and cradle partly behind the face.
+          // Drawn from code (lib/ui/name_tags/name_tag_avatar_frames.dart), its wings and cradle partly behind the face.
           behind = LotusDecoration(key: ValueKey('decoration-behind-${d.id}'), id: cosmetics.decoration, face: size, behind: true);
           around = LotusDecoration(key: ValueKey('decoration-${d.id}'), id: cosmetics.decoration, face: size, behind: false);
         } else if (d != null && d.style == NameStyle.shader) {
@@ -391,7 +391,7 @@ class _MotesPainter extends CustomPainter {
   bool shouldRepaint(_MotesPainter old) => old.v != v || old.piece != piece;
 }
 
-/// A frame round a profile card ([child]) (Matt, 2026-11-30: "the profile popup decoration"): the art
+/// A frame round a profile card ([child]): the art
 /// (`assets/cosmetics/frames/<id>.png` or an animated WebP) drawn over the card's edges and out past them, its rails along the card's
 /// edges. The art keeps its width's scale and its header, footer and fittings (a dish, a solar panel, frayed ends) are
 /// drawn as they are: only the runs of bare rail between them grow or shrink to the card's height. Draws nothing over a card where
@@ -452,7 +452,7 @@ class _CardFrameState extends State<CardFrame> {
       return CrystalValleyFrame(piece: piece, profileGround: widget.profileGround, child: widget.child);
     }
     if (piece.style == NameStyle.frame) {
-      // Drawn from code round the card (lib/ui/name_tag_profile_frames.dart), its wings and galaxy partly behind it.
+      // Drawn from code round the card (lib/ui/name_tags/name_tag_profile_frames.dart), its wings and galaxy partly behind it.
       return Stack(clipBehavior: Clip.none, children: [
         Positioned.fill(child: IgnorePointer(child: CodedCardFrame(key: ValueKey('frame-behind-${piece.id}'), id: widget.id, behind: true))),
         widget.child,

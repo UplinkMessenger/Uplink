@@ -1,5 +1,3 @@
-// Matt, 2026-12-07: "often times when i chat on mobile and then switch to desktop a bunch of the messages are missing
-// and the sidebar of chats don't match up 1 to 1".
 //
 // A computer paired with a phone (not signed in to the account itself) was a device of nobody's account: it had no
 // number on the account's list, so it never asked its phone for what it had missed, and the phone, which answers only

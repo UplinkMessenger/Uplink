@@ -5,8 +5,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/summaries.dart';
 
-/// Summaries of unread conversations by the phone's own model (lib/summaries.dart; Matt, 2026-11-14: "Use a local AI
-/// to summarize unread message conversations like apple does").
+/// Summaries of unread conversations by the phone's own model (lib/summaries.dart).
 Message _m(int id, String body, {bool out = false, String from = '+15551230001'}) =>
     Message.from({'id': id, 'kind': 'sms', 'address': out ? '' : from, 'body': body, 'date': 1000 + id, 'outgoing': out});
 
@@ -22,7 +21,6 @@ void main() {
     });
 
     test('only the newest 20 are read, however many came in', () {
-      // Matt, 2026-12-10: "don't summarize messages older than 20 messages in each chat".
       final recent = [for (var i = 30; i >= 1; i--) _m(i, 'm$i')];
       final lines = Summaries.conversationFor(recent, const [maya])!.split('\n');
       expect(lines, hasLength(Summaries.most));
@@ -148,7 +146,7 @@ void main() {
       expect(Summaries.instance.of(next), isNull);
     });
 
-    // GMFB-173 (Matt, 2026-12-12): "it should ignore ignored messages".
+    // GMFB-173: "it should ignore ignored messages".
     test('one muted or blocked is never summed up, and a sentence made before it was muted is not shown', () async {
       await Summaries.instance.start(AppState());
       Conversation c({bool muted = false, bool blocked = false}) => Conversation.from({'id': 8, 'date': 3000, 'people': [{'address': '+15551230001', 'name': 'Maya Chen'}], 'snippet': 'bring the cable', 'unread': true, 'muted': muted, 'blocked': blocked});

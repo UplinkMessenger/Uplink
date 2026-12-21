@@ -9,12 +9,9 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../circles/circle.dart';
 import '../circles/circles.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../notion/notion.dart';
 import '../plugins/notion.dart';
 import 'common.dart';

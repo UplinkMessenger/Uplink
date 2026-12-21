@@ -9,8 +9,7 @@ import 'package:ghost_messaging/voice/leveler.dart';
 
 double db(double x) => 20 * math.log(x) / math.ln10;
 
-/// The auto leveler (lib/voice/leveler.dart; Matt, 2026-11-20: "build the auto leveler plugin that levels everyone's
-/// voice levels").
+/// The auto leveler (lib/voice/leveler.dart).
 void main() {
   /// [n] readings (about 150 ms each) of everyone talking at [levels], with a breath of silence every fourth.
   Map<String, double> talk(LevelerCore core, Map<String, double> levels, int n) {

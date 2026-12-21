@@ -45,7 +45,7 @@ abstract final class WholeWindow {
     } catch (_) {}
   }
 
-  /// Full screen on a phone (Matt, 2026-11-21: "add the ability to full screen videos played from files").
+  /// Full screen on a phone.
   static Future<void> _enterPhone(double aspect) async {
     try {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky, overlays: const []);

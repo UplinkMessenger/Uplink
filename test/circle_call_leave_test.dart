@@ -16,8 +16,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart';
 
-/// Leaving a circle's call, or putting it away, lands back on the circle (Matt, 2026-11-17: "leaving a space call takes
-/// us out of the circle completely it should take us back to the circle not the whole main screen"). The call's page
+/// Leaving a circle's call, or putting it away, lands back on the circle. The call's page
 /// in a wide window is pushed over everything, and it closed itself on every change to the call after the call ended:
 /// while it was already leaving, each of those closes reached the shell's own back, which put away the circle's space
 /// and then the circle.
@@ -75,7 +74,7 @@ void main() {
         expect(find.byType(HangoutScreen), findsOneWidget);
 
         // Joined: on a phone the space's page is the call (the Telegram design, the default); beside the list the call
-        // is the top of the space's page, the chat under it, nothing pushed over the window (Matt, 2026-11-23).
+        // is the top of the space's page, the chat under it, nothing pushed over the window.
         _join(lounge);
         await settle(tester);
         if (wide) {

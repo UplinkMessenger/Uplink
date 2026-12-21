@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/desktop/ui/qr.dart' show QrView;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/people.dart';
@@ -32,10 +32,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart' show loadSheet, pumpScreen, settle;
 
-// Adding people to a space or circle (lib/ui/invite_people.dart, lib/invites/; Matt, 2026-11-17: "when adding people
-// to the space we should have a suggested list of our contacts to add if they're not on ghost yet it should send them
-// a text saying they've been invited to join a space in ghost with a link that eventually follows through after they
-// setup their account sort the list by friends on ghost first").
+// Adding people to a space or circle (lib/ui/invite_people.dart, lib/invites/).
 //
 // Pictures, with THEME_SHOTS=1: build/invite_people/<look>-<brightness>-<width>-<state>.png.
 

@@ -1,28 +1,17 @@
-/// The Ion Thruster name effect (lib/me/cosmetics.dart, the Alpha cosmetic pack; Matt, 2026-11-30: "ion bare looks
-/// best", then "add the sparks like plasma has", "the color of the blue flame shines on the tail end of the name fading
-/// towards the first", and "make sure they're performant as well since they'll be rendered quite a bit").
+/// Ion Thruster draws a plume over a cached, gradient-lit name.
 ///
-/// A blue ion plume bursts off the last letter from a white-hot point, with shock diamonds and sparks; its light falls
-/// on the name, strongest on the last letters; a heat haze shimmers faintly over the name and strongest by the flame.
-///
-/// Made to be drawn many times over (a name on every message in a busy chat):
-/// - One GPU shader (shaders/ion_name.frag) draws all of it in a single pass: the plume, the sparks and the haze are
-///   worked out from the time alone, so nothing is kept from frame to frame and nothing is made per frame.
-/// - The name itself, lit, is drawn once into a picture and kept ([_NameRasters]), shared by every place the same name
-///   shows at the same size (a person's messages down a chat).
-/// - One clock ([IonClock]) for every Ion name on screen, running at [IonClock.fps] and only while one is shown; each
-///   name repaints inside its own [RepaintBoundary], so the chat around it is never drawn again for it.
-/// - Where motion is turned down it stands still: one frame, no clock.
-/// - Where the shader can't run (or before it has loaded), the name, lit, and a plain plume drawn on the canvas.
+/// [IonClock] drives visible, animated names. The text remains in the
+/// layout for baseline alignment and accessibility.
 library;
 
-import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+
+import 'name_raster_cache.dart';
 
 /// The one clock every Ion name on screen runs by: started as the first is shown, stopped as the last goes, and
 /// ticking [fps] times a second, which is smooth for a flicker and half the work of every frame.
@@ -142,70 +131,13 @@ class _IonProgram {
   }
 }
 
-/// The names drawn into pictures, kept by what they are (text, style, colours, width, pixel ratio), the most recently
-/// used [most]. A picture that falls out is not disposed: a name still on screen may be drawing it, and it is freed
-/// once nothing holds it.
-class _NameRasters {
-  static final _kept = LinkedHashMap<String, ({ui.Image image, Size size})>();
-  static const most = 96;
-
-  static ({ui.Image image, Size size}) of({
-    required String text,
-    required TextStyle style,
-    required int maxLines,
-    required double maxWidth,
-    required Color ink,
-    required Color lit,
-    required double dpr,
-    required TextScaler scaler,
-  }) {
-    final key = '$text|${style.fontSize}|${style.fontWeight}|${style.fontFamily}|${style.letterSpacing}|${ink.toARGB32()}|${lit.toARGB32()}|${maxWidth.floor()}|$maxLines|$dpr|${scaler.scale(10)}';
-    final had = _kept.remove(key);
-    if (had != null) return _kept[key] = had;
-    final tp = TextPainter(
-      text: TextSpan(text: text, style: style.copyWith(color: ink, foreground: null, background: null, shadows: const [])),
-      maxLines: maxLines,
-      ellipsis: '…',
-      textDirection: TextDirection.ltr,
-      textScaler: scaler,
-    )..layout(maxWidth: maxWidth.isFinite ? math.max(0, maxWidth) : double.infinity);
-    final size = Size(tp.width, tp.height);
-    final w = math.max(1, (size.width * dpr).ceil()), h = math.max(1, (size.height * dpr).ceil());
-    final rec = ui.PictureRecorder();
-    final c = Canvas(rec)..scale(dpr);
-    // The flame's light on it: its own colour from the first letter to the middle, turning to the flame's blue by the last.
-    c.saveLayer(Offset.zero & size, Paint());
-    tp.paint(c, Offset.zero);
-    c.drawRect(
-      Offset.zero & size,
-      Paint()
-        ..blendMode = BlendMode.srcIn
-        ..shader = ui.Gradient.linear(Offset.zero, Offset(size.width, 0), [ink, ink, lit], const [0, 0.4, 1]),
-    );
-    c.restore();
-    final image = rec.endRecording().toImageSync(w, h);
-    tp.dispose();
-    final made = (image: image, size: size);
-    _kept[key] = made;
-    while (_kept.length > most) {
-      _kept.remove(_kept.keys.first);
-    }
-    return made;
-  }
-
-  /// Forgets every picture, for a test.
-  @visibleForTesting
-  static void clear() => _kept.clear();
-
-  @visibleForTesting
-  static int get count => _kept.length;
-}
+final _nameRasters = NameRasterCache();
 
 /// For a test: how many names are kept drawn, and forgetting them.
 @visibleForTesting
-int ionRastersKept() => _NameRasters.count;
+int ionRastersKept() => _nameRasters.count;
 @visibleForTesting
-void ionRastersClear() => _NameRasters.clear();
+void ionRastersClear() => _nameRasters.clear();
 
 /// [text] in [style] with the Ion Thruster firing off its end. As tall as the text and as wide as it plus the plume
 /// ([plumeOf]); the text itself (invisible, for its layout, its baseline and what a screen reader says) sits under the
@@ -220,7 +152,7 @@ class IonNameText extends StatefulWidget {
   static double plumeOf(TextStyle style, TextScaler scaler) => scaler.scale(style.fontSize ?? 14) * 3.3;
 
   /// How much of that room the name keeps for it: less than it reaches, so its tail runs a little over what follows (a
-  /// message's time), as a flame would (Matt, 2026-11-30: "make the flame overlap the content to the right just a bit").
+  /// message's time), as a flame would.
   static double roomOf(TextStyle style, TextScaler scaler) => scaler.scale(style.fontSize ?? 14) * 1.4;
 
   @override
@@ -273,9 +205,8 @@ class _IonNameTextState extends State<IonNameText> {
     final t = context.tokens;
     final style = widget.style;
     final room = IonNameText.roomOf(style, MediaQuery.textScalerOf(context));
-    // White, turning to the flame's blue: never a role's colour, which the flame's light would fight (Matt, 2026-11-30:
-    // "The ion thruster should make the name white and ignore the role color"). On a light look, the page's ink in its
-    // place, since white would not show.
+    // White, turning to the flame's blue: never a role's colour, which the flame's light would fight. On a light
+    // look, the page's ink in its place, since white would not show.
     final ink = t.isDark ? const Color(0xFFFFFFFF) : t.color('app-ink');
     final lit = t.isDark ? const Color(0xFF8CCFFF) : const Color(0xFF1F6FD6);
     return Stack(children: [
@@ -333,7 +264,7 @@ class _IonPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final fs = scaler.scale(style.fontSize ?? 14);
     final plume = IonNameText.plumeOf(style, scaler), room = IonNameText.roomOf(style, scaler);
-    final name = _NameRasters.of(text: text, style: style, maxLines: maxLines, maxWidth: size.width - room, ink: ink, lit: lit, dpr: dpr, scaler: scaler);
+    final name = _nameRasters.of(text: text, style: style, maxLines: maxLines, maxWidth: size.width - room, ink: ink, lit: lit, dpr: dpr, scaler: scaler);
     final top = (size.height - name.size.height) / 2;
     final box = Rect.fromLTWH(0, top, name.size.width, name.size.height);
     // Kept small (it wraps every 1000 s, never noticed in a flicker): a GPU's floats lose digits on big numbers.

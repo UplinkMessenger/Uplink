@@ -47,10 +47,10 @@ void main() {
   });
 
   test("others' code and what a tool made is not measured, tests and examples only for warnings", () {
-    for (final f in ['third_party/x/lib/a.dart', 'native/p2p/vendor/x/src/lib.rs', 'native/voicefx/rnnoise/rnn.c', 'site/hero3d.js', 'lib/a.g.dart', 'macos/Flutter/GeneratedPluginRegistrant.swift']) {
+    for (final f in ['third_party/x/lib/a.dart', 'native/p2p/vendor/x/src/lib.rs', 'native/voicefx/rnnoise/rnn.c', 'apps/website/public/hero3d.js', 'lib/a.g.dart', 'macos/Flutter/GeneratedPluginRegistrant.swift']) {
       expect(isOurs(f), isFalse, reason: f);
     }
-    for (final f in ['test/a_test.dart', 'relay/test/a.dart', 'sidecar/slack/main_test.go', 'extension/test/a.test.ts', 'native/p2p/src/vpn/tests.rs', 'docs-src/sdk/go/main.go', 'windows/runner/win32_window.cpp']) {
+    for (final f in ['test/a_test.dart', 'relay/test/a.dart', 'sidecar/slack/main_test.go', 'apps/extension/test/a.test.ts', 'native/p2p/src/vpn/tests.rs', 'apps/website/docs/sdk/go/main.go', 'windows/runner/win32_window.cpp']) {
       expect(isOurs(f), isTrue, reason: f);
       expect(isMeasured(f), isFalse, reason: f);
     }

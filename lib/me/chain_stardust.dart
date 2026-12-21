@@ -1,5 +1,4 @@
-/// Stardust where the chain is the only ledger (Stardust v2; Matt, 2026-12-09: "yes make it the only ledger", "move when
-/// they link a wallet, show the stardust as 'locked' until they do"): what the relay says of this account's Stardust
+/// Stardust where the chain is the only ledger (Stardust v2): what the relay says of this account's Stardust
 /// on chain, with the souls message (`{"dir":"souls", …, "chain": {...}}`), sent only while v2 is on there.
 ///
 /// ```

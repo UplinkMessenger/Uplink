@@ -1,5 +1,4 @@
-/// Files, GIFs, stickers and voice messages in a space's chat (Matt, 2026-11-18: "I also want full support for uploading
-/// attachements gifs stickers etc like we support in other chats"): who may send them, and how they are drawn.
+/// Files, GIFs, stickers and voice messages in a space's chat: who may send them, and how they are drawn.
 ///
 /// - **Who may.** Whoever may write in the space ([HangoutRoom.mayWrite]: its roster's Send messages) and, in a circle,
 ///   whose circle roles let them write; a file needs the circle's Share files too ([spaceMayAttach]), a sticker only
@@ -24,7 +23,6 @@ import 'media_menu.dart';
 import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../backgrounds.dart';
 import '../circles/circles.dart' show Circles, CirclePerm;
 import '../files/files_store.dart';
@@ -291,9 +289,8 @@ class _PictureState extends State<_Picture> {
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        // A picture or GIF full screen over everything, the chat under it (Matt, 2026-11-19: "when clicking a picture in
-        // a chat, like in a circle make it a full screen overlay"); a video in the player, as before. The … has the
-        // file's own page (Save, Share).
+        // A picture or GIF full screen over everything, the chat under it; a video in the player, as before. The …
+        // has the file's own page (Save, Share).
         onTap: open,
         onSecondaryTap: () => mediaMenu(context, name: f.name, mime: f.mime, picture: !video, playable: video,
           open: open, local: _path ?? widget.store.cached(f), resolve: () => widget.store.fetch(widget.channel, f)),

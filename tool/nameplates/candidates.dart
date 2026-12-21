@@ -1,11 +1,10 @@
-// The inline nameplates on offer (Matt, 2026-12-02: "Generate 100 different nameplates that are more simplistic, some
-// more advanced and everywhere in between"): candidates, drawn by tool/nameplates/render_test.dart for the picker page
+// The inline nameplates on offer: candidates, drawn by tool/nameplates/render_test.dart for the picker page
 // (tool/nameplates/site), where Matt ticks the ones to keep. Only those picked go into the app's catalog.
 //
 // Tier 1 is simple (a wash, a line: the name as the app draws it), 3 is advanced (a framed plate, a medallion, an
 // effect), 2 is between. This round (2026-12-02) is plates put together from parts, to mix and match.
 import 'package:flutter/widgets.dart';
-import 'package:ghost_messaging/ui/name_tags.dart';
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart';
 
 class Candidate {
   const Candidate(this.name, this.tier, this.plate, {this.group = '', this.parts = const {}, this.still = false});
@@ -130,7 +129,7 @@ NameplateStyle sig(
       fx: fx,
     );
 
-/// A variant of a picked piece (Matt, 2026-12-02): [piece] at the left in its own colours, the plate shaped as [body],
+/// A variant of a picked piece: [piece] at the left in its own colours, the plate shaped as [body],
 /// framed as [trim], on [panel] (moving with [shader], or with [pattern] on it), and [fx] round it; its id the name's.
 Candidate variant(String group, PlateSig piece, String name, List<Color> panel, PlateBody body, PlateTrim trim, List<PlateFx> fx,
         {required Color accent,
@@ -159,10 +158,8 @@ Candidate prism(String name, List<Color> panel, PlateBody body, PlateTrim trim, 
         {List<Color> frame = _dark, PlateShader? shader, PanelPattern pattern = PanelPattern.none, Color? patternTone, Color ink = _white, Color inkEdge = const Color(0xB3120A1E)}) =>
     variant('prismatic', PlateSig.holo, name, panel, body, trim, fx, accent: const Color(0xFFB8C6FF), frame: frame, shader: shader, pattern: pattern, patternTone: patternTone, ink: ink, inkEdge: inkEdge);
 
-/// The parts a plate is put together from (Matt, 2026-12-02: "I want them to be customizable so keep all three wing
-/// designs we'll let the user pick options for these to mix and match"), each by its key. The wings, each in its own
-/// colours; Glasswing's dragonfly wings dropped (Matt, 2026-12-02: "drop the dragonfly wings from the customization
-/// option and just keep the other two wings"), its variants still in [later]:
+/// The parts a plate is put together from, each by its key. The wings, each in its own
+/// colours; Glasswing's dragonfly wings dropped, its variants still in [later]:
 const mixWings = {
   'prismatic': (label: 'Prismatic', piece: PlateSig.holo, accent: Color(0xFFB8C6FF), third: null),
   'moonfae': (label: 'Moonfae', piece: PlateSig.fairy, accent: Color(0xFF9AB8FF), third: Color(0xFFD9B3FF)),
@@ -193,14 +190,12 @@ Candidate mix(String wings, String background, String frame) {
 }
 
 /// The plate as Matt locked it (2026-12-02: "lock the nameplate down minus the different wings to that variation"): the
-/// galaxy, the wings still to choose; and the frames on offer, the Uplink frame and the filigree again (Matt,
-/// 2026-12-02: "bring back the filigree or whatever border style as a customization option as well"). The other
+/// galaxy, the wings still to choose; and the frames on offer, the Uplink frame and the filigree again. The other
 /// backgrounds and frames above stay for later.
 const lockedBackground = 'galaxy', offeredFrames = ['uplink', 'filigree'];
 
-/// This round: the app's own Galaxy plate (lib/ui/name_tag_galaxy.dart), each of the wings in each frame on offer, the
-/// first Matt's own (Prismatic, Uplink): its top level moving, and its levels below it still (Matt, 2026-12-02: "have
-/// them start at level 1 where it's just the galaxy frame ... level 5 gets the additional star sparkles").
+/// This round: the app's own Galaxy plate (lib/ui/name_tags/name_tag_galaxy.dart), each of the wings in each frame on offer, the
+/// first Matt's own (Prismatic, Uplink): its top level moving, and its levels below it still.
 final candidates = <Candidate>[
   for (final f in GalaxyFrame.values)
     for (final w in GalaxyWings.values)
@@ -209,12 +204,9 @@ final candidates = <Candidate>[
             group: 'galaxy', parts: {'wings': w.name, 'background': lockedBackground, 'frame': f.name, 'level': '$level'}, still: level < galaxyTop),
 ];
 
-/// The last round's, kept for later (Matt, 2026-12-02: "keep the others for later but we're going to hone in on this
-/// one first").
+/// The last round's, kept for later.
 final later = <Candidate>[
-  // The three picked to hone in on (Matt, 2026-12-02: "for the moonfae glasswing and prismatic we're going to expand on
-  // the different plates shapes and frames for the plates themselves as well as the effects, generate 10 different
-  // plates with effects for each"): each as it was, then ten on new shapes, frames and effects. Moonfae:
+  // The three picked to hone in on: each as it was, then ten on new shapes, frames and effects. Moonfae:
   C('Moonfae', 3, sig('moonfae', PlateSig.fairy, [Color(0xFF020414), Color(0xFF3A4A80), Color(0xFFE6EBF2)], frame: _silver, accent: Color(0xFF9AB8FF), accent2: Color(0xFFFFFFFF), third: Color(0xFFD9B3FF), body: PlateBody.chevron, trim: PlateTrim.segments, shader: PlateShader.galaxy, fx: [PlateFx.stars]), group: 'moonfae'),
   fae('Moonfae Crescent', [Color(0xFF020414), Color(0xFF3A4A80), Color(0xFFE6EBF2)], PlateBody.crescent, PlateTrim.filigree, [PlateFx.stars], shader: PlateShader.galaxy),
   fae('Moonfae Lunar', [Color(0xFF05081C), Color(0xFF1E2A5E), Color(0xFFB8C6FF)], PlateBody.capsule, PlateTrim.inset, [PlateFx.moon], shader: PlateShader.nebula),
@@ -252,32 +244,29 @@ final later = <Candidate>[
   prism('Prismatic Vapor', [Color(0xFFFF6AD5), Color(0xFF8B5CFF), Color(0xFF4DD2FF)], PlateBody.banner, PlateTrim.segments, [PlateFx.shine, PlateFx.glow], shader: PlateShader.aurora),
 ];
 
-/// The plates kept from the earlier rounds and not yet in the app's catalog: not drawn this round, kept so none is lost
-/// (Matt, 2026-12-02: "Dont cut any plates I've decided on").
+/// The plates kept from the earlier rounds and not yet in the app's catalog: not drawn this round, kept so none is lost.
 final kept = <Candidate>[
   C('Halftone', 2, N.inline(id: 'halftone', body: PlateBody.blade, panel: [Color(0xFFFF3D7A), Color(0xFFFF8A3D)], ink: _white, italic: true, heavy: true, pattern: PanelPattern.halftone)),
   C('Cat Ears', 3, N.inline(id: 'cat-ears', panel: [Color(0xFF3A3346), Color(0xFF524A63)], accent: Color(0xFFFF9AC2), ink: _white, fx: [PlateFx.ears], gloss: true, lift: true)),
-  // The advanced plates (Matt, 2026-12-02: "I want more advanced nameplates and ones with GPU shader effects ... small
-  // little badges generated on the left with artwork"): a moving panel and a pictured medallion each.
+  // The advanced plates: a moving panel and a pictured medallion each.
   C('Stellar Nursery', 3, adv('stellar-nursery', PlateShader.nebula, [Color(0xFF07041A), Color(0xFFFF4DB3), Color(0xFF4DB3FF)], cap: PlateCap.diamond, body: PlateBody.banner, art: Color(0xFF3A0B5E), sky: Color(0xFFFF8AD8))),
   C('Toxic Plasma', 3, adv('toxic-plasma', PlateShader.plasma, [Color(0xFF0A2E06), Color(0xFF7DFF2E), Color(0xFFE6FF3D)], cap: PlateCap.hex, body: PlateBody.blade, frame: _black3, rim: _black3, art: Color(0xFF1E5A0A), sky: Color(0xFFB8FF5A), ink: Color(0xFFF0FFD6), fx: [PlateFx.drip])),
   // The showcase (Matt, 2026-12-02, with a picture of one: "one really high quality one too like the attached ... for
   // now just use placeholder parts").
   C('Uplink Signal', 3, NameplateStyle.inline(id: 'uplink-signal', look: PlateLook.metal, sig: PlateSig.herald, body: PlateBody.blade, emblem: 'uplink', panel: [Color(0xFF3B47C9), Color(0xFF8B5CF6), Color(0xFFEC4899)], rim: [Color(0xFFFFFFFF), Color(0xFFCCD0EE), Color(0xFF6A6EB8)], face: [Color(0xFF2A2E8C), Color(0xFF0A0828)], accent: Color(0xFF5FE3FF), accent2: Color(0xFFFF6AD5), ink: _white, inkEdge: Color(0x660A0640), caps: true, italic: true, heavy: true)),
-  // Wings (Matt, 2026-12-02: "detailed cyber angel wings ... different wings and things like solar panels").
+  // Wings.
   C('Cyber Seraph', 3, sig('cyber-seraph', PlateSig.angel, [Color(0xFF0E2A5A), Color(0xFF1E5AA8), Color(0xFF7FE6FF)], frame: _silver, metal: [Color(0xFFFFFFFF), Color(0xFFC8D2E6), Color(0xFF6A7690)], face: [Color(0xFF5A6A8A), Color(0xFF0A1022)], accent: Color(0xFF3DDCFF), accent2: Color(0xFFE6FBFF), body: PlateBody.capsule, shader: PlateShader.sheen)),
   C('Fallen Protocol', 3, sig('fallen-protocol', PlateSig.angel, [Color(0xFF0A0A0E), Color(0xFF2A0A12), Color(0xFFFF2E4D)], frame: _black3, metal: [Color(0xFF6A6E7A), Color(0xFF2A2C34), Color(0xFF0A0A0E)], face: [Color(0xFF1A1A20), Color(0xFF050506)], accent: Color(0xFFFF2E4D), accent2: Color(0xFFFFB3BE), body: PlateBody.blade, pattern: PanelPattern.carbon)),
   C('Archangel', 3, sig('archangel', PlateSig.angel, [Color(0xFFFFF6DC), Color(0xFFF2D58A)], frame: _gold, metal: [Color(0xFFFFFDF2), Color(0xFFF2E2B0), Color(0xFFA88A3A)], face: [Color(0xFFC8A860), Color(0xFF5A4012)], accent: Color(0xFFFFC94D), accent2: Color(0xFFFFFFFF), ink: Color(0xFF3A2606), inkEdge: Color(0x99FFFFFF), body: PlateBody.banner, fx: [PlateFx.sparkles])),
   C('Solar Array', 3, sig('solar-array', PlateSig.solar, [Color(0xFF0A1A4A), Color(0xFF1E3AA8), Color(0xFF7FB8FF)], frame: _gold, metal: _gold, accent: Color(0xFF2E5BD6), accent2: Color(0xFF9EC2FF), body: PlateBody.notch, shader: PlateShader.warp)),
   C('Lightwing', 3, sig('lightwing', PlateSig.holo, [Color(0xFF07041A), Color(0xFF4DB3FF), Color(0xFFB45CFF)], frame: _dark, accent: Color(0xFF4DD2FF), accent2: Color(0xFFE6FBFF), body: PlateBody.capsule, shader: PlateShader.aurora)),
   C('Seraphim Code', 3, sig('seraphim-code', PlateSig.holo, [Color(0xFF1A0612), Color(0xFFFF4DB3), Color(0xFFFFE6F4)], frame: _dark, accent: Color(0xFFFF4DD2), accent2: Color(0xFFFFE6F8), body: PlateBody.blade, trim: PlateTrim.bare, shader: PlateShader.holo, fx: [PlateFx.sparkles])),
-  // Signatures (Matt, 2026-12-02: "please go back to the original inspiration images"): a sculpted piece at the
+  // Signatures: a sculpted piece at the
   // plate's left, the plate framed and glossed.
   C('Solar Flare', 3, sig('solar-flare', PlateSig.yoke, [Color(0xFFFF6A1A), Color(0xFFFF2E8A), Color(0xFFFFE066)], frame: [Color(0xFFFFE0A8), Color(0xFFFF6A3D), Color(0xFF8C1A2A)], metal: _gold, face: [Color(0xFF5A1A0A), Color(0xFF200604)], accent: Color(0xFFFFB13D), accent2: Color(0xFFFFF3C4), glyph: PlateGlyph.sparkle, body: PlateBody.blade, trim: PlateTrim.line, shader: PlateShader.sunburst)),
   C('Starlight', 3, sig('starlight', PlateSig.yoke, [Color(0xFF020414), Color(0xFF4D7BFF), Color(0xFFFFE6F4)], frame: _dark, face: [Color(0xFF14246B), Color(0xFF040820)], accent: Color(0xFF9AB8FF), accent2: Color(0xFFFFFFFF), glyph: PlateGlyph.star, body: PlateBody.chevron, trim: PlateTrim.segments, shader: PlateShader.galaxy, fx: [PlateFx.stars])),
   C('Orbital Station', 3, sig('orbital-station', PlateSig.solar, [Color(0xFF07041A), Color(0xFF2E5BD6), Color(0xFFFFB3E6)], frame: _silver, metal: _silver, accent: Color(0xFF1E3AA8), accent2: Color(0xFF9EC2FF), body: PlateBody.notch, trim: PlateTrim.segments, shader: PlateShader.nebula, fx: [PlateFx.stars])),
-  // Fairy and light wings (Matt, 2026-12-02: "I really like the one with the fairy wings"; Lightwing, "So far this is
-  // my favorite"), many on angular plates with only part of a frame.
+  // Fairy and light wings, many on angular plates with only part of a frame.
   C('Pixie', 3, sig('pixie', PlateSig.fairy, [Color(0xFF1A0B2E), Color(0xFF8B3DFF), Color(0xFFFF8AD8)], frame: _dark, accent: Color(0xFFFF8AD8), accent2: Color(0xFFFFE6F8), third: Color(0xFF8AD8FF), body: PlateBody.blade, trim: PlateTrim.bare, shader: PlateShader.holo)),
   C('Sprite', 3, sig('sprite', PlateSig.fairy, [Color(0xFF041A1A), Color(0xFF0E6E5A), Color(0xFF7DFFD6)], frame: _dark, accent: Color(0xFF3DFFC8), accent2: Color(0xFFE6FFF6), third: Color(0xFFB8FF5A), body: PlateBody.notch, trim: PlateTrim.line, shader: PlateShader.aurora)),
   C('Midnight Moth', 3, sig('midnight-moth', PlateSig.fairy, [Color(0xFF0E0820), Color(0xFF2A1450), Color(0xFF4A2380)], frame: _dark, accent: Color(0xFFFF8A3D), accent2: Color(0xFFFFE0A8), third: Color(0xFF8B3DFF), body: PlateBody.wedge, trim: PlateTrim.rails)),

@@ -1,0 +1,55 @@
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+String monthDay(DateTime date) => '${_months[date.month - 1]} ${date.day}';
+
+/// Compact calendar interval for a digest, including both years across New Year.
+String shortDateRange(DateTime from, DateTime until) {
+  final years = from.year != until.year;
+  final start = monthDay(from);
+  final end = monthDay(until);
+  if (years) return '$start, ${from.year} – $end, ${until.year}';
+  return '$start – ${from.month == until.month ? until.day : end}';
+}
+
+/// The time of day on a twelve-hour clock: 9:05 AM.
+String clock(DateTime d) {
+  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  return '$h:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'AM' : 'PM'}';
+}
+
+/// A message's time (GMFB-96): the time alone today; from before today, its date beside it, "Dec 2 · 3:59 AM", with the
+/// year when it is not this year's.
+String messageWhen(DateTime d, [DateTime? now]) {
+  now ??= DateTime.now();
+  if (d.year == now.year && d.month == now.month && d.day == now.day) return clock(d);
+  final date = '${monthDay(d)}${d.year == now.year ? '' : ', ${d.year}'}';
+  return '$date · ${clock(d)}';
+}
+
+/// A conversation's time in the list: the time today, the weekday this week, else the date.
+String listWhen(DateTime d, [DateTime? now]) {
+  now ??= DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  final ago = today.difference(day).inDays;
+  if (ago <= 0) return clock(d);
+  if (ago == 1) return 'Yesterday';
+  if (ago < 7) return _days[d.weekday - 1];
+  if (d.year == now.year) return monthDay(d);
+  return '${d.month}/${d.day}/${d.year % 100}';
+}
+
+/// The heading over a day's messages in a conversation.
+String dayHeading(DateTime d, [DateTime? now]) {
+  now ??= DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  final ago = today.difference(day).inDays;
+  if (ago <= 0) return 'Today';
+  if (ago == 1) return 'Yesterday';
+  if (ago < 7) return _weekdays[d.weekday - 1];
+  if (d.year == now.year) return '${_days[d.weekday - 1]}, ${monthDay(d)}';
+  return '${monthDay(d)}, ${d.year}';
+}

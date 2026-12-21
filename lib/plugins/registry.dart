@@ -214,8 +214,7 @@ class BoundText {
 }
 
 /// It tells its listeners when a plugin is installed, replaced or uninstalled while the app runs: the packs from the
-/// Marketplace and in development (lib/plugins/pack; Matt, 2026-11-20: "I would like users to be able to develop and
-/// submit their own plugins to our plugin marketplace"), which come and go after the app has started.
+/// Marketplace and in development (lib/plugins/pack), which come and go after the app has started.
 class PluginRegistry with ChangeNotifier {
   /// Validates [plugins] and throws for a bad id or two of one name: the built-ins' and a test's, which are wrong in
   /// the code. A plugin that comes later goes through [install], which never throws.

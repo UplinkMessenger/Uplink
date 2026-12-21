@@ -14,8 +14,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 ///
 ///     flutter test tool/net/live_files_test.dart --dart-define=FILES=https://satellite.im/files
 ///
-/// The check run after tool/deploy-relay.mjs and tool/deploy-site.mjs --caddy for Files spaces (Matt, 2026-11-17:
-/// "Deploy and release it all"). Two members made up here: one makes a new space and adds a file, sealed; the other
+/// The check run after tool/deploy-relay.mjs and tool/deploy-site.mjs --caddy for Files spaces. Two members made up
+/// here: one makes a new space and adds a file, sealed; the other
 /// lists it, brings it down and finds it whole; the uploader deletes it. It leaves an empty space of its own behind,
 /// which the relay removes when it has been idle long enough.
 const files = String.fromEnvironment('FILES');

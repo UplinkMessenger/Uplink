@@ -8,8 +8,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/space_call_harness.dart';
 
-/// The drawer that asks someone with no username to pick one (Matt, 2026-11-29: "make it so that if a user hasn't
-/// picked a username they get a prompt to set a username in a drawer with iconography and whatnot"): who is asked and
+/// The drawer that asks someone with no username to pick one: who is asked and
 /// when, what the drawer shows, and what it says of a name that can't be had. Its picture is written to
 /// test/shots/username-prompt-*.png with --update-goldens.
 Future<Me> _me(String? username) async {

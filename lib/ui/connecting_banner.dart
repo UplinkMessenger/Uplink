@@ -1,5 +1,4 @@
-/// The line a call says what it is waiting for in (lib/voice/call_wait.dart; Matt, 2026-11-24: "show better loading
-/// states with skeletal loaders and a connecting banner so it doesn't just seem like the app is frozen"): an arc
+/// The line a call says what it is waiting for in (lib/voice/call_wait.dart): an arc
 /// turning and "Connecting… Starting the microphone", from the press on Join until someone can be heard, and
 /// "Connected" for a moment after. [CallWaitBuilder] follows the call for whoever draws it their own way (the
 /// sidebar's banner, the list's row); [ConnectingBanner] is the line itself, over a call and among its people.
@@ -11,7 +10,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../backgrounds.dart' show lookCorner;
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';

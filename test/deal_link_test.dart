@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/deal_link.dart';
 import 'package:ghost_messaging/files/file_kinds.dart';
 
-/// A deal room's link (lib/files/deal_link.dart), as the viewer (site/d/deal.js) reads it. tool/net/live_deal_test.dart
+/// A deal room's link (lib/files/deal_link.dart), as the viewer (apps/website/public/d/deal.js) reads it. tool/net/live_deal_test.dart
 /// makes one on a running relay for the viewer to open.
 void main() {
   final key = List.generate(32, (i) => i * 7 & 0xff);
@@ -35,7 +35,7 @@ void main() {
     expect(dealHost(Uri.parse('https://ghost-sms.com/share')), '');
     expect(dealHost(Uri.parse('http://127.0.0.1:8799/share')), '127.0.0.1:8799');
     // The viewer reads exactly that shape.
-    final viewer = File('site/d/deal.js').readAsStringSync();
+    final viewer = File('apps/website/public/d/deal.js').readAsStringSync();
     expect(viewer, contains(r"/^#([0-9a-f]{32})\.([A-Za-z0-9_-]{43})(?:@([a-z0-9.-]+(?::\d{1,5})?))?$/"));
     expect(viewer, contains("'uplink-share v1'"));
     expect(viewer, contains("'uplink-share view v1'"));
@@ -43,8 +43,8 @@ void main() {
   });
 
   test('the page marks a file as the app does: the same kind for every ending, and a mark for every kind', () {
-    final viewer = File('site/d/deal.js').readAsStringSync();
-    final page = File('site/d/index.html').readAsStringSync();
+    final viewer = File('apps/website/public/d/deal.js').readAsStringSync();
+    final page = File('apps/website/public/d/index.html').readAsStringSync();
     final block = viewer.substring(viewer.indexOf('const ENDINGS = {'), viewer.indexOf('const ICONS = {'));
     final said = {
       for (final m in RegExp(r"(\w+): '([^']+)'").allMatches(block))

@@ -1,7 +1,6 @@
 /// A Discord server's voice channels in its workspace (lib/ui/workspace/workspace_screen.dart), with who is in each
 /// under it as a circle's voice space has them (circle_list.dart CircleVoicePeople), and a press joining the channel as
-/// the person themselves through the Discord helper (lib/inbox/discord_voice.dart; Matt, 2026-12-13: "is there a more
-/// reliable way we can join voice chats in discord from our app? the bot is kinda combersome"). The call is the app's
+/// the person themselves through the Discord helper (lib/inbox/discord_voice.dart). The call is the app's
 /// own, on its own call screen.
 library;
 
@@ -13,7 +12,6 @@ import 'package:glacier/glacier.dart';
 import '../profile_card.dart' show showProfile, ProfileSubject;
 import '../../kit/graphite.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../inbox/account_helper.dart';
 import '../../inbox/discord_voice.dart';
 import '../../kit/semantic_colors.dart';
@@ -71,9 +69,9 @@ Future<void> joinDiscordVoice(BuildContext context, AccountHelper helper, String
   show();
 }
 
-/// One voice channel's row, drawn as a circle's voice space is in its list (circle_list.dart CircleSpaceTile; Matt,
-/// 2026-12-14: "the UI didn't match Uplink's own circles UI for showing users"): the voice kind's mark (lit while
-/// anyone is in it), its name, who is talking in green under it, and a speaker and how many after it. Who they are is
+/// One voice channel's row, drawn as a circle's voice space is in its list (circle_list.dart CircleSpaceTile): the
+/// voice kind's mark (lit while anyone is in it), its name, who is talking in green under it, and a speaker and how
+/// many after it. Who they are is
 /// under it ([DiscordVoicePeople]).
 class DiscordVoiceTile extends StatelessWidget {
   const DiscordVoiceTile({super.key, required this.channel, required this.here, required this.onPress});

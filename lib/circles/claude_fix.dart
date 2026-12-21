@@ -1,5 +1,4 @@
-/// Fixing Uplink by asking Claude in a circle's chat (Matt, 2026-12-01: "investigate if we can get him to be able to fix
-/// bugs in uplink simply by talking to him in chat", then "Yes, build it").
+/// Fixing Uplink by asking Claude in a circle's chat.
 ///
 /// **Where.** On the computer that answers for the circle (lib/circles/claude.dart) and holds a copy of Uplink's code,
 /// where its admin has turned it on: Circle settings › Plugins › $_who › Fixes from chat, which names the code's folder,
@@ -15,9 +14,7 @@
 /// The message replied to, where the ask is a reply, goes with it, marked as the member's words. "@Claude stop"
 /// stops a fix under way. One at a time.
 ///
-/// **Landing and releasing** (Matt, 2026-12-02: "add the ability for claude to release the fixes he does from general
-/// chats he doesn't ever commit the code to main so also have a command for him to go through all the worktrees and
-/// commit them to main"). "@Claude land" goes through every `claude/fix-…` branch: what a fix left uncommitted in its
+/// **Landing and releasing**. "@Claude land" goes through every `claude/fix-…` branch: what a fix left uncommitted in its
 /// worktree is committed there, each branch's commits are put onto main (cherry-picked in a worktree of its own, so the
 /// shared checkout's uncommitted files are never touched; main moved with `merge --ff-only` where it is checked out),
 /// and the worktrees and branches that landed are removed. A branch that no longer applies to main is left as it is,
@@ -47,8 +44,7 @@ import '../claude/uplink_project.dart';
 class ClaudeFixSetup {
   const ClaudeFixSetup({this.on = true, this.repo = '', this.space = '', this.budget = 10, this.allowed = const [], this.asked = const {}});
 
-  /// Whether "@Claude fix …" is taken up at all: on until the owner turns it off (Matt, 2026-12-01: "if I tell it to fix
-  /// a bug in general chat it doesn't actually clone the repo and fix the bug and commit").
+  /// Whether "@Claude fix …" is taken up at all: on until the owner turns it off.
   final bool on;
 
   /// The folder of Uplink's code: a git checkout. Empty: found by itself, or fetched (ClaudeFixer.repoFor).
@@ -681,9 +677,9 @@ class ClaudeFixer extends ChangeNotifier {
           'The shared checkout is $repo, where other sessions may be working uncommitted: never edit, commit, check out or build anything there, except the last step.',
       '1. Check https://satellite.im/apk.json (curl -s) holds an older version than $version, and that no other tool/release or tool/deploy runs (ps -axo command). If one does, wait for it to end, checking every few minutes, up to an hour; then say so and stop.',
       '2. Copy the build caches in from the shared checkout with cp -Rc (APFS clones, instant): build/{tdlib,signal,p2p,gmsidecar,*-sidecar,public,phosphor,fallback-fonts,pixelarticons,hero3d}, android/app/src/main/jniLibs, native/p2p/target, native/voicefx/deepfilter/{build,target}, android/gradlew*, android/gradle/wrapper/gradle-wrapper.jar; whichever are there. Not build/app or build/macos. Then flutter pub get.',
-      '3. The version commit: version $version in pubspec.yaml with its build number one up, appVersion in lib/ui/settings_panes.dart, an entry in lib/changelog.dart saying what changed since the last release (git log since the last "Uplink …" commit, worded for the person using the app; every note must match an icon rule of noteIcon in lib/ui/whats_new.dart, which test/whats_new_test.dart checks), and an entry at the top of docs/RECORD.md in its style. Commit them as "Uplink $version".',
+      '3. The version commit: version $version in pubspec.yaml with its build number one up, appVersion in lib/ui/settings_panes.dart, and an entry in lib/changelog.dart saying what changed since the last release (git log since the last "Uplink …" commit, worded for the person using the app; every note must match an icon rule of noteIcon in lib/ui/whats_new.dart, which test/whats_new_test.dart checks). Commit them as "Uplink $version".',
       '4. The whole suite: flutter test, then cd relay && dart test. A file that fails under the whole run: run it alone before judging. A real failure stops the release: say what failed.',
-      '5. Android and the site: node tool/release.mjs --no-web, then node tool/release-web.mjs --no-deploy, then compare every committed site/ file with the live copy on https://satellite.im (they must differ only in what this release changed), then node tool/release-web.mjs --no-build.',
+      '5. Android and the site: node tool/release.mjs --no-web, then node tool/release-web.mjs --no-deploy, then compare every committed apps/website/public/ file with the live copy on https://satellite.im (they must differ only in what this release changed), then node tool/release-web.mjs --no-build.',
       '6. The Mac: node tool/release-mac.mjs --notarize --publish (never --publish alone), then check the live https://satellite.im/mac.json has a dmg entry.',
       '7. Windows and Linux, built on GitHub\'s runners. Where RUNS_IN in tool/lib/runners.mjs is \'glyph\': shallow-clone git@github.com:InfamousVague/glyph.git into a new folder under /private/tmp, replace its messaging/ with git archive of the version commit (and where .github/workflows/linux.yml or windows.yml changed since glyph last had the app, port the change into glyph\'s messaging-linux.yml and messaging-windows.yml), commit, and git -C <that folder> push git@github.com:InfamousVague/glyph.git HEAD:main. '
           'Then gh workflow run messaging-linux.yml --repo InfamousVague/glyph --ref main -f version=$version -f build=<build number>, and the same for messaging-windows.yml; wait for them with gh run watch; check each run\'s headSha is the commit you pushed; then node tool/release-linux.mjs --on glyph --run <id>, and after it node tool/release-windows.mjs --on glyph --run <id>, which publishes the GitHub release. Elsewhere, the same scripts with --on uplink.',
@@ -710,15 +706,15 @@ class ClaudeFixer extends ChangeNotifier {
       'Commit your work on this branch in the repository\'s commit style, with no Co-Authored-By or "Generated with" lines. '
       'Your final message goes into the chat as it is: keep it short.\n\n$project';
 
-  /// Uplink as a project, for Claude Code working in it (Matt: "it doesn't have an understanding of Uplink as a project").
+  /// Uplink as a project, for Claude Code working in it.
   // Circle fixes already have a worktree and cannot submit PRs.
   static const project = '$projectBase\n${UplinkProject.plugins}Never run anything in tool/ that releases or deploys (release, deploy, publish).';
 
   static const projectBase = 'About Uplink, the project you are in: a private messenger built with Flutter (the Dart package is ghost_messaging) for Android, Mac, Windows, Linux and the browser. '
       'lib/ holds the app (lib/ui the screens, lib/net the routes and the relay link, lib/voice spaces and calls, lib/circles circles, lib/plugins the plugins, lib/me the profile and shop); '
       'test/ holds its tests (flutter test test/<file>_test.dart; pictures of screens under test/shots, redrawn with flutter test --update-goldens <file>); '
-      'relay/ is the relay server in Dart with its own tests (cd relay && dart test); docs/RECORD.md says what each release did, and docs/ has the designs. '
-      'Code comments explain why, often quoting Matt with the date, and cite feedback tickets as GMFB-n. '
+      'relay/ is the relay server in Dart with its own tests (cd relay && dart test); lib/changelog.dart lists releases and docs/ has the designs. '
+      'Keep comments focused on the reasons for a decision. '
       'Words shown in the app must be translated: after changing them run dart run tool/l10n.dart, and add the new keys to every assets/l10n/app_<lang>.arb (test/l10n_test.dart checks). '
       'A commit message is one sentence or two saying what changed for the person using the app, in the style of git log.';
 

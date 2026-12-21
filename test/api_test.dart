@@ -18,8 +18,7 @@ import 'package:ghost_relay/relay.dart';
 
 import 'support/list_harness.dart';
 
-/// The app's API (lib/api; Matt, 2026-11-17: "build an entire API that we can use to interact with every aspect of the
-/// app frontend and backend ... as well as test areas"): its registry's checks, the HTTP server, and the relay link
+/// The app's API (lib/api): its registry's checks, the HTTP server, and the relay link
 /// sealed end to end, and that tool/ghost-api.mjs's keys and seals are the app's.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

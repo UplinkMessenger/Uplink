@@ -2,8 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-/// The direct network as the app holds it (docs/OPEN_NETWORK.md, section 2; Matt, 2026-11-22: "p2p as a secondary
-/// back up that validates everything our relay says ... look at iroh as the rust backend for the p2p side").
+/// The direct network as the app holds it (docs/OPEN_NETWORK.md, section 2).
 ///
 /// A device is a **node**: a key made on the device, whose public half is its **node id** (64 hex digits). A node
 /// offers one thing, framed streams to another node by its id, on a numbered **channel**. How a stream gets there

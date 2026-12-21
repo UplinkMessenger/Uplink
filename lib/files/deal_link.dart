@@ -1,4 +1,4 @@
-/// A deal room's links (Matt, 2026-12-03: "a private deal room"): files of a Files space shared as a link anyone can
+/// A deal room's links: files of a Files space shared as a link anyone can
 /// open in a browser (satellite.im/d/), which can run out or be turned off, with a list of who opened what.
 ///
 /// - **The link** is `https://satellite.im/d/#<id>.<key>` (with `@<host>` for a relay other than satellite.im's). `<key>`, 32
@@ -13,7 +13,7 @@
 /// - **The keys** are kept on this device ([DealRooms], in the install's vault), so its links can be copied again and
 ///   their views read. The relay knows a link's maker by this install's hub key, which alone may turn it off.
 ///
-/// The viewer (site/d/deal.js) opens what this seals: the words each seal is bound to, and the file's chunks, must stay
+/// The viewer (apps/website/public/d/deal.js) opens what this seals: the words each seal is bound to, and the file's chunks, must stay
 /// the same on both sides.
 library;
 

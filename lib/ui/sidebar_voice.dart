@@ -5,8 +5,6 @@ import 'voice_screen.dart' show showPerson;
 import 'common.dart' show MenuTarget, showChoices, Choice, copyChoice;
 import '../kit/graphite.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../voice/voice.dart';

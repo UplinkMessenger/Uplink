@@ -3,12 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
-import 'package:ghost_messaging/ui/shop_page.dart';
+import 'package:ghost_messaging/ui/shop/shop_page.dart';
 
 import 'support/space_call_harness.dart';
 
-// The shop (lib/ui/shop_page.dart; Matt, 2026-11-30: "a shop area in the app that can be accessed from the profile page
-// via a CTA button, include the upcoming name effects ... for sale via stardust names should be about 500 stardust").
+// The shop (lib/ui/shop/shop_page.dart).
 
 Finder _key(String k) => find.byKey(ValueKey(k));
 
@@ -67,7 +66,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  // Matt, 2026-12-01: the shader decorations and profile effects, "please upload these to the store", then "rework the
+  // The shader decorations and profile effects, "please upload these to the store", then "rework the
   // store to be more like a marketplace".
   testWidgets('a marketplace: a featured piece, chips for each kind and for yours, cards that play, a press opening one large', (tester) async {
     final h = await SpaceHarness.load(tester);
@@ -163,7 +162,6 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
 
-  // Matt, 2026-12-02: "add them into the app for 5,000 stardust", "have the badge cost additional stardust to level up".
   testWidgets('the Galaxy plate: bought for 5,000, put on at level 1, then levelled up a level at a time, each at its own price', (tester) async {
     final h = await SpaceHarness.load(tester);
     await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'me'), ValueNotifier(0), () => null));
@@ -222,7 +220,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  // Matt, 2026-12-03: the Lotus frame "for both wing types ... with the same pricing as the nametag".
+  // The Lotus frame "for both wing types ... with the same pricing as the nametag".
   testWidgets('the Lotus frame: a decoration bought for 5,000 and levelled up as the Galaxy plate, every level drawn round your face', (tester) async {
     final h = await SpaceHarness.load(tester);
     await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'me'), ValueNotifier(0), () => null));

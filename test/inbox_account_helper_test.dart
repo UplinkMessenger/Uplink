@@ -52,8 +52,8 @@ Future<void> settle() async {
 Map<String, Object?> msg(String chat, String id, String text, {String from = 'jo-1', bool mine = false, int ts = 1763200000000, String name = '', List<Object?> media = const []}) =>
     {'ev': 'message', 'chat': chat, 'group': false, 'id': id, 'from': from, 'name': name, 'mine': mine, 'ts': ts, 'text': text, 'media': media};
 
-/// Messenger, Instagram and LinkedIn (lib/inbox/account_helper.dart; Matt, 2026-11-20: "Let's do the feasible ones but
-/// skip X and google voice"): one class for the three, tried against a stand-in for their helpers.
+/// Messenger, Instagram and LinkedIn (lib/inbox/account_helper.dart): one class for the three, tried against a
+/// stand-in for their helpers.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
@@ -78,7 +78,7 @@ void main() {
       expect(cookiesMissing({'sessionid': 's'}, const ['sessionid', 'csrftoken']), ['csrftoken']);
     });
 
-    // Matt, 2026-11-21: "linked in keeps automatically signing our sessions out remove the plugin": what it kept goes.
+    // What it kept goes.
     test('a service no longer offered is forgotten: its folder, with the sign-in in it, is deleted', () async {
       final dir = Directory.systemTemp.createTempSync('gone');
       File('${dir.path}/session.json').writeAsStringSync('{}');
@@ -461,7 +461,7 @@ void main() {
       d.dispose();
     });
 
-    // Matt, 2026-12-07: a Slack channel stood over newer Uplink conversations, its line a reply under an older message.
+    // A Slack channel stood over newer Uplink conversations, its line a reply under an older message.
     test('Slack: a reply in a thread leaves its channel\'s time and line as they were, as Slack\'s own sidebar does', () async {
       final (n, helper) = await started(linked: true, service: slackService);
       helper.event({'ev': 'chat', 'id': 'T1-C1', 'title': '#general', 'group': true, 'members': const [], 'unread': 0, 'last': 1000});
@@ -769,7 +769,7 @@ void main() {
       n.dispose();
     });
 
-    // Matt, 2026-11-23: "messages are being un marked from read when relaunching the app". The file was written two
+    // The file was written two
     // seconds after the last change, however long changes kept coming: with a busy account (names, messages elsewhere,
     // reactions, each a change) a chat read was never written, and the app opened again with it unread.
     test('a chat read is on the disk soon, however many changes keep coming after it', () async {

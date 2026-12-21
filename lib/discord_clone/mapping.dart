@@ -1,6 +1,4 @@
-/// A Discord server as a circle (Matt, 2026-12-13: "add a 'discord cloner' plugin as well that allows us to quickly
-/// clone a discord into uplink and port over all messages within a selected time range, setup the same roles and
-/// permissions etc"): the helper's `clone_layout` (sidecar/discord/PROTOCOL.md, The Discord cloner) read into
+/// A Discord server as a circle: the helper's `clone_layout` (sidecar/discord/PROTOCOL.md, The Discord cloner) read into
 /// [DiscordLayout], and [mapLayout] turning it into a circle's spaces, groupings, roles, everyone's permissions and
 /// each space's overrides, with a [CloneReport] of what had no place.
 ///

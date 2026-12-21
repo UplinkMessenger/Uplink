@@ -1,15 +1,13 @@
-/// The web of Uplink's relays on Settings › Routes › Relay server (Matt, 2026-12-05: "all relays should talk to each
-/// other and a network web should be shown under routes"): each official relay where it is in the world
+/// The web of Uplink's relays on Settings › Routes › Relay server: each official relay where it is in the world
 /// (lib/net/official_relays.dart), a line between two wherever they said their link is up (dashed in the danger
 /// colour where it is down), the one this device uses ringed, and each relay's ping from here. Pressing a relay moves to it, as the title
-/// bar's pill does (lib/ui/relay_pill.dart). The world under it is real map tiles, flat (lib/ui/world_tiles.dart; Matt,
-/// 2026-12-06: "the map ... is very low poly and looks terrible, in the app and on the website use something like
-/// mapbox tiles", then "I want them on a flat map, not a globe"), with the old coasts standing in until they come.
+/// bar's pill does (lib/ui/relay_pill.dart). The world under it is real map tiles, flat (lib/ui/world_tiles.dart),
+/// with the old coasts standing in until they come.
 ///
 /// Relays added by hand (Settings › Routes › Relay server › Your relays) are on it too where they say where they are
-/// (relay/lib/place.dart; Matt, 2026-12-07: "Add our custom relays to the relay map but show them up as a different icon
-/// than a dot"): each a diamond, not a dot, in the colour of how it answers, ringed while in use, pressed to move to it.
-/// So are the relays the person's circles have taken in (lib/net/circle_relay_places.dart), named by their circle and not
+/// (relay/lib/place.dart): each a diamond, not a dot, in the colour of how it answers, ringed while in use, pressed
+/// to move to it. So are the relays the person's circles have taken in (lib/net/circle_relay_places.dart), named by
+/// their circle and not
 /// pressed: the app goes onto those only by falling back (lib/net/circle_fallback.dart).
 library;
 
@@ -56,8 +54,7 @@ const _nameRight = {'ewr', 'waw'};
 class RelayWeb extends StatelessWidget {
   const RelayWeb({super.key, this.relays, this.net, this.onPick, this.trueShape = false, this.added, this.onPickAdded, this.circles}) : _small = false, overview = false;
 
-  /// The map behind the summary at the top of Settings › Routes (Matt, 2026-12-06: "show the relay map over a SVG of
-  /// the world map and show it on the main routes page at the top"): as large as the space it is given allows, to the
+  /// The map behind the summary at the top of Settings › Routes: as large as the space it is given allows, to the
   /// end of it (the right, mirrored the left), each relay a dot with no name, only the links of the one in use, no
   /// grid and nothing to press, so what is drawn over it reads as before.
   const RelayWeb.behind({super.key, this.relays, this.net, this.added, this.circles, this.overview = false}) : _small = true, onPick = null, trueShape = true, onPickAdded = null;
@@ -112,12 +109,12 @@ class RelayWeb extends StatelessWidget {
                 // Room under the map for the names below its southernmost relays (Sydney), which hang past its foot.
                 padding: EdgeInsets.only(bottom: _small || tall(outer.maxWidth) ? 0 : 28),
                 child: AspectRatio(
-                // As wide as the world is, so the land isn't stretched (Matt, 2026-12-06: "the relay pill card map is
-                // stretched out"); taller only on a phone, where near relays' names need room above and below each other.
+                // As wide as the world is, so the land isn't stretched; taller only on a phone, where near relays'
+                // names need room above and below each other.
                 aspectRatio: _small ? _frame.aspect : (tall(outer.maxWidth) ? 1.35 : _world.aspect),
                 child: WorldMap(
                   box: _frame,
-                  // Zoomed and moved on the map you look at (Matt, 2026-12-08); still behind Routes' summary.
+                  // Zoomed and moved on the map you look at; still behind Routes' summary.
                   moves: !_small || overview,
                   scrollWheelZoom: !overview,
                   land: overview ? (t.isDark ? const Color(0xff35475f) : const Color(0xffc0d3e7)) : t.color('app-ink').withValues(alpha: 0.1),

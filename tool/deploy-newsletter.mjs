@@ -11,7 +11,7 @@
  * /etc/uplink-newsletter/env (root's alone), and a timer there asks the API for the list every ten minutes and keeps only
  * the number of people subscribed, in /var/lib/uplink-newsletter/newsletter.json: {"subscribed": n, "at": "<time>"}.
  * The site serves that file as /newsletter.json: tool/deploy-site.mjs links it into each new copy of the site, and this
- * script into the one there now, so the shared Caddyfile is never touched. The newsletter card (site/news.js) shows the
+ * script into the one there now, so the shared Caddyfile is never touched. The newsletter card (apps/website/public/news.js) shows the
  * number where the file answers, and nothing where it doesn't.
  *
  * The key is read from ~/.config/uplink/emailoctopus.key (or the file $UPLINK_EMAILOCTOPUS_KEY names), sent on ssh's

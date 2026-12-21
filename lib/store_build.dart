@@ -1,7 +1,4 @@
-/// The App Store build of the iPhone and iPad app (Matt, 2026-12-03: "strip back Uplink to build an iOS and iPad
-/// version of the app that will get approved by apple ... the same app but maybe with a build flag to disable
-/// features, the goal is to get our core features working and not worry as much about the specific connections to
-/// apps which skirt the line of ToS").
+/// The App Store build of the iPhone and iPad app.
 ///
 /// Built with `--dart-define=GHOST_STORE=appstore` (tool/build-ios-store.sh). Everything else the app is stays as it
 /// was: Android, the computers, the browser and an iPhone built without it (TestFlight from a developer's own Mac, the

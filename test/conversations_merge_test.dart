@@ -1,8 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sms.dart';
 
-/// The list of conversations is read the newest first, a lot at a time (Matt, 2026-11-13: "Users with a ton of
-/// messages stored on their phone are taking forever to load, see if we can load by most recent first"): what each
+/// The list of conversations is read the newest first, a lot at a time: what each
 /// lot does to the ones already held.
 Conversation _c(int id, int date, {String snippet = ''}) => Conversation.from({'id': id, 'date': date, 'people': const [], 'snippet': snippet});
 

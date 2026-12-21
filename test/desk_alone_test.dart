@@ -23,9 +23,7 @@ import 'package:ghost_messaging/ui/account_screens.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:glacier/glacier.dart';
 
-/// A computer with no phone linked (Matt, 2026-11-18: "a user can use the app without linking the phone since some
-/// people may be joining just to enter circles or use telegram and signal but not SMS. make setting up SMS and such and
-/// linking to a phone an optional step"): a username, then linking offered and passed by, then the app; linking from
+/// A computer with no phone linked: a username, then linking offered and passed by, then the app; linking from
 /// Settings opens the app again on the phone.
 class _Store implements LinkStore {
   PairedPhone? kept;
@@ -113,7 +111,7 @@ void main() {
   testWidgets('first a username, said in a computer\'s words', (tester) async {
     await open(tester);
     expect(find.byType(StandaloneWelcome), findsOneWidget);
-    // Only a username (Matt, 2026-11-30: "the signup flow should literally just be asking them for their username").
+    // Only a username.
     expect(find.byKey(const ValueKey('welcome-username')), findsOneWidget);
     expect(find.byKey(const ValueKey('welcome-password')), findsNothing);
     // A friend's invite code is optional and opens on request.
@@ -123,8 +121,8 @@ void main() {
     expect(find.text('Choose a username'), findsOneWidget);
     expect(find.byKey(const ValueKey('welcome-sign-in')), findsOneWidget);
     expect(find.byType(SignInScreen), findsNothing);
-    // The title strip holds none of the app's buttons (Stardust, Share feedback, the pills, Back) over signing up
-    // (Matt, 2026-12-10), nor over signing in.
+    // The title strip holds none of the app's buttons (Stardust, Share feedback, the pills, Back) over signing up,
+    // nor over signing in.
     expect(DeskTitleBar.setup.value, isTrue);
     await tester.ensureVisible(find.byKey(const ValueKey('welcome-sign-in')));
     await settle(tester);
@@ -137,7 +135,7 @@ void main() {
     expect(find.byType(StandaloneWelcome), findsOneWidget);
   });
 
-  // No offer to link a phone after the username (Matt, 2026-11-30: "there should only be two setups to entry"): the
+  // No offer to link a phone after the username: the
   // app opens, and Settings › Your phone links one whenever it is wanted.
   testWidgets('with a username the app opens at once, no phone offered; Settings › Your phone links one later', (tester) async {
     final o = await open(tester, username: 'matt');
@@ -160,8 +158,7 @@ void main() {
     expect(o.restarts(), 1);
   });
 
-  // Linked, it stays itself (Matt, 2026-12-11: "desktop stands on it's own by default linking a phone should be a
-  // secondary optional step that you can do just to sync things over the network and sync SMS"): opened with its phone
+  // Linked, it stays itself: opened with its phone
   // linked, the app opens at once and never again on its own; unlinked, it opens again, on its own.
   testWidgets('opened with a phone linked for its texts: the app at once, no restart; unlinked, it opens again on its own', (tester) async {
     Sms.phoneTexts = true;

@@ -8,7 +8,7 @@ import Flutter
 #endif
 
 /// This device's own voice in a call, written out as it is said, for the call's captions, on the Mac and the iPhone
-/// (the same file in macos/Runner and ios/Runner; lib/voice/captions.dart; Matt, 2026-11-19: "Live captions"). The
+/// (the same file in macos/Runner and ios/Runner; lib/voice/captions.dart). The
 /// voice VoiceFx has just cleaned is handed here ([feed]) and appended to an on-device speech request; what it hears
 /// goes to Dart as it comes and as each line ends. A request is ended and a new one begun every 50 seconds (Apple's
 /// speech requests run about a minute).

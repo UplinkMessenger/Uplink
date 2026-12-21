@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -85,9 +84,8 @@ void main() {
     await settle(tester);
     expect(find.text('Claude'), findsOneWidget);
     expect(find.textContaining('Give Claude a task', findRichText: true), findsOneWidget);
-    // Its own mark for a face, not a "C" (Matt, 2026-12-10: "Claude does not show it's correct logo for the avatar
-    // image"), and online: this computer is ready for tasks, with a key ("it doesn't show as online when the computer
-    // is available and ready to work").
+    // Its own mark for a face, not a "C", and online: this computer is ready for tasks, with a key ("it doesn't show
+    // as online when the computer is available and ready to work").
     expect(find.byKey(const ValueKey('claude-face')), findsOneWidget);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);

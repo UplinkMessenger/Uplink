@@ -1,5 +1,4 @@
-/// What the window is showing, named in its title bar (Matt, 2026-11-24: "show the active circle or conversation name
-/// in the titlebar where the "ghost messaging" title is"): the circle that is open, else the conversation that is
+/// What the window is showing, named in its title bar: the circle that is open, else the conversation that is
 /// open, else the app's own name. A page says what it is by standing under a [WindowTitle]; the title bar
 /// (lib/desktop/ui/desk_title_bar.dart) reads [WindowTitle.now]. Nothing reads it on a phone, which has no title bar.
 library;

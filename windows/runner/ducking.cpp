@@ -1,5 +1,4 @@
-// Whether Windows turns this app's own sounds down while it is in a call (Matt, 2026-11-21: "When on windows in a call
-// it's making my background audio on my PC quieter is this a setting we can turn off?"). While a call talks through the
+// Whether Windows turns this app's own sounds down while it is in a call. While a call talks through the
 // communications device, Windows turns every other sound down by a setting of its own (Sound › Communications, "Reduce
 // the volume of other sounds by 80%" unless changed there). Microsoft gives an app one way out,
 // IAudioSessionControl2::SetDuckingPreference, and it is for the app that would be turned down, on its own sessions

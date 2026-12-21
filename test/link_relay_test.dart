@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/invites/invite_seal.dart';
 import 'package:ghost_messaging/invites/link_relay.dart';

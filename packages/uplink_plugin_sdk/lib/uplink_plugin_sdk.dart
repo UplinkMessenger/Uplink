@@ -149,8 +149,7 @@ class TagSet {
 /// every time.
 typedef Classifier = List<Tag> Function(MessageFacts facts);
 
-/// A classifier that is told the plugin's own choices: a filter whose strictness and words the person sets (Matt,
-/// 2026-11-16: "detailed settings for the filtering with strictness settings and tweak options for everything").
+/// A classifier that is told the plugin's own choices: a filter whose strictness and words the person sets.
 /// What it said is kept as a [Classifier]'s is, and worked out again for every conversation when one of a plugin's
 /// choices changes ([PluginRegistry.switches]).
 typedef TunedClassifier = List<Tag> Function(MessageFacts facts, PluginPrefs prefs);
@@ -301,21 +300,17 @@ class RowFace {
 class ListSection {
   const ListSection({required this.id, required this.label, required this.icon, required this.takes, this.leavesMain = true, this.row, this.filter = false, this.hidden = false, this.always = false, this.alwaysWhen});
 
-  /// Its tab is in the list's toggle even with nothing in it (Matt, 2026-11-19: "always show the codes tab even if we
-  /// don't have any codes yet"); the others' tabs come with their first conversation.
+  /// Its tab is in the list's toggle even with nothing in it; the others' tabs come with their first conversation.
   final bool always;
 
-  /// Whether [always] holds now: Codes only while something here can bring a code (Matt, 2026-11-19: "only show codes
-  /// if sms messages or other sources for codes are enabled"). Null: whenever [always] is set.
+  /// Whether [always] holds now: Codes only while something here can bring a code. Null: whenever [always] is set.
   final bool Function()? alwaysWhen;
 
   /// Its tab is shown with nothing in it, as things stand now.
   bool get alwaysNow => always && (alwaysWhen?.call() ?? true);
 
   /// A kind the list's filter shows or hides (lib/plugins/kinds.dart), not a tab of its own: its conversations stay
-  /// in Messages while it is shown and leave it while it is hidden, and the filter can show it alone. Matt,
-  /// 2026-11-14: "I'm thinking a filter dropdown where showing spam, political messages, and debt collectors are
-  /// filtered out by default".
+  /// in Messages while it is shown and leave it while it is hidden, and the filter can show it alone.
   final bool filter;
 
   /// A filter kind hidden from Messages until the person shows it.
@@ -529,8 +524,7 @@ class CirclePlace {
 }
 
 /// A network's workspace (a Slack workspace; lib/inbox/workspaces.dart), for its own menu and what is drawn under its
-/// channels ([Slots.workspaceMenu], [Slots.workspaceSidebar]; Matt, 2026-12-08: "update plugins to be able to support
-/// any of the new feature we need").
+/// channels ([Slots.workspaceMenu], [Slots.workspaceSidebar]).
 @immutable
 class WorkspacePlace {
   const WorkspacePlace({required this.network, required this.workspace, required this.name, this.url = '', this.me = ''});
@@ -583,7 +577,7 @@ class WorkspaceMessagePlace {
   final String? thread;
 }
 
-/// Where a plugin may be on (Matt, 2026-11-19: "Some plugins should be serverside / cirlce side as well").
+/// Where a plugin may be on.
 enum PluginScope {
   /// On this device, by its own switch: what every plugin is.
   device('On this device', 'You add it for yourself'),
@@ -624,7 +618,7 @@ abstract final class Slots {
   static const messageMenu = ActionSlot<MessagePlace>('conversation.message.menu');
 
   /// Under a message in a conversation, as wide as its bubble may be: a card for a link it holds, things to do with
-  /// what it says (Matt, 2026-11-14: "I also want smart embeds added to expand spotify links, youtube, etc").
+  /// what it says.
   static const underMessage = WidgetSlot<MessagePlace>('conversation.message.under');
 
   /// Over a conversation's composer, under its newest message: replies to choose from, a word about who wrote.
@@ -639,8 +633,7 @@ abstract final class Slots {
   /// Over a call's page, under its header, whatever its design: a line everyone must see (Recording).
   static const callBanner = WidgetSlot<CallPlace>('call.banner');
 
-  /// Icons in a space's header, beside its settings (Matt, 2026-11-19: "add icons in the compose window or header
-  /// depending on what makes sense for plugins like the recording plugin"): what a plugin does to the space or its
+  /// Icons in a space's header, beside its settings: what a plugin does to the space or its
   /// call at a glance, a press away rather than in a menu. Keep to one or two; the call's menu has the rest.
   static const spaceHeader = ActionSlot<SpacePlace>('space.header');
 
@@ -710,15 +703,12 @@ final class MoveToSection extends IncomingAction {
 }
 
 /// Asked once for each unread conversation as its newest message is first seen: its facts, its tags, the section it
-/// is in (null: the main list) and the plugin's choices. It is decided here, in Dart, while the app is open: see
-/// docs/RECORD.md for what Android's side would have to do for it to hold while the app is closed.
+/// is in (null: the main list) and the plugin's choices. Rules run in Dart while the app is open.
 typedef IncomingRule = List<IncomingAction> Function(MessageFacts facts, TagSet tags, String? section, PluginPrefs prefs);
 
 // --- (e) what a message's words are shown as -----------------------------------------------------------------------
 
-/// What a plugin shows in place of a message's words (Matt, 2026-11-17: "add a translate plugin which can
-/// automatically translate texts when detected from another language and show the original text dimmed in a card with
-/// the translated text for the actual message bubble"): [text] in the bubble, and [original], the words as they came,
+/// What a plugin shows in place of a message's words: [text] in the bubble, and [original], the words as they came,
 /// drawn by the app over the bubble, dimmed, in a card of its own headed by [note]. A tap on the card swaps the two
 /// for that message; the app keeps which way round each is (shown_store.dart).
 @immutable
@@ -897,9 +887,9 @@ class PluginSetting {
 // SettingOption is in uplink_plugin_kit (manifest.dart) since 2026-12-10, where a pack's settings are read; exported
 // above.
 
-/// What a plugin says of its page in Settings (Matt, 2026-11-14: "the plugins and all being able to make their own
-/// setting sections"): its name, its colour, its row's line and the line at its head. Every plugin that is on and has
-/// something to set has that page, with or without this (GMFB-174; lib/plugins/settings.dart, `pluginPages`): its
+/// What a plugin says of its page in Settings: its name, its colour, its row's line and the line at its head. Every
+/// plugin that is on and has something to set has that page, with or without this (GMFB-174;
+/// lib/plugins/settings.dart, `pluginPages`): its
 /// [GhostPlugin.settings] and what it puts in [Slots.settings].
 @immutable
 class PluginSettingsPage {
@@ -921,8 +911,7 @@ class PluginSettingsPage {
 
 // --- how the Plugins page shows a plugin -----------------------------------------------------------------------------
 
-/// The shelf a plugin stands on in the Plugins page (lib/ui/plugins_page/; Matt, 2026-11-17: "redo how the plugins
-/// look with their own dedicated plugins page with a marketplace like look how ghostmd has"): the chips over its
+/// The shelf a plugin stands on in the Plugins page (lib/ui/plugins_page/): the chips over its
 /// cards. A shelf with no plugin on it has no chip.
 enum PluginShelf {
   organise('Organise'),
@@ -949,8 +938,7 @@ class PluginReach {
 // --- the plugin ------------------------------------------------------------------------------------------------------
 
 /// A plugin. The ones the app ships with are compiled in and listed in registry.dart.
-/// How a plugin's note in a space's chat is drawn (Matt, 2026-11-19: "allow plugins to render messages like these as
-/// cards with iconography and details"): its icon on its colour, a title, a line under it, and facts in a row.
+/// How a plugin's note in a space's chat is drawn: its icon on its colour, a title, a line under it, and facts in a row.
 @immutable
 class PluginChatCard {
   const PluginChatCard({required this.icon, required this.title, this.detail = '', this.facts = const [], this.hue, this.alert = false});
@@ -972,8 +960,7 @@ class PluginChatCard {
   final bool alert;
 }
 
-/// Where a plugin comes from, for the Marketplace's source line and badge (Matt, 2026-11-20: "I would like users to be
-/// able to develop and submit their own plugins to our plugin marketplace").
+/// Where a plugin comes from, for the Marketplace's source line and badge.
 enum PluginSource {
   /// Compiled into the app (shippedPlugins).
   builtIn,
@@ -1030,8 +1017,7 @@ abstract class GhostPlugin {
   /// What its page in Settings is called, its colour and its line; null for its name and the plain ones.
   PluginSettingsPage? get settingsPage => null;
 
-  // What the Plugins page shows of it (lib/ui/plugins_page/; Matt, 2026-11-17: "redo how the plugins look with their
-  // own dedicated plugins page with a marketplace like look how ghostmd has"). Each has a plain default, so a plugin
+  // What the Plugins page shows of it (lib/ui/plugins_page/). Each has a plain default, so a plugin
   // that says nothing of these still has a card.
 
   /// Its colour on its tile, its card and its page, by the names Settings' sections use ([PluginSettingsPage.hue]):

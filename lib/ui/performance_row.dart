@@ -1,5 +1,4 @@
-/// The Performance plugin's row (lib/plugins/performance.dart; Matt, 2026-11-24: "add a performance plugin that adds a
-/// small row to the top of the screen just below the titlebar that shows app usage, spikes and a log we can copy"):
+/// The Performance plugin's row (lib/plugins/performance.dart):
 /// across the top of the window, under its title bar (under the status bar on a phone), with what the app is using
 /// now, a little graph of the last three minutes, how many spikes there have been, Log and Copy.
 library;
@@ -15,11 +14,9 @@ import 'package:glacier/glacier.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../feedback/feedback_api.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../net/net.dart';
 import '../perf/app_usage.dart';
 import '../perf/profile.dart';
@@ -122,9 +119,8 @@ void copyPerformanceLog(BuildContext context, AppUsage usage) {
 }
 
 /// The row itself: the processor, memory and frames now, the graph, the spikes, Log and Copy. A flat bar the whole
-/// width of the window, straight under the title bar, with square corners and a hairline under it (Matt, 2026-11-24:
-/// "the performance bar should be under the titlebar without rounded edges"). Its two buttons are the app's own
-/// round icon buttons.
+/// width of the window, straight under the title bar, with square corners and a hairline under it. Its two buttons
+/// are the app's own round icon buttons.
 class PerformanceRow extends StatelessWidget {
   const PerformanceRow({super.key, required this.usage, required this.onLog});
   final AppUsage usage;
@@ -159,8 +155,7 @@ class PerformanceRow extends StatelessWidget {
         final fps = now == null ? null : (now.frames / seconds).round();
         final memory = now?.memory;
         Widget gap() => SizedBox(width: t.space(3));
-        // The app's own round icon buttons, as a page's header has (Matt, 2026-11-24: "the buttons on the performance
-        // bar should fit the same standard button shapes we use in the app"), at the bar's size: IconTap, which is
+        // The app's own round icon buttons, as a page's header has, at the bar's size: IconTap, which is
         // Dial-Up's tool button under that look (drawn at its full size there and fitted to the bar).
         final box = high - 6;
         Widget press(String name, LucideIcon icon, String says, VoidCallback onPressed) => SizedBox.square(

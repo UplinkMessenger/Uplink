@@ -10,8 +10,7 @@ abstract interface class VoiceChoices {
   bool flag(String key, {bool fallback = true});
 }
 
-/// How calls sound and look on this device (Matt, 2026-11-15: "voice settings to change all kinds of things like
-/// bitrates and sound input devices etc etc"; then "can we support 4k? and flac audio? also build in like krisp noise
+/// How calls sound and look on this device (then "can we support 4k? and flac audio? also build in like krisp noise
 /// supression or other fancy noise suppression tools, add a volume slider for input and output volume with
 /// overboosting", and RNNoise with DeepFilterNet chosen for the noise): the microphone and speaker and how loud each
 /// is, Opus's bit rate and stereo, Music mode, the microphone's processing, and the picture's quality. Kept with the
@@ -72,7 +71,7 @@ class VoiceSettings {
 
   /// Whether other sounds may be turned down in a call: on a Mac, other apps, by Apple's voice processing; on Windows,
   /// Uplink's own sounds, as Windows turns down the rest by a setting only it can change (Sound › Communications). Off
-  /// unless switched on (Matt, 2026-11-21; lib/voice/ducking.dart).
+  /// unless switched on (lib/voice/ducking.dart).
   final bool duckOthers;
 
   static const kbpsChoices = [510, 256, 128, 64, 32];
@@ -168,8 +167,8 @@ enum NoiseMode {
   rnnoise('RNNoise', 'A small neural network: fans, keyboards, traffic'),
   deepfilter('DeepFilterNet', 'A larger network, near studio quality; computers');
 
-  /// The one used until another is chosen (Matt, 2026-11-15: "on desktop use DeepFilter as default and on mobile use
-  /// the RNN as default"): DeepFilterNet on a computer, which has the room for the larger network; RNNoise on a phone.
+  /// The one used until another is chosen: DeepFilterNet on a computer, which has the room for the larger network;
+  /// RNNoise on a phone.
   static NoiseMode get standard => switch (defaultTargetPlatform) {
         TargetPlatform.macOS || TargetPlatform.windows || TargetPlatform.linux => NoiseMode.deepfilter,
         _ => NoiseMode.rnnoise,

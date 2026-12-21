@@ -4,9 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/conversation_feed.dart';
 import 'package:ghost_messaging/sms.dart';
 
-/// The list's conversations as they are read (lib/conversation_feed.dart; Matt, 2026-11-26: "Please go through and
-/// rework how we load chats into the sidebar and sort them to clean things up right now they don't always show the last
-/// message"): a conversation's row is the newest reading of it, and no reading puts an older copy over a newer one.
+/// The list's conversations as they are read (lib/conversation_feed.dart): a conversation's row is the newest reading
+/// of it, and no reading puts an older copy over a newer one.
 
 Map<String, Object?> _c(int id, int date, {String snippet = '', bool unread = false, bool pinned = false, bool archived = false}) =>
     {'id': id, 'date': date, 'people': const [], 'snippet': snippet, 'unread': unread, 'pinned': pinned, 'archived': archived};

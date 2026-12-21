@@ -1,5 +1,5 @@
-/// Settings › Plugins: what was the Marketplace's ring from 2026-11-20 is a section of Settings again (Matt, 2026-12-04:
-/// "remove shop and rename it to plugins and place it under settings"), its page the Marketplace's list of sections
+/// Settings › Plugins: what was the Marketplace's ring from 2026-11-20 is a section of Settings again, its page the
+/// Marketplace's list of sections
 /// (lib/ui/market/marketplace_screen.dart), each plugin's settings on its page in Discover. Its search page lists the
 /// kit's cards and rows ([pluginsPane]), every plugin with its switch, so Settings' search finds a plugin by name, and a
 /// hit opens Discover at it (lib/ui/settings.dart, AppShellState.settings). Each plugin that is on and has something to
@@ -35,9 +35,9 @@ import '../l10n/words.dart';
 /// (SettingsSources.around).
 List<SettingsSection> pluginsSettings() => PluginRegistry.instance.isEmpty ? const [] : [pluginsSection(), ...pluginPages()];
 
-/// Settings › Plugins, for the app's own plugins or, in a test, for [registry]'s (Matt, 2026-12-04: "remove shop and
-/// rename it to plugins and place it under settings"): a row at the head of Settings' list (SettingsSources.around)
-/// and in the Settings ring's menu, the Marketplace's ring and list as they were, renamed. Its [screen] is that list
+/// Settings › Plugins, for the app's own plugins or, in a test, for [registry]'s: a row at the head of Settings' list
+/// (SettingsSources.around) and in the Settings ring's menu, the Marketplace's ring and list as they were, renamed.
+/// Its [screen] is that list
 /// (Discover, Added, Updates, Make your own, the review queue), each row's page over it; Discover is its first
 /// section, with the plugin's own settings on its page. Its [page] is never drawn: it is what Settings' search reads
 /// (every plugin's switch row by name, and the cards of those that are on, packs included), and a hit there opens
@@ -114,9 +114,9 @@ bool hasPluginPage(GhostPlugin p, PluginRegistry r) =>
 /// Settings' list, by name (Matt, 2026-12-12, GMFB-174: "There should be a section in the settings for plugins in the
 /// sidebar. Plugins should be able to have their own pages in settings, you shouldn't have to go through the plugins page
 /// to get to the settings for a plugin like discord any more"). The app's own, the networks and the packs from other
-/// developers alike. The page is the plugin's switch at the top (Matt, 2026-11-14: "Plugins should be able to be toggled
-/// on and off from the top of each plugin setting page"), then the cards its page in Plugins has ([pluginOwnSettings]).
-/// Switched off, its row and its page go ([SettingsSection.when]), and a link to it opens the plugin in Discover, where
+/// developers alike. The page is the plugin's switch at the top, then the cards its page in Plugins has
+/// ([pluginOwnSettings]). Switched off, its row and its page go ([SettingsSection.when]), and a link to it opens the
+/// plugin in Discover, where
 /// it is added (AppShellState.settings).
 List<SettingsSection> pluginPages([PluginRegistry? registry]) {
   final r = registry ?? PluginRegistry.instance;

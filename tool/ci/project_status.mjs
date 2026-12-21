@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { projects, drawProject, projectAsset } from '../../site/tests/projects.mjs';
+import { projects, drawProject, projectAsset } from '../../apps/website/public/tests/projects.mjs';
 
 function state(conclusion) {
   if (conclusion === 'success') return 'passed';
@@ -77,7 +77,7 @@ export function previousReport(dir, repo) {
 export function render(dir, report) {
   const repo = report.repo;
   if (!Object.hasOwn(projects, repo)) throw Error('Unknown repository');
-  const art = readFileSync(new URL('../../site/tests/projects/' + projectAsset(repo) + '.webp', import.meta.url));
+  const art = readFileSync(new URL('../../apps/website/public/tests/projects/' + projectAsset(repo) + '.webp', import.meta.url));
   const svg = drawProject(report, 'data:image/webp;base64,' + art.toString('base64'));
   for (const key of new Set([repo, projectAsset(repo)])) {
     writeFileSync(join(dir, key + '.json'), JSON.stringify({ ...report, repo: key }, null, 2) + '\n');

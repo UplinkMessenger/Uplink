@@ -23,21 +23,18 @@ import 'telegram.dart';
 export 'inbox_models.dart';
 
 /// Whether the person is online in Uplink: the app in use and their status Online or Busy (lib/net/net.dart sets it
-/// with setAway and setMode). Networks that can show them online too follow it (Slack: HelperService.sharesPresence;
-/// Matt, 2026-12-09: "make sure that when I'm online in Uplink it shows me as online in slack").
+/// with setAway and setMode). Networks that can show them online too follow it (Slack: HelperService.sharesPresence).
 final ValueNotifier<bool> onlineInUplink = ValueNotifier<bool>(true);
 
-/// Direct messages from other networks, read and answered in Uplink (Matt, 2026-11-15: "Let's build in telegram and
-/// bluesky for now, since we can't send outbound messages anything without the ability to back and forth is
-/// useless"). docs/other-apps-dms.md says why these two: each offers a real client API, read and write, that a
+/// Direct messages from other networks, read and answered in Uplink. docs/other-apps-dms.md says why these two: each
+/// offers a real client API, read and write, that a
 /// third-party app may use. Every network runs on this device and talks to its own servers: nothing about it goes
 /// through ghost-sms.com.
 ///
 /// A network is one of [InboxNetwork]; the list shows each signed-in one as a tab of its own (lib/ui/conversations.dart)
 /// and its chats open in lib/ui/inbox_ui.dart.
 
-// --- a group's details, and changing them (Matt, 2026-11-16: "Add them to a drawer when pressing and holding on the
-// group name add support for all supported featues") ----------------------------------------------------------------
+// --- a group's details, and changing them
 
 /// What a network lets a group's details be changed in, at all. Whether this person may, in this group, is
 /// [GroupDetails]'s to say.
@@ -154,9 +151,7 @@ class GroupChange {
 /// The timers disappearing messages offer, as Signal's and Telegram's apps do: seconds and their words.
 const disappearingTimers = <(int, String)>[(0, 'Off'), (30, '30 seconds'), (300, '5 minutes'), (3600, '1 hour'), (28800, '8 hours'), (86400, '1 day'), (604800, '1 week'), (2419200, '4 weeks')];
 
-/// Whether someone is on a network now, or when they last were (Matt, 2026-11-17: "activity presence sensing for friends
-/// and conacts on telegram and signal to be able to tell if a friend is online on a given plaform anywhere the users
-/// avatar is shown"). Telegram says so; Signal keeps no such thing.
+/// Whether someone is on a network now, or when they last were. Telegram says so; Signal keeps no such thing.
 @immutable
 class InboxPresence {
   const InboxPresence({required this.network, this.online = false, this.lastSeen, this.rough, this.away = false, this.busy = false});
@@ -274,8 +269,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Marks [chatId] read, there as here.
   Future<void> markRead(String chatId);
 
-  // --- archiving and deleting (Matt, 2026-11-15: "if possible proxy the archive and delete messages too, if we can't
-  // actually delete telegram messages add them to a ignore or archive list") -------------------------------------------
+  // --- archiving and deleting -------------------------------------------
   // A network that can do these itself does them there (Telegram's archive, its Delete); one that can't keeps them
   // in a list of Uplink's own on this device, so they are gone from here all the same.
 
@@ -385,8 +379,7 @@ abstract class InboxNetwork extends ChangeNotifier {
     notifyListeners();
   }
 
-  // --- blocking (Matt, 2026-11-17: "I'd like to be able to block signal and telegram users"; "add the signal helper
-  // and do your recommendation. Make sure the UIs are unified across SMS Telegram and Signal") -------------------------
+  // --- blocking -------------------------
   // Blocked on the network itself where it can ([canBlock]: Telegram's own block, Signal's through the helper), and
   // always in Uplink's own list too, so they are gone from here at once and stay gone while the network is away.
 
@@ -592,9 +585,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   bool get soon => false;
 
   /// An official Uplink connection, shown first in Settings › Connections and always started. None is since
-  /// 2026-12-11: Telegram and Signal were (Matt, 2026-11-20: "only keep telegram and signal as the official services
-  /// ... Setup all these other services as plugins"), and are plugins like the rest now (Matt, 2026-12-11: "I'd like to
-  /// move telegram and signal to bridge plugins as well instead of baking them in by default"), opt-in, off until
+  /// 2026-12-11: Telegram and Signal were, and are plugins like the rest now, opt-in, off until
   /// switched on, and not started until then. What a switch of theirs never set comes to is settled by [Inbox.start].
   bool get official => false;
 
@@ -666,8 +657,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   ({String words, bool live})? busyIn(String chatId, {String? thread}) => null;
 
   /// Whether what [busyIn] says of [thread] can be stopped ([stopIn]): a Claude task at work or waiting. Its thread's
-  /// box then has Stop where Send stands while nothing is written (Matt, 2026-12-10: "the stop button should be on the
-  /// chat in the thread").
+  /// box then has Stop where Send stands while nothing is written.
   bool canStopIn(String chatId, {String? thread}) => false;
   void stopIn(String chatId, {String? thread}) {}
 
@@ -683,7 +673,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   void setFilterIn(String chatId, String id) {}
 
   /// Whether emoji are offered in a chat's box (its button and the ":joy:" suggestions): not in the Claude chat, which
-  /// reads words (Matt, 2026-12-10: "remove emoji and voice messages and stickers from the claude code chat").
+  /// reads words.
   bool get canSendEmoji => true;
 
   /// Whether this account's own message [m] can be changed from here, and changes it (Slack's: lib/inbox/workspaces.dart).
@@ -703,8 +693,8 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// The group [chatId] in full, for its drawer; null where the network has no such thing or it is not a group.
   Future<GroupDetails?> groupDetails(String chatId) async => null;
 
-  /// Whether a group chat's header has Members, the group's people from [groupDetails] in a drawer (Matt, 2026-12-09:
-  /// "add the ability to view a members list on telegram group chats"; lib/ui/group_members.dart).
+  /// Whether a group chat's header has Members, the group's people from [groupDetails] in a drawer
+  /// (lib/ui/group_members.dart).
   bool get listsGroupMembers => false;
 
   /// Makes [change] to the group [chatId] on the network itself, where everyone in it sees it, and answers with the
@@ -712,8 +702,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   Future<GroupDetails?> changeGroup(String chatId, GroupChange change) => Future.error(UnsupportedError('$name groups can\'t be changed from here'));
 
   /// The picture of the person the network calls [user], as [InboxContact.avatar] is, where it is held on this device; null
-  /// for none. Asked by every line of a group's chat as it is drawn (lib/ui/flat_line.dart; Matt, 2026-11-25: "For channels
-  /// on slack and other groups please use the same chat UI without the bubbles we use with text channels on circles"), so
+  /// for none. Asked by every line of a group's chat as it is drawn (lib/ui/flat_line.dart), so
   /// nothing is worked out here and no one is asked who they are: at most a small picture the network already named is
   /// brought down.
   String? faceOf(String user) => null;
@@ -727,8 +716,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   Future<InboxProfile?> profileOf({String user = '', String username = ''}) async => null;
 
   /// What the network says of the account signed in here: its name, username, picture and about line, for a profile
-  /// to be filled in from (Matt, 2026-11-19: "sign up with ... telegram or signal ... loads your picture and username
-  /// and status"). Null where it says nothing.
+  /// to be filled in from. Null where it says nothing.
   Future<InboxProfile?> ownProfile() async => null;
 
   /// Unread chats.
@@ -743,23 +731,17 @@ class Inbox {
   Inbox._(this.networks);
 
   static Inbox? _instance;
-  // Bluesky is built and tested, and offered later (Matt, 2026-11-15: "I don't have bluesky setup yet, set that to
-  // "coming soon"").
-  // Mastodon is built and tested, and offered later too (Matt, 2026-11-15: "Wire up mastadon and bluesky and have them
-  // set as coming soon until we get the API keys setup").
-  // Signal through mautrix-signal (Matt, 2026-11-15: "Lets wire it up for signal through the mautrix"), offered from
+  // Bluesky is built and tested, and offered later.
+  // Mastodon is built and tested, and offered later too.
+  // Signal through mautrix-signal, offered from
   // 0.7.40 (2026-11-16: "Add it to a release it's okay as long as our app bundle stays under 200mb").
-  // Matrix through mautrix-go, encryption included (Matt, 2026-11-17: "Let's add support for matrix").
-  // WhatsApp through whatsmeow, linked as WhatsApp Web is (Matt, 2026-11-17: "enable whatsapp but warn the user that
-  // it's unsupported by whatsapp"): its sign-in and Settings say WhatsApp may ban accounts on unofficial apps.
-  // Microsoft Teams over Microsoft Graph (Matt, 2026-11-17: "Let's add support for matrix, microsoft teams and google
-  // chat"): "Not in this build" until it is built with a Microsoft app id (GHOST_TEAMS_CLIENT_ID). Google Chat the same, until
+  // Matrix through mautrix-go, encryption included.
+  // WhatsApp through whatsmeow, linked as WhatsApp Web is: its sign-in and Settings say WhatsApp may ban accounts on
+  // unofficial apps. Microsoft Teams over Microsoft Graph: "Not in this build" until it is built with a Microsoft app
+  // id (GHOST_TEAMS_CLIENT_ID). Google Chat the same, until
   // built with a Google app id (GHOST_GCHAT_CLIENT_ID and _SECRET).
-  // Messenger, Instagram and LinkedIn through account helpers (Matt, 2026-11-20: "Let's do the feasible ones but skip
-  // X and google voice"; lib/inbox/account_helper.dart, sidecar/ACCOUNT_HELPERS.md): each signed in with a browser's
-  // session after a warning, "Not in this build" where its helper is not carried.
-  // LinkedIn was a third and is gone (Matt, 2026-11-21: "linked in keeps automatically signing our sessions out remove
-  // the plugin"): LinkedIn ended the browser's session whenever the helper used it. Its sign-in is deleted from the
+  // Messenger, Instagram and LinkedIn through account helpers: LinkedIn ended the browser's session whenever the
+  // helper used it. Its sign-in is deleted from the
   // device as the networks start ([start]); its source stays in sidecar/linkedin, carried by no build.
   // None in a browser (lib/web): each needs a helper program, a library in C or sockets of its own, which a page
   // hasn't, and four of them could not even be made there (dart:io's HttpClient throws as it is constructed).

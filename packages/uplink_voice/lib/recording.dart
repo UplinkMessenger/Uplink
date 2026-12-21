@@ -66,8 +66,7 @@ class Recording {
 
 /// How loud each voice is as it is recorded, a tenth of a second at a time: read from the files the native half
 /// writes (48 kHz mono 16-bit, kept in step by the clock), so the recording's panel can draw each track's waveform as
-/// it grows (lib/ui/recording_float.dart; Matt, 2026-11-20: "show the different audio tracks being recorded and the
-/// sound waves from each audio track").
+/// it grows (lib/ui/recording_float.dart).
 class RecordingMeter extends ChangeNotifier {
   /// Samples in one step of the waveform: a tenth of a second.
   static const step = 4800;
@@ -87,8 +86,7 @@ class RecordingMeter extends ChangeNotifier {
   /// How many bytes of each voice's file have gone into [levels] already.
   final Map<String, int> _read = {};
 
-  /// Each voice now (Matt, 2026-11-20: "show audio tracks being recorded in real time with meters and whatnot as well
-  /// as voice level changing"): the loudest sample and the average power (RMS) of the newest twentieth of a second
+  /// Each voice now: the loudest sample and the average power (RMS) of the newest twentieth of a second
   /// written, both 0 to 1 as the file holds them, before any fader. Zero for a voice that has stopped being written.
   final Map<String, ({double peak, double rms})> now = {};
 
@@ -216,7 +214,7 @@ class RecordingMeter extends ChangeNotifier {
 /// as recorded, up to [RecordingMix.most]).
 typedef GainPoint = ({int sample, double gain});
 
-/// The recording's mixer (Matt, 2026-11-20: "voice level changing and more"): how loud each voice is in the track of
+/// The recording's mixer: how loud each voice is in the track of
 /// everyone mixed, its fader, and whether it is muted or soloed there. Moved while recording, the mix follows as it
 /// was moved: each change is kept with the moment it was made and played back into the mix when the recording stops
 /// ([mixPcm]). Each person's own track is left as it was recorded, so the recording can always be mixed again.

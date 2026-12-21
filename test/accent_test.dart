@@ -6,9 +6,7 @@ import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:glacier/glacier.dart';
 
-/// The bubble colour chosen everywhere is the app's accent (Matt, 2026-11-14: "make the bubble color the accent color
-/// for the app so the send button, segmented toggles, etc all get the same color as the bubbles if set globally and
-/// only settings inside a chat soley change the bubble color").
+/// The bubble colour chosen everywhere is the app's accent.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

@@ -1,6 +1,5 @@
-// The launch splash on Windows (lib/desktop/ui/launch_splash.dart; Matt, 2026-11-20: "add a checking for updates splash
-// window that shows before the app launches and load the app on this screen too similar to how discord does on
-// launch"): the window starts small and centred, with no resize edge or maximise button, while the app looks for an
+// The launch splash on Windows (lib/desktop/ui/launch_splash.dart): the window starts small and centred, with no
+// resize edge or maximise button, while the app looks for an
 // update and loads; "splash" false gives it the size main.cpp asked for, centred on the same screen.
 #include "splash.h"
 
@@ -158,7 +157,7 @@ void RegisterSplash(flutter::BinaryMessenger* messenger, HWND window) {
       if (on != nullptr && !*on) Leave();
       result->Success();
     } else if (call.method_name() == "compact") {
-      // Signing up or in: a small window of its own (Matt, 2026-11-20: "make the sign up / sign in window smaller").
+      // Signing up or in: a small window of its own.
       const auto* on = std::get_if<bool>(call.arguments());
       if (on != nullptr && *on) {
         Compact();

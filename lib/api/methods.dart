@@ -345,8 +345,7 @@ List<ApiMethod> appMethods(AppState app) {
         return {'tags': {for (final n in tags.names) n: tags.detail(n)}, 'section': plugins.sectionOf(facts, tags, store)?.id};
       },
     ),
-    // Loading a plugin being made, as Settings › Developer › Plugins in development does (Matt, 2026-11-20: "please add a
-    // developer setting for users to be able to manually upload plugins for development testing"). Never in an App
+    // Loading a plugin being made, as Settings › Developer › Plugins in development does. Never in an App
     // Store build, which has no plugins in development.
     if (!packAppStoreBuild) ...[
       ApiMethod(

@@ -282,8 +282,7 @@ class Store(private val context: Context) {
                 val standIn = group == null && recipients.isNotEmpty() && recipients.all(::isRcsStandIn)
                 val summary = E2e.preview(context, if (group != null) null else recipients.singleOrNull(), if (k.snippet >= 0) c.getString(k.snippet) ?: "" else "").let { if (BackgroundWire.valueIn(it) != null) "Chat background" else it }
                 // Its messages are its group's (messages()), so its newest is the group's newest too, where it is
-                // newer: the list said the group's older words while the group showed these (Matt, 2026-11-26: "The
-                // most recent message doesnt match what's actually sent as the last message on chats").
+                // newer: the list said the group's older words while the group showed these.
                 if (standIn && id in standIns) {
                     carried.carry(standIns.getValue(id), date, summary.ifBlank { latestSnippet(id, "$date:$count") }, k.unread(c))
                     return null
@@ -295,8 +294,7 @@ class Store(private val context: Context) {
                     "count" to count,
                     "people" to people,
                     // What someone not in the contacts last sent, for sorting the conversation by (lib/plugins):
-                    // the newest message may be your own reply, which says nothing of what they are (Matt,
-                    // 2026-11-14: "Health insurance sales people are not getting caught by the sales filter").
+                    // the newest message may be your own reply, which says nothing of what they are.
                     "heard" to if (group == null && people.size == 1 && people[0]["name"] == null) latestHeard(id, "$date:$count") else null,
                     // A picture message's summary in Android's list is its subject, often empty: its words, or
                     // what it is, instead.
@@ -422,9 +420,8 @@ class Store(private val context: Context) {
             added = true
         }
         // An RCS group as Android's database has it: Google Messages keeps it there under one made-up address
-        // (…@rcs.google.com), so it would be listed a second time, as a chat with a long code for its number (Matt,
-        // 2026-11-16: "some RCS chats are being duplicated with a number that has a huge string when I'm in a group
-        // chat"). The address names the group's RCS id, not its people, so it is matched to the bridge's group by its
+        // (…@rcs.google.com), so it would be listed a second time, as a chat with a long code for its number. The
+        // address names the group's RCS id, not its people, so it is matched to the bridge's group by its
         // newest message, and the match is kept: from then on it is never listed.
         val groups = bridged.filter { it.group }
         if (groups.isNotEmpty()) {
@@ -688,8 +685,7 @@ class Store(private val context: Context) {
     fun messages(thread: Long, limit: Int = 300): List<Map<String, Any?>> {
         val out = ArrayList<Map<String, Any?>>()
         // An RCS group's own, and what Google Messages keeps of it under its stand-in address (…@rcs.google.com): one
-        // conversation (Matt, 2026-11-18: "These two came through separately but should habe come through inside the
-        // group").
+        // conversation.
         val ids = setOf(thread) + standInsOf(thread)
         val threads = ids.joinToString(",")
         val receipts = receipts()
@@ -1227,11 +1223,10 @@ class Store(private val context: Context) {
         val used = HashSet<Int>()
         for (m in bridged) {
             // A picture message still coming down, kept before it was waited for: its words are a stand-in, and Android's
-            // copy is the message itself (Matt, 2026-11-18: "it still shows me the "attachement" and "Sms message from jade"").
+            // copy is the message itself.
             if (!m.out && GmBridge.downloading(m.status ?: "")) continue
             // From a notification (no status of Google Messages' own): words that are a stand-in for a picture ("Photo",
-            // "Attachment", kept so before 0.12.43) are no words, and say it is a picture (Matt, 2026-11-26: "some RCS
-            // images are just displaying as "attachment"").
+            // "Attachment", kept so before 0.12.43) are no words, and say it is a picture.
             val noted = m.status == null
             val stand = noted && GmBridge.standIn(m.text)
             val text = if (stand) "" else m.text
@@ -1267,8 +1262,7 @@ class Store(private val context: Context) {
             out += mapOf(
                 "id" to m.id, "kind" to "rcs", "address" to (m.address ?: m.sender ?: ""),
                 // Its reactions apart from its words, drawn once with the rest (lib/reactions.dart): in the words they were
-                // shown twice, there and under it (Matt, 2026-11-17: "When people react to a message we sent we see double
-                // reactions").
+                // shown twice, there and under it.
                 "body" to text, "reactions" to (m.reactions?.split(Regex("\\s+"))?.filter { it.isNotBlank() } ?: emptyList<String>()), "encrypted" to false,
                 "notice" to null, "date" to m.time, "outgoing" to m.out, "state" to state,
                 "read" to (m.out || m.read), "via" to "gm", "sender" to m.sender, "parts" to parts,
@@ -1282,7 +1276,7 @@ class Store(private val context: Context) {
         // database takes no writes from an app that is not the default, so the two updates below may change nothing.
         // Every conversation of Google Messages' that is this one, not the newest alone: a thread is often two (the one
         // its notifications named and the one its on-phone connection knows), and only the second can be marked read
-        // there (Matt, 2026-11-16: "Rcs messages are not being marked as read when i view the message group").
+        // there.
         try {
             val db = GmBridge.Db.get(context)
             for (conv in (db.webConvsOf(thread) + listOfNotNull(db.convOfThread(thread))).distinct()) GmBridge.markRead(context, conv)
@@ -1338,8 +1332,7 @@ class Store(private val context: Context) {
     }
 
     fun deleteThread(thread: Long) {
-        // Beside Google Messages, where Android lets only it delete texts (Matt, 2026-11-15: "I also need to be able to
-        // proxy deleting conversations when ghost is not the default messaging app"): Google Messages deletes it,
+        // Beside Google Messages, where Android lets only it delete texts: Google Messages deletes it,
         // through its web connection where Uplink is paired with it (GmWeb), which deletes it from Android's store and
         // every device; and Uplink leaves it out of its list until something newer arrives, paired or not.
         if (!GmBridge.isDefault(context)) {
@@ -1397,7 +1390,7 @@ class Store(private val context: Context) {
 
     fun deleteMessage(kind: String, id: Long) {
         // One the bridge read from Google Messages (GmBridge): deleted in Google Messages where Uplink is paired with
-        // its web connection (Matt, 2026-11-15: "if possible proxy the archive and delete messages too"), and
+        // its web connection, and
         // forgotten here either way.
         if (kind == "rcs") {
             val db = GmBridge.Db.get(context)
@@ -1573,8 +1566,8 @@ class Store(private val context: Context) {
     fun archivedThreads(): Set<Long> = prefs.getStringSet("archived", emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet()
 
     fun setArchived(thread: Long, archived: Boolean) {
-        // Archived in Google Messages too, where Uplink is paired with its web connection (Matt, 2026-11-15: "if
-        // possible proxy the archive and delete messages too"), so the two keep the same archive.
+        // Archived in Google Messages too, where Uplink is paired with its web connection, so the two keep the same
+        // archive.
         if (!GmBridge.isDefault(context)) Thread { GmWeb.archiveThread(thread, archived) }.start()
         val s = prefs.getStringSet("archived", emptySet())!!.toMutableSet()
         if (archived) s += thread.toString() else s -= thread.toString()
@@ -1675,8 +1668,7 @@ class Store(private val context: Context) {
                 if (i in used || h.out != out || h.words != words) continue
                 val d = kotlin.math.abs(h.time - time)
                 // The bridge's copy with no words and no picture is a picture message whose picture it was never told
-                // of (your own, mostly): as near as a picture's (Matt, 2026-11-19: "when I'm sending pictures and voice
-                // messages sometimes I don't see my outbound messages just the delivered tag").
+                // of (your own, mostly): as near as a picture's.
                 val near = if (h.media && (media || words.isEmpty())) d < 15 * 60_000 else d < 180_000
                 if (near && d < gap) { best = i; gap = d }
             }

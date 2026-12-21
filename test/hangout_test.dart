@@ -20,9 +20,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/space_seals.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// Hangouts' chat and roles (lib/voice/hangout.dart, lib/voice/roles.dart). Matt, 2026-11-15: "Implement a
-/// permissions system similar to discord for hangouts and add a chat to hangouts so the whole group can send messages
-/// to the hangout as well as voice and video, make default roles such as admin, moderator, member".
+/// Hangouts' chat and roles (lib/voice/hangout.dart, lib/voice/roles.dart).
 ///
 /// The hub is stood in for (rooms: join, leave, a packet to everyone else, who came and went), as in
 /// voice_channels_test, and each install has a real key, so rosters are really signed and checked.
@@ -277,7 +275,7 @@ void main() {
   });
 
   group('chat', () {
-    // Matt, 2026-12-01: Claude's lines in a circle showed his own face and name effect.
+    // Claude's lines in a circle showed his own face and name effect.
     test('a room that speaks for nobody\'s profile (Claude\'s) greets with its name alone, never the device owner\'s look', () async {
       final store = MemoryMeStore()..set('me_cosmetics', jsonEncode(const Cosmetics(name: 'ion-thruster').toJson()));
       await Me.instance.start(store, ValueNotifier(0), () => null);
@@ -296,7 +294,7 @@ void main() {
     });
 
     test('a chat open as the app moves to another relay is in its room there: heard, and heard from, without a restart', () async {
-      // Matt, 2026-12-06: "you can see that only the seattle relay messages are coming through". Ann's app opened the
+      // Ann's app opened the
       // chat on one relay and moved to the one everyone else is on (by hand, or to the fastest 8 s after start); the
       // chat kept the route over the relay left behind, and nothing went either way until the app was started again.
       final left = _Hub();
@@ -421,7 +419,6 @@ void main() {
       expect(b.messages.map((m) => m.text), ['Pizza or tacos?', 'Welcome', 'Hi Bob']);
     });
 
-    // Matt, 2026-11-30: "Add typing indicators next for all chats that show above the compose bar".
     test('typing is said to the room and never kept: shown to the others, not to the one typing, and gone as their words come', () async {
       Typing.instance.clear();
       final o = owner.room(channel), a = ann.room(channel);
@@ -568,10 +565,8 @@ void main() {
     });
   });
 
-  // Matt, 2026-11-18: "I also want full support for uploading attachements gifs stickers etc like we support in other
-  // chats".
-  // Every message, edit, deletion, vote and reaction signed by whoever said it (lib/voice/space_seals.dart; Matt,
-  // 2026-12-11: "start on the per-message author signatures"), so that any device can hand them on in a history
+  // Every message, edit, deletion, vote and reaction signed by whoever said it (lib/voice/space_seals.dart), so that
+  // any device can hand them on in a history
   // answer and whoever gets them can tell they are genuine: what 0aed7901 had to give up, without letting anyone forge.
   group('signed history', () {
     /// What a changed app of [who]'s says to the room, sealed with the space's key.
@@ -1184,7 +1179,6 @@ void main() {
       expect(back.summary, '📎 photo.jpg, report.pdf · From Friday');
     });
 
-    // Matt, 2026-11-19: "Add mentions support to spaces and circles with the @user prefix".
     test('a mention reaches everyone with the words, and only the one meant is mentioned', () async {
       final o = owner.room(channel), a = ann.room(channel), b = bob.room(channel);
       await o.open();
@@ -1331,7 +1325,7 @@ void main() {
       expect(a.sendWith(sticker: 'love-03'), isFalse);
     });
 
-    // Matt, 2026-12-02: "the threads compose should use the same one as the main chat": a thread takes what the chat
+    // A thread takes what the chat
     // does, so files, a voice message and a sticker go into it as words do.
     test('files, a voice message and a sticker go into a thread: on their way as its own, and there for everyone once sent', () async {
       final o = owner.room(channel), a = ann.room(channel);
@@ -1559,7 +1553,6 @@ void main() {
     });
   });
 
-  // Matt, 2026-11-19: "add Polls as a default feature".
   group('polls', () {
     test('a poll is asked as a message; votes are counted on each device, one per person, the latest theirs; a latecomer gets them', () async {
       final o = owner.room(channel), a = ann.room(channel);
@@ -1629,8 +1622,6 @@ void main() {
     });
   });
 
-  // Matt, 2026-12-04: "a lot of messages we send on phone are lost on desktop" and "the general chat where a bunch of
-  // messages are missing".
   group('nothing said is lost between connections', () {
     test('a message written while the relay can\'t be reached waits, and goes as soon as the room is joined again', () async {
       final o = owner.room(channel), a = ann.room(channel);

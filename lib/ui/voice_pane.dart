@@ -7,12 +7,8 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_icons.dart';
 import '../kit/semantic_colors.dart';
-import '../kit/settings_type.dart';
 import '../sms.dart';
 import '../voice/call_sound.dart';
 import '../voice/channels.dart';
@@ -25,8 +21,7 @@ import 'common.dart';
 import '../l10n/words.dart';
 import '../net/net.dart';
 
-/// Settings › Voice and video (Matt, 2026-11-15: "voice settings to change all kinds of things like bitrates and sound
-/// input devices etc etc"): the microphone and the speaker, the sound's bit rate and stereo, what is done to the
+/// Settings › Voice and video: the microphone and the speaker, the sound's bit rate and stereo, what is done to the
 /// microphone's sound, and the picture's quality. A device chosen is used in the call there is at once; the rest from
 /// the next call joined.
 class VoicePane extends StatefulWidget implements PaneFindable {

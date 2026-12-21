@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../desktop/platform.dart' show MacPlatform;
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
@@ -12,14 +11,14 @@ import '../platform_info.dart';
 import '../relay_host/hosting.dart';
 import '../sms.dart';
 
-/// Where Uplink Relay is downloaded, and the page saying how to run the relay on a server (docs-src/pages/host-relay.html;
+/// Where Uplink Relay is downloaded, and the page saying how to run the relay on a server (apps/website/docs/pages/host-relay.html;
 /// tool/release-relay-apps.mjs --publish puts the files there).
 const uplinkRelayDownload = 'https://uplinkmessenger.com/uplink-relay-mac.dmg';
 const uplinkRelayServerDocs = 'https://uplinkmessenger.com/docs/host-relay/#server';
 
-/// Settings › Host Relay › Uplink Relay (Matt, 2026-12-06: "make it available to run from in the app via the Relay
-/// section in the settings"): the relay on this computer moved to Uplink Relay, which keeps it running with Uplink
-/// closed, and back; Uplink Relay downloaded where it isn't installed; and the server program, for a computer with no
+/// Settings › Host Relay › Uplink Relay: the relay on this computer moved to Uplink Relay, which keeps it running
+/// with Uplink closed, and back; Uplink Relay downloaded where it isn't installed; and the server program, for a
+/// computer with no
 /// screen. On a computer only: a phone keeps its relay in the app.
 class UplinkRelaySection extends StatefulWidget {
   const UplinkRelaySection({super.key, required this.host, this.installed, this.open, this.openLink});

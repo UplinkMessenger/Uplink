@@ -1,6 +1,4 @@
-/// A username backed on Monad, shown (Matt, 2026-12-10: "dress up the 'username on monad' with a link to the block
-/// explorer and use the monad logo, additionally please make it so when a username is backed on monad the profile shows
-/// a verified pill with a link to open the transaction on monad"):
+/// A username backed on Monad, shown:
 ///
 /// - [OwnNameOnMonadRow]: Settings › Profile's line of where this install's username stands on Monad, with Monad's
 ///   mark, and once it is there, the transaction that put it there on the explorer.
@@ -8,7 +6,7 @@
 ///   a press opens the claim's transaction on the explorer.
 ///
 /// What the chain says is read straight from Monad's own server ([NameChain.proof]), so the relay can't make up a pill
-/// (Matt, 2026-12-11; the contracts' audit, M2); the transaction it links
+/// (the contracts' audit, M2); the transaction it links
 /// to is on the explorer for anyone to check without trusting Uplink.
 library;
 
@@ -18,13 +16,11 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
 import '../me/me.dart';
 import '../me/name_chain.dart';
 import '../sms.dart';
-import '../kit/settings_type.dart';
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'nav_bar.dart' show HoverTip;
 import 'profile.dart' show chainWords;

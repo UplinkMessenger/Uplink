@@ -5,18 +5,13 @@ import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'common.dart';
 import '../kit/semantic_colors.dart';
 import '../l10n/words.dart';
 
-/// Setting up RCS, step by step (Matt, 2026-11-15: "add a button under messages settings to setup RCS if on an
-/// android phone and walk the user through how to enable the rcs sidecar"; and "we should have a way to make the app
-/// work without needing to be the default sms app so it can work in tandem and I can turn off notifications from
-/// google messages or hide them and proxy everything through ghost").
+/// Setting up RCS, step by step.
 ///
 /// RCS runs only inside Google Messages, so it becomes the default SMS app again and Uplink works beside it
 /// (android GmBridge.kt): texts read from Android, RCS chats from Google Messages' notifications, which Uplink hides and

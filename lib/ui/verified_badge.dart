@@ -2,13 +2,12 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide_more.dart';
 import '../me/verified_numbers.dart';
 import 'special_badges.dart';
 import 'nav_bar.dart' show HoverTip;
 
-/// The verified-number badge beside someone's name in a space, a circle's members or their profile card (Matt,
-/// 2026-11-19: "add the verfied by number badge as a default feature"; lib/me/verified_numbers.dart): drawn where the
+/// The verified-number badge beside someone's name in a space, a circle's members or their profile card
+/// (lib/me/verified_numbers.dart): drawn where the
 /// relay says they verified a phone number by a texted code ([me]: where you verified yours); nothing otherwise, and
 /// nothing while it is being asked.
 class VerifiedBadge extends StatelessWidget {

@@ -3,9 +3,6 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/ghost_icons.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../art/plugin_icon.dart';
 import '../changelog.dart';
 import '../kit/settings_type.dart';
@@ -18,8 +15,7 @@ import 'special_badges.dart' show uplinkLogoIcon;
 import '../store_build.dart';
 
 /// What's new: the release notes (lib/changelog.dart) in the app's drawer, once after each update and again from
-/// Settings › About (Matt, 2026-11-19: "Implement a changelog that pops up ever time a new update is released with
-/// release notes").
+/// Settings › About.
 
 /// The version whose notes were last shown (or that was first installed), kept with the device's choices.
 const changelogSeenKey = 'changelog_seen';
@@ -56,7 +52,7 @@ Future<void> showWhatsNew(BuildContext context, [List<ReleaseNotes>? notes]) {
   );
 }
 
-/// The mark a note is shown with (Matt, 2026-11-19: "use iconography and smaller text on release notes"): read from what
+/// The mark a note is shown with: read from what
 /// the note is about, its name before a colon first ("Record call: …") and then its words, so the notes stay plain lines
 /// in lib/changelog.dart. The first rule that matches wins; a sparkle where none does.
 LucideIcon noteIcon(String note) {
@@ -180,9 +176,9 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   // 0.13.71: uplinkmessenger.com in links (lib/site.dart); the computer's own vault for secrets (lib/desktop/system_vault.dart).
   (['links say uplinkmessenger.com'], Lucide.link),
   (['safer keys on windows and linux'], Lucide.shieldCheck),
-  // 0.13.70: the chat map's summaries, TL;DR's, off unless chosen (lib/chat_topics.dart).
+  // 0.13.70: the chat map's summaries, TL;DR's, off unless chosen (lib/topics/chat_topics.dart).
   (['summaries on the chat map'], Lucide.listTree),
-  // 0.13.69: chat map topics (lib/chat_topics.dart), moving channels (lib/inbox/workspace_layout.dart), who is in a
+  // 0.13.69: chat map topics (lib/topics/chat_topics.dart), moving channels (lib/inbox/workspace_layout.dart), who is in a
   // Discord voice channel (the helper's fix), and the Discord cloner (lib/discord_clone/).
   (['chat map topics'], Lucide.listTree),
   (['move channels'], Lucide.gripVertical),
@@ -304,7 +300,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['android status bar'], Lucide.smartphone),
   // 0.13.54: the profile panel (lib/ui/profile_bubble.dart), rail folders (lib/ui/rail_folders.dart), Discord servers
   // chosen and muted (lib/inbox/workspaces.dart), the typing quill (lib/typing.dart), TL;DR's summarizing card
-  // (lib/ui/tldr_dashboard.dart), the Claude chat pinned (lib/claude/claude_network.dart), friend requests counted
+  // (lib/ui/tldr/tldr_dashboard.dart), the Claude chat pinned (lib/claude/claude_network.dart), friend requests counted
   // (lib/friends/buddies.dart) and Stardust from Uplink's relay (lib/me/me.dart).
   (['profile panel'], Lucide.circleUser),
   (['rail folders'], Lucide.folder),
@@ -329,7 +325,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['stardust on monadscan'], Lucide.externalLink),
   (['a claude chat'], Lucide.bot),
   // 0.13.44: Settings › VPN's wallet section (lib/ui/vpn_page.dart), the week's wallet wait skipped for the next 1,000
-  // accounts (relay f2cec12), and the docs audited with the book beside them (site/docs).
+  // accounts (relay f2cec12), and the docs audited with the book beside them (apps/website/public/docs).
   (['why the vpn needs a wallet'], LucideMore.qrCode),
   (['withdraw stardust sooner'], Lucide.hourglass),
   (['the guide, complete'], Lucide.bookOpen),
@@ -367,8 +363,8 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['vpn signs once'], Lucide.keyRound),
   (['invite friends'], Lucide.userPlus),
   (['stardust waiting for you'], Lucide.lock),
-  // The TL;DR dashboard (lib/ui/tldr_dashboard.dart): out in 0.13.42 with no note of its own, so named in the next
-  // release's (Matt, 2026-12-08: "Yes, next notes").
+  // The TL;DR dashboard (lib/ui/tldr/tldr_dashboard.dart): out in 0.13.42 with no note of its own, so named in the next
+  // release's.
   (['tl;dr dashboard'], Lucide.layoutGrid),
   // 0.13.42: the relay map moves (lib/ui/world_tiles.dart), a hosted relay's zone city (lib/relay_host/zone_place.dart).
   (['relay map you can move'], Lucide.zoomIn),
@@ -448,15 +444,15 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['hover delay'], Lucide.hourglass),
   // Before the plainer words below: an open space is not any space, and a line of fixes names many things.
   (['open space'], Lucide.compass),
-  // Blends, spaces shared by several circles (Matt, 2026-11-29): a group of groups.
+  // Blends, spaces shared by several circles: a group of groups.
   (['blend'], Lucide.group),
-  // The look Runestone and its textures (Matt, 2026-11-27): a quest's scroll, as the look's own mark is.
+  // The look Runestone and its textures: a quest's scroll, as the look's own mark is.
   (['runestone'], Lucide.scrollText),
-  // The looks and what each is drawn with (Matt, 2026-11-27: "add texture packs to all themes"): a palette, as making
+  // The looks and what each is drawn with: a palette, as making
   // a look of your own is marked. After Runestone's, so its own notes keep the scroll.
   (['textures', 'four looks', 'two looks'], Lucide.palette),
-  // Uplink's own look in graphite, its side told apart by tone and its rows running the side's width (Matt,
-  // 2026-12-03): the dark theme's own mark, and a sidebar's.
+  // Uplink's own look in graphite, its side told apart by tone and its rows running the side's width: the dark
+  // theme's own mark, and a sidebar's.
   (['graphite'], Lucide.sunMoon),
   (['sidebar rows'], Lucide.panelLeft),
   // 0.13.11 (tintin's batch): downloads, calls beside other apps' sound, Settings folded, reactions, dates.
@@ -529,7 +525,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['keyboard shortcuts'], LucideMore.keyboard),
   // Running your own relay (GMFB-25).
   (['relay server'], Lucide.hardDrive),
-  // The Marketplace and plugins from other developers (Matt, 2026-11-20): before developer mode, which loads them too.
+  // The Marketplace and plugins from other developers: before developer mode, which loads them too.
   (['marketplace', 'make your own'], Lucide.store),
   (['custom css'], Lucide.palette),
   (['chat map'], Lucide.zoomIn),
@@ -538,7 +534,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['sign up', 'sign-up', 'signing in'], Lucide.userPlus),
   (['stardust', 'souls', 'flame'], Lucide.wandSparkles),
   (['badge'], LucideMore.badgeCheck),
-  // The docs at satellite.im/docs, gogho.st/docs before (Matt, 2026-11-19: "Spend time creating a /docs/ page on ghost messaging").
+  // The docs at satellite.im/docs, gogho.st/docs before.
   (['help and docs', 'uplinkmessenger.com/docs', 'satellite.im/docs', 'gogho.st/docs'], Lucide.bookOpen),
   // Another network's sign-in reaching the account's other devices (0.12.56, GMFB-69): a link, as linked accounts are.
   // Before 'signed', which is a signed installer's.
@@ -569,7 +565,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['voice', 'call', 'sound'], LucideMore.headphones),
   (['circle', 'space'], Lucide.users),
   (['message', 'chat'], LucideMore.messageCircle),
-  // The app's own name (Matt, 2026-11-27: "replace ghost and ghost messaging with Uplink"): a name's tag. Last, so a
+  // The app's own name: a name's tag. Last, so a
   // note that only mentions the app keeps the mark of what it is about; a note named for it ("Uplink: …") is found
   // by its name first.
   (['uplink'], Lucide.tag),

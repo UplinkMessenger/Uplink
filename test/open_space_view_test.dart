@@ -11,8 +11,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'support/list_harness.dart';
 import 'support/open_space_fakes.dart';
 
-/// An open space's floor on the screen (lib/ui/open_space_view.dart; Matt, 2026-11-23: "a top down view and lets you
-/// move around in the space ... allow walking around with wasd or arrow keys"): everyone is drawn where they stand, the
+/// An open space's floor on the screen (lib/ui/open_space_view.dart): everyone is drawn where they stand, the
 /// keys and a press walk this device, and groups are made and changed from the floor. The pictures are
 /// `test/shots/open-space-*`.
 void main() {
@@ -228,7 +227,7 @@ void main() {
     expect(all, const Offset(OpenWorld.width / 2, OpenWorld.height / 2));
   });
 
-  // The walls (Matt, 2026-11-23: "add 3d walls to the edges so it shows a 2.5d wall around the edges"): the far wall's
+  // The walls: the far wall's
   // face and the side wall's top at the far corner, and the near wall's top and outer face at the near one.
   for (final dark in [false, true]) {
     testWidgets('the walls round the floor, at its far corner and its near one, ${dark ? 'dark' : 'light'}', (tester) async {

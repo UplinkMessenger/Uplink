@@ -1,8 +1,8 @@
 /// Circle settings › Pricing, the owner preview, and the member's pass and post balance.
 ///
 /// Every payment goes from the built-in wallet through its approval sheet (lib/ui/wallet/own_approve.dart): letting the
-/// circle's pass take the price, then paying. None of it is offered on an iPhone or iPad (Matt: "skip iOS features for
-/// now"): the App Store has content bought in an app paid through Apple. A member who paid elsewhere reads there as
+/// circle's pass take the price, then paying. None of it is offered on an iPhone or iPad: the App Store has content
+/// bought in an app paid through Apple. A member who paid elsewhere reads there as
 /// anywhere.
 library;
 
@@ -13,12 +13,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide_more.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../circles/paid_circle.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../platform_info.dart';
 import '../../store_build.dart';

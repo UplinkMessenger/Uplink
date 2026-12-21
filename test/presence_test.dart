@@ -9,8 +9,7 @@ import 'package:ghost_messaging/ui/common.dart';
 
 import 'support/list_harness.dart';
 
-/// Who is on Telegram now (Matt, 2026-11-17: "activity presence sensing for friends and conacts on telegram and signal
-/// to be able to tell if a friend is online on a given plaform anywhere the users avatar is shown").
+/// Who is on Telegram now.
 class _Net extends InboxNetwork {
   final online = <String>{};
   final numbers = <String, String>{};
@@ -89,9 +88,7 @@ void main() {
     net.presenceChanges.changed();
     await tester.pump();
     expect(find.bySemanticsLabel('Online on Telegram'), findsNothing);
-    // A third smaller than it was (Matt, 2026-12-04: "decrease the size by 33% and make sure they all sit at the bottom
-    // right"): 0.58 of the face, 0.3 and a quarter having been too small (Matt, 2026-12-06: "make sure their size is
-    // relative to the avatar and scales on all", then "two times too small", "B: everywhere"), at every size with no
+    // A third smaller than it was: 0.58 of the face, 0.3 and a quarter having been too small, at every size with no
     // least or most, just in from the face's bottom end corner.
     net.online.add('42');
     for (final (face, dot) in [(20.0, 11.6), (44.0, 25.52), (80.0, 46.4), (120.0, 69.6)]) {
@@ -102,8 +99,7 @@ void main() {
       expect(d.center.dx, moreOrLessEquals(f.right - at - dot / 2), reason: 'a $face face');
       expect(d.center.dy, moreOrLessEquals(f.bottom - at - dot / 2), reason: 'a $face face');
     }
-    // In the list of conversations a little smaller, 0.44 of the face (Matt, 2026-12-06: "the status dots look great in
-    // the member list now but in the sidebar they're just a bit large"), at the same corner.
+    // In the list of conversations a little smaller, 0.44 of the face, at the same corner.
     for (final face in [24.0, 52.0]) {
       final dot = face * 0.44;
       await pumpScreen(tester, sheet, Center(child: Avatar(people: const [Person(address: 'telegram:42', name: 'Jo Park')], size: face, inSidebar: true)), AppState());
@@ -112,8 +108,7 @@ void main() {
       expect(d.center.dx, moreOrLessEquals(f.right - (face * 0.02 - dot / 6) - dot / 2), reason: 'a $face face in the sidebar');
     }
     // With a network's mark too: the mark behind the dot, a third of the dot showing past it toward the start, and slid
-    // out beside it while the pointer is on the face (Matt: "stack the logo behind the indicator if it shows and slide
-    // them out when hovering").
+    // out beside it while the pointer is on the face.
     const face = 44.0, dot = face * 0.58;
     await pumpScreen(tester, sheet, Center(child: Avatar(people: const [Person(address: 'telegram:42', name: 'Jo Park')], size: face, badge: const SizedBox.square(dimension: 16))), AppState());
     final mark = find.byKey(const ValueKey('face-network-mark'));

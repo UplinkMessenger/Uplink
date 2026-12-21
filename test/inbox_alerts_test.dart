@@ -42,7 +42,7 @@ class _Net extends InboxNetwork {
   Future<void> signOut() async {}
 }
 
-/// Uplink's notifications for Signal and Telegram (lib/inbox/alerts.dart; Matt, 2026-11-16: "Yes, build them").
+/// Uplink's notifications for Signal and Telegram (lib/inbox/alerts.dart).
 void main() {
   final began = DateTime(2026, 11, 16, 12);
   InboxChat chat(String id, {int unread = 1, int minutes = 5, bool mine = false, bool muted = false, bool group = false, String text = 'are you around later?', bool stranger = false}) =>

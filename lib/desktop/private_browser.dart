@@ -1,8 +1,8 @@
 import 'dart:io';
 import '../platform_info.dart';
 
-/// Opens [url] in a private window of a browser on this computer (Matt, 2026-11-15: "if possible prompt to open the link
-/// incognito"): Firefox, Chrome, Edge, Brave or Vivaldi, the first found, by its own switch. Safari has no such switch
+/// Opens [url] in a private window of a browser on this computer: Firefox, Chrome, Edge, Brave or Vivaldi, the first
+/// found, by its own switch. Safari has no such switch
 /// (its private window is File › New Private Window), so on a Mac without the others nothing opens and false is said.
 Future<bool> openPrivately(String url) async {
   try {

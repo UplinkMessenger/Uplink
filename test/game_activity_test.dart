@@ -10,8 +10,7 @@ import 'package:ghost_messaging/plugins/game_activity.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 
-/// Game activity (Matt, 2026-11-20: "what about game presence sensing like discord has?", "THat sounds good, let's
-/// build"): which program is a game (lib/games/game_sense.dart), what is said of it and for how long it is believed
+/// Game activity: which program is a game (lib/games/game_sense.dart), what is said of it and for how long it is believed
 /// (lib/games/game_activity.dart), and the plugin that decides who is told (lib/plugins/game_activity.dart).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

@@ -1,4 +1,4 @@
-/// Watching a file together in a call (Matt, 2026-11-19: "watch together"): a video or a song from a Files space,
+/// Watching a file together in a call: a video or a song from a Files space,
 /// played on every device in the call from its own sealed copy, in step. Nothing is streamed from one device to the
 /// others and nothing goes through a server but the file itself, which each device reads from the Files space as it
 /// always does (lib/files/file_stream.dart); only what is done with it is said in the call ('wt' in its room).

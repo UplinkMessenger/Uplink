@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/plugins/pack/format.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:uplink_plugin_kit/names.dart' as kit;

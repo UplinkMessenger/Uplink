@@ -46,9 +46,7 @@ class DeskService : Service() {
     companion object {
         private const val TAG = "GhostDesk"
         const val SERVICE_TYPE = "_ghostmsg._tcp"
-        // The quietest a notification can be (Matt, 2026-11-14: "don't show the notification for the phone app and
-        // desktop app being linked it's blocking notifications for text messages", and on 0.7.13 "it still says
-        // paired with matts macbook air"). Android has a foreground service show a notification, and a channel an
+        // The quietest a notification can be. Android has a foreground service show a notification, and a channel an
         // app makes off is turned back on for one (0.7.13's "desk-quiet" was made off and Android raised it to
         // low: shown, in the status bar). The least an app may ask is minimum: folded to one line at the foot of
         // the shade under Silent, with no icon in the status bar, nothing on the lock screen and no sound. Only the

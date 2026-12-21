@@ -298,8 +298,8 @@ void main() {
     expect(updates.phase, MacUpdatePhase.restarting);
   });
 
-  // The least version let on (lib/net/required_version.dart; Matt, 2026-12-07: "Is there a way to force update all
-  // users"): a copy older than mac.json's minVersion restarts into the update by itself, unasked.
+  // The least version let on (lib/net/required_version.dart): a copy older than mac.json's minVersion restarts into
+  // the update by itself, unasked.
   test('a copy older than the feed\'s least version restarts into the update as soon as it is in place', () async {
     description = {...says(version: '0.7.0'), 'minVersion': '0.7.0'};
     final mac = _FakeMac(here());
@@ -401,8 +401,7 @@ void main() {
     });
   });
 
-  // The launch splash (lib/desktop/ui/launch_splash.dart; Matt, 2026-11-20: "a checking for updates splash window that
-  // shows before the app launches ... similar to how discord does on launch").
+  // The launch splash (lib/desktop/ui/launch_splash.dart).
   group('at launch', () {
     test('a newer version is brought down and restarted into from the splash, which says so', () async {
       description = says();

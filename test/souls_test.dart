@@ -14,10 +14,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Souls and special badges (Matt, 2026-11-19: "Build a new points system into the app called souls ... display the
-/// points in the top bar next to the feedback button with a flame icon ... create a simple admin page for me to login
-/// to ... make sure only my matt account can access it ... see all users who signed up on the relay and issue special
-/// badges and souls").
+/// Souls and special badges.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
@@ -80,8 +77,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(find.byKey(const ValueKey('souls-sheet')), findsOneWidget);
-    // Badges are chosen on the profile, not here (Matt, 2026-12-10: "remove the badge selector from that area as its
-    // unrelated"); the sheet's ways are small icon buttons, with the guide beside the count.
+    // Badges are chosen on the profile, not here; the sheet's ways are small icon buttons, with the guide beside the
+    // count.
     expect(find.text('Bug hunter'), findsNothing);
     expect(find.byKey(const ValueKey('showcase-bughunter')), findsNothing);
     for (final k in ['souls-guide', 'souls-feedback', 'souls-invite', 'souls-send', 'souls-shop']) {
@@ -94,7 +91,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('You got 25 stardust: Found the crash'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
-    // The shop, from the sheet (Matt, 2026-11-30: "also show the CTA for the shop where stardust is rendered"): the
+    // The shop, from the sheet: the
     // sheet goes and the shop opens.
     await tester.ensureVisible(find.byKey(const ValueKey('souls-shop')));
     await tester.tap(find.byKey(const ValueKey('souls-shop')));

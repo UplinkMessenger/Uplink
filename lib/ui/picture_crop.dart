@@ -1,5 +1,5 @@
-/// Choosing which part of a picture is your profile picture (Matt, 2026-11-25: "show a profile picture cropping
-/// feature"): the picture under a round window, dragged and made larger or smaller until the window holds what is
+/// Choosing which part of a picture is your profile picture: the picture under a round window, dragged and made
+/// larger or smaller until the window holds what is
 /// wanted. What it gives back is that square as shares of the picture, which lib/me/picture_make.dart cuts out.
 library;
 
@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../me/picture_make.dart' show pictureSizeOf;

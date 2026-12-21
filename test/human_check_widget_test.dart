@@ -11,8 +11,7 @@ import 'support/list_harness.dart';
 
 /// The Human check's line in Messages' filter menu and its page of held chats (lib/plugins/human_check.dart; GMFB-23,
 /// Matt, Mac 0.12.6: "have new messages from that platform stay hidden from notificatoins and my messages until they
-/// solve a small challenge"). The line stands where a row over Messages was (Matt, 2026-12-10: "hide the \"n held for
-/// a human check\" banner move it as a filtered item").
+/// solve a small challenge"). The line stands where a row over Messages was.
 void main() {
   tearDown(() {
     HumanCheck.instance = null;

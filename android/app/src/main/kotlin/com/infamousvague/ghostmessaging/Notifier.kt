@@ -216,8 +216,7 @@ object Notifier {
         // (Nor while the app's own lock is on: AppLock.kt, GMFB-46.)
         val previews = AppLock.showWords(ui)
         // A group only the bridge has (its people named only as they write): still a group, under the name Google
-        // Messages gave it, never titled as the one who wrote (Matt, 2026-11-18: "the notification comes through as a
-        // message from jade not from the group chat").
+        // Messages gave it, never titled as the one who wrote.
         val bridgedGroup = if (thread >= 0) null else try { GmBridge.Db.get(context).conversations().firstOrNull { it.thread == thread && it.group } } catch (_: Exception) { null }
         val group = people.size > 1 || bridgedGroup != null
         val title = store.threadName(thread) ?: bridgedGroup?.title?.takeIf { it.isNotBlank() } ?: people.joinToString(", ") { Store.shown(it) }
@@ -284,8 +283,7 @@ object Notifier {
             .setBubbleMetadata(Bubbles.metadata(context, thread, avatar, quiet = inBubble))
             .setOnlyAlertOnce(inBubble)
             // How many of its messages are unread, not only the few it shows: a launcher that puts a number on the app's
-            // icon adds these up (GMFB-85; Matt, 2026-12-01: "Show the unread message count on the app icon for uplink on
-            // mac and android with the notification api"). Read, it goes, and the number with it.
+            // icon adds these up (GMFB-85). Read, it goes, and the number with it.
             .setNumber(store.messages(thread, 300).count { !(it["outgoing"] as Boolean) && !(it["read"] as Boolean) }.coerceAtLeast(unread.size))
         if (code != null) {
             builder.addAction(Notification.Action.Builder(

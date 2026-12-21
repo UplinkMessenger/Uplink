@@ -8,9 +8,8 @@ import 'package:integration_test/integration_test.dart';
 
 import 'core_audio_fixture.dart';
 
-/// A call on a real Mac, muted a long while and unmuted, measured for what that does to the call's own sound (Matt,
-/// 2026-12-04: "The calls are still degrading in quality while on a voice call please look into this deeper and do
-/// testing on device"). From 0.13.12 a muted microphone was let go of after RtcMedia.micLetGoAfter, to free a Bluetooth
+/// A call on a real Mac, muted a long while and unmuted, measured for what that does to the call's own sound. From
+/// 0.13.12 a muted microphone was let go of after RtcMedia.micLetGoAfter, to free a Bluetooth
 /// headset from its call mode, and letting go starts the Mac's sound again: everyone heard goes silent for a moment as
 /// it is let go of, and again as it is taken back. So only a headset's is let go of.
 ///

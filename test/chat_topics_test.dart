@@ -2,9 +2,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/chat_map_data.dart';
-import 'package:ghost_messaging/chat_map_store.dart';
-import 'package:ghost_messaging/chat_topics.dart';
+import 'package:ghost_messaging/topics/topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/sms.dart' show Message;
 import 'package:ghost_messaging/ui/chat_rail.dart';
@@ -14,7 +12,7 @@ import 'support/topic_chat.dart';
 
 // Asked 2026-12-13: the chat map understands topics. The device's own model finds where a conversation moves from one
 // thing to another (a new game, someone's dog, being broke, the game again), and the map shows each stretch with a
-// short name, a return to an earlier topic linked to it. lib/chat_topics.dart.
+// short name, a return to an earlier topic linked to it. lib/topics/chat_topics.dart.
 
 final _now = DateTime(2026, 12, 13, 20).millisecondsSinceEpoch;
 

@@ -7,11 +7,9 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../kit/settings_kit.dart';
 import '../inbox/inbox.dart' show InboxPresence;
-import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../me/name_chain.dart' show NameChainVerdict;
 import '../me/picture_make.dart';
@@ -27,7 +25,7 @@ import 'common.dart';
 import 'cosmetics_picker.dart';
 import 'shell.dart' show AppShell;
 import '../me/cosmetics.dart' show CosmeticKind;
-import 'shop_page.dart' show ShopCta;
+import 'shop/shop_page.dart' show ShopCta;
 import 'profile_card.dart' show ProfileFace;
 import 'settings_profile.dart';
 import 'sign_up_from.dart';
@@ -41,8 +39,7 @@ import '../l10n/words.dart';
 final profileEditorOpen = ValueNotifier<bool>(false);
 
 /// Opens your profile to edit: the one way there, from the rail's bubble, Settings › Me, your own card and a pack's
-/// Customize alike (Matt, 2026-12-03: "Unify the edit profile right now there are two different pages that open,
-/// additionally make it a modal on desktop and fullscreen on mobile"). In a wide window it is a window of its own over
+/// Customize alike. In a wide window it is a window of its own over
 /// the app, with Your look beside it where there is room (ProfileModal); on a phone, or a window as narrow as one, a
 /// page over the whole screen, risen from its foot. Over everything either way, never in the list's column. Already
 /// open, nothing more is opened.
@@ -183,8 +180,7 @@ class _ProfileModalState extends State<ProfileModal> {
   }
 }
 
-/// Your profile on Uplink (Matt, 2026-11-14: "create a profile and username under "me" to register a
-/// username and add friends on the platform"): a username people find you by, held on the relay server's directory
+/// Your profile on Uplink: a username people find you by, held on the relay server's directory
 /// (only its scrambled form is kept there), and a name and a line about you, which go to your friends alone.
 class ProfileScreen extends StatefulWidget implements UsagePage {
   const ProfileScreen({super.key, this.onClose});
@@ -210,8 +206,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    // Your look beside the page, where the window has room for it (Matt, 2026-12-02: "update the profile page editing
-    // to include an aside to change things like the frames and nameplates"): changed there while this page shows it.
+    // Your look beside the page, where the window has room for it: changed there while this page shows it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) openLookAside(context);
     });
@@ -316,9 +311,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const SizedBox(height: 24),
                     ],
                     if (basics) ...[
-                      // Before a username is claimed, the profile can be filled in from an account the person has (Matt,
-                      // 2026-11-19: "add a sign up with discord sign up with telegram or signal option"): the username, name
-                      // and status put in the fields to look over, the picture set.
+                      // Before a username is claimed, the profile can be filled in from an account the person has:
+                      // the username, name and status put in the fields to look over, the picture set.
                       if (me.username == null) ...[
                         SignUpFromSection(onFilled: _fill),
                         SizedBox(height: t.space(6)),
@@ -382,8 +376,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       SizedBox(height: t.space(6)),
                     ],
                     if (appearance) ...[
-                      // Matt, 2026-11-19: "build a profile section in the app that allows us to set profile pictures and status
-                      // messages".
                       if (!desktop || me.picture.isNotEmpty || me.picturesPast.isNotEmpty) PaneSection(
                         title: 'Picture',
                         description: const Tr('Shown to your friends, and to people in your spaces and circles who open your profile.'),
@@ -394,14 +386,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             onPress: () => _choosePicture(),
                           ),
                           if (me.picture.isNotEmpty) SettingRow(icon: AppIcon(Lucide.trash2, size: 18), label: 'Remove your picture', onPress: _removePicture),
-                          // The pictures you had before, to go back to (Matt, 2026-11-25: "store previous profile pictures so
-                          // you can roll back easily").
+                          // The pictures you had before, to go back to.
                           if (me.picturesPast.isNotEmpty) const SettingRowBox(child: PastPictures()),
                         ],
                       ),
                       if (!desktop || me.picture.isNotEmpty || me.picturesPast.isNotEmpty) SizedBox(height: t.space(6)),
-                      // The shop, where Stardust buys name effects (lib/ui/shop_page.dart; Matt, 2026-11-30: "a shop area in the
-                      // app that can be accessed from the profile page via a CTA button").
+                      // The shop, where Stardust buys name effects (lib/ui/shop/shop_page.dart).
                       const ShopCta(),
                       SizedBox(height: t.space(4)),
                       // What the profile wears (GMFB-34): a banner, ready-made or a picture of your own, and a name effect.
@@ -603,9 +593,8 @@ String usernameWords(String? username, {({String name, String relay})? taken}) {
   return '@${taken.name} belongs to someone else on $host, so you have no username on this relay yet: choose one for it here. On the relay you came from you are still @${taken.name}.';
 }
 
-/// The badge shown beside your name, chosen on the profile page (Matt, 2026-11-25: "We're also missing the section in
-/// the profile to be able to set the badge"): the badges you have, each with what it is for, the one shown ticked. It
-/// was on the Souls page and the profile bubble's card only.
+/// The badge shown beside your name, chosen on the profile page: the badges you have, each with what it is for, the
+/// one shown ticked. It was on the Souls page and the profile bubble's card only.
 class BadgeSection extends StatelessWidget {
   const BadgeSection({super.key});
 
@@ -705,7 +694,7 @@ class PastPictures extends StatelessWidget {
 }
 
 /// The mark a mode shows on a face (PresenceDot), and Invisible's own: a grey disc, ringed in the page's colour as the
-/// others are. It was a hollow grey ring (Matt, 2026-12-05: "remove the border from the offline indicator circle").
+/// others are. It was a hollow grey ring.
 class ModeMark extends StatelessWidget {
   const ModeMark({super.key, required this.mode, this.size = 16});
   final String mode;

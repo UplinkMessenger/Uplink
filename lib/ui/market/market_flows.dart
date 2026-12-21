@@ -1,7 +1,6 @@
-/// What the Marketplace asks before it acts (Matt, 2026-11-20: "I would like users to be able to develop and submit their
-/// own plugins to our plugin marketplace and I'd like to be able to verify them for the store through a review
-/// process"): adding a listing after a sheet that says, from its checked package alone, what it reads and adds;
-/// switching on a plugin in development after the same sheet, which says nobody reviewed it; removing a store pack;
+/// What the Marketplace asks before it acts: adding a listing after a sheet that says, from its checked package
+/// alone, what it reads and adds; switching on a plugin in development after the same sheet, which says nobody
+/// reviewed it; removing a store pack;
 /// updating one, asking again where the new version can do more; reporting one; and the Updates page.
 library;
 
@@ -13,11 +12,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import 'market_consent.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/listing_plugin.dart';
 import '../../market/market_api.dart';
 import '../../market/market_models.dart';

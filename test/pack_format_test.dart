@@ -7,10 +7,9 @@ import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 
-/// The pack format "ghost-plugin/1" (lib/plugins/pack/manifest.dart; Matt, 2026-11-20: "I would like users to be able
-/// to develop and submit their own plugins to our plugin marketplace and I'd like to be able to verify them for the
-/// store through a review process"): the two example packs as the format gives them, then, for each issue code, a pack
-/// that breaks that and gives it at its path. The packs are the docs' (test/fixtures/packs, the format's A.15).
+/// The pack format "ghost-plugin/1" (lib/plugins/pack/manifest.dart): the two example packs as the format gives them,
+/// then, for each issue code, a pack that breaks that and gives it at its path. The packs are the docs'
+/// (test/fixtures/packs, the format's A.15).
 void main() {
   final billsBytes = File('test/fixtures/packs/bills.uplinkplugin').readAsBytesSync();
   final parcelsBytes = File('test/fixtures/packs/parcels.uplinkplugin').readAsBytesSync();

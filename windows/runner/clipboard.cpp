@@ -1,5 +1,5 @@
 // A picture on the clipboard, for pasting into the message field on Windows (lib/desktop/platform.dart
-// `pasteImage`; Matt, 2026-11-16: "add the ability to paste images into the chatbar on desktop"): the path of an
+// `pasteImage`): the path of an
 // image file copied in Explorer, or a copied picture (a screenshot, an image copied from a page) written out in the
 // temporary folder: the PNG the copying app put beside it, or else its bitmap as a BMP, which the app makes a PNG. Nothing where there is neither, and the field pastes words.
 // Also Windows' Open dialog for choosing files and pictures (Pick, below).

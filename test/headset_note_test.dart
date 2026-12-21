@@ -20,8 +20,7 @@ import 'package:ghost_messaging/voice/voice_settings.dart';
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 
-/// Matt, 2026-12-04: "When I listen to spotify while in a voice call on uplink on mac and windows it makes the audio
-/// quieter still it's also lower quality almost like it's sending over different channels". A Bluetooth headset whose
+/// A Bluetooth headset whose
 /// microphone is in use plays everything at a call's quality, and the call says so, with one press to make this
 /// computer's own microphone the system's, which the call follows (lib/voice/headset_note.dart,
 /// lib/ui/headset_line.dart); and on Windows, whose other apps follow a setting of Windows' own that no call app can

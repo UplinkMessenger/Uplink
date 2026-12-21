@@ -1,5 +1,4 @@
-/// A circle's music without loss (Matt, 2026-11-25: "the audio doesn't sound high quality for the other user they said it
-/// sounds compressed I'd like it to stream lossless audio", then "lossless now and 510"): what Spotify plays on the DJ's
+/// A circle's music without loss: what Spotify plays on the DJ's
 /// computer, 48 kHz stereo 16-bit as it was captured, packed without loss (FLAC) and sent on a data channel beside the
 /// Opus, on the same connection. The Opus goes on all the while and is what is heard until this has played cleanly for a
 /// second, and at once when it stops.

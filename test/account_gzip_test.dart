@@ -9,7 +9,7 @@ import 'package:ghost_messaging/account/gzip_io.dart' as io;
 import 'package:ghost_messaging/account/gzip_web.dart' as web;
 import 'package:ghost_messaging/net/crypto.dart';
 
-/// gzip for the account's backup (lib/account/gzip.dart; Matt: "the full web client"): a backup packed on a phone is
+/// gzip for the account's backup (lib/account/gzip.dart): a backup packed on a phone is
 /// opened in a browser and one packed in a browser on a phone, so each half must open what the other packed.
 void main() {
   final rnd = Random(7);

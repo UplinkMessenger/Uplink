@@ -7,7 +7,7 @@ import 'package:ghost_messaging/voice/rtc.dart';
 import 'package:integration_test/integration_test.dart';
 
 /// Two calls in one app, connected to each other on the device, each with its camera on: each must draw the other's
-/// picture, not only its own (Matt, 2026-11-21: "Video is not working on both ends it only shows our local video").
+/// picture, not only its own.
 /// Run on a throwaway device with a camera and the camera and microphone allowed:
 /// `flutter test integration_test/call_video_test.dart -d emulator-5554`, then while it waits at the permission prompt:
 /// `adb -s emulator-5554 shell pm grant com.infamousvague.ghostmessaging android.permission.CAMERA` (and

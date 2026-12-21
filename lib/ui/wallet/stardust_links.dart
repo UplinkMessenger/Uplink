@@ -1,11 +1,10 @@
-/// Stardust on the chain, for anyone to look at (Matt, 2026-12-09: "add buttons to view transactions on chain and view
-/// the contract and such in app"): a transaction just sent, the Stardust that came and went from your wallet, the token's
-/// contract and the bridge's, each a row that opens its page on the chain's explorer (Monadscan) in the browser.
+/// Stardust on the chain, for anyone to look at: a transaction just sent, the Stardust that came and went from your
+/// wallet, the token's contract and the bridge's, each a row that opens its page on the chain's explorer (Monadscan)
+/// in the browser.
 ///
 /// Shown wherever Stardust meets the chain: Settings › Wallet's Uplink wallet, the Withdraw and Deposit pages, and the
 /// Earn Stardust guide (as buttons there). With another wallet connected, Settings › Wallet shows it too, headed by how
-/// much Stardust the wallet linked to the account holds (Matt, 2026-12-10: "Show stardust in wallet setting page with
-/// link to block explorer").
+/// much Stardust the wallet linked to the account holds.
 library;
 
 import 'dart:async';
@@ -14,10 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart' show Sms;
 import '../../stardust/stardust_chain.dart';

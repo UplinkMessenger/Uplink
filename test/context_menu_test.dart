@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart' show showCircleSpaceMenu;
 import 'package:ghost_messaging/ui/common.dart';
 

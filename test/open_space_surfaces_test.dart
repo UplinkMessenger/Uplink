@@ -104,7 +104,7 @@ void main() {
         expect(find.byType(SpaceCallPage), findsNothing);
         expect(find.byType(OpenSpaceView), findsOneWidget, reason: 'the call\'s page is its floor');
         // The list beside it stays the circle's own: no people list in its place, and the call's buttons once, on the
-        // floor (Matt, 2026-11-23: "the call controls are still duplicated in open spaces don't take over the sidebar").
+        // floor.
         if (wide) {
           expect(find.byKey(const ValueKey('call-dock-in-pill')), findsNothing);
           expect(find.byType(CallDock), findsOneWidget, reason: 'one set of the call\'s buttons');
@@ -210,9 +210,9 @@ void main() {
     // reads it back (VoiceChannel.fromJson).
     final desk = File('lib/voice/channels.dart').readAsStringSync();
     expect(desk, contains("if (c.kind != SpaceKind.voice) 'k': c.kind.wire};"));
-    // The browser's join page reads it too (site/voice.js), and offers its call.
-    expect(File('site/voice.js').readAsStringSync(), contains('(voice|text|files|open)'));
-    expect(File('site/join/index.html').readAsStringSync(), contains("link.kind !== 'voice' && link.kind !== 'open'"));
+    // The browser's join page reads it too (apps/website/public/voice.js), and offers its call.
+    expect(File('apps/website/public/voice.js').readAsStringSync(), contains('(voice|text|files|open)'));
+    expect(File('apps/website/public/join/index.html').readAsStringSync(), contains("link.kind !== 'voice' && link.kind !== 'open'"));
   });
 
   test('Voice.join follows the floor as soon as the call is made, before anything it waits on', () {

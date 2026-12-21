@@ -1,6 +1,5 @@
-/// A Signal or Telegram group's details, opened by a long press on the chat's name (Matt,
-/// 2026-11-16: "Add them to a drawer when pressing and holding on the group name add support for all supported
-/// featues"): its name, picture and description, the disappearing-message timer, who is in it (each made admin or
+/// A Signal or Telegram group's details, opened by a long press on the chat's name: its name, picture and
+/// description, the disappearing-message timer, who is in it (each made admin or
 /// removed), adding people, who may do what, the invite link, and leaving. Every change is made on the network itself
 /// ([InboxNetwork.changeGroup]), where everyone in the group sees it; what the group's rules do not let this person
 /// change is shown and not offered.
@@ -13,10 +12,8 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../inbox/inbox.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart' show pageText;
 import '../sms.dart';
 import 'common.dart';
 import '../l10n/words.dart';

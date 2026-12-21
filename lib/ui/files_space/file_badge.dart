@@ -1,4 +1,4 @@
-/// A file's mark in a Files space (Matt, 2026-11-17: "use iconography and color where possible"): its kind's icon in
+/// A file's mark in a Files space: its kind's icon in
 /// its kind's colour, one of the app's hues (lib/kit/settings_css.dart `data-hue`), so pictures, videos, sound, PDFs,
 /// documents, spreadsheets, archives and code each read at a glance in every look; or a small picture of it where it
 /// is a picture.
@@ -10,12 +10,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../files/files_store.dart';
 import '../../files/local_thumbs.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../boned.dart';
 import '../dialup/bevel.dart';
 import '../skeleton.dart' show SkeletonPicture;

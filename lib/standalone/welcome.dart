@@ -8,19 +8,17 @@ import '../account/account.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../friends/add_link.dart';
 import '../friends/pending_add_link.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../sms.dart' show Sms;
 import '../store_build.dart';
 import '../ui/account_screens.dart';
 import '../ui/common.dart' show openDocs, toast;
 import '../ui/computers.dart' show PairButton;
-import '../ui/orbit_scene.dart';
+import '../ui/orbit/orbit_scene.dart';
 import '../ui/referral_page.dart' show referralErrorWords;
 import '../ui/signal_entry.dart';
 import '../ui/stardust_pass.dart';
@@ -29,19 +27,15 @@ import '../kit/semantic_colors.dart';
 import 'standalone.dart' show StandaloneCalls;
 import '../l10n/words.dart';
 
-/// The first thing a device of its own shows (lib/standalone; Matt, 2026-11-15: "roll a version of the app that works
-/// without sms"). Since 2026-11-20 it asks for two things only (Matt: "rework the onboarding flow to be very simple and
-/// just ask for a username and password"): the username, which is how anyone reaches someone here, claimed on the
+/// The first thing a device of its own shows (lib/standalone). Since 2026-11-20 it asks for two things only: the
+/// username, which is how anyone reaches someone here, claimed on the
 /// relay server's directory (it keeps only the username's hash and this device's public key), and a password, which
 /// makes the Uplink account at the same moment (lib/account), so the username can be signed in to on another device.
-/// The recovery words came after, to write down and check, until 2026-12-12 (Matt: "hid the seed phrase step too it's
-/// confusing users we can just ask them to back it up every 15 days or set a password"): the account is made and the
+/// The recovery words came after, to write down and check, until 2026-12-12: the account is made and the
 /// app opens, and the conversations list reminds to back the words up or set a password (lib/ui/secure_reminder.dart).
 ///
-/// Since 2026-11-30 a device asks for the username alone (Matt: "the signup flow should literally just be asking them
-/// for their username they want to use after setting up their account (display name should be set to whatever they
-/// set their username to, to simplify) then the seed phrase should have a button to skip and do this later, that's it
-/// there should only be two setups to entry"); the seed phrase step itself gone since 2026-12-12, above): the name shown is the username until it is changed in Settings › Me,
+/// Since 2026-11-30 a device asks for the username alone; the seed phrase step itself gone since 2026-12-12, above):
+/// the name shown is the username until it is changed in Settings › Me,
 /// and the account is made with no password typed (Account.createWithoutPassword), one being set later in Settings ›
 /// Me. A page in a browser still asks for a password: it keeps no recovery words, so the password is what brings the
 /// account back to it ([askPassword]).
@@ -77,8 +71,8 @@ String? welcomeNote(String note) {
 /// words (Account.keepsWords) and so needs one to open the account again.
 bool get askPassword => !Account.keepsWords;
 
-/// Sends the friend's invite code typed at sign-up (Matt, 2026-12-09: "on the signup flow there is nowhere to enter a
-/// referral code"; relay/lib/referrals.dart takes one from an account with a username, in its first week), once the
+/// Sends the friend's invite code typed at sign-up (relay/lib/referrals.dart takes one from an account with a
+/// username, in its first week), once the
 /// username is had. Answers what to say: null where nothing was typed, else whether it was taken or why not. Never
 /// stops the sign-up: a code refused or not sent can still be entered on the Invite friends page that first week.
 Future<({bool ok, String words})?> sendSignupReferral(String typed, Future<Map<String, dynamic>> Function(String code) claim) async {

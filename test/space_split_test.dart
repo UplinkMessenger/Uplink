@@ -26,7 +26,7 @@ import 'support/list_harness.dart';
 /// view with the third screenshot content at the top and the chat and compose bar at the bottom leaving the sidebar
 /// unchanged so you can still quickly navigate the circle"). Joining showed a sparse list of who is in it with the
 /// call's buttons floating at its foot, and opening the space pushed the call over the whole window, the circle's list
-/// under it. Run with --update-goldens and SPLIT_SHOTS=before or after, the pictures are build/space-split/<that>/*.png.
+/// under it. Run with --update-goldens and SPLIT_SHOTS=before or after, the pictures are `build/space-split/<that>/*.png`.
 Future<void> _fonts() async {
   final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
   await loader.load();
@@ -122,8 +122,7 @@ void _expectSplit(WidgetTester tester, {required String how}) {
   expect(chat.contains(composer.center), isTrue, reason: '$how: the composer in the chat\'s part');
   expect(find.text('on my way'), findsOneWidget, reason: '$how: the chat\'s messages under the call');
   // The call's own chat panel isn't needed: the chat is there, and nothing puts it away. Where Chat stood beside Leave
-  // is Share screen, on a device that can share one (Matt, 2026-11-25: "replace the who hide chat button with a share
-  // screen button"); this test's device cannot, so there are four buttons.
+  // is Share screen, on a device that can share one; this test's device cannot, so there are four buttons.
   expect(find.bySemanticsLabel('Chat'), findsNothing, reason: '$how: no Chat button over a chat that is always there');
   expect(find.byKey(const ValueKey('tg-chat-panel')), findsNothing, reason: '$how: no chat panel beside the call');
   expect(find.byType(CallBanner), findsNothing, reason: '$how: no banner for the call on the screen');
@@ -186,7 +185,7 @@ void main() {
   }
 
   // The call's page draws the top part, and the chat is always under it: the button that put it away is Share
-  // screen now (Matt, 2026-11-25), and a device that had the chat put away gets it back.
+  // screen now, and a device that had the chat put away gets it back.
   testWidgets('the call over its chat, which nothing puts away, a choice kept from before included', (tester) async {
     await _open(tester, const Size(1280, 800));
     _join(_lounge);

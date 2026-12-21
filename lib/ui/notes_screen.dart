@@ -12,7 +12,7 @@ import 'package:uplink_notes/uplink_notes.dart';
 
 import 'interaction_motion.dart';
 import '../analytics/analytics.dart';
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../l10n/words.dart';
 import '../notes/notes_doc.dart';
 import '../notes_to_self.dart';

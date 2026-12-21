@@ -1,5 +1,5 @@
-/// Soundboard: pads in a call that play a short sound on everyone's device (Matt, 2026-11-20: "build a soundboards
-/// plugin for circles"). The work is lib/voice/soundboard.dart's and the pads are lib/ui/soundboard_screen.dart; this
+/// Soundboard: pads in a call that play a short sound on everyone's device. The work is lib/voice/soundboard.dart's
+/// and the pads are lib/ui/soundboard_screen.dart; this
 /// puts Soundboard in a call's menu and in the space's header while in its call, and the line over the call saying who
 /// played what.
 ///
@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../kit/settings_type.dart';
 import '../ui/soundboard_screen.dart';

@@ -1,5 +1,5 @@
-/// The wallet page's own pictures (lib/ui/wallet/wallet_home.dart; Matt, 2026-12-10: "make it have tons of
-/// iconography"): Phosphor's duotone, as every icon of the app's is (packages/uplink_icons), for the things the app's
+/// The wallet page's own pictures (lib/ui/wallet/wallet_home.dart): Phosphor's duotone, as every icon of the app's is
+/// (packages/uplink_icons), for the things the app's
 /// set had no picture of: coins, a piggy bank, a vault, deposits and withdrawals, a fee's gas pump. Each is made from
 /// Phosphor's own svg (its `duotone` set), the body at a fifth of the ink and the outline whole, like the rest. Named
 /// `wallet-…`, so a look that draws its icons in pixels (Runestone) finds none of its own for them and draws these.

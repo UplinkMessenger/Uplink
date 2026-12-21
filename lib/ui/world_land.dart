@@ -1,4 +1,4 @@
-/// The world's land, coarse, for the relay map (Matt, 2026-12-06: "show the relay map over a SVG of the world map"):
+/// The world's land, coarse, for the relay map:
 /// each coast as longitude, latitude pairs, drawn by hand from the shapes every atlas shows, a few dozen points to a
 /// continent. Enough to tell the continents apart behind the relays at the size the map is drawn, never a map to find a
 /// place by. Seas inside the land (the Black Sea, the Caspian) are [worldWater], cut out of it.

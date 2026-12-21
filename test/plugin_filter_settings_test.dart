@@ -13,8 +13,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// The filters' settings (Matt, 2026-11-16: "Fix the filtering a bit more this message got through also include
-/// detailed settings for the filtering with strictness settings and tweak options for everything"): the new signs,
+/// The filters' settings: the new signs,
 /// how strict each filter is, each sign and kind switched on or off, the person's own words and senders, and their
 /// pages in Settings.
 MessageFacts _facts(String text, {String from = '+15550001111', bool group = false, int thread = 7}) => MessageFacts(thread: thread, senders: [from], text: text, contact: false, group: group);
@@ -149,7 +148,7 @@ void main() {
 
   testWidgets('the Spam filter\'s page: strictness to pick, signs to switch, lists to type', (tester) async {
     final registry = PluginRegistry([const SpamPlugin()]);
-    ListPhone(const [])..install();
+    ListPhone(const []).install();
     final sheet = await loadSheet(tester);
     final state = AppState();
     final model = SettingsModel(state);
@@ -188,7 +187,7 @@ void main() {
 /// A network's own tab (Signal's, Telegram's) leaves out what Messages hides, and a chat can be put back by hand.
 void networkTabs() {
   testWidgets('a Signal chat that is spam is kept out of Signal\'s tab, found by a search, and put back by "Not spam"', (tester) async {
-    ListPhone(const [])..install();
+    ListPhone(const []).install();
     final state = AppState();
     final list = ListPlugins(changed: () {}, open: (_) {}, refresh: () async {}, registry: PluginRegistry([const SpamPlugin()]));
     addTearDown(list.dispose);

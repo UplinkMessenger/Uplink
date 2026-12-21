@@ -47,8 +47,7 @@ export 'files_model.dart';
 export 'file_source.dart' show FileSource, BytesSource;
 export 'file_sink.dart' show HeldFiles;
 
-/// A Files space's files on this device (Matt, 2026-11-17: "add full functionality for filesharing in a space when the
-/// space is designated a Files Space"): the list each space's log makes, files going up and coming down with their
+/// A Files space's files on this device: the list each space's log makes, files going up and coming down with their
 /// progress, and what is kept between runs.
 ///
 /// - **The list** is the space's log on the relay (relay/lib/files.dart), read from where this device last got to and
@@ -243,8 +242,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   static String? _ownerId(VoiceChannel c) => c.owner.isEmpty ? null : NetCrypto.idOf(NetCrypto.unhex(c.owner));
 
   /// Whether a roster checked out for an owner: each is a few signatures to check, and the same rosters come round on
-  /// every reading of a log. Known by what its signature covers and the signature itself, never the signature alone
-  /// (Matt, 2026-11-17: "Finish the missing pieces that went unfinished"): keyed by the signature's text, a member could
+  /// every reading of a log. Known by what its signature covers and the signature itself, never the signature alone:
+  /// keyed by the signature's text, a member could
   /// put a changed roster in the log under the real one's signature and have it believed from here unchecked.
   static final Map<String, bool> _believed = {};
   static const _believedMost = 4096;
@@ -288,8 +287,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// this device holds [mine].
   ///
   /// An admin's grant has no revision and can't be taken back (lib/voice/roles.dart), so an admin the owner later
-  /// demoted can still sign a roster that checks out, naming themselves admin again at any revision (Matt, 2026-11-17:
-  /// "Finish the missing pieces that went unfinished"). So the owner's word stands at any revision, and an admin's only
+  /// demoted can still sign a roster that checks out, naming themselves admin again at any revision. So the owner's
+  /// word stands at any revision, and an admin's only
   /// where they are an admin in the roster before it, one revision on: in [last] or [mine] for a roster newer than
   /// this device holds; in [mine] (still an admin today, or the very roster held) for one no newer, since this device
   /// knows better than a roster at that revision someone puts in the log.
@@ -314,7 +313,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// revision, the hash of its signed bytes, who its admins are, and (from an admin) the owner's grant making them one;
   /// signed with the rest of the request. Null where this device doesn't sign rosters.
   ///
-  /// Not the roster itself (Matt, 2026-11-17: "Finish the missing pieces that went unfinished"): every member's id and
+  /// Not the roster itself: every member's id and
   /// role, the bans and mutes went to the relay on every open before, tied to the space and its uploaders, while it
   /// needs the whole roster only to judge a moderator's delete, which sends it then.
   Map<String, Object?>? _statement(VoiceChannel c, Roster r) {
@@ -738,8 +737,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// than the log does, the roster goes in first, so every device can judge the entry by the roster it was written
   /// under (FilesList.read). With no [op], only the roster.
   ///
-  /// The revision signed is the one the log has once the roster is in (Matt, 2026-11-17: "Finish the missing pieces
-  /// that went unfinished"): where the roster couldn't go in (too big for an entry, refused), the entry says the older
+  /// The revision signed is the one the log has once the roster is in: where the roster couldn't go in (too big for
+  /// an entry, refused), the entry says the older
   /// revision the log holds, never one no reader can see.
   Future<int> _append(VoiceChannel c, FilesApi api, FilesSpace s, Map<String, Object?>? op) async {
     final signer = _signerOf(c);
@@ -799,8 +798,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   final Map<String, int> _rosterSeen = {};
 
   /// A Files space's roster changed on this device while the app runs, where this device signs rosters (the owner's or
-  /// an admin's): the relay and the log hear of it now, not when someone next opens or writes to the space (Matt,
-  /// 2026-11-17: "Finish the missing pieces that went unfinished"). Until then a demoted or banned moderator's device
+  /// an admin's): the relay and the log hear of it now, not when someone next opens or writes to the space. Until
+  /// then a demoted or banned moderator's device
   /// could sign under the roster from before, and its deletes would be judged by that roster for good.
   void _rosterMoved() {
     final v = Voice.instance;
@@ -864,8 +863,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return _write(c, FileOp.move(f.id, d));
   }
 
-  /// Makes the folder [name] in [parent] (null for the top), empty (Matt, 2026-11-18: "allow root level folders in the
-  /// file sharing tab and nested folders"). No deeper than [SpaceFile.maxDepth], and not one there already.
+  /// Makes the folder [name] in [parent] (null for the top), empty. No deeper than [SpaceFile.maxDepth], and not one
+  /// there already.
   Future<bool> newFolder(VoiceChannel c, String name, {String? parent}) async {
     final top = SpaceFile.cleanFolder(parent);
     final d = SpaceFile.joinFolder(top, name);
@@ -924,8 +923,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   /// Removes [f] from the list, and its sealed blob from the relay: whoever added it and the space's owner by who they
   /// are; someone with Manage files above the uploader by showing the relay the space's roster, which it checks the
-  /// way every device does (relay/lib/files_roster.dart). Before (Matt, 2026-11-17: "Finish the missing pieces that
-  /// went unfinished"), a moderator's delete only took the file off the list, and the blob stayed until the space went
+  /// way every device does (relay/lib/files_roster.dart). Before, a moderator's delete only took the file off the
+  /// list, and the blob stayed until the space went
   /// unused. A relay from before rosters still keeps the blob then (it says no, and that is no matter here).
   Future<bool> delete(VoiceChannel c, SpaceFile f) async {
     if (!canChange(c, f)) return false;
@@ -944,10 +943,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   // --- unfinished uploads ------------------------------------------------------------------------------------------
 
-  /// Uploads to [c] the relay holds part of that nothing on this device is sending or can pick up (Matt, 2026-11-21:
-  /// "I need a way to see partially uploaded files, the oddysey uploaded partially but then disconnected when I
-  /// restarted the app it stopped uploading but kept the space reserved"): another device's, one this device's queue
-  /// lost (a file sent from a space's chat is never kept on the queue), or one from before an app was reinstalled. Each
+  /// Uploads to [c] the relay holds part of that nothing on this device is sending or can pick up: another device's,
+  /// one this device's queue lost (a file sent from a space's chat is never kept on the queue), or one from before an
+  /// app was reinstalled. Each
   /// holds its room until it is removed or the relay lets it go, a day after its last piece. One this device's queue
   /// still has shows as its transfer instead, which goes on by itself or with Try again.
   List<FilesPart> unfinished(VoiceChannel c) {
@@ -1142,7 +1140,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         t.fileKey ??= NetCrypto.randomBytes(32);
         t.prefix ??= NetCrypto.randomBytes(8);
         // Its small picture, for everyone's list and grid: a picture's own (a GIF's first frame), or a video's frame from
-        // its first minute (lib/files/video_frame.dart; Matt, 2026-11-18: "videos having a frame from the first minute").
+        // its first minute (lib/files/video_frame.dart).
         final kind = FileKind.of(t.name, t.mime);
         if (thumbnails && kind == FileKind.image && t.size <= 40 << 20) {
           final made = src != null ? await thumbnailOf(await src.read(0, t.size), most: t.thumbMost) : await thumbnailOfFile(path!, kind, most: t.thumbMost);
@@ -1418,8 +1416,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   // --- a space's chat --------------------------------------------------------------------------------------------------
 
-  /// [f] up for a message in [c]'s chat (Matt, 2026-11-18: "I also want full support for uploading attachements gifs
-  /// stickers etc like we support in other chats"): sealed and kept on the relay as a Files space's file is, under the
+  /// [f] up for a message in [c]'s chat: sealed and kept on the relay as a Files space's file is, under the
   /// chat space's own seed (FileSeal.filesRoom), by the same queue ([upload]'s), and in no list. The relay asks only for the space's
   /// token and a signature by the uploader's hub key (relay/lib/files.dart): who may send a file is whoever may write
   /// in the chat, which each device judges by the roster, as it does the message itself.
@@ -1516,8 +1513,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// Files being played as they come down, by id: one [FileStream] each, however many hold it.
   final Map<String, FileStream> _streams = {};
 
-  /// [f] served to the app's player as it comes down, a few chunks at a time, rather than brought down whole first
-  /// (Matt, 2026-11-18: "would it be possible to setup streaming and buffering of the file?" ... "yes build it").
+  /// [f] served to the app's player as it comes down, a few chunks at a time, rather than brought down whole first.
   /// [FileStream.close] it when done; once all of it has come it is the ordinary download ([cached]).
   FileStream stream(VoiceChannel c, SpaceFile f) {
     // A page has no server to play from: there a video comes down whole and plays from the tab ([fetch]).
@@ -2180,8 +2176,8 @@ class FilesSpace {
   }
 
   /// The relay's list has started again, behind what this device kept (swept after ninety days unused, or its data
-  /// lost): what was kept is let go and the list read from its start (Matt, 2026-11-17: "Finish the missing pieces that
-  /// went unfinished"). Before, a newer app went on sending each write after an entry the relay no longer had, and was
+  /// lost): what was kept is let go and the list read from its start. Before, a newer app went on sending each write
+  /// after an entry the relay no longer had, and was
   /// refused for good; 0.9.2, which says no place, wasn't.
   void _startOver() {
     _log = const [];

@@ -1,9 +1,7 @@
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/art/svg_path.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
@@ -13,11 +11,11 @@ import 'package:ghost_messaging/ui/special_badges.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:uplink_icons/svg_path.dart';
 
 import 'support/space_call_harness.dart';
 
-/// One badge beside a name, the one its holder chose (Matt, 2026-11-20: "allow the user to choose one badge to showcase
-/// next to their names don't show them all, also the badges sit a little too high").
+/// One badge beside a name, the one its holder chose.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
 class _Route implements VoiceRoute {

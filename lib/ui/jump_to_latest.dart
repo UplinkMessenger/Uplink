@@ -8,15 +8,13 @@ import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../backgrounds.dart' show lookCorner;
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import 'chat_rows.dart' show RowHeights;
 import 'dialup/bevel.dart' show DialupColors, isDialup;
 import 'dialup/retro_button.dart';
 
-// The way back to the newest message, and where each chat was left (Matt, 2026-11-17: "add a down arrow that pops up
-// when we enter a chat and we're not scrolled to the bottom or after we scroll up a certain amount, remember the scroll
-// position when switching between chats"). One piece for every chat: a conversation of texts or of friends
+// The way back to the newest message, and where each chat was left. One piece for every chat: a conversation of texts
+// or of friends
 // (lib/ui/thread.dart), a Telegram or Signal chat (lib/ui/inbox_ui.dart) and a space's chat (lib/ui/hangout_screen.dart).
 // Each of those lists is drawn bottom up (`reverse: true`), so an offset of 0 is the newest message and an offset
 // grows as the person reads back.

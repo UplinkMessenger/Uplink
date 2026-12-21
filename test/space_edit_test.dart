@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -15,8 +14,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Editing a message in a space or a circle (Matt, 2026-11-20: "I'd like to be able to edit messages sent in circles
-/// from any computer or phone connected to the account that sent it"): its writer's, from any of their devices, and
+/// Editing a message in a space or a circle: its writer's, from any of their devices, and
 /// nobody else's; told to everyone in the room and kept for whoever is away.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
@@ -154,7 +152,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  // GMFB-137 (tintin: "edit message feature?"; Matt: "Pencil on hover + Up arrow").
+  // GMFB-137 (tintin: "edit message feature?").
   testWidgets('Up in an empty box edits this person\'s last message, past someone else\'s newer one; not with words in it', (tester) async {
     final h = await SpaceHarness.load(tester);
     final (:room, route: _) = _room();

@@ -2,8 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/plugins/actions.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 
-/// Quick actions (lib/plugins/actions.dart; Matt, 2026-11-14: "a time becomes Add to calendar, an address Open in
-/// Maps, a tracking number a live status, a code is copied").
+/// Quick actions (lib/plugins/actions.dart).
 void main() {
   // Saturday 14 November 2026, 10:00.
   final now = DateTime(2026, 11, 14, 10);

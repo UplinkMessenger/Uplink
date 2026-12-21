@@ -5,9 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 
-/// The Marketplace on the relay that is really there (relay/lib/market.dart, behind satellite.im/market; Matt, 2026-11-20:
-/// "I would like users to be able to develop and submit their own plugins to our plugin marketplace and I'd like to be
-/// able to verify them for the store through a review process"), checked by hand after tool/deploy-relay.mjs and
+/// The Marketplace on the relay that is really there (relay/lib/market.dart, behind satellite.im/market), checked by
+/// hand after tool/deploy-relay.mjs and
 /// tool/deploy-site.mjs --caddy put it there, never in CI:
 ///
 ///     flutter test tool/net/live_market_test.dart --dart-define=MARKET=https://satellite.im/market

@@ -20,8 +20,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart';
 
-// Matt, 2026-12-02: "add forward and back arrows to the titlebar section on the app and fully wire the navigation
-// functionality". The window keeps the places it has shown (lib/ui/nav_history.dart); the title strip's arrows, the
+// The window keeps the places it has shown (lib/ui/nav_history.dart); the title strip's arrows, the
 // keys and a mouse's side buttons step through them.
 
 final _one = Circle(
@@ -306,7 +305,6 @@ void main() {
       expect(arrow('desk-forward').enabled, isFalse);
     });
 
-    // Matt, 2026-12-03: "add a sidebar toggle in the titlebar to the right of the arrows".
     testWidgets('the list\'s toggle stands right of the arrows, and puts the list away beside something open and brings it back', (tester) async {
       final shell = await open(tester, strip: true);
       final toggle = GlacierPressableProbe(tester, find.byKey(const ValueKey('desk-sidebar')));

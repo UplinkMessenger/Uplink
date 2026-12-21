@@ -109,11 +109,11 @@ try {
 } catch (e) {
   fail(`${e.message} Nothing was built.`);
 }
-if (existsSync(join(ROOT, 'extension', 'node_modules', '@noble', 'hashes'))) {
+if (existsSync(join(ROOT, 'apps/extension', 'node_modules', '@noble', 'hashes'))) {
   const checked = spawnSync('node', [join(ROOT, 'tool', 'web', 'build-argon2.mjs'), '--check'], { cwd: ROOT, stdio: 'inherit' });
   if (checked.status !== 0) fail('web/argon2id.js is not what its script builds. Run node tool/web/build-argon2.mjs and commit the file.');
 } else {
-  console.log('web/argon2id.js not checked against its script: the extension\'s packages are not installed (npm ci in extension/). Its answers are checked above all the same.');
+  console.log('web/argon2id.js not checked against its script: the extension\'s packages are not installed (npm ci in apps/extension/). Its answers are checked above all the same.');
 }
 
 // 3. The bootstrap in web/ and apps/admin/web/ opts out of service
@@ -150,7 +150,7 @@ rmSync(join(out, 'fallback-fonts'), { recursive: true, force: true });
 const manifestPath = join(out, 'assets', 'FontManifest.json');
 const families = JSON.parse(readFileSync(manifestPath, 'utf8'));
 const emoji = families.filter((f) => f.family.startsWith('Ghost Emoji '));
-if (emoji.length !== 4) fail(`expected the four emoji sets in the font list, found ${emoji.length}: lib/emoji_sets.dart and pubspec.yaml have changed, and lib/web/emoji.dart with this script must follow.`);
+if (emoji.length !== 4) fail(`expected the four emoji sets in the font list, found ${emoji.length}: lib/emoji/emoji_sets.dart and pubspec.yaml have changed, and lib/web/emoji.dart with this script must follow.`);
 for (const f of emoji) {
   for (const font of f.fonts) {
     if (!existsSync(join(out, 'assets', font.asset))) fail(`the build has no ${font.asset}.`);

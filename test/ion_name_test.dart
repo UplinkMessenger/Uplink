@@ -10,10 +10,7 @@ import 'package:ghost_messaging/ui/pack_gift.dart';
 
 import 'support/space_call_harness.dart';
 
-// The Ion Thruster name effect and the Alpha cosmetic pack it comes in (lib/ui/ion_name.dart, lib/ui/pack_gift.dart;
-// Matt, 2026-11-30: "build ion bare into the app it will be given to the users that have the alpha cosmetic pack make
-// sure they're performant as well since they'll be rendered quite a bit", then "users ... see a popup when they update
-// if they're an alpha user that states that they've been gifted the alpha cosmetic pack ... with a "customize" button").
+// The Ion Thruster name effect and the Alpha cosmetic pack it comes in (lib/ui/ion_name.dart, lib/ui/pack_gift.dart).
 
 Finder _key(String k) => find.byKey(ValueKey(k));
 

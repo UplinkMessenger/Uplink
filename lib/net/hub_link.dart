@@ -51,7 +51,7 @@ Future<HubLink> dialHub(String url) {
 /// nothing is in between; through Tor or the VPN, as much longer as [dialHub] gives the way there
 /// (hub_link_io.dart, Tunnel.dialWithin), so the caller doesn't give up on a dial still under way. Cut at their own ten
 /// and eight seconds, both gave up on a relay's onion reached cold through Tor, which takes 17 to 85 s (found with the
-/// live suite, 2026-12-11; Matt: "start on … anything else you found"). A relay hosted from someone's app is dialled
+/// live suite, 2026-12-11). A relay hosted from someone's app is dialled
 /// over Direct, never through either: [direct].
 Duration dialGiven(String url, Duration direct) => url.trim().toLowerCase().startsWith('ghost-relay://') ? direct : platform.dialGiven(url, direct);
 

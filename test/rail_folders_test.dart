@@ -13,7 +13,7 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/ui/nav_bar.dart' show NavItem;
 import 'package:ghost_messaging/ui/nav_rail.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
@@ -27,10 +27,7 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceRoute;
 
 import 'support/list_harness.dart';
 
-/// The rail in the person's own order, with folders (Matt, 2026-12-10: "Sort circles, slack servers and discord
-/// folders. I'd like to be able to tap hold and drag (or click and drag) servers and circles to re organize them in the
-/// navigation rail, additionally I'd like to be able to create folders to place them in and out of like discord
-/// does").
+/// The rail in the person's own order, with folders.
 Circle _circle(String n, String name, String hue) => Circle(
   seed: n * 64,
   owner: '',

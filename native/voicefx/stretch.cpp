@@ -1,4 +1,4 @@
-// Signalsmith Stretch (MIT, signalsmith/; Matt, 2026-11-21: "Try Signalsmith") behind a C face, for voicefx.c's
+// Signalsmith Stretch (MIT, signalsmith/) behind a C face, for voicefx.c's
 // effects: a voice's pitch and its formants moved apart by a phase vocoder, as it goes.
 #include "signalsmith/signalsmith-stretch.h"
 

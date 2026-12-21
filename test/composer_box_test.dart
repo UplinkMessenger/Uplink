@@ -2,7 +2,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/composer_box.dart';
@@ -127,7 +127,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  // Matt, 2026-12-18: "chatbar icons are not aligned properly there is too much top padding on the bar". The words' line
+  // The words' line
   // had stayed 36 high when the buttons became 32, so they stood at its foot with all the room to spare above them.
   for (final (name, look, platform, percent, direction) in [
     ('on a computer', Look.orbit, 'desktop', 100, TextDirection.ltr),

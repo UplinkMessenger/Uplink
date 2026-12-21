@@ -8,8 +8,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 
 import 'support/list_harness.dart';
 
-/// Smart embeds (lib/plugins/embeds.dart; Matt, 2026-11-14: "I also want smart embeds added to expand spotify
-/// links, youtube, etc").
+/// Smart embeds (lib/plugins/embeds.dart).
 void main() {
   late List<Uri> asked;
   setUp(() {
@@ -85,7 +84,6 @@ void main() {
     expect(shippedPlugins.whereType<EmbedsPlugin>(), hasLength(1));
   });
 
-  // Matt, 2026-11-25: "klippy links to gifs are not expanding into gif previews".
   group('GIFs and pictures', () {
     test('a link that is a picture is the picture, with nothing asked of any page', () async {
       const gif = 'https://static2.klipy.com/ii/d7aec6f6f171607374b2065c836f92f4/e3/ae/6HDt3HVy.gif';

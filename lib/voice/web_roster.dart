@@ -5,7 +5,7 @@ import '../net/hub_carrier.dart' show NetSigner;
 import 'roles.dart';
 
 /// What a circle says of one of its spaces open to websites, for the pages there: its admins, its moderators and whoever
-/// it put out, as a space's roster in form 2 (sdk, PROTOCOL.md, "Rosters"; Matt, 2026-12-12). The app itself goes
+/// it put out, as a space's roster in form 2 (sdk, PROTOCOL.md, "Rosters"). The app itself goes
 /// by the circle's signed list and never by this; a page holds the space's link alone and has nothing else to go by.
 ///
 /// Form 2 names its space, its grants too, so an admin made here is one nowhere else. The owner's signature starts a new

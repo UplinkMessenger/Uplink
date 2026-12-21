@@ -17,9 +17,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Mentions in a space's chat on the screen (Matt, 2026-11-19: "Add mentions support to spaces and circles with the
-/// @user prefix"): "@" in the composer offers the space's people, the one picked goes in as "@Name" and is sent with
-/// who it means, and a message that mentions you stands out.
+/// Mentions in a space's chat on the screen: "@" in the composer offers the space's people, the one picked goes in as
+/// "@Name" and is sent with who it means, and a message that mentions you stands out.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const _kevin = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 

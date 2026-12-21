@@ -180,7 +180,7 @@ void main() {
           {'t': '$a" & do shell script "rm', 'i': 2, 'b': 0},
           {'t': ['x'], 'i': 3, 'b': 0},
           {'i': 4, 'b': 0, 'n': 'a name and no id'},
-          {'t': b, 'i': 5, 'b': 0, 'n': 'x\u202e\u0000y\n\nz' + 'n' * 5000, 'a': 12, 'c': 'https://evil.example/x.png', 'l': double.maxFinite},
+          {'t': b, 'i': 5, 'b': 0, 'n': 'x\u202e\u0000y\n\nz${'n' * 5000}', 'a': 12, 'c': 'https://evil.example/x.png', 'l': double.maxFinite},
           {'t': b, 'i': 5, 'b': 0},
           {'t': c, 'i': 6, 'b': 1},
         ],

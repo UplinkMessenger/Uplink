@@ -119,8 +119,7 @@ class HelperService {
       '$name doesn\'t support or allow other apps. Uplink signs in as you, with the session of a browser signed in to your account, through the open-source $library library, and behaves as the website does. $name may ask you to confirm it\'s you, sign that session out, or restrict accounts it finds using unofficial apps.${also.isEmpty ? '' : ' $also'}';
 }
 
-/// Facebook Messenger, Instagram and LinkedIn (Matt, 2026-11-20: "Let's do the feasible ones but skip X and google
-/// voice").
+/// Facebook Messenger, Instagram and LinkedIn.
 const messengerService = HelperService(
   id: 'messenger',
   name: 'Messenger',
@@ -158,7 +157,7 @@ const linkedInService = HelperService(
   copyFrom: 'any request to www.linkedin.com/voyager',
 );
 
-/// Discord, X and Slack (Matt, 2026-11-21: "Implement the discord one Twitter and slack"): helpers on mautrix-discord's
+/// Discord, X and Slack: helpers on mautrix-discord's
 /// discordgo, mautrix-twitter's twittermeow and mautrix-slack's Slack client (sidecar/discord, sidecar/twitter,
 /// sidecar/slack). Discord's and Slack's sign-in is a token, not only cookies: it rides in the cookies as `token`, read
 /// from a pasted request by [tokenIn] (Discord's authorization header, Slack's xoxc- token) or synced by the extension.
@@ -174,13 +173,13 @@ const discordService = HelperService(
   onlyNeeded: true,
   copyFrom: 'any request to discord.com/api (the one with an authorization header)',
   also: 'Discord\'s terms forbid automating a user account, and Discord can disable an account it finds doing so.',
-  // Each server the account is in is a workspace on the rail, its text channels under their categories (Matt,
-  // 2026-12-09). Its direct messages are the account's, so they stay among the conversations. The rest of what a Slack
+  // Each server the account is in is a workspace on the rail, its text channels under their categories. Its direct
+  // messages are the account's, so they stay among the conversations. The rest of what a Slack
   // workspace offers is there (sidecar/discord/PROTOCOL.md, Servers), but browsing channels to join (Discord has none)
   // and signing in to each server on its own (one token is every server).
   people: true,
   workspaces: true,
-  // Which servers are in Uplink is chosen on its settings page (Matt, 2026-12-10).
+  // Which servers are in Uplink is chosen on its settings page.
   workspaceFeatures: [WorkspaceFeature.search, WorkspaceFeature.people, WorkspaceFeature.newChannel, WorkspaceFeature.topic, WorkspaceFeature.pins, WorkspaceFeature.emoji, WorkspaceFeature.chooseSynced],
 );
 const xService = HelperService(
@@ -516,8 +515,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// The sign-in this device holds now, as the cookies (and Discord's and Slack's token) a synced entry carries: read
   /// back from the helper's own session.json, so a sign-in made before sign-ins were shared, or whose sharing failed,
-  /// still reaches the account's other devices (CurlSync.pull; Matt, 2026-11-27: "if a connection is setup on one
-  /// device but not another on the same account it gets sent over"). Null where it is not signed in, or what the helper
+  /// still reaches the account's other devices (CurlSync.pull). Null where it is not signed in, or what the helper
   /// keeps lacks a cookie the service needs.
   Future<Map<String, String>?> heldSignIn() async {
     if (_state != InboxState.ready) return null;
@@ -563,8 +561,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   /// Told of a sign-in made on this device by what was pasted (not one that came synced), so every device on the Uplink
-  /// account is signed in too (CurlSync.share; Matt, 2026-11-21: "if i login to discord or something the curl should
-  /// automatically be applied to all devices using the same ghost messaging account"). Null in a test.
+  /// account is signed in too (CurlSync.share). Null in a test.
   static void Function(String serviceId, Map<String, String> cookies)? onShare;
 
   /// Signs in with the cookies in [pasted] (a copied request, a Cookie header, or the pairs; and [passcode], where the
@@ -1930,7 +1927,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       avatar: (one == null || c['group'] == true ? null : _avatars[one]) ?? (c['avatar'] as String?),
       lastFromMe: fromService || last == null ? c['snippet_mine'] == true : last['mine'] == true,
       // Muted in the service (a Discord channel, its category or its server muted there): no notification from
-      // Uplink, nothing counted on the rail (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
+      // Uplink, nothing counted on the rail.
       muted: _mutedThere(chatId, c),
     );
   }
@@ -2131,8 +2128,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @override
   List<InboxWorkspace> get everyWorkspace => service.workspaces && _state == InboxState.ready ? List.unmodifiable(_workspaces.values) : const [];
 
-  // --- which workspaces are in Uplink (WorkspaceFeature.chooseSynced; Matt, 2026-12-10: "allow picking and choosing
-  // which discord servers to sync in uplink from the plugin settings page") ---
+  // --- which workspaces are in Uplink (WorkspaceFeature.chooseSynced)
 
   /// The choice the workspaces switched off are kept under, with the app's choices: their ids, by commas. A workspace
   /// not in it is on, so a new one is.

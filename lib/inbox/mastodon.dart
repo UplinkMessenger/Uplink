@@ -8,8 +8,7 @@ import '../app_state.dart';
 import 'inbox.dart';
 import '../site.dart';
 
-/// Mastodon's direct messages, read and answered from here (Matt, 2026-11-15: "Wire up mastadon and bluesky and have
-/// them set as coming soon until we get the API keys setup").
+/// Mastodon's direct messages, read and answered from here.
 ///
 /// A direct message on Mastodon is a post seen only by the people it names (`visibility: direct`); the server groups
 /// them into conversations (`/api/v1/conversations`). Signing in is the server's own OAuth: Uplink registers itself on

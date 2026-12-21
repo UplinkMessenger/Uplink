@@ -15,7 +15,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/fx_cache.dart' show FxCache;
 import 'package:ghost_messaging/ui/ion_name.dart' show IonClock;
-import 'package:ghost_messaging/ui/name_tags.dart' show NameTag;
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart' show NameTag;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart' show CallBanner;
@@ -270,7 +270,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // The performance audit of 2026-12-11, finding 4 (Matt: "Still until you point at it"). The plate at the foot is on
+  // The performance audit of 2026-12-11, finding 4. The plate at the foot is on
   // every screen, and one that moves redraws itself and the window thirty times a second: it stands still, on no
   // clock, until the pointer is over your face and name, and again once the pointer has gone.
   testWidgets('a nameplate that moves stands still at the foot until the pointer is over it', (tester) async {
@@ -339,7 +339,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // Matt, 2026-12-11: "the nameplate should show when there is nothing else on the card". The nameplate you wear is
+  // The nameplate you wear is
   // in the island only while it holds nothing else: it is drawn out as the island grows for something, and is back
   // once the island has drawn back. Pressed, it is on your card's name instead.
   testWidgets('a nameplate worn gives way to what the island holds, comes back after, and is on your card', (tester) async {

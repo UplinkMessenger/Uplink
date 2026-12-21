@@ -2,9 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/people.dart';
 
-/// People put together from the phone's contacts and Telegram's and Signal's (lib/inbox/people.dart; Matt, 2026-11-16:
-/// "Show telegram and signal contacts when linked with icons to show which each is and filters, where contacts can be
-/// messages on multiple platforms as which you like to use when stating a conversation").
+/// People put together from the phone's contacts and Telegram's and Signal's (lib/inbox/people.dart).
 void main() {
   InboxContact tg(String id, String name, {String? number, String? handle}) => InboxContact(network: 'telegram', id: id, name: name, number: number, handle: handle);
   InboxContact sg(String id, String name, {String? number}) => InboxContact(network: 'signal', id: id, name: name, number: number);

@@ -1,4 +1,4 @@
-/// A call's soundboard (Matt, 2026-11-20: "build a soundboards plugin for circles"): pads that play a short sound on
+/// A call's soundboard: pads that play a short sound on
 /// every device in the call. The plugin (lib/plugins/soundboard.dart) puts it in a call's menu and a space's header;
 /// the pads are lib/ui/soundboard_screen.dart.
 ///

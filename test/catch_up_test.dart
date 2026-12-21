@@ -1,4 +1,3 @@
-// Matt, 2026-11-25: "messages are still not kept in sync across all devices, all my devices have different sidebars".
 // The copies an account's devices pass each other (Friends.copyKind) reach the devices connected as a message goes,
 // and the relay keeps one for the rest only while none of the account's devices is connected: with a phone always
 // connected, a computer that was closed never heard of what was said meanwhile, and a device's history is asked for

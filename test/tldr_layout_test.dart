@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/tldr_layout.dart';
+import 'package:ghost_messaging/tldr/tldr_layout.dart';
 
 void main() {
   const daily = TldrLayout.daily;

@@ -1,7 +1,4 @@
-/// Spotify played to a circle's call (Matt, 2026-11-25: "Please add a spotify plugin for circles that allows a user to
-/// add songs to a queue and play them from spotify in the server this may require my spotify account to be running on
-/// the server or something", then "I want it to join a voice chat and stream the music over the voice chat i'm in", and
-/// "also make sure this works on windows").
+/// Spotify played to a circle's call.
 ///
 /// - **The DJ** is whoever in the call pressed Start on a Mac or a PC with the Spotify app open and signed in. Their own
 ///   Spotify plays; the app presses its buttons and sends its sound, and nothing else's, to each listener
@@ -104,9 +101,8 @@ class SpotifyMusic extends ChangeNotifier {
 
   // --- how loud it is --------------------------------------------------------------------------------------------------
 
-  /// How loud the music is, under [levelId], for its rings as a voice's (Matt, 2026-11-25: "also show the voice activity
-  /// for the spotify user with the ripples"). Read while it plays and the app is on the screen, and only while something
-  /// shows it.
+  /// How loud the music is, under [levelId], for its rings as a voice's. Read while it plays and the app is on the
+  /// screen, and only while something shows it.
   static const levelId = 'music', levelEvery = Duration(milliseconds: 200);
   late final ValueNotifier<Map<String, double>> levels = _Watched(_tuneLevels);
   Timer? _levelTimer;

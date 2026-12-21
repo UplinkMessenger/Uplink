@@ -1,6 +1,5 @@
-/// Files a plugin's developer brings to the app (Matt, 2026-11-20: "a developer setting for users to be able to manually
-/// upload plugins for development testing", and "a submission area with a form to accept an icon, description, plugin
-/// tags, etc"): a .uplinkplugin chosen with the device's own picker, a picture pasted on a computer, a plugin's icon made
+/// Files a plugin's developer brings to the app: a .uplinkplugin chosen with the device's own picker, a picture
+/// pasted on a computer, a plugin's icon made
 /// from any picture, and a screenshot made again as a plain PNG.
 ///
 /// A screenshot is always drawn afresh and encoded here, never passed through: no JPEG's EXIF (where it was taken), no

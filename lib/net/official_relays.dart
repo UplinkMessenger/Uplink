@@ -1,6 +1,4 @@
-/// Uplink's official relays (Matt, 2026-12-05: "add a status pill to the titlebar that we can hover to see all the
-/// offical relay status with pings and pick which relay we want to use, all relays should talk to each other and a
-/// network web should be shown under routes"): the box in Seattle at [backendHost], and one small server in each of
+/// Uplink's official relays: the box in Seattle at [backendHost], and one small server in each of
 /// nineteen other places at `<code>.deepspaceshipping.co` (eight more on 2026-12-06: Seoul, Singapore, then Toronto,
 /// London, Amsterdam, Stockholm, Tel Aviv and Mexico City, Matt: "let's add Canada, UK, Netherlands, and Sweden, and
 /// Israel", "and Mexico"; then Santiago, Madrid and Paris, Matt: "add them", Milan having no small server free), all running relay/ with federation on and every other one kept
@@ -98,9 +96,8 @@ OfficialRelay? officialRelayAt(String hubUrl) {
   return null;
 }
 
-/// Where what is kept for everyone goes when the relay in use is [hubUrl] (Matt, 2026-12-06: "circles and everything
-/// like files and whatnot should all work as if it's one network"): the box's hub on any of Uplink's relays, since only
-/// the box keeps Files spaces, circle pictures and souls, and [hubUrl] itself on a relay of someone's own.
+/// Where what is kept for everyone goes when the relay in use is [hubUrl]: the box's hub on any of Uplink's relays,
+/// since only the box keeps Files spaces, circle pictures and souls, and [hubUrl] itself on a relay of someone's own.
 String sharedHubFor(String hubUrl) => officialRelayAt(hubUrl) != null ? officialRelays.first.hub : hubUrl;
 
 /// Where this app sends what the box keeps (Files, souls, Stardust, feedback) from the relay [hubUrl]: [sharedHubFor],
@@ -116,8 +113,7 @@ bool? sharedHubAsPage;
 
 /// Whether the app at [hubUrl] is on one of Uplink's relays other than the box: the one nearest to it, since 0.13.26.
 /// Each relay counts Stardust apart, and an account's is kept by the box (its wallet, its badges, the shop): asked of it
-/// over HTTP there (`POST /stardust/souls`, lib/me/me.dart), not taken from the relay the app is on (Matt, 2026-12-10:
-/// "my desktop account says 50 stardust, while the phone app is reporting 0").
+/// over HTTP there (`POST /stardust/souls`, lib/me/me.dart), not taken from the relay the app is on.
 bool soulsKeptElsewhere(String hubUrl) => officialRelayAt(hubUrl)?.home == false;
 
 /// Where the rooms of a connection to [hubUrl] are, for keeping when each was last joined (lib/net/net.dart): where the

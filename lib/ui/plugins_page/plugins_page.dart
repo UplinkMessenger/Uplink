@@ -1,12 +1,10 @@
-/// The Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page with a
-/// marketplace like look how ghostmd has"): Ghost.md's Market (its lib/market/market_screen.dart) for Uplink's
+/// The Plugins page: Ghost.md's Market (its lib/market/market_screen.dart) for Uplink's
 /// plugins. A band in colour with the plugins' tiles on it, a search, a chip for each shelf, a few
 /// featured plugins, and then every plugin on a card: those added, and those to discover. A plugin's own page says
 /// what it does, what it reads and keeps, has Add or Remove, and once it is added its settings.
 ///
-/// It is the Marketplace's Discover, Added and In development since plugins left Settings (lib/ui/market/; Matt,
-/// 2026-11-20: "Move plugins out of settings into a marketplace button on the navigation rail with a marketplace
-/// icon"), a screen of its own: on a phone a plugin's page opens over it, and with room (a Fold open, a computer's
+/// It is the Marketplace's Discover, Added and In development since plugins left Settings (lib/ui/market/), a screen
+/// of its own: on a phone a plugin's page opens over it, and with room (a Fold open, a computer's
 /// window) it stands beside the shelves, whose cards go two to four across. Beside the app's own plugins it lists
 /// those from other developers: the store packs on this device (those that don't run too, with why), the plugins in
 /// development while developer mode is on, and the listings the Marketplace has checked (lib/market/market_state.dart).
@@ -25,13 +23,10 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
-import '../../art/app_icon.dart' show AppIcon, LucideIcon;
-import '../../art/lucide.g.dart';
+import '../../art/app_icon.dart';
 import '../../art/plugin_icon.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_icons.dart' show settingsOutline;
-import '../../kit/settings_type.dart';
 import '../../market/listing_plugin.dart';
 import '../../market/market_state.dart';
 import '../../plugins/pack/pack.dart' show DevPack, InstalledPack, InstalledPlugins, packAddressIssue, packIdOf, packLabels;
@@ -278,9 +273,8 @@ class _PluginsPageState extends State<PluginsPage> {
     switchPlugin(context, _registry, p, false);
   }
 
-  /// A card held, or pressed with a mouse's other button (Matt, 2026-11-29: "add right click and press and hold
-  /// context menus everywhere it makes sense"): its page, Add or Remove as its page has them, and Report for one from
-  /// the Marketplace.
+  /// A card held, or pressed with a mouse's other button: its page, Add or Remove as its page has them, and Report
+  /// for one from the Marketplace.
   void _cardMenu(GhostPlugin p) {
     final on = _isOn(p, AppStore(AppState.of(context)));
     final add = _addOf(p);

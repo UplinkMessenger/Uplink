@@ -19,7 +19,7 @@ Right-click a specific item to see what you can do with it. Press **Shift+F10** 
 | [Direct](../lib/ui/thread.dart), [network](../lib/ui/inbox_ui.dart) and [space](../lib/ui/hangout_screen.dart) messages | Actions depend on the provider, delivery state, permissions and ownership. Touch retains its reaction controls. A failed send cannot receive a new reaction or a reply. |
 | Headers, empty chat space and [threads](../lib/ui/thread_aside.dart) | Search this chat, jump to the latest message or reach settings where available. Thread rows and summaries offer Open thread, Jump to parent and, where writable, Reply in thread. Circle banners and workspace titles reuse their menus. |
 | Slack workspace, Discord server or circle name | Choose **[Add TL;DR dashboard](../lib/ui/community_dashboard.dart)** for a personal recap. **Sources** picks the channels, Slack DMs or circle spaces to include. **Edit layout** changes the widgets for that community. **Remove TL;DR dashboard** hides the shortcut and keeps both choices for next time. |
-| [Search results](../lib/ui/command_preview.dart) and [TL;DR](../lib/ui/tldr_dashboard.dart) | Open the result or conversation, jump to a message, copy text, narrow a search, mark read or continue a draft as applicable. |
+| [Search results](../lib/ui/command_palette/command_preview.dart) and [TL;DR](../lib/ui/tldr/tldr_dashboard.dart) | Open the result or conversation, jump to a message, copy text, narrow a search, mark read or continue a draft as applicable. |
 | [Files](../lib/ui/files_space/files_screen.dart) | On the background, change sorting or view and create a folder or upload into the current directory if allowed. On individual transfers, retry or cancel when available. |
 | [People](../lib/ui/profile_card.dart) and [calls](../lib/ui/voice_screen.dart) | Open profile, messaging and participant actions. Device menus on the mic and camera let you pick a device without toggling it. |
 | [Chat map](../lib/ui/chat_rail.dart) and [history](../lib/ui/nav_history.dart) | Jump to a section, change its bookmark, or fold it into a summary. Tap the summary to expand it. Without an on-device summary, the card quotes the exchange. Right-click Back or Forward to choose a nearby destination. |
@@ -42,7 +42,7 @@ The observations below describe the client before the menu changes. The [desktop
 2. Otherwise the nearest item handles the click. An embedded link or picture can offer Message actions to get back to the enclosing message.
 3. The message owns its remaining area. A background menu applies only to open space.
 
-Use [MenuTarget and showChoices](../lib/ui/common.dart) to keep pointer placement, keyboard navigation and dismissal consistent. Use a separate secondary callback whenever the primary action or a hold would do work immediately. Keep permission and delivery checks consistent with the [hover bar](../lib/ui/message_hover_bar.dart). Registered pointer listeners run at [desktop](../lib/desktop/main.dart) and [web](../lib/web/app.dart) startup.
+Use [MenuTarget and showChoices](../lib/ui/common/menus.dart) to keep pointer placement, keyboard navigation and dismissal consistent. Use a separate secondary callback whenever the primary action or a hold would do work immediately. Keep permission and delivery checks consistent with the [hover bar](../lib/ui/message_hover_bar.dart). Registered pointer listeners run at [desktop](../lib/desktop/main.dart) and [web](../lib/web/app.dart) startup.
 
 ## Keep the existing interaction
 

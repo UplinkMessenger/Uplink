@@ -7,8 +7,8 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/scheduled.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/tldr_layout.dart';
-import 'package:ghost_messaging/ui/tldr_dashboard.dart';
+import 'package:ghost_messaging/tldr/tldr_layout.dart';
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 
 import 'support/drawn_ink.dart';
 import 'support/list_harness.dart';

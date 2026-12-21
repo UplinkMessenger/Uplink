@@ -69,7 +69,7 @@ class HeadlessRelay extends ManagedRelay {
   final String? _via;
 
   /// Where GHOST_PLACE and GHOST_PLACE_AT are read: where its keeper says it is, said in its greeting for the relay maps
-  /// of the circles that took it in (relay/lib/place.dart; Matt, 2026-12-07).
+  /// of the circles that took it in (relay/lib/place.dart).
   final Map<String, String> _env;
 
   /// Where it says it is, as it last started; null where its keeper says nowhere.

@@ -1,5 +1,4 @@
-// A circle's Files space told to the relay as its circle's (docs/CIRCLE_RELAYS.md, section 5; Matt, 2026-12-06: "my
-// relay is connected offering 30gb to both spaces but they still say they only have 5gb of storage"): the owner's app
+// A circle's Files space told to the relay as its circle's (docs/CIRCLE_RELAYS.md, section 5): the owner's app
 // names the circle by its room's hash as it opens the space (FilesApi.ensure), and the relay adds what the circle's
 // relays give it to the space's limit. Anyone else naming a circle changes nothing.
 

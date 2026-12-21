@@ -10,8 +10,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// A group's drawer (lib/ui/group_drawer.dart; Matt, 2026-11-16: "Add them to a drawer when pressing and holding on
-/// the group name add support for all supported featues"): what Signal's helper and Telegram say of a group, and the
+/// A group's drawer (lib/ui/group_drawer.dart): what Signal's helper and Telegram say of a group, and the
 /// drawer that changes it.
 class _Net extends InboxNetwork {
   _Net(this.details);

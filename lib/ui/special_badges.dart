@@ -1,6 +1,6 @@
-/// Special badges (Matt, 2026-11-19: "allow me to see all users who signed up on the relay and issue special badges and
-/// souls"): given and kept by the relay (relay/lib/handles.dart `specialBadges`), drawn beside a person's name where
-/// the verified-number badge is, and named on their profile card. Who has which comes with the verified-number answer
+/// Special badges: given and kept by the relay (relay/lib/handles.dart `specialBadges`), drawn beside a person's name
+/// where the verified-number badge is, and named on their profile card. Who has which comes with the verified-number
+/// answer
 /// (Me.badges), so drawing them asks the relay nothing more.
 library;
 
@@ -8,7 +8,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../me/me.dart';
 import 'plugins_page/plugin_art.dart' show PluginHues;
@@ -129,7 +128,7 @@ class SpecialBadges extends ChangeNotifier {
 }
 
 /// The one badge a person shows beside their name (their choice, else their highest), its icon; nothing where they have
-/// none (Matt, 2026-11-20: "allow the user to choose one badge to showcase next to their names don't show them all").
+/// none.
 class SpecialBadgeMarks extends StatelessWidget {
   const SpecialBadgeMarks({super.key, required this.id, this.username, this.me = false, this.size = 14});
   final String id;

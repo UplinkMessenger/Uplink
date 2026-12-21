@@ -1,5 +1,4 @@
-/// The Plugins page's colour (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page with a
-/// marketplace like look how ghostmd has"): each plugin's tile, card head and page wear its hue, read from the tokens
+/// The Plugins page's colour: each plugin's tile, card head and page wear its hue, read from the tokens
 /// as Settings' own section colours are (`[data-hue]`, lib/kit/settings_css.dart), so every look settles them as it
 /// settles those (assets/css/app.css: Mist's teal, Lamplight's amber, Dial-Up's ink). Ghost.md's
 /// Market (its lib/market/) wrote its gradients and its white glass in hex; here nothing is: the words on a colour
@@ -47,7 +46,7 @@ class PluginHues {
     return PluginHues._(
       start: start,
       end: end,
-      // White on the colour, in every look (Matt, 2026-11-17: "make the text on the cards white not black").
+      // White on the colour, in every look.
       on: const Color(0xFFFFFFFF),
       accent: hue,
       wash: t.colorOf('color-mix(in srgb, var(--hue, var(--app-ink)) 14%, transparent)'),
@@ -127,7 +126,7 @@ Widget pluginSymbol(GhostPlugin plugin, double size, Color color, {double stroke
     final known = me.networks.where((n) => n.id == plugin.network).firstOrNull ?? me.Network(plugin.network, plugin.name, 'blue', plugin.name[0], signIn: false);
     return NetworkMark(known, size: size * 0.92, tint: color);
   }
-  // Claude's own spark, in the colour asked (Matt, 2026-12-01: "make Claude use the right icon").
+  // Claude's own spark, in the colour asked.
   if (plugin.id == 'codex') return ClaudeMark(size: size, color: color, assistant: Assistant.codex);
   if (plugin.id == ClaudeCircle.pluginId) return ClaudeMark(size: size, color: color);
   return AppIcon(plugin.icon, size: size, strokeWidth: strokeWidth, color: color, wash: false);

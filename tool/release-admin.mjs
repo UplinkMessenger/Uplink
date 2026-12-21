@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Uplink Admin's downloads on satellite.im, for every computer (Matt, 2026-12-11: "offer uplink admin through the docs
- * pages ... and offer downloads for all systems"): docs-src/pages/uplink-admin.html links them.
+ * pages ... and offer downloads for all systems"): apps/website/docs/pages/uplink-admin.html links them.
  *
  *   node tool/release-admin.mjs --run <id> [--repo InfamousVague/glyph] [--publish]
  *

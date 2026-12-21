@@ -3,9 +3,9 @@ import CoreAudio
 import Foundation
 
 /// The sound of the Spotify app on this Mac, and of nothing else, while a call is being played its music
-/// (lib/voice/spotify.dart; Matt, 2026-11-25: "I want it to join a voice chat and stream the music over the voice chat
-/// i'm in"): a Core Audio tap on Spotify's own processes, read through a private aggregate device that holds the tap and
-/// no other device, so no microphone and no speaker is ever part of it, and handed on as 48 kHz stereo (MusicFeed).
+/// (lib/voice/spotify.dart): a Core Audio tap on Spotify's own processes, read through a private aggregate device
+/// that holds the tap and no other device, so no microphone and no speaker is ever part of it, and handed on as 48
+/// kHz stereo (MusicFeed).
 /// Spotify is not muted by it: whoever plays still hears it from Spotify itself.
 ///
 /// The same tap takes what the Mac plays for a shared screen's sound (ScreenSound.swift; GMFB-63): everything but one

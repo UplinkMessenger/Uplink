@@ -7,7 +7,6 @@ import 'media_menu.dart';
 import 'text_attachment.dart' show textAttachmentFile, textFileName;
 import 'skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'common.dart';
@@ -17,11 +16,9 @@ import 'voice.dart' show voiceClock, voiceProblem;
 /// Why a video that came small is small.
 const String shrunkNote = 'Shrunk by the sender\'s phone to send as a picture message.';
 
-/// A video in the conversation, drawn as a picture of where it starts, how long it runs, and a button that plays it
-/// (Matt, 2026-11-14: "mp4 files are not loading it just shows up as a string of text for the filename"). It plays
-/// the whole screen in the app's own player (lib/ui/video_screen.dart) on the phone and on a computer alike (Matt,
-/// 2026-11-18: "add support for playing mkv video files and mp4's within the app in a player themed by glacier UI";
-/// a computer's had been a window of AVFoundation's, macos/Runner/DeskVideo.swift, which could not open an .mkv).
+/// A video in the conversation, drawn as a picture of where it starts, how long it runs, and a button that plays it.
+/// It plays the whole screen in the app's own player (lib/ui/video_screen.dart) on the phone and on a computer alike
+/// (a computer's had been a window of AVFoundation's, macos/Runner/DeskVideo.swift, which could not open an .mkv).
 /// Where no picture can be made of it (a kind the device cannot read), it is still named and can still be tried.
 class VideoBubble extends StatefulWidget {
   const VideoBubble({super.key, required this.video, required this.radius, required this.maxWidth, required this.ground, required this.ink, this.received = false, this.title});
@@ -59,9 +56,8 @@ class _VideoBubbleState extends State<VideoBubble> {
     if (_starting) return;
     setState(() => _starting = true);
     try {
-      // The app's own player, opened at once over the video's picture while its file is made (Matt, 2026-11-17: "The
-      // app has gotten pretty laggy, especially when opening videos"). A computer's file is a copy of the phone's
-      // bytes, removed once the player has gone.
+      // The app's own player, opened at once over the video's picture while its file is made. A computer's file is a
+      // copy of the phone's bytes, removed once the player has gone.
       final poster = (await _preview.catchError((_) => const VideoPreview())).picture;
       if (!mounted) return;
       await Navigator.of(context, rootNavigator: true).push(videoRoute(VideoScreen.coming(file: Sms.instance.videoFile(widget.video), poster: poster, title: widget.title ?? widget.video.name, dropFile: Sms.remote)));

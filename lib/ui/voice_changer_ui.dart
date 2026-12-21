@@ -4,18 +4,16 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../voice/soundboard.dart' show Soundboard;
 import '../voice/live_changer.dart';
 import '../voice/voice_changer.dart';
 import 'common.dart';
 import '../l10n/words.dart';
 
-/// The Voice changer plugin's rows in its section of Settings, and the pages they open (Matt, 2026-11-20: "build it as
-/// a plugin"; lib/voice/voice_changer.dart): the ElevenLabs key, the voice, whether the next messages are changed,
+/// The Voice changer plugin's rows in its section of Settings, and the pages they open
+/// (lib/voice/voice_changer.dart): the ElevenLabs key, the voice, whether the next messages are changed,
 /// background noise, and forgetting the key.
 
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
@@ -78,8 +76,7 @@ class VoiceChangerOnRow extends _Row {
       );
 }
 
-/// Live in space calls (lib/voice/live_changer.dart; Matt, 2026-11-20: "I'd like the voice changer to work in spaces
-/// calls in real time").
+/// Live in space calls (lib/voice/live_changer.dart).
 class VoiceChangerLiveRow extends _Row {
   const VoiceChangerLiveRow({super.key});
 
@@ -103,8 +100,7 @@ class VoiceChangerLiveRow extends _Row {
       );
 }
 
-/// How a call's voice is changed (Matt, 2026-11-21: "Add support (by default) for the voice changer to use on the fly
-/// voice changing the elevenlabs is very slow and not real time"): on this device, the default, or by ElevenLabs.
+/// How a call's voice is changed: on this device, the default, or by ElevenLabs.
 class VoiceChangerCallWayRow extends _Row {
   const VoiceChangerCallWayRow({super.key});
 

@@ -12,11 +12,9 @@ import 'voice_fx.dart';
 // 2026-12-10, and still answered here for the app's own imports.
 export 'package:uplink_voice/phrase_cutter.dart';
 
-/// The voice changer live in a space's call (Matt, 2026-11-20: "I'd like the voice changer to work in spaces calles in
-/// real time").
+/// The voice changer live in a space's call.
 ///
-/// **On this device, by default** (Matt, 2026-11-21: "Add support (by default) for the voice changer to use on the fly
-/// voice changing the elevenlabs is very slow and not real time"): a [VoiceEffect] made by the microphone engine as
+/// **On this device, by default**: a [VoiceEffect] made by the microphone engine as
 /// the voice goes into the call (native/voicefx voicefx_effect), about a fiftieth of a second behind, free, and
 /// nothing leaves the device.
 ///

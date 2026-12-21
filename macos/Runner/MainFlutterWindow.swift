@@ -6,8 +6,7 @@ import FlutterMacOS
 /// and a picture pasted with ⌘V.
 class MainFlutterWindow: NSWindow, NSDraggingDestination {
   /// The app's own top bar, with the three buttons folded down into it; false would put the Mac's own title bar back
-  /// (see awakeFromNib). The app draws the top of the window: its title strip (lib/desktop/ui/desk_title_bar.dart; Matt, 2026-11-19: "we can
-  /// roll a custom titlebar if we need to that's a bit thicker to fit the content").
+  /// (see awakeFromNib). The app draws the top of the window: its title strip (lib/desktop/ui/desk_title_bar.dart).
   static let ownTopBar = true
   private var desk: DeskChannels?
   /// Files dropped on the window (lib/files/file_platform.dart): taken only while a Files space is on the screen, which
@@ -15,9 +14,9 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
   private var drops: FlutterMethodChannel?
   private var dropTarget = false
 
-  /// Pasting a picture into a message field (Matt, 2026-11-20: "pasting a screenshot into the compose bar isn't adding
-  /// attachements"): the Edit menu's Paste holds ⌘V, and macOS gives a menu's key to the menu before the app sees it, so
-  /// the field's own picture paste (lib/ui/paste_images.dart) never ran and only words came in. This looks at ⌘V first:
+  /// Pasting a picture into a message field: the Edit menu's Paste holds ⌘V, and macOS gives a menu's key to the menu
+  /// before the app sees it, so the field's own picture paste (lib/ui/paste_images.dart) never ran and only words
+  /// came in. This looks at ⌘V first:
   /// while a message field says it has the cursor ([pasteTarget]) and the clipboard holds a picture, the picture goes to
   /// that field and the key goes no further; otherwise the key goes on to the menu as ever.
   private var paste: FlutterMethodChannel?
@@ -40,13 +39,10 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     self.minSize = fullMin
     self.title = "Uplink"
     // The window draws edge to edge: no title strip of the Mac's own above the app. Each page's header is the top
-    // bar, in the theme's colours, with the three buttons folded down into it and the window dragged by it (Matt,
-    // 2026-11-17: "move the toolbar top bar into our own topbar component so it can match themes on mac make it fold
-    // the traffic lights down and shift over the chat list on the sidebar and make the top bars draggable areas").
+    // bar, in the theme's colours, with the three buttons folded down into it and the window dragged by it.
     // The app says how tall its header is and whether its look is dark (lib/desktop/window_chrome.dart).
-    // With ownTopBar off, the Mac's own title bar is back, above the app, with the three buttons where the Mac puts them (Matt,
-    // 2026-11-17: "let's bring back the native top bar and remove the thing where we have the traffic lights pushed
-    // down until I work on the UI a bit more"): black, as before the app's own top bar (lib/ui/window_chrome.dart
+    // With ownTopBar off, the Mac's own title bar is back, above the app, with the three buttons where the Mac puts
+    // them: black, as before the app's own top bar (lib/ui/window_chrome.dart
     // MacChrome.own says the same to the app).
     if MainFlutterWindow.ownTopBar {
       self.styleMask.insert(.fullSizeContentView)
@@ -59,9 +55,8 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     self.isMovableByWindowBackground = false
     // Uplink's dark page (ink.css's graphite `--app-gray-1`) until the app draws over it.
     self.backgroundColor = NSColor(srgbRed: 0x14 / 255.0, green: 0x14 / 255.0, blue: 0x14 / 255.0, alpha: 1)
-    // The launch splash first (lib/desktop/ui/launch_splash.dart; Matt, 2026-11-20: "add a checking for updates splash
-    // window that shows before the app launches and load the app on this screen too similar to how discord does on
-    // launch"): a small window of its own while it looks for an update and the app loads; "splash" false from the app
+    // The launch splash first (lib/desktop/ui/launch_splash.dart): a small window of its own while it looks for an
+    // update and the app loads; "splash" false from the app
     // gives the window its size back.
     enterSplash()
     chrome = FlutterMethodChannel(name: "ghost_desktop/window", binaryMessenger: flutterViewController.engine.binaryMessenger)
@@ -92,8 +87,8 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
         if (call.arguments as? Bool) == false { self.leaveSplash() }
         result(nil)
       case "compact":
-        // Signing up or in (lib/desktop/window_size.dart; Matt, 2026-11-20: "make the sign up / sign in window
-        // smaller"): a small window of its own, as Discord's sign-in is; false gives the window its own size back.
+        // Signing up or in (lib/desktop/window_size.dart): a small window of its own, as Discord's sign-in is; false
+        // gives the window its own size back.
         if (call.arguments as? Bool) == true { self.enterCompact() } else { self.leaveSplash() }
         result(nil)
       case "orbitCompact":

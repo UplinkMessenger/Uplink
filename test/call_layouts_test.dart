@@ -1,6 +1,4 @@
-// How a call's people are laid out where there are a great many (lib/ui/call_layouts.dart; Matt, 2026-12-04: "keep the
-// call controls the same but make the background black on it and come up with a few alternate versions for calls that
-// automaticlaly fits a lot of users").
+// How a call's people are laid out where there are a great many (lib/ui/call_layouts.dart).
 //
 // The arithmetic first, for 1 to 60 people in rooms from a wide window's to one too small for anything: nothing
 // spills, nobody is dropped without a count that says so, and nothing is drawn under its least size. Then the pages
@@ -88,7 +86,7 @@ void main() {
       expect(fitCallGrid(const Size(60, 40), 7), (cols: 0, rows: 0, tile: Size.zero, shown: 0, more: 7));
     });
 
-    // GMFB-71 (Matt: "Videos are still rectangular on mobile and don't show the whole camera resolution"): a phone's
+    // GMFB-71: a phone's
     // tile is the shape of the picture in it.
     test('a phone\'s tile of a picture: the picture\'s own shape, as large as its place holds, or none where that is too small to be a tile', () {
       const shapes = [9 / 16, 3 / 4, 1.0, 4 / 3, 16 / 9];
@@ -1003,7 +1001,7 @@ void main() {
     await away(tester);
   });
 
-  // GMFB-71 (Matt: "Videos are still rectangular on mobile and don't show the whole camera resolution"): what the
+  // GMFB-71: what the
   // list's video tiles do on a phone, the layouts' tiles do too.
   testWidgets('on a phone a tile is the shape of the picture in it, all of it shown; on a computer it is as the grid has it', (tester) async {
     final h = await SpaceHarness.load(tester);

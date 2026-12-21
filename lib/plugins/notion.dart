@@ -1,6 +1,5 @@
 /// Notion: a link to a Notion page or board written in a circle's space is drawn under its message as what it links
-/// to (Matt, 2026-11-25: "add a notion integration to ghost messaging through a plugin that allows sharing notion
-/// boards and stuff with auto expansions in circles and only requires the circle to have the plugin configured").
+/// to.
 /// The reading is lib/notion/notion.dart's and the card is lib/ui/notion_card.dart; this is the plugin a circle turns
 /// on, and where the circle's token is kept and read.
 ///
@@ -18,7 +17,7 @@ import 'dart:typed_data' show BytesBuilder;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../notion/notion.dart';
 import '../platform_info.dart';

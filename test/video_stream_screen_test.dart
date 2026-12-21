@@ -46,8 +46,8 @@ class FakeStream extends ChangeNotifier implements StreamedMedia {
   void close() => closed = true;
 }
 
-/// The player over a streamed file (lib/ui/video_screen.dart; Matt, 2026-11-18: "would it be possible to setup
-/// streaming and buffering of the file?"): it plays from the stream's address, waits a while and no longer (MKVs had
+/// The player over a streamed file (lib/ui/video_screen.dart): it plays from the stream's address, waits a while and
+/// no longer (MKVs had
 /// "load forever in the app"), says why it can't, and gets the whole file with its progress for another app.
 void main() {
   setUp(() {

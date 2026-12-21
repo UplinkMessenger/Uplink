@@ -16,8 +16,7 @@ import 'package:ghost_messaging/ui/vpn_pill.dart' show VpnPill;
 
 import 'support/space_call_harness.dart';
 
-/// The Mac window's own title strip (Matt, 2026-11-19: "I want the top bar where we drag like the window titlebar to
-/// house these buttons we can roll a custom titlebar if we need to that's a bit thicker to fit the content"): across
+/// The Mac window's own title strip: across
 /// the top, a little taller than the Mac's, Share feedback at its right opening the form on the app's navigator under it.
 const _words = ['abandon', 'ability', 'able', 'about', 'above', 'absent', 'absorb', 'abstract', 'absurd', 'abuse', 'access', 'accident'];
 
@@ -46,8 +45,7 @@ void main() {
     expect(tester.getRect(find.byKey(const ValueKey('strip-extra'))).right, lessThan(button.left), reason: 'more buttons before it');
     expect(find.text('Uplink'), findsOneWidget);
 
-    // Under a video at full screen there is none of it (Matt, 2026-11-25: "fullscreen videos still incorrectly show
-    // the titlebar of the app"), and the page under it has the whole window; after, it is back.
+    // Under a video at full screen there is none of it, and the page under it has the whole window; after, it is back.
     MacChrome.covered.value = true;
     addTearDown(() => MacChrome.covered.value = false);
     await tester.pump();
@@ -57,9 +55,8 @@ void main() {
     await tester.pump();
     expect(tester.getRect(find.byKey(const ValueKey('desk-title-bar'))).height, DeskTitleBar.height);
 
-    // While signing up or in, or linking a phone, fills the window, the strip holds the title alone (Matt,
-    // 2026-12-10: "Don't show the titlebar stardust, share feedback or other controls on the sign up / onboarding
-    // flow"): still there to drag the window by, with none of the app's buttons; after, they are back.
+    // While signing up or in, or linking a phone, fills the window, the strip holds the title alone: still there to
+    // drag the window by, with none of the app's buttons; after, they are back.
     DeskTitleBar.setup.value = true;
     addTearDown(() => DeskTitleBar.setup.value = false);
     await tester.pump();
@@ -122,8 +119,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  // On Windows the strip is where Windows' title bar was (Matt, 2026-12-06: "Bring the titlebar Mac has over to the
-  // windows app ... ideally just shift windows buttons down over the titlebar"): the window's three buttons at its
+  // On Windows the strip is where Windows' title bar was: the window's three buttons at its
   // right end, full height, after the pills; Back at its start with no room left for the Mac's buttons; each button
   // asks the window (windows/runner/title_strip.cpp); maximise turns to restore, and goes while the window can't be.
   testWidgets('on Windows the strip ends with minimise, maximise and close, which ask the window', (tester) async {

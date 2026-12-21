@@ -10,7 +10,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// Removing someone from a circle (Matt, 2026-11-19: "add the ability to remove members from a circle as an admin"):
+/// Removing someone from a circle:
 /// the owner or an admin says so in the circle's signed manifest; the person's own app leaves it, and every member's
 /// app leaves them out of its spaces.
 class _Hub {
@@ -115,7 +115,6 @@ void main() {
     expect(mine.bySeed(c.seed)!.manifest.removed, {admin.id});
   });
 
-  // Matt, 2026-11-20: "I can't seem to kick users or ban them from circles, please add that functionality".
   test('a kick puts someone out now, and they may come back; a ban keeps them out until unbanned', () async {
     final hub = _Hub();
     final owner = NetKeys.generate(), sam = NetKeys.generate();

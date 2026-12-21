@@ -8,9 +8,7 @@ import 'package:ghost_messaging/wallet/wallet.dart';
 
 import 'support/wallet_harness.dart';
 
-/// USDC on Monad (Matt, 2026-11-28: "Make sure we support USDC on Ethereum and Monad USDC with clear distinctions about
-/// how to deposit each so we dont get confused"; 2026-12-10: "Remove Ethereum from the app since we're operating on
-/// monad, it will just confuse users so just support Monad, USDC monad and Stardust"): one USDC, named with its network
+/// USDC on Monad: one USDC, named with its network
 /// wherever it is said, sent as a call to its own contract, and known by its own Transfer event.
 void main() {
   group('USDC on Monad', () {

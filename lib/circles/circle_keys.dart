@@ -62,15 +62,15 @@ class CircleKeys {
 
   /// Whether this device makes a circle a new key when someone is put out of it ([Circles.rotateKey]). Off: while
   /// builds from before [enabled] are about, a new key would lock them out of the circle at its first removal, and
-  /// that can't be undone for a circle. On since 0.13.13 (GMFB-26 step 3; Matt, 2026-12-04: "switch on next
-  /// release"): a build from before [enabled] came on (2026-11-26) is locked out of a circle at its first removal.
+  /// that can't be undone for a circle. On since 0.13.13 (GMFB-26 step 3): a build from before [enabled] came on
+  /// (2026-11-26) is locked out of a circle at its first removal.
   static bool makes = true;
 
   /// Whether this device, as a circle's owner or an admin, makes the circle a new key when its newest is
   /// [renewEveryFor] old and something has been said under it since ([renewDue], [Circles.lookRenewKeys]; Matt,
   /// 2026-12-05, of "Keys heal after a device is broken into": "Yes, B5 next"). With it, a copy of a member's device
   /// reads what is said in the circle only until the next new key after its inbox was made anew ([renewInbox]), at
-  /// most a week or so, where until now it read until someone was put out. On since 2026-12-06 (Matt: "Turn on B5");
+  /// most a week or so, where until now it read until someone was put out. On since 2026-12-06;
   /// built off and staged as [makes] was, since the first new key a circle has locks out of it every build from before
   /// [enabled] (2026-11-26), and with this every circle where anything is said gets one within a week.
   static bool renews = true;
@@ -82,7 +82,7 @@ class CircleKeys {
   /// with this opens entries either way, under any key of the circle it holds, old ones too, so files from before
   /// stay readable. Built off and staged as [makes] was, since builds from before this (before 0.13.23) can't open an
   /// entry under an epoch's key and so don't see files added to a circle's Files space after its first key. On since
-  /// 2026-12-06 (Matt: "Turn them on").
+  /// 2026-12-06.
   static bool files = true;
 
   final FsStore _secrets;

@@ -1,4 +1,4 @@
-/// Keeps a network's helper running (the second audit of the bridges, 2026-12-12; Matt: "fixed in the app"): a helper
+/// Keeps a network's helper running (the second audit of the bridges, 2026-12-12): a helper
 /// that ended stayed ended until Uplink was started again, its network quiet and still shown as signed in.
 library;
 

@@ -5,9 +5,8 @@ import 'package:ghost_messaging/ui/circles/alpha_invite.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart' show appVersion;
 import 'package:ghost_messaging/ui/whats_new.dart' show changelogSeenKey;
 
-/// The app no longer opens on the page that asks to be the phone's texting app (Matt, 2026-11-29: "i don't want to
-/// show the text messaging section in the onboarding"): a phone that can't send texts is marked as having passed them
-/// by, and as a new install is, so its username comes next.
+/// The app no longer opens on the page that asks to be the phone's texting app: a phone that can't send texts is
+/// marked as having passed them by, and as a new install is, so its username comes next.
 void main() {
   test('a new phone passes texts by and is marked as a new install: its username next, the alpha invite due, no old notes', () {
     final app = AppState();
@@ -30,7 +29,7 @@ void main() {
     expect(app.choice(changelogSeenKey, ''), '0.12.60');
   });
 
-  // Matt, 2026-12-12: "ship it with no walkthrough we don't need a walkthrough at all": what lib/main.dart asks as the
+  // What lib/main.dart asks as the
   // app starts (appOpens, then usernameDue) decides between the username page and the app, with nothing before them.
   test('a new install that can\'t send texts opens at once, at its username, marked as new', () {
     final app = AppState();

@@ -1,4 +1,4 @@
-import '../chat_map_data.dart';
+import '../topics/chat_map_data.dart';
 import '../vault/host.dart' show vaultPlugin;
 import '../vault/vault_screen.dart' show openVault;
 import '../composer_handoff.dart';
@@ -6,7 +6,7 @@ import '../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, Cir
 import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async';
 import 'dart:math' as math;
-import 'command_palette.dart' show ChatSearch;
+import 'command_palette/command_palette.dart' show ChatSearch;
 import '../app_seen.dart';
 
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -26,10 +26,7 @@ import '../circles/claude.dart' show AssistantCircle;
 import 'claude_ui.dart' show ClaudeFace, ClaudeTag, assistantColor;
 import 'link_cards.dart';
 import '../notion/notion.dart' show NotionLink;
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../kit/semantic_colors.dart';
 import '../voice/channels.dart';
 import '../voice/hangout.dart';
@@ -110,7 +107,7 @@ import '../me/me.dart' show Me;
 import '../friends/buddies.dart' show Buddies;
 import '../me/pictures.dart';
 import 'cosmetics_ui.dart' show DressedFace;
-import 'name_tags.dart' show NameTag, nameplateStyle;
+import 'name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import 'message_hover_bar.dart';
 import 'mention_field.dart';
 import 'poll_card.dart';
@@ -129,9 +126,7 @@ import '../stardust/tips.dart';
 import '../store_build.dart';
 import 'tips_ui.dart';
 
-/// A hangout: its chat, who is in it, and its call (Matt, 2026-11-15: "add a chat to hangouts so the whole group can
-/// send messages to the hangout as well as voice and video"; roles: "Implement a permissions system similar to
-/// discord for hangouts ... make default roles such as admin, moderator, member").
+/// A hangout: its chat, who is in it, and its call.
 ///
 /// Out of the call it is the chat, with who is here and a way into voice at its top. In the call, a toggle chooses the
 /// people or the chat, with the call's dock over either. The shield opens its roles (RolesScreen).
@@ -140,9 +135,7 @@ class HangoutScreen extends StatefulWidget implements UsagePage {
   final String? showMessage;
   final VoiceChannel channel;
 
-  /// Opened in the list's place, under the pill: the chat's composer and the call's dock leave it room (Matt,
-  /// 2026-11-15: "When opening a hangout the left side should show the chat with some space below reserved for the
-  /// navbar controls").
+  /// Opened in the list's place, under the pill: the chat's composer and the call's dock leave it room.
   final bool inSidebar;
 
   /// Leaves the page where it is not a pushed route (the Voice tab showing it): back to the list.
@@ -157,8 +150,7 @@ class HangoutScreen extends StatefulWidget implements UsagePage {
 }
 
 /// A space's chat before its room can be opened (the relay server not reached yet): its messages in bones, and a line
-/// over them saying what is being reached, an arc turning beside it (Matt, 2026-11-24: "show better loading states
-/// with skeletal loaders and a connecting banner so it doesn't just seem like the app is frozen"). It was a title and
+/// over them saying what is being reached, an arc turning beside it. It was a title and
 /// a sentence in the middle of an empty page, which looked the same whether the app was at work or stuck.
 class _NoRoomYet extends StatelessWidget {
   const _NoRoomYet({required this.channel, this.bottom = 0});
@@ -228,11 +220,10 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
     // Where no shell draws the call: it opens as its page (lib/ui/space_designs).
     if (openSpaceCall(context)) return;
     // An open space stays where it was opened, its floor in this page with the call's controls over its foot: the
-    // list beside it (a circle's spaces) is left as it is (Matt, 2026-11-23: "don't transform the server sidebar when
-    // we enter to show the lists").
+    // list beside it (a circle's spaces) is left as it is.
     if (widget.channel.kind == SpaceKind.open) return;
     // Beside the list a circle's space stays where it is, this page turning into the call over its chat (SpaceSplit),
-    // the circle's list beside it as it was (Matt, 2026-11-23). A space of one's own goes to the Voice page, which
+    // the circle's list beside it as it was. A space of one's own goes to the Voice page, which
     // draws this same page for the call.
     if (AppShell.wideOf(context) && widget.channel.circle == null) AppShell.maybeOf(context)?.go('voice');
   }
@@ -254,9 +245,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
       );
 
   /// The space's header, as a conversation's is (lib/ui/thread.dart): its kind's mark where a face goes, its name, and
-  /// under it its description (Matt, 2026-11-17: "make the text header for spaces show the icon and the name and an
-  /// area for a description of the channel so the header space taken up matches the space taken up on other areas like
-  /// dms and telegram chats"). It sits in GhostPage's own bar, so it is the same height as theirs. Pressed, it opens the
+  /// under it its description. It sits in GhostPage's own bar, so it is the same height as theirs. Pressed, it opens the
   /// description for the owner and admins, and does nothing for anyone else.
   GhostPage _page(HangoutRoom? room, {required Widget body, List<Widget> actions = const []}) {
     final t = context.tokens;
@@ -356,9 +345,8 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
         final inviteInMenu = t.spaceTree && room != null && !room.outOfBlend;
         final besideCircle = (wide || inviteInMenu) && widget.channel.circle != null;
         final actions = [
-          // Members: in a circle's space where the shield for its settings was (Matt, 2026-11-20: "remove the shield icon for
-          // the quick space settings, instead show a members icon there and list the memebers in a given space within the
-          // circle"), the circle's settings having the space's own; outside a circle beside the shield as before.
+          // Members: in a circle's space where the shield for its settings was, the circle's settings having the
+          // space's own; outside a circle beside the shield as before.
           if (room != null && widget.channel.circle == null) _membersButton(context, room),
           if ((room == null || room.can(Perm.invite)) && _circleInvites(widget.channel) && !besideCircle) IconTap(icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, widget.channel)),
           // An SMS space: who is in it by text (lib/ui/sms_space_ui.dart).
@@ -376,8 +364,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
           );
         }
         // In a call on a phone the chat is a tab: while it is shown the call's controls are not, and the composer stands at
-        // the foot as every conversation's does (Matt, 2026-11-15: "when we switch to chat please don't show the call
-        // controls just make it appear like the bottom of all the compose windows look").
+        // the foot as every conversation's does.
         final bottom = pill + (s != null && (wide || _tab != 'chat') ? NavPill.clearance(t) : 0);
         // Before the relay is reached there is no room yet: say so, rather than a bare title over nothing.
         final circle = Circles.instance.circleOf(widget.channel);
@@ -472,10 +459,8 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
           );
         }
         // In the call beside the list (a computer, a wide phone): this page, in the pane, is the call on top and the
-        // space's chat under it, the list beside it left as it is (Matt, 2026-11-23: "a 66% top view with the third
-        // screenshot content at the top and the chat and compose bar at the bottom leaving the sidebar unchanged so
-        // you can still quickly navigate the circle"). The call's page draws the call: its own header, its people and
-        // its buttons, with no Chat panel of its own.
+        // space's chat under it, the list beside it left as it is. The call's page draws the call: its own header,
+        // its people and its buttons, with no Chat panel of its own.
         if (wide && !open) {
           final callPage = SpaceCallPage(key: ValueKey('split-call-${s.channel.room}'), inline: true, chatBelow: true);
           if ((CallRecorder.supported && CallPlugins.recordingEnabled(s.channel)) || s.recording != null || CallRecorder.instance.finishing) {
@@ -495,8 +480,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
             room,
             actions: actions,
             body: Stack(children: [
-              // The call's buttons at the floor's left foot and the chat's box at its right, on one line (Matt,
-              // 2026-11-23: "left justify the call controls and right justify the compose input").
+              // The call's buttons at the floor's left foot and the chat's box at its right, on one line.
               OpenSpaceFloor(session: s, bottomInset: dockAt + NavPill.clearance(t), sayBeside: dockAt),
               PositionedDirectional(start: t.space(3), bottom: dockAt, child: CallDock(session: s)),
             ]),
@@ -521,8 +505,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
 }
 
 /// A hangout's call beside the list on a wide screen: its chat, and once anyone turns on video, the videos in the top
-/// half and the chat in the bottom (Matt, 2026-11-15: "when a video starts split the right side 50/50 showing the
-/// videos above the chat"). The people and the dock are in the list's place (HangoutScreen).
+/// half and the chat in the bottom. The people and the dock are in the list's place (HangoutScreen).
 class HangoutStage extends StatefulWidget {
   const HangoutStage({super.key, required this.channel});
   final VoiceChannel channel;
@@ -565,8 +548,7 @@ class _HangoutStageState extends State<HangoutStage> with HoldsSpace<HangoutStag
           ],
           body: open
               ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  // The list beside it is the circle's own, untouched (Matt, 2026-11-23: "don't take over the sidebar
-                  // leave it the standard sidebar for the circle"), so the call's buttons stand on the floor here too.
+                  // The list beside it is the circle's own, untouched, so the call's buttons stand on the floor here too.
                   Expanded(
                     flex: 3,
                     child: Stack(children: [
@@ -595,8 +577,7 @@ class _HangoutStageState extends State<HangoutStage> with HoldsSpace<HangoutStag
 }
 
 /// A space's call in a computer's pane, beside the list: the call on top, two thirds of the pane, and the space's chat
-/// under it with its composer (Matt, 2026-11-23: "a 66% top view with the third screenshot content at the top and the
-/// chat and compose bar at the bottom"). The line between them is dragged up or down, and where it was left is kept
+/// under it with its composer. The line between them is dragged up or down, and where it was left is kept
 /// with the device's choices; a double click puts it back at two thirds. However short the window, the chat keeps room
 /// for its composer and a few lines.
 class SpaceSplit extends StatefulWidget {
@@ -608,13 +589,12 @@ class SpaceSplit extends StatefulWidget {
   static const pref = 'space_split_call';
 
   /// Whether the chat under the call is shown, under this name in the device's choices: on unless it was put away with
-  /// the Chat button beside Leave (Matt, 2026-11-24: "add a button next to the leave button for hiding and showing the
-  /// chat"). Put away, the call has the whole pane, and stays so for every space until the button brings it back.
+  /// the Chat button beside Leave. Put away, the call has the whole pane, and stays so for every space until the
+  /// button brings it back.
   static const chatPref = 'space_split_chat';
   ///
-  /// The button is Share screen now (Matt, 2026-11-25: "replace the who hide chat button with a share screen
-  /// button"), so nothing puts the chat away any more and it is always shown: a device that had it put away gets it
-  /// back, and the choice it kept is no longer read.
+  /// The button is Share screen now, so nothing puts the chat away any more and it is always shown: a device that had
+  /// it put away gets it back, and the choice it kept is no longer read.
   static bool chatShown(AppState? app) => true;
 
   /// Two thirds, as Matt asked.
@@ -685,9 +665,7 @@ class _SpaceSplitState extends State<SpaceSplit> {
   }
 }
 
-/// Who is in a space's call, seen from outside it on a phone: each face and name. Tapping them joins the call (Matt,
-/// 2026-11-17: "remove the join voice and video chat button ... just make tapping on the list of people join the call
-/// automatically").
+/// Who is in a space's call, seen from outside it on a phone: each face and name. Tapping them joins the call.
 class _WhoIsTalking extends StatelessWidget {
   const _WhoIsTalking({required this.ids, required this.nameOf, required this.onJoin, this.busy = false});
   final List<String> ids;
@@ -800,8 +778,8 @@ class _HangoutChatState extends State<HangoutChat> {
   /// which a thread's replies are written in too.
   final _composer = GlobalKey<SpaceComposerState>();
 
-  /// Where this space's chat was left, and its list's controller, which starts there (lib/ui/jump_to_latest.dart; Matt,
-  /// 2026-11-17: "remember the scroll position when switching between chats"). The page can stay as the room changes
+  /// Where this space's chat was left, and its list's controller, which starts there (lib/ui/jump_to_latest.dart).
+  /// The page can stay as the room changes
   /// (didUpdateWidget): the arrow then keeps the old room's spot and puts the list at the new one's, and a list made
   /// afresh for the new room (after its "No messages yet") starts at the new room's spot, since the controller asks
   /// which room it is each time a list takes it up.
@@ -842,9 +820,9 @@ class _HangoutChatState extends State<HangoutChat> {
   /// A thread of this room in the shell's aside, by the message it hangs from.
   String _asideId(String root) => spaceThreadAsideId(widget.room, root);
 
-  /// Opens [m]'s thread (lib/ui/thread_aside.dart): in the aside at the window's end in a wide window (Matt,
-  /// 2026-12-02: "make threads have an aside when clicking on them to view them"), in a panel beside the chat where
-  /// there is no shell to hold one, as its page on a phone. [write]: asked for to reply in, so its box has the keys.
+  /// Opens [m]'s thread (lib/ui/thread_aside.dart): in the aside at the window's end in a wide window, in a panel
+  /// beside the chat where there is no shell to hold one, as its page on a phone. [write]: asked for to reply in, so
+  /// its box has the keys.
   void _openThread(HangoutMessage m, {bool write = false}) {
     final room = widget.room;
     switch (threadPlaceOf(context)) {
@@ -1092,13 +1070,11 @@ class _HangoutChatState extends State<HangoutChat> {
   }
 
   /// A mention pressed in a message: who it is, with a way to mention them back and the space's members.
-  /// Their profile card (Matt, 2026-11-19: "when clicking on a @mention anywhere ... show this profile popup with actions
-  /// available for the user in context of where it's placed"): here, mention them back and the space's members too.
+  /// Their profile card: here, mention them back and the space's members too.
   void _mentionPressed(Mention m) => _openPerson(m.id);
 
-  /// [id]'s profile card, from their mention, their face or their name in a message (Matt, 2026-11-19: "Clicking on a
-  /// users profile picture or name should open the profile drawer as well"): here, mention them back and the space's
-  /// members too.
+  /// [id]'s profile card, from their mention, their face or their name in a message: here, mention them back and the
+  /// space's members too.
   void _openPerson(String id) {
     final room = widget.room;
     showProfile(
@@ -1143,8 +1119,7 @@ class _HangoutChatState extends State<HangoutChat> {
   }
 
   /// Who "People Here" lists: you first, then the others. In a space with a call it is who is in the call, and nobody
-  /// who only has the space open (Matt, 2026-11-27: "the 'people here' reports people not in voice chat actively": it
-  /// said 3 under a header that said "2 in voice"); in a texting or Files space, which has no call, and in a browser,
+  /// who only has the space open; in a texting or Files space, which has no call, and in a browser,
   /// which has none yet, it is who has the space open.
   List<({String id, String name, bool voice, bool me})> _people(HangoutRoom room) {
     final v = Voice.instance;
@@ -1163,7 +1138,7 @@ class _HangoutChatState extends State<HangoutChat> {
     ];
   }
 
-  /// The space as Dial-Up's chat room (Matt, 2026-11-16: "base one of them heavily on the old AOL chatrooms"): one
+  /// The space as Dial-Up's chat room: one
   /// transcript of "Name: words" lines with Host saying who came and went, and "People Here" with who is in it. On a
   /// wide window the people stand beside the transcript, one name to a row, a speaker by each one in voice, filled
   /// while they talk; on a phone they are a strip over it that opens out.
@@ -1267,7 +1242,7 @@ class _HangoutChatState extends State<HangoutChat> {
                 // Their name opens their profile card.
                 onNameTap: () => _openPerson(m.from),
                 translation: shown,
-                // What went with it under the words, square, as the era's lines carry pictures (Matt, 2026-11-18).
+                // What went with it under the words, square, as the era's lines carry pictures.
                 media: [
                   if (pluginCardOf(m, mine: mine) case final pc?) PluginChatCardView(card: pc.card, plugin: pc.plugin, maxWidth: 320, ground: c.paper, ink: c.ink),
                   if (m.poll != null) PollCard(room: room, message: m, maxWidth: 320),
@@ -1318,10 +1293,10 @@ class _HangoutChatState extends State<HangoutChat> {
         final circles = widget.circles ?? Circles.instance;
         final circle = circles.circleOf(room.channel);
         // A circle's welcome space starts with its welcome, and its system space has the circle's comings and goings
-        // among its messages (Matt, 2026-11-20; lib/circles/welcome.dart): newest first, as the list runs.
+        // among its messages (lib/circles/welcome.dart): newest first, as the list runs.
         final welcome = circle != null && circle.manifest.welcomeSpace == room.channel.seed;
         final system = circle != null && circle.manifest.systemSpace == room.channel.seed;
-        // Its greeting space has a line for each newcomer, asking whoever reads it to say hello (Matt, 2026-11-29).
+        // Its greeting space has a line for each newcomer, asking whoever reads it to say hello.
         final greet = circle != null && circle.manifest.greetSpace == room.channel.seed;
         // A thread's replies are in its page, not here (GMFB-36).
         final going = room.outgoing.reversed.where((o) => o.thread == null).toList();
@@ -1382,9 +1357,7 @@ class _HangoutChatState extends State<HangoutChat> {
                   ))
                 : rows.isEmpty && going.isEmpty
                 ? MenuTarget(open: backgroundMenu, child: Center(child: Text('No messages yet', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))))
-                // The down arrow over the list's foot, back to the newest message (Matt, 2026-11-17: "add a down arrow
-                // that pops up when we enter a chat and we're not scrolled to the bottom or after we scroll up a certain
-                // amount").
+                // The down arrow over the list's foot, back to the newest message.
                 : JumpToLatest(
                   controller: _scroll,
                   chat: _spot,
@@ -1519,12 +1492,10 @@ class _HangoutChatState extends State<HangoutChat> {
           ),
           _DialupFoot(
             child: Padding(
-              // Laid out as every other conversation's foot is (Matt, 2026-11-15: "Use the same compose input on spaces
-              // that we use for the rest of the app ... just make it appear like the bottom of all the compose windows look").
+              // Laid out as every other conversation's foot is.
               // The screen's foot always, as a conversation of texts leaves it, and the call's dock on top where there is one.
-              // Over the keyboard while it is up, as a conversation's foot is in GhostPage's footer (Matt, 2026-11-18: "when
-              // typing in a space the chat and chatbar don't slide up above the keyboard"): the list above, being the rest
-              // of the column, shrinks to make room and keeps its newest messages in view.
+              // Over the keyboard while it is up, as a conversation's foot is in GhostPage's footer: the list above,
+              // being the rest of the column, shrinks to make room and keeps its newest messages in view.
               padding: composerFootPadding(t, bottom: MediaQuery.viewInsetsOf(context).bottom > 0 ? MediaQuery.viewInsetsOf(context).bottom : widget.bottom + MediaQuery.paddingOf(context).bottom),
               // The box is its own to draw (it follows the room's shape): a message that comes is nothing of it.
               child: DrawnFor(
@@ -1841,14 +1812,13 @@ class _Speaker extends CustomPainter {
 }
 
 
-/// The facts a plugin that shows a message's words otherwise is asked by (the Translate plugin; Matt, 2026-11-17: "add
-/// a translate plugin which can automatically translate texts when detected from another language"): none for your own.
+/// The facts a plugin that shows a message's words otherwise is asked by (the Translate plugin): none for your own.
 MessageFacts? spaceFacts(HangoutMessage m, {required bool mine}) =>
     mine || m.text.trim().isEmpty ? null : MessageFacts(thread: -1, senders: [m.from], text: m.text, contact: false, outgoing: false, date: DateTime.fromMillisecondsSinceEpoch(m.at), id: 'space:${m.id}', network: 'space');
 
 /// One message of [room] as a channel's line, for a thread's view (lib/ui/space_thread.dart): drawn as the chat
 /// draws it (its files, sticker, poll, reactions, mentions and edit mark), so a reply in a thread is everything it
-/// would be in the chat (Matt, 2026-12-02: "look into bettering threads in the app"). The thread's view drew only a
+/// would be in the chat. The thread's view drew only a
 /// message's words. [onDelete] and [onEdit] where the view offers them; a face or a mention pressed opens their card.
 class SpaceLine extends StatelessWidget {
   const SpaceLine({super.key, required this.room, required this.message, this.first = true, this.onDelete, this.onEdit});
@@ -1891,7 +1861,7 @@ class _SpaceRun extends StatelessWidget {
   final List<Widget> head;
   final Widget child;
 
-  // A little larger than it was at 1.75rem (Matt, 2026-12-03: "bump the size of profile pictures a bit in spaces").
+  // A little larger than it was at 1.75rem.
   static double faceSize(Tokens t) => t.lenOf('2rem');
 
   /// Where a bubble starts, past the face beside it: none beside your own.
@@ -1963,8 +1933,7 @@ class _Message extends StatelessWidget {
   /// in a thread carries for a build that knows no threads, is left out, the message being at the view's top.
   final bool inThread;
 
-  /// Drawn as Slack and Discord draw a channel (Matt, 2026-11-18: "Id like the chats in circles to be more like discord
-  /// or slack and keep the bubbles for dms and small groups"): everyone on the left, yourself too, a run's first message
+  /// Drawn as Slack and Discord draw a channel: everyone on the left, yourself too, a run's first message
   /// with the face, the name and the time over it, the words on the page with no bubble.
   final bool flat;
 
@@ -2034,9 +2003,8 @@ class _Message extends StatelessWidget {
     final mine = m.from == room.me;
     final name = m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name;
     final faceGap = _SpaceRun.faceGap(t, mine: mine);
-    // Pressed and held: copy it, or delete it at once with a puff (Matt, 2026-11-15: "Don't ask for confirmation when
-    // deleting a message and show a poof animation when one is deleted").
-    // Reactions (Matt, 2026-11-20: "add reactions after done to spaces and circles"): the row over the menu, as in a
+    // Pressed and held: copy it, or delete it at once with a puff.
+    // Reactions: the row over the menu, as in a
     // conversation of texts; in a read-only space too, where only posting is the admins'.
     final reacted = room.reactionsOn(m);
     void react(String emoji) {
@@ -2102,8 +2070,7 @@ class _Message extends StatelessWidget {
               ]),
       ),
     );
-    // A sticker on the page with no bubble; files over the words, the words' bubble only where there are any (Matt,
-    // 2026-11-18: "I also want full support for uploading attachements gifs stickers etc like we support in other chats").
+    // A sticker on the page with no bubble; files over the words, the words' bubble only where there are any.
     final Widget body;
     final plugin = pluginCardOf(m, mine: mine);
     if (plugin != null) {
@@ -2137,8 +2104,7 @@ class _Message extends StatelessWidget {
           ? words
           : Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [if (said) words, ...notion, ...cards]);
     }
-    // As pills under the bubble, as Discord and Slack show them (Matt, 2026-12-03: "emoji reactions when not in DMs to
-    // be back in pill shape"; lib/ui/reaction_stickers.dart's ReactionChips).
+    // As pills under the bubble, as Discord and Slack show them (lib/ui/reaction_stickers.dart's ReactionChips).
     // The bar a computer's mouse brings up goes by the bubble (lib/ui/message_hover_bar.dart).
     final anchored = MessageHoverAnchor(mine: mine, child: body);
     final tipped = _tipBadge(context, m);
@@ -2162,7 +2128,7 @@ class _Message extends StatelessWidget {
         face: (size) => _assistant ? ClaudeFace(size: size, assistant: _author!) : _toPerson(context, ChatFace(room: room, id: m.from, name: name, size: size)),
         head: [
           // The name over a run's first bubble in its role's colour (the app's primary colour where the role has none),
-          // by their role's colour alone (Matt, 2026-11-18: "Remove the crown icon just use role colors").
+          // by their role's colour alone.
           if (first && !mine)
             Padding(
               // Room above and below a plate that draws past its box, so it keeps off the bubble (as lib/ui/flat_line.dart).
@@ -2170,8 +2136,7 @@ class _Message extends StatelessWidget {
                   ? EdgeInsetsDirectional.only(start: faceGap + t.space(3), bottom: 2)
                   : EdgeInsetsDirectional.only(start: faceGap + t.space(3), top: t.space(1), bottom: t.space(2)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                // On their nameplate where they wear one, as in the members list (Matt, 2026-12-02: "The plate should
-                // also show in spaces chats").
+                // On their nameplate where they wear one, as in the members list.
                 Flexible(
                   child: _toPerson(context, switch (_assistant ? '' : (room.wornBy(m.from).nameplate)) {
                     final plate when plate.isNotEmpty && nameplateStyle(plate) != null =>
@@ -2226,7 +2191,7 @@ extension on _Message {
         ink: ink,
         style: style,
         before: [if (mark != null) noteIconSpan(t, mark, style)],
-        // Changed by its writer since (Matt, 2026-11-20: "I'd like to be able to edit messages sent in circles").
+        // Changed by its writer since.
         after: [
           if (message.edited != null) editedMark(style, ink),
           if (shown != null) translationMark(shown, ink),
@@ -2255,8 +2220,7 @@ extension on _Message {
     final t = context.tokens;
     final m = message;
     final mine = m.from == room.me;
-    // Your own line is under the name the others read, in the name effect you wear, as theirs are in theirs (Matt,
-    // 2026-11-25: "the "you" should say my username and show my selected text effect"). It said You.
+    // Your own line is under the name the others read, in the name effect you wear, as theirs are in theirs. It said You.
     final own = room.name.isNotEmpty ? room.name : Me.instance.shownName;
     final name = mine ? (own.isEmpty ? 'You' : own) : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name);
     return FlatLine(
@@ -2354,8 +2318,7 @@ extension on _Message {
 }
 
 /// A role's name in a small pill: the owner's says Owner.
-/// The button in a space's header that opens its members in a drawer (Matt, 2026-11-17: "the member list should show
-/// up as a drawer like the add user, it should include a button to switch to add user at the top"). It had put the
+/// The button in a space's header that opens its members in a drawer. It had put the
 /// members in the chat's place, and the chat back.
 Widget _membersButton(BuildContext context, HangoutRoom room) {
   final t = context.tokens;
@@ -2438,8 +2401,7 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
 /// invited into.
 ///
 /// In a circle's space, inside the app's frame, Members is the circle's own aside at the window's end, as the dock's
-/// Members is: every Members button opens and closes the one list (Matt, 2026-11-29: "the members list and the members
-/// buttons are also not aligned they both open different UIs when they should toggle the aside").
+/// Members is: every Members button opens and closes the one list.
 Future<void> showSpaceMembers(BuildContext context, HangoutRoom room) {
   final circle = Circles.instance.circleOf(room.channel);
   final live = AppShellState.live;
@@ -2459,7 +2421,7 @@ Future<void> showSpaceMembers(BuildContext context, HangoutRoom room) {
 }
 
 /// Whether a circle's space lets this install invite people (its roles, then the space's own overrides: Deny, As the
-/// circle says or Allow; Matt, 2026-11-18: "tri toggles for permissions"). Always outside a circle.
+/// circle says or Allow). Always outside a circle.
 bool _circleInvites(VoiceChannel channel) => Circles.instance.allows(channel, CirclePerm.invite);
 
 /// Beside the name of someone who wrote from a website, in a space open to them (CircleSpace.web): the name is whatever
@@ -2483,7 +2445,7 @@ class _FromWebsite extends StatelessWidget {
 /// a role, and you; not the banned.
 ///
 /// [withCircle]: in a circle's space, its circle's members too, whether or not they have been in the space yet (its
-/// members list; Matt, 2026-11-20: "list the memebers in a given space within the circle").
+/// members list).
 Map<String, List<String>> spacePeopleByRole(HangoutRoom room, {bool withCircle = false}) {
   final r = room.roster;
   final people = <String>{r.ownerId, ...room.present.keys, ...r.assigned.keys, room.me, if (withCircle) ...spaceCircleMembers(room)}..remove('');
@@ -2495,7 +2457,7 @@ Map<String, List<String>> spacePeopleByRole(HangoutRoom room, {bool withCircle =
   return byRole;
 }
 
-/// A space's members (Matt, 2026-11-17: "add a button to switch the chat to a member list"; now in a drawer,
+/// A space's members (now in a drawer,
 /// showSpaceMembers), as a chat app's member list is: by role, highest first, each with their face, whether they are
 /// here now or in voice, and their role. Pressing someone you outrank changes their role, where you may.
 class SpaceMembers extends StatelessWidget {
@@ -2532,7 +2494,7 @@ class SpaceMembers extends StatelessWidget {
           for (final role in r.ranked)
             if ([for (final id in byRole[role.id] ?? const <String>[]) if (!r.isOwner(id)) id] case final ids when ids.isNotEmpty) (role.name, role, ids..sort(byOrder)),
         ];
-        // A blend's people by the circle each is in it from (Matt, 2026-11-29; lib/ui/circles/blend_ui.dart): whose they
+        // A blend's people by the circle each is in it from (lib/ui/circles/blend_ui.dart): whose they
         // are says more there than a role in a circle the reader may not be in.
         final sections = <(Widget, List<String>)>[
           if (room.channel.blend && Circles.instance.blends.blended(room.channel.seed))
@@ -2556,7 +2518,7 @@ class SpaceMembers extends StatelessWidget {
                   for (final id in ids)
                     SettingRow(
                       // Your face from your own name, as a circle's members list draws it; a little larger than the 30 it
-                      // was (Matt, 2026-12-03: "bump the size of profile pictures a bit in spaces").
+                      // was.
                       icon: Opacity(
                         opacity: order(id) == 2 ? 0.5 : 1,
                         // Their picture where they have one; in the call, the ring that says so round their initials.
@@ -2569,8 +2531,7 @@ class SpaceMembers extends StatelessWidget {
                       // In voice, and what they show the call (GMFB-66).
                       hint: Text(inVoice.contains(id) ? switch (Voice.instance.pictureOf(room.channel, id == room.me ? 'me' : id)) { (camera: _, screen: true) => 'In voice · sharing a screen', (camera: true, screen: _) => 'In voice · camera on', _ => 'In voice' } : (room.present.containsKey(id) ? 'Here now' : 'Away')),
                       labelColor: roleInk(t, r.roleOf(id)),
-                      // Their profile card (Matt, 2026-11-19: "Clicking on a users profile picture or name should open the profile
-                      // drawer as well"), with Change role where this device may.
+                      // Their profile card, with Change role where this device may.
                       pressIsMenu: true,
                       onPress: () => showProfile(context, ProfileSubject.ghost(id: id, name: _nameOf(room, id), room: room), more: [
                         if (room.canManage && r.outranks(room.me, id)) Choice('Change role', Lucide.shieldCheck, () => pickRole(context, room, id, _nameOf(room, id))),
@@ -2587,12 +2548,11 @@ class SpaceMembers extends StatelessWidget {
   }
 }
 
-/// Each part of a space's settings in a colour of its own, as Settings' sections are (Matt, 2026-11-17: "add colors to
-/// the spaces settings"): the rows' icons sit on a wash of it.
+/// Each part of a space's settings in a colour of its own, as Settings' sections are: the rows' icons sit on a wash
+/// of it.
 Widget _hued(String hue, Widget section) => GlacierScope(attrs: {'hue': hue}, child: section);
 
-/// A role in words, where a row asks which (Matt, 2026-11-17: "Don't show the badges for owner moderator etc, instead
-/// assign role colors like discord does"): its name in its colour (the crown that marked the owner went on 2026-11-18:
+/// A role in words, where a row asks which: its name in its colour (the crown that marked the owner went on 2026-11-18:
 /// "Remove the crown icon just use role colors for members and such").
 class RoleTag extends StatelessWidget {
   const RoleTag({super.key, required this.role, this.owner = false});
@@ -2608,9 +2568,9 @@ class RoleTag extends StatelessWidget {
   }
 }
 
-/// The colour [id]'s name is drawn in, in [room]'s chat (Matt, 2026-11-19: "users names are not updating in chat to
-/// reflect their role status"): in a circle's space, their highest role's in the circle, as the members list colours
-/// a name ([circleNameInk]); elsewhere, the space's own roles. The circle's roles had been ignored here: names kept the space's.
+/// The colour [id]'s name is drawn in, in [room]'s chat: in a circle's space, their highest role's in the circle, as
+/// the members list colours a name ([circleNameInk]); elsewhere, the space's own roles. The circle's roles had been
+/// ignored here: names kept the space's.
 Color? spaceNameInk(Tokens t, HangoutRoom room, String id) {
   final c = Circles.instance.circleOf(room.channel);
   if (c == null) return roleInk(t, room.roster.roleOf(id));
@@ -2753,7 +2713,7 @@ class RolesScreen extends StatelessWidget {
                   // Export (GMFB-36): the chat and its threads as a Markdown or JSON file, with its files if asked.
                   SettingRow(icon: AppIcon(Lucide.download, size: 18), label: 'Export chat', hint: const Tr('Every message here, threads too, as Markdown or JSON, with its files if you like.'), onPress: () => exportSpace(context, room)),
                   SettingRow(icon: AppIcon(Lucide.users, size: 18), label: 'Owner', value: Text(r.isOwner(room.me) ? 'You' : (r.hasOwner ? _nameOf(room, r.ownerId) : 'None'))),
-                  // What the space is for, under its name in the header; the owner and admins write it (Matt, 2026-11-17).
+                  // What the space is for, under its name in the header; the owner and admins write it.
                   SettingRow(
                     icon: AppIcon(Lucide.fileText, size: 18),
                     label: 'Description',
@@ -2956,8 +2916,8 @@ class _RoleScreenState extends State<RoleScreen> {
                     ]),
                   ),
                 ]),
-              // The colour its people's names are drawn in, as a Discord role's (Matt, 2026-11-17: "assign role colors like
-              // discord does"): any role's, the admins' too, by whoever manages the space.
+              // The colour its people's names are drawn in, as a Discord role's: any role's, the admins' too, by
+              // whoever manages the space.
               PaneSection(title: 'Colour', description: const Tr('Names of people with this role are drawn in it, in the chat and the member list.'), children: [
                 SettingRowBox(child: _RoleColours(role: role, enabled: room.canManage, onPick: (c) => room.saveRole(c == null ? role.copyWith(noColor: true) : role.copyWith(color: c)))),
               ]),
@@ -3132,8 +3092,7 @@ class HangoutModeration extends StatelessWidget {
   }
 }
 
-/// A hangout's menu, held or pressed with the other button on its row (Matt, 2026-11-15: "there also needs to be a
-/// context menu to open settings for hangouts and manage permissions and such as well as delete the hangouts"): open
+/// A hangout's menu, held or pressed with the other button on its row: open
 /// it, its settings and roles, invite people into it (space_invite.dart), delete it.
 void showHangoutMenu(BuildContext context, VoiceChannel channel, {VoidCallback? onOpen, List<Choice> more = const []}) {
   final v = Voice.instance;
@@ -3150,8 +3109,7 @@ void showHangoutMenu(BuildContext context, VoiceChannel channel, {VoidCallback? 
 }
 
 /// Asks first, then leaves [channel]: its call if this phone is in it, and the space itself, off this phone and its
-/// computer (Voice.forget), as a swipe on its row asks (Matt, 2026-11-17: "can be swiped to leave a space or delete /
-/// archive"). Its link brings it back.
+/// computer (Voice.forget), as a swipe on its row asks. Its link brings it back.
 void confirmLeaveHangout(BuildContext context, VoiceChannel channel) {
   showChoices(context, title: 'Leave ${channel.name}? It goes from your list; its link brings you back.', choices: [
     Choice('Leave space', Lucide.logOut, () async {
@@ -3240,10 +3198,9 @@ class _HangoutSettingsScreenState extends State<HangoutSettingsScreen> {
 /// chats"). Yours from your own look; anyone else's from their greeting (HangoutPerson.cosmetics). It reaches past the
 /// face a little, over the gutter round it, as it does on the profile card.
 ///
-/// Shown always (Matt, 2026-12-03: "always show avatar frames unless disabled in apperance"), unless Settings ›
+/// Shown always, unless Settings ›
 /// Appearance › Profile picture borders in chats is off ([framesKey]); then only while the pointer
-/// is over the face, as GMFB-83 had it (Matt, 2026-12-01: "When in a chat specifically, showing all of the profile
-/// picture frames is a bit overwhelming, only show them when a user hovers a profile picture in chat"): laid over the
+/// is over the face, as GMFB-83 had it: laid over the
 /// face, which is drawn as it is either way, so nothing of a busy chat's rings runs until one is hovered.
 class ChatFace extends StatefulWidget {
   const ChatFace({super.key, required this.room, required this.id, required this.name, required this.size});
@@ -3292,8 +3249,8 @@ class _ChatFaceState extends State<ChatFace> {
   }
 }
 
-/// Someone's face in a space: their profile picture where they have one, else their initials on their colour as before
-/// (Matt, 2026-11-19: "Profile pictures are not loading in circles spaces"). Yours from your profile; anyone else's
+/// Someone's face in a space: their profile picture where they have one, else their initials on their colour as
+/// before. Yours from your profile; anyone else's
 /// from the pictures kept here (lib/me/pictures.dart), asked of them once ([HangoutRoom.pictureOf]) where their
 /// greeting says they have one this device hasn't got. It was their initials always: the picture was only ever
 /// fetched for their profile card.
@@ -3374,8 +3331,7 @@ class _SpacePictureState extends State<SpacePicture> {
   Widget build(BuildContext context) => widget.builder(context, _picture());
 }
 
-/// Over a space's box where it has slow mode: how long each person waits, and while this one waits, how long is left
-/// (Matt, 2026-11-19: "add ... slow mode").
+/// Over a space's box where it has slow mode: how long each person waits, and while this one waits, how long is left.
 class _SlowModeLine extends StatelessWidget {
   const _SlowModeLine({required this.seconds, required this.left});
   final int seconds;
@@ -3404,8 +3360,7 @@ class _SlowModeLine extends StatelessWidget {
 
 /// A space's composer: the box its chat is written in, with every conversation's buttons in their places
 /// (lib/ui/composer_box.dart): files, stickers, emoji, voice messages, mentions, a message being changed or answered,
-/// slow mode's wait. A thread's replies are written in the same one ([thread]; lib/ui/space_thread.dart; Matt,
-/// 2026-12-02: "the threads compose should use the same one as the main chat not this custom one"): what is sent
+/// slow mode's wait. A thread's replies are written in the same one ([thread]; lib/ui/space_thread.dart): what is sent
 /// there goes into the thread, and what is the space's alone (a poll, a message for later) is not offered.
 ///
 /// In the box's place where this person may not write: why not (a read-only space, a role, a circle out of its blend).
@@ -3571,16 +3526,14 @@ class SpaceComposerState extends State<SpaceComposer> {
     return said.isNotEmpty ? said : Voice.instance.nameOf(id);
   }
 
-  /// Files chosen to go with the next message, and a voice message being recorded: its most seconds (Matt,
-  /// 2026-11-18: "I also want full support for uploading attachements gifs stickers etc like we support in other chats").
+  /// Files chosen to go with the next message, and a voice message being recorded: its most seconds.
   final List<({String path, bool owned})> _picked = [];
   int? _recording;
 
   ChatUploads get _uploads => widget.uploads ?? FilesStore.instance;
   bool get _mayAttach => spaceMayAttach(widget.room, circles: widget.circles, thread: widget.thread);
 
-  /// The message whose words are in the box to be changed, or null (Matt, 2026-11-20: "I'd like to be able to edit
-  /// messages sent in circles from any computer or phone connected to the account that sent it").
+  /// The message whose words are in the box to be changed, or null.
   HangoutMessage? _editing;
   TextEditingValue? _draft;
   List<Mention> _draftMentions = const [];
@@ -3683,7 +3636,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     }
   }
 
-  // --- mentions (Matt, 2026-11-19: "Add mentions support to spaces and circles with the @user prefix") ------------
+  // --- mentions
 
   /// Who can be mentioned here: everyone the space knows (its members list's people), whoever has written in it, and
   /// in a circle its members; not you, not the banned.
@@ -3745,7 +3698,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     _focus.requestFocus();
   }
 
-  /// The app's own emoji picker (lib/ui/emoji_picker.dart; Matt, 2026-11-19: "roll an in house emoji picker"): each
+  /// The app's own emoji picker (lib/ui/emoji_picker.dart): each
   /// emoji picked goes in where the cursor is, and the box has the typing again once it is put away. Before it, the
   /// computer's own panel, which opened on nothing where the box had no focus yet.
   Future<void> _emoji() async {
@@ -3789,9 +3742,9 @@ class SpaceComposerState extends State<SpaceComposer> {
         _enterKey(e);
   }
 
-  /// Enter sends on a keyboard where Settings › Messages › Enter sends is on, Shift+Enter starting a new line (Matt,
-  /// 2026-11-19: "Pressing enter isn't sending messages on desktop in circles"). Taken here rather than left to the
-  /// platform's text input, which turned Enter into a new line in a space's box on a computer. Not while a word is
+  /// Enter sends on a keyboard where Settings › Messages › Enter sends is on, Shift+Enter starting a new line. Taken
+  /// here rather than left to the platform's text input, which turned Enter into a new line in a space's box on a
+  /// computer. Not while a word is
   /// still being composed (an input method's Enter chooses it).
   KeyEventResult _enterKey(KeyEvent e) {
     if (e is! KeyDownEvent || (e.logicalKey != LogicalKeyboardKey.enter && e.logicalKey != LogicalKeyboardKey.numpadEnter)) return KeyEventResult.ignored;
@@ -3800,7 +3753,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     return KeyEventResult.handled;
   }
 
-  // --- slow mode (Matt, 2026-11-19: "add ... slow mode"; lib/circles/slow_mode.dart) ----------------------------------
+  // --- slow mode (lib/circles/slow_mode.dart)
 
   /// This space's wait between this person's messages, in seconds; 0 where there is none for them.
   int get _slowSeconds => spaceSlowSeconds(widget.room, circles: widget.circles);
@@ -3821,7 +3774,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     });
   }
 
-  /// The +: files and pictures where they may go, and a poll (Matt, 2026-11-19: "add Polls as a default feature")
+  /// The +: files and pictures where they may go, and a poll
   /// where this device may write; a choice between them where both may. Null where neither. An iPhone or iPad picks
   /// pictures from Photos alone ([FilePlatform.canPickPictures]), so it offers Photos.
   Future<void> Function()? _plusAction(bool files, {bool polls = true}) {
@@ -3939,10 +3892,10 @@ class SpaceComposerState extends State<SpaceComposer> {
     }
     if (_recording != null) return VoiceRecorder(limit: _recording!, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false);
     // The same buttons in the same places as every other conversation (lib/ui/composer_box.dart): files,
-    // stickers and, on the phone itself, voice messages, as in other chats (Matt, 2026-11-18). Files
+    // stickers and, on the phone itself, voice messages, as in other chats. Files
     // only where the circle's roles let this person share them (spaceMayAttach).
     final attach = _mayAttach;
-    // Slow mode: how long until this person may write again here (Matt, 2026-11-19).
+    // Slow mode: how long until this person may write again here.
     final slow = _slowSeconds;
     final left = _slowLeft;
     final waiting = left > Duration.zero;
@@ -4003,8 +3956,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     );
     _text.style = mentionStyle(t);
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      // Who an "@…" being written finds, over the box (Matt, 2026-11-19: "Add mentions support to spaces
-      // and circles with the @user prefix").
+      // Who an "@…" being written finds, over the box.
       if (_command)
         AccessSuggestions(items: _commands, index: _commandIndex, close: _text.clear, controller: _commandScroll)
       else if (_query != null && _found.isNotEmpty)
@@ -4115,8 +4067,7 @@ List<Choice> pinChoice(HangoutRoom room, HangoutMessage m) => [
         room.pinned == m.id ? Choice('Unpin', Lucide.pinOff, () => room.setPin('')) : Choice('Pin to top', Lucide.pin, () => room.setPin(m.id)),
     ];
 
-/// The message pinned over a space's messages (GMFB-134; Matt: "Allow pinning a message in a space to the top of the
-/// messages container so the message stays visible and doesnt get lost in history"): who wrote it and its first line,
+/// The message pinned over a space's messages (GMFB-134): who wrote it and its first line,
 /// a press bringing the message itself into sight, and for the owner and admins a way to unpin it. Nothing where none
 /// is pinned, or the message pinned isn't here (deleted, or older than this device has).
 class _PinnedBar extends StatelessWidget {

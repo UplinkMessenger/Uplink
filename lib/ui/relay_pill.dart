@@ -1,15 +1,13 @@
 /// The relay pill on the Mac's title strip (a shield alone since 2026-12-07, below, which grows to say the relay while
-/// its popunder is open) (Matt, 2026-12-05: "add a status pill to the titlebar that we can hover to
-/// see all the offical relay status with pings and pick which relay we want to use"): a dot in the colour of how the
-/// relay in use stands, its city and how far it is. Pressed, a popunder (Matt, 2026-12-06: "open a popunder that shows
-/// the relay map and the option to turn it off or switch to different relays") draws every official relay on the map
+/// its popunder is open): a dot in the colour of how the
+/// relay in use stands, its city and how far it is. Pressed, a popunder draws every official relay on the map
 /// (lib/ui/relay_web.dart) with its ping and links, the one in use ringed; pressing another moves this account to it,
 /// as Settings › Routes › Relay server does (Net.useRelay, asked first with what moving means), and its switch takes
 /// the pill off the strip.
 ///
-/// It is the strip's one place for privacy too (Matt, 2026-12-07: "move ip masking, onion router and the relay into one
-/// popunder that has a shield icon"): the pill leads with a shield, checked in the online colour while this device's
-/// address is masked or it goes through Tor, and the popunder opens with Mask my IP address and Route through Tor,
+/// It is the strip's one place for privacy too: the pill leads with a shield, checked in the online colour while this
+/// device's address is masked or it goes through Tor, and the popunder opens with Mask my IP address and Route
+/// through Tor,
 /// each a switch, over the relays. The IP and Tor bubbles that stood beside it (lib/ui/ip_mask.dart IpMaskChip,
 /// lib/ui/tor_chip.dart TorChip) are off the strip.
 library;
@@ -24,7 +22,6 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
@@ -213,8 +210,7 @@ class _RelayPillState extends State<RelayPill> {
         final name = here?.city ?? (Uri.tryParse(hub)?.host ?? hub);
         final ping = here == null && added == null ? '' : pingWords(status);
         final label = circle != null ? onCircleRelaysWords(circle) : (ping.isEmpty ? name : '$name · $ping');
-        // Pressed, a popunder under it (Matt, 2026-12-06: "setup the ping indicator in the titlebar to open a popunder
-        // that shows the relay map and the option to turn it off or switch to different relays"); a press anywhere
+        // Pressed, a popunder under it; a press anywhere
         // else, or Escape, puts it away.
         return TapRegion(
           groupId: _portal,
@@ -280,10 +276,9 @@ class _RelayPillState extends State<RelayPill> {
                 semanticLabel: '$shieldWords. ${'Relay: {relay}'.tf({'relay': label})}',
                 onPressed: _toggle,
                 builder: (context, press) {
-                  // Closed, the shield alone (Matt, 2026-12-07: "remove the relay name from the topbar, it should just be a
-                  // shield icon"); open, it grows to say the relay in use, its dot and ping ("when clicking it can expand
-                  // the pill"). Ringed in the warning colour, closed too, while the relay is down or the app is on a
-                  // circle's relays.
+                  // Closed, the shield alone; open, it grows to say the relay in use, its dot and ping ("when
+                  // clicking it can expand the pill"). Ringed in the warning colour, closed too, while the relay is
+                  // down or the app is on a circle's relays.
                   final open = _portal.isShowing;
                   final edge = (widget.side - 15) / 2;
                   return GlacierFocusRing(

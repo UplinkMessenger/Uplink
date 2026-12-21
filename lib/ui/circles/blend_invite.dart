@@ -1,5 +1,4 @@
-/// Getting another circle into a blend, and taking an invite up (Matt, 2026-11-29: "find ways to make it more intuitive
-/// to use and ways to send blend invites cleanly"; lib/circles/blends.dart).
+/// Getting another circle into a blend, and taking an invite up (lib/circles/blends.dart).
 ///
 /// - [showInviteCircle] is the host's drawer, built as the Invite people drawer is: another circle of one's own brought
 ///   in at a press (no code), a friend in the app sent an invite of their own, and for anyone else a link, its QR code
@@ -17,14 +16,11 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../circles/circles.dart';
 import '../../desktop/ui/qr.dart';
 import '../../friends/buddies.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart' show Sms;
 import '../../voice/voice.dart' show VoiceChannel;

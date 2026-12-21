@@ -4,13 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/emoji_data.dart';
+import 'package:ghost_messaging/emoji/emoji_data.dart';
 import 'package:ghost_messaging/ui/emoji_picker.dart';
 
 import 'support/space_call_harness.dart';
 
-/// The app's own emoji picker (Matt, 2026-11-19: "roll an in house emoji picker we should be able to pull the code out
-/// from other apps we've built"): Ghost Keyboard's emoji data and search, ported.
+/// The app's own emoji picker: Ghost Keyboard's emoji data and search, ported.
 final _data = EmojiData.parse(File('assets/emoji/emoji.tsv').readAsStringSync());
 
 void main() {

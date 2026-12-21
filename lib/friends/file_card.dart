@@ -1,4 +1,4 @@
-/// Pictures and files to a friend (Matt, 2026-11-25: "also allow sending pictures and attachements to ghost users").
+/// Pictures and files to a friend.
 /// Words to a friend go sealed by the app's routes (lib/friends/friends.dart), a packet of about 60 KB at most, so a
 /// file cannot ride in one. It goes as a file in a space's chat does (FilesStore.uploadForChat): sealed on this device
 /// under a key of its own, kept on the relay, and what is sent to the friend is a card, as souls are sent

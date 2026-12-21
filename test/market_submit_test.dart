@@ -25,9 +25,9 @@ import 'support/list_harness.dart';
 import 'support/plugin_modules.dart';
 import 'support/market_fakes.dart';
 
-/// Marketplace › Submit a plugin (lib/ui/market/submit_screen.dart; Matt, 2026-11-20: "Add a submission area with a form
-/// to accept an icon, description, plugin tags, etc"): what stops it before anything (no identity of this device's own,
-/// no username, another server, a blocked account), a plugin pasted filling the form and tried, each of the form's
+/// Marketplace › Submit a plugin (lib/ui/market/submit_screen.dart): what stops it before anything (no identity of
+/// this device's own, no username, another server, a blocked account), a plugin pasted filling the form and tried,
+/// each of the form's
 /// rules, the Marketplace's check, the draft kept across leaving and loading again, what each platform offers for
 /// pictures, the screenshots a new version keeps, a plugin in development used as it is, and exactly what is sent and
 /// how it is signed. The runtime's checks and the device's packs are the real ones (lib/plugins/pack); the relay is
@@ -155,7 +155,7 @@ void main() {
 
   for (final id in ['stagecues', 'listeningroom']) {
     testWidgets('$id can be submitted with the original SDK module and permission list', (tester) async {
-      final source = jsonDecode(File('plugins/examples/$id.uplinkplugin').readAsStringSync()) as Map<String, dynamic>;
+      final source = jsonDecode(File('docs/plugins/examples/$id.uplinkplugin').readAsStringSync()) as Map<String, dynamic>;
       final meta = billsJson();
       final bytes = packFile({...source, 'developer': 'maya', 'support': meta['support'], 'icon': meta['icon']});
       await named(tester, 'maya');

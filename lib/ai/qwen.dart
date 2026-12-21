@@ -407,7 +407,7 @@ class Qwen extends ChangeNotifier {
   }
 
   /// What [transcript] (as [summarize] reads it) is about, in one to three words, as a heading: for the chat's map
-  /// (lib/chat_topics.dart). [earlier] are the chat's topics so far, so a return to one is named as it was.
+  /// (lib/topics/chat_topics.dart). [earlier] are the chat's topics so far, so a return to one is named as it was.
   Future<String?> topic(String transcript, {List<String> earlier = const []}) => _ask(
         'Name the topic of the chat below in one to three words, like a short heading (for example: New game, Sam\'s dog, Money). '
         '${earlier.isEmpty ? '' : 'Topics earlier in this chat: ${earlier.join(', ')}. If the chat below is about one of them, answer with that topic exactly. '}'

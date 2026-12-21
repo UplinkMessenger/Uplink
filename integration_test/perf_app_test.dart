@@ -17,8 +17,7 @@ import 'package:integration_test/integration_test.dart';
 import '../tool/perf/probe.dart';
 
 /// The real Mac app, started here and then driven a line at a time from outside while it is measured
-/// (docs/performance-audit-2.md; Matt, 2026-12-11: "performance test the actual flutter app itself to check for
-/// duplicate renders, memory leaks etc"). It is a computer of its own in a folder of its own (PERF_DIR/app, kept
+/// (docs/performance-audit-2.md). It is a computer of its own in a folder of its own (PERF_DIR/app, kept
 /// between runs so the next starts signed in), on whatever relay the build names (GHOST_HUB: a local one, so nothing
 /// of a run reaches Uplink's relays).
 ///

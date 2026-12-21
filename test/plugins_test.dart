@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/tag_store.dart';
@@ -8,8 +8,7 @@ import 'package:ghost_messaging/sms.dart';
 
 import 'support/test_plugins.dart';
 
-/// The plugin contract and its registry (Matt, 2026-11-14: "prime the whole app to have plugin support for placing UI
-/// elements and doing things like filtering out spam messages separating OTPs into their own section and more"),
+/// The plugin contract and its registry,
 /// with a plugin made up for the purpose (test/support/test_plugins.dart): what a plugin adds while it is on, that
 /// it adds nothing while it is off, where a conversation is filed, and that tags are worked out once and never all
 /// at once.

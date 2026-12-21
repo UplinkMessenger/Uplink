@@ -17,7 +17,7 @@ import 'package:ghost_messaging/voice/recording_video.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 /// A recording's picture (GMFB-42: "Extend the Record call plugin so a recording can also capture the webcams and
-/// screenshares in the call, not just the audio tracks"; Matt, 2026-11-23: "One composed video"): who may be drawn,
+/// screenshares in the call, not just the audio tracks"): who may be drawn,
 /// where each tile goes, the choice at the start and which devices have it, and the file's tracks afterwards
 /// (lib/voice/recording_video.dart, lib/voice/recorder.dart, lib/plugins/record_call.dart).
 
@@ -211,7 +211,7 @@ void main() {
       expect(RecordingVideo.supportedOn(web: false, macOS: true), isTrue);
       expect(RecordingVideo.supportedOn(web: false, macOS: false), isFalse);
       expect(RecordingVideo.supportedOn(web: true, macOS: true), isFalse);
-      // A Windows PC too (Matt, 2026-11-26: "Build Windows too"); never in a browser.
+      // A Windows PC too; never in a browser.
       expect(RecordingVideo.supportedOn(web: false, macOS: false, windows: true), isTrue);
       expect(RecordingVideo.supportedOn(web: true, macOS: false, windows: true), isFalse);
       expect(CallRecorder.videoSupported, !kIsWeb && Platform.isMacOS);

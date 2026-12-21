@@ -1,0 +1,73 @@
+/// Use the same authors, message identities and text in unopened chats,
+/// their timelines and reply threads. In particular an event or attachment
+/// label must never become a quotation in a generated summary.
+library;
+
+import 'dart:convert';
+
+import '../app_state.dart';
+import '../friends/buddies.dart' show Buddies;
+import '../friends/file_card.dart' show FileCard;
+import '../inbox/inbox.dart';
+import '../sms.dart';
+import '../ui/chat_rail.dart' show RailMark;
+import '../voice/channels.dart' show Voice;
+import '../voice/hangout.dart' show HangoutMessage;
+
+abstract final class ChatMapData {
+  static String inboxKey(String network, String chat) => 'inbox:$network:$chat';
+  static String threadKey(String parent, String root) => 'thread:${jsonEncode([parent, root])}';
+
+  static Set<String> bookmarks(AppState? app, String chat) {
+    final value = app?.choice('map_bookmarks_$chat', '') ?? '';
+    if (value.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is List) return decoded.whereType<String>().toSet();
+    } on FormatException {
+      // Treat malformed preferences as an empty list.
+    }
+    return {};
+  }
+
+  static RailMark inbox(InboxMessage m, InboxNetwork network, String title) => RailMark(
+    id: m.id,
+    at: m.date.millisecondsSinceEpoch,
+    who: m.mine ? 'me' : (m.senderId.isNotEmpty ? m.senderId : m.sender),
+    mine: m.mine,
+    name: m.mine ? 'You' : (m.sender.isNotEmpty ? m.sender : title),
+    text: m.event ? '' : m.text,
+    attachment: m.media.firstOrNull?.name ?? m.media.firstOrNull?.kind ?? '',
+    quiet: m.event,
+    summarize: m.mine || m.senderId.isEmpty || !network.isBlocked(m.senderId),
+  );
+
+  static RailMark space(HangoutMessage m, String? me) => RailMark(
+    id: m.id,
+    at: m.at,
+    who: m.from == me ? 'me' : m.from,
+    mine: m.from == me,
+    name: m.from == me ? 'You' : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name),
+    text: m.text,
+    attachment: m.text.isEmpty ? m.what : '',
+    summarize: m.from == me || !Buddies.instance.isBlocked(m.from),
+  );
+
+  static bool isNotice(Message m) => const {'key', 'background', 'group', 'call', 'device', 'moved', 'contested'}.contains(m.notice);
+
+  static RailMark text(Message m, String sender) {
+    final preview = FileCard.preview(m.body);
+    final file = preview != m.body;
+    return RailMark(
+      id: m.key,
+      at: m.date.millisecondsSinceEpoch,
+      who: m.outgoing ? 'me' : m.address,
+      mine: m.outgoing,
+      name: m.outgoing ? 'You' : sender,
+      text: isNotice(m) || file ? '' : m.body,
+      attachment: file ? preview : m.attachments.firstOrNull?.name ?? '',
+      quiet: isNotice(m),
+      summarize: m.notice == null && (m.outgoing || !Buddies.instance.isBlockedAddress(m.address)),
+    );
+  }
+}

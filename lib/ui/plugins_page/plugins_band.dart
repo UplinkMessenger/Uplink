@@ -1,5 +1,4 @@
-/// The Plugins page's head (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page with a
-/// marketplace like look how ghostmd has"): a band in colour, its name and what plugins are, how many there are and
+/// The Plugins page's head: a band in colour, its name and what plugins are, how many there are and
 /// how many are added, with the plugins' tiles scattered at its end, as Ghost.md's Market opens. Its colours are four
 /// of Settings' hues, so each look settles them (Lamplight's band is its amber, Mist's turns teal); under Dial-Up it
 /// is a window of the era instead, its tiles a row of toolbar buttons.
@@ -11,7 +10,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../art/plugin_icon.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/plugin.dart';
@@ -46,7 +44,7 @@ class PluginsBand extends StatelessWidget {
     final stops = [for (final hue in bandHues) PluginHues.of(t, hue)];
     final colours = [for (final c in stops) c.start];
     final first = stops.first;
-    // White on the band in every look, as on the cards (Matt, 2026-11-17: "make the text on the cards white not black").
+    // White on the band in every look, as on the cards.
     const on = Color(0xFFFFFFFF);
     final radius = pluginCorner(t, t.radius('lg') * (compact ? 1.2 : 1.6));
     final height = compact ? t.lenOf('5.5rem') : (wide ? t.lenOf('12rem') : t.lenOf('11rem'));
@@ -95,8 +93,7 @@ class PluginsBand extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: compact ? MainAxisAlignment.center : MainAxisAlignment.end,
                         children: [
-                          // Plugins' band, its name with the section it heads (Matt, 2026-12-04: "remove shop and rename it to
-                          // plugins and place it under settings"); it was the Marketplace's from 2026-11-20.
+                          // Plugins' band, its name with the section it heads; it was the Marketplace's from 2026-11-20.
                           Text('Plugins'.t, style: pageText(t, t.fontSize(compact ? 'xl' : (wide ? '3xl' : '2xl')), weight: 'bold', color: on)),
                           if (!compact) ...[
                             SizedBox(height: t.space(1)),

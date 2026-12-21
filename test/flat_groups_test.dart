@@ -27,8 +27,7 @@ import 'package:glacier/glacier.dart';
 import 'plugins/translate_test.dart' show FakeHost;
 import 'support/space_call_harness.dart';
 
-/// A group on another network is drawn as a circle's chat is (Matt, 2026-11-25: "For channels on slack and other groups
-/// please use the same chat UI without the bubbles we use with text channels on circles"): everyone on the left,
+/// A group on another network is drawn as a circle's chat is: everyone on the left,
 /// yourself too, no bubbles, a run's face, name and time once (lib/ui/flat_line.dart); only phone texts keep bubbles. Pictures: build/flat-groups/*.png (--update-goldens).
 class _Net extends InboxNetwork {
   _Net(this.id, this.name, this._chats, this._messages, {this.ready = true});
@@ -191,7 +190,7 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is InboxFace && w.mine), findsOneWidget);
     // The name and the time share a line, the time after it.
     expect(tester.getRect(find.text(messageWhen(_at(2)))).left, greaterThan(tester.getRect(find.text('Kevin Moss')).right));
-    // Its reactions as pills under the words (Matt, 2026-12-03: "back in pill shape"), not stickers as with one person.
+    // Its reactions as pills under the words, not stickers as with one person.
     expect(find.byType(ReactionChips), findsOneWidget);
     expect(find.byType(ReactionStickers), findsNothing);
   });

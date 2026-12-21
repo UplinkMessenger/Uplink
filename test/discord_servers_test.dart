@@ -15,9 +15,7 @@ import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show Workspa
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
 import 'support/space_call_harness.dart';
 
-/// Discord's servers as workspaces (lib/inbox/workspaces.dart; Matt, 2026-12-09: "have discord servers render the same
-/// way slack communities do where it's a clone of the actual server in Uplink so messages can go through the discord
-/// server when not DMs leaving out voice chats for now"), tried against a stand-in for the Discord helper speaking
+/// Discord's servers as workspaces (lib/inbox/workspaces.dart), tried against a stand-in for the Discord helper speaking
 /// sidecar/discord/PROTOCOL.md's Servers.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -143,7 +141,7 @@ void main() {
     expect(s.workspaceOf('D1')?.name, 'Acme');
   });
 
-  // What is muted in Discord is muted here (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink"):
+  // What is muted in Discord is muted here:
   // nothing counted on the rail, no notification (InboxChat.muted, lib/inbox/alerts.dart), the server's own mark.
   group('muted in Discord', () {
     Map<String, Object?> general({bool muted = false, int until = 0, int unread = 1, int mentions = 2}) => {
@@ -256,8 +254,7 @@ void main() {
     expect(slowmodeWords(21600), '6 hours');
   });
 
-  // Which servers are in Uplink, chosen on the plugin's settings page (Matt, 2026-12-10: "allow picking and choosing
-  // which discord servers to sync in uplink from the plugin settings page").
+  // Which servers are in Uplink, chosen on the plugin's settings page.
   group('servers switched on and off', () {
     Future<(AccountHelper, FakeHelper, AppState)> withApp(AppState app) async {
       final helper = FakeHelper()..linked = true;

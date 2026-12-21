@@ -10,8 +10,7 @@ import 'me/me.dart';
 import 'sms.dart';
 
 /// Uplink's own lists of what was archived or deleted where the network itself could not do it, kept on the person's
-/// Uplink account too (Matt, 2026-11-15: "if we can't actually delete telegram messages add them to a ignore or
-/// archive list on my ghost account specifically"): a network's chats archived, deleted, pinned or with messages
+/// Uplink account too: a network's chats archived, deleted, pinned or with messages
 /// deleted in Uplink alone (lib/inbox/inbox.dart's lists), and the conversations and texts deleted beside Google
 /// Messages that Android would not let go of (android Store.kt's hidden_threads and hidden_msgs).
 ///

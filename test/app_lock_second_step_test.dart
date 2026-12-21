@@ -19,8 +19,8 @@ import 'package:pointycastle/export.dart';
 
 import 'app_lock_test.dart' show MemoryStore, FakeDevice;
 
-/// The app lock's optional second step (Matt, 2026-12-16: "the yubikey is an optional 2FA just like authy";
-/// lib/app_lock/totp.dart, lib/app_lock/security_key.dart, lib/app_lock/app_lock.dart): an authenticator's code checked
+/// The app lock's optional second step (lib/app_lock/totp.dart, lib/app_lock/security_key.dart,
+/// lib/app_lock/app_lock.dart): an authenticator's code checked
 /// against RFC 6238's own vectors, a step either side taken and a step used never taken again; a security key played
 /// by a real P-256 key made here, whose good signature opens the lock and whose bad one, wrong relying party, untouched
 /// key or counter gone back does not; and the lock screen's second page after the PIN, and Settings' Second step.

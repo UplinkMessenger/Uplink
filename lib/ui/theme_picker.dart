@@ -3,7 +3,6 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../backgrounds.dart';
 import '../custom_theme.dart';
 import '../kit/graphite.dart';

@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -8,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'package:ghost_messaging/files/deal_link.dart';
 import 'package:ghost_messaging/files/files_http.dart';
-import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show Pick;
 import 'package:ghost_messaging/net/crypto.dart';
@@ -18,7 +16,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// A deal room's screens (lib/ui/files_space/deal_room.dart; Matt, 2026-12-03, "a private deal room"): Share as a
+/// A deal room's screens (lib/ui/files_space/deal_room.dart): Share as a
 /// link makes the link with what was chosen (how long it stays open, whether viewers are asked who they are, whether
 /// downloads are offered, its title), copies it and shows it; Shared links lists the space's links with how each
 /// stands and how often it was opened; one link shows who opened what, and is turned off, on again, and removed after

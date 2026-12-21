@@ -7,11 +7,9 @@ import 'slider_track.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../circles/circles.dart' hide roomHashOf;
 import '../circles/relay_offers.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../net/net.dart';
 import '../platform_info.dart';
@@ -27,8 +25,7 @@ import 'relay_host_section.dart';
 import 'remote_relay_ui.dart';
 import 'uplink_relay_section.dart';
 
-/// Settings › Host Relay (docs/CIRCLE_RELAYS.md, section 1; Matt, 2026-12-06: "a new section in the settings called
-/// "Host Relay" for this with a good UI to follow all traffic configure circles etc"): in place of Settings › Routes ›
+/// Settings › Host Relay (docs/CIRCLE_RELAYS.md, section 1): in place of Settings › Routes ›
 /// Host a relay on this device, on the Mac, Windows, Linux and Android (never an iPhone or a browser, which make no
 /// relay host). Circle switches start a local relay with defaults. Custom setup opens [HostRelayWizard].
 /// [HostRelayDashboard] shows each circle's usage, never a member's address.
@@ -361,8 +358,7 @@ class _HostRelayWizardState extends State<HostRelayWizard> {
           back: _step == 0 ? widget.onCancel : () => setState(() => _step--),
           backLabel: _step == 0 ? 'Cancel' : 'Back',
           next: _step < steps - 1 ? () => setState(() => _step++) : (_busy ? null : _finish),
-          // Save where it is already running (opened again from the dashboard, or a paired relay that's up; Matt,
-          // 2026-12-06: "the last step of setting limits says 'start relay' even if the relay is already started").
+          // Save where it is already running (opened again from the dashboard, or a paired relay that's up).
           nextLabel: _step < steps - 1 ? 'Next' : (widget.host.on ? 'Save' : 'Start relay'),
           strong: _step == steps - 1 && !widget.host.on,
         ),

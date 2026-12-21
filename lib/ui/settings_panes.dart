@@ -4,94 +4,90 @@ library;
 
 import 'dart:async';
 
-import 'boned.dart';
-import 'hangout_screen.dart' show ChatFace;
-import 'whats_new.dart' show showWhatsNew;
-import '../api/remote.dart';
-import '../api/server.dart';
-import 'setup.dart' show TextsStep;
-import 'api_pane.dart';
-import 'test_status_pane.dart' show testStatusHue, testStatusPane, testStatusSummary;
-import 'sync_watch.dart' show chooseSync;
-import 'app_lock_ui.dart' show AppLockPane, appLockSummary;
-import '../inbox/inbox.dart';
-import 'blocking.dart';
-import 'report_sheet.dart' show ReportsMadeList, reportsMadeKey;
-import '../safety/abuse_report.dart' show MadeReport;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import '../app_state.dart';
-import '../me/me.dart' show Me;
 
-import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
-import '../backgrounds.dart';
-import '../effects.dart';
-import '../emoticons.dart';
-import '../emoji_sets.dart';
+import '../account/account.dart' show Account;
 import '../ai/qwen.dart';
 import '../ai/summary_language.dart';
 import '../ai/summary_pacer.dart';
 import '../ai/summary_sync.dart';
+import '../analytics/analytics.dart';
+import '../api/remote.dart';
+import '../api/server.dart';
+import '../app_state.dart';
+import '../art/app_icon.dart';
+import '../backgrounds.dart';
+import '../custom_css.dart';
+import '../custom_theme.dart';
+import '../desktop/platform.dart' show computerWord;
+import '../effects.dart';
+import '../emoji/emoji.dart';
 import '../files/file_kinds.dart' show fileSize;
-import '../platform_info.dart';
+import '../inbox/inbox.dart';
+import '../keep_running.dart';
 import '../kit/settings_kit.dart';
+import '../l10n/words.dart';
+import '../looks.dart';
+import '../me/me.dart' show Me;
+import '../net/net.dart' show Net;
+import '../net/tunnel/tunnel.dart' show Tunnel, TunnelWay;
+import '../packs/resource_pack.dart';
+import '../platform_info.dart';
 import '../plugins/catalog.dart';
 import '../plugins/registry.dart' show PluginRegistry, AppStore;
 import '../plugins/settings.dart';
-import '../kit/settings_type.dart';
-import '../custom_css.dart';
-import '../custom_theme.dart';
-import '../looks.dart';
+import '../safety/abuse_report.dart' show MadeReport;
 import '../sms.dart';
 import '../sounds.dart';
-import 'settings_sound_previews.dart';
-import 'message_banner.dart' show NoticeWords;
-import 'background_picker.dart';
-import '../desktop/platform.dart' show computerWord;
-import 'profile_card.dart' show ProfileFace;
+import '../store_build.dart';
+import '../summaries.dart';
 import '../voice/voice_settings.dart';
+import 'account_screens.dart' show DevicesScreen;
+import 'api_pane.dart';
+import 'app_lock_ui.dart' show AppLockPane, appLockSummary;
+import 'background_picker.dart';
+import 'blocking.dart';
+import 'boned.dart';
 import 'common.dart';
-import 'gm_guide_screen.dart';
-import 'gm_web_screen.dart';
-import 'look_picker.dart';
-import 'theme_picker.dart';
-import 'resource_packs_ui.dart';
-import '../packs/resource_pack.dart';
-import 'market/dev_plugins.dart' show devPluginsPane;
-import 'rcs_setup.dart';
-import 'voice_pane.dart';
-import 'voice_screen.dart' show VolumeSlider;
-import 'text_scale.dart';
 import 'computers.dart';
 import 'conversations.dart';
-import 'encryption.dart';
-import 'hide_from_relay.dart';
-import 'ip_mask.dart';
-import 'me.dart';
-import 'post_quantum.dart';
-import 'security_page.dart';
-import 'wallet/wallet_screen.dart' show WalletScreen, walletSummary;
-import 'vpn_page.dart';
-import 'host_relay.dart' show hostRelayPage, hostRelaySummary;
-import 'network.dart';
-import 'settings.dart';
-import 'account_screens.dart' show DevicesScreen;
-import '../account/account.dart' show Account;
-import 'settings_shortcuts.dart';
 import 'custom_css_editor.dart';
 import 'custom_theme_editor.dart';
+import 'encryption.dart';
+import 'gm_guide_screen.dart';
+import 'gm_web_screen.dart';
+import 'hangout_screen.dart' show ChatFace;
+import 'hide_from_relay.dart';
+import 'host_relay.dart' show hostRelayPage, hostRelaySummary;
+import 'ip_mask.dart';
+import 'look_picker.dart';
+import 'market/dev_plugins.dart' show devPluginsPane;
+import 'me.dart';
+import 'message_banner.dart' show NoticeWords;
 import 'nav_style.dart';
+import 'network.dart';
+import 'post_quantum.dart';
+import 'profile_card.dart' show ProfileFace;
+import 'rcs_setup.dart';
+import 'report_sheet.dart' show ReportsMadeList, reportsMadeKey;
+import 'resource_packs_ui.dart';
+import 'security_page.dart';
+import 'settings.dart';
+import 'settings_shortcuts.dart';
+import 'settings_sound_previews.dart';
+import 'setup.dart' show TextsStep;
+import 'sync_watch.dart' show chooseSync;
+import 'test_status_pane.dart' show testStatusHue, testStatusPane, testStatusSummary;
+import 'text_scale.dart';
+import 'theme_picker.dart';
 import 'tips_ui.dart' show PayToDmPane, payToDmHere, payToDmSummary;
-import '../summaries.dart';
-import '../keep_running.dart';
-import '../net/net.dart' show Net;
-import '../net/tunnel/tunnel.dart' show Tunnel, TunnelWay;
-import '../l10n/words.dart';
-import '../analytics/analytics.dart';
-import '../store_build.dart';
+import 'voice_pane.dart';
+import 'voice_screen.dart' show VolumeSlider;
+import 'vpn_page.dart';
+import 'wallet/wallet_screen.dart' show WalletScreen, walletSummary;
+import 'whats_new.dart' show showWhatsNew;
 
 /// A row's icon at the size every settings row uses.
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
@@ -259,8 +255,7 @@ List<SettingsSection> _sectionsEach() => [
     },
     page: _appearance,
   ),
-  // The app's language, a section of its own (Matt, 2026-11-26: "make sure there is a language section in the
-  // settings"), now that there are twenty.
+  // The app's language, a section of its own, now that there are twenty.
   SettingsSection(
     id: 'language',
     label: 'Language',
@@ -353,8 +348,7 @@ List<SettingsSection> _sectionsEach() => [
     summary: (m) => m.status == null ? (m.waiting('status') ? settingsWaiting : '') : (m.status!.notifications ? (m.app.flag('notif_preview') ? 'Allowed · previews shown' : 'Allowed · previews hidden') : 'Off in Android'),
     page: _notifications,
   ),
-  // Calls (lib/voice/voice_settings.dart; Matt, 2026-11-15: "voice settings to change all kinds of things like bitrates
-  // and sound input devices etc etc"), on the phone and on a computer alike.
+  // Calls (lib/voice/voice_settings.dart), on the phone and on a computer alike.
   SettingsSection(
     id: 'voice',
     // Nothing to set where there are no calls (a browser, for now).
@@ -445,8 +439,7 @@ List<SettingsSection> _sectionsEach() => [
     },
     page: _encryption,
   ),
-  // How a message's key is agreed: P-256, or ML-KEM-768 beside it (lib/ui/post_quantum.dart, docs/POST_QUANTUM.md;
-  // Matt, 2026-12-05).
+  // How a message's key is agreed: P-256, or ML-KEM-768 beside it (lib/ui/post_quantum.dart, docs/POST_QUANTUM.md).
   SettingsSection(
     id: 'encryption-method',
     label: 'Encryption method',
@@ -456,7 +449,7 @@ List<SettingsSection> _sectionsEach() => [
     summary: (m) => encryptionMethodSummary(),
     page: (context, m) => encryptionMethodPage(),
   ),
-  // Masking this device's network address from everyone, friends too (lib/ui/ip_mask.dart; Matt, 2026-12-04).
+  // Masking this device's network address from everyone, friends too (lib/ui/ip_mask.dart).
   SettingsSection(
     id: 'ip-mask',
     label: ipMaskLabel,
@@ -530,10 +523,8 @@ List<SettingsSection> _sectionsEach() => [
     page: (context, m) => const [],
     screen: (context, m) => const ConversationsScreen(archived: true),
   ),
-  // No "Your number" here: the phone's own number is Me › Number's, verified there and told to Android's side
-  // (Matt, 2026-11-19: "remove the duplicate "your number" setting it's already handled under me").
-  // Settings › Texts, while texts are off: passed by as the app first started (lib/first_start.dart; Matt, 2026-11-20:
-  // "rework the onboarding on mobile so that SMS is not required and you can 'skip this step'"), turned on here.
+  // No "Your number" here: the phone's own number is Me › Number's, verified there and told to Android's side.
+  // Settings › Texts, while texts are off: passed by as the app first started (lib/first_start.dart), turned on here.
   SettingsSection(
     id: 'texts',
     where: SettingsWhere.phone,
@@ -595,11 +586,10 @@ List<SettingsSection> _sectionsEach() => [
     // The routes run wherever the app's own network does: the phone, and a computer or an iPhone of its own, or one
     // paired that took the phone's identity for its own network (Sms.ownNetwork). A computer that only follows its
     // phone speaks through it and has none. It was the phone's alone, so a computer that runs its routes (Direct on by
-    // default since 0.12.87, LoRa by USB since 0.12.88) could neither see nor switch them (Matt, 2026-12-01: "routes
-    // doesn't show up on desktop"). Not in a browser, whose routes aren't the person's to choose.
+    // default since 0.12.87, LoRa by USB since 0.12.88) could neither see nor switch them. Not in a browser, whose
+    // routes aren't the person's to choose.
     when: _routesHere,
-    // "Routes", not "Network": Connections is your linked accounts, and this is how messages travel (Matt, 2026-11-19:
-    // "Rename 'Network' to 'Routes'").
+    // Routes controls delivery. Connections manages linked accounts.
     label: 'Routes',
     icon: _icon(Lucide.network),
     hue: 'blue',
@@ -613,8 +603,8 @@ List<SettingsSection> _sectionsEach() => [
   SettingsSection(id: 'routes-lan', label: 'Local network', icon: _icon(Lucide.wifi), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board?.carrier('lan') != null, page: routesLanPage),
   SettingsSection(id: 'routes-sms', label: 'SMS', icon: _icon(Lucide.messageSquare), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board?.carrier('sms') != null, page: routesSmsPage),
   SettingsSection(id: 'routes-lora', label: 'LoRa', icon: _icon(Lucide.waves), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board != null, page: routesLoraPage),
-  // Settings › Host Relay (lib/ui/host_relay.dart; docs/CIRCLE_RELAYS.md, section 1; Matt, 2026-12-06: "a new section in
-  // the settings called "Host Relay""): the Mac, Windows, Linux and Android, where the app makes a relay host; never an
+  // Settings › Host Relay (lib/ui/host_relay.dart; docs/CIRCLE_RELAYS.md, section 1): the Mac, Windows, Linux and
+  // Android, where the app makes a relay host; never an
   // iPhone or a browser.
   SettingsSection(id: 'host-relay', label: 'Host Relay', icon: _icon(Lucide.hardDrive), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board != null && Net.instance.relayHost != null, summary: (m) => hostRelaySummary(Net.instance.relayHost), page: hostRelayPage),
   SettingsSection(id: 'routes-check', label: 'Checking the relay', icon: _icon(Lucide.shieldCheck), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board != null, page: routesCheckPage),
@@ -634,7 +624,7 @@ List<SettingsSection> _sectionsEach() => [
   SettingsSection(
     id: 'developer',
     // Hidden until developer mode is on, on the phone and the computer alike: twelve taps on Settings › About ›
-    // Version turn it on (Matt, 2026-11-20: "make it enabled by tapping the version number 12 times"), and its own
+    // Version turn it on, and its own
     // switch turns it off again.
     when: (m) => m.app.flag('dev_mode', fallback: false),
     label: 'Developer',
@@ -644,8 +634,7 @@ List<SettingsSection> _sectionsEach() => [
     summary: (m) => m.waiting('log') ? settingsWaiting : m.devLines.isEmpty ? 'Nothing in the log' : '${m.devLines.length} ${m.devLines.length == 1 ? 'line' : 'lines'} in the log',
     page: _developer,
   ),
-  // Settings › API, in developer mode (lib/ui/api_pane.dart; Matt, 2026-11-17: "a API section of the settings that
-  // shows up when developer mode is enabled").
+  // Settings › API, in developer mode (lib/ui/api_pane.dart).
   SettingsSection(
     id: 'api',
     where: SettingsWhere.phone,
@@ -657,9 +646,8 @@ List<SettingsSection> _sectionsEach() => [
     summary: (m) => [if (ApiServer.on(m.app)) 'On this phone', if (ApiRemote.on(m.app)) 'Through the relay'].join(' · ').ifEmptyThen('Off'),
     page: apiPane,
   ),
-  // Settings › E2E & Unit Tests, in developer mode on every device (lib/ui/test_status_pane.dart; Matt, 2026-12-11: "as
-  // you're writing them I want to maintain a section in the app when developer is enabled that says "E2E & Unit Tests"
-  // and it shows the status of every test in segmented progress bars"): the last runs, bundled with the build.
+  // Settings › E2E & Unit Tests, in developer mode on every device (lib/ui/test_status_pane.dart): the last runs,
+  // bundled with the build.
   SettingsSection(
     id: 'tests',
     label: 'E2E & Unit Tests',
@@ -895,7 +883,6 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
         onPress: () => push<void>(context, (_) => const BackgroundPicker()),
       ),
       SettingRow(label: 'Emoji & effects', value: Text(emojiSetInUse(app.emoji).name), onPress: () => _openSection(context, m, 'emoji-effects')),
-      // Matt, 2026-12-03: "always show avatar frames unless disabled in apperance".
       SettingRow(
         label: 'Profile picture borders',
         control: GlacierSwitch(key: const ValueKey('chat-picture-frames'), checked: app.flag(ChatFace.framesKey), onCheckedChange: (v) => app.setFlag(ChatFace.framesKey, v), ariaLabel: 'Profile picture borders in chats'),
@@ -939,8 +926,7 @@ List<Widget> _manageLooks(BuildContext context, SettingsModel m) {
             hint: const Tr('A .uplinklook someone sent you, or one you saved'),
             onPress: () => importLook(context, app),
           ),
-        // CSS of one's own over the look (GMFB-41; Matt, 2026-11-25: "if I search css or styles i don't see anything
-        // in settings"): the label and hint carry the words a search would be made with.
+        // CSS of one's own over the look (GMFB-41): the label and hint carry the words a search would be made with.
         SettingRow(
           key: const ValueKey('custom-css'),
           icon: _icon(Lucide.braces),
@@ -1044,12 +1030,10 @@ SettingRow _previewSwitch(AppState app) => SettingRow(
 );
 
 List<SettingRow> _activitySwitches(AppState app) => [
-  // Matt, 2026-11-19: "Add mentions support to spaces and circles with the @user prefix".
   SettingRow(
     label: 'Mentions in spaces',
     control: GlacierSwitch(checked: app.flag('notif_mentions'), onCheckedChange: (v) => app.setFlag('notif_mentions', v), ariaLabel: 'Mentions in spaces'),
   ),
-  // Matt, 2026-11-19: "add join notifications for memebers in circles".
   SettingRow(
     label: 'Joins in circles',
     control: GlacierSwitch(checked: app.flag('notif_joins'), onCheckedChange: (v) => app.setFlag('notif_joins', v), ariaLabel: 'Joins in circles'),
@@ -1117,7 +1101,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
         hint: app.enterSends ? const Tr('Shift + Enter starts a new line.') : const Tr('Enter starts a new line.'),
         control: GlacierSwitch(checked: app.enterSends, onCheckedChange: (v) => app.setFlag('enter_sends', v), ariaLabel: 'Enter sends'),
       ),
-      // GMFB-128 (tintin): ":D" and the like become emoji as they are typed (lib/emoticons.dart). On unless switched off.
+      // GMFB-128 (tintin): ":D" and the like become emoji as they are typed (lib/emoji/emoticons.dart). On unless switched off.
       SettingRow(
         label: 'Faces to emoji',
         control: GlacierSwitch(key: const ValueKey('emoticons'), checked: app.flag(Emoticons.key, fallback: true), onCheckedChange: (v) => app.setFlag(Emoticons.key, v), ariaLabel: 'Faces to emoji'),
@@ -1361,8 +1345,7 @@ SettingRow _modelRow(BuildContext context, QwenModel model) {
 }
 
 List<Widget> _rcs(BuildContext context, SettingsModel m) => [
-    // RCS through Google Messages, on the phone (lib/ui/rcs_setup.dart; Matt, 2026-11-15: "add a button under messages
-    // settings to setup RCS if on an android phone and walk the user through how to enable the rcs sidecar").
+    // RCS through Google Messages, on the phone (lib/ui/rcs_setup.dart).
     if (!Sms.remote)
       PaneSection(title: 'RCS', children: [
         bonedWhile(m.waiting('status'), SettingRow(
@@ -1373,16 +1356,14 @@ List<Widget> _rcs(BuildContext context, SettingsModel m) => [
               : 'Typing dots, read receipts, full-size pictures and group chats over the internet, through Google Messages. A few steps, one at a time.'),
           onPress: () => push(context, (_) => const RcsSetupScreen()),
         )),
-        // Google Messages' web connection on the phone (lib/ui/gm_web_screen.dart; Matt, 2026-11-15: "Can you build the
-        // on phone google messages connection too?").
+        // Google Messages' web connection on the phone (lib/ui/gm_web_screen.dart).
         SettingRow(
           icon: _icon(Lucide.link),
           label: 'Google Messages connection',
           hint: const Tr('Pictures, reactions and read marks for RCS chats in Uplink, without Google Messages\' notifications. Paired once with another screen\'s help.'),
           onPress: () => push(context, (_) => const GmWebScreen()),
         ),
-        // The same on a Mac or a PC, kept running (lib/ui/gm_guide_screen.dart; Matt, 2026-11-15: "Tell me how to setup
-        // the sidecar on mac and PC in a guide found in settings").
+        // The same on a Mac or a PC, kept running (lib/ui/gm_guide_screen.dart).
         SettingRow(
           icon: _icon(Lucide.laptop),
           label: 'On a Mac or PC',
@@ -1636,8 +1617,7 @@ List<Widget> _androidAlerts(BuildContext context, SettingsModel m) {
           ),
         ],
       ),
-    // Beside Google Messages (android GmBridge.kt; Matt, 2026-11-15: "I can turn off notifications from google messages
-    // or hide them and proxy everything through ghost").
+    // Beside Google Messages (android GmBridge.kt).
 
   ];
 }
@@ -1752,8 +1732,7 @@ void _openSection(BuildContext context, SettingsModel m, String id, {String? see
 }
 
 /// Settings › Security › Mask my IP address: the mask, and hiding the address from the relay too. Its cards are a
-/// [PaneLive] and a [PaneFindable], so Settings' search finds each row (Matt, 2026-12-05: "Searching for Tor in the
-/// settings yields nothing").
+/// [PaneLive] and a [PaneFindable], so Settings' search finds each row.
 List<Widget> _ipMask(BuildContext context, SettingsModel m) => [
       PaneLive(
         listenable: Net.instance,
@@ -1770,7 +1749,7 @@ List<Widget> _ipMask(BuildContext context, SettingsModel m) => [
           ],
         ),
       ),
-      // From the relay too: through another relay, or Tor (lib/ui/hide_from_relay.dart; Matt, 2026-12-04).
+      // From the relay too: through another relay, or Tor (lib/ui/hide_from_relay.dart).
       if (hideFromRelayOffered()) const HideFromRelaySection(),
     ];
 
@@ -1834,8 +1813,7 @@ List<Widget> _android(BuildContext context, SettingsModel m) {
           '${a.pictures == null ? '' : ', ${_thousands(a.pictures!)} picture ${a.pictures == 1 ? 'message' : 'messages'}'}'
           '${a.recentTexts == null ? '' : ' · ${_thousands(a.recentTexts!)} in the last 30 days'}';
   return [
-    // Beside Google Messages (android GmBridge.kt; Matt, 2026-11-15: "I'd like to have a way that people can reliably
-    // get text in and out of ghost without needing to switch the default messaging app").
+    // Beside Google Messages (android GmBridge.kt).
     if (s != null && (s.beside || (!s.isDefault && s.gmInstalled)))
       PaneSection(
         title: 'Beside Google Messages',
@@ -1887,8 +1865,7 @@ List<Widget> _android(BuildContext context, SettingsModel m) {
           ),
         ],
       ),
-    // Picture messages: what would stop them, how the last ones went, and all of it to copy (Matt, 2026-11-13: "It
-    // seems like picture sending is also not working at all almost like MMS isn't working").
+    // Picture messages: what would stop them, how the last ones went, and all of it to copy.
     PaneSection(
       title: 'Picture messages',
       description: const Tr('Pictures, stickers and group messages travel as picture messages (MMS), over mobile data even when the phone is on Wi-Fi.'),
@@ -2107,8 +2084,7 @@ List<Widget> _updates(BuildContext context, SettingsModel m) {
 
 // --- About ------------------------------------------------------------------------------------------------------------
 
-/// Settings › Developer (Matt, 2026-11-13: "Maybe it would be good to include a developer setting with copying
-/// errors and reporting"): the app's own log of what went wrong and how its picture messages went, to copy or to
+/// Settings › Developer: the app's own log of what went wrong and how its picture messages went, to copy or to
 /// send to whoever is helping. A phone that is not plugged into a computer has no other way to say.
 List<Widget> _developer(BuildContext context, SettingsModel m) {
   final t = context.tokens;
@@ -2117,8 +2093,7 @@ List<Widget> _developer(BuildContext context, SettingsModel m) {
   // The newest first: what just happened is what is being looked for.
   final lines = m.devLines.reversed.toList();
   return [
-    // Developer mode: Settings › API, and what else is for developers (Matt, 2026-11-17: "shows up when developer mode
-    // is enabled").
+    // Developer mode: Settings › API, and what else is for developers.
     PaneSection(
       children: [
         SettingRow(
@@ -2136,13 +2111,10 @@ List<Widget> _developer(BuildContext context, SettingsModel m) {
         ),
       ],
     ),
-    // Plugins you're making, loaded to try them here (lib/ui/market/dev_plugins.dart; Matt, 2026-11-20: "please add a
-    // developer setting for users to be able to manually upload plugins for development testing"). None in an App
+    // Plugins you're making, loaded to try them here (lib/ui/market/dev_plugins.dart). None in an App
     // Store build.
     ...devPluginsPane(context, app),
-    // How the app is got round (Matt, 2026-11-19: "work on a unified navigation across the whole app instead of it
-    // changing navigations on every page ... give me a setting in developer settings to switch between the different
-    // views"; lib/ui/nav_style.dart).
+    // How the app is got round (lib/ui/nav_style.dart).
     PaneSection(
       title: 'Navigation',
       description: const Tr('How you get round the app. The two newer ways are the same on every page; the rail adds your circles down the left, as Discord and Slack have.'),
@@ -2212,7 +2184,7 @@ List<Widget> _developer(BuildContext context, SettingsModel m) {
   ];
 }
 
-/// How many taps on Version turn developer mode on, as Android's own build number does (Matt, 2026-11-20).
+/// How many taps on Version turn developer mode on, as Android's own build number does.
 const devModeTaps = 12;
 int _versionTaps = 0;
 DateTime _lastVersionTap = DateTime.fromMillisecondsSinceEpoch(0);
@@ -2280,8 +2252,7 @@ List<Widget> _about(BuildContext context, SettingsModel m) {
         SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(m.update.current.isEmpty ? appVersion : m.update.current), onPress: StoreBuild.on ? null : () => versionTapped(context, m.app, check: Sms.instance.updateCheck)),
         // The release notes again (lib/ui/whats_new.dart).
         if (!StoreBuild.on) SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', hint: const Tr('What the last update brought.'), onPress: () => showWhatsNew(context)),
-        // No walkthrough to watch again: there is none since 2026-12-12 (Matt: "ship it with no walkthrough we don't
-        // need a walkthrough at all"). Texts are turned on in Settings › Texts.
+        // No walkthrough to watch again: there is none since 2026-12-12. Texts are turned on in Settings › Texts.
         // satellite.im/docs, in the browser.
         SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at uplinkmessenger.com/docs.'), onPress: openDocs),
         // The privacy policy and the terms, which App Review asks an app with accounts and people's own words to show

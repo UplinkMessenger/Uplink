@@ -1,5 +1,4 @@
-/// Spotify in a circle's call, on the screen (lib/voice/spotify.dart; Matt, 2026-11-25: "add a spotify plugin for circles
-/// that allows a user to add songs to a queue and play them from spotify"): the queue's page ([SpotifyScreen]), the line
+/// Spotify in a circle's call, on the screen (lib/voice/spotify.dart): the queue's page ([SpotifyScreen]), the line
 /// over the call saying what plays ([MusicLine]) and a song's cover ([SongCover]).
 library;
 
@@ -13,11 +12,8 @@ import 'boned.dart';
 import 'skeleton.dart' show SkeletonPicture;
 import '../kit/picture_decode.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../voice/channels.dart';
 import '../voice/spotify.dart';
 import '../voice/spotify_queue.dart';

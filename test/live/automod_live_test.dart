@@ -1,9 +1,6 @@
 // The automod (lib/automod/) end to end, on Uplink's real relays: people on three relays in one circle, each device
 // reading what comes as the app does. Skipped unless UPLINK_LIVE=1 (test/live/README.md).
 //
-// Matt, 2026-12-11: "write E2E tests for automod and try to find ways to bypass it and make sure it's blocking
-// anything hateful or racist, swearing is okay but not death threats etc ... though automods rules should be
-// configurable per circle / admin dashboard".
 library;
 
 import 'package:flutter_test/flutter_test.dart';

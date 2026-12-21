@@ -1,6 +1,6 @@
-/// Reaching a circle relay without anyone seeing an address (docs/CIRCLE_RELAYS.md, section 4; Matt, 2026-12-06: "they
-/// shouldn't be able to see any sensitive data like IP addresses"). A member's app never connects straight to a circle
-/// relay kept by someone else: it goes through a hop, which carries its bytes on to the circle relay over the link that
+/// Reaching a circle relay without anyone seeing an address (docs/CIRCLE_RELAYS.md, section 4). A member's app never
+/// connects straight to a circle relay kept by someone else: it goes through a hop, which carries its bytes on to the
+/// circle relay over the link that
 /// relay keeps (relay/lib/hop.dart, `/hop?relay=<name>`; relay/lib/hop_link.dart). The hop sees this device's address
 /// and which relay it went to, never what it says or which circle; the circle relay sees the hop.
 ///

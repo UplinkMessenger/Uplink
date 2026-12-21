@@ -1,6 +1,5 @@
 // Every way a call's people are laid out (lib/ui/call_layouts.dart), drawn with 2, 6, 12, 25 and 50 people in it, on a
-// phone and in a computer's pane, with video off and on, with a screen shared and alone, to be looked at side by side
-// (Matt, 2026-12-04: "come up with a few alternate versions for calls that automaticlaly fits a lot of users").
+// phone and in a computer's pane, with video off and on, with a screen shared and alone, to be looked at side by side.
 //
 //   THEME_SHOTS=1 flutter test test/call_layouts_shots_test.dart
 //
@@ -235,7 +234,7 @@ void main() {
     await away(tester);
   });
 
-  // The view button (Matt, 2026-12-04: "Add a view button"): the call as a device that never chose has it, its menu
+  // The view button: the call as a device that never chose has it, its menu
   // open, and the call after each of the three is chosen there; a space's call and a friend's or a group's.
   testWidgets('the view button and its menu, in a space\'s call and a friend\'s', (tester) async {
     final h = await SpaceHarness.load(tester);

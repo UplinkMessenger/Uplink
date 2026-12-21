@@ -12,9 +12,7 @@ import 'package:ghost_messaging/ui/sign_up_from.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Signing up from an account someone already has (Matt, 2026-11-19: "add a sign up with discord sign up with telegram
-/// or signal option where it pre populates your connection, loads your picture and username and status as well as
-/// other details during signup so users don't need to fill everything in manually").
+/// Signing up from an account someone already has.
 Future<Uint8List> _png(int w, int h) async {
   final recorder = ui.PictureRecorder();
   ui.Canvas(recorder).drawRect(Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..color = const Color(0xFF5865F2));

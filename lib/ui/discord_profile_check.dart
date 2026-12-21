@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../desktop/platform.dart';
 import '../inbox/discord_oauth.dart';
 import '../kit/semantic_colors.dart';

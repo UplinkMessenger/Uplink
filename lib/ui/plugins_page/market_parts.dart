@@ -1,5 +1,4 @@
-/// The Plugins page's own parts, after Ghost.md's Market (its lib/market/market_cards.dart; Matt, 2026-11-17: "redo how
-/// the plugins look with their own dedicated plugins page with a marketplace like look how ghostmd has"): a shelf's
+/// The Plugins page's own parts, after Ghost.md's Market (its lib/market/market_cards.dart): a shelf's
 /// heading, the grid its cards stand in and the row they scroll in on a phone, a card's frame, the capsule buttons,
 /// a shelf's chip and a small tag. Each reads the page's tokens alone, and under Dial-Up's bevelled chrome draws as
 /// the era's windows and buttons do (lib/ui/dialup/).
@@ -11,11 +10,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../backgrounds.dart' show lookRim, strongFill;
-import '../../kit/settings_type.dart';
+import '../../kit/settings_kit.dart';
 import '../../kit/graphite.dart';
-import '../../kit/settings_kit.dart' show settingsDesktop;
 import '../dialup/bevel.dart';
 import '../dialup/retro_button.dart';
 

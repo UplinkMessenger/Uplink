@@ -15,7 +15,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Slow mode in a circle's space on the screen (Matt, 2026-11-19: "add ... slow mode"): a member waits between
+/// Slow mode in a circle's space on the screen: a member waits between
 /// messages, with a countdown over the box, and can't send meanwhile.
 
 class _Route implements VoiceRoute {

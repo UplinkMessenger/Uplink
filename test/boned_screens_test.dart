@@ -14,7 +14,7 @@ import 'package:ghost_messaging/ui/contacts.dart';
 import 'package:ghost_messaging/ui/profile_card.dart' show FaceToProfile;
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/sticker_picker.dart';
-import 'package:ghost_messaging/ui/tldr_dashboard.dart';
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
@@ -23,7 +23,7 @@ import 'package:ghost_messaging/wallet/wallet.dart';
 import 'support/list_harness.dart';
 import 'support/wallet_harness.dart';
 
-// Matt, 2026-12-12: "make sure they maintain the same exact shape as the real thing": whole screens, measured in bones
+// Whole screens, measured in bones
 // and again once what they wait for has come. With --update-goldens the pictures are build/bones/*.png.
 
 Future<void> _fonts() async {

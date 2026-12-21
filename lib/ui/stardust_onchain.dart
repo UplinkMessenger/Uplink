@@ -1,6 +1,6 @@
-/// Stardust on chain, on the Stardust sheet (Stardust v2; Matt, 2026-12-09: "move when they link a wallet, show the
-/// stardust as 'locked' until they do"): what the linked wallet holds, what is on its way to it, what is being spent,
-/// earnings held until their 30 days are up, and what the relay keeps until a wallet is linked, with why. Where another
+/// Stardust on chain, on the Stardust sheet (Stardust v2): what the linked wallet holds, what is on its way to it,
+/// what is being spent, earnings held until their 30 days are up, and what the relay keeps until a wallet is linked,
+/// with why. Where another
 /// wallet is linked than this device's Uplink wallet, nothing can be spent from here: it says so, with one press to
 /// link this one instead. Drawn as the locked card under it is (lib/ui/souls.dart, LockedSoulsCard).
 library;
@@ -11,8 +11,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';

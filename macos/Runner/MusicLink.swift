@@ -3,9 +3,9 @@ import VoiceFxC
 import WebRTC
 import os
 
-// The music a DJ's Mac sends to the call (lib/voice/spotify.dart; Matt, 2026-11-25: "I want it to join a voice chat and
-// stream the music over the voice chat i'm in"). Its own WebRTC beside flutter_webrtc's: a second factory whose "sound
-// device" is a buffer of music (MusicDevice), so the microphone, its mute, its noise removal and the call's own
+// The music a DJ's Mac sends to the call (lib/voice/spotify.dart). Its own WebRTC beside flutter_webrtc's: a second
+// factory whose "sound device" is a buffer of music (MusicDevice), so the microphone, its mute, its noise removal and
+// the call's own
 // connections know nothing of it and it never opens a microphone or a speaker. Nothing here is Flutter's, so
 // tool/spotify/check.sh compiles this very file and listens to what it sends.
 

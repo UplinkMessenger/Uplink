@@ -6,13 +6,13 @@
 //   uplink-the-complete-guide.md    the words alone, for AI agents and other readers that don't browse (Matt,
 //                                   2026-12-10: "do the other 9 items"), each figure as its caption; /llms.txt names it
 //
-//   node tool/build-book.mjs            both, into site/docs/the_book/ (index.html and the .epub)
+//   node tool/build-book.mjs            both, into apps/website/public/docs/the_book/ (index.html and the .epub)
 //   node tool/build-book.mjs --no-epub  the reader alone (no pictures to draw; the .epub there is kept)
 //   node tool/build-book.mjs --book tech  the technical book, "Uplink: Under the Hood" (Matt, 2026-12-10: "Make a
 //                                        version of the book focused on the technical side of things ... shorter ...
-//                                        heavier on the tech"): docs-src/book-tech/chapters into
-//                                        site/docs/under_the_hood/, in the same reader, its own progress kept apart
-// Source: docs-src/book/ (and docs-src/book-tech/). Then deploy the site as usual (tool/deploy-site.mjs).
+//                                        heavier on the tech"): apps/website/docs/book-tech/chapters into
+//                                        apps/website/public/docs/under_the_hood/, in the same reader, its own progress kept apart
+// Source: apps/website/docs/book/ (and apps/website/docs/book-tech/). Then deploy the site as usual (tool/deploy-site.mjs).
 //
 // Markdown read: '# ' title (one per file), '## ', '### ', paragraphs, '- ' and '1. ' lists, '> ' asides ('> **Tip.** …'),
 // '| tables |', **bold**, *italic*, `code`, '---'. A figure is raw HTML from a line '<figure>' to a line '</figure>',
@@ -31,7 +31,7 @@ import { ORIGIN } from './lib/site_facts.mjs';
 import { cardTags } from './lib/share_images.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const HERE = join(ROOT, 'docs-src/book'); // the reader's CSS and script, the EPUB's CSS (and the guide's chapters)
+const HERE = join(ROOT, 'apps/website/docs/book'); // the reader's CSS and script, the EPUB's CSS (and the guide's chapters)
 const AUTHOR = 'Matt Wisniewski';
 // The books: each its chapters, its cover (1264x1680, a Kindle Colorsoft's screen, 3:4), where it is served and what
 // it is called. Both are read in the same reader; each keeps your place under its own name.
@@ -52,10 +52,10 @@ const BOOKS = {
     bookId: 'urn:uuid:6b1f6b8e-5d0b-4c55-9a43-1e2f0c0d1343',
   },
   tech: {
-    chapters: join(ROOT, 'docs-src/book-tech/chapters'),
-    cover: join(ROOT, 'docs-src/book-tech/cover.jpg'), // drawn by docs-src/book-tech/cover.cjs from the site's look
+    chapters: join(ROOT, 'apps/website/docs/book-tech/chapters'),
+    cover: join(ROOT, 'apps/website/docs/book-tech/cover.jpg'), // drawn by apps/website/docs/book-tech/cover.cjs from the site's look
     dir: 'under_the_hood',
-    pictures: join(ROOT, 'docs-src/book-tech/pictures.json'), // each drawn block's spoken description
+    pictures: join(ROOT, 'apps/website/docs/book-tech/pictures.json'), // each drawn block's spoken description
     audio: join(ROOT, 'build/audiobook/under_the_hood'), // the chapters read aloud, with each line's start (Read along)
     epub: 'Uplink-Under-the-Hood.epub',
     md: 'uplink-under-the-hood.md',
@@ -73,7 +73,7 @@ const BOOKS = {
 const bookArg = process.argv.indexOf('--book');
 const BOOK = BOOKS[bookArg > 0 ? process.argv[bookArg + 1] : 'guide'];
 if (!BOOK) throw new Error(`--book is one of: ${Object.keys(BOOKS).join(', ')}`);
-const OUT = join(ROOT, 'site/docs', BOOK.dir);
+const OUT = join(ROOT, 'apps/website/public/docs', BOOK.dir);
 const EPUB_NAME = BOOK.epub;
 const MD_NAME = BOOK.md;
 const URL = `${ORIGIN}/docs/${BOOK.dir}/`; // the reader's own address, for search and AI agents
@@ -211,12 +211,12 @@ const figureBlock = (i) => {
 const css = (p) => readFileSync(join(ROOT, p), 'utf8');
 const readerCss = readFileSync(join(HERE, 'reader.css'), 'utf8');
 const readerJs = readFileSync(join(HERE, 'reader.js'), 'utf8').replace("'uplink-book-progress'", JSON.stringify(BOOK.progress));
-const logo = `data:image/webp;base64,${readFileSync(join(ROOT, 'site/art/uplink-logo.webp')).toString('base64')}`;
+const logo = `data:image/webp;base64,${readFileSync(join(ROOT, 'apps/website/public/art/uplink-logo.webp')).toString('base64')}`;
 const minutes = (w) => Math.max(1, Math.round(w / 230));
 
 // Read along (Matt, 2026-12-15: "add a 'read along' button that will read each page ... and remember the place we're
 // at on reloads"): each chapter read aloud (Kokoro's Heart voice, made on the Mac), with when each line starts. The
-// audio is too big for git: it is copied into site/docs/<dir>/audio/ (ignored) and goes up with the site's deploy.
+// audio is too big for git: it is copied into apps/website/public/docs/<dir>/audio/ (ignored) and goes up with the site's deploy.
 const AUDIO_SRC = BOOK.audio && existsSync(BOOK.audio) ? BOOK.audio : null;
 const listen = {};
 if (AUDIO_SRC) {
@@ -342,7 +342,7 @@ ${cardTags(URL,esc(TITLE))}
 <script src="/stats.js" defer></script>
 <script>try{var t=localStorage.getItem('uplink-book-theme')||'paper';if(t==='light'||t==='sepia')t='paper';var h=document.documentElement;h.dataset.theme=t==='dark'?'dark':'light';if(t!=='dark')h.dataset.paper=t;var z=localStorage.getItem('uplink-book-size');if(z)document.documentElement.style.setProperty('--read-size',z+'px')}catch(e){}</script>
 <style>${css('packages/glacier/assets/css/tokens.css')}</style>
-<style>${css('docs-src/docs.css')}</style>
+<style>${css('apps/website/docs/docs.css')}</style>
 <style>${readerCss}</style>
 </head>
 <body>
@@ -470,7 +470,7 @@ if (process.argv.includes('--no-epub')) process.exit(0);
 
 const browser = await loadBrowser();
 const pageP = await browser.newPage({ viewport: { width: 460, height: 900 }, deviceScaleFactor: 2 });
-const figPage = `<!doctype html><html data-theme="dark"><head><meta charset="utf-8"><style>${css('packages/glacier/assets/css/tokens.css')}</style><style>${css('docs-src/docs.css')}</style><style>${readerCss}</style>
+const figPage = `<!doctype html><html data-theme="dark"><head><meta charset="utf-8"><style>${css('packages/glacier/assets/css/tokens.css')}</style><style>${css('apps/website/docs/docs.css')}</style><style>${readerCss}</style>
 <style>html,body{background:transparent!important}body{margin:0;padding:12px}body::before{display:none!important}.fig{margin:0!important;width:max-content;max-width:436px}.fig figcaption{display:none}#wrap{display:inline-block}</style></head><body>${sprite}<div id="wrap"></div></body></html>`;
 await pageP.setContent(figPage, { waitUntil: 'load' });
 const imgDir = join(tmp, 'img'); rmSync(imgDir, { recursive: true, force: true }); mkdirSync(imgDir, { recursive: true });
@@ -547,7 +547,7 @@ const nav = xhtml('Contents', toX(`<nav epub:type="toc" id="toc"><h1>Contents</h
 const bookId = BOOK.bookId;
 const ncx = `<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="${bookId}"/></head><docTitle><text>${xesc(TITLE)}</text></docTitle><navMap>${docs.slice(1).map((d, i) => `<navPoint id="n${i}" playOrder="${i + 1}"><navLabel><text>${xesc(d.title)}</text></navLabel><content src="${d.href}"/></navPoint>`).join('')}</navMap></ncx>`;
 const coverJpg = readFileSync(COVER);
-const fontPath = join(ROOT, 'site/fonts/InterVariable-latin.ttf');
+const fontPath = join(ROOT, 'apps/website/public/fonts/InterVariable-latin.ttf');
 const manifest = [
   '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
   '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',

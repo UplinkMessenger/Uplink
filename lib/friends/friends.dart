@@ -140,9 +140,7 @@ typedef PastRow = ({String t, int at, bool o});
 /// kept it, by its own clock.
 typedef Held = ({String address, List<PastRow> rows, List<String?> ids, List<int> kept});
 
-/// Friends (Matt, 2026-11-14: "Add a friend system that allows users to talk without using SMS or MMS but still
-/// validate accounts by telephone numbers for now. If both users chatting are on ghost messenger show an 'add
-/// friend' button").
+/// Friends.
 ///
 /// **Who can be one.** Someone encryption is on with: the two phones exchanged keys by text, which is what proved
 /// each number to the other. Add friend on someone who has the app and has not exchanged keys yet sends this
@@ -789,12 +787,11 @@ class Friends extends ChangeNotifier {
   /// it keeps: written down before each first goes (`copies_out`, with the app's choices), and sent again until one of
   /// those is so, under the same name each time, so a device that has it keeps it once.
   ///
-  /// Sent once and forgotten, a message written on the phone with the relay out of reach never showed on the computer
-  /// (Matt, 2026-12-04: "a lot of messages we send on phone are lost on desktop"). Kept only until a route took it, one
+  /// Sent once and forgotten, a message written on the phone with the relay out of reach never showed on the
+  /// computer. Kept only until a route took it, one
   /// the relay wrote into a connection that had died without closing was lost the same way, with every route saying
   /// it had gone: a computer whose lid has just shut reads as connected for up to a minute, and so does a phone's app
-  /// frozen in the background (Matt, 2026-12-07: "often times when i chat on mobile and then switch to desktop a bunch
-  /// of the messages are missing").
+  /// frozen in the background.
   final List<_Copy> _copiesOut = [];
 
   /// The most copies kept to send again (the oldest go past it); and how long one that routes keep taking and no
@@ -983,11 +980,11 @@ class Friends extends ChangeNotifier {
     if (b['p'] != 1) unawaited(_copy(address, id, words, at.toInt(), out: out, passedOn: true));
   }
 
-  // --- what has been read, on every device of the account (Matt, 2026-12-02) ---------------------------------------------
+  // --- what has been read, on every device of the account
 
-  /// What a device tells its account's other devices when a conversation is read on it (Matt, 2026-12-02: "on some
-  /// devices read messages that were sent days ago remain on the top"). Read was each device's own: a friend's
-  /// message came to the phone and the computer, was read (and answered) on the phone, and stayed unread on the
+  /// What a device tells its account's other devices when a conversation is read on it. Read was each device's own: a
+  /// friend's message came to the phone and the computer, was read (and answered) on the phone, and stayed unread on
+  /// the
   /// computer, at the top of its list, until it was opened there too.
   ///
   /// `{r: {key: read up to, …}}`: for a conversation with a friend by username its address (`@maya`), for a space
@@ -1502,11 +1499,10 @@ class Friends extends ChangeNotifier {
     } catch (_) {}
   }
 
-  // --- catching up on what was missed (Matt, 2026-11-25) -----------------------------------------------------------------
+  // --- catching up on what was missed
 
   /// What a device asks its account's other devices each time it comes back: what they have kept of the conversations
-  /// with friends since it was last in step with each (Matt, 2026-11-25: "messages are still not kept in sync across
-  /// all devices, all my devices have different sidebars"). The copies ([copyKind]) reach the devices that are there as
+  /// with friends since it was last in step with each. The copies ([copyKind]) reach the devices that are there as
   /// a message goes, and the relay keeps one for those that are not only while none of the account's devices is
   /// connected at all: with a phone that is always connected, a computer that was closed never heard of anything said
   /// meanwhile, and [historyAsk] is answered once in a device's life.
@@ -1520,8 +1516,7 @@ class Friends extends ChangeNotifier {
   ///
   /// Answered as [historyKind] is, in parts under `n` (each with the answering device `d` and the round `k`), then an
   /// end ([sinceEnd]). Nothing is taken to be had until an end says so and every part it counts has come: an asking
-  /// nobody answered, or whose answer was lost on the way, moves nothing, and the next asks from the same place (Matt,
-  /// 2026-12-07: "often times when i chat on mobile and then switch to desktop a bunch of the messages are missing").
+  /// nobody answered, or whose answer was lost on the way, moves nothing, and the next asks from the same place.
   /// A build from before sends parts and no end.
   static const sinceAsk = 'mine-since';
 
@@ -1703,8 +1698,7 @@ class Friends extends ChangeNotifier {
     if (!force && !_fromStart && now - _catchUpAt < sinceEvery.inMilliseconds) {
       // Too soon after the last asking. Where the routes have been down since, it is put off and not passed over:
       // what was said or read on another device meanwhile was handed only to the devices connected then, and a
-      // computer that slept for five minutes and then stayed open for days never asked again (Matt, 2026-12-02: "on
-      // some devices read messages that were sent days ago remain on the top").
+      // computer that slept for five minutes and then stayed open for days never asked again.
       if (_wasAway) {
         _sinceLater ??= Timer(Duration(milliseconds: sinceEvery.inMilliseconds - (now - _catchUpAt) + 1), () {
           _sinceLater = null;
@@ -2023,7 +2017,7 @@ class Friends extends ChangeNotifier {
   /// waits its turn. Of those waiting the newest is answered, with the widest of their windows, and a moment after it
   /// came ([sinceSettle]): the askings a computer made while the phone was away are all handed to the phone at once,
   /// the oldest first. Answered as they came and the rest dropped, the oldest was answered, and its answer passed over
-  /// by the computer, which by then took an answer to its newest alone (Matt, 2026-12-07).
+  /// by the computer, which by then took an answer to its newest alone.
   void _sinceAsked(Envelope e, String? from, {String? via, bool more = false}) {
     final b = e.body;
     final n = b['n'], device = b['d'], since = b['s'];

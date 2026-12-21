@@ -1,6 +1,6 @@
-/// Hiding this device's network address from the relay too (lib/net/tunnel/tunnel.dart; Matt, 2026-12-04: "also enable
-/// both the relay hop AND an option for Tor through Arti (free)"): Settings › Security › Mask my IP address, under the
-/// mask's own switch. Off, through another relay (a hop), or through Tor, with how the one chosen is coming along.
+/// Hiding this device's network address from the relay too (lib/net/tunnel/tunnel.dart): Settings › Security › Mask
+/// my IP address, under the mask's own switch. Off, through another relay (a hop), or through Tor, with how the one
+/// chosen is coming along.
 ///
 /// Not in a browser: a browser's page can't open the proxy either way needs, nor run Tor.
 library;
@@ -10,9 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../net/tunnel/tunnel.dart';
 import '../net/tunnel/tor_state.dart';
@@ -82,8 +80,7 @@ class HideFromRelaySection extends StatefulWidget implements PaneFindable {
   /// The tunnel it chooses for: the app's own unless a test gives one.
   final Tunnel? tunnel;
 
-  /// What Settings' search finds on it: its title and its three ways (Matt, 2026-12-05: "Searching for Tor in the
-  /// settings yields nothing").
+  /// What Settings' search finds on it: its title and its three ways.
   @override
   List<(String, String)> get findable => [
         ('Hide it from your relay too'.t, ''),

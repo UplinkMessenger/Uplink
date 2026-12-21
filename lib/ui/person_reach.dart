@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../friends/friends.dart';
 import '../inbox/inbox.dart';
 import '../inbox/people.dart';
@@ -11,8 +11,7 @@ import 'inbox_ui.dart' show inboxMark, openInboxChat;
 import 'shell.dart';
 import 'notes_screen.dart';
 
-/// A new chat with the person a conversation is with, the other ways they can be reached (Matt, 2026-11-18: "add a way
-/// to start a new chat with a contact from the contact menu right now it just says "block contact""): from a texts
+/// A new chat with the person a conversation is with, the other ways they can be reached: from a texts
 /// conversation their Telegram or Signal, from a Telegram chat their number or their Signal, and so on. They are found
 /// as Contacts finds them (lib/inbox/people.dart): the same number, or the same full name nobody else has.
 

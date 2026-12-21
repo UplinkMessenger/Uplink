@@ -1,5 +1,3 @@
-// Matt, 2026-12-07: "often times when i chat on mobile and then switch to desktop a bunch of the messages are missing
-// and the sidebar of chats don't match up 1 to 1".
 //
 // Two of the ways a packet was lost on the connection to the relay (lib/net/hub_carrier.dart). The relay hands a packet
 // to a connection, says it was passed on, and holds it no longer; and the app, back on the screen after a while, let

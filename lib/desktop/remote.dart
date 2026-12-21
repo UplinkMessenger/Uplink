@@ -26,8 +26,7 @@ import 'updates.dart';
 /// over the link where it is the phone's to answer, and by the Mac itself where it is the Mac's own (its theme, its
 /// choices). What only the phone may do (delete, block, change encryption, send a picture) is refused in words.
 ///
-/// **What was read is kept** (Matt, 2026-11-14: "cache messages on the desktop app so that we don't need to fetch
-/// them all from the phone every time, just fetching updates in the background"): the conversations and each
+/// **What was read is kept**: the conversations and each
 /// conversation's messages, in memory and sealed on this computer's disk (cache.dart). The screens are answered from
 /// what is kept, at once, the phone there or not. What is new is fetched behind them: the whole of a conversation
 /// once each time the app runs (so what was deleted or changed far back is put right), and after that only its
@@ -317,8 +316,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     }
     // Once each (a pinned one comes with the first lot and again in its place), newest first: of two copies, the one
     // with the newer message. A phone's later lot used to carry a conversation as Android has it (its last SMS,
-    // however old) over the first lot's copy with the newer RCS message (Matt, 2026-11-26: "they don't always show the
-    // last message"); a phone that has not been updated still does.
+    // however old) over the first lot's copy with the newer RCS message; a phone that has not been updated still does.
     final byId = <Object?, dynamic>{};
     for (final c in all) {
       final had = byId[(c as Map)['id']];
@@ -664,8 +662,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
       case 'send':
         return ((a['attachments'] as List?)?.isNotEmpty ?? false) ? _sendPictures(a) : _send(a);
 
-      // --- what the message field has (Matt, 2026-11-14: "Add an emoji picker, file upload, voice memo and sticker
-      // selector to the desktop app as well"): the Mac chooses, records and holds; the phone sends. What is sent is
+      // --- what the message field has: the Mac chooses, records and holds; the phone sends. What is sent is
       // handed over in pieces first ([_handOver]).
       case 'pickImages':
         return MacPlatform.pickPictures();
@@ -752,7 +749,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
         final c = _cachedRow(thread);
         // Read here at once, whatever the phone can be told just now: the row was left unread while the phone was
         // away, so a conversation read on the computer stood at the top of its list, unread, until it was opened
-        // again with the phone back (Matt, 2026-12-02: "read messages that were sent days ago remain on the top").
+        // again with the phone back.
         final was = c != null && c['unread'] == true;
         if (was) {
           c['unread'] = false;
@@ -802,8 +799,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
         return _part((a['id'] as num).toInt());
       // A video (lib/ui/video.dart): its bytes are the phone's, brought over as a picture's are; the Mac makes the
       // picture of where it starts (macos/Runner/DeskVideo.swift), and the app's own player plays it from a file
-      // (lib/ui/video_screen.dart; Matt, 2026-11-18: "add support for playing mkv video files and mp4's within the app
-      // in a player themed by glacier UI").
+      // (lib/ui/video_screen.dart).
       case 'videoPreview':
         final id = (a['part'] as num).toInt();
         final bytes = await _video(id);
@@ -844,8 +840,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
 
       // --- the Mac's own -----------------------------------------------------------------------------------------------
       case 'openLink':
-        // A link pressed in a message opens in this computer's own browser (Matt, 2026-11-14: "I can't click to
-        // open links in the desktop app"): only a web address, handed over alone (MacPlatform.openLink).
+        // A link pressed in a message opens in this computer's own browser: only a web address, handed over alone
+        // (MacPlatform.openLink).
         return MacPlatform.openLink('${a['url'] ?? ''}');
       case 'prefs':
         return Map<String, String>.of(_prefs);
@@ -857,8 +853,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
       case 'status':
         return {'isDefault': true, 'contacts': true, 'notifications': true, 'phone': true};
       // The app's own updates (updates.dart), told to the phone's screens in the phone's words, so the banner and
-      // the Settings a phone has are the ones a computer has (Matt, 2026-11-14: "bring the same update banner we
-      // have on mobile to the desktop app").
+      // the Settings a phone has are the ones a computer has.
       case 'update':
         return updateState();
       case 'updateCheck':
@@ -1048,8 +1043,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
     }
   }
 
-  /// A picture's or video's bytes from the phone, a piece at a time, each a frame's worth at most (Matt, 2026-11-20: "some photos and videos are not
-  /// coming through"): two at once at most ([_partsAtOnce]), the rest waiting their turn, since every piece asked of a
+  /// A picture's or video's bytes from the phone, a piece at a time, each a frame's worth at most: two at once at
+  /// most ([_partsAtOnce]), the rest waiting their turn, since every piece asked of a
   /// phone that answers on two threads waited behind all the others and a conversation of pictures ran past the 20
   /// seconds a request is given; and a piece the link drops or is slow with is asked again twice before the picture is
   /// given up.

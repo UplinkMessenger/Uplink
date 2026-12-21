@@ -6,11 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../sms.dart';
 import '../voice/channels.dart';
 import '../voice/open_space.dart';
@@ -62,8 +59,7 @@ class OpenSpaceFloor extends StatelessWidget {
       );
 }
 
-/// An open space's floor seen from above (lib/voice/open_space.dart; Matt, 2026-11-23: "a top down view and lets you
-/// move around in the space ... allow walking around with wasd or arrow keys"). This device stays in the middle of the
+/// An open space's floor seen from above (lib/voice/open_space.dart). This device stays in the middle of the
 /// view and the floor moves under it, until the view reaches a wall: it stops there, and this device walks on ([cameraFor]). Walk with W A S D or the arrow keys while the floor has the keyboard, or press
 /// (or drag) where to go. Groups are drawn as circles that grow with who is in them; press a group's name for
 /// what can be done with it. Everyone else is drawn where they said they stand, eased between their words, and fainter
@@ -125,8 +121,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
   final TextEditingController _saying = TextEditingController();
   final FocusNode _sayFocus = FocusNode(debugLabel: 'open space chat box');
 
-  /// This device has walked since the floor opened: the words saying how are no longer needed and fade away (Matt,
-  /// 2026-11-23: "when we move with wasd or click fade away the tooltip").
+  /// This device has walked since the floor opened: the words saying how are no longer needed and fade away.
   bool _walked = false;
 
   /// The keys held that walk: which ways are wanted.
@@ -305,8 +300,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
         // This device in the middle of what is seen above the dock.
         final centre = Offset(size.width / 2, (size.height - widget.bottomInset) / 2);
         // What the view is centred on: this device, until that would show past a wall; then the view stays put and
-        // this device walks on towards its edge (Matt, 2026-11-23: "when we get to the wall stop moving the camera so
-        // we don't see past the wall").
+        // this device walks on towards its edge.
         final cam = OpenSpaceView.cameraFor(me, size, centre, scale);
         Offset onScreen(Offset world) => centre + (world - cam) * scale;
         final face = (56 * scale).clamp(40.0, 60.0);
@@ -314,8 +308,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
         final people = floor.people;
         final beside = widget.sayBeside;
         // The walls: the colour chosen for the app (its accent, lib/accent.dart). Nothing chosen leaves the accent the
-        // page's own ink, white on a dark page, which is no colour for a wall (Matt, 2026-11-23: "the walls should be
-        // the primary color selected for the users theme but it's solid white"): the open space's own purple then.
+        // page's own ink, white on a dark page, which is no colour for a wall: the open space's own purple then.
         final accent = t.color('app-accent');
         final wall = _plain(accent) ? t.hueSwatch('purple') : accent;
         return Focus(
@@ -348,8 +341,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                       floor: t.color('app-paper-2'),
                       rule: t.color('app-rule'),
                       ink: t.color('app-ink-3'),
-                      // One colour, the app's own (Matt, 2026-11-23: "make the walls a solid color like the primary
-                      // color (still keep different opaqueness and lines)").
+                      // One colour, the app's own.
                       // Two shades of it across the room, so the walls have some depth to them ("make the primary color
                       // have some gradients to it so that there is some detail to the walls").
                       wallA: Color.lerp(wall, const Color(0xFFFFFFFF), 0.22)!,
@@ -462,9 +454,8 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                     child: IgnorePointer(child: _BubbleStack(bubbles: _bubbles.side, opacityOf: _bubbles.opacityOf, align: beside == null ? CrossAxisAlignment.start : CrossAxisAlignment.end)),
                   ),
                 // A box to write to the space's chat from the floor; what is written comes up as a bubble like any other.
-                // The app's own composer (lib/ui/composer_box.dart), as every conversation's (Matt, 2026-11-23: "make the
-                // compose input look like the one on the rest of the app"); at the right foot beside the dock in a wide
-                // window ("right justify the compose input").
+                // The app's own composer (lib/ui/composer_box.dart), as every conversation's; at the right foot
+                // beside the dock in a wide window ("right justify the compose input").
                 if (room != null && room.mayWrite)
                   PositionedDirectional(
                     start: beside == null ? t.space(3) : null,
@@ -492,7 +483,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                       },
                     ),
                   ),
-                // At the top right, clear of the dock and the chat's box (Matt, 2026-11-23: "move the new group to the top right").
+                // At the top right, clear of the dock and the chat's box.
                 PositionedDirectional(
                   end: t.space(3),
                   top: t.space(3),
@@ -630,8 +621,7 @@ class _GroupName extends StatelessWidget {
 }
 
 /// The floor under everyone: the walls round it ([_walls]), a grid of dots to walk against, how far this device hears, and each group as a
-/// circle, an outline in its colour over a see-through wash of it (Matt, 2026-11-23: "remove the extra decorations like
-/// a crosshair on the circles just make a circle outline with the semiopaque infill").
+/// circle, an outline in its colour over a see-through wash of it.
 class _FloorPainter extends CustomPainter {
   _FloorPainter({required this.me, required this.self, required this.centre, required this.scale, required this.ground, required this.floor, required this.rule, required this.ink, required this.wallA, required this.wallB, required this.groups});
   /// [me]: the point of the floor at the view's [centre] (OpenSpaceView.cameraFor). [self]: where this device stands.
@@ -705,7 +695,7 @@ class _FloorPainter extends CustomPainter {
       ..strokeWidth = width
       ..shader = across(alpha);
     // The far wall's colour on the floor at its foot, fading out.
-    // Faint and short (Matt, 2026-11-23: "make the glow from the walls more subtle").
+    // Faint and short.
     final glow = box(0, 0, w, 44);
     canvas.drawRect(glow, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color.lerp(wallA, wallB, 0.5)!.withValues(alpha: 0.07), Color.lerp(wallA, wallB, 0.5)!.withValues(alpha: 0)]).createShader(glow));
     // The faces, see-through: the far wall's, and the near wall's outer one, fainter.

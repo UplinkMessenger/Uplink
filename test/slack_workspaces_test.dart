@@ -4,8 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/chat_map_warmup.dart';
-import 'package:ghost_messaging/chat_topics.dart';
+import 'package:ghost_messaging/topics/topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -25,8 +24,7 @@ import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/inbox_cards.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 
-/// Slack's workspaces (lib/inbox/workspaces.dart; Matt, 2026-12-08: "make it so slack workspaces show on the navigation
-/// rail and replicate a slack workspace as a circle layout"), tried against a stand-in for the Slack helper speaking
+/// Slack's workspaces (lib/inbox/workspaces.dart), tried against a stand-in for the Slack helper speaking
 /// sidecar/slack/PROTOCOL.md's Workspaces.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

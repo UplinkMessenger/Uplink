@@ -11,7 +11,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/td_json_web.dart' as web_td;
 import 'package:ghost_messaging/inbox/telegram.dart';
 
-/// What reaches C through `dart:ffi` is in two halves each (Matt: "the full web client"): a build for a browser can't
+/// What reaches C through `dart:ffi` is in two halves each: a build for a browser can't
 /// so much as name `dart:ffi`, so the browser's half says "not here" the way a build without the library always has.
 /// That nothing else names `dart:ffi` is one of the release guards (test/source_guards_test.dart).
 void main() {

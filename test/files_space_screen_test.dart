@@ -1,5 +1,4 @@
-// The Files space screen (Matt, 2026-11-17: "add full functionality for filesharing in a space when the space is
-// designated a Files Space"). Apart from test/files_space_test.dart: a widget test's binding answers every HTTP request
+// The Files space screen. Apart from test/files_space_test.dart: a widget test's binding answers every HTTP request
 // with a 400, and those tests talk to a real relay.
 import 'dart:async';
 import 'dart:io';
@@ -256,7 +255,6 @@ void main() {
       expect(images.requests.length, 2);
     });
 
-    // Matt, 2026-12-18: "grid view files should load full quality images".
     group('a grid\'s picture tile', () {
       const picture = 'assets/art/ghost-mark.png';
       final small = File(picture).readAsBytesSync();
@@ -440,7 +438,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Matt, 2026-11-18: "allow root level folders in the file sharing tab and nested folders".
     testWidgets('nested folders: rows before files, a path of chips to go back up, back goes up, and a folder\'s menu', (tester) async {
       const nested = VoiceChannel(seed: '9494949494949494949494949494949494949494949494949494949494949494', name: 'Shelves', kind: SpaceKind.files);
       store.put(nested, [file(1, 'plan.pdf', 300, 3, folder: 'Work', by: me.id), file(2, 'q1.xlsx', 900, 1, folder: 'Work/2027/Q1', by: me.id)], folders: {'Empty', 'Work/2027/Q2'});
@@ -507,8 +504,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Matt, 2026-11-21: "I need a way to see partially uploaded files, the oddysey uploaded partially but then
-    // disconnected when I restarted the app it stopped uploading but kept the space reserved".
     testWidgets('unfinished uploads show how far they got, and only one this device may let go has Remove', (tester) async {
       final sheet = await loadSheet(tester);
       final at = DateTime.now().subtract(const Duration(hours: 3));
@@ -554,7 +549,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Matt, 2026-12-18: "remove the image at the top of the grid view of files".
     for (final (platform, size) in [('desktop', const Size(1230, 810)), ('mobile', const Size(412, 892))]) {
       for (final theme in ['light', 'dark']) {
         testWidgets('the header is the plain one, with no picture, in all three views: $platform $theme', (tester) async {

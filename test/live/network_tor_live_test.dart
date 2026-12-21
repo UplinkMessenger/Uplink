@@ -114,8 +114,7 @@ void main() {
 
     // A relay asked something itself, through Tor: checked before the app moves there (Settings › Routes), and a
     // username looked up at a friend's relay. Each is given as long as a dial through Tor is (dialGiven), not its own
-    // eight or ten seconds, which a cold onion (17 to 85 s) outran (found with the live suite, 2026-12-11; Matt: "start
-    // on … anything else you found").
+    // eight or ten seconds, which a cold onion (17 to 85 s) outran (found with the live suite, 2026-12-11).
     expect([dialGiven(box.hub, checkRelayWithin), dialGiven(box.hub, whoisAtWithin)], everyElement(greaterThan(const Duration(seconds: 60))));
     t = DateTime.now();
     final check = await checkRelay(box.hub, connect: _tunnelDial);

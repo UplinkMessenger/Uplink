@@ -1,110 +1,106 @@
-import '../drop/host.dart' show Transfers;
-import '../drop/screen.dart' show receiveDrop;
-import 'window_title.dart' show WindowTitle;
-import '../kit/semantic_colors.dart';
-import '../analytics/analytics.dart' show AnalyticsWatch, UsageLayer;
-import '../circles/circles.dart';
-import '../circles/pending_link.dart';
-import '../desktop/links.dart' show DeskLinks;
-import '../friends/pending_add_link.dart';
-import '../desktop/platform.dart' show MacPlatform;
-import 'add_me.dart' show askToAdd;
-import 'circle_fallback_ui.dart' show askCircleRelayDirect;
-import '../circles/invite_word.dart';
-import '../invites/invite_relay.dart' show InviteRelayError;
-import 'whats_new.dart' show showWhatsNewIfUpdated;
-import 'circles/blend_invite.dart' show openBlendInvite;
-import 'circles/alpha_invite.dart' show AlphaInviteBanner;
-import 'username_prompt.dart' show maybePromptUsername;
-import 'circles/circle_invite_card.dart' show CircleInviteBanner, circleLinkElsewhere;
-import 'circles/circle_dock.dart';
-import 'special_badges.dart' show uplinkLogoIcon;
-import 'circles/circle_screen.dart';
-import 'circles/members_drawer.dart' show CircleMembersAside;
-import 'circles/new_circle.dart';
-import 'split_handle.dart';
-import 'skeleton.dart' show SkeletonChat;
-import 'window_chrome.dart';
-import 'nav_history.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
-import 'package:flutter/gestures.dart' show kBackMouseButton, kForwardMouseButton;
 import 'dart:async';
 import 'dart:math' as math;
-import '../platform_info.dart';
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show kBackMouseButton, kForwardMouseButton;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart' show Brightness, SystemUiOverlayStyle, HardwareKeyboard, KeyDownEvent, KeyEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'interaction_motion.dart';
 
-import '../kit/graphite.dart';
-import '../me/me.dart';
+import '../account/account.dart' show Account;
+import '../analytics/analytics.dart' show AnalyticsWatch, UsageLayer;
 import '../app_lock/app_lock.dart';
 import '../app_state.dart';
-import '../market/market_state.dart';
-import '../plugins/catalog.dart';
-import '../plugins/pack/pack.dart' show InstalledPlugins, PackNotice, registryIdOf;
-import 'market/marketplace_screen.dart';
 import '../art/app_icon.dart';
 import '../art/loading_logo.dart';
-import '../art/lucide.g.dart';
-import '../kit/settings_type.dart';
+import '../art/plugin_icon.dart';
+import '../circles/circles.dart';
+import '../circles/invite_word.dart';
+import '../circles/pending_link.dart';
+import '../desktop/links.dart' show DeskLinks;
+import '../desktop/mini_window.dart' show CallMini;
+import '../desktop/platform.dart' show MacPlatform;
+import '../drop/host.dart' show Transfers;
+import '../drop/screen.dart' show receiveDrop;
+import '../files/drive.dart' show Drive;
 import '../friends/buddies.dart';
+import '../friends/pending_add_link.dart';
+import '../inbox/inbox.dart';
+import '../inbox/workspaces.dart';
+import '../invites/invite_relay.dart' show InviteRelayError;
+import '../keys.dart';
+import '../kit/graphite.dart';
+import '../kit/semantic_colors.dart';
+import '../kit/settings_type.dart';
+import '../l10n/words.dart';
+import '../market/market_state.dart';
+import '../me/me.dart';
 import '../net/circle_fallback.dart';
 import '../net/name_watch.dart';
-import 'name_watch_words.dart';
+import '../platform_info.dart';
+import '../plugins/catalog.dart';
+import '../plugins/pack/pack.dart' show InstalledPlugins, PackNotice, registryIdOf;
 import '../sms.dart';
 import '../sounds.dart';
-import 'common.dart';
-import 'new_group.dart';
-import '../art/lucide_more.dart';
-import '../art/plugin_icon.dart';
-import 'call_float.dart' show CallFloatLayer;
-import 'call_mini.dart' show toggleCallMini;
-import '../desktop/mini_window.dart' show CallMini;
-import 'voice_screen.dart';
-import 'space_designs/space_design.dart';
+import '../store_build.dart';
+import '../tldr.dart' show TldrScope;
+import '../topics/topic_suggestions.dart';
 import '../voice/channels.dart';
 import '../voice/friend_calls.dart';
 import '../voice/open_space.dart' show OpenSpaces;
 import '../voice/voice.dart' show VoiceChannel;
-import 'command_palette.dart';
+import 'add_me.dart' show askToAdd;
+import 'call_float.dart' show CallFloatLayer;
+import 'call_mini.dart' show toggleCallMini;
+import 'circle_fallback_ui.dart' show askCircleRelayDirect;
+import 'circles/alpha_invite.dart' show AlphaInviteBanner;
+import 'circles/blend_invite.dart' show openBlendInvite;
+import 'circles/circle_dock.dart';
+import 'circles/circle_invite_card.dart' show CircleInviteBanner, circleLinkElsewhere;
+import 'circles/circle_screen.dart';
+import 'circles/members_drawer.dart' show CircleMembersAside;
+import 'circles/new_circle.dart';
+import 'command_palette/command_palette.dart';
+import 'common.dart';
 import 'compose.dart';
-import 'dialup/dialup.dart';
 import 'contacts.dart';
 import 'conversations.dart';
-import 'launch_gate.dart' show PhoneSplash;
-import 'nav_bar.dart';
-import 'nav_rail.dart';
+import 'dialup/dialup.dart';
 import 'files_space/my_files.dart' show MyFilesScreen, myFilesHere;
-import 'wallet/wallet_home.dart' show WalletHome;
-import 'shop_page.dart' show ShopPage;
-import '../account/account.dart' show Account;
-import '../files/drive.dart' show Drive;
+import 'interaction_motion.dart';
+import 'launch_gate.dart' show PhoneSplash;
+import 'market/marketplace_screen.dart';
+import 'message_banner.dart';
+import 'name_watch_words.dart';
+import 'nav_bar.dart';
+import 'nav_history.dart';
+import 'nav_rail.dart';
+import 'nav_style.dart';
+import 'new_group.dart';
+import 'notes_screen.dart';
 import 'profile.dart' show openProfileEditor;
 import 'profile_bubble.dart' show ProfilePanel;
-import 'message_banner.dart';
-import 'nav_style.dart';
 import 'settings.dart';
-import 'settings_shortcuts.dart' show KeyRecorder;
 import 'settings_panes.dart' show settingsGroupLabel, settingsSections;
+import 'settings_shortcuts.dart' show KeyRecorder;
+import 'shop/shop_page.dart' show ShopPage;
+import 'skeleton.dart' show SkeletonChat;
+import 'space_designs/space_design.dart';
+import 'special_badges.dart' show uplinkLogoIcon;
+import 'split_handle.dart';
 import 'swipe_back.dart';
-import 'notes_screen.dart';
-import '../tldr.dart' show TldrScope;
-import 'tldr_dashboard.dart' show TldrDashboard, TldrPane, TldrSwitch;
-import '../topic_suggestions.dart';
-import '../keys.dart';
-import '../inbox/inbox.dart';
-import '../inbox/workspaces.dart';
+import 'tldr/tldr_dashboard.dart' show TldrDashboard, TldrPane, TldrSwitch;
+import 'username_prompt.dart' show maybePromptUsername;
+import 'voice_screen.dart';
+import 'wallet/wallet_home.dart' show WalletHome;
+import 'whats_new.dart' show showWhatsNewIfUpdated;
+import 'window_chrome.dart';
+import 'window_title.dart' show WindowTitle;
 import 'workspace/workspace_screen.dart';
-import '../l10n/words.dart';
-import '../store_build.dart';
 
-/// The app's one frame, on the phone and on a computer alike (Matt, 2026-11-14: "Unify the UI experience to match on
-/// desktop and mac as well the desktop app should get all featues its missing from mobile and thr mobile app should
-/// gain the nav from desktop").
+/// The app's one frame, on the phone and on a computer alike.
 ///
 /// The list of conversations (lib/ui/conversations.dart) and, beside it, a pane for what is opened from it: a
 /// conversation, a new message, Settings. In a window [wideAt] wide or wider (a computer's, a tablet's, a folding
@@ -127,9 +123,8 @@ import '../store_build.dart';
 /// as well as its Settings entry ([plugins]).
 ///
 /// On a wide phone (a folding phone opened out, a tablet) the pill is not at the list's foot: it stands up at the
-/// foot of a strip of its own down the window's right, as Ghost.md's dock does there (Matt, 2026-11-14: "on wider
-/// phones like my fold 8 make the navbar render vertically condensed on the right of the screen like we do in ghost
-/// markdown"). Ghost.md's floats over its page; here it is given the strip, [NavPill.railWidth] wide, and the pane
+/// foot of a strip of its own down the window's right, as Ghost.md's dock does there. Ghost.md's floats over its
+/// page; here it is given the strip, [NavPill.railWidth] wide, and the pane
 /// ends where the strip begins, because a conversation's Send button and its newest messages are in the very corner
 /// a floating one would cover. A computer keeps the pill along its sidebar's foot, as Matt asked for there.
 class AppShell extends StatefulWidget {
@@ -154,21 +149,18 @@ class AppShell extends StatefulWidget {
   static bool get androidBar => !PlatformInfo.isWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// How much of a wide window the list takes: as the Mac's has it, less where the window is only just wide.
-  /// At least wide enough for the list's toggle and its filter side by side (Matt, 2026-11-14: "the sidebar needs to
-  /// be at least wide enough to show the segmented toggles and the filter").
+  /// At least wide enough for the list's toggle and its filter side by side.
   /// How wide the room beside a rail must be (the window, less the navigation rail where there is one) for a
   /// circle's members to stand beside the chat as a third column, the list and the chat being the other two. In a
-  /// narrower one they are behind the members button and open over the page's end, as on a phone (Matt, 2026-12-07:
-  /// "on the galaxy fold 8 the members list shouldn't show when unfolded it's still too narrow of a screen for three
-  /// panels"): an unfolded Galaxy Z Fold 8 is 933 across on its side and 704 upright. A computer's window and a
+  /// narrower one they are behind the members button and open over the page's end, as on a phone: an unfolded Galaxy
+  /// Z Fold 8 is 933 across on its side and 704 upright. A computer's window and a
   /// tablet on its side are wider than this, and keep the three.
   static const membersBesideAt = 1000.0;
 
   static double sideWidth(double width) => (width * 0.4).clamp(320.0, 380.0);
 
-  /// The list's width where the person has dragged it (lib/ui/split_handle.dart; Matt, 2026-11-17: "add a handle to
-  /// resize the sidebar and the main chat page ... like claude has"): from 260, so a narrow list is still a list, to
-  /// what leaves the pane 360, so a conversation is still readable beside it.
+  /// The list's width where the person has dragged it (lib/ui/split_handle.dart): from 260, so a narrow list is still
+  /// a list, to what leaves the pane 360, so a conversation is still readable beside it.
   static double sideWidthAt(double width, double? dragged) {
     if (dragged == null) return sideWidth(width);
     final most = (width - 360.0).clamp(260.0, double.infinity);
@@ -179,9 +171,8 @@ class AppShell extends StatefulWidget {
   static const membersLeast = 200.0;
 
   /// How wide a circle's members are beside the chat (CircleMembersAside): as the aside is made, or where the person
-  /// has dragged the line between them (lib/ui/split_handle.dart; Matt, 2026-12-04: "allow resizing the members list
-  /// aside like the sidebar"), from [membersLeast] to what leaves the chat 360 of the [room] the two share, the line
-  /// between them counted, so what is said is still readable beside it.
+  /// has dragged the line between them (lib/ui/split_handle.dart), from [membersLeast] to what leaves the chat 360 of
+  /// the [room] the two share, the line between them counted, so what is said is still readable beside it.
   static double membersWidthAt(Tokens t, double room, double? dragged) {
     if (dragged == null) return CircleMembersAside.widthOf(t);
     final most = (room - 360.0 - 1).clamp(membersLeast, double.infinity);
@@ -189,8 +180,8 @@ class AppShell extends StatefulWidget {
   }
 
   /// How wide a thread in the aside is beside the chat (ThreadAside): as the aside is made for a pane [room] wide
-  /// ([ShellAside.widthIn]), or where the person has dragged the line between them (Matt, 2026-12-10: "make the thread
-  /// aside resizable like the member list"), from [ShellAside.least] to what leaves the chat 360, the line counted.
+  /// ([ShellAside.widthIn]), or where the person has dragged the line between them, from [ShellAside.least] to what
+  /// leaves the chat 360, the line counted.
   static double threadWidthAt(double room, double? dragged) {
     if (dragged == null) return ShellAside.widthIn(room);
     final most = (room - 360.0 - 1).clamp(ShellAside.least, double.infinity);
@@ -317,8 +308,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// The thread's width in the aside where the person has dragged it (AppShell.threadWidthAt), kept as 'thread'.
   double? _threadDragged;
 
-  /// The pill, sized as Ghost.md's dock is (Matt, 2026-11-15: "Make the dock slightly larger when scrolled to the top
-  /// of the page and make it get smaller when we scroll down just like ghost markdown does match the sizes"): its
+  /// The pill, sized as Ghost.md's dock is: its
   /// whole size at the list's top, four fifths once the person scrolls it down, and whole again only when the list is
   /// back at its top, whoever took it there. A scroll the app makes (a jump back to where it was) leaves it as it is;
   /// so does one across the page or inside something in it. Shrinks in the kit's fast duration, grows in its normal
@@ -549,16 +539,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   Route<void>? _archive;
   bool get _archivedOpen => _archive != null;
 
-  /// Settings' list of sections, while it is open in the list's place (Matt, 2026-11-14: "when the settings is open
-  /// on desktop replace the normal sidebar so it's only a two pane layout not a three pane"): the page of the
+  /// Settings' list of sections, while it is open in the list's place: the page of the
   /// section chosen is the pane's, beside it in a wide window and over it on a phone.
   Route<void>? _settings;
 
   /// Whether Settings is open in the list's place.
   bool get settingsOpen => _settings != null;
 
-  /// A circle, while it is open in the list's place, with a way back at its top (Matt, 2026-11-17: "make a new design
-  /// for [circles] ... with it's own sidebar full of spaces"); its spaces open in the pane.
+  /// A circle, while it is open in the list's place, with a way back at its top; its spaces open in the pane.
   Route<void>? _circle;
   bool get circleOpen => _circle != null;
 
@@ -575,8 +563,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   String? get _circleSeed => _circleScope?.id;
   TldrScope? _circleScope, _workspaceScope;
 
-  /// The circle whose members are in the aside at the window's end, by its seed; null with none there (Matt,
-  /// 2026-11-29: "make sure the users list opens in an aside instead of a modal drawer").
+  /// The circle whose members are in the aside at the window's end, by its seed; null with none there.
   String? get circleMembersOpen => _membersOf;
   String? _membersOf;
 
@@ -595,9 +582,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (_membersOf != null) setState(() => _membersOf = null);
   }
 
-  /// What else is in the aside at the window's end, beside what the pane shows: a thread (lib/ui/thread_aside.dart;
-  /// Matt, 2026-12-02: "make threads have an aside when clicking on them to view them"). One thing at a time is there:
-  /// it takes the members' place and they take its. It belongs to the page the pane showed as it was opened
+  /// What else is in the aside at the window's end, beside what the pane shows: a thread (lib/ui/thread_aside.dart).
+  /// One thing at a time is there: it takes the members' place and they take its. It belongs to the page the pane
+  /// showed as it was opened
   /// ([_asideFor]) and goes with that page.
   ShellAside? _aside;
   Route<void>? _asideFor;
@@ -678,7 +665,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   Future<void> markArchiveRead() => _archiveRead();
 
   /// Whether the navigation as last drawn has an Archive ring, which wears the archive's unread count: the pills
-  /// have, the rail has not (Matt, 2026-12-04: "remove archived from the navigation rail"). The rail's answer until
+  /// have, the rail has not. The rail's answer until
   /// the frame is first drawn, the rail being what a device that never chose has ([NavStyle.fallback]).
   bool _archiveRing = NavStyle.fallback != NavStyle.rail;
 
@@ -688,13 +675,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   ///
   /// Beside the rail the archive was counted too, though nothing there shows it but the Archived row under the last
   /// conversation of Messages: two archived texts nobody had read stood on the dock with Messages and every circle
-  /// read, and Mark all read, which is Messages' own, could not clear them (Matt, 2026-12-07: "all is marked as read
-  /// but i still see two notifications"). An archived conversation is put away: it makes no notification and no sound
-  /// either (lib/desktop/remote.dart, lib/inbox/alerts.dart), and its row still says how many of them are unread.
+  /// read, and Mark all read, which is Messages' own, could not clear them. An archived conversation is put away: it
+  /// makes no notification and no sound either (lib/desktop/remote.dart, lib/inbox/alerts.dart), and its row still
+  /// says how many of them are unread.
   ///
-  /// And the friend requests that wait for an answer, which the Contacts ring wears ([Buddies.waiting]; Matt,
-  /// 2026-12-10: "New friend requests don't update notification badge on the dock icon or on the contacts / friends
-  /// page button").
+  /// And the friend requests that wait for an answer, which the Contacts ring wears ([Buddies.waiting]).
   @visibleForTesting
   int get dockCount =>
       messagesUnread.value + (_archiveRing ? _archiveBadge : 0) + Circles.instance.all.fold<int>(0, (n, c) => n + Circles.instance.unread(c)) + Buddies.instance.waiting;
@@ -767,8 +752,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     Circles.instance.removedFrom.addListener(_removed);
     _joins = Circles.instance.joined.listen(_someoneJoined);
     Circles.instance.addListener(_landIfReady);
-    // A circle came into a blend this device may manage: said, since nothing else told the host's admins it had (Matt,
-    // 2026-11-29; lib/circles/blends.dart onCame).
+    // A circle came into a blend this device may manage: said, since nothing else told the host's admins it had
+    // (lib/circles/blends.dart onCame).
     Circles.instance.blends.onCame = (seed, circle, space) {
       if (mounted) toast(context, '{circle} joined {blend}'.tf({'circle': circle, 'blend': space}));
     };
@@ -787,8 +772,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       final add = DeskLinks.takeHeldAdd();
       if (add != null) askToAdd(context, add, acceptedCode: accepted);
     });
-    // What's new, once after an update (Matt, 2026-11-19: "Implement a changelog that pops up ever time a new update is
-    // released with release notes"): a moment after the frame is up, over it.
+    // What's new, once after an update: a moment after the frame is up, over it.
     // Pause automatic Alpha gifts and the Stardust tour without marking
     // either as seen. The guide is still available from the Stardust sheet.
     Future<void>.delayed(const Duration(milliseconds: 600), () async {
@@ -871,7 +855,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   /// Does what [command] is for: asked by its keys ([_key]) and by its row in the command palette
-  /// (lib/ui/command_palette.dart), so the two never differ. False where it did nothing here (no call to mute, nowhere
+  /// (lib/ui/command_palette/command_palette.dart), so the two never differ. False where it did nothing here (no call to mute, nowhere
   /// to go back to), which lets a key go on to whatever else wants it. Push to talk is not done here: it is a key
   /// held, and [_key] keeps it.
   bool runCommand(KeyCommand command) {
@@ -967,7 +951,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// The command palette is up (KeyCommand.quickSwitch).
   bool _switcher = false;
 
-  /// Opens the command palette (lib/ui/command_palette.dart): the conversations, circles and people by name, the
+  /// Opens the command palette (lib/ui/command_palette/command_palette.dart): the conversations, circles and people by name, the
   /// app's places and Settings' pages, and what the app can do, each run from one field. It was the quick switcher
   /// (GMFB-41), and keeps its keys.
   void quickSwitch({ChatSearch? search}) => setState(() {
@@ -1023,8 +1007,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// The circles' invite words claimed again a little after starting (initState).
   Timer? _renewWords;
 
-  /// Someone new in one of this device's circles, while the app is in front: said, with the way to the circle (Matt,
-  /// 2026-11-19: "add join notifications for memebers in circles"). A phone in the background notifies instead
+  /// Someone new in one of this device's circles, while the app is in front: said, with the way to the circle. A
+  /// phone in the background notifies instead
   /// (lib/main.dart). Not while that circle is the one open, whose members list has them already.
   void _someoneJoined(CircleJoin j) {
     if (!mounted || !AppState.of(context).flag('notif_joins')) return;
@@ -1222,7 +1206,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   void compose({String? body}) => show(ComposeScreen(key: UniqueKey(), body: body), showing: 'new');
 
   /// Takes Settings away, back to whatever it was opened over (the conversations, or a circle), its page going with it
-  /// (Matt, 2026-11-18: "add a back arrow to the settings page"; Settings' back arrow beside its page).
+  /// (Settings' back arrow beside its page).
   void closeSettings() {
     final route = _settings;
     if (route == null) return;
@@ -1296,7 +1280,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// a wide window its first space is opened, as Settings opens its first section. Its spaces open in the pane
   /// (`showing: 'circle'`), and go with it when it is left.
   /// Opens [c]'s chat where it is listed: a circle's space in its circle, a space of one's own in the Voice page (a
-  /// mention's notification; Matt, 2026-11-19: "Add mentions support to spaces and circles with the @user prefix").
+  /// mention's notification).
   void openSpace(VoiceChannel c) {
     final circle = Circles.instance.circleOf(c);
     if (circle != null) {
@@ -1331,9 +1315,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     final dashboard = _wide && scope.enabled(AppState.of(context));
     _landing = land || (_wide && !bare && !dashboard) ? (seed: circle.seed, until: DateTime.now().add(const Duration(minutes: 2))) : null;
     if (_showing != null || dashboard) close();
-    // From one circle to another, and beside the pane on a computer, its list is there at once (Matt, 2026-11-25:
-    // "show the sidebar immediately as it animates in from the right and briefly shows the main chat sidebar when
-    // switching between spaces"): the circle left slid away as the next slid in, with the conversations seen between
+    // From one circle to another, and beside the pane on a computer, its list is there at once: the circle left slid
+    // away as the next slid in, with the conversations seen between
     // them. A phone coming from its conversations keeps the slide, as its other pages have.
     final atOnce = _wide || _circle != null;
     side.popUntil((r) => r.isFirst);
@@ -1348,7 +1331,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       _circle = route;
       _circleScope = scope;
       // Its members beside it from the start on a computer (GMFB-125, tintin: "should open members tab by default when
-      // you open circle"; Matt: "Open on computers"); put away as ever with the members button. A phone keeps them
+      // you open circle"); put away as ever with the members button. A phone keeps them
       // behind that button, where they would cover the list.
       if (_membersBeside) {
         _membersOf = circle.seed;
@@ -1372,8 +1355,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     _landIfReady();
   }
 
-  /// Opens a network's workspace in the list's place, laid out as a circle is (lib/ui/workspace/workspace_screen.dart;
-  /// Matt, 2026-12-08), with its first channel beside it on a computer.
+  /// Opens a network's workspace in the list's place, laid out as a circle is
+  /// (lib/ui/workspace/workspace_screen.dart), with its first channel beside it on a computer.
   void openWorkspace(InboxNetwork network, InboxWorkspace ws) {
     final side = _side.currentState;
     if (side == null) {
@@ -1509,8 +1492,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   /// A ring of the app's own dock. From inside a circle, or with a space open on its own, the circle and the space are
-  /// put away first, so every place the dock goes to is the main layout's (Matt, 2026-11-17: "when we're inside a
-  /// space navigating to archive, contacts, settings, new, chat should take us back to the main home layout"). Only
+  /// put away first, so every place the dock goes to is the main layout's. Only
   /// the dock's presses: a press inside a circle's space that asks for the call ([go] 'voice') leaves the circle
   /// where it is.
   void _dockGo(String id) {
@@ -1565,8 +1547,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       case CircleDock.newSpace:
         openCircleNewSpace(inside, c);
       case CircleDock.settings:
-        // The app's own Settings, as the dock's cog is everywhere else (Matt, 2026-11-18: "make the settings button in
-        // circles dock open the global app settings"); a circle's are under its name at the top of the sidebar.
+        // The app's own Settings, as the dock's cog is everywhere else; a circle's are under its name at the top of
+        // the sidebar.
         settings();
     }
   }
@@ -1632,8 +1614,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   void go(String id, {bool selectAll = false}) {
     switch (id) {
       case 'new':
-        // A new chat, a group, or a voice call (Matt, 2026-11-15: "The new button should also ask for new chat, group
-        // or voice call").
+        // A new chat, a group, or a voice call.
         showChoices(context, title: 'Start something new', choices: [
           Choice('New chat', Lucide.messageSquarePlus, () => compose()),
           Choice('New group', Lucide.users, () => show(const NewGroupScreen(key: ValueKey('new-group')), showing: 'new')),
@@ -1732,15 +1713,13 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// The rings the app's own navigation has, in the pill's order: New, Messages, Contacts, Archive and Settings.
   List<NavItem> _appRings(int archivedCount) => [
-        // A plain plus that says New: it starts a chat, a group or a space (Matt, 2026-11-17: "change the new chat
-        // button to be a generic plus button and change the tooltip to simply say \"new\"").
+        // A plain plus that says New: it starts a chat, a group or a space.
         const NavItem(id: 'new', icon: Lucide.plus, label: 'New'),
-        // Home, in Uplink's own mark (Matt, 2026-12-08: "Set the chat bubble icon to the uplink icon and convert it to be
-        // a global \"home\" button"): from anywhere, back to the conversations with nothing open over them ([_dockGo]).
+        // Home, in Uplink's own mark: from anywhere, back to the conversations with nothing open over them ([_dockGo]).
         NavItem(id: 'messages', icon: uplinkLogoIcon, label: 'Home', count: messagesUnread.value, logo: true),
         // Contacts with how many friend requests wait for an answer there (lib/ui/username_friends.dart). On a computer
         // paired with a phone too, whose Contacts show the same requests: it was left at nothing there, so a request
-        // came with no number anywhere (Matt, 2026-12-10: "New friend requests don't update notification badge").
+        // came with no number anywhere.
         NavItem(id: 'contacts', icon: Lucide.users, label: 'Contacts', count: Buddies.instance.waiting),
         NavItem(id: 'archive', icon: Lucide.archive, label: 'Archive', count: archivedCount, menu: _archiveRows),
         // The dock still reaches Plugins through Settings. The rail has a separate update badge.
@@ -1769,15 +1748,13 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               circles: Circles.instance.all,
               openCircle: circleOpen ? _circleSeed : null,
               home: rings.firstWhere((r) => r.id == 'messages'),
-              // Not Archive (Matt, 2026-12-04: "remove archived from the navigation rail"): the archived ones are a
+              // Not Archive: the archived ones are a
               // row at the foot of Messages, with how many of them are unread (lib/ui/conversations.dart). Open, they
               // are in Messages' place, so Home is the ring lit, and pressing it goes back to Messages.
-              // My files under Contacts, as a folder, where it had been a row under the list's search (Matt, 2026-12-10:
-              // "Move the \"your files\" to a file folder under the friends icon in the navigation rail instead of in the
-              // sidebar"); there only with an account signed in to and a build with Files, as the row was.
-              // The wallet under them, in its own page the whole window's (Matt, 2026-12-10: "add a wallet icon in the
-              // sidebar to open the wallet"; lib/ui/wallet/wallet_home.dart): not in the App Store build, which has no
-              // wallet (lib/store_build.dart).
+              // My files under Contacts, as a folder, where it had been a row under the list's search; there only
+              // with an account signed in to and a build with Files, as the row was.
+              // The wallet under them, in its own page the whole window's (lib/ui/wallet/wallet_home.dart): not in
+              // the App Store build, which has no wallet (lib/store_build.dart).
               items: [
                 for (final r in rings)
                   if (r.id != 'messages' && r.id != 'archive') ...[
@@ -1794,7 +1771,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               onSelect: (id) => id == 'files' ? _openMyFiles() : (id == 'wallet' ? openWallet() : _dockGo(id)),
               onCircle: _railCircle,
               onCircleMenu: (c, folders) => showCircleMenu(context, c, folders: folders),
-              // The networks' workspaces after the circles (lib/inbox/workspaces.dart; Matt, 2026-12-08).
+              // The networks' workspaces after the circles (lib/inbox/workspaces.dart).
               workspaces: [
                 for (final (n, ws) in railWorkspaces())
                   () {
@@ -1805,16 +1782,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               openWorkspace: _workspace != null ? _workspaceKey : null,
               onWorkspace: _railWorkspace,
               onWorkspaceMenu: (w, folders) => showWorkspaceMenu(context, w.network, w.workspace, folders: folders),
-              // In the person's own order, in folders as they made them (Matt, 2026-12-10: "I'd like to be able to tap
-              // hold and drag (or click and drag) servers and circles to re organize them in the navigation rail").
+              // In the person's own order, in folders as they made them.
               order: RailOrder.of(AppState.of(context)),
               // Share feedback above Settings: on a phone, where it was beside the search (lib/ui/conversations.dart).
-              // Share feedback is a row under the search now (lib/ui/conversations.dart, QuickRow; Matt, 2026-11-20).
+              // Share feedback is a row under the search now (lib/ui/conversations.dart, QuickRow).
               onFeedback: null,
               // The whole profile, from the bubble's card: in a window of its own over the app (openProfileEditor).
               onProfile: Sms.followsPhone ? null : () => unawaited(openProfileEditor(context)),
-              // Your face and Settings in the panel over the foot of the rail and the list (Matt, 2026-12-10: "make
-              // the profile render over the bottom of the sidebar like discord does").
+              // Your face and Settings in the panel over the foot of the rail and the list.
               foot: !panel,
               footRoom: footRoom,
             );
@@ -1847,9 +1822,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     show(const WalletHome(key: ValueKey('wallet-home')), showing: 'wallet');
   }
 
-  /// Your profile and Settings as a panel over the foot of the rail and the list together, as Discord's (Matt,
-  /// 2026-12-10: "make the profile render over the bottom of the sidebar like discord does in this screenshot but
-  /// replace the notification bell with the settings button"; lib/ui/profile_bubble.dart). [call] is the call you
+  /// Your profile and Settings as a panel over the foot of the rail and the list together, as Discord's
+  /// (lib/ui/profile_bubble.dart). [call] is the call you
   /// are in, for the island that panel now is to hold (lib/ui/profile_island.dart), while its bar would be shown.
   Widget _profilePanel({Widget? call}) => ListenableBuilder(
         listenable: Listenable.merge([Me.instance, MarketState.instance]),
@@ -1863,8 +1837,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         ),
       );
 
-  // The rings' own menus (Matt, 2026-11-14: "add a right click context menu to archive as well and settings to
-  // quick jump to settings sections"): a press with the other button on a ring, or a long press where there is no
+  // The rings' own menus: a press with the other button on a ring, or a long press where there is no
   // other button, hangs a small list over it (lib/ui/nav_bar.dart `NavItem.menu`). They were a sheet across the
   // window's foot, as the list's tabs' menus are, which for Settings' many sections Matt found "too large and way
   // too wide".
@@ -1983,7 +1956,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// How many rings the pill has: what a window must be tall enough for, to have it stood up. The most any dock has:
   /// a circle's five (Home, Spaces, Members, New space, Settings) and the app's own five, since the Marketplace's ring
-  /// went (Matt, 2026-12-04); a list leaves room for the one it has.
+  /// went; a list leaves room for the one it has.
   static const _rings = 5;
 
   /// The rings on the pill now: a circle's while one is open, else the app's five.
@@ -2059,12 +2032,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // A wide phone has the pill stood up at its right, where the window is tall enough for it (not a small phone
       // on its side). The strip is as wide as the pill and its room, and clear of anything cut into the screen's edge.
       final edges = MediaQuery.paddingOf(context);
-      // No longer: beside a pane the pill floats over the list's foot, as on the Mac (Matt, 2026-11-14: "there is a
-      // reserved spot for the navbar instead of the nav floating over the left sidebar"). It had a strip of its own
+      // No longer: beside a pane the pill floats over the list's foot, as on the Mac. It had a strip of its own
       // at the window's right.
       // The rail chosen in Settings › Developer: the lists leave only a step at their end, there being no pill.
       final rail = railed;
-      // Folded, it stands up too (Matt, 2026-11-14: "Folded: make it vertical"), floating in the list's bottom right
+      // Folded, it stands up too, floating in the list's bottom right
       // corner, with no strip: on a narrow screen every bit of width is the list's.
       // Dial-Up's taskbar is always a strip along the foot (NavPill), never stood up in a corner.
       final dialup = isBevelChrome(t);
@@ -2083,8 +2055,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // The bar and the card's top edge stay over the pane beside the list, and over every page on Android, but for a
       // call that fills a phone's screen, whose black ground runs under the bar with its light icons.
       final barOver = wide || (AppShell.androidBar && !(_open != null && (_showing == 'voice' || _paneShowsCall)));
-      // The card's edge (Matt, 2026-12-12: "make the top corner of the app rounded so the main body of the app feels
-      // like it flows into a card like discord and slack do"; and on phones, 2026-12-18): its top corner rounded and
+      // The card's edge (and on phones, 2026-12-18): its top corner rounded and
       // its top edge drawn in the rail's line, over the list and the pane rather than clipped. On a phone the rail's
       // tone runs on over the status bar, so the two are one ground with nothing drawn between them; over a page that
       // covers the rail there the edge is the whole width, and the page slides over the corner.
@@ -2179,9 +2150,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                 top: 0,
                 bottom: 0,
                 width: hidden ? 0 : side - (railed ? 1 : 0),
-                // The list is a panel of its own tone, beside an open page and alone on a folded phone alike (Matt,
-                // 2026-12-03: "The sidebar darkness looks good on unfolded it just looks too light on the folded phone
-                // view").
+                // The list is a panel of its own tone, beside an open page and alone on a folded phone alike.
                 child: _sideTone(Offstage(
                   offstage: covered || hidden,
                   child: TickerMode(
@@ -2195,7 +2164,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                       // are (_SideFrame).
                       // Not where the look's windows have no border of their own (`--app-chrome-frames: none`,
                       // Runestone): the list and the pane beside it are then two panels of one frame, their headings
-                      // on one line (Matt, 2026-11-27: "two panels next to each other don't line up").
+                      // on one line.
                       child: _column(wide, side, _SideFrame(on: dialup && wide && t.raw('app-chrome-frames')?.trim() != 'none', child: _sized(Stack(children: [
                         Positioned.fill(
                           child: NotificationListener<NavigationNotification>(
@@ -2217,10 +2186,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                           ),
                         ),
                         // Under the panel, the list's own tone rising out of nothing: what scrolls down to it fades out
-                        // and is gone behind it, not drawn at full brightness round the panel (Matt, 2026-12-10: "Add a
-                        // gradient overlay beneath the profile banner at the bottom of the sidebar so that content
-                        // behind it is faded behind it instead of the content being full brightness and blending in to
-                        // the profile"). Over the list, under the call banner that stands above the panel; the rail's
+                        // and is gone behind it, not drawn at full brightness round the panel. Over the list, under
+                        // the call banner that stands above the panel; the rail's
                         // in its own tone below. Not under the bevelled chrome, whose eras drew no fades and whose list
                         // wears a raised frame.
                         if (panel && !dialup)
@@ -2233,8 +2200,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                             child: IgnorePointer(child: _ProfileFade(solid: edges.bottom + panelRoom - ProfilePanel.gapOf(t))),
                           ),
                         // In a space's call beside the pane the list stays as it is: the call is the top of the space's
-                        // page in the pane, its chat under it (SpaceSplit; Matt, 2026-11-23: "leaving the sidebar
-                        // unchanged so you can still quickly navigate the circle").
+                        // page in the pane, its chat under it (SpaceSplit).
                         // The way round floats over the list's end, clear of the bar at the foot of a phone's
                         // screen; the list leaves it room (AppShell.pillRoom). Not on a wide phone, where it
                         // stands at the window's right.
@@ -2268,9 +2234,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                                           )
                                         // Laid along the list's foot it keeps the list's width as it grows smaller:
                                         // laid out wider by as much as it is scaled down, so the room round it stays
-                                        // the same on its sides as under it (Matt, 2026-11-16: "make the navbar width
-                                        // fit the full sidebar ... make the space on the left and right even to the
-                                        // space on the bottom").
+                                        // the same on its sides as under it.
                                         : LayoutBuilder(
                                             key: const ValueKey('pill-scale'),
                                             builder: (context, box) => AnimatedBuilder(
@@ -2297,14 +2261,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                               ),
                             ),
                           ),
-                        // The call you're in: a banner just above the dock (Matt, 2026-11-15: "switch the active
-                        // call to be a banner again in the sidebar just above the navigation bar"); not while the call
+                        // The call you're in: a banner just above the dock; not while the call
                         // itself is open, nor under a page on a phone. Beside a dock stood up, it keeps clear of it.
                         // Beside the call's own space in the pane (SpaceSplit) the call is there to see: the banner is for
                         // looking at another space.
-                        // Not where your profile is an island at the sidebar's foot, which holds the call itself (below;
-                        // Matt, 2026-12-11: "I like the "from your face" version with the settings cog included to the
-                        // right"): only the bevelled chrome's square panel keeps the bar above it.
+                        // Not where your profile is an island at the sidebar's foot, which holds the call itself
+                        // (below): only the bevelled chrome's square panel keeps the bar above it.
                         if (!(panel && !dialup) && _showing != 'voice' && !(!wide && (settingsOpen || _open != null)) && !(wide && (_paneShowsCall || OpenSpaces.isCall(Voice.instance.session))))
                           PositionedDirectional(
                             start: t.space(3),
@@ -2332,9 +2294,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               // under a page that slides over the list, and gone with it.
               if (panel)
                 PositionedDirectional(
-                  // The face a gap in from the window's edge, as the panel's end is from the list's (Matt, 2026-12-10:
-                  // "i want the profile picture to align to the left still i just wanted a little bit of white space to
-                  // it's left"); the panel's end where it was.
+                  // The face a gap in from the window's edge, as the panel's end is from the list's; the panel's end
+                  // where it was.
                   start: edges.left + ProfilePanel.gapOf(t),
                   width: railW + side - ProfilePanel.gapOf(t) * 2 - edges.left,
                   bottom: edges.bottom + ProfilePanel.gapOf(t) + ProfilePanel.standOf(t),
@@ -2353,16 +2314,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   ),
                 ),
               // Without the rail there is no card: beside an open page the bar over the list is the page's tone, as the
-              // rest of it is (Matt, 2026-12-03: "The navbar and sidebar color split bleeds into the top bar on android
-              // where the time and everything is"). A computer's window has no status bar over it (no top padding).
+              // rest of it is. A computer's window has no status bar over it (no top padding).
               // On Android the bar is laid across the whole window instead, further up (AppShell.androidBar).
               if (!dialup && edges.top > 0 && wide && !card && !AppShell.androidBar)
                 PositionedDirectional(key: const ValueKey('shell-status-bar'), start: 0, top: 0, height: edges.top, width: side, child: IgnorePointer(child: ColoredBox(color: t.color('glacier-bg')))),
               // The line between the list and the pane. Not under Dial-Up, where the list's own raised border ends it
-              // (_SideFrame): the strip of teal desktop that stood there is gone (Matt, 2026-11-17: "remove the teal
-              // divider line that we have on the dial up theme to the right of the sidebar, instead we should just use
-              // the normal border here wrapping the whole sidebar in the standard border like we do for the rest of
-              // elements").
+              // (_SideFrame): the strip of teal desktop that stood there is gone.
               if (wide && !dialup && !hidden) PositionedDirectional(key: const ValueKey('shell-rule'), start: railW + side, top: 0, bottom: 0, width: 1, child: ColoredBox(color: t.color('app-rule'))),
               if (!barOver && !covered) ...cardBar,
               if (!wide) ...cardCorner,
@@ -2453,10 +2410,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                     },
                   ),
                 ),
-              // The line between the chat and a circle's members beside it, dragged the same way (Matt, 2026-12-04:
-              // "allow resizing the members list aside like the sidebar"): toward the chat makes the members wider,
-              // whichever side of the window they are at (the end: the left in Arabic or Hebrew; the handle says how
-              // far it went toward the end). Not over a phone's page, where the aside is as wide as it is made.
+              // The line between the chat and a circle's members beside it, dragged the same way: toward the chat
+              // makes the members wider, whichever side of the window they are at (the end: the left in Arabic or
+              // Hebrew; the handle says how far it went toward the end). Not over a phone's page, where the aside is
+              // as wide as it is made.
               if (membersOf != null && membersBeside)
                 PositionedDirectional(
                   key: const ValueKey('members-split'),
@@ -2474,8 +2431,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                     },
                   ),
                 ),
-              // The line between the chat and a thread beside it, dragged as the members' is (Matt, 2026-12-10: "make the
-              // thread aside resizable like the member list"). Not where the thread stands in the page's place.
+              // The line between the chat and a thread beside it, dragged as the members' is. Not where the thread
+              // stands in the page's place.
               if (asideBeside)
                 PositionedDirectional(
                   key: const ValueKey('thread-split'),
@@ -2494,13 +2451,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   ),
                 ),
               // Under Android's status bar, without the rail (beside it the card's: [cardBar]), one solid strip from edge
-              // to edge, over the list, the page and anything beside it, at every width (Matt, 2026-12-09: "make android
-              // top bar one solid color across the app (the dark color we use for the navigation rail) right now it is
-              // divided into two sections for the sidebar area and the main chat window"). The list's tone, with the
-              // list's hairline under it, not the rail's near-black
-              // (Matt, 2026-12-10: "add a hairine border below the android titlebar and make it the middle dark color not
-              // straight black (same color as the sidebar)"). Its icons follow the strip, light on a dark one. Not under
-              // a call that fills a phone's screen, whose black ground runs under the bar with its light icons.
+              // to edge, over the list, the page and anything beside it, at every width. The list's tone, with the
+              // list's hairline under it, not the rail's near-black. Its icons follow the strip, light on a dark one.
+              // Not under a call that fills a phone's screen, whose black ground runs under the bar with its light
+              // icons.
               if (AppShell.androidBar && !card && !dialup && edges.top > 0 && barOver)
                 PositionedDirectional(
                   key: const ValueKey('shell-status-bar'),
@@ -2527,7 +2481,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               // (lib/ui/circles/alpha_invite.dart); under a call ringing and a friend's invite, which it gives way to.
               if (!StoreBuild.on) const PositionedDirectional(start: 0, end: 0, top: 0, child: AlphaInviteBanner()),
               const PositionedDirectional(start: 0, end: 0, top: 0, child: CircleInviteBanner()),
-              // The command palette (KeyCommand.quickSwitch; lib/ui/command_palette.dart): it takes no room here and
+              // The command palette (KeyCommand.quickSwitch; lib/ui/command_palette/command_palette.dart): it takes no room here and
               // draws over everything while up. What it lists is made only while it is up.
               PositionedDirectional(
                 start: 0,
@@ -2549,7 +2503,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 }
 
 /// Something shown in the aside at the window's end beside what the pane shows (AppShellState.openAside): a thread
-/// (lib/ui/thread_aside.dart; Matt, 2026-12-02: "make threads have an aside when clicking on them to view them"), in
+/// (lib/ui/thread_aside.dart), in
 /// the place a circle's members have. [builder] is given what puts it away, for its own cross.
 @immutable
 class ShellAside {
@@ -2700,8 +2654,7 @@ class _Nothing extends StatelessWidget {
                 ]);
               },
             ),
-            // The TL;DR dashboard's switch (Matt, 2026-12-08: "have a switch on it that says "Enable TL;DR
-            // Dashboard""): turned on, the dashboard is the pane in place of all this.
+            // The TL;DR dashboard's switch: turned on, the dashboard is the pane in place of all this.
             SizedBox(height: t.space(5)),
             TldrSwitch(ink: ink),
           ]),
@@ -2712,8 +2665,7 @@ class _Nothing extends StatelessWidget {
 }
 
 /// The logo in the pane before anything is chosen: the loading page's (lib/art/loading_logo.dart), as wide as the
-/// loading page has it and, as there, by itself in the page's ink (Matt, 2026-11-28: "Make the uplink logo on the
-/// "choose a conversation" the animated version and make it the same size as it is on the loading page"), and
+/// loading page has it and, as there, by itself in the page's ink, and
 /// standing, the film's first frame (the same day: "make the logo on this section static"). It was the still mark
 /// on its black tile, 56 across; on a computer, the ghost the mark used to be, 40.
 ///

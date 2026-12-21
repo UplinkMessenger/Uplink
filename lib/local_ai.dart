@@ -7,7 +7,7 @@ import 'ai/summary_language.dart';
 import 'ai/summary_pacer.dart';
 import 'ai/summary_sync.dart';
 import 'ai/summary_prompt.dart';
-import 'chat_topics.dart' show topicFromSummary;
+import 'topics/chat_topics.dart' show topicFromSummary;
 import 'perf/profile.dart';
 import 'l10n/words.dart';
 import 'platform_info.dart';
@@ -239,7 +239,7 @@ class LocalAi {
   }
 
   /// What a part of a conversation ([text], its lines as [summarize] reads them) is about, in one to three words, for
-  /// the chat's map (lib/chat_topics.dart): one of [earlier] (the chat's topics so far, oldest first) where it is back
+  /// the chat's map (lib/topics/chat_topics.dart): one of [earlier] (the chat's topics so far, oldest first) where it is back
   /// on one of them. Null where the device has no model or it can't say. Not kept here: the map keeps its own.
   Future<String?> topic(String text, {List<String> earlier = const []}) async {
     if (text.trim().isEmpty) return null;

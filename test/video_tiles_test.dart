@@ -7,8 +7,7 @@ import 'package:ghost_messaging/ui/tile_grid.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Every person's video tile is 4:3 on a computer, in a space's call (Matt, 2026-11-23: "please make the video chats
-/// more square right now they're too wide and narrow make them like 4:3"). With --update-goldens the call is drawn on
+/// Every person's video tile is 4:3 on a computer, in a space's call. With --update-goldens the call is drawn on
 /// a computer and a phone with 1, 2, 4 and 9 people, every camera on, into build/video-43/ (not kept in the repo) to
 /// be looked at.
 ///

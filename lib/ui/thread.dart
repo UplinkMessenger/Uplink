@@ -1,15 +1,4 @@
-import '../chat_map_data.dart';
-import 'blocking.dart';
-import '../drop/host.dart';
-import '../drop/screen.dart';
-import '../vault/host.dart';
-import '../vault/vault_screen.dart';
 import 'dart:async';
-import 'command_palette.dart' show ChatSearch;
-import 'media_menu.dart';
-import 'conversations.dart' show ConversationsScreen;
-import '../composer_handoff.dart';
-import '../app_seen.dart';
 import 'dart:convert' show utf8;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
@@ -20,109 +9,117 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'interaction_motion.dart';
 
-import '../art/app_icon.dart';
+import '../analytics/analytics.dart';
+import '../app_seen.dart';
 import '../app_state.dart';
-import '../mentions.dart';
-import 'circles/blend_invite.dart' show BlendLinkCard, blendLinkIn, blendLinkLabel, openBlendInvite;
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../art/pixel_emoji.dart';
-import '../art/lucide_more.dart';
-import '../dm_reply.dart';
-import '../notes_to_self.dart';
-import 'flat_line.dart' show FlatQuote, FlatLine, faceOfPicture;
-import 'picture_overlay.dart' show pictureEnding, pictureFile, showPictureOverlay;
 import '../backgrounds.dart';
+import '../composer_handoff.dart';
+import '../dm_reply.dart';
+import '../drop/host.dart';
+import '../drop/screen.dart';
+import '../edits.dart';
 import '../effects.dart';
+import '../files/file_platform.dart';
+import '../files/files_store.dart';
+import '../friends/buddies.dart';
+import '../friends/file_card.dart';
 import '../friends/friend_devices.dart';
-import '../l10n/words.dart';
+import '../friends/friend_files.dart';
 import '../friends/friends.dart';
 import '../friends/groups.dart';
-import '../edits.dart';
-import '../kit/settings_type.dart';
 import '../kit/graphite.dart';
+import '../kit/semantic_colors.dart';
+import '../kit/settings_type.dart';
+import '../l10n/words.dart';
 import '../links.dart';
+import '../me/me.dart' show Me;
+import '../mentions.dart';
 import '../message_format.dart';
+import '../net/moves.dart';
+import '../net/net.dart' show Net;
+import '../notes_to_self.dart';
+import '../platform_info.dart';
 import '../plugins/conversation.dart';
 import '../plugins/plugin.dart' show MessageFacts;
 import '../reaction_usage.dart';
 import '../reactions.dart';
-import '../sms.dart';
-import '../standalone/chats.dart' show UsernameChats;
-import '../stickers.dart';
-import 'chat_rail.dart';
-import 'chat_rows.dart';
-import 'chat_settings.dart';
-import '../platform_info.dart';
-import '../voice/hangout.dart' show HangoutMessage;
-import '../friends/file_card.dart';
-import '../friends/friend_files.dart';
-import '../files/file_platform.dart';
-import '../files/files_store.dart';
-import 'space_chat_files.dart';
-import 'photo_stack.dart';
-import 'files_space/file_badge.dart' show FileBadge;
-import 'text_attachment.dart';
-import 'boned.dart';
-import 'common.dart';
-import 'followed_topics.dart';
-import '../followed_topics.dart' show FollowedTopics;
-import 'synced_draft.dart';
-import 'snooze_ui.dart';
-import '../snooze.dart';
-import 'emoji_picker.dart';
-import 'emoji_suggestions.dart';
-import 'markdown_field.dart';
-import 'mention_field.dart' show mentionStyle;
-import 'profile_card.dart';
-import 'composer_box.dart';
-import 'composer_effects.dart';
-import 'reaction_stickers.dart';
-import 'poof.dart';
-import 'shell.dart';
-import 'window_title.dart';
-import 'skeleton.dart';
-import 'voice_screen.dart';
-import '../voice/voice.dart';
-import '../voice/channels.dart';
-import '../voice/friend_calls.dart';
-import '../friends/buddies.dart';
-import '../net/moves.dart';
-import 'safety_number_ui.dart';
-import '../net/net.dart' show Net;
-import '../souls/souls_send.dart' show SoulsCard;
-import '../wallet/chains.dart' show OwnChain;
-import 'souls_send.dart';
-import '../wallet/pay_card.dart' show WalletPayment, WalletRequest, walletCardLike;
-import 'wallet/wallet_cards.dart';
-import 'wallet/wallet_panel.dart';
-import '../me/me.dart' show Me;
-import 'encryption.dart';
-import 'message_hover_bar.dart';
-import 'message_popover.dart';
-import 'report_sheet.dart';
 import '../safety/abuse_report.dart' show ReportedMessage, withContext;
-import 'sticker_picker.dart';
-import 'video.dart';
-import 'voice.dart';
-import '../sounds.dart';
-import '../kit/semantic_colors.dart';
-import 'dialup/bevel.dart' show DialupColors, isDialup;
-import 'message_line.dart';
-import 'jump_to_latest.dart';
-import 'schedule_ui.dart';
 import '../scheduled.dart' show ScheduleTarget;
-import 'translated_card.dart';
-import 'paste_images.dart';
-import '../analytics/analytics.dart';
-import '../typing.dart';
+import '../sms.dart';
+import '../snooze.dart';
+import '../souls/souls_send.dart' show SoulsCard;
+import '../sounds.dart';
+import '../standalone/chats.dart' show UsernameChats;
 import '../stardust/stardust_here.dart';
 import '../stardust/stardust_v2.dart' show StardustV2;
 import '../stardust/tips.dart';
-import 'tips_ui.dart';
+import '../stickers.dart';
 import '../store_build.dart';
+import '../topics/topics.dart';
+import '../typing.dart';
+import '../vault/host.dart';
+import '../vault/vault_screen.dart';
+import '../voice/channels.dart';
+import '../voice/friend_calls.dart';
+import '../voice/hangout.dart' show HangoutMessage;
+import '../voice/voice.dart';
+import '../wallet/chains.dart' show OwnChain;
+import '../wallet/pay_card.dart' show WalletPayment, WalletRequest, walletCardLike;
+import 'blocking.dart';
+import 'boned.dart';
+import 'chat_rail.dart';
+import 'chat_rows.dart';
+import 'chat_settings.dart';
+import 'circles/blend_invite.dart' show BlendLinkCard, blendLinkIn, blendLinkLabel, openBlendInvite;
+import 'command_palette/command_palette.dart' show ChatSearch;
+import 'common.dart';
+import 'composer_box.dart';
+import 'composer_effects.dart';
+import 'conversations.dart' show ConversationsScreen;
+import 'dialup/bevel.dart' show DialupColors, isDialup;
+import 'emoji_picker.dart';
+import 'emoji_suggestions.dart';
+import 'encryption.dart';
+import 'files_space/file_badge.dart' show FileBadge;
+import 'flat_line.dart' show FlatQuote, FlatLine, faceOfPicture;
+import 'followed_topics.dart';
+import 'interaction_motion.dart';
+import 'jump_to_latest.dart';
+import 'markdown_field.dart';
+import 'media_menu.dart';
+import 'mention_field.dart' show mentionStyle;
+import 'message_hover_bar.dart';
+import 'message_line.dart';
+import 'message_popover.dart';
+import 'paste_images.dart';
+import 'photo_stack.dart';
+import 'picture_overlay.dart' show pictureEnding, pictureFile, showPictureOverlay;
+import 'poof.dart';
+import 'profile_card.dart';
+import 'reaction_stickers.dart';
+import 'report_sheet.dart';
+import 'safety_number_ui.dart';
+import 'schedule_ui.dart';
+import 'shell.dart';
+import 'skeleton.dart';
+import 'snooze_ui.dart';
+import 'souls_send.dart';
+import 'space_chat_files.dart';
+import 'sticker_picker.dart';
+import 'synced_draft.dart';
+import 'text_attachment.dart';
 import 'text_select_gestures.dart';
+import 'tips_ui.dart';
+import 'translated_card.dart';
+import 'video.dart';
+import 'voice.dart';
+import 'voice_screen.dart';
+import 'wallet/wallet_cards.dart';
+import 'wallet/wallet_panel.dart';
+import 'window_title.dart';
 
 /// One conversation: its messages oldest at the top, newest by the composer.
 class ThreadScreen extends StatefulWidget implements UsagePage {
@@ -150,7 +147,7 @@ class ThreadScreen extends StatefulWidget implements UsagePage {
 
 /// The friend by username a conversation with [people] is with, where they can be called: one person, a friend. Not a
 /// [group]'s, whose call is its space. The conversation's own buttons ask it, and the command palette for the
-/// conversation open (lib/ui/command_palette.dart).
+/// conversation open (lib/ui/command_palette/command_palette.dart).
 Buddy? callableFriend(List<Person> people, {bool group = false}) {
   if (group || people.length != 1 || !people.first.address.startsWith('@')) return null;
   final name = people.first.address.substring(1).toLowerCase();
@@ -228,8 +225,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// What the plugins put in a conversation (lib/plugins/conversation.dart): buttons in the header and the
-  /// composer's row, lines in a message's menu, a card under a message, replies over the composer (Matt, 2026-11-14:
-  /// "let's add all of the additional ones to a plugins ... I also want smart embeds added").
+  /// composer's row, lines in a message's menu, a card under a message, replies over the composer.
   late final ConversationPlugins _plugins = ConversationPlugins(thread: widget.thread, people: () => _people, write: _writeIn);
 
   /// A plugin writes into the composer: in place of what is there, the cursor after it.
@@ -240,8 +236,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// The message field itself, to ask it for the keyboard. A tap on a field that already has the cursor where it was
   /// tapped changes nothing, so Flutter asks for no keyboard: after leaving the app and coming back, or after the
-  /// keyboard was put away, the field kept its cursor and no tap would bring the keys back (Matt, 2026-11-13:
-  /// "the keyboard disappears but the input stays selected so there is no way to re open the keyboard").
+  /// keyboard was put away, the field kept its cursor and no tap would bring the keys back.
   final _field = GlobalKey<EditableTextState>();
   Offset? _fieldDown;
   final List<String> _attachments = [];
@@ -259,9 +254,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// badge only once the relay says each was paid.
   Map<String, List<TipSaid>> _tips = const {};
 
-  /// Messages sent from here and not yet back from the phone, drawn at once as sending (Matt, 2026-11-15:
-  /// "optimistically render a sent message bubble so it appears instantly"); each goes once the phone's own copy is
-  /// read ([_settlePending]), or once it fails, or after two minutes.
+  /// Messages sent from here and not yet back from the phone, drawn at once as sending; each goes once the phone's
+  /// own copy is read ([_settlePending]), or once it fails, or after two minutes.
   final List<Message> _pending = [];
   Set<String> _corrected = const {};
 
@@ -540,7 +534,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (mounted) _loadE2e();
   }
 
-  /// Add friend (Matt, 2026-11-14: "If both users chatting are on ghost messenger show an 'add friend' button").
+  /// Add friend.
   Future<void> _addFriend() async {
     final who = _people.first;
     try {
@@ -615,8 +609,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// How many of the newest messages are held. A conversation opens on its newest [_opening], which is several
-  /// screens of them, and takes [_step] more each time the reader nears the oldest held (Matt, 2026-11-13: "load by
-  /// most recent first so that things are faster"). Before this it held the newest 300 and no way to the rest.
+  /// screens of them, and takes [_step] more each time the reader nears the oldest held. Before this it held the
+  /// newest 300 and no way to the rest.
   late int _limit = math.max(widget.showMessage == null ? _opening : FollowedTopics.textLimit, ScrollMemory.of(_spot)?.held ?? 0);
   static const _opening = 120;
   static const _step = 300;
@@ -639,8 +633,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
   }
 
-  /// Where this conversation was left, and its list's controller, which starts there (lib/ui/jump_to_latest.dart; Matt,
-  /// 2026-11-17: "remember the scroll position when switching between chats").
+  /// Where this conversation was left, and its list's controller, which starts there (lib/ui/jump_to_latest.dart).
   String get _spot => 'sms:${widget.thread}';
   late final ScrollController _scroll = ScrollMemory.controllerFor(() => _spot);
 
@@ -974,8 +967,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         }
         return true;
       });
-      // No sound for one's own message going: only one coming in is heard (Matt, 2026-11-18: "remove the sound for
-      // sending a message we only need to hear when were sent a message not when we send one").
+      // No sound for one's own message going: only one coming in is heard.
     } catch (e) {
       Sounds.instance.play(UiSound.messageFailed);
       if (pending != null && mounted) _dropPending(pending);
@@ -1016,8 +1008,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
   }
 
-  /// The microphone: starts recording a voice message, asking Android for the microphone the first time
-  /// (Matt, 2026-11-13: "I also want to have the ability to send audio messages").
+  /// The microphone: starts recording a voice message, asking Android for the microphone the first time.
   Future<void> _record() async {
     if (_sending || _recordingLimit != null) return;
     try {
@@ -1394,8 +1385,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       // Report (GMFB-40): someone else's message, in a chat by username or a group of friends.
       if (_reportable && !m.outgoing && m.notice == null) Choice('Report', Lucide.flag, () => _report(m)),
       if (Sms.can('deleteMessage'))
-        // At once, nothing asked (Matt, 2026-11-15: "Don't ask for confirmation when deleting a message and show a poof
-        // animation when one is deleted"): the bubble goes in a puff (Poof), then the message is deleted (_gone).
+        // At once, nothing asked: the bubble goes in a puff (Poof), then the message is deleted (_gone).
         Choice('Delete message', Lucide.trash2, () {
           HapticFeedback.lightImpact();
           setState(() => _poofing.add(m.key));
@@ -1542,7 +1532,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Buddy? get _callable => callableFriend(_people, group: _group);
 
   /// The friend by username souls can be sent to from here, and whose souls cards are drawn here (GMFB-39, "Payments
-  /// between friends"; Matt, 2026-11-23: "Tip souls in a chat"): one person, a friend, written to by this app itself
+  /// between friends"): one person, a friend, written to by this app itself
   /// (a computer that shows its phone's conversations leaves it to the phone). Where they are here under two ids, the
   /// newest, which is the one the relay knows their username by.
   Buddy? get _soulsFriend {
@@ -1574,9 +1564,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// The composer's + in a chat with a friend by username ([_friendChoices]).
   Future<void> _plusForFriend() => showChoices(context, stagger: true, choices: _friendChoices());
 
-  /// The friend the Wallet plugin's pages and cards are for here (lib/ui/wallet/wallet_cards.dart; Matt, 2026-11-28:
-  /// "the ability to send crypto between friends within the app"): the one souls can be sent to ([_soulsFriend]),
-  /// with the way words are sent into this conversation.
+  /// The friend the Wallet plugin's pages and cards are for here (lib/ui/wallet/wallet_cards.dart): the one souls can
+  /// be sent to ([_soulsFriend]), with the way words are sent into this conversation.
   WalletFriend? get _walletFriend {
     final b = _soulsFriend;
     if (b == null) return null;
@@ -1634,8 +1623,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// Puts [picks] (paths, or a phone's content addresses) up sealed and sends [address] the card that says where they
-  /// are (lib/friends/file_card.dart; Matt, 2026-11-25: "also allow sending pictures and attachements to ghost
-  /// users"). Throws with the reason where they did not go.
+  /// are (lib/friends/file_card.dart). Throws with the reason where they did not go.
   Future<void> _sendFilesToFriend(String address, List<String> picks) async {
     // The same way as one person's chats put together send them (lib/friends/friend_files.dart).
     try {
@@ -1885,8 +1873,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           IconTap(key: const ValueKey('video-call-friend'), icon: Lucide.video, size: 22, label: 'Video call', onPressed: () => _callFriend(video: true)),
         ],
         // A group of friends' voice and video channel, open to hop in and out of, and calling the whole group into it
-        // (Matt, 2026-11-14: "allow for group chat video and voice calls to hop in the voice and video channel at any
-        // time with the option to call the group"; lib/voice).
+        // (lib/voice).
         if (_ghost != null && !_ghost!.gone && Sms.callsHere) ...[
           ListenableBuilder(
             listenable: Voice.instance.shape,
@@ -1901,7 +1888,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         // A bubble's way into the whole app (GMFB-8: "message bubbles that just sit on the side of the screen").
         if (widget.onExpand != null) IconTap(icon: Lucide.maximize, label: 'Open in Uplink', onPressed: widget.onExpand),
         // Each conversation's own settings: its background, your bubbles in it, its encryption, mute and pin.
-        // On a computer too (Matt, 2026-11-14: "There needs to be chat settings on desktop as well"): what a computer
+        // On a computer too: what a computer
         // can change of a conversation, and what it can only show (lib/ui/chat_settings.dart).
         IconTap(icon: Lucide.settings, label: 'Conversation settings', onPressed: _openSettings),
       ],
@@ -2212,7 +2199,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// [_list] as Dial-Up writes it: one transcript in a white well, each message a line, "Name: words", no faces and no
-  /// bubbles (Matt, 2026-11-16: "base one of them heavily on the old AOL chatrooms"). The room's own speaker says where
+  /// bubbles. The room's own speaker says where
   /// it starts, that it is sealed, what a key or a background was, and where the day turns. What a message does (held
   /// down, tapped to try again, its reactions, its pictures and cards) is as it is in a bubble.
   Widget _lines(Tokens t, ChatBackground background, String title) => Transcript(
@@ -2397,7 +2384,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
-  /// A picture message says why, where the phone was told (Matt: "almost like MMS isn't working"); trying again is
+  /// A picture message says why, where the phone was told; trying again is
   /// a tap, where it can be tried from here ([_canRetry]).
   String _notSent(Message m) {
     final said = m.why == null || m.why!.isEmpty ? 'Not sent' : 'Not sent: ${m.why}';
@@ -2462,8 +2449,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                 }
               }),
           // Both phones have Uplink and nothing has been exchanged: encryption is offered, until it is
-          // turned on or the banner is dismissed (Matt, 2026-11-13: "a banner that can be dismissed asking the user
-          // to enable encryption for better security").
+          // turned on or the banner is dismissed.
           // They asked to be friends: said here until it is answered.
           if (!Sms.paired && !_group && _people.isNotEmpty && _e2e.on && _e2e.friend == 'invited')
             _E2eBar(
@@ -2474,8 +2460,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               onPress: () {},
               onDismiss: () => _answerFriend(false),
             ),
-          // Both have Uplink and nothing has been said about being friends (Matt, 2026-11-14: "If both
-          // users chatting are on ghost messenger show an 'add friend' button"): offered where a relay server
+          // Both have Uplink and nothing has been said about being friends: offered where a relay server
           // answers, until it is asked or put away. It stands in for the offer of encryption below, which adding a
           // friend turns on.
           if (_offersFriend(context))
@@ -2501,8 +2486,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               onPress: () => showEncryptionChoices(context, _people.first, _e2e, _e2eChanged),
               onDismiss: () => AppState.of(context).setFlag('e2e_banner_${widget.thread}', false),
             ),
-          // Encryption is on and their texts are coming without it (Matt, 2026-11-14: "we need to be able to detect
-          // if a user is sending us unencrypted messages and let us know so we can disable it"): said here, with Turn
+          // Encryption is on and their texts are coming without it: said here, with Turn
           // off beside it. Put away, it comes back with their next plain text; it goes by itself when one comes sealed.
           // Where encryption cannot be turned off from here (a computer whose phone has an older app) it is said and
           // not offered.
@@ -2612,8 +2596,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               note: _e2e.on ? 'Voice messages aren\'t encrypted. This goes as an ordinary message.' : null,
             )
           else
-          // The field, with everything in its box (Matt, 2026-11-15: "Put the plus symbol inside thr compose input and
-          // animate them below when typijg just like this screenshot"): empty, Add an attachment at its start and the
+          // The field, with everything in its box: empty, Add an attachment at its start and the
           // stickers and microphone at its end; once there are words they have the whole width and the buttons slide
           // into a row under them, Send at its end. The words' field keeps its place in the tree whichever way it is
           // laid out, so the keyboard stays up as it changes.
@@ -2647,7 +2630,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                         if (_text.text.isEmpty)
                           composerHint(IgnorePointer(child: Text(hint, style: composerText.copyWith(color: typed.color('app-ink-3')), strutStyle: composerStrut, textHeightBehavior: _evenLeading))),
                         // On a computer the paste keys bring in a picture on the clipboard first, then words as ever
-                        // (Matt, 2026-11-16: "add the ability to paste images into the chatbar on desktop"; on the Mac
+                        // (on the Mac
                         // the window catches ⌘V ahead of its Edit menu: lib/ui/paste_images.dart).
                         // Named and pressed into in a browser's tree for screen readers (composerSemantics).
                         composerSemantics(
@@ -2942,8 +2925,8 @@ class _Bubble extends StatelessWidget {
     final app = AppState.of(context);
     final out = m.outgoing;
     final failed = m.state == 'failed';
-    // On a computer a bubble is a size smaller than on the phone: its words, the room round them and its corners
-    // (Matt, 2026-11-14: "the chat bubbles are a bit too large on mac"). A window is read from further off than a
+    // On a computer a bubble is a size smaller than on the phone: its words, the room round them and its corners. A
+    // window is read from further off than a
     // phone is held, but it is also far wider, and the phone's bubbles filled it.
     final desk = Sms.computer;
     final size = desk ? 0.88 : 1.0;
@@ -3006,7 +2989,7 @@ class _Bubble extends StatelessWidget {
           // Any other file (a contact's card, a PDF): a press opens, saves or shares it (lib/ui/text_attachment.dart).
           TextAttachmentPill(attachment: a, ground: ground, ink: ink),
       // A picture message the carrier announced that is not here: coming down now, or it could not be, with a way to
-      // ask for it again (Matt, 2026-11-13: "show the failed image with a retry if needed").
+      // ask for it again.
       if (m.state == 'downloading' || m.state == 'pending_download') _Undelivered(downloading: m.state == 'downloading', maxWidth: math.max(maxWidth, math.min(MediaQuery.sizeOf(context).width * 0.8, t.lenOf('26rem'))), ground: ground, ink: ink, onRetry: onRetryDownload),
       if (reply != null)
         Padding(
@@ -3041,8 +3024,7 @@ class _Bubble extends StatelessWidget {
                   ink: ink,
                   // Settings › Appearance › Text size.
                   style: pageText(t, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), color: ink, height: 1.35),
-                  // An "@username" pressed opens who it is on Uplink (Matt, 2026-11-19: "when clicking on a @mention
-                  // anywhere ... show this profile popup").
+                  // An "@username" pressed opens who it is on Uplink.
                   mentions: handleMentions(body),
                   after: [if (shown != null) translationMark(shown!, ink)],
                   mentionStyle: mentionStyle(t, on: ink),
@@ -3051,9 +3033,8 @@ class _Bubble extends StatelessWidget {
         )),
     ];
     // A message with nothing in it to draw (a picture message whose picture this phone was never told of) is still a
-    // message: a pill says what it was, where only its "Delivered" stood (Matt, 2026-11-19).
-    // One of Google Messages' whose picture only its notification told of says what it was, and where it is (Matt,
-    // 2026-11-26: "some RCS images are just displaying as "attachment"").
+    // message: a pill says what it was, where only its "Delivered" stood.
+    // One of Google Messages' whose picture only its notification told of says what it was, and where it is.
     if (content.isEmpty) content.add(_Pill(text: m.missing != null ? missingPill(m.missing!) : m.outgoing ? 'Picture or file, not kept on this phone' : 'Attachment', ground: ground, ink: ink));
 
     Widget bubble = Column(crossAxisAlignment: out && !flat ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content);
@@ -3113,11 +3094,10 @@ class _Bubble extends StatelessWidget {
         children: [
           if (!flat && sender != null)
             Padding(
-              // On the same left edge as the time under the bubble (Matt, 2026-11-16: "Make sure the username and the
-              // timestamp are aligned on the same left side of the bubble").
+              // On the same left edge as the time under the bubble.
               padding: EdgeInsetsDirectional.only(start: (group ? faceSize + t.space(2) : 0) + t.space(2), bottom: 2),
-              // A sender's name over their bubble in the app's primary colour (Matt, 2026-11-16: "Make the names of people above
-              // chat bubbles the primary color"): the accent chosen in Settings, as the read ticks are.
+              // A sender's name over their bubble in the app's primary colour: the accent chosen in Settings, as the
+              // read ticks are.
               child: OnBackground(busy: busy, child: Text(sender!, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-accent')))),
             ),
           Row(
@@ -3168,8 +3148,7 @@ class _Bubble extends StatelessWidget {
                         size: 14,
                         strokeWidth: 2.4,
                         wash: false,
-                        // Read in the app's accent, the colour chosen for your bubbles (Matt, 2026-11-15: "The read
-                        // checkmarks should be the same color as the apps selected primary color").
+                        // Read in the app's accent, the colour chosen for your bubbles.
                         color: m.state == 'read' ? t.color('app-accent') : t.color('app-ink-3'),
                       ),
                     ),
@@ -3503,9 +3482,8 @@ class LinkedText extends StatefulWidget {
   final Color ink;
   final TextStyle style;
 
-  /// The "@Name"s in [text] that mean someone (lib/mentions.dart), drawn in [mentionStyle] and pressed for [onMention]
-  /// (Matt, 2026-11-19: "Add mentions support to spaces and circles with the @user prefix"). A link inside one is
-  /// part of the mention.
+  /// The "@Name"s in [text] that mean someone (lib/mentions.dart), drawn in [mentionStyle] and pressed for
+  /// [onMention]. A link inside one is part of the mention.
   final List<Mention> mentions;
   final TextStyle? mentionStyle;
   final ValueChanged<Mention>? onMention;

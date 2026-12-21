@@ -1,5 +1,4 @@
-/// What a call shows of a recording, and the recordings kept on this device (lib/voice/recorder.dart; Matt, 2026-11-19:
-/// "a "record call" plugin where it records the call to an MP4 with multiple named audio tracks").
+/// What a call shows of a recording, and the recordings kept on this device (lib/voice/recorder.dart).
 ///
 /// The consent prompt is drawn whatever plugins are on: everyone in a call being recorded is told, and asked
 /// whether their voice may be in it; until they say yes it is not.
@@ -12,15 +11,12 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import 'hangout_screen.dart' show SpaceSplit;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../files/file_platform.dart';
 import '../files/files_store.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../voice/channels.dart';
 import '../plugins/record_call.dart';
 import '../plugins/scribe.dart' show ScribePlugin;
@@ -393,8 +389,7 @@ class RecordingsScreen extends StatelessWidget implements UsagePage {
     final room = space == null ? null : Voice.instance.hangoutFor(space);
     showChoices(context, title: r.space.isEmpty ? 'Recording' : r.space, choices: [
       // Every voice a track of the timeline and a strip of the mixer, to play and mix again (lib/voice/recording_playback.dart).
-      // First, before the player (Matt, 2026-11-23: "i want to see the mixer when viewing sounds recordings but it
-      // just loads the media player view").
+      // First, before the player.
       // One with video is played first, since only the player shows its picture (GMFB-42); the mixer has its voices.
       if (r.video) Choice('Play', Lucide.play, () => push(context, (_) => VideoScreen(path: r.path, title: r.space.isEmpty ? 'Recording' : r.space))),
       if (r.people.isNotEmpty) Choice('Open in the mixer', Lucide.slidersHorizontal, () => unawaited(showRecordingPlayback(context, r))),

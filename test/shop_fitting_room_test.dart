@@ -12,7 +12,7 @@ import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/nav_bar.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
-import 'package:ghost_messaging/ui/shop_page.dart';
+import 'package:ghost_messaging/ui/shop/shop_page.dart';
 import 'package:ghost_messaging/ui/souls.dart' show SoulFlame, soulsCount;
 
 import 'support/list_harness.dart';

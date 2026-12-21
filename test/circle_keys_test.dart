@@ -13,7 +13,6 @@ import 'package:ghost_messaging/net/forward_secrecy.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/ml_kem.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
-import 'package:ghost_messaging/voice/polls.dart';
 import 'package:ghost_messaging/voice/space_seals.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/voice/web_roster.dart';
@@ -433,8 +432,7 @@ void main() {
       expect(CircleKeys.renewEveryFor(10001), const Duration(days: 30));
     });
 
-    // Post-quantum for circles (Matt, 2026-12-06: "enable post quantum encryption on circles and spaces";
-    // docs/POST_QUANTUM.md, "Circles").
+    // Post-quantum for circles.
     group('post-quantum', () {
       tearDown(() => CircleKeys.postQuantum = true);
 
@@ -739,8 +737,7 @@ void main() {
 
     // What was said under a key since changed comes to a device only in another device's history, sealed under the
     // newest: since 0aed7901 only the answerer's own words were taken from one, so the rest was lost to a member who
-    // came in after the change. Signed by their writers, they come again (Matt, 2026-12-11: "start on the per-message
-    // author signatures").
+    // came in after the change. Signed by their writers, they come again.
     test('what was said under an older key reaches a member who comes in after the change, from another member\'s history, signed by its writer', () async {
       final ownerSpace = await space(mine, owner, 'Owner'), hersSpace = await space(hers, maya, 'Maya');
       expect(ownerSpace.send('said under the first key'), isTrue);
@@ -883,7 +880,7 @@ void main() {
       expect(hers.keys!.current(c.seed)!.epoch, 2);
     });
 
-    // B6 (Matt, 2026-12-06): "Renew this circle's key", pressed by the owner or an admin, whatever the schedule says.
+    // B6: "Renew this circle's key", pressed by the owner or an admin, whatever the schedule says.
     test('the owner renews the key with a press, schedule off: Maya takes it, reads under it, and may not press herself', () async {
       CircleKeys.renews = false;
       addTearDown(() => CircleKeys.renews = true);
@@ -913,7 +910,7 @@ void main() {
 
     // B5 (Matt, 2026-12-05, of "Keys heal after a device is broken into": "Yes, B5 next"): a new key on a schedule.
     group('a new key each week', () {
-      // On as it ships (Matt, 2026-12-06: "Turn on B5"); each test that turns it off puts it back.
+      // On as it ships; each test that turns it off puts it back.
       setUp(() => CircleKeys.renews = true);
       tearDown(() => CircleKeys.renews = true);
       const day = Duration(days: 1);
@@ -1175,8 +1172,7 @@ void main() {
       }
     });
 
-    // Matt, 2026-12-12: "a real space linked to the alpha testers circle through the SDK ... users should be able to pick
-    // a username and chat from the website". The page is a room opened from the space's link alone, as the SDK opens it.
+    // The page is a room opened from the space's link alone, as the SDK opens it.
     group('a space open to websites', () {
       Future<HangoutRoom> room(Circles device, String seed, NetKeys who, String name) async {
         final r = HangoutRoom(channel: device.bySeed(c.seed)!.channelOf(device.bySeed(c.seed)!.space(seed)!), route: _Route(hub, who.id), name: name, signer: KeysSigner(who))..circleKeys = device.keys;

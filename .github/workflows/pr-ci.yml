@@ -66,7 +66,7 @@ jobs:
           fetch-depth: 2
 
       - name: Verify workflow permissions, action pins and relay publishing
-        run: node --test tool/ci/readme_header.test.mjs tool/ci/project_status.test.mjs tool/ci/workflow_inventory.test.mjs tool/ci/release_controls.test.mjs tool/ci/relay_policy.test.mjs tool/ci/release_resume.test.mjs
+        run: node --test tool/ci/readme_header.test.mjs tool/ci/project_status.test.mjs tool/ci/workflow_inventory.test.mjs tool/ci/release_controls.test.mjs tool/ci/relay_policy.test.mjs tool/ci/relay_rollout_checks.test.mjs tool/ci/release_resume.test.mjs
 
       - name: Classify changed paths
         id: detect
@@ -119,6 +119,10 @@ jobs:
 
           root_app_paths = (
               "lib/",
+              "apps/extension/",
+              "apps/website/",
+              "docs/plugins/",
+              "contracts/",
               "test/",
               "assets/",
               "shaders/",

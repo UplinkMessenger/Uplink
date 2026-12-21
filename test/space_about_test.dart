@@ -210,7 +210,7 @@ void main() {
     expect(b.about, 'Ann\'s words');
   });
 
-  // GMFB-134 (Matt: "Allow pinning a message in a space to the top of the messages container"): one pinned message,
+  // GMFB-134: one pinned message,
   // set by the owner or an admin, signed and carried as the description is.
   test('the owner pins a message for everyone, a newcomer gets it, a member may not, and unpinning clears it', () async {
     final o = owner.room(channel), a = ann.room(channel);

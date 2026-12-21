@@ -14,7 +14,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Polls on the screen (Matt, 2026-11-19: "add Polls as a default feature"): a poll drawn as its card, voted on by a
+/// Polls on the screen: a poll drawn as its card, voted on by a
 /// press, and asked from the + .
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const _kevin = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';

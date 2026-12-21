@@ -34,8 +34,7 @@ typedef FoundThere = ({String id, String key, Object? home, bool talks});
 ///
 /// Nothing here waits on a clock but [timeout], for the dial and then for the answer: where none is given, ten seconds
 /// each, or through Tor or the VPN as much longer as that way is given ([dialGiven]). A relay's onion reached cold
-/// through Tor takes 17 to 85 s, and was given up on at ten (found with the live suite, 2026-12-11; Matt: "start on …
-/// anything else you found").
+/// through Tor takes 17 to 85 s, and was given up on at ten (found with the live suite, 2026-12-11).
 Future<FoundThere?> whoisAt(String url, String name, {HubDial? dial, Duration? timeout, NetSigner? stranger}) async {
   final within = timeout ?? dialGiven(url, whoisAtWithin);
   final HubLink link;

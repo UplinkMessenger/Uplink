@@ -3,8 +3,7 @@ import 'package:uplink_voice/rtc.dart';
 
 /// The level meter's silent partner (lib/rtc.dart RtcMedia._openMeter) receives this device's microphone under
 /// ids of its own. Under the microphone's own id, switching the partner's copy off switched the microphone off (the
-/// others couldn't hear you) and the copy was played (you heard yourself). Matt, 2026-11-16: "I can hear myself also
-/// if I mute and unmute in a space"; "I cant hear the other person that joined the space".
+/// others couldn't hear you) and the copy was played (you heard yourself).
 void main() {
   test('large calls rotate through fallback meters while small calls sample everyone', () {
     final peers = List.generate(8, (i) => 'peer$i');

@@ -44,9 +44,7 @@ export 'space_reactions.dart';
 export 'polls.dart';
 export 'space_votes.dart';
 
-/// A hangout's chat, and its roles kept and enforced (Matt, 2026-11-15: "Implement a permissions system similar to
-/// discord for hangouts and add a chat to hangouts so the whole group can send messages to the hangout as well as
-/// voice and video, make default roles such as admin, moderator, member").
+/// A hangout's chat, and its roles kept and enforced.
 ///
 /// **Its room.** Beside the call's room each hangout has a chat room on the hub (VoiceChannel.chatRoom), sealed with
 /// the same key, which anyone looking at the hangout is in, in the call or not. Everything here goes through it:
@@ -65,8 +63,8 @@ class HangoutRoom extends ChangeNotifier {
   /// Someone not heard here at all besides the banned: put out of the circle this space is in (Voice sets it).
   bool Function(String id)? shut;
 
-  /// Who may post here, where not everyone may: a circle's read-only space lets its owner and admins alone (Matt,
-  /// 2026-11-20; lib/circles/welcome.dart). Null: everyone the roster lets. What anyone else says is dropped.
+  /// Who may post here, where not everyone may: a circle's read-only space lets its owner and admins alone
+  /// (lib/circles/welcome.dart). Null: everyone the roster lets. What anyone else says is dropped.
   bool Function(String id)? mayPost;
 
   /// In a paid circle where posts cost (lib/circles/paid_circle.dart): this device's post with its receipt, signed as it
@@ -162,9 +160,8 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// The most messages a device keeps of one space's chat: a month of it, as the relay keeps (relay/lib/hub.dart
-  /// roomKeepFor, roomKeepFrames), where it keeps them in files (lib/voice/space_history.dart; Matt, 2026-12-05: "cache
-  /// messages for up to 30 days on the relay so circles and spaces don't loose messages"); the newest 300 where they go
-  /// in the app's choices (a browser), as every device kept before.
+  /// roomKeepFor, roomKeepFrames), where it keeps them in files (lib/voice/space_history.dart); the newest 300 where
+  /// they go in the app's choices (a browser), as every device kept before.
   static int get keep => SpaceHistory.instance.on ? keepMost : keepFew;
   static const keepMost = 5000, keepFew = 300;
 
@@ -233,7 +230,7 @@ class HangoutRoom extends ChangeNotifier {
     return circle == null || k == null ? NetCrypto.seal(channel.key, clear) : k.seal(circle, channel.key, 'space', clear);
   }
 
-  // --- open to websites ([VoiceChannel.webOpen]; Matt, 2026-12-12) ----------------------------------------------------
+  // --- open to websites ([VoiceChannel.webOpen])
   //
   // A page with the SDK's chat holds the space's link: its seed, never the circle's, and no circle key. What people
   // write there goes under the space's own key, as in a standalone space; the seed was made as the space was opened, so
@@ -513,7 +510,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Whether this is a blend this device's circle is no longer in: it holds the keys of before, under which whatever it
   /// said would look sent here and reach nobody (those still in take nothing under an old key), so nothing is said, and
-  /// the screen says the circle is out (Matt, 2026-11-29: "find ways to make it more intuitive to use").
+  /// the screen says the circle is out.
   bool get outOfBlend => channel.blend && (blendOut?.call() ?? false);
 
   /// The circle each person here speaks from in a blend, as their messages and greetings say, by id.
@@ -747,9 +744,9 @@ class HangoutRoom extends ChangeNotifier {
   /// The most usernames kept of one space, the newest heard last.
   static const usernamesKept = 500;
 
-  /// Takes [username] as what [from] goes by, and keeps it for the next visit (Matt, 2026-11-29: "I'm unable to send a
-  /// friend request to this user, and they can't send one to me"): a card opened on someone who is not in the space
-  /// just now knew no username, so it offered no friend request. Kept with the polls' votes, under a key of its own.
+  /// Takes [username] as what [from] goes by, and keeps it for the next visit: a card opened on someone who is not in
+  /// the space just now knew no username, so it offered no friend request. Kept with the polls' votes, under a key of
+  /// its own.
   void _heardUsername(String from, String username) {
     if (usernames[from] == username) return;
     usernames.remove(from);
@@ -808,8 +805,7 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// Whether [m] mentions the person on this device: this install, or another install of theirs (their phone, their
-  /// computer), known by saying the same username as this one does (Matt, 2026-11-19: "Add mentions support to spaces
-  /// and circles with the @user prefix").
+  /// computer), known by saying the same username as this one does.
   bool mentionsMe(HangoutMessage m) {
     if (m.mentions.isEmpty || m.from == me) return false;
     final mine = username;
@@ -1002,7 +998,7 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// The app moved to another relay (Channels' route followed it): this chat on the new one, in its room there where it
-  /// was open (Matt, 2026-12-06: "you can see that only the seattle relay messages are coming through"). Before, a chat
+  /// was open. Before, a chat
   /// made before the move kept the route over the relay left behind, whose connection had stopped, so after moving
   /// relays (by hand, or the fastest relay chosen 8 s after start) nothing was sent from it or heard in it until the
   /// app was started again, while circles, which follow the route, showed everyone come.
@@ -1148,7 +1144,7 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// Whether this device may write here at all: the roster's Send messages, and not put out. Files and stickers are
-  /// part of writing (Matt, 2026-11-18): whoever may write may send them (in a circle its roles say more:
+  /// part of writing: whoever may write may send them (in a circle its roles say more:
   /// lib/ui/space_chat_files.dart spaceMayAttach).
   bool get mayWrite => can(Perm.chat) && _mayAtAll;
 
@@ -1353,7 +1349,7 @@ class HangoutRoom extends ChangeNotifier {
     return m == null ? null : SpaceReply.of(m);
   }
 
-  // --- polls (Matt, 2026-11-19: "add Polls as a default feature"; lib/voice/polls.dart, lib/voice/space_votes.dart) ----
+  // --- polls (lib/voice/polls.dart, lib/voice/space_votes.dart)
 
   /// Each poll's votes and author seals, owned by [SpaceVotes].
   final SpaceVotes _votes = SpaceVotes();
@@ -1430,7 +1426,7 @@ class HangoutRoom extends ChangeNotifier {
     return u == null || u.isEmpty ? id : 'u:${u.toLowerCase()}';
   }
 
-  // --- reactions (Matt, 2026-11-20: "add reactions after done to spaces and circles"; space_reactions.dart) ---------
+  // --- reactions (space_reactions.dart)
 
   /// Who put which emoji on which message here.
   final reactions = SpaceReactions();
@@ -1633,7 +1629,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Many polls' votes at once, as a device hands them over with its history ([_votesOf]), each with the checks of one
   /// heard: those of [from]'s own person as they come, as ever; anyone else's only signed (`vs` beside them, [seals]),
-  /// once the seal is found to be the voter's (Matt, 2026-12-11: "start on the per-message author signatures"). One
+  /// once the seal is found to be the voter's. One
   /// unsigned with someone else's name on it would be [from]'s to make up.
   void _heardVotes(String from, Object? all, Object? seals) {
     var any = false, dirty = false;
@@ -1737,7 +1733,7 @@ class HangoutRoom extends ChangeNotifier {
     return m.copyWith(files: files);
   }
 
-  /// Messages with files on their way up (Matt, 2026-11-18): shown under the rest until they are sent.
+  /// Messages with files on their way up: shown under the rest until they are sent.
   final List<OutgoingMessage> outgoing = [];
 
   /// Sends [picked] (files on this device) up, sealed, with [text], and the message once they are all there; null where
@@ -1921,8 +1917,8 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// Deletions this device has made or taken, the newest [tombsKept]: a device catching up is handed the signed ones of
-  /// what it says it holds (`dels`), so that a message deleted while it was away goes from it too, whoever answers
-  /// (Matt, 2026-12-11: "start on the per-message author signatures"). Kept with the votes (`:d`). One that came
+  /// what it says it holds (`dels`), so that a message deleted while it was away goes from it too, whoever answers.
+  /// Kept with the votes (`:d`). One that came
   /// unsigned (from a build before) has no [seal] and is handed to nobody, but is kept as the rest are, so that the
   /// message isn't taken again after a restart from a device that never heard it was gone.
   /// Each with the writer of the message it took away, where known (`of`, this device's own: not handed on).
@@ -2124,8 +2120,7 @@ class HangoutRoom extends ChangeNotifier {
 
   // --- the automod (lib/automod/; the SDK's automod/README.md) -------------------------------------------------------
   //
-  // Matt, 2026-12-11: "building in an Automod into our circles and the SDK to prevent hate speech, racism, bad
-  // usernames ... avoid flagging every message but it should be trusted to block most". Every reader's device looks
+  // Every reader's device looks
   // at each message as it comes, since the relay can't read them: what it holds or blocks is kept out of the chat, in
   // [held], for the space's moderators to let through ([approve]) or take away ([delete]). A writer's own messages, the
   // owner's and moderators' are never looked at. Names unfit to show are shown as a stand-in ([automodStandIn]).
@@ -2555,8 +2550,7 @@ class HangoutRoom extends ChangeNotifier {
     roster = r;
     store.keepRoster(channel.chatRoom, r);
     // A description by someone this roster no longer makes owner or admin goes from under the name: it stayed there
-    // on every device after its writer was demoted (Matt, 2026-11-17: "Finish the missing pieces that went
-    // unfinished"). It waits, in case they are made one again.
+    // on every device after its writer was demoted. It waits, in case they are made one again.
     final shown = _about;
     if (shown != null && !shown.trustedFor(channel.chatRoom, r)) {
       _about = null;
@@ -2591,8 +2585,7 @@ class HangoutRoom extends ChangeNotifier {
 
   // --- the description ---------------------------------------------------------------------------------------------
 
-  /// What the space is for, as its owner or an admin wrote it, shown under its name in the header (Matt, 2026-11-17:
-  /// "make the text header for spaces show the icon and the name and an area for a description of the channel").
+  /// What the space is for, as its owner or an admin wrote it, shown under its name in the header.
   /// Null where no one has written one, or it was cleared.
   String? get about => (_about?.text ?? '').isEmpty ? null : _about!.text;
 
@@ -2672,9 +2665,8 @@ class HangoutRoom extends ChangeNotifier {
 
   // --- the pin -------------------------------------------------------------------------------------------------------
 
-  /// The one message the owner or an admin pinned over the space's messages, so it stays in sight (GMFB-134; Matt:
-  /// "Allow pinning a message in a space to the top of the messages container so the message stays visible and doesnt
-  /// get lost in history"). Its id; null where none is pinned, or it was unpinned.
+  /// The one message the owner or an admin pinned over the space's messages, so it stays in sight (GMFB-134). Its id;
+  /// null where none is pinned, or it was unpinned.
   String? get pinned => (_pin?.id ?? '').isEmpty ? null : _pin!.id;
 
   /// The pin in force, signed; an empty one is an unpinning, kept for its version.
@@ -2784,8 +2776,7 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// Says [what] to everyone in the chat room. [keep]: the hub keeps it for whoever comes in later (a message, a
-  /// deletion, the roster, the description), so a phone that was closed when it was said still has it (Matt, 2026-11-18:
-  /// "I can't see their messages in spaces within a circle").
+  /// deletion, the roster, the description), so a phone that was closed when it was said still has it.
   /// [to]: one in the room, who alone is handed it where the relay can do that ([OneRoute]); never kept.
   void _say(Map<String, Object?> what, {bool keep = false, String? to, bool signed = false, bool retry = false}) {
     if (outOfBlend) return;
@@ -2800,8 +2791,8 @@ class HangoutRoom extends ChangeNotifier {
         if (!retry) _wait(what, keep: keep);
         return;
       }
-      // This device's own words signed as they go (Matt, 2026-12-11: "start on the per-message author
-      // signatures"): what waited for the relay or the key waited as it was said, and is signed now.
+      // This device's own words signed as they go: what waited for the relay or the key waited as it was said, and is
+      // signed now.
       if (!signed && to == null && _outbox.needsSigning(what)) return _outbox.signAndDeliver(what, keep: keep);
       final r = route;
       if (to != null && !keep && r is OneRoute && (r as OneRoute).takesOne) {
@@ -2828,7 +2819,7 @@ class HangoutRoom extends ChangeNotifier {
   /// entry carries nobody's word but theirs. Anyone else's only signed whole, once the seals are found to be its writer's
   /// (and its edit's, its writer's too): one with someone else's name on it and no seal would be [from]'s to make up (the
   /// forgery a live test found, 0aed7901), and everyone else's came only as the relay kept it, a month at most and none
-  /// of it sealed under a circle key since changed (Matt, 2026-12-11: "start on the per-message author signatures").
+  /// of it sealed under a circle key since changed.
   /// Each only where its writer may write it here, as their message would be ('msg'); in a read-only space, only what
   /// its owner and admins wrote. Where its writer's own seal doesn't hold, it is not taken, nor kept where it was.
   void _heardHistory(String from, Object? entries) {
@@ -2972,7 +2963,7 @@ class HangoutRoom extends ChangeNotifier {
   /// Asks the one here who answers for what this device lacks: everything newer than its newest message (as a build from
   /// before reads it), and, for a build that reads them, the ids it holds from its oldest on, so a message missed
   /// between two it has is sent too. Asked by its newest alone, a gap stayed for good once anything newer came, its own
-  /// message just sent included (Matt, 2026-12-04: "the general chat where a bunch of messages are missing").
+  /// message just sent included.
   void _askSync() {
     _say({
       't': 'sync?',
@@ -3252,8 +3243,8 @@ class HangoutRoom extends ChangeNotifier {
     }
     if (_answers(from)) {
       final members = channel.webOpen && !_answeringWeb ? {for (final x in told) if (fromCircle(x)) x.id} : const <String>{};
-      // What can be handed on: this device's own person's, as ever, and anyone else's that came signed whole (Matt,
-      // 2026-12-11: "start on the per-message author signatures"). Anyone else's unsigned would be passed over by
+      // What can be handed on: this device's own person's, as ever, and anyone else's that came signed whole. Anyone
+      // else's unsigned would be passed over by
       // whoever got it (and by 0.13.61, which takes only the answerer's own).
       final missed = [for (final x in missedBy(told, m)) if (samePerson(x.from, me)) (x.handable ? x : x.copyWith(unsealed: true)) else if (x.handable) x];
       // In as many packets as it takes: one packet holds 60 KB, and a message with files carries their small
@@ -3358,8 +3349,7 @@ class HangoutPerson {
   static const musicMost = 120;
 }
 
-/// One message in a hangout's chat: words, and since 2026-11-18 files, a sticker or a voice message with them (Matt,
-/// 2026-11-18: "I also want full support for uploading attachements gifs stickers etc like we support in other chats").
+/// One message in a hangout's chat: words, and since 2026-11-18 files, a sticker or a voice message with them.
 ///
 /// **On the wire** `{id, x, at, n}`, and with something besides words `w` (the words), `a` (the files, each a
 /// [SpaceFile]'s description less who and when, which the message says), `st` (a sticker's name, `love-03`: the
@@ -3377,8 +3367,8 @@ class HangoutMessage {
   final String id;
 
   /// Its writer's seal on it (`sl`, lib/voice/space_seals.dart: their key and signature, in base64), so that any device
-  /// can hand it on in a history answer and whoever gets it can tell it is theirs (Matt, 2026-12-11: "start on the
-  /// per-message author signatures"). Null where it came unsigned (an app from before it), which is shown here and
+  /// can hand it on in a history answer and whoever gets it can tell it is theirs. Null where it came unsigned (an
+  /// app from before it), which is shown here and
   /// handed on by nobody but its writer. A build from before reads none of it.
   final String? seal;
 
@@ -3422,8 +3412,7 @@ class HangoutMessage {
   /// is what a build without the plugin shows. Since 2026-11-19 (`pn`).
   final PluginChatNote? note;
 
-  /// When its writer last changed its words (ms), or null where never (`ed`; Matt, 2026-11-20: "I'd like to be able to
-  /// edit messages sent in circles from any computer or phone connected to the account that sent it").
+  /// When its writer last changed its words (ms), or null where never (`ed`).
   final int? edited;
 
   /// The message it answers, as it was when answered (`rp`; GMFB-13, @jerbo: "Please add a reply feature for messages
@@ -3687,7 +3676,7 @@ class OutgoingFile {
   FileKind get kind => FileKind.of(name, mime);
 }
 
-/// A message with files, shown in the chat while they go up (Matt, 2026-11-18): sent once all of them are there, kept
+/// A message with files, shown in the chat while they go up: sent once all of them are there, kept
 /// with a try again where one fails. Only on this device, and only while the app is open.
 class OutgoingMessage {
   OutgoingMessage({required this.id, required this.text, required this.files, required this.at, this.voice = false, this.mentions = const [], this.reply, this.thread});

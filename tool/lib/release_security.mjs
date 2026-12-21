@@ -24,7 +24,7 @@ export function checkReleaseSecurity(root, source) {
   // The public release tree vendors its components. In that layout their files
   // are part of the exact Uplink commit and the scanner reports one result.
   const hasBlob = path => entries.some(row => row.includes(' blob ') && row.endsWith('\t' + path));
-  const flat = !pins.size && !hasBlob('.gitmodules') && hasBlob('relay/pubspec.yaml') && hasBlob('extension/package.json');
+  const flat = !pins.size && !hasBlob('.gitmodules') && hasBlob('relay/pubspec.yaml') && hasBlob('apps/extension/package.json');
   const modules = flat ? '' : git('show', source + ':.gitmodules');
   for (const entry of modules.split(/^\[submodule /m).slice(1)) {
     const path = /^\s*path\s*=\s*(\S+)/m.exec(entry)?.[1];

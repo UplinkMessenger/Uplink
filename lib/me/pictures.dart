@@ -3,8 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:pointycastle/export.dart' show SHA256Digest;
 
-/// Profile pictures of people on Uplink, by their id on the hub (Matt, 2026-11-19: "build a profile section in the app
-/// that allows us to set profile pictures and status messages"): a friend's comes with their profile; someone in a
+/// Profile pictures of people on Uplink, by their id on the hub: a friend's comes with their profile; someone in a
 /// space says only their picture's [hashOf] when they come in, and the picture itself is asked of them when someone
 /// looks at their profile (lib/voice/hangout.dart, `pic?`), so a space's greetings stay small.
 ///
@@ -28,8 +27,7 @@ class ProfilePictures extends ChangeNotifier {
   static const sharpSide = 256;
 
   /// This person's own picture as it is kept for their own screens alone (never sent): large enough for a profile's
-  /// big face on a sharp screen (Matt, 2026-11-25: "the profile picture itself is still very blurry on the profile
-  /// popup"; the one sent is at most [sharpSide] across and squeezed under [sharpMost]).
+  /// big face on a sharp screen (the one sent is at most [sharpSide] across and squeezed under [sharpMost]).
   static const fullSide = 640;
   static const fullMost = 280000;
 

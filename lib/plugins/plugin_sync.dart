@@ -272,8 +272,7 @@ class PluginSync {
     MarketState.instance.addListener(_marketChanged);
     WidgetsBinding.instance.addObserver(_Front(this));
     // And every two minutes while the app runs: a computer's window stays open, never "brought to the front", and
-    // another device's switch reached it only at the next start (Matt, 2026-11-21: "Plugins should sync across
-    // devices also").
+    // another device's switch reached it only at the next start.
     var ticks = 0;
     Timer.periodic(const Duration(minutes: 2), (_) {
       if (!Me.instance.syncV2 || ++ticks % 5 == 0) unawaited(sync());

@@ -1,5 +1,5 @@
-/// The relay's side of moving Stardust to the chain and back (relay/lib/stardust_bridge.dart; Matt, 2026-12-08: "merge
-/// the deposit withdraw flow work as well"): linking the built-in wallet, asking for a voucher to withdraw with, and a
+/// The relay's side of moving Stardust to the chain and back (relay/lib/stardust_bridge.dart): linking the built-in
+/// wallet, asking for a voucher to withdraw with, and a
 /// code to deposit with. The chain's side, claiming the voucher and sending tokens with the code, is the built-in
 /// wallet's (lib/wallet/own_wallet.dart, [OwnWallet.quoteCall]); lib/ui/wallet/stardust_move.dart joins the two.
 ///

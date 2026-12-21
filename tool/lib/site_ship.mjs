@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The site as it ships (tool/deploy-site.mjs): a copy of site/ in a folder of its own, made for whoever reads the
- * pages without running them (search engines, and AI crawlers and assistants), with site/ itself left as it is.
+ * The site as it ships (tool/deploy-site.mjs): a copy of apps/website/public/ in a folder of its own, made for whoever reads the
+ * pages without running them (search engines, and AI crawlers and assistants), with apps/website/public/ itself left as it is.
  *
  *   - Every page's HTML comments go. They are notes for whoever edits the page, and a crawler reads them as the page's
  *     text. What is inside <script>, <style>, <textarea> and <title> is left alone, and so are conditional comments.
@@ -12,7 +12,7 @@
  *
  *   - The Orbit renderer builds the marketing pages and their artwork in the copy. A pages-only release
  *     writes just those files, allowing the server to keep its other files unchanged.
- * To compare the live site with a commit, compare it with that commit's site/ as it would ship:
+ * To compare the live site with a commit, compare it with that commit's apps/website/public/ as it would ship:
  *
  *   node tool/lib/site_ship.mjs <site folder> <folder to write the shipped copy to>
  */
@@ -20,7 +20,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildOrbit } from '../../site-src/redesigns/production.mjs';
+import { buildOrbit } from '../../apps/website/src/redesigns/production.mjs';
 
 /** Where the feeds are read: the site's first address (tool/deploy-site.mjs's DOMAIN). */
 export const FEEDS_FROM = 'https://satellite.im';
@@ -93,7 +93,7 @@ const pages = (dir) => readdirSync(dir, { recursive: true }).map(String).filter(
  * what was done, in words.
  */
 export function shipCopy(siteDir, feeds, into, { pagesOnly = false } = {}) {
-  const uplink = resolve(siteDir) === fileURLToPath(new URL('../../site', import.meta.url));
+  const uplink = resolve(siteDir) === fileURLToPath(new URL('../../apps/website/public', import.meta.url));
   if (pagesOnly && !uplink) throw new Error('Pages-only builds require the Uplink site templates.');
   const temp = into ? null : mkdtempSync(join(tmpdir(), 'uplink-ship-'));
   const dir = into ?? join(temp, 'site');
@@ -104,7 +104,7 @@ export function shipCopy(siteDir, feeds, into, { pagesOnly = false } = {}) {
     const html = readFileSync(page, 'utf8');
     let out = stripComments(html);
     if (out !== html) stripped++;
-    // The pages that show a version: the home page's hero and the download page (site/download), since the site was
+    // The pages that show a version: the home page's hero and the download page (apps/website/public/download), since the site was
     // dealt onto pages of its own (2026-12-11).
     if (page === join(dir, 'index.html') || page === join(dir, 'download', 'index.html')) out = withVersions(out, feeds);
     if (out !== html) writeFileSync(page, out);

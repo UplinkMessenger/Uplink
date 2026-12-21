@@ -10,8 +10,7 @@
 /// - **Working** is said over a task's thread's box while Claude works on it, with what it is doing now, or that it
 ///   waits its turn, or that its computer has gone quiet ([busyIn]); over the chat's box, how many it works on.
 /// - **Pictures and files** go with a task or a reply in its thread from the box's + (or pasted), and come back from
-///   Claude in the thread (lib/claude/claude_files.dart; Matt, 2026-12-10: "Add the ability for the Claude plugin to
-///   view and send images in chat").
+///   Claude in the thread (lib/claude/claude_files.dart).
 library;
 
 import 'dart:async';
@@ -186,8 +185,7 @@ class ClaudeNetwork extends InboxNetwork {
     }
   }
 
-  // --- the model and effort, chosen over the box (Matt, 2026-12-10: "I want to have ability to change the model and
-  // effort from the chatbar") -------------------------------------------------------------------------------------------
+  // --- the model and effort, chosen over the box
 
   String get _modelKey => '${id}_pick_model';
   String get _effortKey => '${id}_pick_effort';
@@ -251,8 +249,7 @@ class ClaudeNetwork extends InboxNetwork {
     ];
   }
 
-  // --- the tasks by where they stand, and those put away (Matt, 2026-12-10: "I want to have better organization for
-  // sessions and the ability to archive messages") ----------------------------------------------------------------------
+  // --- the tasks by where they stand, and those put away
 
   String get layout {
     final saved = _app?.choice('${id}_layout', 'focus');
@@ -499,8 +496,7 @@ class ClaudeNetwork extends InboxNetwork {
   @override
   String? get account => null;
 
-  /// Claude's presence: online while a computer of the account's is ready for tasks (Matt, 2026-12-10: "it doesn't
-  /// show as online when the computer is available and ready to work"), else when one last was.
+  /// Claude's presence: online while a computer of the account's is ready for tasks, else when one last was.
   @override
   InboxPresence? presenceOf(String id) {
     if (id != this.id) return null;
@@ -749,7 +745,7 @@ class ClaudeNetwork extends InboxNetwork {
     return dm.stateOf(dm.message(thread)?.root ?? thread).status.open;
   }
 
-  /// Stop, on the line over a task's thread's box (Matt, 2026-12-10: "have the ability to stop").
+  /// Stop, on the line over a task's thread's box.
   @override
   void stopIn(String chatId, {String? thread}) {
     if (canStopIn(chatId, thread: thread)) stopTask(dm.message(thread!)?.root ?? thread);

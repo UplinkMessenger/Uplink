@@ -12,7 +12,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../automod/automod.dart';
 import '../circles/circles.dart';
 import '../discord_clone/app_side.dart';

@@ -7,11 +7,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../files/file_platform.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../voice/channels.dart';
 import '../voice/voice.dart' show VoiceChannel;
 import '../voice/soundboard.dart';
@@ -19,7 +17,7 @@ import 'common.dart';
 import 'voice_screen.dart' show VolumeSlider;
 import '../l10n/words.dart';
 
-/// The soundboard's pads (Matt, 2026-11-20: "build a soundboards plugin for circles"; lib/voice/soundboard.dart): the
+/// The soundboard's pads (lib/voice/soundboard.dart): the
 /// app's own sounds, then the circle's. In a call a press plays for everyone in it; outside one, here alone. Whoever
 /// may change the circle adds its sounds here, and a long press on one names it again or takes it away. Under the pads,
 /// what this device hears of it.

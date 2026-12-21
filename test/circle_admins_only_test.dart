@@ -25,10 +25,9 @@ import 'package:glacier/glacier.dart';
 import 'support/list_harness.dart' show settle;
 import 'support/space_call_harness.dart';
 
-/// A circle's admins-only voice space (Matt, 2026-12-01: "permission gated voice channels so that I can have a voice
-/// channel in the public server that only admins can get in, it should show up for everyone but show a locked badge
-/// next to the name"): listed for everyone with a lock by its name, its call shut to all but the owner and admins
-/// whatever a role or override says, and switched on from the space's settings. Pictures: test/shots/circle-admins-only-*.png.
+/// A circle's admins-only voice space: listed for everyone with a lock by its name, its call shut to all but the
+/// owner and admins whatever a role or override says, and switched on from the space's settings. Pictures:
+/// test/shots/circle-admins-only-*.png.
 
 Future<CircleManifest> _sign(CircleManifest m, NetKeys k) => m.signedBy(k.id, k.public, (b) async => NetCrypto.sign(k, b));
 
@@ -313,8 +312,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Matt, 2026-12-01: "how do i make a voice chat private? add a small settings page available for each kind of space
-    // make it accessable via the press and hold / right click menu".
     testWidgets('a space\'s menu, by press and hold or a right click, opens its own settings; a voice space\'s has its call made private there', (tester) async {
       keys();
       final h = await SpaceHarness.load(tester);
@@ -356,8 +353,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Matt, 2026-12-12: "a real space linked to the alpha testers circle through the SDK ... users should be able to pick
-    // a username and chat from the website".
     testWidgets('the owner opens a text space to websites from its settings, asked first, and copies its link there; its chat says so to everyone', (tester) async {
       keys();
       final h = await SpaceHarness.load(tester);

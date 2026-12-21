@@ -1,5 +1,4 @@
-/// Who is typing, in every chat of Uplink's own (Matt, 2026-11-30: "Add typing indicators next for all chats that show
-/// above the compose bar (if people are typing scoot the "writing as" over to the right then release").
+/// Who is typing, in every chat of Uplink's own.
 ///
 /// Said, never kept: a friend's chat and a group of friends by a `typing` envelope that asks no answer
 /// (lib/friends/friends.dart, groups.dart), sent only while the other person is online so a relay never holds one for
@@ -272,9 +271,9 @@ class BusyLine extends StatelessWidget {
   }
 }
 
-/// A small feather quill writing, as someone types (Matt, 2026-12-09: "Add feather quill writing animation while
-/// someone is typing like claude has."): its nib runs along a short line, leaving a faint stroke that draws in, then
-/// lifts and goes back as the stroke fades, over and over. Written from the line's start, so right to left where the
+/// A small feather quill writing, as someone types: its nib runs along a short line, leaving a faint stroke that
+/// draws in, then lifts and goes back as the stroke fades, over and over. Written from the line's start, so right to
+/// left where the
 /// app is mirrored. A quill at rest at the end of a finished stroke where motion is turned down. As wide as the three
 /// dots it took the place of, and as tall as the line's words, so nothing beside it moves.
 class TypingQuill extends StatefulWidget {

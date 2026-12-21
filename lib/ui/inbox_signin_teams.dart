@@ -3,11 +3,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../inbox/inbox.dart';
 import '../inbox/office_flutter.dart' show TeamsConnection;
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'common.dart';
 import '../kit/semantic_colors.dart';

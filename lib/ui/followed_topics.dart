@@ -5,9 +5,8 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../circles/circles.dart' show Circles;
-import '../followed_topics.dart';
+import '../topics/topics.dart';
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart';
@@ -15,7 +14,6 @@ import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../sms.dart';
 import '../snooze.dart';
-import '../topic_suggestions.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;
 import '../voice/recorder.dart' show CallRecorder, Recording;

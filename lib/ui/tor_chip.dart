@@ -1,13 +1,12 @@
-/// The Tor bubble on the Mac's title strip, beside the IP bubble (Matt, 2026-12-05: "also add the Tor bubble to the
-/// titlebar on mac through an icon find a tor icon that fits our pack"): Tor's onion alone (Lucide.onion, drawn in
+/// The Tor bubble on the Mac's title strip, beside the IP bubble: Tor's onion alone (Lucide.onion, drawn in
 /// Phosphor's manner by tool/phosphor-own/onion.py, as Phosphor has none), faint while Uplink doesn't go through Tor,
 /// in the colour of being online once it does, and in the warning colour while it finds its way in or can't. Pressed
 /// while off it goes through Tor; while on, a sheet says how it stands and stops it. Not drawn where this build of
 /// Uplink has no Tor.
 ///
-/// It is drawn as the IP bubble beside it is (Matt, 2026-12-05: "Make the tor button match the mask ip button it's a
-/// bit different right now"): the same plain fill, pressed or not, the same 15-point icon, and the same quiet ring
-/// once through, where it was tinted and ringed green; the warning ring only while Tor finds its way in or can't, as
+/// It is drawn as the IP bubble beside it is: the same plain fill, pressed or not, the same 15-point icon, and the
+/// same quiet ring once through, where it was tinted and ringed green; the warning ring only while Tor finds its way
+/// in or can't, as
 /// the IP bubble's "Connecting…" and "Not connected" have.
 library;
 
@@ -17,7 +16,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';

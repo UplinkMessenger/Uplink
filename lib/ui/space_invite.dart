@@ -15,12 +15,10 @@ import 'shell.dart';
 /// The words an invite to [c] goes with, by a text or the share sheet.
 String spaceInviteWords(VoiceChannel c) => 'Join me in ${c.name} on Uplink: ${c.link}';
 
-/// Inviting people into a space, from wherever invite is offered (Matt, 2026-11-16: "make a way to invite friends from
-/// the app into spaces and invite people into spaces through the app"): the sheet lib/ui/invite_people.dart draws for
-/// spaces and circles alike (Matt, 2026-11-17: "when adding people to the space we should have a suggested list of our
-/// contacts to add if they're not on ghost yet it should send them a text ... sort the list by friends on ghost
-/// first"). Friends on Uplink are sent the space at once (Voice.share: it shows on their phone as an invite);
-/// contacts chosen are texted the link from this phone, asked first; anyone else by a text already written, the link
+/// Inviting people into a space, from wherever invite is offered: the sheet lib/ui/invite_people.dart draws for
+/// spaces and circles alike. Friends on Uplink are sent the space at once (Voice.share: it shows on their phone as an
+/// invite); contacts chosen are texted the link from this phone, asked first; anyone else by a text already written,
+/// the link
 /// copied, its QR code, or the system's share sheet.
 ///
 /// [send], [compose], [buddies], [inSpace] (who is in it, by id), [contacts], [texts] and [canText] are for a test;
@@ -40,7 +38,7 @@ Future<void> showSpaceInvite(
   if (channel.group != null) return Future.value();
   // A blend: people come into it with a circle, and its own link opens nothing (everything in it is sealed under the
   // blend's key, which the link doesn't hold: someone who joined by it saw an empty chat, and wrote to nobody). So
-  // Invite people there offers adding people to one's own circle, and inviting another circle (Matt, 2026-11-29).
+  // Invite people there offers adding people to one's own circle, and inviting another circle.
   if (channel.blend) {
     showBlendAdd(context, channel);
     return Future.value();

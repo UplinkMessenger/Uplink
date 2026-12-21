@@ -1,7 +1,5 @@
 /// A cosmetic pack given (lib/me/cosmetics.dart, CosmeticPack): said once, as the app opens after an update or as the
-/// badge that gives it arrives, with the pack's picture and a press to put it on (Matt, 2026-11-30: "i want users to see
-/// a popup when they update if they're an alpha user that states that they've been gifted the alpha cosmetic pack and
-/// show this image with a "customize" button that takes them to where they can apply the pack").
+/// badge that gives it arrives, with the pack's picture and a press to put it on.
 library;
 
 import 'dart:async';
@@ -11,7 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/cosmetics.dart';

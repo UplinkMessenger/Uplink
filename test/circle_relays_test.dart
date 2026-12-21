@@ -155,8 +155,7 @@ void main() {
     expect([g!.relay, g.room, g.owner, g.by], [relay, roomHashOf(c), ana.id, ana.id]);
     expect(g.room, NetCrypto.hex(NetCrypto.sha256(utf8.encode(c.room))));
 
-    // Said in the circle's system space, as everyone heard it (Matt, 2026-12-06: "the offer isn't making it to the
-    // circle chat"): offered, then accepted, each once.
+    // Said in the circle's system space, as everyone heard it: offered, then accepted, each once.
     List<SystemNoteKind> said(_Person p) => [for (final n in p.circles.systemNotesIn(c)) if (n.id == relay) n.kind];
     await _until(() => said(sam).length == 2, 'Sam\'s system space never said both');
     for (final p in [ana, hal, sam]) {
@@ -427,7 +426,7 @@ void main() {
   });
 
   test('the relay on this device offered and handed its grants with Host Relay never opened', () async {
-    // Matt, 2026-12-06: "The circle briefly showed the 50gb from the relay but it doesnt stick": the grants reached the
+    // The grants reached the
     // relay only while Settings › Host Relay was drawn.
     final (c, ana, _, _, _) = await bookClub();
     final host = _Hosted(_relayName(12), chosen: {roomHashOf(c)});

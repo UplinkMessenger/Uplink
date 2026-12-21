@@ -10,9 +10,7 @@ import 'bip39_words.dart';
 import 'gzip.dart';
 import 'fast_gcm.dart';
 
-/// The cryptography of an Uplink account (Matt, 2026-11-17: "We need to have a way to login to existing accounts. We might
-/// need to add password based authentication as well as SMS verification for verified numbers", and "i also want
-/// accounts to be generated based on ethereum type addresses with a recovery seed we can back up"):
+/// The cryptography of an Uplink account:
 ///
 /// - **Recovery words**: twelve BIP-39 words, 128 bits from the system's secure random. Twelve rather than twenty-four
 ///   because 128 bits is already the strength of the secp256k1 key they make (an attacker's best is about 2^128 either

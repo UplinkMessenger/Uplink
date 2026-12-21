@@ -1,7 +1,6 @@
 /// Links, shortened: `notion.so/att…b3c` in place of the whole address. Ports `src/app/editor/links.ts`.
 ///
-/// Matt: "For formatted links in the app don't show the full link path just show the first 3 chars after the tld
-/// then a ... and the last 3 chars". A Notion task's address is a hundred characters of slug and id, and set in the
+/// A Notion task's address is a hundred characters of slug and id, and set in the
 /// note's own type it pushed every other word off the line.
 ///
 /// The first thing the editor shows in place of what is written, so it is kept to the one case and it steps aside
@@ -29,10 +28,8 @@
 ///   with [shortLinks], as on the page, and the marks are drawn again on its `detailsArrived`.
 /// - ADDED: a tap on a link opens it ([linkTapOpener], given by `shortLinks(onOpen:)`). On the page a tap on a link
 ///   in the words never opens it (it lands the caret); only a card's tap does, and a card is drawn only under a line
-///   that is nothing but a link. So a link among words could not be opened at all, in a note or in a table (Matt,
-///   2026-10-29: "I can't open links in ghost markdown on the deep link test spot", a note of links to tap on a
-///   phone so they open their app; and "Clicking links still opens the link for editing instead of opening the
-///   link"). Now a plain tap or click on a link's words or its address opens it, as a `[[link]]` opens its note,
+///   that is nothing but a link. So a link among words could not be opened at all, in a note or in a table. Now a
+/// plain tap or click on a link's words or its address opens it, as a `[[link]]` opens its note,
 ///   on the phone and the Mac alike, except where that link is being written: with the caret (or the selection)
 ///   already inside it, or at its edge, in a note that has the keyboard, a tap there is the caret's, unless the
 ///   press holds Cmd on a Mac (Ctrl elsewhere), which opens it wherever it is. A link is edited by getting the
@@ -43,7 +40,7 @@
 ///   table's links open the same way (tables/table_box.dart).
 /// - ADDED: the same tap in words drawn only to be read ([readLinkAt], [ReadLinks]): a notebook's own words and its
 ///   pages read straight through (lib/book/book_view.dart), which have no caret, and so no `mousedown` of their own
-///   for a link to hear (Matt, 2026-10-29: "Allow opening web links in the book view"). A tap on a link's words, an
+///   for a link to hear. A tap on a link's words, an
 ///   address said bare or a `[[link]]` opens it as in a note, and a drawn table's link where the words keep the
 ///   table's own taps from it ([ReadLinkTarget]); a press anywhere else is left to whatever heard it before, and the
 ///   mouse's pointer is a hand over a link.

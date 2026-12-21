@@ -2,7 +2,7 @@
 /// pressed on a TL;DR card opens its conversation with the words written in, to send or change, as a reply chip over
 /// the composer does. The composer takes them as it starts, once; nothing is sent by itself.
 ///
-/// Keyed as TL;DR's cards are (lib/tldr.dart): `text:<thread>` for texts and friends, `net:<network>:<chat>` for
+/// Keyed as TL;DR's cards are (lib/tldr/tldr.dart): `text:<thread>` for texts and friends, `net:<network>:<chat>` for
 /// another network's chat, `space:<seed>` for a space.
 abstract final class ComposerHandoff {
   static final Map<String, String> _waiting = {};

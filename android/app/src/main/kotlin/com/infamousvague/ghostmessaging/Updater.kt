@@ -248,7 +248,7 @@ object Updater {
         val whole = whole(app, release)
         set(State(phase = if (whole) "ready" else "available", available = release))
         // Not all of it is here yet: fetched again by itself where automatic updates are on, so the banner has only
-        // Relaunch now to say (Matt, 2026-12-01: "download the update automatically so the banner just says relaunch now").
+        // Relaunch now to say.
         if (!whole && auto(app)) check(app, install = true, silentOnly = true)
     }
 

@@ -12,7 +12,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../art/lucide.g.dart';
+import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../invites/link_relay.dart';
 import '../../net/net.dart' show Net;
@@ -20,8 +20,7 @@ import '../../net/relay_choice.dart' show relayHostForLinks, relayInUseWords;
 import '../../circles/invite_word.dart';
 import '../../invites/invite_relay.dart' show InviteRelayError;
 import '../../kit/graphite.dart';
-import '../../kit/settings_kit.dart' show settingsHue;
-import '../../kit/settings_type.dart';
+import '../../kit/settings_kit.dart';
 import '../../voice/channels.dart';
 import '../common.dart';
 import '../conversations.dart' show ConversationsScreen;
@@ -70,7 +69,7 @@ String? circleLinkElsewhere(String link, {bool space = false}) {
 /// Circles tab shown where its card is. False where [text] holds no circle's link.
 bool openCircleLink(AppShellState shell, String text) {
   // A blend's invite (satellite.im/join/#b.…): which of this device's circles to bring in is asked, wherever the link was
-  // opened from (Matt, 2026-11-29; lib/ui/circles/blend_invite.dart). It was taken for a circle's link that isn't
+  // opened from (lib/ui/circles/blend_invite.dart). It was taken for a circle's link that isn't
   // complete, and on a phone it went on to a browser, where the page said it wasn't a space.
   if (BlendInvite.isIn(text)) return openBlendInvite(shell.context, text);
   final link = Circles.linkIn(text);

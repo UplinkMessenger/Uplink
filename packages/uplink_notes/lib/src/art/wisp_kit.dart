@@ -12,8 +12,7 @@ import 'turbulence.dart';
 /// (turbulence.dart). The heat a mark gives words (lib/editor/marks/text_effects.dart, `🔥🔥…🔥🔥`) and the haze
 /// over a scene's words (lib/scene/at_work.dart) are drawn with it: a heat haze, which wavers, not smoke.
 ///
-/// The smoke itself is gone (Matt, 2026-10-24: "replace the smoke effect with a gradient blur on all places that
-/// use the wisp smoke", and then "remove the smoke on mac too so all versions get blur"): a page's edges, the dock's
+/// The smoke itself is gone: a page's edges, the dock's
 /// halo, a lane's foot and the tab row's ends are a gradient blur (lib/art/edge_strips.dart), and letters that came
 /// out of smoke come out of a blur (lib/art/blur_letter.dart). With it went the nine programs the smoke alone was
 /// drawn with (its field, its soft half, its merge, the halo, the readings off the backdrop) and the sheet of

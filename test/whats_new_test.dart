@@ -6,13 +6,11 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/changelog.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart' show appVersion;
 import 'package:ghost_messaging/ui/whats_new.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
-import 'package:ghost_messaging/art/lucide_more.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 
 import 'support/space_call_harness.dart';
 
-/// What's new (lib/changelog.dart, lib/ui/whats_new.dart; Matt, 2026-11-19: "Implement a changelog that pops up ever
-/// time a new update is released with release notes").
+/// What's new (lib/changelog.dart, lib/ui/whats_new.dart).
 class _Opener extends StatefulWidget {
   const _Opener(this.current, {required this.seen, required this.onboarded});
   final String current, seen;

@@ -1,5 +1,5 @@
 name: ghost_messaging
-description: "Uplink: an SMS and MMS app for Android, drawn with Glacier (Ghost.md's UI kit)."
+description: Uplink messenger for Android, iOS, desktop and the web.
 publish_to: 'none'
 version: 0.15.13+330
 
@@ -9,56 +9,34 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  # Flutter's built-in widgets can reference both system icon families.
   cupertino_icons: ^1.0.9
   clock: ^1.1.3
   vector_math: ^2.2.0
-  # The Glacier UI kit in Flutter: github.com/Satellite-im/glacier-flutter, a git submodule here (its home since
-  # 2026-12-05; before, vendored from Ghost.md, packages/glacier/VENDORED.md).
   glacier:
     path: packages/glacier
-  # The app's icons and AppIcon: github.com/UplinkMessenger/icons, a git submodule here (lib/art re-exports them).
   uplink_icons:
     path: packages/uplink_icons
-  # Notes (lib/notes): Ghost.md's markdown editor and the one note kept the same on every device,
-  # github.com/UplinkMessenger/notes, a git submodule here.
   uplink_notes:
     path: packages/uplink_notes
   pointycastle: ^4.0.0
-  # gzip for the account's backup in a browser, where dart:io's isn't (lib/account/gzip.dart). Already in every build,
-  # by way of `image`.
   archive: ^4.7.1
-  # SHA-256 of a whole file, five times pointycastle's speed (lib/files/files_store.dart).
   crypto: ^3.0.6
   image: ^4.13.1
   qr: ^4.0.1
-  # @immutable without Flutter, for what Uplink Relay's headless half shares with the app (lib/relay_host/relay_stats.dart,
-  # lib/relay_host/manage.dart): already in every build, by way of Flutter.
   meta: ^1.15.0
-  # Voice and video channels and group calls (lib/voice; Matt, 2026-11-14: "jump in audio chats like discord has
-  # always open voice channels"): WebRTC, the sound and picture going between the phones directly.
   flutter_webrtc: 1.6.3
-  # TDLib's C functions for the Telegram inbox (lib/inbox/td_json.dart): Dart's own FFI helpers, already in the lock.
   ffi: ^2.1.0
-  # Uplink's message cryptography, a repository of its own (UplinkMessenger/crypto, docs/REPOS.md).
   uplink_crypto:
     path: packages/uplink_crypto
-  # The carrier interface and the routes that need no internet: the local network and LoRa (UplinkMessenger/routes).
   uplink_routes:
     path: packages/uplink_routes
-  # Trusted Flutter hooks and the portable authoring and validation kit.
   uplink_plugin_sdk:
     path: packages/uplink_plugin_sdk
   uplink_plugin_kit:
     path: packages/uplink_plugin_kit
-  # The voice and video engine: the call's WebRTC, the microphone's processing, the screen's sound, the leveler's
-  # arithmetic and the recorder's picture, mixer and files (UplinkMessenger/voice).
   uplink_voice:
     path: packages/uplink_voice
-  # The browser's own WebSocket, for the hub's route in a web page (lib/net/hub_link_web.dart): already in the lock.
   web: ^1.1.0
-  # The video player on the phone (lib/ui/video_screen.dart; Matt, 2026-11-15: "id like a video player built with
-  # glacier UI right now it looks like a very old android core system player"): ExoPlayer under the app's own controls.
   video_player: ^2.14.1
   media_kit: ^1.2.6
   media_kit_video: ^2.0.1
@@ -69,16 +47,8 @@ dependencies:
   media_kit_libs_android_video:
     path: native/media/media_kit_libs_android_video
   media_kit_libs_linux: ^1.2.1
-  # The relay itself (relay/, Dart's own library and nothing else): the hub a relay hosted from the app runs
-  # (lib/relay_host; docs/OPEN_NETWORK.md, section 5), and what the Mac's link is tested through (test/desk_link_test.dart).
-  # Reached only through lib/relay_host/relay_host.dart's half for a phone or a computer: a browser's build never names it.
   ghost_relay:
     path: relay
-  # The small language model every device runs for itself (lib/local_ai.dart; Matt, 2026-12-09: "add a small ollama or
-  # qwen llm that summarizes messages on device and gives suggested messages", bundled llama.cpp, Qwen everywhere):
-  # llama.cpp through llamadart, whose build hook fetches its prebuilt runtime by a pinned SHA-256 and bundles it into
-  # the app on every platform. Not its Apple companion (llamadart_llama_cpp_flutter), which would raise the Mac app's
-  # floor from macOS 12 to 14; the hook's own library is used there too. Only llama.cpp is bundled (hooks below).
   llamadart: 0.26.2
   flutter_map: ^7.0.2
   vector_map_tiles: ^8.0.0
@@ -89,11 +59,10 @@ dependencies:
   path_provider: ^2.1.6
   geolocator: ^14.0.1
 
-# uplink_icons names Glacier by its repository; the app's own submodule is the one used, so both are the same copy.
+# Resolve transitive references to the same local packages as the app.
 dependency_overrides:
   glacier:
     path: packages/glacier
-  # uplink_routes names crypto by its repository; the app's own submodule is the one used.
   uplink_crypto:
     path: packages/uplink_crypto
 
@@ -101,7 +70,6 @@ dev_dependencies:
   fake_async: ^1.3.3
   flutter_test:
     sdk: flutter
-  # Starts the real Mac app and drives it against a phone on an emulator (integration_test/desk_live_test.dart).
   integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
@@ -109,12 +77,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  # GPU shaders (FragmentProgram): the Ion Thruster name effect (lib/ui/ion_name.dart).
   shaders:
     - shaders/ion_name.frag
-    # The nameplates' moving panels (lib/ui/name_tag_inline.dart), every effect in one.
     - shaders/plates/plate.frag
-    # The gift name effects (lib/ui/shader_name.dart), one each.
     - shaders/names/prism.frag
     - shaders/names/embers.frag
     - shaders/names/nebula.frag
@@ -138,7 +103,6 @@ flutter:
     - shaders/names/velvet.frag
     - shaders/names/scanner.frag
     - shaders/names/demo-plasma.frag
-    # The shader decorations and profile effects (lib/ui/shader_cosmetics.dart).
     - shaders/decorations/aurora-ring.frag
     - shaders/decorations/fire-crown.frag
     - shaders/decorations/galaxy-swirl.frag
@@ -157,31 +121,20 @@ flutter:
     - shaders/effects/fireworks.frag
     - shaders/effects/love.frag
   assets:
-    # Ghost.md's stylesheets, read by the token engine over Glacier's own (lib/main.dart).
     - assets/css/ink.css
     - assets/css/app.css
-    # Overlays that play in place of a drawn effect, where one has been added (docs/effects.md).
     - assets/effects/
-    # Packs offered in the sticker picker (lib/stickers.dart).
     - assets/stickers/uplink/
     - assets/stickers/love/
     - assets/stickers/party/
     - assets/stickers/sweet/
     - assets/stickers/mischief/
-    # Older chats can reference a retired sticker by name alone.
     - assets/legacy/ghost/
-    # The app's own mark, cut from its icon (tool/app_icon.py).
     - assets/art/
-    # The Orbit scene shared by signup and sign-in.
     - assets/art/orbit/
-    # The app's words in each language but English, which is in the code (lib/l10n/words.dart, tool/l10n.dart).
     - assets/l10n/
-    # The interface sounds, made by tool/ui_sounds.py (lib/sounds.dart).
     - assets/sounds/
-    # The Soundboard plugin's own sounds (tool/soundboard_sounds.py; lib/voice/soundboard.dart).
     - assets/soundboard/
-    # Profile cosmetics (GMFB-34; lib/me/cosmetics.dart): Lovart's art, from ~/Desktop/ghost-profile-cosmetics-prompts.md,
-    # one file per piece by its id. A piece without its file is drawn as a stand-in (lib/ui/cosmetics_ui.dart).
     - assets/cosmetics/decorations/
     - assets/cosmetics/borders/
     - assets/cosmetics/banners/
@@ -189,13 +142,8 @@ flutter:
     - assets/cosmetics/effects/
     - assets/cosmetics/frames/
     - assets/cosmetics/nameplates/
-    # The packs' pictures, shown as one is given (lib/ui/pack_gift.dart).
     - assets/cosmetics/packs/
-    # Every emoji with its names, keywords and skin tones, for the app's own picker (lib/emoji_data.dart; emojibase,
-    # MIT, assets/emoji/LICENSE-emojibase).
     - assets/emoji/emoji.tsv
-    # The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/test_status_pane.dart), written
-    # by tool/test_status.dart.
     - assets/dev/test_status.json
   fonts:
     - family: Inter Variable
@@ -204,19 +152,14 @@ flutter:
     - family: JetBrains Mono Variable
       fonts:
         - asset: assets/fonts/JetBrainsMonoVariable-latin.ttf
-    # Classic, a custom look's face (lib/custom_theme.dart; Dial-Up's until it went): Arial's metrics, under the OFL (assets/fonts/OFL-Arimo.txt).
     - family: Arimo
       fonts:
         - asset: assets/fonts/ArimoVariable.ttf
-    # The Readable font, for anyone who finds letters hard to tell apart (Settings › Appearance; GMFB-41): Atkinson
-    # Hyperlegible Next, drawn by the Braille Institute so that no two letters look alike, under the OFL
-    # (assets/fonts/OFL-Atkinson.txt). Latin, variable in weight, with its italic: 170 KB.
     - family: Atkinson Hyperlegible Next Variable
       fonts:
         - asset: assets/fonts/AtkinsonHyperlegibleNextVariable-latin.ttf
         - asset: assets/fonts/AtkinsonHyperlegibleNextVariable-latin-Italic.ttf
           style: italic
-    # The emoji sets the person chooses between (lib/emoji_sets.dart, assets/emoji/LICENSES.md).
     - family: Ghost Emoji Noto
       fonts:
         - asset: assets/emoji/NotoColor.ttf
@@ -230,10 +173,7 @@ flutter:
       fonts:
         - asset: assets/emoji/NotoOutline.ttf
 
-# llamadart bundles only llama.cpp, not its default second runtime, LiteRT-LM, which the app never loads; and nothing
-# into the iPhone's build, where App Store Connect refuses the framework Flutter wraps the hook's library in (it says
-# iOS 13 while the library needs 16.4). The iPhone keeps Apple Intelligence (lib/local_ai.dart) until its companion
-# package can be added, which would also raise the Mac's floor to macOS 14.
+# The native model runtime requires a newer iOS deployment target. iOS uses Apple Intelligence.
 hooks:
   user_defines:
     llamadart:

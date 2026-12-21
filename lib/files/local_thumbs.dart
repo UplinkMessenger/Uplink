@@ -1,5 +1,4 @@
-/// Small pictures made here for files in a Files space that came without one (Matt, 2026-11-18: "Please make the files
-/// have previews in the files page in the app like gifs images and videos"): a picture or GIF sent from a device that
+/// Small pictures made here for files in a Files space that came without one: a picture or GIF sent from a device that
 /// made none, or bigger than one is made for at upload, and every video sent before videos had one. Once the file's
 /// own copy is on this device, its preview is made from it (a picture's first frame, a video's frame from its first
 /// minute) and kept beside that copy, so it is made once. Never sent anywhere: the others make their own.

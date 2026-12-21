@@ -26,9 +26,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// The circle screens (lib/ui/circles; Matt, 2026-11-17: "make a new design for [circles]. We want it to be simpler and
-/// easier to digest with it's own sidebar full of spaces each space should be able to act as a chat and a voice chat,
-/// or just a texting space ... use iconography and color where possible"): making one, renaming it, a new space of
+/// The circle screens (lib/ui/circles): making one, renaming it, a new space of
 /// each kind, what each kind opens as, arranging spaces, and inviting people. Pictures of each in every look:
 /// THEME_SCREENS=new-circle,circle-space-new,circle-settings,circle-arrange,circle-invite in themes_test.
 
@@ -108,7 +106,6 @@ void main() {
     return c;
   }
 
-  // Matt, 2026-11-20: "I can't seem to kick users or ban them from circles, please add that functionality".
   testWidgets('Members: a person\'s page has Kick and Ban; whoever is banned is listed, with Unban', (tester) async {
     final c = await joinOwn(tester);
     final sam = NetKeys.generate();
@@ -197,8 +194,7 @@ void main() {
   testWidgets('settings: the owner renames the circle, sees themselves as its owner, and the QR code of its link', (tester) async {
     final c = await joinOwn(tester);
     final sheet = await loadSheet(tester);
-    // On a phone the settings' sidebar is the first page, and each section opens over it (Matt, 2026-11-17: "basic
-    // circle settings with a full screen sidebar and main page settings").
+    // On a phone the settings' sidebar is the first page, and each section opens over it.
     await pumpScreen(tester, sheet, CircleSettingsScreen(seed: c.seed), AppState(), size: const Size(412, 1400));
     expect(find.text('Circle settings'), findsOneWidget);
     final destinations = circleSettingsShown(c).map((s) => s.home).toSet();
@@ -220,7 +216,7 @@ void main() {
       await settle(tester);
     }
 
-    // Leaving, and deleting for its owner, at the sidebar's foot (Matt, 2026-11-18: "closer to discord server settings").
+    // Leaving, and deleting for its owner, at the sidebar's foot.
     expect(find.byKey(const ValueKey('circle-leave')), findsOneWidget);
     expect(find.byKey(const ValueKey('circle-delete')), findsOneWidget, reason: 'its owner may delete it');
     await open(CircleSettingsSection.members);
@@ -267,7 +263,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // Matt, 2026-11-18: "Build custom roles".
   testWidgets('roles: a new role made, given what it lets people do, and what everyone may do', (tester) async {
     final c = await joinOwn(tester);
     final sheet = await loadSheet(tester);

@@ -12,7 +12,7 @@ import 'package:ghost_messaging/voice/voice_settings.dart';
 import 'support/direct_world.dart' show PlainCarrier;
 import 'support/list_harness.dart';
 
-/// GMFB-68 (Matt): "There is no way to switch or select a video device in the app or actively during a call". The
+/// GMFB-68: "There is no way to switch or select a video device in the app or actively during a call". The
 /// camera chosen in Settings › Voice and video is the one video opens, asked for as each kind of computer's WebRTC
 /// takes it; one that is not connected gives way to the system's own; changed in a call, the new camera's picture
 /// takes the old one's place and the old camera is let go; a phone keeps its front and back (Flip camera).

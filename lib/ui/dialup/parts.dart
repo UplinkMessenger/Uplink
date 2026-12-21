@@ -3,8 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../art/app_icon.dart' show AppIcon, LucideIcon;
-import '../../art/lucide.g.dart' show Lucide;
+import '../../art/app_icon.dart' show AppIcon, Lucide, LucideIcon;
 import '../../kit/settings_type.dart';
 import '../../packs/pack_paint.dart';
 import 'bevel.dart';
@@ -159,9 +158,7 @@ class PackOrb extends StatelessWidget {
   }
 }
 
-/// The corner a face in a call is drawn with under [t], and its talking rings with it (Matt, 2026-11-27: "in voice chat
-/// I should have the square icons with the talking wobbles being square like they are in the sidebar and make the
-/// profile pictures a squircle with the same texture outline we use for the user profile pictures"): null in a look of
+/// The corner a face in a call is drawn with under [t], and its talking rings with it: null in a look of
 /// round faces; 0, a square, in Dial-Up; and where the look draws with a resource pack, a squircle's, the corner the
 /// pack's orb has when it is drawn for a face of 44.
 double? voiceCorner(Tokens t, double size) {

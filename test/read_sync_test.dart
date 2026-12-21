@@ -1,6 +1,3 @@
-// Matt, 2026-12-02: "Please rework the sidebar with recent messages and how messages are marked as read and sorted in
-// the sidebar, on some devices read messages that were sent days ago remain on the top among other issues, do deep
-// testing on this and get it enterprise ready".
 //
 // What is read on one device of an account is read on all of them: a device tells the others its read marks as they
 // move (Friends.readKind), tells them again when no route took them, and a device coming back is told every mark
@@ -275,7 +272,6 @@ void main() {
       expect(w.mac.cameFresh, [false, true]);
     });
 
-    // Matt, 2026-12-04: "a lot of messages we send on phone are lost on desktop".
     test('a copy of what the phone sends that no route took waits and goes when one is back', () async {
       final w = await pair();
       w.phone.mineRefused = true;

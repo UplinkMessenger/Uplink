@@ -15,8 +15,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// A Telegram group's members, from the Members button in its header (lib/ui/group_members.dart; Matt, 2026-12-09:
-/// "add the ability to view a members list on telegram group chats").
+/// A Telegram group's members, from the Members button in its header (lib/ui/group_members.dart).
 class _Net extends InboxNetwork {
   _Net(this.details, {this.lists = true, this.group = true});
   GroupDetails? details;

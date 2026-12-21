@@ -1,6 +1,4 @@
-// The rail's moving and its folders (Matt, 2026-12-10: "I'd like to be able to tap hold and drag (or click and drag)
-// servers and circles to re organize them in the navigation rail, additionally I'd like to be able to create folders to
-// place them in and out of like discord does"). The order itself is lib/ui/rail_order.dart's.
+// The rail's moving and its folders. The order itself is lib/ui/rail_order.dart's.
 part of 'nav_rail.dart';
 
 /// A circle or a workspace as the folders and the drags see it: its name, face, whether it is open, and its counts.
@@ -307,7 +305,7 @@ class _FolderFace extends StatelessWidget {
   }
 }
 
-/// A folder on the rail (Matt, 2026-12-10: "create folders to place them in and out of like discord does"): its face,
+/// A folder on the rail: its face,
 /// opened and closed by a press, its name (or its things' names) as its tip, its menu by the other button or a held
 /// finger lifted. Closed, its count is the sum of its things' (red, of mentions, where any of them names you), and it
 /// wears the halo while the circle or workspace open is in it.

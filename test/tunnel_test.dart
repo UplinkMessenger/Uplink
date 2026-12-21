@@ -15,9 +15,9 @@ import 'package:ghost_messaging/net/tunnel/hop_bridge.dart';
 import 'package:ghost_messaging/net/tunnel/socks.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 
-/// Hiding this device's address from the relay too (lib/net/tunnel; Matt, 2026-12-04: "also enable both the relay hop
-/// AND an option for Tor through Arti"): every connection the app makes asks the tunnel, which carries it through a
-/// SOCKS5 proxy on loopback (Tor's, or the hop's bridge) or lets it go as before, and never lets a host it carries go
+/// Hiding this device's address from the relay too (lib/net/tunnel): every connection the app makes asks the tunnel,
+/// which carries it through a SOCKS5 proxy on loopback (Tor's, or the hop's bridge) or lets it go as before, and
+/// never lets a host it carries go
 /// straight.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -146,7 +146,7 @@ void main() {
     });
 
     // Its proxy is given thirty seconds to make a connection (Tunnel.connect), and the hub's dial was cut at ten,
-    // as one straight was (found with the live suite, 2026-12-11; Matt: "start on … anything else you found").
+    // as one straight was (found with the live suite, 2026-12-11).
     test('a hub dialled through it is given as long as its proxy is, and TLS after; this device\'s network and the way '
         'back to straight, ten seconds', () async {
       const direct = Duration(seconds: 10), throughVpn = Duration(seconds: 40);
@@ -192,7 +192,7 @@ void main() {
   // Asking another relay a username (lib/net/relay_ask.dart) and whether a relay answers at an address
   // (lib/net/relay_choice.dart) dial a relay themselves, each within its own time: ten seconds and eight. Through Tor
   // both gave up on a relay's onion reached cold, which takes 17 to 85 s, as the hub's own dial once did (found with
-  // the live suite, 2026-12-11; Matt: "start on … anything else you found").
+  // the live suite, 2026-12-11).
   group('a relay asked something itself', () {
     setUp(() {
       // Their own times made short, so the test needn't wait ten seconds: a slow relay here takes four times them.

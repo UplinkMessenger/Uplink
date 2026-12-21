@@ -1,7 +1,4 @@
-/// Adding people to a space or a circle (Matt, 2026-11-17: "when adding people to the space we should have a suggested
-/// list of our contacts to add if they're not on ghost yet it should send them a text saying they've been invited to
-/// join a space in ghost with a link that eventually follows through after they setup their account sort the list by
-/// friends on ghost first").
+/// Adding people to a space or a circle.
 ///
 /// One sheet for both (showSpaceInvite, and the circle's showCircleInvite through [InviteTarget.circle]): a search,
 /// then everyone who could be asked, friends on Uplink first with the app's mark beside them, then the
@@ -22,8 +19,6 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../circles/circles.dart';
 import '../desktop/ui/qr.dart';
 import '../friends/buddies.dart';

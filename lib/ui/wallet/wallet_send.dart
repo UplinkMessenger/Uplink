@@ -1,6 +1,6 @@
-/// Sending coins to a friend from a chat with them (Matt, 2026-11-28: "the ability to send crypto between friends
-/// within the app"; on Monad alone since 2026-12-10): the page it is done from. The transfer itself is asked of the
-/// person's own wallet (lib/wallet/wallet.dart); the card that says so is lib/ui/wallet/wallet_cards.dart.
+/// Sending coins to a friend from a chat with them (on Monad alone since 2026-12-10): the page it is done from. The
+/// transfer itself is asked of the person's own wallet (lib/wallet/wallet.dart); the card that says so is
+/// lib/ui/wallet/wallet_cards.dart.
 ///
 /// The page goes one way. It needs a wallet connected here, and the friend's address, which only the friend gives
 /// (an address card in this chat: lib/wallet/pay_card.dart): with neither it offers the way to each. Then a chain the
@@ -20,10 +20,7 @@ import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/pay_card.dart';

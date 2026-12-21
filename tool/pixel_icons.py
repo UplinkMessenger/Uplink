@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The look Runestone's icons (lib/art/pixel_icons.g.dart): every icon of the app's, drawn in square pixels.
+"""The look Runestone's icons (packages/uplink_icons/lib/pixel_icons.g.dart): every icon of the app's, drawn in square pixels.
 
 Matt, 2026-11-27: "find a pixelated icon pack to go with this theme". The pack is Pixelarticons (Gerrit Halfmann,
 github.com/halfmage/pixelarticons; MIT, lib/art/PIXELARTICONS_LICENSE), as Iconify packages it: one file of every
@@ -8,7 +8,7 @@ icon, each a few filled paths on a 24 by 24 grid, which is the grid the app's ow
     python3 tool/pixel_icons.py            # fetches the two packages into build/ first, if missing
     python3 tool/pixel_icons.py --sheet    # and writes build/pixel-icons.png, every icon in a grid, for looking over
 
-The code calls each icon by its Lucide name (lib/art/app_icon.dart). An icon is drawn here by the Pixelarticons icon
+The code calls each icon by its Lucide name (packages/uplink_icons/lib/app_icon.dart). An icon is drawn here by the Pixelarticons icon
 of the same name where there is one, else by the one tool/pixel-map.json names for it. Where the pack has nothing
 like it (the map says null), it is made from the icon the app draws everywhere else: Phosphor's, in its bold weight
 (tool/phosphor-map.json), drawn 24 across and each pixel kept or dropped, so it is square pixels too and nothing in
@@ -115,7 +115,7 @@ def main():
         '// Every icon of the app\'s in square pixels, by its Lucide name, on a 24 grid: Pixelarticons\' (MIT,',
         '// lib/art/PIXELARTICONS_LICENSE) where it has the icon, and the app\'s own Phosphor icon drawn in pixels where it',
         f'// has not ({len(made)} of {len(drawn)}). Made by `python3 tool/pixel_icons.py` from tool/pixel-map.json; drawn by',
-        '// lib/art/app_icon.dart under a look that asks for them (`--app-icons: pixel`, Runestone).',
+        '// packages/uplink_icons/lib/app_icon.dart under a look that asks for them (`--app-icons: pixel`, Runestone).',
         '// coverage:ignore-file',
         '',
         '/// Each icon\'s filled path.',

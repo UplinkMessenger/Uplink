@@ -12,8 +12,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// Settings' "Hide it from your relay too" (lib/ui/hide_from_relay.dart) and the Mac's bubble while it is on (Matt,
-/// 2026-12-04: "also enable both the relay hop AND an option for Tor through Arti").
+/// Settings' "Hide it from your relay too" (lib/ui/hide_from_relay.dart) and the Mac's bubble while it is on.
 void main() {
   late ServerSocket proxy;
 
@@ -112,8 +111,6 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  // Matt, 2026-12-05: "also add the Tor bubble to the titlebar on mac through an icon find a tor icon that fits our
-  // pack".
   testWidgets('the Mac\'s Tor bubble: the onion faint while off, pressed it goes through Tor, stuck where it can\'t', (tester) async {
     await show(tester, Center(child: TorChip(under: () => null)));
     expect(find.byKey(const ValueKey('tor-chip-off')), findsOneWidget);
@@ -131,7 +128,6 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  // Matt, 2026-12-05: "Make the tor button match the mask ip button it's a bit different right now".
   testWidgets('the Tor bubble is drawn as the IP bubble beside it: the same fill and quiet ring once through, the same warning ring while stuck', (tester) async {
     await show(tester, Center(child: Row(mainAxisSize: MainAxisSize.min, children: [TorChip(under: () => null), IpMaskChip(under: () => null)])));
     BoxDecoration ring(Finder chip) => tester
@@ -170,7 +166,6 @@ void main() {
     expect(find.byKey(const ValueKey('tor-chip')), findsNothing);
   });
 
-  // Matt, 2026-12-05: "rework the security page to be smaller ... on off buttons like a vpn app".
   testWidgets('Security\'s Tor switch goes through Tor and back, and the shield counts it', (tester) async {
     await show(tester, Builder(builder: (context) => Column(children: securityPage(context, open: (id, {seek}) {}))));
     expect(find.byKey(const ValueKey('security-count')), findsOneWidget);

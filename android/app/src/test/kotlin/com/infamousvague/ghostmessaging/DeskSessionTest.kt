@@ -303,7 +303,6 @@ class DeskSessionTest {
     /** What the phone's screens do, a computer may ask for too: each reaches the phone as it was asked. */
     @Test
     fun `the computer is told the phone's number, and its Me asks reach the phone's Dart side`() {
-        // Matt, 2026-11-14: "on desktop the phone number reads as unknown and is not proxying the verification process".
         val phone = FakePhone()
         val calls = DeskCalls(phone)
         assertEquals("+14436537451", calls.call("ownNumber", JSONObject()))
@@ -477,7 +476,7 @@ class DeskSessionTest {
         assertEquals(0, mac.ask("archivedCount").getInt("r"))
     }
 
-    // Matt, 2026-11-20: "some photos and videos are not coming through". A computer fetches every picture a
+    // A computer fetches every picture a
     // conversation shows together: the phone kept one, so each piece of two fetched together read its whole file
     // again, and the computer gave up waiting.
     @Test

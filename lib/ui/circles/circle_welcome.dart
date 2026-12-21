@@ -10,11 +10,9 @@ import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../voice/voice.dart' show SpaceKind, VoiceChannel;
 import '../common.dart';
 import '../../l10n/words.dart';
@@ -71,7 +69,7 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
                   ])
               : null,
         ),
-        // Where each member is told of a newcomer and asked to say hello (Matt, 2026-11-29).
+        // Where each member is told of a newcomer and asked to say hello.
         SettingRow(
           key: const ValueKey('circle-greet-space'),
           icon: AppIcon(Lucide.userPlus, size: 18),
@@ -288,8 +286,7 @@ String greetWords(CircleSystemNote note) => '{name} just joined. Say hello!'.tf(
 /// What Wave sends: a welcome in the sender's own name.
 String waveWords(CircleSystemNote note) => note.name.isEmpty ? 'Welcome! 👋'.t : 'Welcome, {name}! 👋'.tf({'name': note.name});
 
-/// One of the greeting space's lines (Matt, 2026-11-29: "sends a message in general chat on alpha testers when a new
-/// user joins inviting others to welcome them"): who just joined, and Wave, which sends them a welcome ([onWave] null
+/// One of the greeting space's lines: who just joined, and Wave, which sends them a welcome ([onWave] null
 /// where this person can't post here, or has waved already).
 class CircleGreetLine extends StatelessWidget {
   const CircleGreetLine({super.key, required this.note, this.onWave});

@@ -4,12 +4,10 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../friends/groups.dart';
 import '../kit/settings_kit.dart';
 import '../kit/semantic_colors.dart';
-import '../kit/settings_type.dart';
 import '../net/carrier.dart';
 import '../net/hub_link.dart';
 import '../net/lan/lan_carrier.dart';
@@ -138,8 +136,7 @@ String directNoHelperHint({required bool helpersOnly}) => helpersOnly
     ? 'So nothing links while "Only through link helpers" is on.'
     : 'So only devices that can reach each other as they are link up, such as two on the same network: devices behind most home routers can\'t link.';
 
-/// Settings › Routes › Direct (docs/OPEN_NETWORK.md, section 2; Matt, 2026-11-22: "p2p delivery with the relay as a
-/// primary source but have p2p as a secondary back up"): what the direct route knows and holds now, and its one
+/// Settings › Routes › Direct (docs/OPEN_NETWORK.md, section 2): what the direct route knows and holds now, and its one
 /// choice. The route's own row, with its switch, is with the other routes above.
 PaneSection directSection(BuildContext context, P2p p2p) {
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
@@ -435,9 +432,9 @@ String nameWatchHint(int lastAsked, {required int now}) => lastAsked <= 0
     ? 'Each is asked at a time of its own through the day, and the answer held against the key you added.'
     : 'Last asked ${agoWords(lastAsked, now)}. Each answer is held against the key you added; nothing the relay says changes who your friends are.';
 
-/// Settings › Routes › Checking the relay (docs/OPEN_NETWORK.md, section 3; Matt, 2026-11-22: "p2p as a secondary back
-/// up that validates everything our relay says"). Per relay, plainly: when it was last checked over direct links and
-/// with how many devices, how many messages matched and how many were made up for, each thing it got wrong with its
+/// Settings › Routes › Checking the relay (docs/OPEN_NETWORK.md, section 3). Per relay, plainly: when it was last
+/// checked over direct links and with how many devices, how many messages matched and how many were made up for, each
+/// thing it got wrong with its
 /// day, and "Check now" (once a minute at most). Then the name watch, which needs no direct route. In a build with no
 /// direct route ([ledger] null) it says the relay is checked only by the name watch, shows that alone, and dials
 /// nothing.
@@ -536,8 +533,7 @@ PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, re
   );
 }
 
-// --- The page (Matt, 2026-12-05: "clean up the routes settings page with better iconography and make it cleaner like
-// the security tab it's a lot to scroll through as is") --------------------------------------------------------------
+// --- The page
 
 /// The pages Settings › Routes' rows open, each a section of its own inside Routes (settings_panes.dart): unlisted,
 /// opened by its id, and searched.
@@ -1054,8 +1050,7 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
           child: DecoratedBox(
               key: const ValueKey('routes-summary'),
               decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg'))),
-              // Uplink's relays on the world (Matt, 2026-12-06: "show the relay map over a SVG of the world map and show
-              // it on the main routes page at the top"): the relay in use ringed and its links, the relay server's page
+              // Uplink's relays on the world: the relay in use ringed and its links, the relay server's page
               // having the whole web. Behind the summary's end where the card is wide (a computer), where the words
               // leave the room; under them on a phone, whose card is too narrow to have them over it.
               child: LayoutBuilder(builder: (context, box) {
@@ -1164,7 +1159,7 @@ String _friendName(String id) {
 }
 
 /// What a relay of one's own does and doesn't reach, in Settings › Routes (GMFB-25; docs/SELF_HOSTING.md). Since
-/// relays talk to each other (docs/OPEN_NETWORK.md, section 4; Matt, 2026-11-22), friends cross relays; the rest is
+/// relays talk to each other (docs/OPEN_NETWORK.md, section 4), friends cross relays; the rest is
 /// still each relay's own.
 const relayLimitsWords =
     'Relays can pass messages to each other. Add a friend on another relay as @name@their.relay, and what you write to each other goes through your relay to theirs, where both relays allow it. Everything else is still kept on each relay apart: usernames, your account backup, circles, spaces, calls, who is online and invite words reach only people using the same relay. Texts (SMS) still reach anyone. The Marketplace always comes from uplinkmessenger.com. How to run one: uplinkmessenger.com/docs/routes.';

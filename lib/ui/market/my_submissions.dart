@@ -1,5 +1,4 @@
-/// My submissions (Matt, 2026-11-20: "I would like users to be able to develop and submit their own plugins to our plugin
-/// marketplace and I'd like to be able to verify them for the store through a review process", and "a listing process"):
+/// My submissions:
 /// each plugin a developer has sent, whether it is listed, taking it off the Marketplace and listing it again, and each
 /// version sent with where its review stands, the reviewer's notes, what it can do, its screenshots, withdrawing it,
 /// sending a new version and copying its package.
@@ -19,10 +18,8 @@ import 'package:glacier/glacier.dart';
 import '../boned.dart';
 import '../skeleton.dart' show SkeletonPicture;
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_api.dart';
 import '../../market/market_models.dart';
 import '../../market/market_state.dart';

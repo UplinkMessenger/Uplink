@@ -1,7 +1,4 @@
-/// The recording on top of the whole app while a call is being recorded (Matt, 2026-11-20: "expand on the recording
-/// plugin, I'd like to show the different audio tracks being recorded and the sound waves from each audio track,
-/// collapse it to a button that can be moved around the app when expanded the tracks and stuff should appear similar
-/// to adobe premiere or something like that").
+/// The recording on top of the whole app while a call is being recorded.
 ///
 /// Collapsed it is a small pill, a red dot, the time and a live level, that can be dragged anywhere and stays where it
 /// is put. Pressed, it opens into a panel shaped as a video editor's timeline: a ruler of time across the top, a
@@ -10,12 +7,10 @@
 /// as the file's first track is. The timeline follows the live end; dragged back, it stays where it is until Live.
 /// Stop and the way back to the pill are in the panel's header.
 ///
-/// No longer a pill (Matt, 2026-11-20: "make the recording plugin banner have a button for "mixer" and have it open a
-/// drawer full screen with the audio tracks and whatnot instead of the floating pill"): the recording's banner over the
+/// No longer a pill: the recording's banner over the
 /// call has Mixer, which opens this panel as a drawer filling the window ([showRecordingMixer]).
 ///
-/// Reworked the same day (Matt: "show audio tracks being recorded in real time with meters and whatnot as well as
-/// voice level changing and more"): every track has a real meter (recording_mixer.dart) and mute and solo; the panel
+/// Reworked the same day: every track has a real meter (recording_mixer.dart) and mute and solo; the panel
 /// has a second face, the mixer, with a fader per voice for how loud it is in the mix; the mix's lane is what the
 /// faders made of the voices at each moment; and a moment can be marked, a flag on the ruler kept with the recording.
 library;
@@ -30,8 +25,6 @@ import 'package:glacier/glacier.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import '../voice/recorder.dart';
 import '../voice/recording_playback.dart';
@@ -46,10 +39,9 @@ part 'recording_mixer.dart';
 /// The key 'Everyone' is drawn under: the mix of every track, as the file's first track is.
 const _mixKey = '*mix';
 
-/// The recording's mixer as a drawer over the whole app, opened from the recording's banner over the call (Matt,
-/// 2026-11-20: "make the recording plugin banner have a button for "mixer" and have it open a drawer full screen with
-/// the audio tracks and whatnot instead of the floating pill"). It fills the window; its
-/// own button closes it, and it closes by itself a moment after the recording ends (long enough for the toast that the
+/// The recording's mixer as a drawer over the whole app, opened from the recording's banner over the call. It fills
+/// the window; its own button closes it, and it closes by itself a moment after the recording ends (long enough for
+/// the toast that the
 /// recording was saved to show over the app).
 Future<void> showRecordingMixer(BuildContext context, {CallRecorder? recorder}) {
   final nav = Navigator.of(context, rootNavigator: true);
@@ -62,12 +54,10 @@ Future<void> showRecordingMixer(BuildContext context, {CallRecorder? recorder}) 
   ));
 }
 
-/// A recording kept on this device opened in the timeline and the mixer, to play and mix again (Matt, 2026-11-21: "I'd
-/// like to be able to open recordings saved from calls in the multi track view with the mixer"): the same drawer as
+/// A recording kept on this device opened in the timeline and the mixer, to play and mix again: the same drawer as
 /// while recording, filling the window, with a play button and a playhead in place of Stop and the live end.
 ///
-/// Also what a recording opens in from a Files space or a chat (lib/ui/files_space/file_preview.dart; Matt,
-/// 2026-11-23: "i want to see the mixer when viewing sounds recordings but it just loads the media player view").
+/// Also what a recording opens in from a Files space or a chat (lib/ui/files_space/file_preview.dart).
 /// There [plain] is given: the way to the app's video player for the same file, a button in the drawer's header and
 /// under the words where the voices couldn't be opened; the drawer is closed first. And [passing] is true: the file
 /// is in no list here, so what is decoded of it goes when the drawer closes (RecordingPlayback.passing).

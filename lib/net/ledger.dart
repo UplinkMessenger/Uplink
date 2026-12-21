@@ -220,9 +220,9 @@ class _Book {
   }
 }
 
-/// The ledger (docs/OPEN_NETWORK.md, section 3; Matt, 2026-11-22: "p2p as a secondary back up that validates everything
-/// our relay says"): for each friend, what was **sent** them (the envelope's name, when, the route, what the route
-/// said: passed or kept, whether it was answered) and what was **got** from them (name, when, the route), for
+/// The ledger (docs/OPEN_NETWORK.md, section 3): for each friend, what was **sent** them (the envelope's name, when,
+/// the route, what the route said: passed or kept, whether it was answered) and what was **got** from them (name,
+/// when, the route), for
 /// [keepFor] and at most [most] of each. The switchboard tells it ([SendLog]); [LedgerCheck] compares it with a
 /// friend's device over a direct link.
 ///

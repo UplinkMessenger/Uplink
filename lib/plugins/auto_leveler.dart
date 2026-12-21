@@ -1,5 +1,5 @@
-/// Auto leveler: everyone in a call heard at about the same loudness on this device (Matt, 2026-11-20: "build the auto
-/// leveler plugin that levels everyone's voice levels"). The work is lib/voice/leveler.dart's; this turns it on in a
+/// Auto leveler: everyone in a call heard at about the same loudness on this device. The work is
+/// lib/voice/leveler.dart's; this turns it on in a
 /// call while the plugin is on, and shows in a person's sheet what it is doing to them.
 ///
 /// A plugin a whole circle can hold: in a circle's spaces it is on when the circle has it on (Circle settings ›
@@ -8,7 +8,7 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../voice/channels.dart';
 import 'registry.dart';

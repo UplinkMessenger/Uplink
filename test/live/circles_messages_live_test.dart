@@ -157,7 +157,7 @@ void main() {
     }
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
-  // Matt, 2026-12-11: "start on the per-message author signatures". Since 0.13.61 (0aed7901) a history answer was taken
+  // Since 0.13.61 (0aed7901) a history answer was taken
   // only for its sender's own words, so what the relay hadn't kept of anyone else's was lost to a newcomer. Signed by
   // their writers, a device hands them on, and a forged one is still not taken.
   test('a latecomer gets another member\'s signed words, which no relay kept, from a device\'s history; and can\'t be fed a forged one', () async {

@@ -1,6 +1,6 @@
-/// One submission as the reviewer reads it (Matt, 2026-11-20: "I'd like to be able to verify them for the store through
-/// a review process"): its package checked on this device (its SHA-256 worked out here, whether it was sent canonical,
-/// every problem and warning), what it can do and what this version can do that the listed one can't, the rules that
+/// One submission as the reviewer reads it: its package checked on this device (its SHA-256 worked out here, whether
+/// it was sent canonical, every problem and warning), what it can do and what this version can do that the listed one
+/// can't, the rules that
 /// act on texts set apart so none hides among the phrases, Try it, the file itself and what changed since the version
 /// listed and since the reviewer last asked, its listing (screenshots drawn in Dart, never by the platform's codecs),
 /// who sent it, and the decision.
@@ -23,10 +23,8 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_api.dart';
 import '../../wallet/wallet.dart' show WalletError;
 import '../../wallet/chains.dart' show shortAddress;

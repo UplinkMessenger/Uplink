@@ -16,7 +16,7 @@
 /// brought back with it. Turning it off ends the lease (`POST /vpn/end`). The wallet signs only the first time: once
 /// the authority has it bound to the account, a new lease is asked with the account's key alone. While on, what is used is asked each minute (`POST /vpn/usage`).
 ///
-/// **More data for Stardust** (Matt, 2026-12-08: "allow for more usage to be purchased with stardust"): `POST
+/// **More data for Stardust**: `POST
 /// /vpn/buy` `{gb, id}`, one of the authority's packs at its price a GB, under a name made here for each buying so one
 /// asked again (its answer lost) is bought once. Bought data is spent after the free month and carries over.
 ///
@@ -533,7 +533,7 @@ class Vpn extends ChangeNotifier {
     // A key of its own for each lease: nothing ties one connection's key to the next.
     final private = NetCrypto.randomBytes(32);
     final device = base64Encode(X25519.publicKey(private));
-    // The wallet signs once (Matt, 2026-12-08: "update the VPN to not need to be signed for every connection"): once
+    // The wallet signs once: once
     // the authority has it bound to this account, a lease is asked for with the account's key alone. Where it says
     // the wallet must sign after all (bound to another, or forgotten), it is asked then, with a new challenge.
     Map<String, dynamic>? j;

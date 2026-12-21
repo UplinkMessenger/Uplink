@@ -11,8 +11,6 @@ import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../circles/circles.dart';
 import '../../friends/buddies.dart';
 import '../../kit/graphite.dart';
@@ -23,13 +21,13 @@ import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../voice/channels.dart' show Voice;
 import '../boned.dart';
-import '../command_palette.dart' show ChatSearch;
+import '../command_palette/command_palette.dart' show ChatSearch;
 import '../shell.dart' show AppShell;
 import '../common.dart' show Avatar, GhostPage, IconTap, MenuTarget, panelAlignment, showPanel;
 import '../dialup/bevel.dart';
 import '../verified_badge.dart';
 import '../drawer_head.dart';
-import '../name_tags.dart' show NameTag, nameplateStyle;
+import '../name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import '../flat_line.dart' show pictureOfSpace;
 import '../hangout_screen.dart' show SpacePicture;
 import '../nav_bar.dart' show HoverTip;
@@ -595,8 +593,7 @@ class CircleMemberRow extends StatelessWidget {
                       // on the right and goes over text under it"): its box, with the room it keeps for what it draws round
                       // itself, no taller than [plateLine], so nothing of it hangs over what they say under it. Only ever
                       // made smaller to fit, never larger: a plate with nothing round it (brackets, a line under the name)
-                      // was blown up to the whole line, twice a name's size (Matt, 2026-12-04: "on some nameplates they're
-                      // comically large please unify them all to be small").
+                      // was blown up to the whole line, twice a name's size.
                       child: p.nameplate.isNotEmpty && nameplateStyle(p.nameplate) != null
                           ? SizedBox(
                               // The line's full height only for a plate that draws past its box; one that keeps to the
@@ -654,8 +651,8 @@ class CircleMemberRow extends StatelessWidget {
 }
 
 /// A circle's members in an aside: a panel at the window's end, beside the chat on a wide window and over the page's
-/// end on a phone, that stays while the circle is used and is closed by its own button or by Members again (Matt,
-/// 2026-11-29: "make sure the users list opens in an aside instead of a modal drawer"). The shell holds it
+/// end on a phone, that stays while the circle is used and is closed by its own button or by Members again. The shell
+/// holds it
 /// (AppShellState.toggleCircleMembers); [onClose] puts it away and [onAddPeople] opens the circle's invite drawer.
 class CircleMembersAside extends StatelessWidget {
   const CircleMembersAside({super.key, required this.seed, required this.onClose, this.onAddPeople});

@@ -35,10 +35,7 @@ import 'recovery_world.dart';
 
 part 'recovery.dart';
 
-/// An Uplink account on this install (Matt, 2026-11-17: "We need to have a way to login to existing accounts. We might
-/// need to add password based authentication as well as SMS verification for verified numbers"; "I like your
-/// recommendation let's do it for now"; "i also want accounts to be generated based on ethereum type addresses with a
-/// recovery seed we can back up").
+/// An Uplink account on this install.
 ///
 /// - **Making one** ([draft], then [create]): twelve recovery words, the address they make (the account's id), a password.
 ///   The Uplink identity is the words' own where this install has nothing yet (no username, friends or circles), and
@@ -266,9 +263,9 @@ class Account extends ChangeNotifier {
     return fresh;
   }
 
-  /// Makes the account [draft] names with no password typed (Matt, 2026-11-30: "the signup flow should literally just
-  /// be asking them for their username"): sealed with a long random one this device makes and keeps no copy of, only
-  /// the key it makes, as [create] keeps any. Its person signs in elsewhere with the recovery words until they choose a
+  /// Makes the account [draft] names with no password typed: sealed with a long random one this device makes and
+  /// keeps no copy of, only the key it makes, as [create] keeps any. Its person signs in elsewhere with the recovery
+  /// words until they choose a
   /// password ([setPassword], Settings › Me › Set a password); this device shows the words it keeps without one
   /// ([wordsWithoutPassword]). Not in a browser, which keeps no words: there a password is what opens them.
   Future<bool> createWithoutPassword(AccountDraft draft) async {
@@ -595,8 +592,7 @@ class Account extends ChangeNotifier {
 
   /// Whether making [restore] this install would change who it is: its identity is not the one here now. On a computer
   /// paired with a phone, whose identity is the phone's, that splits the two into different people to everyone who
-  /// writes to them, so Settings asks first (Matt, 2026-11-18: "messages from desktop are coming through differently
-  /// than messages on mobile even though they're both me").
+  /// writes to them, so Settings asks first.
   Future<bool> wouldChangeIdentity(AccountRestore restore) async {
     try {
       return NetKeys.fromScalar(await port.identityExport()).id != NetKeys.fromScalar(NetCrypto.unhex(restore.backup.identity)).id;
@@ -722,8 +718,7 @@ class Account extends ChangeNotifier {
   static Future<({Uint8List seed, Uint8List key, String address})> _readSyncKeys(List<String> words) =>
       runAside(() => _keysOf(words));
 
-  /// Takes in the friends and circles the account's kept copy has and this device does not (Matt, 2026-11-25:
-  /// "messages are still not kept in sync across all devices, all my devices have different sidebars"). The copy is put
+  /// Takes in the friends and circles the account's kept copy has and this device does not. The copy is put
   /// together from every device's as each seals it again ([_reseal]), but a device read it once, as it signed in:
   /// whatever another device added afterwards stayed on that device and in the copy. Read with the words kept here
   /// (no password is needed to read), so not in a browser; at most once in ten minutes unless [force]. True where the

@@ -1,6 +1,4 @@
-/// Performance: what the app itself is spending, in a small row under the title bar (Matt, 2026-11-24: "add a
-/// performance plugin that adds a small row to the top of the screen just below the titlebar that shows app usage,
-/// spikes and a log we can copy").
+/// Performance: what the app itself is spending, in a small row under the title bar.
 ///
 /// Off until added. On, the app measures itself (lib/perf/app_usage.dart): the processor, memory and frames in the
 /// row (lib/ui/performance_row.dart), a count of spikes, and a log of each spike and of every minute, with the
@@ -11,8 +9,7 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
+import '../art/app_icon.dart';
 import '../ui/performance_row.dart';
 
 class PerformancePlugin extends UplinkPlugin {

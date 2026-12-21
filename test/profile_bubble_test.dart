@@ -21,10 +21,8 @@ import 'support/list_harness.dart';
 import 'support/profile_art.dart';
 import 'support/space_call_harness.dart' show SpaceHarness;
 
-/// The profile bubble at the rail's foot (lib/ui/profile_bubble.dart; Matt, 2026-11-25: "in the bottom of the
-/// navigation rail just above the settings add a profile bubble with our indicator status (online afk etc) and have a
-/// popup for quickly managing a few profile settings ... and have a button at the bottom to open all profile
-/// settings"): where it stands, the mark it wears, and what its card does.
+/// The profile bubble at the rail's foot (lib/ui/profile_bubble.dart): where it stands, the mark it wears, and what
+/// its card does.
 ///
 /// Since 2026-12-11 it is the face of the island at the sidebar's foot (Matt: "I like the "from your face" version
 /// with the settings cog included to the right"; lib/ui/profile_island.dart). Your status and the ways of being shown
@@ -70,7 +68,7 @@ void main() {
     await settle(tester);
   });
 
-  // Matt, 2026-11-30: the Space Station set: "the profile frame", then "the profile popup decoration".
+  // The Space Station set: "the profile frame", then "the profile popup decoration".
   testWidgets('wearing the Space Station set: the frame round your face and the frame round the card', (tester) async {
     const station = Cosmetics(decoration: 'space-station', frame: 'space-station');
     CosmeticArt.instance.reset({for (final k in [CosmeticKind.decoration, CosmeticKind.frame]) CosmeticCatalog.find(k, 'space-station')!.asset});
@@ -91,8 +89,8 @@ void main() {
 
   testWidgets('it is in the panel over the foot, Settings at its end, and wears how you are shown', (tester) async {
     await frame(tester);
-    // In the profile panel over the foot of the rail and the list, Settings at its end (Matt, 2026-12-10: "make the
-    // profile render over the bottom of the sidebar like discord does"; test/profile_panel_test.dart); Contacts under
+    // In the profile panel over the foot of the rail and the list, Settings at its end
+    // (test/profile_panel_test.dart); Contacts under
     // the circles, above it.
     final bubble = tester.getRect(_key('rail-profile')), settings = tester.getRect(_key('rail-settings')), contacts = tester.getRect(_key('rail-more'));
     expect(bubble.top, greaterThan(contacts.bottom - 1));
@@ -103,8 +101,7 @@ void main() {
     expect(_key('profile-peek-name'), findsNothing);
   });
 
-  // The mark was over half the rail's face twice (Matt, 2026-12-04: "The online offline etc indicator is too large on
-  // the navigation rail"; 2026-12-06: "the activity indicator is humungous on profiles and in the navigation rail"):
+  // The mark was over half the rail's face twice:
   // In the island the face is large, most of the island's own height, so its mark is a profile's share of it, at its
   // corner as the card's is.
   for (final platform in ['mobile', 'desktop']) {
@@ -121,7 +118,7 @@ void main() {
     });
   }
 
-  // The card's mark was anyone's 0.58 of its big face, "humungous" (Matt, 2026-12-06): a profile's own share now.
+  // The card's mark was anyone's 0.58 of its big face, "humungous": a profile's own share now.
   testWidgets('its card\'s mark is a profile\'s share of the face', (tester) async {
     await frame(tester);
     await tester.tap(_key('rail-profile'));
@@ -132,8 +129,7 @@ void main() {
     expect(mark.width, lessThan(face * 0.35));
   });
 
-  // Pictures of the rail's foot and the card open from it, on a computer, light and dark (Matt, 2026-12-06: "the status
-  // indicator is still giant in the navigation rail and the profile popup").
+  // Pictures of the rail's foot and the card open from it, on a computer, light and dark.
   for (final dark in [false, true]) {
     testWidgets('pictures: the rail\'s face and its card (${dark ? 'dark' : 'light'})', (tester) async {
       await SpaceHarness.load(tester);
@@ -150,7 +146,7 @@ void main() {
     });
   }
 
-  // Matt, 2026-12-18: "the corners of the profile modal popup are rounded too much and don't bleed to the border". The
+  // The
   // card was cut rounder than the popover it hangs in, so its border stood off the banner at every corner. The panel's
   // outline is one hairline stroke along its box, at the kit's radius: the card fills that box, cut to the same curve.
   for (final dark in [false, true]) {
@@ -215,8 +211,6 @@ void main() {
     expect(_key('profile-peek-name'), findsNothing);
   });
 
-  // Matt, 2026-12-03: "Unify the edit profile right now there are two different pages that open, additionally make it
-  // a modal on desktop and fullscreen on mobile".
   testWidgets('All profile settings opens the profile in a window of its own and puts the card away', (tester) async {
     await frame(tester);
     await tester.tap(_key('rail-profile'));
@@ -256,8 +250,6 @@ void main() {
     expect(page, findsNothing);
   });
 
-  // Matt, 2026-11-25: "I need a setting to change my banner"; "add the ability to pick your badge (show it next to your
-  // name) and show a popover when picking the badge".
   testWidgets('the banner is changed from the card: the pencil on it opens the banners, a press wears one', (tester) async {
     await frame(tester);
     await tester.tap(_key('rail-profile'));

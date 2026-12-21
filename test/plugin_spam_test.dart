@@ -12,7 +12,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// Spam filter (lib/plugins/spam.dart; Matt, 2026-11-14: "filtering out spam messages"): which texts the rules call
+/// Spam filter (lib/plugins/spam.dart): which texts the rules call
 /// spam and why, that a contact's never is, that it is off until chosen, and the Spam section in the list with "Not
 /// spam" that sticks.
 MessageFacts _facts(String text, {List<String> from = const ['+15550001111'], bool contact = false, int thread = 7, bool? outgoing}) => MessageFacts(thread: thread, senders: from, text: text, contact: contact, outgoing: outgoing);
@@ -89,8 +89,7 @@ void main() {
     MemoryStore on() => MemoryStore({'plugin_spam': 'on'});
 
     test('is on as the app ships, a kind for the list\'s filter hidden until shown, and can be switched off', () {
-      // Matt, 2026-11-14: "a filter dropdown where showing spam, political messages, and debt collectors are
-      // filtered out by default". It was off until chosen, and a tab of its own.
+      // It was off until chosen, and a tab of its own.
       expect(plugin.onByDefault, isTrue);
       expect(registry.isOn(plugin, MemoryStore()), isTrue);
       expect(registry.classify(_facts(_prize), MemoryStore()).detail('spam'), 'a link, prize wording');
@@ -257,8 +256,6 @@ void main() {
       await pumpScreen(tester, sheet, const ConversationsScreen(), state);
       await tester.tap(find.byType(FilterButton));
       await settle(tester);
-      // Matt, 2026-11-14: "Remove the show only toggle and just habe all at the top and each of these filters get
-      // ticked on or off With the icons".
       expect(find.text('Show only'.toUpperCase()), findsNothing);
       final rows = find.byType(GlacierMenuItem);
       expect(find.descendant(of: rows.first, matching: find.text('All')), findsOneWidget);
@@ -284,7 +281,6 @@ void main() {
       expect(state.flag(ListPlugins.othersKey), isFalse);
     });
 
-    // Matt, 2026-11-14: "when only selecting political messages I still see personal messages".
     testWidgets('one kind ticked alone: Messages shows that kind and nothing else, personal texts included', (tester) async {
       PluginRegistry.instance = PluginRegistry(const [SpamPlugin()]);
       ListPhone(phone()).install();

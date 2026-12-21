@@ -15,9 +15,7 @@ import 'package:glacier/glacier.dart' show GlacierContext;
 
 import 'support/space_call_harness.dart';
 
-/// Share feedback (Matt, 2026-11-19: "add a "share feedback" button hovering in the topbar of the app ... upload
-/// screenshots and explain a bug, suggest a feature ... optionally provide their username automatically so we can give
-/// out bug bounties"): the request the app sends to the relay, and the form it is written in.
+/// Share feedback: the request the app sends to the relay, and the form it is written in.
 
 /// A relay of the test's own on 127.0.0.1: what it was sent, and what it answers.
 class _Relay {
@@ -330,7 +328,6 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  // Matt, 2026-11-20: "make share feedback open in a drawer on mobile".
   group('Share feedback in a drawer on a phone', () {
     tearDown(() => FeedbackButton.drawerOverride = null);
 

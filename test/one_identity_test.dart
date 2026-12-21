@@ -23,9 +23,7 @@ import 'package:ghost_relay/handles.dart';
 
 import 'account_flow_test.dart' show Device, FakeTexts;
 
-/// One person, one identity, on every device (Matt, 2026-11-19: "when i join a server on my other logged in machines
-/// it's joining as a new matt every time instead of reusing my existing keys and owner account, when I login on ghost i
-/// should have the same identity across all devices").
+/// One person, one identity, on every device.
 ///
 /// Every computer paired with a phone was in each circle and space under a key made for it alone (`voice_key`), never
 /// the identity it had taken on from the phone or signed in to, so each was another member called Matt and never the

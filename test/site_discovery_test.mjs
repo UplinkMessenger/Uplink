@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const origin = 'https://uplinkmessenger.com';
-const site = new URL('../site/', import.meta.url);
+const site = new URL('../apps/website/public/', import.meta.url);
 const read = path => readFileSync(new URL('.' + path, site), 'utf8');
 const urls = [...read('/sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
 const pages = new Map(urls.map(url => {

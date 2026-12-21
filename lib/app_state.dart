@@ -95,7 +95,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   String get theme => choice('theme', 'dark');
   void setTheme(String v) => set('theme', v);
 
-  /// The emoji set (lib/emoji_sets.dart): 'system' is the phone's own.
+  /// The emoji set (lib/emoji/emoji_sets.dart): 'system' is the phone's own.
   String get emoji => choice('emoji', 'system');
   void setEmoji(String v) => set('emoji', v);
 

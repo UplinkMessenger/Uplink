@@ -4,10 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import 'common.dart';
 import 'nav_bar.dart' show HoverTip;
 import '../l10n/words.dart';

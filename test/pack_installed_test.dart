@@ -15,10 +15,8 @@ import 'package:uplink_plugin_kit/sdk.dart' show starterTool, starterBoard, star
 
 import 'support/test_plugins.dart';
 
-/// The packs on this device (lib/plugins/pack/installed.dart; Matt, 2026-11-20: "I would like users to be able to
-/// develop and submit their own plugins to our plugin marketplace and I'd like to be able to verify them for the store
-/// through a review process", and "a developer setting for users to be able to manually upload plugins for development
-/// testing"): installing a reviewed pack and every way it is refused, in order; each load checking them all again;
+/// The packs on this device (lib/plugins/pack/installed.dart): installing a reviewed pack and every way it is
+/// refused, in order; each load checking them all again;
 /// pauses kept; plugins in development, by developer mode, their copies, links and consent; removing; withdrawals and
 /// retired keys; and telling listeners only after the call.
 void main() {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Ships satellite.im (gogho.st from 2026-11-15 to 2026-12-04, and ghost-sms.com before), Uplink's site (site/), to the
+ * Ships satellite.im (gogho.st from 2026-11-15 to 2026-12-04, and ghost-sms.com before), Uplink's site (apps/website/public/), to the
  * box in one ssh session, as Ghost Keyboard's
  * tool/deploy-site.mjs ships ghostkbd.com (Matt, 2026-11-13: "serve it over ghost-sms.com I'll point the domain to
  * the same server ghost kbd uses").
@@ -34,10 +34,10 @@
  * can't be checked, --caddy leaves the app's block as it is. No Caddy runs on the computer this is shipped from: the box is where it is
  * checked.
  *
- * WHAT SHIPS IS A COPY of site/ made for readers that don't run its scripts, search engines and AI crawlers
+ * WHAT SHIPS IS A COPY of apps/website/public/ made for readers that don't run its scripts, search engines and AI crawlers
  * (tool/lib/site_ship.mjs): its Orbit pages and assets, HTML comments stripped and current release labels
  * from the live feeds written in. Compare the live site with
- * `node tool/lib/site_ship.mjs site <folder>`'s copy, not with site/.
+ * `node tool/lib/site_ship.mjs apps/website/public <folder>`'s copy, not with apps/website/public/.
  *
  * The download and its version are the release's own files (/ghost-messaging.apk and /apk.json, served from
  * /opt/ghost-sms-release by the block), so a release (tool/release.mjs) updates this site's download with nothing to
@@ -67,9 +67,9 @@ import { APP_DIR, APP_HOST, APP_HUB, appPolicy, policyOf } from './lib/web_site.
 const HEADERS = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'web', 'headers.json'), 'utf8'));
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SITE_DIR = join(ROOT, 'site');
+const SITE_DIR = join(ROOT, 'apps/website/public');
 // What the site serves but this repository does not hold, because the repository is public and these are not ours to
-// pass on: a folder outside the checkout, laid over site/ as it ships (its paths are in site/'s .gitignore, so a
+// pass on: a folder outside the checkout, laid over apps/website/public/ as it ships (its paths are in apps/website/public/'s .gitignore, so a
 // checkout it was laid over is no dirtier for it). Today it is the hero's phone, model/duo.bin, which
 // tool/hero3d-model.py packs; without it the hero draws a plain phone of its own. UPLINK_SITE_PRIVATE says another folder.
 const SITE_PRIVATE = process.env.UPLINK_SITE_PRIVATE || join(homedir(), '.config', 'mattssoftware', 'uplink-site-private');
@@ -190,10 +190,10 @@ if (ADMIN_BUILD) {
   if (!readdirSync(ADMIN_BUILD).some((n) => /^main\.dart\.[0-9a-f]{8,}\.js$/.test(n))) fail(`${ADMIN_BUILD} has no main.dart.<hash>.js: it is not what tool/build-web.mjs builds.`);
 }
 
-if (!appOnly && !existsSync(join(SITE_DIR, 'index.html'))) fail('No site/index.html to ship.');
+if (!appOnly && !existsSync(join(SITE_DIR, 'index.html'))) fail('No apps/website/public/index.html to ship.');
 // The App Links file goes with the rest (rsync takes dot folders too): without it, installed copies stop
 // opening satellite.im/join (and gogho.st/join) links straight away the next time Android checks.
-if (!appOnly && !existsSync(join(SITE_DIR, '.well-known', 'assetlinks.json'))) fail('No site/.well-known/assetlinks.json to ship.');
+if (!appOnly && !existsSync(join(SITE_DIR, '.well-known', 'assetlinks.json'))) fail('No apps/website/public/.well-known/assetlinks.json to ship.');
 
 // www answers with a redirect to the bare name. The release's two files come from the release's own folder; every
 // other address is the site's. Nothing is cached hard: the site is small and changes with the app.
@@ -210,7 +210,7 @@ ${RENAMES}
 		header Cache-Control "no-cache"
 		file_server
 	}
-	# Partnership requests from the Partners page (site/partners, tool/deploy-partners.mjs): the form's JSON, passed to
+	# Partnership requests from the Partners page (apps/website/public/partners, tool/deploy-partners.mjs): the form's JSON, passed to
 	# the small service on this box that files it on a Notion board. The port is tool/deploy-partners.mjs's PORT.
 	@partners path /partners/send
 	handle @partners {
@@ -228,7 +228,7 @@ ${RENAMES}
 	handle @relay {
 		reverse_proxy 127.0.0.1:18787
 	}
-	# Someone's add-me link (satellite.im/add/maya; GMFB-34, site/add/index.html): one page for every username.
+	# Someone's add-me link (satellite.im/add/maya; GMFB-34, apps/website/public/add/index.html): one page for every username.
 	@add path_regexp add ^/add/@?[A-Za-z0-9._]+/?$
 	handle @add {
 		root * ${SITE}
@@ -236,7 +236,7 @@ ${RENAMES}
 		rewrite * /add/index.html
 		file_server
 	}
-	# A circle's invite word (satellite.im/c/bookclub; relay/lib/invite_words.dart, site/c/index.html): one page for every
+	# A circle's invite word (satellite.im/c/bookclub; relay/lib/invite_words.dart, apps/website/public/c/index.html): one page for every
 	# word, which asks the relay's /word/<hash> above for the circle's sealed link and opens it.
 	@word path_regexp word ^/c/[A-Za-z0-9-]+/?$
 	handle @word {
@@ -311,7 +311,7 @@ ${RENAMES}
 			}
 		}
 	}
-	# Android App Links (site/.well-known/assetlinks.json): what Android reads to open satellite.im/join links in the app
+	# Android App Links (apps/website/public/.well-known/assetlinks.json): what Android reads to open satellite.im/join links in the app
 	# straight away (Matt, 2026-11-17: invites texted to contacts). It must answer 200 as application/json, with no
 	# redirect, so it is served here by itself.
 	@assetlinks path /.well-known/assetlinks.json
@@ -321,7 +321,7 @@ ${RENAMES}
 		header Cache-Control "no-cache"
 		file_server
 	}
-	# The example plugins the docs link (docs-src/examples/*.uplinkplugin): a ghost-plugin/1 file is JSON, which Caddy
+	# The example plugins the docs link (apps/website/docs/examples/*.uplinkplugin): a ghost-plugin/1 file is JSON, which Caddy
 	# can't tell from the extension, so without this a download, or a fetch that doesn't take gzip, came with no type.
 	@plugins path *.uplinkplugin *.ghostplugin
 	handle @plugins {
@@ -454,7 +454,7 @@ ${RENAMES}
 		header Cache-Control "no-cache"
 		file_server
 	}
-	# Partnership requests from the Partners page (site/partners, tool/deploy-partners.mjs): the form's JSON, passed to
+	# Partnership requests from the Partners page (apps/website/public/partners, tool/deploy-partners.mjs): the form's JSON, passed to
 	# the small service on this box that files it on a Notion board. The port is tool/deploy-partners.mjs's PORT.
 	@partners path /partners/send
 	handle @partners {

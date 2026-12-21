@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/widgets.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../files/file_platform.dart';
 import '../files/files_model.dart' show SpaceFile;
 import '../files/file_kinds.dart';

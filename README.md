@@ -57,7 +57,7 @@ flutter pub get
 flutter run
 ```
 
-[Run the tests](docs/TESTING.md) · [Build an installable plugin](https://uplinkmessenger.com/docs/build-a-plugin/)
+[Source layout](docs/REPOS.md) · [Run the tests](docs/TESTING.md) · [Build an installable plugin](https://uplinkmessenger.com/docs/build-a-plugin/)
 
 <p align="center"><a href="https://uplinkmessenger.com/docs/"><img align="top" src=".github/readme/docs.webp" width="100%" alt="Explore the Uplink docs"></a><a href="https://uplinkmessenger.com/docs/developer/build/"><img align="top" src=".github/readme/build.webp" width="25%" alt="Build guide"></a><a href="docs/plugin-sdk.md"><img align="top" src=".github/readme/plugins.webp" width="25%" alt="Plugins"></a><a href="https://uplinkmessenger.com/docs/sdk/"><img align="top" src=".github/readme/sdk.webp" width="25%" alt="Chat SDK"></a><a href="docs/SELF_HOSTING.md"><img align="top" src=".github/readme/relay.webp" width="25%" alt="Host a relay"></a></p>
 

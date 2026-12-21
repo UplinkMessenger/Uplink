@@ -1,4 +1,4 @@
-// Draws each candidate profile frame (profileFrames, lib/ui/name_tag_profile_frames.dart) for the picker page
+// Draws each candidate profile frame (profileFrames, lib/ui/name_tags/name_tag_profile_frames.dart) for the picker page
 // (tool/profile_frames/site):
 //
 //   flutter test tool/profile_frames/render_test.dart
@@ -23,7 +23,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
-import 'package:ghost_messaging/ui/name_tags.dart';
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart';
 import 'package:ghost_messaging/ui/profile_card.dart' show ProfileFace;
 import 'package:ghost_messaging/kit/settings_type.dart' show pageText;
 import 'package:ghost_messaging/ui/text_scale.dart';

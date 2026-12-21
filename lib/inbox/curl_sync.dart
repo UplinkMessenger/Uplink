@@ -15,10 +15,7 @@ import 'account_helper.dart';
 import 'inbox.dart';
 
 /// The third-party sign-in cookies ("cURL entries") a Chrome extension captures on one device, synced to the rest
-/// through the Uplink account so a service signed in once is signed in everywhere (Matt, 2026-11-21: "make a chrome
-/// plugin that works with ghost messaging to handle getting all the curl keys ... sync the cURL entries across all
-/// devices so we don't need to login to things like instagram on every device if we're already logged into a ghost
-/// account").
+/// through the Uplink account so a service signed in once is signed in everywhere.
 ///
 /// The extension (messaging/extension) logs into the account, captures the cookies of a signed-in browser for each
 /// cookie-login service (Messenger, Instagram, LinkedIn, and any added later), seals them with a key only the
@@ -57,7 +54,7 @@ class CurlSync {
   set app(AppState? a) {
     _app = a;
     // Read again every few minutes while the app runs, not only as the relay says hello or the app comes to the front:
-    // a computer's window stays open for days (Matt, 2026-11-21: "Plugins should sync across devices also").
+    // a computer's window stays open for days.
     _every?.cancel();
     var ticks = 0;
     if (a != null) {
@@ -80,8 +77,7 @@ class CurlSync {
   static const _version = 1;
 
   /// Brings this device and the account's others into step, as the app starts (the relay's hello) and every few
-  /// minutes after (Matt, 2026-11-27: "have a startup task and a task that runs every once in a while where if a
-  /// connection is setup on one device but not another on the same account it gets sent over"):
+  /// minutes after:
   ///
   /// - every service kept for the account that this device isn't signed in to is signed in here ([_apply]);
   /// - every service this device is signed in to that the account doesn't keep yet is kept for it ([_push]): a sign-in
@@ -361,8 +357,7 @@ class CurlSync {
     // Switched off by the person, here or on another of their devices: left off. Not a switch that is off only because
     // the app settled it so: every network a device finds no session of at its first start is settled off
     // (Inbox._startOne), and that was taken for the person's choice, so a computer never signed in with what the phone
-    // had (Matt, 2026-11-28: "I'm logged into discord on my phone and other accounts but it's not logging me in on my
-    // desktop account"; GMFB-69).
+    // had (GMFB-69).
     if (app.choice('inbox_on_$serviceId', '') == 'off' && (app.choice(Inbox.offByHandKey(serviceId), '') == 'hand' || _saidOff('net$serviceId'))) return;
     // These very cookies signed in with here before, and since signed out of: not again, whatever time they carry. Only
     // another sign-in, made somewhere since, is tried. (`curl_tried` alone, from a build that kept nothing else, was
@@ -399,7 +394,7 @@ class CurlSync {
     // Not signed in: the service turned the cookies away, or nothing was wrong with them at all (the helper not up
     // yet, no connection that moment, the service slow to answer). The two can't be told apart from here, and one try
     // used to be the only one these cookies ever got on this device, so a computer that was offline for it stayed at
-    // "Sign in" for good (Matt, 2026-11-28: "it's switched on it just says sign in").
+    // "Sign in" for good.
     app.set(failedKey, _Failed(hash, failed.hash == hash ? failed.times + 1 : 1, _now()).words);
   }
 

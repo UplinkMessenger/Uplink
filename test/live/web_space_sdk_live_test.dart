@@ -1,4 +1,4 @@
-// A circle's space opened to websites (CircleSpace.web; Matt, 2026-12-12), on a relay: the app's people in it as the
+// A circle's space opened to websites (CircleSpace.web), on a relay: the app's people in it as the
 // circle's, and a page's visitor with the SDK, holding the space's link alone. Each shows what the other writes, the page
 // goes by the circle's bans, moderators and automod, and what is the circle's alone never reaches it. What else it keeps
 // to, test/circle_keys_test.dart has.

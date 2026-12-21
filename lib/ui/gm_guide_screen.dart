@@ -3,13 +3,10 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import 'common.dart';
 
-/// How to run the Google Messages helper on a Mac or a Windows PC, kept running (Matt, 2026-11-15: "Tell me how to
-/// setup the sidecar on mac and PC in a guide found in settings I'll habe it run on my PC always"). In Settings ›
+/// How to run the Google Messages helper on a Mac or a Windows PC, kept running. In Settings ›
 /// Messages on the phone and Settings › Google Messages on a computer.
 ///
 /// The helper is in Uplink for Mac and for Windows (sidecar/gmessages): nothing to install apart from the app.

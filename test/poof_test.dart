@@ -11,7 +11,7 @@ import 'support/list_harness.dart';
 
 final _gone = ValueNotifier(false);
 
-/// A deleted message's puff (lib/ui/poof.dart; Matt, 2026-11-15: "show a poof animation when one is deleted"): the
+/// A deleted message's puff (lib/ui/poof.dart): the
 /// bubble shrinks and fades, puffs burst out, its room closes, and only then is it taken away.
 void main() {
   testWidgets('a bubble goes in a puff, then its room closes and it is taken away', (tester) async {

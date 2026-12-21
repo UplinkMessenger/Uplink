@@ -1,5 +1,4 @@
-/// What each release brought, as people read it (Matt, 2026-11-19: "Implement a changelog that pops up ever time a new
-/// update is released with release notes").
+/// What each release brought, as people read it.
 ///
 /// The newest first. Each release adds its entry here before it goes out: tool/release.mjs, release-mac.mjs and
 /// release-windows.mjs refuse a version with no entry (tool/lib/notes.mjs). Write for the people using the app: what

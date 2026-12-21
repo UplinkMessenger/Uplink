@@ -1,6 +1,5 @@
-/// A Bluetooth headset in call mode, said in the call (the 2026-12-04 deep dive; Matt: "When I listen to spotify while
-/// in a voice call on uplink on mac and windows it makes the audio quieter still it's also lower quality almost like
-/// it's sending over different channels"). A classic Bluetooth headset whose microphone is in use plays everything, the
+/// A Bluetooth headset in call mode, said in the call (the 2026-12-04 deep dive). A classic Bluetooth headset whose
+/// microphone is in use plays everything, the
 /// call, music and every other app, as a phone call: mono, at 16 or 24 kHz, and quieter, until its microphone is let go
 /// of. The system and the headset do that, not Uplink, and the one whole cure is another microphone. So while a call
 /// plays to such a headset and talks through it, the call says so, with one press to make this computer's own

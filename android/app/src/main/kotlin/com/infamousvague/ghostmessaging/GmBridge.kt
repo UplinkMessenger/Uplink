@@ -92,8 +92,7 @@ object GmBridge {
         context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
     } catch (_: Exception) { false }
 
-    // --- how loud Google Messages is (Matt, 2026-11-15: "investigate silencing google messages notifications so we only
-    // see thr ones coming through ghost instead"; then "Let's do our best given these options and push out an update").
+    // --- how loud Google Messages is.
     //
     // No app but the system's own, or a companion device's, may change another app's notification settings, and a
     // notification is heard before Uplink can take it away. So the person makes Google Messages silent; Uplink watches
@@ -369,8 +368,7 @@ object GmBridge {
         val senders = r.messages.filter { !it.out }.mapNotNull { it.senderAddress }
         // A group: the one of its name the on-phone connection knows; else the group picture message (MMS) Android has
         // just been given from one of its writers, so its notification and messages are the group's, not a thread of
-        // the writer's own (Matt, 2026-11-18: "the notification comes through as a message from jade not from the
-        // group chat").
+        // the writer's own.
         val named = if (!r.group) null else r.title?.let { db.webGroupNamed(it, r.conv) } ?: groupThreadNear(context, sbn.postTime, senders)
         val thread = pickThread(r.group, named, syntheticThread(r.conv)) { threadFor(context, r) }
         withBusiness(context, r, thread) { db.keepConversation(r, thread) }

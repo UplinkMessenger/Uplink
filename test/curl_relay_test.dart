@@ -353,7 +353,6 @@ void main() {
     expect(both, [counted, counted]);
   });
 
-  // Matt, 2026-12-03: "when switching devices I have to re apply cosmetics to the profile it should save to the relay".
   test('what the profile wears, chosen on one device, is found by another that comes later, through the relay; the sign-ins kept there stay', () async {
     final keys = NetKeys.generate();
     // Each with a way back on: both connect with no device name, so the relay takes the second for the first come back
@@ -676,7 +675,7 @@ void main() {
     expect(helper.signIns, [{'token': 'phone-token'}], reason: 'off only because the app settled it: signed in');
   });
 
-  // Matt, 2026-11-28: "it's switched on it just says sign in". One try was all a synced sign-in ever got on a device:
+  // One try was all a synced sign-in ever got on a device:
   // a failure that had nothing to do with the cookies (no connection that moment) left it at Sign in for good.
   test('a synced sign-in that fails is tried again later, a few times; one a build before this left marked as tried without signing in is tried too', () async {
     final keys = NetKeys.generate();

@@ -1,5 +1,5 @@
 /// Souls sent to a friend from a chat with them (GMFB-39, "Payments between friends": "Send or request money in a
-/// chat"; Matt, 2026-11-23: "Tip souls in a chat"). Souls are the app's points (lib/ui/souls.dart) and nothing else:
+/// chat"). Souls are the app's points (lib/ui/souls.dart) and nothing else:
 /// some of yours become a friend's, and a card in the conversation says so.
 ///
 /// Three parts, none of them drawn here (the page and the card are lib/ui/souls_send.dart):

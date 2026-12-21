@@ -1,14 +1,13 @@
 /// A thread in a space's chat (GMFB-36, from the Uplink gap review: forums and threads were promised in Uplink #1434):
 /// replies to one message kept off the chat, with a line under the message saying how many and who wrote last. It opens
-/// in the aside at the window's end in a wide window and as a page of its own on a phone (lib/ui/thread_aside.dart;
-/// Matt, 2026-12-02: "make threads have an aside when clicking on them to view them").
+/// in the aside at the window's end in a wide window and as a page of its own on a phone (lib/ui/thread_aside.dart).
 ///
 /// A reply in a thread is a message like any other, with `th` naming the message it hangs from (lib/voice/hangout.dart)
 /// and that message quoted, so a build from before shows it in the chat as a reply. In the thread it is drawn as the
 /// chat draws a message (SpaceLine, lib/ui/hangout_screen.dart): its files, reactions, mentions and edits with it.
 library;
 
-import '../chat_map_data.dart';
+import '../topics/chat_map_data.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -75,8 +74,8 @@ class SpaceThreadPanel extends StatelessWidget {
 }
 
 /// What a thread shows, in the aside or on its page: the message it hangs from, its replies, and the space's own
-/// composer to reply in ([SpaceComposer]; Matt, 2026-12-02: "the threads compose should use the same one as the main
-/// chat not this custom one"): files, stickers, voice messages, emoji and mentions go into the thread as words do.
+/// composer to reply in ([SpaceComposer]): files, stickers, voice messages, emoji and mentions go into the thread as
+/// words do.
 class SpaceThreadView extends StatefulWidget {
   const SpaceThreadView({super.key, required this.room, required this.root, this.write = false, this.uploads, this.circles});
   final HangoutRoom room;

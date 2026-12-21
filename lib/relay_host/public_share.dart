@@ -1,6 +1,4 @@
-/// Sharing a hosted relay with everyone on Uplink (docs/CIRCLE_RELAYS.md, section 8; Matt, 2026-12-06: "Would it be
-/// possible for relays to join the public network so they can share their connection with all users on the uplink
-/// network optionally, without seeing IPs or data by proxying through an official relay first", then "yes").
+/// Sharing a hosted relay with everyone on Uplink (docs/CIRCLE_RELAYS.md, section 8).
 ///
 /// A switch in Settings › Host Relay, off by default, kept as `"public": bool` in the relay's `limits.json`. Shared,
 /// the relay asks the official relays it links to for public standing (relay/lib/public_relays.dart); they watch its

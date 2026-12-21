@@ -129,9 +129,9 @@ class RetroButton extends StatelessWidget {
 }
 
 /// One segment of a segmented toggle under Dial-Up, drawn for the kit through GlacierOverrides (lib/main.dart's
-/// InkOverrides), so every GlacierSegmentedControl in the app turns into a row of push buttons in one place (Matt,
-/// 2026-11-18: "make sure every segmented toggle also has beveled button like apperances"). Each segment is a silver
-/// raised square; the chosen one is held in, its label a pixel right and down, as a [RetroButton] that stays in.
+/// InkOverrides), so every GlacierSegmentedControl in the app turns into a row of push buttons in one place. Each
+/// segment is a silver raised square; the chosen one is held in, its label a pixel right and down, as a [RetroButton]
+/// that stays in.
 class RetroSegment extends StatelessWidget {
   const RetroSegment({super.key, required this.look});
   final GlacierSegmentLook look;

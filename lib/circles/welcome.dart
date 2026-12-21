@@ -6,9 +6,7 @@ import '../net/crypto.dart';
 import '../voice/voice.dart' show SpaceKind;
 import 'circle.dart';
 
-/// Welcome messages, a welcome space and read-only spaces (Matt, 2026-11-20: "add - Welcome messages for new members and
-/// allow setting a "welcome" channel as well as read only channels for system messages and admin / moderation
-/// announcements").
+/// Welcome messages, a welcome space and read-only spaces.
 ///
 /// - **The welcome** is words whoever may change the circle writes, kept in its signed manifest (`wl`: `t` the words,
 ///   `s` the welcome space's seed), so every member's app has it. A newcomer's app opens the circle on the welcome space,
@@ -25,8 +23,7 @@ import 'circle.dart';
 ///   they are heard ([CircleSystemNote]). Admins' announcements are written there, or in any read-only space, as
 ///   ordinary messages.
 
-/// - **The greeting space** (`gr`, a space's seed; Matt, 2026-11-29: "sends a message in general chat on alpha testers
-///   when a new user joins inviting others to welcome them") is a space, usually the circle's general chat, where each
+/// - **The greeting space** (`gr`, a space's seed) is a space, usually the circle's general chat, where each
 ///   member's app writes a line as it hears someone join: "{name} just joined. Say hello!", with Wave beside it, which
 ///   sends a welcome in the member's own name. Like the system space's lines it is drawn by each app from the join it
 ///   heard, not sent, so nobody speaks for the circle; the newcomer's own app draws none of itself, and no app draws

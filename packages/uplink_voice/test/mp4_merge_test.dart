@@ -1,5 +1,5 @@
 // One MP4 of several voices from one MP4 a voice (lib/mp4_merge.dart: how a call's recording is put together on
-// Windows; Matt, 2026-11-21: "my friend is not able to see plugins added for recording calls on his pc"). The inputs
+// Windows). The inputs
 // are made by ffmpeg and by the Mac's own afconvert, so it runs where those are: on a machine without ffmpeg it is
 // skipped.
 import 'dart:io';

@@ -1,6 +1,4 @@
-/// Signing up from an account someone already has (Matt, 2026-11-19: "add a sign up with discord sign up with telegram
-/// or signal option where it pre populates your connection, loads your picture and username and status as well as
-/// other details during signup so users don't need to fill everything in manually").
+/// Signing up from an account someone already has.
 ///
 /// - **Discord**: signed in in the browser through the relay server (relay/lib/handles.dart, OAuth), which links the
 ///   account as Settings › Me does and hands back what Discord said of it: its username, name and picture.
@@ -20,13 +18,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../inbox/inbox.dart';
 import '../inbox/signal.dart';
 import '../inbox/telegram.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../sms.dart';
 import '../me/picture_make.dart';

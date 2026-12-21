@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/chat_topics.dart';
+import 'package:ghost_messaging/topics/chat_topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/chat_rail.dart';
@@ -248,7 +248,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Matt, 2026-11-26: "Bring back the magnifying effect when scrolling through the chat map".
     testWidgets('the map swells under a mouse over it and under a finger scrolling over it, and settles once they go', (tester) async {
       final c = await open(tester, long(300));
       final box = tester.getRect(rail);
@@ -362,7 +361,7 @@ void main() {
       });
     }
 
-    // Matt, 2026-11-26: "i can't click and drag through it". A mouse's button had to be held still for 300 ms first,
+    // A mouse's button had to be held still for 300 ms first,
     // within 18 px: pressed and drawn at once, as anyone does, nothing happened at all.
     testWidgets('a mouse pressed and drawn along at once, with no wait, takes the chat with it', (tester) async {
       final c = await open(tester, long(300));
@@ -440,8 +439,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Matt, 2026-11-26: "when clicking something far up it doesn't go all the way to the message because it's still
-    // loading i assume". Among rows of very different heights (a few lines of talk among pictures) the map's guesses at
+    // Among rows of very different heights (a few lines of talk among pictures) the map's guesses at
     // where an unbuilt row was went back and forth, fourteen times, and ended hundreds of pixels from the message with
     // hundreds of rows built on the way.
     testWidgets('a press among rows of very different heights ends on the message, with only what is near it built', (tester) async {
@@ -558,7 +556,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Matt, 2026-11-25: "just allow scrolling normally".
     testWidgets('a wheel turned over the map scrolls the chat', (tester) async {
       final c = await open(tester, _week());
       expect(c.offset, 0);
@@ -608,8 +605,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Matt, 2026-11-25: "it's a bit glitchy though when getting to the top or bottom dont change the main size of the
-    // chatmap scroll it up and down as we go back through history". The map fitted every message into its height: 60
+    // The map fitted every message into its height: 60
     // messages were 9 apart, 200 were 6 apart and several to a line, so a page of older ones drew it all again.
     testWidgets('older messages extend the top-right map without moving the first frame or changing its pitch', (tester) async {
       final marks = ValueNotifier(long(50));
@@ -619,7 +615,7 @@ void main() {
       c.jumpTo(c.position.maxScrollExtent);
       await settle(tester);
       final box = tester.getRect(rail);
-      // All of it fits: in the map's middle, not at its foot (Matt, 2026-11-26: "center the chat map on right side").
+      // All of it fits: in the map's middle, not at its foot.
       final tall = painter(tester).tall;
       expect(painter(tester).yOf(0), tall / 2 + 50 * ChatRail.pitch / 2 - ChatRail.pitch / 2);
       expect(painter(tester).yOf(49), tall / 2 - 50 * ChatRail.pitch / 2 + ChatRail.pitch / 2);
@@ -638,7 +634,6 @@ void main() {
       }
     });
 
-    // Matt, 2026-11-26: "have it scroll up and down like there is a frame of chat history we're viewing".
     testWidgets('a chat longer than the map: the map is a frame on what is on the screen, moved with the chat, smoothly, and rests at each end', (tester) async {
       final marks = ValueNotifier(long(300));
       final c = await openOn(tester, marks);
@@ -717,7 +712,7 @@ void main() {
       await settle(tester);
     });
 
-    // Asked 2026-12-13: the map understands topics (lib/chat_topics.dart). A group moves from a new game to Maya's dog
+    // Asked 2026-12-13: the map understands topics (lib/topics/chat_topics.dart). A group moves from a new game to Maya's dog
     // to being broke and back to the game: four stretches on the map, the game's two in one colour, each named, and a
     // press on a name goes to where that stretch begins.
     group('topics', () {

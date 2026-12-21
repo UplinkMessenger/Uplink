@@ -13,7 +13,7 @@ import 'package:glacier/glacier.dart';
 import 'support/drawn_ink.dart';
 import 'support/list_harness.dart';
 
-/// The launch splash (lib/desktop/ui/launch_splash.dart; Matt, 2026-11-20): the logo, what it is doing, and a bar
+/// The launch splash (lib/desktop/ui/launch_splash.dart): the logo, what it is doing, and a bar
 /// while an update comes down, in a window 300 by 340. Pictures in build/themes/launch-splash.
 ///
 /// The app's own letters, so the pictures say what the splash says.

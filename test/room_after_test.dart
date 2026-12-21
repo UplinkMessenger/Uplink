@@ -7,7 +7,7 @@ import 'package:ghost_relay/hub.dart';
 
 import 'support/hub_pair.dart';
 
-// Matt, 2026-12-05: "cache messages for up to 30 days on the relay so circles and spaces don't loose messages". A space
+// A space
 // keeps a month on the relay; a device joining says when it last joined (`after`), kept across a restart, so it is handed
 // what came while it was away and not the month again on every join (relay/lib/hub.dart keptFor).
 void main() {

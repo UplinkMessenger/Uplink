@@ -13,8 +13,7 @@ import 'package:ghost_messaging/ui/profile_card.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// Profiles (Matt, 2026-11-19: "build a profile section in the app that allows us to set profile pictures and status
-/// messages, when clicking on a @mention anywhere including signal and telegram chats show this profile popup"): a
+/// Profiles: a
 /// picture and a status go to friends with the name and line, a space hears the status and a mark of the picture and
 /// asks for the picture itself, and an "@username" written in a conversation can be pressed.
 

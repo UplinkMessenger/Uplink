@@ -2,17 +2,15 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../inbox/inbox.dart';
 import '../inbox/matrix.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'common.dart';
 import '../l10n/words.dart';
 
-/// Signing in to Matrix (Matt, 2026-11-17: "Let's add support for matrix, microsoft teams and google chat"): the
+/// Signing in to Matrix: the
 /// homeserver or the person's user id, then the browser (single sign-on, the way matrix.org signs people in since it
 /// moved to Matrix Authentication Service) or a password where the server takes one. Once signed in, an optional step:
 /// the recovery key, which lets this device read messages from before it was signed in.
@@ -64,7 +62,7 @@ class _MatrixSignInScreenState extends State<MatrixSignInScreen> {
     _signedIn();
   }
 
-  /// Where the server is not encrypted, says so and asks: true where the person signs in all the same (Matt, 2026-12-11).
+  /// Where the server is not encrypted, says so and asks: true where the person signs in all the same.
   Future<bool> _goesOnPlain() async {
     final server = widget.network.plainServer;
     if (server == null || !mounted) return false;

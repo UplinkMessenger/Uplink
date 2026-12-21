@@ -10,17 +10,17 @@ import 'package:ghost_messaging/ui/common.dart' show GhostLogo;
 import 'package:ghost_messaging/ui/launch_gate.dart' show PhoneSplash;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
-import 'package:ghost_messaging/ui/tldr_dashboard.dart' show tldrChoice;
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart' show tldrChoice;
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/drawn_ink.dart';
 import 'support/list_harness.dart';
 
-/// The logo in the pane before a conversation is chosen (lib/ui/shell.dart, PaneLogo; Matt, 2026-11-28: "Make the
-/// uplink logo on the "choose a conversation" the animated version and make it the same size as it is on the loading
-/// page"), standing since the same day ("make the logo on this section static"): the film's first frame (lib/art/loading_logo.dart), as wide as a phone's loading page has it on the same
-/// screen, by itself in the page's ink, and smaller only where the pane has less room. A computer's pane, which has
+/// The logo in the pane before a conversation is chosen (lib/ui/shell.dart, PaneLogo), standing since the same day
+/// ("make the logo on this section static"): the film's first frame (lib/art/loading_logo.dart), as wide as a phone's
+/// loading page has it on the same screen, by itself in the page's ink, and smaller only where the pane has less
+/// room. A computer's pane, which has
 /// it as wide as the launch splash does, is in test/desk_screens_test.dart. Pictures in build/themes/pane-logo.
 Future<void> _fonts() async {
   final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
@@ -80,7 +80,7 @@ void main() {
       expect(shares.ink, inInclusiveRange(0.15, 0.4), reason: '$shares');
       expect(shares.page, inInclusiveRange(0.5, 0.85), reason: '$shares');
       expect(shares.other, 0, reason: '$shares');
-      // It stands (Matt, 2026-11-28: "make the logo on this section static"): the film's first frame, and a moment
+      // It stands: the film's first frame, and a moment
       // on still the same picture.
       expect((tester.widget<Image>(find.descendant(of: logo, matching: find.byType(Image))).image as AssetImage).assetName, LoadingLogo.still);
       final first = tester.widget<RawImage>(film).image!.clone();

@@ -1,5 +1,4 @@
-/// Making a circle, adding a space to one, and a circle's settings (Matt, 2026-11-17: "make a new design for [circles]
-/// ... simpler and easier to digest ... use iconography and color where possible"): a name, one of the app's hues, an
+/// Making a circle, adding a space to one, and a circle's settings: a name, one of the app's hues, an
 /// icon or a picture, previewed on the circle's face as they are chosen, its first spaces and friends to bring; a
 /// space's name, kind (three big cards, each in its colour) and heading; and, in settings, its people and their roles,
 /// its invite link and QR code, arranging its spaces, and leaving or deleting it.
@@ -17,7 +16,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../me/me.dart';
 import '../../circles/sms_space.dart';
@@ -25,7 +23,6 @@ import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../voice/channels.dart';
 import '../../voice/hangout.dart' show HangoutRoom;
 import '../../voice/voice.dart';
@@ -554,8 +551,7 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
         child: _form([
             SizedBox(height: t.space(2)),
             SpaceKindCards(value: _kind, onChanged: (k) => setState(() => _kind = k)),
-            // A texting space may be an SMS space, texted for by this phone (Matt, 2026-11-19: "a special space in the
-            // circle called a "SMS Space" to text members").
+            // A texting space may be an SMS space, texted for by this phone.
             if (_kind == SpaceKind.text && _canText) ...[
               gap,
               PaneSection(children: [
@@ -649,7 +645,7 @@ class CirclePerson {
   /// (GMFB-80: the members list drew everyone's initial).
   final HangoutRoom? room;
 
-  /// The nameplate they wear (lib/ui/name_tags.dart), as a space they are in heard it; yours for you. '' for none.
+  /// The nameplate they wear (lib/ui/name_tags/name_tags.dart), as a space they are in heard it; yours for you. '' for none.
   final String nameplate;
 
   String get role => owner ? 'Owner' : (admin ? 'Admin' : 'Member');
@@ -677,9 +673,7 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
   String same(String id) => id == ownerNow ? id : circles.sameAs(id);
   // Who came in by another circle of a blend (lib/circles/blend.dart), as their message or greeting is tagged: no member
   // of this one. Listed while the blend lasts ([guests]), but never kept as seen here, so they go with it; and where the
-  // blend has ended, not listed at all ([strangers]) and taken out of who was seen, as builds before kept them (Matt,
-  // 2026-12-10: "users that used to be in a server because of a blend remain in the user list even after the blend is
-  // removed").
+  // blend has ended, not listed at all ([strangers]) and taken out of who was seen, as builds before kept them.
   final guests = <String>{}, strangers = <String>{}, guestsHere = <String>{};
   // The circle this one speaks as in [ch]: its place in the blend, or the host's in a space that was one (a guest's goes
   // from its list when it leaves). Where its place isn't known, nobody is taken for another circle's.
@@ -812,7 +806,7 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
       nameplate: id == me ? Me.instance.cosmetics.nameplate : (plates[id] ?? ''),
     ));
   }
-  // As the roles stand (Matt, 2026-11-18: "permission hierarchy"): the owner, admins made by hand, then by each one's
+  // As the roles stand: the owner, admins made by hand, then by each one's
   // highest role, then everyone else; by name within each.
   people.sort((a, b) => rank[a.id] != rank[b.id] ? rank[a.id]! - rank[b.id]! : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   return people;
@@ -821,9 +815,7 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
 /// What the owner can do with someone in their circle, from its settings or its members drawer: make them an admin,
 /// or take it back.
 List<Choice> circlePersonChoices(BuildContext context, Circle c, CirclePerson p) {
-  // Their profile card, with what can be done with them in this circle under it (Matt, 2026-11-19: "clicking on a member
-  // in the member list should also show the users profile popup with linked numbers, and other details in addition to
-  // things like changing the role").
+  // Their profile card, with what can be done with them in this circle under it.
   final circles = Circles.instance;
   final m = (circles.bySeed(c.seed) ?? c).manifest;
   final me = circles.signer?.id ?? '';
@@ -833,7 +825,7 @@ List<Choice> circlePersonChoices(BuildContext context, Circle c, CirclePerson p)
 
   final more = <Choice>[
     ...memberAccessChoices(context, c, p),
-    // Kick or ban (Matt, 2026-11-20: "I can't seem to kick users or ban them from circles"): a kick puts them out now
+    // Kick or ban: a kick puts them out now
     // and they may come back by an invite; a ban keeps them out and nobody here hears them.
     if (!p.guest && m.mayRemove(me, p.id)) ...circleKickBanChoices(context, c, p, said),
   ];
@@ -866,9 +858,7 @@ void circlePersonMenu(BuildContext context, Circle c, CirclePerson p) {
 }
 
 /// A person's role in a circle in words, where a row asks which: a green dot before it while they are on, and the
-/// owner's or an admin's word in the admins' colour; a member says nothing (Matt, 2026-11-17: "Don't show the badges for
-/// owner moderator etc, instead assign role colors like discord does"; 2026-11-18: "Remove the crown icon just use role
-/// colors for members and such").
+/// owner's or an admin's word in the admins' colour; a member says nothing.
 class CircleRoleTag extends StatelessWidget {
   const CircleRoleTag({super.key, required this.person});
   final CirclePerson person;
@@ -887,8 +877,8 @@ class CircleRoleTag extends StatelessWidget {
 }
 
 /// The colour a name is drawn in, in a circle: its highest role's, as the members list's headings rank them
-/// ([circleMemberGroups]; Matt, 2026-12-18: "if users have multiple roles, their color should match the highest role
-/// they have"). The owner and admins stand over every custom role, so their red (Role.defaultColor) comes before
+/// ([circleMemberGroups]). The owner and admins stand over every custom role, so their red (Role.defaultColor) comes
+/// before
 /// [hue], the highest coloured role's (CircleManifest.nameHueOf: a role with no colour passes to the next, as
 /// Discord's does); null for a member with neither, the text's own.
 Color? circleNameInk(Tokens t, {required bool admin, String? hue}) => admin ? circleAdminInk(t) : (hue == null ? null : circleHueInk(t, hue));
@@ -900,9 +890,8 @@ Color circleAdminInk(Tokens t) => t.colorOf(Role.defaultColor(Role.admin)!);
 /// A circle hue as words are drawn in it on this page: the look's own reading of it, as a settings row's icon.
 Color circleHueInk(Tokens t, String hue) => settingsHue(t.child(attrs: {'hue': hue}));
 
-/// A circle's settings: the full-screen page with its own sidebar (lib/ui/circles/circle_settings.dart; Matt,
-/// 2026-11-17: "manage roles users etc and other basic circle settings with a full screen sidebar and main page
-/// settings"). Kept by this name for whoever opens it.
+/// A circle's settings: the full-screen page with its own sidebar (lib/ui/circles/circle_settings.dart). Kept by this
+/// name for whoever opens it.
 class CircleSettingsScreen extends StatelessWidget {
   const CircleSettingsScreen({super.key, required this.seed, this.qr = false});
   final String seed;

@@ -4,8 +4,7 @@ import 'package:ghost_messaging/ui/hangout_screen.dart';
 
 import 'support/space_call_harness.dart';
 
-/// One message pinned over a space's messages by its owner or an admin (GMFB-134; Matt: "Allow pinning a message in a
-/// space to the top of the messages container so the message stays visible and doesnt get lost in history"): the
+/// One message pinned over a space's messages by its owner or an admin (GMFB-134): the
 /// message's menu pins it, a bar over the chat shows who wrote it and its words, and the bar's cross unpins it.
 void main() {
   testWidgets('the owner pins a message from its menu; the bar over the chat shows it; its cross unpins it', (tester) async {

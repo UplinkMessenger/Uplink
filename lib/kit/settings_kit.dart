@@ -7,26 +7,16 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart' show UsageLabeled;
-import '../l10n/words.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
+import '../l10n/words.dart';
 import 'fold.dart';
 import 'graphite.dart';
 import 'settings_icons.dart';
 import 'settings_type.dart';
 import 'wallet_hues.dart';
 
-// The settings vocabulary: a port of the web app's src/app/settings/kit/settingsKit.tsx with the `setk-*` rules of
-// settings.css that dress it. Every pane says what it says through these, so the panes cannot each grow a dialect:
-// one card (PaneSection), one row (SettingRow), one hero, one callout, one empty state, one footnote.
-//
-// Each class is one export of settingsKit.tsx, and each number is the stylesheet's own, read through the tokens.
-// What the page does with selectors is done here with two small scopes:
-// - a pane (`.settingsScreen__pane`) is a [SettingsPaneScope], which the screen puts over a section's page. Inside
-//   one, a row's icon wears its chip in the section's colour, the cards arrive one after another, and a part can be
-//   found by its name and lit (`[data-found]`);
-// - a card (`.setk__card`) is a `GlacierScope(classes: {'setk__card'})`, which is how a segmented control on it gets
-//   the deeper track settings.css gives it (../settings_css.dart).
+export 'settings_icons.dart';
+export 'settings_type.dart' show pageText;
 
 /// Common title metrics for the navigation column and its detail pane.
 class SettingsTitle extends StatelessWidget {
@@ -642,7 +632,7 @@ abstract interface class PaneRow {}
 
 /// A page's own widget that Settings' search can read (lib/ui/settings.dart's pageEntries): what it draws, as (name,
 /// caption) pairs, where it isn't the kit's cards and rows handed over plain. Without it, a widget of a page's own is
-/// nothing to the search (Matt, 2026-12-05: "Searching for Tor in the settings yields nothing").
+/// nothing to the search.
 abstract interface class PaneFindable {
   /// Each card's title (with an empty caption) and each row's label with its hint, in the language drawn.
   List<(String, String)> get findable;

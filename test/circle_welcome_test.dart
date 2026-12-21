@@ -10,9 +10,8 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// Welcome messages, the welcome space and read-only spaces (Matt, 2026-11-20: "add - Welcome messages for new members
-/// and allow setting a "welcome" channel as well as read only channels for system messages and admin / moderation
-/// announcements"): what the circle's manifest says, who may post, the room bound to the owner's key, what a member's
+/// Welcome messages, the welcome space and read-only spaces: what the circle's manifest says, who may post, the room
+/// bound to the owner's key, what a member's
 /// app drops, and the system space's notes.
 
 Future<CircleManifest> _sign(CircleManifest m, NetKeys k) => m.signedBy(k.id, k.public, (b) async => NetCrypto.sign(k, b));

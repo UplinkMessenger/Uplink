@@ -1,7 +1,5 @@
-/// The wallet's panel: a drawer that rises over the chat from the wallet in its message bar (Matt, 2026-11-28: "I'd like
-/// to have a physical wallet icon in the chatbar that shows stats like balances send request etc", then "make the
-/// wallet open in a drawer with better iconography and colors"). Everything the wallet does in a chat is a press away
-/// from here:
+/// The wallet's panel: a drawer that rises over the chat from the wallet in its message bar. Everything the wallet
+/// does in a chat is a press away from here:
 ///
 /// - **Balances**: what the connected wallet holds of each asset, network by network, each named with its network
 ///   ("USDC on Monad"), read from the chains as the panel opens.
@@ -19,8 +17,6 @@ import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../wallet/chains.dart';

@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/emoticons.dart';
+import 'package:ghost_messaging/emoji/emoticons.dart';
 
 // Faces typed as letters become emoji (GMFB-128, tintin: "convert :D :P :O, etc. to emojis when typed"): as the space
-// after one is typed, and the last one as the message goes. lib/emoticons.dart.
+// after one is typed, and the last one as the message goes. lib/emoji/emoticons.dart.
 void main() {
   TextEditingValue at(String text, [int? cursor]) => TextEditingValue(text: text, selection: TextSelection.collapsed(offset: cursor ?? text.length));
 

@@ -1,6 +1,4 @@
-/// The world under the relay maps as real map tiles (Matt, 2026-12-06: "the map on the website is very low poly and
-/// looks terrible, in the app and on the website use something like mapbox tiles", choosing tiles served from our own
-/// box, then "I want them on a flat map, not a globe"): OpenStreetMap cut to zoom 5 (Protomaps' build, made by
+/// The world under the relay maps as real map tiles: OpenStreetMap cut to zoom 5 (Protomaps' build, made by
 /// tool/map-tiles.mjs), one file at satellite.im/map/world.pmtiles, read a piece at a time and drawn flat by flutter_map.
 /// Nobody else is asked for the map: the file is ours, and its pieces come through the app's own HTTP (so through Tor or
 /// the relay hop where those are on, as every request is).
@@ -26,7 +24,6 @@ import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
 import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../platform_info.dart';
 import '../site.dart';
 import '../l10n/words.dart';
@@ -41,7 +38,7 @@ const _maxZoom = 5.0;
 
 Future<PmTilesVectorTileProvider>? _provider;
 
-/// Where a test reads the tiles from (a file on this computer, site/map/world.pmtiles) and keeps their pieces; under the
+/// Where a test reads the tiles from (a file on this computer, apps/website/public/map/world.pmtiles) and keeps their pieces; under the
 /// tests there are none unless one says where.
 @visibleForTesting
 String? worldTilesForTests;
@@ -91,8 +88,8 @@ class WorldMap extends StatefulWidget {
 
   final Widget Function(BuildContext context, WorldAt at) over;
 
-  /// Whether it can be zoomed and moved (Matt, 2026-12-08: "make it so that you can zoom and pan on the relay map in
-  /// app"): dragged, pinched, a wheel or a trackpad's pinch over it, a double tap, and its own buttons, from the whole of
+  /// Whether it can be zoomed and moved: dragged, pinched, a wheel or a trackpad's pinch over it, a double tap, and
+  /// its own buttons, from the whole of
   /// [box] (as near out as it goes) to [nearer] steps in; what [over] draws follows, at its own size. Else it stands
   /// still, the whole of [box].
   final bool moves;

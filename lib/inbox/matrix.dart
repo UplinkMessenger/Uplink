@@ -22,9 +22,8 @@ abstract class MatrixLink {
   Future<void> close();
 }
 
-/// Matrix, signed in to the person's account as a device of its own, as Element is (Matt, 2026-11-17: "Let's add
-/// support for matrix, microsoft teams and google chat"): the helper `matrix-sidecar` (sidecar/matrix, on mautrix-go,
-/// MPL-2.0) runs as a child process and speaks sidecar/matrix/PROTOCOL.md.
+/// Matrix, signed in to the person's account as a device of its own, as Element is: the helper `matrix-sidecar`
+/// (sidecar/matrix, on mautrix-go, MPL-2.0) runs as a child process and speaks sidecar/matrix/PROTOCOL.md.
 ///
 /// Signing in is the browser (single sign-on: the helper gives the homeserver's address, the browser comes back to
 /// this device on 127.0.0.1 with a login token: [signInWithBrowser]) or a password where the server takes one

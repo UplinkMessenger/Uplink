@@ -1,7 +1,4 @@
-/// Paid circles (Matt, 2026-12-09: "paid circles where users can deposit crypto into a contract (for now use stardust)
-/// in able to get access forever or for time gated (x tokens per days) so that traders and such can share trades with
-/// users that pay to view the content"; of paying by the post: "deposit a disposable balance and each post a member
-/// makes takes a fraction of stardust (for announcement based channels don't bill people for replies)"). The design is
+/// Paid circles. The design is
 /// docs/paid_circles.md; the contract is contracts/stardust/src/CirclePass.sol.
 ///
 /// **Who may read is who is handed the circle's key.** A circle's words are sealed under its newest key

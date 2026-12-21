@@ -351,9 +351,8 @@ abstract class ManagedRelay {
   /// The dashboard's stats (RelayStats.toJson).
   Future<Map<String, Object?>> stats();
 
-  /// The drives it may keep its files on, for the device that manages it to choose from (Matt, 2026-12-07: "I want to be
-  /// able to set my home relay to allow the full 8tb drive i have connected but it's not working it's only letting me
-  /// set up to 100gb"): each `mount`, `path` (the folder it would use there), `total`, `free`, and `own` for the drive
+  /// The drives it may keep its files on, for the device that manages it to choose from: each `mount`, `path` (the
+  /// folder it would use there), `total`, `free`, and `own` for the drive
   /// its own folder is on. None where a relay doesn't say.
   Future<List<Map<String, Object?>>> drives() async => const [];
 

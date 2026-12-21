@@ -78,14 +78,12 @@ void main() {
     // archived one is nobody's.
     expect(_chip('Messages'), findsOneWidget);
     expect(_chip('Tickets'), findsOneWidget);
-    // Both read: a tab counts only what is unread (Matt, 2026-11-14: "remove ... the badge count for codes that are
-    // already read").
+    // Both read: a tab counts only what is unread.
     expect(_chip('2'), findsNothing);
     expect(find.byType(ConversationRow), findsNWidgets(3));
     expect(find.text('Your ticket 4411 is ready'), findsNothing);
     expect(find.text('I have ticket 77 for you'), findsOneWidget);
-    // The plugin's button is a row under the search with Mark all read, not in the header (Matt, 2026-11-20: "also the
-    // clean button is still in the header we should remove that").
+    // The plugin's button is a row under the search with Mark all read, not in the header.
     expect(_icon('Ticket desk'), findsNothing);
     expect(find.byKey(const ValueKey('quick-Ticket desk')), findsOneWidget);
     expect(find.text('Tickets wait here.'), findsNothing);
@@ -167,15 +165,14 @@ void main() {
     await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState());
     await settle(tester);
     // One segmented toggle holds the tabs, and Mark all read is at the title row's end with the main list's two
-    // unread (Matt, 2026-11-14: "make the mark all read aligned to the right of the messages title row").
+    // unread.
     expect(find.descendant(of: find.byType(SectionTabs), matching: find.byType(GlacierSegmentedControl)), findsOneWidget);
     expect(_markRead(tester).count, 2);
-    // A row with its mark and its name under the search, above the toggle (Matt, 2026-11-20: "layout the mark all read
-    // and the share feedback buttons to a icon list like shown in the screenshot under the searchbar"); the toggle is the
+    // A row with its mark and its name under the search, above the toggle; the toggle is the
     // kit's middle size ("the segmented toggle for messages vs codes can be a size larger").
     expect(find.text('Mark all read'), findsOneWidget);
     final toggle = tester.getRect(find.byType(GlacierSegmentedControl));
-    // No "Messages" over the list (Matt, 2026-11-17: "Remove the word messages from the top of the page its redundant").
+    // No "Messages" over the list.
     expect(find.descendant(of: find.byType(ConversationsScreen), matching: find.text('Messages')), findsNothing);
     expect(tester.getRect(_markReadRow).bottom, lessThan(toggle.top));
     expect(tester.widget<GlacierSegmentedControl>(find.byType(GlacierSegmentedControl)).size, GlacierSegmentedSize.md);
@@ -240,7 +237,6 @@ void main() {
   });
 
   testWidgets('Mark all read, Share feedback and the toggle scroll away with the list; the search stays', (tester) async {
-    // Matt, 2026-11-20: "scroll the share feedback mark all as read and the segmented toggle when scrolling down".
     PluginRegistry.instance = PluginRegistry(const []);
     ListPhone([for (var i = 1; i <= 40; i++) ListPhone.conversation(i, '+155512300${i.toString().padLeft(2, '0')}', 'Message $i', name: 'Person $i', minutes: i)]).install();
     final sheet = await loadSheet(tester);
@@ -388,7 +384,6 @@ void main() {
   });
 
   testWidgets('a plugin that asks for one has a section of its own in Settings, its switch at the top', (tester) async {
-    // Matt, 2026-11-14: "the plugins and all being able to make their own setting sections".
     final plugin = _PagedTickets();
     final registry = PluginRegistry([plugin]);
     final phone = ListPhone(_phone())..install();
@@ -410,8 +405,7 @@ void main() {
     expect(find.text('Mark tickets as read'), findsOneWidget);
     expect(find.text('What a ticket is'), findsOneWidget);
     expect(find.text('A row of its own'), findsOneWidget);
-    // At the top, its own switch (Matt, 2026-11-14: "Plugins should be able to be toggled on and off from the top of
-    // each plugin setting page"); then its settings.
+    // At the top, its own switch; then its settings.
     expect(tester.getRect(find.byType(GlacierSwitch).first).top, lessThan(tester.getRect(find.text('Mark tickets as read')).top));
     expect(tester.widget<GlacierSwitch>(find.byType(GlacierSwitch).first).checked, isTrue);
     await tester.tap(find.byType(GlacierSwitch).at(1));
@@ -427,8 +421,8 @@ void main() {
     expect(find.text('Paged tickets'), findsOneWidget);
     expect(find.byType(GlacierSwitch), findsOneWidget);
     expect(find.text('Mark tickets as read'), findsNothing);
-    // Its settings are on its page in Plugins (lib/ui/plugins_page; Matt, 2026-11-17: "their own dedicated plugins
-    // page"), which is Settings › Plugins (2026-12-04: "remove shop and rename it to plugins and place it under settings").
+    // Its settings are on its page in Plugins (lib/ui/plugins_page), which is Settings › Plugins (2026-12-04: "remove
+    // shop and rename it to plugins and place it under settings").
     expect(find.textContaining('settings are on its page in Plugins'), findsOneWidget);
 
     // Switched off from the top of its own page: its settings go, and with them its place in Settings.

@@ -29,7 +29,7 @@ class VideoNow {
   final String? error;
 
   /// How far the engine has it ready to play from where it is (Duration.zero where it doesn't say), and whether it is
-  /// waiting for more (Matt, 2026-11-18: "would it be possible to setup streaming and buffering of the file?"): the
+  /// waiting for more: the
   /// scrubber shows the one, a small spinner the other.
   final Duration buffered;
   final bool buffering;
@@ -60,7 +60,7 @@ class VideoNow {
   int get hashCode => Object.hash(ready, playing, position, duration, aspect, error, buffered, buffering, tracks);
 }
 
-/// Keeps a player in step with others (lib/voice/watch_together.dart; Matt, 2026-11-19: "watch together"): handed the
+/// Keeps a player in step with others (lib/voice/watch_together.dart): handed the
 /// engine once it plays, told what the person does with it, and let go when the screen goes. What it does to the engine
 /// itself is never told back.
 abstract class VideoSync {
@@ -71,14 +71,12 @@ abstract class VideoSync {
   void detach(VideoEngine engine);
 }
 
-/// What plays a video under the app's own controls (Matt, 2026-11-18: "add support for playing mkv video files and
-/// mp4's within the app in a player themed by glacier UI"). Two engines, because no one engine is right everywhere:
+/// What plays a video under the app's own controls. Two engines, because no one engine is right everywhere:
 ///
 /// - Android, Mac and Windows: [MediaKitEngine], libmpv by way of media_kit, which reads MKV, WebM, HEVC, AV1 and the
 ///   rest, and shows the subtitles inside a file and every sound it carries. AVFoundation (the Mac's old DeskVideo
 ///   window) could not open an .mkv at all, and Windows had no player. Android had ExoPlayer (video_player), which
-///   plays an .mkv but shows no subtitle carried inside it, so a show's subtitles could not be turned on (Matt,
-///   2026-11-18: "I still don't see subtitle or audio track selection options"; "Yes switch it").
+///   plays an .mkv but shows no subtitle carried inside it, so a show's subtitles could not be turned on.
 /// - iPhone: [VideoPlayerEngine], the video_player package: AVFoundation, which reads MP4 and MOV but not Matroska: an
 ///   .mkv there says it can't be played and offers another app.
 abstract class VideoEngine extends ValueNotifier<VideoNow> {

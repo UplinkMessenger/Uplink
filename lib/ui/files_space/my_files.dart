@@ -25,8 +25,7 @@ import 'folder_sync_entry.dart';
 /// Whether My files has a place here (the rail's folder, the list's row): a build with Files, and an account to make
 /// the drive from, this device's own or, on a computer paired with a phone, the phone's, whose key the phone hands it
 /// (lib/friends/handover.dart). Only this device's was asked before, so a computer paired with a phone never showed
-/// My files though it opens there (Matt, 2026-12-11: "the \"my files\" circle isn't showing up on this mac but is on
-/// others").
+/// My files though it opens there.
 bool myFilesHere() => Sms.filesHere && (Account.instance.signedIn || phoneAccountHere() != null);
 
 /// Opens My files where a space opens: in the shell's pane (beside the list in a wide window), else as a page.

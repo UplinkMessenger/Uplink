@@ -1,13 +1,13 @@
-/// The head of the drawers that slide up over a space or a circle: Members and Invite people (Matt, 2026-11-17: "the
-/// member list should show up as a drawer like the add user"). One head for both, so moving from one to the other
-/// changes the words and nothing else: the place's face where it has one, a title, the space's or circle's name under
+/// The head of the drawers that slide up over a space or a circle: Members and Invite people. One head for both, so
+/// moving from one to the other changes the words and nothing else: the place's face where it has one, a title, the
+/// space's or circle's name under
 /// it, and Close in the same corner.
 library;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../me/me.dart';
 import 'common.dart' show IconTap;

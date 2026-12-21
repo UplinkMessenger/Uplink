@@ -1,14 +1,13 @@
 # Uplink relay audit
 
 > This is the pre-change audit. See the [implementation and rollout notes](relay-implementation.md)
-> for the changes, current checks and remaining limits. The trial patches apply to the original
-> revision only. The client and rollout reproductions now assert the corrected behavior.
+> for the changes, current checks and remaining limits. The client and rollout reproductions now assert the corrected behavior.
 
 17 December 2026 · App 0.14.1+303 at `7a72bbcd` with local changes · Relay `8839960` · [Reproduce the checks](#verification)
 
 **Fix acknowledgements and conflicting writes before syncing more account data.** A device can receive success for a change that other devices never see. An unrelated plugin update can erase newer profile data. During a low-disk restart, the relay can lose a held message while continuing to report the old history start. These are repeatable local results. Production incidence is unknown.
 
-**The first speed change I would ship is an index for push registrations.** Today every eligible offline packet searches every registered device. An [isolated prototype](relay-push-index-trial.patch) removed that scaling cost in two workloads. The first connection feature I would ship is a private list of accounts and workspaces, with a clear next step on each device. It would let a laptop show both Slack workspaces chosen on a phone even when only one is ready on the laptop.
+**The first speed change I would ship is an index for push registrations.** Today every eligible offline packet searches every registered device. An isolated prototype removed that scaling cost in two workloads. The first connection feature I would ship is a private list of accounts and workspaces, with a clear next step on each device. It would let a laptop show both Slack workspaces chosen on a phone even when only one is ready on the laptop.
 
 | Order | Work | What users should be able to rely on | Evidence |
 | --- | --- | --- | --- |
@@ -37,7 +36,7 @@ I traced the Dart relay, federation, storage, client transport, mobile and deskt
 
 ### 1. An isolated edge can accept writes into a different store
 
-**Reproduced.** The [server probe](relay_probe.dart) started a regional relay with the home link down. A client joined a room, received `ok=true` for a sync write and could read `version-A` locally. The edge held one room frame. Restoring the link caused a `4012` reconnect. The same client then read `null` and replayed zero frames. The edge still held one frame and home held zero. This proves divergence and invisibility after reconnection. The test did not erase the original edge copy.
+**Reproduced.** The [server probe](../../tool/perf/relay_probe.dart) started a regional relay with the home link down. A client joined a room, received `ok=true` for a sync write and could read `version-A` locally. The edge held one room frame. Restoring the link caused a `4012` reconnect. The same client then read `null` and replayed zero frames. The edge still held one frame and home held zero. This proves divergence and invisibility after reconnection. The test did not erase the original edge copy.
 
 [Hub._goesHome](../../relay/lib/hub.dart#L250) decides routing when the client signs in. [checkRoomHome](../../relay/lib/hub.dart#L284) switches connections when the link changes, with a [30-second check](../../relay/lib/hub.dart#L1640) as backup. A reconnect changes the destination without reconciling the isolated store. [OwnRoom._put](../../lib/net/own_room.dart#L423) already refuses certain kept sends while apart. General directory writes and ordinary room history lack the same protection. [Me tracks the URL](../../lib/me/me.dart#L783) when deciding whether an empty sync record indicates loss. One edge URL can represent two different stores, and two edge URLs can front the same store.
 
@@ -59,17 +58,17 @@ I traced the Dart relay, federation, storage, client transport, mobile and deskt
 
 **Capacity.** The server probe limited the hub to one retained room, filled it and submitted a second [keepCopy](../../relay/lib/hub.dart#L2595). The call returned true while the second room retained zero frames. [The lower-level keep operation](../../relay/lib/hub.dart#L1277) can decline without reporting why. A regular own-room writer relies on a subsequent [liveness reply](../../lib/net/own_room.dart#L423). A responsive server can still have refused retention.
 
-**Replay.** [HubCarrier](../../lib/net/hub_carrier.dart#L1054) advances an ordinary room cursor after a 30-second settling timer with overlap. [The server](../../relay/lib/hub.dart#L2749) replies to the join before the backlog finishes. A [client test](relay_client_checks_test.dart) let the reply through, withheld a binary frame and shortened the timer to 50 ms. Rejoining returned nothing. Clearing the cursor recovered byte 42. This models an interrupted backlog, not arbitrary packet loss on a functioning TCP stream. Even an ideal 1 MiB/s transfer takes 32 seconds to drain the [32 MiB room limit](../../relay/lib/hub.dart#L1233), before decoding or storing the frames. The other per-room limits are 5,000 frames and 30 days. Global pressure can shorten that window.
+**Replay.** [HubCarrier](../../lib/net/hub_carrier.dart#L1054) advances an ordinary room cursor after a 30-second settling timer with overlap. [The server](../../relay/lib/hub.dart#L2749) replies to the join before the backlog finishes. A [client test](../../test/relay_reliability_test.dart) let the reply through, withheld a binary frame and shortened the timer to 50 ms. Rejoining returned nothing. Clearing the cursor recovered byte 42. This models an interrupted backlog, not arbitrary packet loss on a functioning TCP stream. Even an ideal 1 MiB/s transfer takes 32 seconds to drain the [32 MiB room limit](../../relay/lib/hub.dart#L1233), before decoding or storing the frames. The other per-room limits are 5,000 frames and 30 days. Global pressure can shorten that window.
 
 **Change.** Return an admission result per operation, including quota, expiry and persistence mode. Negotiate a room generation and ordered sequence. Send a replay-complete marker in the same ordered stream as the backlog, since [text replies can bypass queued binary data](../../relay/lib/hub.dart#L2901). Save the highest contiguous sequence only after local application and storage. Resume with overlap and deduplication, and explicitly report history truncated by retention. Use the [own-room mark path](../../lib/net/hub_carrier.dart#L1112) as a starting point. Keep older clients on the legacy path, including SDK clients that omit `after`. Test concurrent live messages, overlapping joins, duplicate frames, large histories, interruptions and a store failure before cursor commit.
 
 
 ### 4. Three kinds of account changes share one overwriteable record
 
-**Reproduced twice.** In [Handles](../../relay/lib/handles.dart#L1548), two readers saw the same base. Both replacement writes returned success. Only B remained. A newly opened reader before a forced save still saw the original. After save it saw B. This establishes a window between acceptance and disk visibility, without killing a process. In the [Flutter reproduction](relay_client_checks_test.dart), real [PluginSync](../../lib/plugins/plugin_sync.dart#L359) read the profile at time 100, awaited a plugin switch and then wrote a merged plugin list. A profile edit to time 101 during the await reverted to 100. The test injects a second writer through a fake device and store.
+**Reproduced twice.** In [Handles](../../relay/lib/handles.dart#L1548), two readers saw the same base. Both replacement writes returned success. Only B remained. A newly opened reader before a forced save still saw the original. After save it saw B. This establishes a window between acceptance and disk visibility, without killing a process. In the [Flutter reproduction](../../test/relay_reliability_test.dart), real [PluginSync](../../lib/plugins/plugin_sync.dart#L359) read the profile at time 100, awaited a plugin switch and then wrote a merged plugin list. A profile edit to time 101 during the await reverted to 100. The test injects a second writer through a fake device and store.
 
 - Plugin choices, profile text and selected provider sign-ins share `curl-keep`. [The encrypted counter](../../lib/me/me.dart#L813) helps detect rollback. Two clients can still advance from the same counter, and the relay accepts a replacement without checking its base. A strict read protects against some missing or unreadable records. It cannot protect the interval after the read.
-- [Me’s request table](../../lib/me/me.dart#L635) normally keys by response kind and network. A second same-key request removes the first waiter. An earlier timeout can remove the next waiter. Overlapping reads are sometimes coalesced. The [profile writer](../../lib/me/me.dart#L1196), [plugin sync](../../lib/plugins/plugin_sync.dart#L359), [sign-in sync](../../lib/inbox/curl_sync.dart#L203) and [the extension](../../extension/src/ghost/account.ts#L209) still have independent read/modify/write cycles.
+- [Me’s request table](../../lib/me/me.dart#L635) normally keys by response kind and network. A second same-key request removes the first waiter. An earlier timeout can remove the next waiter. Overlapping reads are sometimes coalesced. The [profile writer](../../lib/me/me.dart#L1196), [plugin sync](../../lib/plugins/plugin_sync.dart#L359), [sign-in sync](../../lib/inbox/curl_sync.dart#L203) and [the extension](../../apps/extension/src/ghost/account.ts#L209) still have independent read/modify/write cycles.
 - [Per-record limits](../../relay/lib/handles.dart#L114) are 128 KiB for `curl-keep` and 256 KiB for `keep`, measured on encoded strings. [Combined limits](../../relay/lib/handles.dart#L983) are 64 MiB with 8 MiB daily growth per tracked place. At global pressure, unnamed disconnected identities can lose records in insertion order. At full 128 KiB per record, 512 records alone fill 64 MiB. That is a capacity illustration, not an estimate of current usage. A vanished record can then halt strict writers via [curlLost](../../lib/me/me.dart#L795).
 
 **Near-term fix.** Coordinate reads and mutations per account and store, apply network or Marketplace side effects outside the write cycle, and validate account, store and connection generation after awaits. Give requests a unique echoed ID, bind timeout removal to the exact waiter and complete outstanding work on disconnect. Serialize same-kind work against older relays. Keep a persistent pending queue and surface rejected size, quota and stale-generation errors.
@@ -86,7 +85,7 @@ I traced the Dart relay, federation, storage, client transport, mobile and deskt
 
 ### 6. Circle backup and fallback are incomplete in the shipping paths
 
-The [circle relay design](../CIRCLE_RELAYS.md#L142) describes history copies, offline DMs and automatic fallback. The code has useful components for each. I traced the shipping startup paths and tested the receiver separately. With space available and the same grant, [the probe](relay_probe.dart) got `full` for both history and held mail with the CLI’s callback configuration and retained zero of each. Supplying the two callbacks produced `ok` and retained one of each. This isolates the receiver behavior. A running multi-host failover still needs to be demonstrated.
+The [circle relay design](../CIRCLE_RELAYS.md#L142) describes history copies, offline DMs and automatic fallback. The code has useful components for each. I traced the shipping startup paths and tested the receiver separately. With space available and the same grant, [the probe](../../tool/perf/relay_probe.dart) got `full` for both history and held mail with the CLI’s callback configuration and retained zero of each. Supplying the two callbacks produced `ok` and retained one of each. This isolates the receiver behavior. A running multi-host failover still needs to be demonstrated.
 
 | Layer | What is connected | Gap to close |
 | --- | --- | --- |
@@ -101,7 +100,7 @@ The [circle relay design](../CIRCLE_RELAYS.md#L142) describes history copies, of
 
 ### 7. Deployment and persistence checks can report success too early
 
-- **Reproduced with mocked hosts.** [Rollout](../../tool/lib/relay_rollout.mjs#L118) stages artifacts before activation, checks hashes, skips unchanged hosts and rolls back a canary on mesh regression. A later global health failure exited with the canary and both batch members still active. When one batch member failed, only it rolled back. The next batch correctly stayed untouched. [Two offline cases](relay_rollout_checks.test.mjs) exercise the actual coordinator with fake execution. Record every activated host, halt, drain and roll back the affected batch when compatible, then verify the whole mesh. When a data migration prevents safe reversal, explicitly report the remaining versions and require a forward recovery plan.
+- **Reproduced with mocked hosts.** [Rollout](../../tool/lib/relay_rollout.mjs#L118) stages artifacts before activation, checks hashes, skips unchanged hosts and rolls back a canary on mesh regression. A later global health failure exited with the canary and both batch members still active. When one batch member failed, only it rolled back. The next batch correctly stayed untouched. [Two offline cases](../../tool/ci/relay_rollout_checks.test.mjs) exercise the actual coordinator with fake execution. Record every activated host, halt, drain and roll back the affected batch when compatible, then verify the whole mesh. When a data migration prevents safe reversal, explicitly report the remaining versions and require a forward recovery plan.
 - **Readiness.** [The listener](../../relay/lib/relay.dart#L170) starts before asynchronous services finish loading and closes after shutdown work begins. [The default HTTP response](../../relay/lib/relay.dart#L352) is a banner. Deployment checks [the process and banner](../../tool/lib/relay_rollout.mjs#L53) and [mesh links](../../tool/deploy-relays.mjs#L34). Add dedicated liveness, readiness and drain state. Readiness should cover required stores, room-home reachability, pending recovery, feature flags and disk headroom. Reject new work before draining, flush bounded queues, then close. Keep the old banner for older clients.
 - **Different defaults.** The [CLI](../../relay/bin/relay.dart#L192) requires `GHOST_HUB_KEEP_HELD=1`. The [example](../../relay/deploy/relay.env.example#L48) comments it out, the [generated settings](../../relay/lib/settings_file.dart#L95) enable it, and [embedded](../../lib/relay_host/relay_host_io.dart#L645) and [headless](../../apps/relay/headless/lib/headless_relay.dart#L191) depend on limits and a data path. The [provisioner](../../tool/deploy-relay.mjs#L285) specifies 300M, versus 512M in the [unit](../../relay/deploy/ghost-relay.service#L32) and [compose template](../../relay/deploy/compose.yaml#L24). Report effective durability and resource limits at startup and verify each deployment profile under pressure. Byte quotas on disk are separate from process memory limits.
 - **Other stores.** [KeptLog](../../relay/lib/kept_log.dart#L103) already exposes failure state, pending counts and generations. Reuse those concepts for [whole-file writes](../../relay/lib/kept_whole.dart#L40), [push registrations](../../relay/lib/pushes.dart#L80) and [Files metadata](../../relay/lib/files.dart#L254). Logging a failure without retaining dirty work is insufficient. Files uses paged operations in places, yet some [space creation](../../relay/lib/files.dart#L701) and [blob updates](../../relay/lib/files.dart#L821) still call a synchronous metadata save that catches errors. Add bounded retries, a maximum coalescing delay, recoverable previous generations, and explicit responses when required metadata cannot commit.
@@ -113,7 +112,7 @@ The [circle relay design](../CIRCLE_RELAYS.md#L142) describes history copies, of
 
 [Pushes.held](../../relay/lib/pushes.dart#L131) collects every matching key before checking its one-minute cooldown. A recipient with no token pays the same scan. [Registration](../../relay/lib/pushes.dart#L108) scans again for duplicates and limits. There can be 200,000 registrations and normally at most eight devices per install. The [CLI](../../relay/bin/relay.dart#L116) constructs this component even when sending is disabled.
 
-**Measured.** [Local AOT benchmark](relay_push_bench.dart) of `Hub.deliver` with a fake push sender, no network or provider latency. Each case holds 600 synthetic 1 KiB packets for one offline recipient. The first 100 warm the path. Each cell is the range of the two run medians, each from five batches of 100. Run order was original, indexed, indexed, original. Tests had finished and both binaries ran outside the filesystem sandbox. All runs retained 600 packets and fired one wake when registered, zero when absent.
+**Measured.** [Local AOT benchmark](../../tool/perf/relay_push_bench.dart) of `Hub.deliver` with a fake push sender, no network or provider latency. Each case holds 600 synthetic 1 KiB packets for one offline recipient. The first 100 warm the path. Each cell is the range of the two run medians, each from five batches of 100. Run order was original, indexed, indexed, original. Tests had finished and both binaries ran outside the filesystem sandbox. All runs retained 600 packets and fired one wake when registered, zero when absent.
 
 | Registrations | Current, registered | Indexed, registered | Current, absent | Indexed, absent |
 | ---: | ---: | ---: | ---: | ---: |
@@ -121,7 +120,7 @@ The [circle relay design](../CIRCLE_RELAYS.md#L142) describes history copies, of
 | 10,000 | 44.30–79.13 ms | 0.91–1.12 ms | 45.18–73.70 ms | 0.90–1.17 ms |
 | 50,000 | 216.46–381.75 ms | 0.98–1.38 ms | 261.44–519.74 ms | 1.03–1.29 ms |
 
-The [cooldown-only trial](relay-push-trial.patch) reduced repeated registered deliveries at 50,000 to 0.86 ms in a separate run. An absent recipient still took 552 ms. The [preferred index trial](relay-push-index-trial.patch) groups keys by install, updates them on load, replacement, eviction and removal, checks cooldown first and keeps the disk format. These patches are alternatives. The indexed version includes the cooldown change.
+The cooldown-only trial reduced repeated registered deliveries at 50,000 to 0.86 ms in a separate run. An absent recipient still took 552 ms. The preferred index trial groups keys by install, updates them on load, replacement, eviction and removal, checks cooldown first and keeps the disk format. These patches are alternatives. The indexed version includes the cooldown change.
 
 Peak RSS for the **whole benchmark process** was about 142 MiB original and 107–108 MiB indexed. Those numbers include JSON fixture construction, allocation churn and garbage collection. The index requires extra resident entries. Measure idle heap after load, registration churn, many distinct recipients and 200,000 registrations in the Linux container before rollout. The table measures local CPU and queuing work. It cannot predict delivery times to phones or fleet-wide savings.
 
@@ -129,7 +128,7 @@ Peak RSS for the **whole benchmark process** was about 142 MiB original and 107�
 
 ### 2. Choose a working route first and then minimize service latency
 
-[AutoRelay](../../lib/net/auto_relay.dart#L24) filters candidates on their home link but applies the 25 ms or 25% minimum improvement to the current first hop even if its link home is down. Two [deterministic examples](relay_client_checks_test.dart) show the impact.
+[AutoRelay](../../lib/net/auto_relay.dart#L24) filters candidates on their home link but applies the 25 ms or 25% minimum improvement to the current first hop even if its link home is down. Two [deterministic examples](../../test/relay_reliability_test.dart) show the impact.
 
 - A 15 ms edge with no home link stayed selected over a working 95 ms home.
 - A healthy 95 ms home lost to an edge 20 ms away with a 155 ms onward link. The rough path sum is 175 ms. This is a ranking example, not a measured transaction time.
@@ -144,7 +143,7 @@ The [catalog](../../lib/net/official_relays.dart#L59) has 20 entries. A full nat
 
 Send a small opaque revision hint to sibling devices over the existing account room. Coalesce hints, conditionally read only changed records on wake or reconnect and keep a sparse randomized repair poll for lost hints. Never keep a stream of redundant hints in the room’s limited message history. Fetch common state once, then schedule slow adapter work independently with bounded concurrency. Unsupported plugins should wait for a capability change. Distinguish temporary failures from revocations. [Current pack application](../../lib/plugins/plugin_sync.dart#L448) can wake each minute while [a failed artifact](../../lib/plugins/plugin_sync.dart#L555) is excluded for the rest of the app run. A [switch mark](../../lib/plugins/plugin_sync.dart#L68) also omits version. Track desired version separately from local installation, review and permission state.
 
-[Handles.save](../../relay/lib/handles.dart#L1377) rewrites the full JSON file. The [server probe](relay_probe.dart) changed one byte at constant record size, using synthetic 64 KiB rows, one warm-up and seven timed synchronous saves.
+[Handles.save](../../relay/lib/handles.dart#L1377) rewrites the full JSON file. The [server probe](../../tool/perf/relay_probe.dart) changed one byte at constant record size, using synthetic 64 KiB rows, one warm-up and seven timed synchronous saves.
 
 | Stored rows | Approximate file | Min / median / max save | One load |
 | ---: | ---: | ---: | ---: |
@@ -154,7 +153,7 @@ Send a small opaque revision hint to sibling devices over the existing account r
 
 Ordinary sync edits already use a two-second timer and [background encoding](../../relay/lib/kept_whole.dart#L41). The table times the forced synchronous path used during shutdown and certain immediate writes. It shows rewrite cost, not per-edit latency. Separate high-churn account records from unrelated metadata with an append journal, bounded group commit and background checkpoints. Measure event-loop delay, queued generations, actual bytes written per changed byte and recovery time. Fault-test compaction and a crash between commit and response.
 
-**Rejected optimization.** A [UTC timestamp experiment](relay-utc-trial.patch) looked dramatically faster under a restricted filesystem. The [shipped restart benchmark](../../relay/tool/held_store_bench.dart) outside the sandbox restored all 16,384 packets in five trials per build. Current median was 71 ms (69–72), UTC was 68 ms (66–75). The ranges overlap, and the candidate changes `DateTime.isUtc`. Leave the decoder alone absent evidence from the deployed platform.
+**Rejected optimization.** A UTC timestamp experiment looked dramatically faster under a restricted filesystem. The [shipped restart benchmark](../../relay/tool/held_store_bench.dart) outside the sandbox restored all 16,384 packets in five trials per build. Current median was 71 ms (69–72), UTC was 68 ms (66–75). The ranges overlap, and the candidate changes `DateTime.isUtc`. Leave the decoder alone absent evidence from the deployed platform.
 
 
 ## What to sync
@@ -227,32 +226,10 @@ Run from the app root with dependencies already resolved.
 
 ```sh
 (cd relay && dart test -j 2 --timeout 4x -r expanded)
-flutter test --no-pub docs/audit/relay_client_checks_test.dart
-node --test tool/ci/release_pipeline.test.mjs docs/audit/relay_rollout_checks.test.mjs
-dart analyze docs/audit/relay*.dart
-dart --packages=relay/.dart_tool/package_config.json docs/audit/relay_probe.dart
+flutter test --no-pub test/relay_reliability_test.dart
+node --test tool/ci/release_pipeline.test.mjs tool/ci/relay_rollout_checks.test.mjs
+dart analyze tool/perf/relay_probe.dart tool/perf/relay_push_bench.dart
+dart --packages=relay/.dart_tool/package_config.json tool/perf/relay_probe.dart
 ```
 
-To reproduce the historical AOT comparisons, start from the original revision in an isolated copy. The following commands leave the relay checkout untouched. Run both binaries on the same idle host, then reverse the order. Record build, machine load and the full range of observed results.
-
-```sh
-work=$(mktemp -d)
-project=$PWD
-mkdir -p "$work/candidate/.dart_tool"
-cp -R relay/lib relay/pubspec.yaml relay/pubspec.lock "$work/candidate/"
-cp relay/.dart_tool/package_config.json "$work/candidate/.dart_tool/"
-git -C "$work/candidate" apply "$project/docs/audit/relay-push-index-trial.patch"
-dart compile exe --packages=relay/.dart_tool/package_config.json \
-  docs/audit/relay_push_bench.dart -o "$work/original"
-dart compile exe --packages="$work/candidate/.dart_tool/package_config.json" \
-  docs/audit/relay_push_bench.dart -o "$work/indexed"
-dart compile exe --packages=relay/.dart_tool/package_config.json \
-  docs/audit/relay_probe.dart -o "$work/storage"
-"$work/storage"
-"$work/original"
-"$work/indexed"
-"$work/indexed"
-"$work/original"
-```
-
-The audit used [server and storage probes](relay_probe.dart), [the push benchmark](relay_push_bench.dart), [client interleavings](relay_client_checks_test.dart) and [mock rollout checks](relay_rollout_checks.test.mjs). The extension was at `5bb4ece` and the adjacent `uplink-sdk` at `11a37c6`. SDK and extension compatibility were reviewed in source. No live cross-region, real APNs, TURN media, Linux load, Unity or Unreal runtime test was performed.
+The audit used [server and storage probes](../../tool/perf/relay_probe.dart), [the push benchmark](../../tool/perf/relay_push_bench.dart), [client interleavings](../../test/relay_reliability_test.dart) and [mock rollout checks](../../tool/ci/relay_rollout_checks.test.mjs). The extension was at `5bb4ece` and the adjacent `uplink-sdk` at `11a37c6`. SDK and extension compatibility were reviewed in source. No live cross-region, real APNs, TURN media, Linux load, Unity or Unreal runtime test was performed.

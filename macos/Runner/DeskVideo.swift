@@ -2,11 +2,10 @@ import AVFoundation
 import Cocoa
 import FlutterMacOS
 
-/// A video in a message, on the Mac (Matt, 2026-11-14: "mp4 files are not loading it just shows up as a string of
-/// text for the filename"): a picture of where it starts and how long it runs, for the conversation to draw. It is
-/// played in the app's own player (lib/ui/video_screen.dart, libmpv), no longer in a window of AVKit's here, which
-/// could not open an .mkv and was not in the app's look (Matt, 2026-11-18: "add support for playing mkv video files
-/// and mp4's within the app in a player themed by glacier UI").
+/// A video in a message, on the Mac: a picture of where it starts and how long it runs, for the conversation to draw.
+/// It is played in the app's own player (lib/ui/video_screen.dart, libmpv), no longer in a window of AVKit's here,
+/// which
+/// could not open an .mkv and was not in the app's look.
 ///
 /// The video is the phone's: the app brings its bytes over the link (lib/desktop/remote.dart) and hands them here.
 /// AVFoundation reads a file, so the bytes are written to this app's own folder in the temporary directory, readable

@@ -1,14 +1,12 @@
-/// Settings › Security › Encryption method (docs/POST_QUANTUM.md; Matt, 2026-12-05: "Design it and offer it in settings as an
-/// encryption method explain the extra cost"): Standard (P-256) or Post-quantum (ML-KEM-768 beside P-256), what each
-/// is, what post-quantum costs, and what it covers. Post-quantum is the default since 0.13.18 (Matt, 2026-12-05: "Yes
-/// make it the default"; Net.postQuantumIn).
+/// Settings › Security › Encryption method (docs/POST_QUANTUM.md): Standard (P-256) or Post-quantum (ML-KEM-768
+/// beside P-256), what each is, what post-quantum costs, and what it covers. Post-quantum is the default since
+/// 0.13.18 (Net.postQuantumIn).
 library;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
 import '../net/net.dart';

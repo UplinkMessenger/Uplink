@@ -4,17 +4,14 @@ import 'package:glacier/glacier.dart';
 import '../../analytics/analytics.dart';
 import '../../l10n/words.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../ui/common.dart';
 import '../../ui/computers.dart' show PairButton;
 import '../platform.dart';
 
 /// A computer that has just become the same you as its phone (it took on the phone's identity, lib/desktop/own_calls.dart)
-/// and is in no Uplink account: signing in to the phone's, offered once, with "Not now" as plain (Matt, 2026-11-18: "On my
-/// fold vs on my desktop, both with the same number linked but it seems i'm not logged in on desktop, there doesn't
-/// seem to be a way to login on desktop"). Settings › Me offers it again any time. [phoneUsername] is the phone's
+/// and is in no Uplink account: signing in to the phone's, offered once, with "Not now" as plain. Settings › Me
+/// offers it again any time. [phoneUsername] is the phone's
 /// account's username where the phone has said it.
 class AccountOffer extends StatelessWidget {
   const AccountOffer({super.key, required this.onSignIn, required this.onSkip, this.phoneUsername});
@@ -68,8 +65,7 @@ class AccountOffer extends StatelessWidget {
   }
 }
 
-/// The step after a username on a computer of its own (Matt, 2026-11-18: "make setting up SMS and such and linking to
-/// a phone an optional step all other processes should work without linking a phone"): texts from an Android phone,
+/// The step after a username on a computer of its own: texts from an Android phone,
 /// offered once, with "Not now" as plain as "Link my phone". Settings › Your phone offers it again any time.
 class LinkOffer extends StatelessWidget {
   const LinkOffer({super.key, required this.onLink, required this.onSkip});

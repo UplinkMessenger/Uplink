@@ -27,7 +27,7 @@ Uint8List unhex(String s) => Uint8List.fromList([for (var i = 0; i < s.length; i
 
 /// FastGcm against pointycastle's GCM, byte for byte (Matt, 2026-11-18, of uploading to a circle being slow): every
 /// file already sealed opens with it, and what it seals opens with the old code. And its two halves against each
-/// other (Matt: "the full web client"): what a browser seals a phone opens, and the other way about.
+/// other: what a browser seals a phone opens, and the other way about.
 void main() {
   final rnd = Random(42);
   Uint8List bytes(int n) => Uint8List.fromList([for (var i = 0; i < n; i++) rnd.nextInt(256)]);

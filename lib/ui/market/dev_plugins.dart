@@ -1,5 +1,4 @@
-/// Plugins in development (Matt, 2026-11-20: "please add a developer setting for users to be able to manually upload
-/// plugins for development testing"): Settings › Developer's card for loading a plugin you're making (from a file, by
+/// Plugins in development: Settings › Developer's card for loading a plugin you're making (from a file, by
 /// pasting it, from a link that Reload fetches again), a row for each with its switch, and its own screen, where its
 /// problems, what it threw lately, Try it, its settings, Reload and Remove are all in one place.
 ///
@@ -19,10 +18,8 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../art/plugin_icon.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_files.dart';
 import '../../plugins/pack/pack.dart';
 import '../../plugins/plugin.dart';

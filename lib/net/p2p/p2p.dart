@@ -112,9 +112,9 @@ class P2pDevice {
   }
 }
 
-/// The app's hold on the direct network (docs/OPEN_NETWORK.md, section 2; Matt, 2026-11-22: "p2p delivery with the
-/// relay as a primary source but have p2p as a secondary back up"): this device's node key and card, the cards of the
-/// devices it links with, what it has told whom, and when its node runs. The route that carries packets over it is
+/// The app's hold on the direct network (docs/OPEN_NETWORK.md, section 2): this device's node key and card, the cards
+/// of the devices it links with, what it has told whom, and when its node runs. The route that carries packets over
+/// it is
 /// [carrier] (p2p_carrier.dart); the node itself is [node] (node.dart), the Rust core or a test's stand-in.
 ///
 /// **Who a device links with.** Its own account's other devices and its friends' devices, and nobody else: [friends]

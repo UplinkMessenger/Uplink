@@ -20,8 +20,6 @@ import '../../kit/picture_decode.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../analytics/analytics.dart' show UsagePage;
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/semantic_colors.dart';
 import '../../inbox/account_helper.dart';
 import '../../inbox/inbox.dart';

@@ -1,0 +1,63 @@
+{
+  "format": "ghost-plugin/1",
+  "id": "myturn",
+  "version": "0.1.0",
+  "name": "My Turn",
+  "tagline": "Find table and waitlist openings with a short hold time",
+  "description": "Shows the original hold time on English waitlist texts from unknown numbers. Check when the text arrived. This is a second view, so texts stay in Messages. A visible table alert filed in Appointments also appears here. Nothing is sent, silenced or marked read.",
+  "symbol": "hourglass",
+  "hue": "mint",
+  "shelf": "organise",
+  "labels": ["events", "sorting"],
+  "permissions": ["sort"],
+  "rules": {
+    "tags": [
+      {
+        "tag": "ready",
+        "any": [
+          "your table is ready",
+          "your table is now ready",
+          "your spot is ready",
+          "you are off the waitlist",
+          "a spot has opened up",
+          "your turn is up"
+        ],
+        "none": [
+          "no longer available",
+          "has expired",
+          "was cancelled",
+          "was canceled",
+          "if your table is ready",
+          "when your table is ready"
+        ]
+      },
+      {
+        "tag": "window",
+        "when": {"tagged": ["ready"]},
+        "any": [
+          "hold it for {digits:1-2} minutes",
+          "hold your table for {digits:1-2} minutes",
+          "return within {digits:1-2} minutes",
+          "check in within {digits:1-2} minutes",
+          "claim it within {digits:1-2} minutes",
+          "respond within {digits:1-2} minutes"
+        ],
+        "detail": {"from": "token"}
+      }
+    ],
+    "sections": [
+      {
+        "key": "openings",
+        "label": "My Turn",
+        "icon": "hourglass",
+        "kind": "tab",
+        "leavesMain": false,
+        "takes": {"tagged": ["window"]},
+        "row": {
+          "value": "{tag:window} min",
+          "caption": "Original window. Check the time sent."
+        }
+      }
+    ]
+  }
+}

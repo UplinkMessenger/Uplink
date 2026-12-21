@@ -104,7 +104,7 @@ void main() {
     expect(find.byKey(const ValueKey('thread-replying')), findsNothing, reason: 'gone once sent');
   });
 
-  // GMFB-137 (tintin: "edit message feature?"; Matt: "Pencil on hover + Up arrow").
+  // GMFB-137 (tintin: "edit message feature?").
   testWidgets('Up in an empty box puts my last message in it to change, past a newer one of theirs; not with words in it', (tester) async {
     _phone([
       {'id': 1, 'kind': 'sms', 'address': maya.address, 'body': 'Old words of mine', 'date': 1000, 'outgoing': true, 'state': 'sent', 'read': true, 'thread': 9},

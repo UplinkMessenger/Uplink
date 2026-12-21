@@ -1,8 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sms.dart';
 
-/// What the app says of picture messages (Matt, 2026-11-13: "It seems like picture sending is also not working at
-/// all almost like MMS isn't working"): what would stop one, and the report a person can copy.
+/// What the app says of picture messages: what would stop one, and the report a person can copy.
 void main() {
   test('nothing in the way says nothing', () {
     expect(MmsStatus.from(const {'dataOn': true, 'sim': true, 'allowed': true}).obstacle, isNull);

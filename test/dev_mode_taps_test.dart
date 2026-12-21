@@ -7,8 +7,7 @@ import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart';
 import 'package:glacier/glacier.dart';
 
-/// Twelve taps on Settings › About › Version turn developer mode on, which shows Settings › Developer (Matt,
-/// 2026-11-20: "make it enabled by tapping the version number 12 times").
+/// Twelve taps on Settings › About › Version turn developer mode on, which shows Settings › Developer.
 void main() {
   testWidgets('twelve quick taps on Version turn developer mode on; slow ones start again', (tester) async {
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
@@ -28,7 +27,7 @@ void main() {
       ),
     ));
     bool on() => state.flag('dev_mode', fallback: false);
-    // Developer, and E2E & Unit Tests beside it (lib/ui/test_status_pane.dart; Matt, 2026-12-11).
+    // Developer, and E2E & Unit Tests beside it (lib/ui/test_status_pane.dart).
     bool listed() => settingsSectionsOn(SettingsWhere.phone).where((s) => (s.id == 'developer' || s.id == 'tests') && (s.when?.call(SettingsModel(state)) ?? true)).length == 2;
     bool hidden() => !settingsSectionsOn(SettingsWhere.phone).any((s) => (s.id == 'developer' || s.id == 'tests') && (s.when?.call(SettingsModel(state)) ?? true));
     expect(hidden(), isTrue, reason: 'Developer and E2E & Unit Tests are hidden until developer mode is on');

@@ -293,8 +293,6 @@ void main() {
     });
 
     test('a chat whose newest message is a check sent from another device stays held, and its answer is judged here', () async {
-      // Matt, 2026-12-03: "check messages are making it through to the sidebar and message notifications yet it's
-      // counting the messages the bot sends as verified".
       watch(GateNet('signal'), const []);
       final q = HumanChallenge.forChat('signal', 'elsewhere', 0);
       net.messages['elsewhere'] = [

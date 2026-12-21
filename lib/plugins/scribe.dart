@@ -1,5 +1,5 @@
-/// Scribe: a recorded call written out, each line with who said it and when, on this device (Matt, 2026-11-19: "Start
-/// with the recording plugin, then scribe"). The work is lib/voice/scribe.dart's; this decides when it runs and puts
+/// Scribe: a recorded call written out, each line with who said it and when, on this device. The work is
+/// lib/voice/scribe.dart's; this decides when it runs and puts
 /// it in the Recordings page (lib/ui/recording_ui.dart).
 ///
 /// A plugin a whole circle can hold: a recording made in a circle's space is written out when the circle has Scribe
@@ -8,7 +8,7 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../voice/channels.dart';
 import '../voice/recorder.dart';

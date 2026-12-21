@@ -9,14 +9,13 @@ import 'package:flutter/services.dart';
 /// and video (VoiceSettings.duckOthers), off unless switched on.
 ///
 /// A Mac turns other apps down through Apple's voice processing, which a call's microphone went through, while it is on,
-/// and more as people speak (Matt, 2026-11-25: "when i'm playing the audio on spotify while in a call it makes spotify
-/// quieter"). Asked for its least, it still did (GMFB-117, Matt, 2026-12-03: "however other apps do our app shouldn't
-/// quiet other apps"), so unless the switch is on it is not used at all: WebRTC's own echo cancelling and noise
+/// and more as people speak. Asked for its least, it still did (GMFB-117, Matt, 2026-12-03: "however other apps do
+/// our app shouldn't quiet other apps"), so unless the switch is on it is not used at all: WebRTC's own echo
+/// cancelling and noise
 /// suppression take its place.
 ///
 /// Windows turns every other app down by a setting of its own while a call talks through the communications device
-/// (Sound › Communications: "Reduce the volume of other sounds by 80%" unless changed there; Matt, 2026-11-21: "When on
-/// windows in a call it's making my background audio on my PC quieter is this a setting we can turn off?"). The one way
+/// (Sound › Communications: "Reduce the volume of other sounds by 80%" unless changed there). The one way
 /// out Microsoft gives an app, IAudioSessionControl2::SetDuckingPreference, is for the app that would be turned down, on
 /// its own sessions: a call app cannot spare another app with it. So on Windows the switch keeps Uplink's own sounds as
 /// loud as they were, or lets Windows turn them down with the rest; Spotify, games and videos follow Windows' setting

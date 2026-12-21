@@ -1,5 +1,4 @@
-/// Trying a pack without real texts (Matt, 2026-11-20: "a developer setting for users to be able to manually upload
-/// plugins for development testing"): one text run through it as the app would run it, the lints a developer and the
+/// Trying a pack without real texts: one text run through it as the app would run it, the lints a developer and the
 /// reviewer read, and the sample texts every pack is tried on.
 library;
 

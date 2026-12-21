@@ -9,8 +9,7 @@ import 'package:pointycastle/digests/sha256.dart';
 
 import 'office_runtime.dart';
 
-/// Google Chat, read and answered from here (Matt, 2026-11-17: "Let's add support for matrix, microsoft teams and
-/// google chat").
+/// Google Chat, read and answered from here.
 ///
 /// The Google Chat API (`chat.googleapis.com/v1`) with the person's own sign-in. Google lets user sign-in reach the Chat
 /// API from Google Workspace accounts (work or school) only: its docs list "A Business or Enterprise Google Workspace

@@ -15,13 +15,12 @@ import 'package:glacier/glacier.dart' show GlacierContext, Tokens;
 import 'support/drawn_ink.dart';
 import 'support/space_call_harness.dart';
 
-/// Settings › E2E & Unit Tests (lib/ui/test_status_pane.dart; Matt, 2026-12-11: "as you're writing them I want to
-/// maintain a section in the app when developer is enabled that says "E2E & Unit Tests" and it shows the status of
-/// every test in segmented progress bars"), drawn from made-up results: only in developer mode; each suite's counts;
-/// each area a bar with a mark for each test in its outcome's colour, read off the screen dot by dot; an area opened to
+/// Settings › E2E & Unit Tests (lib/ui/test_status_pane.dart), drawn from made-up results: only in developer mode;
+/// each suite's counts; each area a bar with a mark for each test in its outcome's colour, read off the screen dot by
+/// dot; an area opened to
 /// its files and a file to its tests, the failing ones first; the bars drawn from the right where the app is; and CI's
-/// newest results beside this build's, each suite saying which it is (Matt, 2026-12-11: "wire this to a CI so it keeps
-/// itself current and deploy when done"). Pictures, with --update-goldens: test/shots/5-settings-tests*.png.
+/// newest results beside this build's, each suite saying which it is. Pictures, with --update-goldens:
+/// test/shots/5-settings-tests*.png.
 
 /// Two suites: the live one with a failure at the start of the network's file and a skip among the circles', the unit
 /// tests run with changes not committed, a failing settings test, and a file of 400 with one failure, too many to set

@@ -3,15 +3,13 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../ui/common.dart';
 import '../inbox/curl_sync.dart';
 import 'google_signin.dart';
 import '../kit/semantic_colors.dart';
 
-/// Setting up Google Messages, start to end, in one place (Matt, 2026-11-15: "Please make setting up google messages a
-/// onboarding flow that is all in one place. It should also needs to if possible prompt to open the link incognito"):
+/// Setting up Google Messages, start to end, in one place:
 /// sign in to Google in a private window, copy that request, paste it here, tap the emoji Google Messages shows on the
 /// phone. The same on a computer (lib/desktop/ui/desk_settings.dart) and on the phone (lib/ui/gm_web_screen.dart),
 /// whose helpers pair the same way (sidecar/gmessages `pair_google`).

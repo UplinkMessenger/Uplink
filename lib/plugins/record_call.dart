@@ -1,14 +1,12 @@
 /// Record call: a call recorded to one MP4, its first track everyone together and then a track of each voice, named
-/// for them (Matt, 2026-11-19: "I'd like to have a "record call" plugin where it records the call to an MP4 with
-/// multiple named audio tracks"). The work is lib/voice/recorder.dart's; this puts it in a call's menu.
+/// for them. The work is lib/voice/recorder.dart's; this puts it in a call's menu.
 ///
 /// A plugin a whole circle can hold: in a circle's spaces it is there when the circle's owner or an admin has turned
 /// it on (Circle settings › Plugins), for everyone in the circle; elsewhere when it is added here. Whatever is on,
 /// everyone in a call being recorded is told and asked (lib/ui/recording_ui.dart), and only voices whose own device
 /// said yes are in it.
 ///
-/// **In the space's header** (Matt, 2026-11-19: "add icons in the compose window or header depending on what makes
-/// sense for plugins like the recording plugin"): Record, and Stop in red while recording, beside the space's settings
+/// **In the space's header**: Record, and Stop in red while recording, beside the space's settings
 /// while this device is in its call; the call's menu still has them and Recordings.
 ///
 /// **Saved to the circle** ("allow for changing settings like save location (expect saving to have at least one file
@@ -18,8 +16,8 @@
 /// `space`, `folder`); until it chooses, the first Files space and a folder named Recordings. With no Files space, or
 /// no right to add files there, it stays on the device and says why.
 ///
-/// **With video** (GMFB-42: "capture the webcams and screenshares in the call, not just the audio tracks"; Matt,
-/// 2026-11-23: "One composed video"): on a Mac or a Windows PC the recording can have the call's cameras and shared screens in it as
+/// **With video** (GMFB-42: "capture the webcams and screenshares in the call, not just the audio tracks"): on a Mac
+/// or a Windows PC the recording can have the call's cameras and shared screens in it as
 /// one track of video (lib/voice/recording_video.dart). Whether it does is chosen as it starts ([startChoices]): with
 /// video where the device can, or the voices alone. Everyone is asked once, about both.
 library;
@@ -28,7 +26,7 @@ import 'dart:io';
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart';
 import '../net/file_seal.dart';
@@ -108,7 +106,7 @@ class RecordCallPlugin extends UplinkPlugin {
     return null;
   }
 
-  /// The ways to start a recording, the one a plain press gives first (GMFB-42; Matt, 2026-11-23): where the device
+  /// The ways to start a recording, the one a plain press gives first (GMFB-42): where the device
   /// can take video ([video]: CallRecorder.videoSupported, a Mac), with it, or the voices alone; elsewhere the one
   /// way there has always been.
   static List<({String label, LucideIcon icon, bool video})> startChoices({required bool video}) => video
@@ -126,8 +124,7 @@ class RecordCallPlugin extends UplinkPlugin {
     return 'Recording. Everyone is asked whether their voice may be in it.';
   }
 
-  /// Its notes in a space's chat as cards (Matt, 2026-11-19: "use icons for starting and stopping recording and allow
-  /// plugins to render messages like these as cards with iconography and details"): "started" on red, as it is going
+  /// Its notes in a space's chat as cards: "started" on red, as it is going
   /// on; "stopped" with how long, how many voices and where it went.
   @override
   PluginChatCard? card(PluginChatNote note, {required bool mine}) {

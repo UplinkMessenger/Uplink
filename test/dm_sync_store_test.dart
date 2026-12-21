@@ -1,5 +1,3 @@
-// Matt, 2026-12-07: "often times when i chat on mobile and then switch to desktop a bunch of the messages are missing
-// and the sidebar of chats don't match up 1 to 1".
 //
 // The two halves of what keeps an account's devices in step, run together: lib/friends/friends.dart, which sends the
 // copies and asks and answers a catching up, on lib/standalone/chats.dart, which keeps the conversations. Each was

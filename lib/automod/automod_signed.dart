@@ -9,8 +9,8 @@
 // - [AutomodApproval]: a moderator letting one held message through, signed, so anyone catching a newcomer up can pass
 //   it on (`{t: amok, a: {m, e, by, k, h, s}}`).
 //
-// Both changed before any release carried them, with the SDK (its audit of 2026-12-11, M6 and M7; Matt: "Yes, fix
-// both"): an approval names the words it lets through (`h`), and the owner's rules start an epoch no admin's can pass.
+// Both changed before any release carried them, with the SDK (its audit of 2026-12-11, M6 and M7): an approval names
+// the words it lets through (`h`), and the owner's rules start an epoch no admin's can pass.
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';

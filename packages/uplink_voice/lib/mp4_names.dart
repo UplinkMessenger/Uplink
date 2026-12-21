@@ -77,8 +77,7 @@ class Mp4Names {
 
   /// The tracks of [path], in order: each one's name as [apply] wrote it (`udta/name`, else `udta/©nam`, else the
   /// handler's name) and what it carries (`soun` for sound, `vide` for a picture). How a file is known for a call's
-  /// recording again once it has left the device that made it (lib/voice/recording_playback.dart: recordingIn; Matt,
-  /// 2026-11-23: "i want to see the mixer when viewing sounds recordings but it just loads the media player view").
+  /// recording again once it has left the device that made it (lib/voice/recording_playback.dart: recordingIn).
   /// Only the movie box is read. Throws [FormatException] on a file that is not an MP4 it can read.
   static Future<List<({String name, String kind})>> tracks(String path) async {
     final raf = await File(path).open();

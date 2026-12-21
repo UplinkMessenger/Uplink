@@ -34,7 +34,7 @@ import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/ui/text_scale.dart';
-import 'package:ghost_messaging/ui/tldr_dashboard.dart' show TldrDashboard;
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart' show TldrDashboard;
 import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/ui/window_chrome.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';

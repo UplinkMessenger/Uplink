@@ -6,7 +6,7 @@
  *   node tool/deploy-partners.mjs           installs the service on the box, starts it, and asks Notion for the board
  *   node tool/deploy-partners.mjs --print   the script the box would run, and nothing sent
  *
- * The page (site/partners, site/pages.js) posts the form as JSON to /partners/send, which the site's Caddy blocks
+ * The page (apps/website/public/partners, apps/website/public/pages.js) posts the form as JSON to /partners/send, which the site's Caddy blocks
  * pass to a small service on the box, 127.0.0.1:PORT: this script adds that one route to the blocks there, and
  * tool/deploy-site.mjs --caddy writes it with the rest. The service checks the
  * request, counts it against its limits (PER_ADDRESS an hour from one address, A_DAY in all), and makes a row on

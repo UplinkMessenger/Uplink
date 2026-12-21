@@ -115,8 +115,7 @@ class ConversationPlugins {
     return registry.widgets(Slots.underMessage, context, MessagePlace(facts, tags), store);
   }
 
-  /// The facts the plugins' text rules are asked about [m] by ([TextRule]: a translation; Matt, 2026-11-17: "add a
-  /// translate plugin which can automatically translate texts when detected from another language"), with [text], its
+  /// The facts the plugins' text rules are asked about [m] by ([TextRule]: a translation), with [text], its
   /// words as its bubble shows them (without "(sent with Slam)"). Null where its words are not anyone's to change:
   /// the person's own, one still going or drawn before the phone has it, a notice, one that could not be opened.
   MessageFacts? words(Message m, String text) {

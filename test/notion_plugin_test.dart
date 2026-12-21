@@ -28,7 +28,7 @@ Circle _circle(String d, {bool? on, String? token}) {
   return Circle(
     seed: d * 64,
     owner: '',
-    manifest: on == null ? base : base.next(extra: base.withPlugin(NotionPlugin.pluginId, on: on, choices: {if (token != null) 'tok': token})),
+    manifest: on == null ? base : base.next(extra: base.withPlugin(NotionPlugin.pluginId, on: on, choices: {'tok': ?token})),
   );
 }
 

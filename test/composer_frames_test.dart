@@ -4,7 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/composer_box.dart';
 
@@ -41,8 +41,7 @@ class _Box extends StatelessWidget {
 }
 
 void main() {
-  // Matt, 2026-11-15: "The animation on the compose is a bit weird thr buttons don't slide straight down they move out
-  // first": the composer from empty to typing, a frame every 30 ms, drawn into one picture to be looked at.
+  // The composer from empty to typing, a frame every 30 ms, drawn into one picture to be looked at.
   testWidgets('the composer\'s frames from empty to typing, drawn top to bottom', (tester) async {
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const Align(alignment: Alignment.bottomCenter, child: _Box()), AppState());

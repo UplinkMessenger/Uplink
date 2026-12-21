@@ -95,11 +95,9 @@ void main() {
       child: Padding(padding: const EdgeInsets.all(12), child: RelayPill(under: () => null, relays: relays, app: app)),
     );
     await h.shoot(tester, strip, 'relay-pill', size: const Size(700, 680), dir: '../build/relays');
-    // Closed, the shield alone (Matt, 2026-12-07: "remove the relay name from the topbar, it should just be a shield
-    // icon"); the relay is said once it is pressed ("when clicking it can expand the pill").
+    // Closed, the shield alone; the relay is said once it is pressed ("when clicking it can expand the pill").
     expect(find.text('Seattle · 20 ms'), findsNothing);
-    // The shield leads it (Matt, 2026-12-07: "move ip masking, onion router and the relay into one popunder that has a
-    // shield icon"): open, not masked here.
+    // The shield leads it: open, not masked here.
     expect(find.byKey(const ValueKey('relay-pill-shield-off')), findsOneWidget);
     // A mouse resting on it opens nothing: a press does.
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -228,7 +226,7 @@ void main() {
     await h.shoot(tester, Padding(padding: const EdgeInsets.all(16), child: Align(alignment: Alignment.topCenter, child: RelayWeb(relays: relays))), 'relay-web-mac', size: const Size(720, 500), dark: true, dir: '../build/relays');
     expect(find.byWidgetPredicate((w) => w is GlacierPressable && '${w.key}'.contains('relay-web-')), findsNWidgets(officialRelays.length));
 
-    // Zoomed and moved (Matt, 2026-12-08: "make it so that you can zoom and pan on the relay map in app"): its buttons
+    // Zoomed and moved: its buttons
     // bring the relays apart, a drag moves them all together, and Whole map puts it back.
     // Across, between two whose names stand over or under them, centred: more names show as it nears.
     double apart() => tester.getCenter(find.byKey(const ValueKey('relay-web-fra'))).dx - tester.getCenter(find.byKey(const ValueKey('relay-web-sea'))).dx;

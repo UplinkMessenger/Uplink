@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/plugins/list.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
@@ -15,8 +15,7 @@ import 'package:ghost_messaging/sms.dart';
 
 import 'support/test_plugins.dart';
 
-/// The registry as plugins from other developers come and go while the app runs (lib/plugins/registry.dart; Matt,
-/// 2026-11-20: "I would like users to be able to develop and submit their own plugins to our plugin marketplace"):
+/// The registry as plugins from other developers come and go while the app runs (lib/plugins/registry.dart):
 /// install, replace and uninstall never throw; the mark that says when to classify again moves with them; a filing
 /// into a pack's section holds only while the pack may act; and what a plugin throws is heard, never thrown at a
 /// screen or a build.

@@ -1,10 +1,8 @@
-/// Settings › Security as one short page of switches (Matt, 2026-12-05: "rework the security page to be smaller and
-/// have more iconography and on off buttons like a vpn app as opposed to our long scrolling list"): a shield saying how
+/// Settings › Security as one short page of switches: a shield saying how
 /// many protections are on, then a switch for each one. A row's press opens its own page, where what it does, what it
 /// costs and its finer choices are (Encryption method, Mask my IP address, Lock the app).
 ///
-/// The rows are the kit's, handed over in a [PaneLive], so Settings' search finds each one (Matt, 2026-12-05:
-/// "Searching for Tor in the settings yields nothing").
+/// The rows are the kit's, handed over in a [PaneLive], so Settings' search finds each one.
 library;
 
 import 'dart:async';
@@ -14,10 +12,8 @@ import 'package:glacier/glacier.dart';
 
 import '../app_lock/app_lock.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../net/net.dart' show Net;
 import '../net/tunnel/tor_state.dart';

@@ -1,5 +1,4 @@
-/// Settings › API (Matt, 2026-11-17: "expose it all through a API section of the settings that shows up when developer
-/// mode is enabled it should serve as a complete list of documentation for the API as well as test areas"): turning
+/// Settings › API: turning
 /// the API on, on this phone and through the relay, with what a client needs to reach it; the last calls made; and
 /// every method, each with a page of its own that documents it and runs it.
 library;
@@ -13,10 +12,8 @@ import '../api/remote.dart';
 import '../api/server.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
 import '../kit/semantic_colors.dart';
-import '../kit/settings_type.dart';
 import 'common.dart';
 import 'computers.dart' show PairButton;
 import 'settings.dart' show SettingsModel;

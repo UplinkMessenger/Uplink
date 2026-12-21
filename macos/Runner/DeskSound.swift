@@ -2,8 +2,7 @@ import AVFoundation
 import Cocoa
 import FlutterMacOS
 
-/// Voice messages on the Mac (Matt, 2026-11-14: "Add an emoji picker, file upload, voice memo and sticker selector to
-/// the desktop app as well"): recording one with the Mac's microphone for the phone to send, and playing one the
+/// Voice messages on the Mac: recording one with the Mac's microphone for the phone to send, and playing one the
 /// phone holds. The phone's own half is android/.../Voice.kt, and what is recorded here is what it records: AAC in an
 /// `.m4a`, speech at 24 kbit/s, so the phone sends it as it sends its own.
 ///

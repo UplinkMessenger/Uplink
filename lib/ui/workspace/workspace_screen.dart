@@ -1,12 +1,11 @@
-/// A network's workspace laid out as a circle is (Matt, 2026-12-08: "replicate a slack workspace as a circle layout so we
-/// can browse users and channels in a slack community from within the app"; lib/inbox/workspaces.dart): its face and name
+/// A network's workspace laid out as a circle is (lib/inbox/workspaces.dart): its face and name
 /// over a banner of its colour, then its channels and direct messages under their headings, each row as a circle's space
 /// is (lib/ui/circles/circle_list.dart CircleSpaceTile), with what plugins put under them (Slots.workspaceSidebar). A
 /// press opens the chat in the pane, as a circle's space opens; the name's menu has the rest: browse and join channels,
 /// make one, the people, search, sign the workspace out.
 library;
 
-import '../../chat_map_warmup.dart';
+import '../../topics/chat_map_warmup.dart';
 import '../sidebar_typing.dart';
 import 'dart:async';
 import 'dart:io';
@@ -22,8 +21,6 @@ import '../../plugins/workspace_collections.dart';
 import 'workspace_collections.dart';
 import '../../art/app_icon.dart';
 import '../../analytics/analytics.dart' show UsagePage;
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/semantic_colors.dart';
 import '../../inbox/account_helper.dart';
 import '../../inbox/discord_voice.dart' show DiscordVoiceChannel;
@@ -216,7 +213,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if (channelIds.contains(ch.chatId) || ch.archived) continue;
       if (_n case final AccountHelper helper when helper.accessRevoked(ch.chatId)) continue;
       // Whether it is muted as the network last listed it: muted or unmuted in the service since this list was taken,
-      // it is listed again there (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
+      // it is listed again there.
       final muted = (_w.channelOf(ch.chatId) ?? ch).muted || ws.mutedNow;
       channels.add((id: ch.chatId, name: ch.name, private: ch.private, unread: ch.unread, mentions: ch.mentions, muted: muted, ch: ch));
     }

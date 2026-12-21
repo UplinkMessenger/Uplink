@@ -5,8 +5,7 @@ import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 
-/// Souls and the admin page on a live relay (relay/lib/handles.dart; Matt, 2026-11-19: "Build a new points system into
-/// the app called souls ... make sure only my matt account can access it"), as a fresh install sees them: hello says
+/// Souls and the admin page on a live relay (relay/lib/handles.dart), as a fresh install sees them: hello says
 /// its souls, `souls?` answers, and the admin page answers nothing to an install that isn't @matt's, whatever it says.
 ///
 ///     flutter test tool/net/live_souls_test.dart --dart-define=HUB=wss://satellite.im/hub

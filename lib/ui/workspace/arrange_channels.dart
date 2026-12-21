@@ -9,7 +9,6 @@ import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart' show UsagePage;
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../inbox/workspace_layout.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';

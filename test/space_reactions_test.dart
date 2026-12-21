@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
@@ -18,7 +17,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Reactions in spaces and circles (Matt, 2026-11-20: "add reactions after done to spaces and circles"): who put which
+/// Reactions in spaces and circles: who put which
 /// emoji where, newest word winning; said apart from posts where the relay takes reactions, so a member of a read-only
 /// space may react though not post; handed to a device coming in; stickers on a space's bubbles and pills under a
 /// circle channel's lines. Pictures: test/shots/space-reactions-*.png (--update-goldens).
@@ -210,7 +209,6 @@ void main() {
       expect(find.byKey(const ValueKey('reactions-g1')), findsOneWidget);
       expect(find.byKey(const ValueKey('reactions-g3')), findsNothing);
 
-      // Matt, 2026-12-02: "hovering reactions for a half second should open a popover that shows who reacted".
       final who = find.byKey(const ValueKey('reaction-who'));
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
@@ -239,7 +237,7 @@ void main() {
       await tester.runAsync(r.close);
     });
 
-    // Pills again (Matt, 2026-12-03: "emoji reactions when not in DMs to be back in pill shape"), after a while as
+    // Pills again, after a while as
     // stickers (GMFB-91).
     testWidgets('pills under a circle channel\'s lines; a press puts yours on or takes it off; in a read-only space too', (tester) async {
       final h = await SpaceHarness.load(tester);

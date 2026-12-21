@@ -7,7 +7,7 @@ import 'package:ghost_messaging/accent.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/me/me.dart' show MemoryMeStore;
 import 'package:ghost_messaging/desktop/platform.dart' show computerWord, desktopName;
-import 'package:ghost_messaging/emoji_sets.dart';
+import 'package:ghost_messaging/emoji/emoji_sets.dart';
 import 'package:ghost_messaging/files/file_kinds.dart' show FileKind;
 import 'package:ghost_messaging/files/files_model.dart' show SpaceFile;
 import 'package:ghost_messaging/keys.dart';
@@ -41,7 +41,7 @@ import 'package:ghost_messaging/web/settings.dart';
 import 'package:ghost_messaging/web/store.dart';
 import 'package:glacier/glacier.dart';
 
-/// Uplink in a web page (lib/web; Matt: "the full web client"), as far as it can be held without a browser:
+/// Uplink in a web page (lib/web), as far as it can be held without a browser:
 /// what the page keeps and how, being the one tab, where its hub is, what it says in the app's place, and what the
 /// screens leave out and call themselves there. The page itself in real browser engines is tool/web/e2e.mjs.
 void main() {
@@ -584,7 +584,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Matt: "the full web client". What a browser hasn't got is in no list of commands, on no key and in no quick
+    // What a browser hasn't got is in no list of commands, on no key and in no quick
     // switcher, however it is asked for; everywhere else every command is as it was.
     test('Plugins\' and the calls\' commands are on no key, and in no list, in a browser', () {
       for (final c in KeyCommand.values) {

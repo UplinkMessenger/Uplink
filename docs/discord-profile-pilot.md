@@ -8,7 +8,7 @@ This pilot verifies the Discord username in the system browser and displays it i
 
    `http://127.0.0.1:53942/discord/callback`
 
-2. If `desktop-oauth.local.json` does not already exist, copy [desktop-oauth.example.json](../desktop-oauth.example.json) to that name at the repository root. Paste the public client ID into `UPLINK_DISCORD_CLIENT_ID` as a quoted string. Never include a client secret, bot token or browser credentials. The local file is ignored by Git. Flutter embeds build defines in the app.
+2. If `desktop-oauth.local.json` does not already exist, copy [desktop-oauth.example.json](desktop-oauth.example.json) to that name at the repository root. Paste the public client ID into `UPLINK_DISCORD_CLIENT_ID` as a quoted string. Never include a client secret, bot token or browser credentials. The local file is ignored by Git. Flutter embeds build defines in the app.
 3. Launch from the repository root with `flutter run -d macos --dart-define-from-file=desktop-oauth.local.json`. Use the corresponding desktop target for Windows or Linux. Rebuild after changing the ID. A build without the ID hides this pilot.
 
 Keep `"GHOST_DESK_UPDATES": "off"` in the pilot's JSON file. This disables the startup and background updater in that build, including when launched from Finder. Regular builds without this configuration retain their usual update behavior.

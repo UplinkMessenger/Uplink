@@ -43,8 +43,8 @@ import 'ml_kem.dart';
 /// to | device | prekey | one-off public). The envelope is sealed with AES-256-GCM under the content key, with every
 /// byte before it, from and to as its additional data, so no entry can be swapped for another's.
 ///
-/// **Post-quantum** (docs/POST_QUANTUM.md; Matt, 2026-12-05: "Design it and offer it in settings as an encryption
-/// method explain the extra cost"). Each prekey has an ML-KEM-768 key pair beside it (lib/net/ml_kem.dart), made with
+/// **Post-quantum** (docs/POST_QUANTUM.md). Each prekey has an ML-KEM-768 key pair beside it (lib/net/ml_kem.dart),
+/// made with
 /// it and deleted with it. Where post-quantum is used with an account ([pqWith]: this device's choice, [wantsPq], or
 /// theirs, or a sibling's) and every device sealed for has offered its ML-KEM key, each entry also carries an ML-KEM
 /// ciphertext to that device, and its wrapping key comes from the ECDH secret and the ML-KEM secret together, so a

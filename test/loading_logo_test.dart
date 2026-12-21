@@ -9,9 +9,8 @@ import 'package:ghost_messaging/art/loading_logo.dart';
 
 import 'support/drawn_ink.dart';
 
-/// The logo as it turns while the app loads (lib/art/loading_logo.dart; Matt, 2026-11-27: "update the update screen to
-/// use the loading_logo.mp4 and make it larger so it is visible, also on the phone add a loading splash screen using
-/// the same logo"): his film of it, carried as a picture that moves and drawn in the page's ink. Pictures in
+/// The logo as it turns while the app loads (lib/art/loading_logo.dart): his film of it, carried as a picture that
+/// moves and drawn in the page's ink. Pictures in
 /// build/themes/loading-logo.
 void main() {
   test('the film is in the app, whole: every frame of it, going round for good', () async {
@@ -19,7 +18,7 @@ void main() {
     expect(file.existsSync(), isTrue);
     expect(file.lengthSync(), lessThan(1200 * 1024), reason: 'under 1.2 MB of every platform\'s download');
     final codec = await ui.instantiateImageCodec(file.readAsBytesSync());
-    expect(codec.frameCount, 97, reason: 'the film\'s 97 frames (art/loading_logo.mp4, tool/loading_logo.sh)');
+    expect(codec.frameCount, 97, reason: 'the film\'s 97 frames (tool/art/loading_logo.mp4, tool/loading_logo.sh)');
     expect(codec.repetitionCount, -1, reason: 'round and round, for as long as it is shown');
     final first = await codec.getNextFrame();
     expect((first.image.width, first.image.height), (640, 548));
@@ -190,7 +189,7 @@ void main() {
   });
 
   // Two are up at once where a phone's splash goes from over an app whose pane has the logo too (lib/ui/shell.dart,
-  // PaneLogo; Matt, 2026-11-28: "Make the uplink logo on the "choose a conversation" the animated version").
+  // PaneLogo).
   testWidgets('with two up, the one that goes leaves the film to the other', (tester) async {
     Widget up({required bool both}) => Directionality(
           textDirection: TextDirection.ltr,

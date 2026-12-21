@@ -7,9 +7,9 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// The filter's menu stays on the screen (Matt, 2026-11-20: "the filter popover goes off screen it should make sure
-/// it renders on screen"). The kit turned a menu up only where it fitted there whole and never made one shorter, so
-/// a long one under the button ran off the window's foot: 5 points on a 360 x 640 phone, 55 in a window 520 high.
+/// The filter's menu stays on the screen. The kit turned a menu up only where it fitted there whole and never made
+/// one shorter, so a long one under the button ran off the window's foot: 5 points on a 360 x 640 phone, 55 in a
+/// window 520 high.
 /// Now it goes where there is more room, no taller or wider than that room, its rows scrolling.
 
 /// The menu's panel, as drawn.

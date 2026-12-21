@@ -7,7 +7,6 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../kit/settings_type.dart';
 import '../me/me.dart';
@@ -23,9 +22,7 @@ import 'referral_page.dart' show InviteCodeCard, ReferralPage;
 import '../kit/semantic_colors.dart';
 import '../l10n/words.dart';
 
-/// Adding a friend by username, in a drawer from the Add button beside Contacts' search (Matt, 2026-11-16: "move the
-/// Add button to the side of search and have it open a drawer to search and add users as well as setup username if
-/// hasn't been done already").
+/// Adding a friend by username, in a drawer from the Add button beside Contacts' search.
 ///
 /// Without a username of your own the drawer asks for one first, there and then. With one, it looks up what is typed
 /// as it is typed: someone who has that username shows with Add (or with where you already stand with them). The

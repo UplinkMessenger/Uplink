@@ -13,9 +13,8 @@ import 'link/crypto.dart';
 /// phone had (so one asked for more is not fetched for nothing).
 typedef KeptMessages = ({List<dynamic> items, int limit, bool ended});
 
-/// The conversations and messages this computer has read from the phone, kept on its disk (Matt, 2026-11-14: "cache
-/// messages on the desktop app so that we don't need to fetch them all from the phone every time, just fetching
-/// updates in the background"). The app opens with them on the screen, the phone there or not, and asks the phone
+/// The conversations and messages this computer has read from the phone, kept on its disk. The app opens with them on
+/// the screen, the phone there or not, and asks the phone
 /// only for what is new (lib/desktop/remote.dart).
 ///
 /// **Sealed.** Each file is AES-256-GCM under a key made from the pairing's key (DeskCrypto.derive, "cache"), which

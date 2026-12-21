@@ -8,9 +8,9 @@ import '../net/move_statement.dart';
 import '../wallet/chains.dart';
 import '../wallet/rpc.dart';
 
-/// Usernames as records on Monad (Matt, 2026-12-10: "Anyone could look up a username's owner without trusting the
-/// relay"; docs/onchain_usernames.md). The contract (contracts/stardust/src/UplinkNames.sol, [OwnChain.names]) keeps a
-/// username's hash and the P-256 identity key that holds it, changed only with that key's own signature. The relay sends
+/// Usernames as records on Monad (docs/onchain_usernames.md). The contract (contracts/stardust/src/UplinkNames.sol,
+/// [OwnChain.names]) keeps a username's hash and the P-256 identity key that holds it, changed only with that key's
+/// own signature. The relay sends
 /// and pays; this file makes the bytes this device's key signs, reads a record, and says how it compares with what the
 /// relay said.
 ///
@@ -77,9 +77,8 @@ abstract final class NameChain {
   /// `Claimed(bytes32 indexed nameKey, bytes16 indexed id, bytes key)`'s topic.
   static const claimedTopic = '0xb1947c4d0ce8f7bb93560a42135d90d296d74a39e8f24a83ee77ec1cf5f995f1';
 
-  /// A name's record on the chain with the transaction that put it there, as a profile shows it (Matt, 2026-12-10:
-  /// "when a username is backed on monad the profile shows a verified pill with a link to open the transaction on
-  /// monad"), by name hash. The record is read each time (one call); the search for its transaction only where the
+  /// A name's record on the chain with the transaction that put it there, as a profile shows it, by name hash. The
+  /// record is read each time (one call); the search for its transaction only where the
   /// record is new to this run of the app (another holder or another time).
   static final Map<String, NameProof?> _proofs = {};
   static final Map<String, Future<NameProof?>> _proving = {};

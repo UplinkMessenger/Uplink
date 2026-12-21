@@ -1,115 +1,109 @@
-import '../chat_map_warmup.dart';
-import 'sidebar_typing.dart';
-import 'group_drawer.dart' show showGroupDrawer;
-import 'blocking.dart';
-import '../analytics/analytics.dart';
-import '../claude/claude_network.dart';
-import '../friends/file_card.dart';
-import '../snooze.dart';
 import 'dart:async';
 
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'chat_settings.dart' show ChatSettingsScreen;
-import 'command_palette.dart' show ChatSearch;
-import 'new_group.dart' show NewGroupScreen;
-import 'interaction_motion.dart';
 import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
-import '../kit/graphite.dart';
-import '../keys.dart';
-import '../message_format.dart';
+import '../account/account.dart' show Account;
+import '../analytics/analytics.dart';
 import '../app_state.dart';
-import '../conversation_feed.dart';
 import '../art/app_icon.dart';
 import '../art/pixel_emoji.dart';
-import '../art/ghost_icons.dart';
-import '../art/lucide.g.dart';
-import '../backgrounds.dart' show lookCorner, lookRim;
-import '../kit/fold.dart';
-import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
-import '../inbox/scams.dart';
-import '../plugins/codes.dart' show CodesPlugin;
-import '../plugins/human_check.dart' show heldCount, openHeld;
-import '../inbox/human_check.dart' show HumanCheck;
-import '../plugins/spam.dart' show SpamPlugin;
-import '../plugins/list.dart';
-import '../plugins/plugin.dart' show MessageFacts, PluginAction, PluginHost, PluginSource, RowLook;
-import '../art/lucide_more.dart';
 import '../art/plugin_icon.dart';
-import '../plugins/registry.dart' show AppStore, PluginSection;
-import '../plugins/ui.dart' show FilterButton, InboxBarTheme, MarkAllRead, PluginRow;
-import '../reactions.dart';
+import '../backgrounds.dart' show lookCorner, lookRim;
+import '../circles/circles.dart';
+import '../claude/claude_network.dart';
+import '../conversation_feed.dart';
+import '../files/drive.dart' show Drive;
+import '../friends/file_card.dart';
+import '../friends/groups.dart';
+import '../inbox/chat_links.dart';
+import '../inbox/human_check.dart' show HumanCheck;
+import '../inbox/inbox.dart';
+import '../inbox/merged_chats.dart';
+import '../inbox/scams.dart';
+import '../inbox/workspaces.dart' show workspaceOnly;
+import '../keys.dart';
+import '../kit/fold.dart';
+import '../kit/graphite.dart';
+import '../kit/semantic_colors.dart';
+import '../kit/settings_kit.dart';
+import '../l10n/words.dart';
+import '../message_format.dart';
 import '../notes/notes_doc.dart';
 import '../notes_to_self.dart';
+import '../plugins/codes.dart' show CodesPlugin;
+import '../plugins/human_check.dart' show heldCount, openHeld;
+import '../plugins/list.dart';
+import '../plugins/plugin.dart' show MessageFacts, PluginAction, PluginHost, PluginSource, RowLook;
+import '../plugins/registry.dart' show AppStore, PluginSection;
+import '../plugins/spam.dart' show SpamPlugin;
+import '../plugins/ui.dart' show FilterButton, InboxBarTheme, MarkAllRead, PluginRow;
+import '../reactions.dart';
 import '../sms.dart';
+import '../snooze.dart';
+import '../souls/souls_send.dart' show SoulsCard;
+import '../store_build.dart';
 import '../summaries.dart';
+import '../topics/topics.dart';
+import '../voice/channels.dart';
+import '../voice/voice.dart';
+import '../wallet/pay_card.dart' show walletPreview;
 import 'account_screens.dart' show ChangePasswordScreen, ShowWordsScreen;
-import 'secure_reminder.dart';
-import 'common.dart';
-import 'followed_topics.dart';
-import '../followed_topics.dart' show FollowedTopics;
-import '../topic_suggestions.dart';
-import 'voice_screen.dart';
-import 'hangout_screen.dart';
-import '../circles/circles.dart';
+import 'blocking.dart';
+import 'boned.dart' show BonedText, boneWords;
+import 'chat_settings.dart' show ChatSettingsScreen;
 import 'circles/circle_face.dart';
 import 'circles/circle_invite_card.dart' show circleInviteRows;
 import 'circles/circle_paid.dart' show MyAccessLink, hasCirclePasses;
 import 'circles/circle_screen.dart';
 import 'circles/live_chat_card.dart';
 import 'circles/new_circle.dart';
-import 'space_designs/space_design.dart';
-import '../voice/voice.dart';
-import '../voice/channels.dart';
-import 'update_banner.dart';
+import 'command_palette/command_palette.dart' show ChatSearch;
+import 'common.dart';
 import 'compose.dart';
 import 'dialup/dialup.dart';
-import 'settings.dart';
-import 'shell.dart';
-import 'skeleton.dart';
-import 'boned.dart' show BonedText, boneWords;
-import 'swipe_actions.dart';
-import 'inbox_ui.dart';
-import 'inbox_selector.dart';
-import 'merged_chat_ui.dart';
-import 'list_order.dart';
-import '../inbox/inbox.dart';
-import '../inbox/chat_links.dart';
-import '../inbox/merged_chats.dart';
-import '../inbox/workspaces.dart' show workspaceOnly;
-import '../friends/groups.dart';
-import 'notes_screen.dart';
 import 'feedback_screen.dart' show FeedbackButton;
 import 'files_space/my_files.dart' show myFilesHere, openMyFiles;
-import '../account/account.dart' show Account;
-import '../files/drive.dart' show Drive;
-import '../souls/souls_send.dart' show SoulsCard;
-import '../wallet/pay_card.dart' show walletPreview;
+import 'followed_topics.dart';
+import 'group_drawer.dart' show showGroupDrawer;
+import 'hangout_screen.dart';
+import 'inbox_selector.dart';
+import 'inbox_ui.dart';
+import 'interaction_motion.dart';
+import 'list_order.dart';
+import 'merged_chat_ui.dart';
+import 'new_group.dart' show NewGroupScreen;
+import 'notes_screen.dart';
+import 'secure_reminder.dart';
+import 'settings.dart';
+import 'shell.dart';
+import 'sidebar_typing.dart';
+import 'skeleton.dart';
 import 'souls.dart' show SoulsChip;
+import 'space_designs/space_design.dart';
+import 'swipe_actions.dart';
+import 'update_banner.dart';
+import 'username_friends.dart' show PaidRequests;
+import 'voice_screen.dart';
 import 'watched.dart' show Look;
 import 'window_chrome.dart' show MacChrome;
-import '../kit/semantic_colors.dart';
-import '../l10n/words.dart';
-import '../store_build.dart';
-import 'username_friends.dart' show PaidRequests;
 
 /// Home: every conversation, the newest first, with a search over names, numbers and the last message.
 ///
 /// While Android's store is being read it says so: an arc and "Loading your conversations…" the first time, and a
-/// thin bar under the search when a later read takes a moment (Matt, 2026-11-13: "Show a loading indicator when
-/// messages are syncing"). A read that fails is said, with a way to try again, never shown as an empty list.
+/// thin bar under the search when a later read takes a moment. A read that fails is said, with a way to try again,
+/// never shown as an empty list.
 ///
 /// Several conversations can be chosen at once and deleted or archived together (Matt, the same day: "allow selecting
 /// multiple convos to delete them"): a conversation's long press has Select, then a tap adds or takes away, and the
 /// bar at the top counts them.
 ///
 /// It is the list of the app's frame (lib/ui/shell.dart), on a phone and on a computer. The way to a new chat, the
-/// contacts, the archive and Settings is the frame's pill at the list's foot, as the Mac's sidebar has it (Matt,
-/// 2026-11-14: "the mobile app should gain the nav from desktop"); what a row opens goes to the frame's pane, and
-/// the conversation open there is marked. Shown with no frame round it (a test of this screen alone) it has New
+/// contacts, the archive and Settings is the frame's pill at the list's foot, as the Mac's sidebar has it; what a row
+/// opens goes to the frame's pane, and the conversation open there is marked. Shown with no frame round it (a test of
+/// this screen alone) it has New
 /// message and Settings in its header and Archived as a row at its foot, and opens pages over itself.
 class ConversationsScreen extends StatefulWidget {
   const ConversationsScreen({super.key, this.archived = false, this.selectAll = false});
@@ -161,8 +155,8 @@ abstract class ConversationList {
   /// Every unread conversation in the tab shown marked read.
   Future<void> markShownRead();
 
-  // What the command palette asks besides (lib/ui/command_palette.dart; Matt, 2026-12-11: "I think adding the command
-  // pallete is good either way"): each is what a row or a menu of the list already does.
+  // What the command palette asks besides (lib/ui/command_palette/command_palette.dart): each is what a row or a menu
+  // of the list already does.
 
   /// How many conversations, chats and spaces are unread in the tab shown: what [markShownRead] would mark, and the
   /// number on the list's own Mark all read row.
@@ -532,8 +526,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     if (mounted) toast(context, '$title is back from snooze');
   }
 
-  /// The Circles tab's rows: circles offered and not yet joined, then each circle. Only circles (Matt, 2026-11-17:
-  /// "there are spaces listed under the circles tab it shouldn't be circles and spaces it should only be circles"):
+  /// The Circles tab's rows: circles offered and not yet joined, then each circle. Only circles:
   /// spaces of one's own are in Messages among the conversations, a group of friends' in its conversation.
   List<Object> _circlesTabRows() {
     final rest = <Object>[...Circles.instance.all];
@@ -615,30 +608,24 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     }).catchError((_) {});
   }
 
-  /// The list's rows in their order: the texts with Telegram's and Bluesky's chats and the spaces among them (Matt,
-  /// 2026-11-15: "Id like the telegram chats to be mixed into the normal text messages (same with bluesky) just add a
-  /// telegram icon in thr corner of the bubble"), every kind ordered by the one rule (lib/ui/list_order.dart): the
+  /// The list's rows in their order: the texts with Telegram's and Bluesky's chats and the spaces among them, every
+  /// kind ordered by the one rule (lib/ui/list_order.dart): the
   /// pinned first, what is unread before what is not, the newest first, and a row that has been read held where it
   /// was. While older texts are still being read, a read chat older than the texts held so far waits for them, so the
   /// list does not jump.
   List<Object> _mixed(List<Conversation> shown) {
-    // Codes: a Telegram sign-in code is there among the texted ones (Matt, 2026-11-15: "proxy telegram codes through to
-    // the codes tab as well"); any other section is the texts' own.
+    // Codes: a Telegram sign-in code is there among the texted ones; any other section is the texts' own.
     final codes = !widget.archived && _codesHost != null;
-    // Spam: a chat that looks like a scam is in Spam with spam texts, while the spam filter is on (lib/inbox/scams.dart;
-    // Matt, 2026-11-15: "i also want spam filters on them to work and cut out fake romance scams and other telegram
-    // scams").
+    // Spam: a chat that looks like a scam is in Spam with spam texts, while the spam filter is on (lib/inbox/scams.dart).
     final spam = !widget.archived && _spamHost != null;
     String? spamOf(InboxChat c) => spam && !(Inbox.instance.named(c.network)?.localList('notspam').contains(c.id) ?? false) ? scamOf(c) : null;
     final q = _query.toLowerCase();
-    // Every other kind the filters sort, as a text is (ListPlugins.sort's chats; Matt, 2026-11-16: "Filters should
-    // apply to all chats including telegram and signal").
+    // Every other kind the filters sort, as a text is (ListPlugins.sort's chats).
     bool sorted(InboxChat c) => widget.archived || _plugins.showsChat('${c.network}:${c.id}', _section, searching: q.isNotEmpty);
     // Search, archive and network tabs also include workspace channels.
     final workspaceChatsHere = widget.archived || q.isNotEmpty || inboxOfTab(_section) != null;
     // One person's chats on several networks, linked as theirs, are one row in Messages and the Archive (lib/inbox/
-    // merged_chats.dart; Matt, 2026-12-09: "mark all of those as the same person, so they show as one DM in the chat
-    // list"); each chat is still in its own network's tab and a filter's section.
+    // merged_chats.dart); each chat is still in its own network's tab and a filter's section.
     final merged = MergedChats.instance;
     final folding = _section == null;
     if (folding) merged.noteTexts([...?_all, ...shown]);
@@ -656,8 +643,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             c,
     ];
     // Spaces: in Messages among the conversations, by their newest message (or now, while anyone is in the call), each
-    // with a preview of it (Matt, 2026-11-17: "I'd also like spaces to show up in the main chats list with a preview
-    // of the last message sent in the space"). A group's own is not one of them: its conversation stands for it.
+    // with a preview of it. A group's own is not one of them: its conversation stands for it.
     // An archived one is in Archive instead (Voice.archive). A circle's spaces are in their circle (the Circles tab).
     final spaces = _section != null ? const <(DateTime, Object)>[] : [
       for (final v in Voice.instance.channels)
@@ -909,16 +895,15 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   // --- the tabs --------------------------------------------------------------------------------------------------------
 
-  /// The Circles tab, where the Spaces tab was (Matt, 2026-11-17: "Let's do a circle for now ... with it's own sidebar
-  /// full of spaces"): each circle, which opens in the list's place (AppShell.openCircle), and nothing else (Matt,
-  /// 2026-11-17: "it should only be circles").
+  /// The Circles tab, where the Spaces tab was: each circle, which opens in the list's place (AppShell.openCircle),
+  /// and nothing else.
   static const circlesTab = ConversationsScreen.circlesTab;
 
   /// Hops into [c] and shows it.
   Future<void> _openVoice(VoiceChannel c) async {
     _readHere(c);
     Snoozed.instance.opened(Snoozed.space(c.room));
-    // A group of friends' space is its conversation (Matt, 2026-11-17: "each group should come with a space"; he chose
+    // A group of friends' space is its conversation (he chose
     // one chat for both): it opens there, where its call is joined from the top.
     final group = c.group == null ? null : Groups.instance.of(c.group!);
     if (group != null && !group.gone && group.thread >= 0 && Voice.instance.session?.channel.room != c.room) {
@@ -929,8 +914,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // In its call already, where no shell draws it: its page (lib/ui/space_designs).
     if (Voice.instance.session?.channel.room == c.room && openSpaceCall(context)) return;
     // A hangout opens its page: its chat, who is in it, and a way into voice (lib/ui/hangout_screen.dart).
-    // In the conversation's place (Matt, 2026-11-15: "clicking on a voice chat should show me the chat in the normal
-    // spot and connected participants with a "join" button").
+    // In the conversation's place.
     // A Files space opens its files (lib/ui/files_space/), in the conversation's place.
     if (c.kind == SpaceKind.files) {
       final shell = AppShell.maybeOf(context);
@@ -981,9 +965,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   List<Conversation>? _ofFor;
   final Map<String?, List<Conversation>> _ofMemo = {};
 
-  /// The row under the search field: the tabs as a segmented toggle (Matt, 2026-11-14: "change the messages and
-  /// codes to a segmented toggle") and, at its end, the filter. With neither there is no row. Mark all read is at the
-  /// end of the title row.
+  /// The row under the search field: the tabs as a segmented toggle and, at its end, the filter. With neither there
+  /// is no row. Mark all read is at the end of the title row.
   /// An empty list's words under [lead] (the rows and the toggle that scroll with the list), in [padding].
   Widget _withLead(Widget? lead, EdgeInsets padding, List<Widget> children) => ListView(
         padding: RefreshableList.gutter(context),
@@ -1008,8 +991,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                 );
               },
             ),
-          // A plugin's (the cleaner's Clean up, while there is something to clean; Matt, 2026-11-20: "also the clean
-          // button is still in the header we should remove that"). Dial-Up keeps them in its title bar.
+          // A plugin's (the cleaner's Clean up, while there is something to clean). Dial-Up keeps them in its title bar.
           if (!isBevelChrome(t))
             for (final a in quickActions)
               QuickRow(key: ValueKey('quick-${a.label}'), icon: a.icon, label: a.label, onPress: a.press),
@@ -1034,8 +1016,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           // In a browser too, words alone (it can't choose a picture yet), sent by the page's own fetch.
           if (!MacChrome.stripEnabled)
             QuickRow(key: const ValueKey('share-feedback'), icon: LucideMore.messageSquareWarning, label: 'Share feedback', onPress: () => FeedbackButton.open(context)),
-          // An unreviewed pack's rows look like any other's, so the list says while one runs (Matt, 2026-11-20: "a
-          // developer setting for users to be able to manually upload plugins for development testing").
+          // An unreviewed pack's rows look like any other's, so the list says while one runs.
           if (_devPluginOn())
             QuickRow(key: const ValueKey('dev-plugins-on'), icon: Lucide.flaskConical, label: 'A plugin in development is on · Settings › Developer', onPress: () => _shell?.settings('developer', 'Plugins in development')),
         ]),
@@ -1096,8 +1077,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       extra: [
       for (final n in services) (id: inboxTab(n), icon: Lucide.messageSquare, label: n.name, count: 0),
       // Counted by how many circles have anyone in voice now, and the invites not yet answered or put off. Not under
-      // the rail, which shows the circles itself (Matt, 2026-11-20: "remove the circles icon from the segmented toggle
-      // on the messages view since circles are now shown in the sidebar"); their invites are then atop Messages.
+      // the rail, which shows the circles itself; their invites are then atop Messages.
       if (!AppShell.railOf(context)) (id: circlesTab, icon: Lucide.circleDot, label: 'Circles', count: Circles.instance.all.where((c) => Circles.instance.liveSpaces(c).isNotEmpty).length + Circles.instance.invites.where((i) => !i.later).length + Circles.instance.blends.offers.where((o) => !o.later).length),
     ]);
     final kinds = _plugins.kinds;
@@ -1159,13 +1139,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     return check == null ? Builder(builder: build) : ListenableBuilder(listenable: check, builder: (context, _) => build(context));
   }
 
-  /// The filter's menu (Matt, 2026-11-14: "a filter dropdown where showing spam, political messages, and debt
-  /// collectors are filtered out by default"; then "Remove the show only toggle and just habe all at the top and each
-  /// of these filters get ticked on or off With the icons"): All at the top, and under it each kind of text with its
+  /// The filter's menu: All at the top, and under it each kind of text with its
   /// icon, how many there are, and a tick while it is shown in Messages. A press ticks or unticks it; All ticks every
   /// kind, or, with all ticked, unticks them. Last, while the Human check holds any chats, a line for them that opens
-  /// their page, where a row over Messages said so (Matt, 2026-12-10: "hide the \"n held for a human check\" banner
-  /// move it as a filtered item"). Where no plugin has a kind, that line alone.
+  /// their page, where a row over Messages said so. Where no plugin has a kind, that line alone.
   List<Widget> _filterRows(List<PluginSection> kinds) {
     final app = AppState.of(context);
     final t = context.tokens;
@@ -1210,8 +1187,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         child: row('All', 0, true),
       ),
       const GlacierMenuSeparator(),
-      // Everything no kind has: personal texts above all (Matt, 2026-11-14: "when only selecting political messages I
-      // still see personal messages").
+      // Everything no kind has: personal texts above all.
       GlacierMenuItem(
         icon: const AppIcon(LucideMore.messageCircle, size: 16),
         shortcut: tick(others),
@@ -1282,9 +1258,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     );
   }
 
-  /// Every unread chat of Signal's, Telegram's and the rest that [section] holds, whether or not it is drawn yet (Matt,
-  /// 2026-11-16: "I still can't mark telegram and signal messages as read with the read all even though they're marked
-  /// as unread"): it once took only the rows the list had drawn, which left out a chat older than the oldest text
+  /// Every unread chat of Signal's, Telegram's and the rest that [section] holds, whether or not it is drawn yet: it
+  /// once took only the rows the list had drawn, which left out a chat older than the oldest text
   /// read so far, one a filter hid, and every chat where the tab was a network's own. Messages is all of them.
   /// The spaces with unread messages that [section] holds: the main list's.
   List<VoiceChannel> _unreadSpaces(String? section) =>
@@ -1315,7 +1290,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     ];
   }
 
-  /// A tab's menu (Matt, 2026-11-14: "add a right click menu for the codes and messages tabs"): a press with the
+  /// A tab's menu: a press with the
   /// other button on it, or a long press where there is no other button.
   void _tabMenu(String? section) {
     if (section == circlesTab) return;
@@ -1331,7 +1306,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final unread = all.where((c) => c.unread).length + _unreadChats(section).length + _unreadSpaces(section).length;
     final name = _plugins.tabName(section);
     // The plugin a tab is from, so a puzzling new tab leads back to it: its page in Settings › Plugins, its settings,
-    // Report and Remove (Matt, 2026-11-20; Plugins since 2026-12-04).
+    // Report and Remove (Plugins since 2026-12-04).
     final from = section == null ? null : _plugins.registry.sections(AppStore(AppState.of(context))).where((s) => s.id == section).firstOrNull?.plugin;
     showChoices(context, title: '$name · ${unread == 0 ? 'nothing unread' : '$unread unread'}', choices: [
       Choice('Mark all as read', Lucide.checkCheck, () => _markAllRead(section)),
@@ -1627,8 +1602,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _drawn = const [];
     // What the list holds: conversations, the voice channels in their tab, or a network's chats in its.
     final List<Object> rows = inbox != null
-        // A network's own tab leaves out what the filters hide from Messages, as Messages does (Matt, 2026-11-16: "Fix
-        // the filtering a bit more this message got through"); a search finds it.
+        // A network's own tab leaves out what the filters hide from Messages, as Messages does; a search finds it.
         ? [
             for (final c in inbox.state == InboxState.ready ? inbox.chats : const <InboxChat>[])
               // Held by the Human check (lib/inbox/human_check.dart, GMFB-23): on its page, from the filter's menu, not here.
@@ -1668,8 +1642,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final gutter = t.space(4);
     // Texts from people who use RCS may still be going to the app this one replaced: said until it is dismissed.
     final notice = !widget.archived && _query.isEmpty && !_selecting && _section == null && _arriving.rcsLikely && !_beside && app.flag('rcs_notice');
-    // An account with neither its recovery words backed up nor a password (lib/ui/secure_reminder.dart; Matt,
-    // 2026-12-12: "we can just ask them to back it up every 15 days or set a password"): reminded here when it is due.
+    // An account with neither its recovery words backed up nor a password (lib/ui/secure_reminder.dart): reminded
+    // here when it is due.
     final wordsDue = !widget.archived && _query.isEmpty && !_selecting && _section == null && secureReminderDue(app);
     // The conversations another device handed over were cut short (Friends.historyKind's `e: 2`): said once, here.
     final partDue = !widget.archived && _query.isEmpty && !_selecting && _section == null && app.flag('history_partial', fallback: false);
@@ -1678,8 +1652,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // Noted for when it gives way (_back): one opened into an empty pane closes nothing, so nothing else says it.
     if (open != null) _openWas = open;
     final beside = AppShell.wideOf(context) ? open : null;
-    // A Signal or Telegram chat open beside the list is marked as a conversation of texts is (Matt, 2026-11-17:
-    // "clicking on a telegram or signal chat does not highlight it as selected in the sidebar").
+    // A Signal or Telegram chat open beside the list is marked as a conversation of texts is.
     final besideChat = AppShell.wideOf(context) ? AppShell.showingOf(context) : null;
     final status = AppShell.statusOf(context);
     final framed = _shell != null;
@@ -1701,9 +1674,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         });
       }
     }
-    // Mark all read, Share feedback and the tabs' toggle scroll away with the list, the search staying (Matt, 2026-11-20:
-    // "scroll the share feedback mark all as read and the segmented toggle when scrolling down"): the list's first row.
-    // Dial-Up's list is a well sunk into the window, so there they stay over it.
+    // Mark all read, Share feedback and the tabs' toggle scroll away with the list, the search staying: the list's
+    // first row. Dial-Up's list is a well sunk into the window, so there they stay over it.
     final showLive = _query.isEmpty && (_section == null || _section == circlesTab);
     final lead = widget.archived || _selecting
         ? null
@@ -1717,7 +1689,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
     Widget body;
     // The way to the archive, a row at the foot of Messages: alone (a test of this screen), and in the frame beside the
-    // rail, which has no Archive ring (Matt, 2026-12-04: "remove archived from the navigation rail"). Under the pills the
+    // rail, which has no Archive ring. Under the pills the
     // way is their Archive ring, with its number and its menu. Under an empty list too: archiving the last conversation
     // must not lose the way back to it.
     final archivedTail = (!framed || railed) && !widget.archived && archivedCount > 0 && _query.isEmpty && !_selecting && _section == null;
@@ -1839,8 +1811,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         ),
       ]);
     } else if (rows.isEmpty && _section == CodesPlugin.section && _query.isEmpty) {
-      // Its tab is there before any code is (Matt, 2026-11-19: "always show the codes tab even if we don't have any
-      // codes yet"), so it says what will be here.
+      // Its tab is there before any code is, so it says what will be here.
       body = _withLead(lead, EdgeInsets.fromLTRB(gutter, t.space(10), gutter, 0), [
         SettingsEmpty(
           icon: AppIcon(Lucide.keyRound, size: 28, color: t.color('app-ink-3')),
@@ -1852,8 +1823,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       final rcs = _query.isEmpty && !widget.archived && _arriving.rcsLikely;
       body = _withLead(lead, EdgeInsets.fromLTRB(gutter, t.space(10), gutter, 0), [
         SettingsEmpty(
-          // The app's own mark, as it is on the home screen (Matt, 2026-11-14: "I also want the ghost image used
-          // when there are no messages to use the logo"), where a drawn outline of a ghost stood.
+          // The app's own mark, as it is on the home screen, where a drawn outline of a ghost stood.
           icon: const GhostLogo(),
           title: _query.isNotEmpty ? (more ? 'Nothing found yet' : 'Nothing found') : (widget.archived ? 'Nothing archived' : 'No conversations yet'),
           body: Text(_query.isNotEmpty
@@ -1865,7 +1835,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                       // Texts passed by (lib/first_start.dart): the list is friends' chats alone until they are turned on.
                       : Sms.textsOff && !Sms.remote && !Sms.standalone
                           ? 'Your texts are off, so chats with friends on Uplink show here. Turn texts on to see your texts too.'
-                          // Beside the rail New is its plus, under the circles (Matt, 2026-12-10), and below the list
+                          // Beside the rail New is its plus, under the circles, and below the list
                           // is the Archived row, not the pill.
                           : railed
                           ? 'Start one with New, the plus under the circles in the rail.'
@@ -1908,8 +1878,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             final why = _section == SpamPlugin.section ? scamOf(chat) : null;
             final spamHost = why == null ? null : _spamHost;
             final pinned = network.isPinned(chat);
-            // Slid as a conversation of texts is (Matt, 2026-11-15: "Don't use a press and hold menu on telegram chats
-            // use the same slide solution normal messages use"): left archives, further deletes (asked first), right
+            // Slid as a conversation of texts is: left archives, further deletes (asked first), right
             // pins, each on the network itself where it can.
             return SwipeActions(
               key: ValueKey('swipe-inbox-${chat.network}-${chat.id}'),
@@ -1935,8 +1904,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                         openInboxChat(context, network, chat);
                       },
                       // A mouse can't slide the row as a finger does: its other button has what the slides do, and
-                      // the chat's own menu besides. A finger's hold still opens the chat (Matt, 2026-11-15: "Don't
-                      // use a press and hold menu on telegram chats"; 2026-11-29: "Yes, right-click only").
+                      // the chat's own menu besides. A finger's hold still opens the chat.
                       onMenu: () => showChoices(context, title: chat.title, choices: [
                         Choice('Open', LucideMore.messageCircle, () {
                           _readHere(chat);
@@ -1974,7 +1942,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             final v = rows[at] as VoiceChannel;
             final archived = Voice.instance.archived(v);
             if (!archived) ChatMapWarmup.instance.spaceInView(v.room);
-            // Slid as a conversation is (Matt, 2026-11-17: "can be swiped to leave a space or delete / archive"): left
+            // Slid as a conversation is: left
             // archives, further deletes (asked first), right leaves (asked first).
             return SwipeActions(
               key: ValueKey('swipe-space-${v.room}'),
@@ -1988,8 +1956,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               onPin: () => confirmLeaveHangout(context, v),
               card: card,
               // Selected only while the pane beside the list shows it: a space opened before and left for another chat
-              // stays Voice's viewing one, and was drawn as open with that chat beside it (Matt, 2026-11-17: "the only
-              // ghosts chat is always highlighted even when it's not active in the front").
+              // stays Voice's viewing one, and was drawn as open with that chat beside it.
               child: _spaceRow(v, selected: besideChat == 'voice' && (Voice.instance.viewing ?? Voice.instance.session?.channel)?.seed == v.seed),
             );
           }
@@ -2057,8 +2024,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     }
 
     // The header's buttons: a plugin's (the cleaner), and Mark all read while anything is unread. With neither, and
-    // nothing else there, the page has no bar (Matt, 2026-11-19: "if there is no mark as read or cleaner icons rendered
-    // at the top remove the extra space above the searchbar too").
+    // nothing else there, the page has no bar.
     // A plugin's buttons (the cleaner's Clean up) are rows under the search now (_quickRows), but in Dial-Up's title bar.
     // A history handover can finish while the user is reading the list.
     // Keep the first visible conversation anchored when the notice arrives.
@@ -2083,16 +2049,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       noBar: !graphite && !dialup && !widget.archived && !_selecting && framed && headerButtons.isEmpty,
       title: widget.archived ? 'Archived' : (dialup ? 'Chat List' : scope),
       back: widget.archived && !_selecting,
-      // A newer version waiting: above the title and the search (Matt, 2026-11-14: "move the update banner on desktop
-      // and mobile to show at the top of the sidebar above where it says messages and has the search bar").
+      // A newer version waiting: above the title and the search.
       // Never in the App Store build (lib/store_build.dart), which the App Store updates.
       // Nor on a computer, whose window says it across its top.
       top: widget.archived || StoreBuild.on || UpdateUnder.of(context) ? null : const UpdateCard(),
       // While several are being chosen the bar counts them, and holds what can be done with them. Dial-Up's bar draws
       // its own words, so there the count is the title and the way out its first button.
       subtitle: dialup && _selecting ? '${_selected.length} selected' : null,
-      // No "Messages" over the list (Matt, 2026-11-17: "Remove the word messages from the top of the page its
-      // redundant"): the row keeps its buttons. The archive keeps its name, and Dial-Up its title bar's.
+      // No "Messages" over the list: the row keeps its buttons. The archive keeps its name, and Dial-Up its title bar's.
       titleWidget: !_selecting
           ? (widget.archived || dialup ? null : graphite
               ? Text(scope.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textAt(t.lenOf('1.25rem'), weight: 'bold', tracking: -0.65, color: t.color('app-ink')))
@@ -2117,7 +2081,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             IconTap(icon: Lucide.squarePen, label: 'New message', size: 20, box: 34, color: t.color('app-ink-2'), onPressed: _compose),
           ],
           // Shown alone, with no frame and so no pill: the two it would hold.
-          // The same plain plus as the pill's, that says New (Matt, 2026-11-17).
+          // The same plain plus as the pill's, that says New.
           if (!framed) IconTap(icon: Lucide.plus, label: 'New', onPressed: _compose),
           if (!framed) IconTap(icon: Lucide.settings, label: 'Settings', onPressed: _settings),
         ],
@@ -2176,20 +2140,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                   if (graphite || widget.archived || MacChrome.stripEnabled || StoreBuild.on) return search;
                   // Share feedback is a row under the search now (_quickRows).
                   // Share feedback beside the search, at the top of the list on a phone and beside a pane, there
-                  // whether or not the page has a bar over it (Matt, 2026-11-19: "add a "share feedback" button
-                  // hovering in the topbar of the app"; the bar goes when it has nothing in it: "remove the extra space
-                  // above the searchbar too").
+                  // whether or not the page has a bar over it.
                   return Row(children: [
                     Expanded(child: search),
-                    // Souls, with their flame, beside Share feedback (lib/ui/souls.dart; Matt, 2026-11-19: "display the
-                    // points in the top bar next to the feedback button with a flame icon next to them").
+                    // Souls, with their flame, beside Share feedback (lib/ui/souls.dart).
                     Padding(padding: EdgeInsetsDirectional.only(start: t.space(2)), child: const SoulsChip()),
                   ]);
                 }),
               ),
               // Mark all read and Share feedback, as a list of rows with their marks under the search, as Discord lists
-              // its places (Matt, 2026-11-20: "layout the mark all read and the share feedback buttons to a icon list
-              // like shown in the screenshot under the searchbar").
+              // its places.
               // In the list's first row (lead above), but in Dial-Up's window, where they stay.
               if (dialup && !widget.archived && !_selecting) _quickRows(t, unreadHere),
               // What the frame keeps under the search: on a computer, how the phone is connected.
@@ -2451,8 +2411,7 @@ class ConversationRow extends StatelessWidget {
   final NotesDoc? notes;
 
   /// Notes' row draws the note itself, a few lines of it as Markdown, as Ghost.md's note card does (its NotePeek:
-  /// MarkdownView in packages/uplink_notes; Matt, 2026-12-09: "show a markdown preview on the notes pill, it can be a
-  /// bit larger like the ghost notes preview"). Null for any other row, and for Notes while the note isn't kept here
+  /// MarkdownView in packages/uplink_notes). Null for any other row, and for Notes while the note isn't kept here
   /// (a computer that follows its phone), which still shows its last words.
   NotesDoc? get _note {
     final c = conversation;
@@ -2493,7 +2452,7 @@ class ConversationRow extends StatelessWidget {
   final VoidCallback onLongPress;
 
   /// A mouse's other button, where it is not the long press: a network's chat, which a finger slides and does not
-  /// hold (Matt, 2026-11-15), has a menu for a mouse alone (2026-11-29).
+  /// hold, has a menu for a mouse alone (2026-11-29).
   final VoidCallback? onSecondary;
 
   /// Several conversations are being chosen: the face gives way to a tick, and a tap chooses.
@@ -2514,16 +2473,13 @@ class ConversationRow extends StatelessWidget {
         onPressed: onPress,
         semanticLabel: selecting ? '${c.title}, ${selected ? 'selected' : 'not selected'}' : null,
         // Each conversation is a card, and the one chosen (the one open on a computer, the ones ticked on a phone)
-        // wears a line round it in the page's ink, white on the dark page (Matt, 2026-11-14: "I don't like the style
-        // of selected messages having the light blue background, instead make each in cards so the card can have a
-        // 2px white outline for selected chats with rounded borders"). The line's room is always kept, so choosing
+        // wears a line round it in the page's ink, white on the dark page. The line's room is always kept, so choosing
         // one moves nothing.
         //
         // Uplink's own look rules its rows instead (`--app-rows: rule`, ink.css; Matt, 2026-12-03, choosing the
         // Graphite look): flat on the list's tone, the chosen row a solid fill, one under
         // the pointer a fainter fill. That fill is a card with soft corners, a hair in from the list's sides, and no
-        // line between the rows (Matt, 2026-12-04: "make the hover selections in the sidebar cards with minimal
-        // margin instead of full width cards also remove the dividing lines between each conversation"); a row is
+        // line between the rows; a row is
         // as tall as it was, its words where they were.
         builder: (context, state) {
           final ruled = t.raw('app-rows')?.trim() == 'rule';
@@ -2822,9 +2778,8 @@ class QuickRow extends StatelessWidget {
               SizedBox(width: t.space(3)),
               Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color(state.hovered && on ? 'app-ink' : 'app-ink-2')))),
               if (count > 0)
-                // A small circle, a short pill for 10 and up (Matt, 2026-11-20: "make the mark all read pill a small circle
-                // it's tall and ugly right now"): its height is its own, where centring its number had stretched it to
-                // the row's.
+                // A small circle, a short pill for 10 and up: its height is its own, where centring its number had
+                // stretched it to the row's.
                 Container(
                   key: const ValueKey('quick-row-count'),
                   height: 20,

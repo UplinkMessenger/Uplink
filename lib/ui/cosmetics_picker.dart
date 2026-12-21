@@ -3,10 +3,8 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../me/cosmetics.dart';
 import '../me/me.dart';
 import '../sms.dart' show Sms;
@@ -14,10 +12,10 @@ import '../voice/channels.dart';
 import 'common.dart';
 import 'circles/circle_picture.dart' show pickBannerPicture;
 import 'cosmetics_ui.dart';
-import 'name_tags.dart' show NameTag;
+import 'name_tags/name_tags.dart' show NameTag;
 import 'profile_card.dart' show ProfileFace;
 import 'shell.dart' show AppShell, ShellAside;
-import 'shop_page.dart';
+import 'shop/shop_page.dart';
 import 'souls.dart' show SoulFlame, soulsCount;
 import 'thread_aside.dart' show ThreadPlace, threadPlaceOf;
 import '../l10n/words.dart';
@@ -282,8 +280,7 @@ class LookHost extends InheritedWidget {
   bool updateShouldNotify(LookHost old) => old.at != at;
 }
 
-/// Your look, changed beside your profile (Matt, 2026-12-02: "update the profile page editing to include an aside to
-/// change things like the frames and nameplates and other profile decorations without having to go to the store"): in
+/// Your look, changed beside your profile: in
 /// the aside at the window's end, where a thread opens, every kind a profile wears with the pieces that are yours,
 /// None first, each worn with one press while the profile beside it shows the change. Pieces not yours yet stay in
 /// the shop, a row at the end going there where there are any.
@@ -518,7 +515,7 @@ class _FramedCard extends StatelessWidget {
   }
 }
 
-/// The piece worn, where it levels up or is chosen about (the Galaxy nameplate; Matt, 2026-12-02): the level it is at
+/// The piece worn, where it levels up or is chosen about (the Galaxy nameplate): the level it is at
 /// and Level up with the next one's price and what it adds, then each of its choices (the wings, the frame) as chips,
 /// a choice shown from the level it first shows on the piece. A change is worn at once.
 class LevelPanel extends StatelessWidget {

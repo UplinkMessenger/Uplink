@@ -1,5 +1,4 @@
-/// Notes (Matt, 2026-12-08: "make the notes screen more than just a chat ... the notes page becomes a single editable
-/// markdown note"): one note, written as Markdown in Ghost.md's editor (packages/uplink_notes), the same on every device
+/// Notes: one note, written as Markdown in Ghost.md's editor (packages/uplink_notes), the same on every device
 /// of the account. It was Notes to self, a conversation with yourself (lib/notes_to_self.dart); what was written there
 /// is folded into the note the first time it is opened ([NotesDoc.fold]), and the conversation is kept as it was.
 ///

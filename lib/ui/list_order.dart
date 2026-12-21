@@ -2,19 +2,18 @@
 /// another network's chat, a space.
 ///
 /// **One order, made in one place.** Pinned ones first. Then, among the pinned and among the rest alike, what is
-/// brought up before what is not, and the newest message first throughout (Matt, 2026-11-24: "sort unread messages at
-/// the top in the app, new messages should come first (before unreads)"). A row is brought up while something in it is
+/// brought up before what is not, and the newest message first throughout. A row is brought up while something in it is
 /// unread and it is not muted.
 ///
-/// **Reading a conversation here does not move it** (Matt, 2026-11-26: "clicking a message to read it shoots it down
-/// the list if it's old which is un desirable"). An old unread conversation stands near the top; read, it used to fall
+/// **Reading a conversation here does not move it**. An old unread conversation stands near the top; read, it used to
+/// fall
 /// to where its date puts it, far down, as it was pressed: the row under the finger went, and every row under it moved
 /// up one. Now a row that was up and is read **by something done to it in this list** (pressed open, Mark as read,
 /// Mark all read: [ListHold.readHere]) is held where it is. Nothing moves but for a message that comes or goes, which
 /// takes its conversation to the top as it does everywhere.
 ///
-/// **What was read anywhere else goes straight to its place** (Matt, 2026-12-02: "on some devices read messages that
-/// were sent days ago remain on the top"). Every row that went from unread to read used to be held, whoever read it,
+/// **What was read anywhere else goes straight to its place**. Every row that went from unread to read used to be
+/// held, whoever read it,
 /// for as long as the app was in front: a conversation read on the phone was held at the top of a computer's list, and
 /// a Mac left in front with its screen locked is in front for days. Only a hand in this list holds a row now.
 ///
@@ -90,8 +89,7 @@ class ListHold {
 
   /// Rows that took a message while others were held, not brought up by it (the conversation open beside the list,
   /// one's own message sent): up with the held ones, by their dates, until the hold ends. Else a held row read an hour
-  /// ago stood over a conversation that had just taken a new message (Matt, 2026-12-07: "new messages from users in
-  /// uplink are not getting sorted above old messages from other platforms").
+  /// ago stood over a conversation that had just taken a new message.
   final Set<String> _risen = {};
 
   /// When the list was last touched.

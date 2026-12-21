@@ -10,9 +10,7 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
 import 'support/list_harness.dart';
 
-/// Home, at the rail's head, scrolls with the circles under it, where it had stood still above them (Matt,
-/// 2026-12-10: "Scroll the uplink home button in the navigation rail with the rest of the items in the navigation
-/// rail").
+/// Home, at the rail's head, scrolls with the circles under it, where it had stood still above them.
 Circle _circle(int n) => Circle(
   seed: '$n'.padLeft(2, '0') * 32,
   owner: '',

@@ -2,8 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
 
-/// Choosing a video's sound and its subtitles, where the file carries more than one (Matt, 2026-11-18: "on the video
-/// player add support for switching audio and subtitles for files that support dual languages"). What a video offers
+/// Choosing a video's sound and its subtitles, where the file carries more than one. What a video offers
 /// is said here the same way whichever engine plays it (lib/ui/video_engine.dart); the player's own panel
 /// (lib/ui/video_screen.dart) lists it, and [TrackMemory] keeps the languages last chosen for the next file.
 enum TrackKind { audio, subtitle }

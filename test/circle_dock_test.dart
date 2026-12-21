@@ -34,8 +34,7 @@ import 'package:glacier/glacier.dart' show GlacierContext;
 
 import 'support/list_harness.dart';
 
-/// The dock inside a circle (Matt, 2026-11-17: "add a 'home' button on the dock while on the space and transform all
-/// the icons inside the dock to be related to the circle instead of the whole app"), its members in a drawer with Add
+/// The dock inside a circle, its members in a drawer with Add
 /// people at its top ("the member list should show up as a drawer like the add user, it should include a button to
 /// switch to add user at the top"), and the room under the composer matching the room under the dock ("the space below
 /// the navbar and the space below the composer input should be the same").
@@ -105,7 +104,7 @@ void main() {
     await settle(tester);
     expect(find.byType(SettingsScreen), findsOneWidget, reason: 'the app\'s own Settings');
     expect(find.byType(CircleSettingsPage), findsNothing);
-    // Its back arrow (Matt, 2026-11-18: "add a back arrow to the settings page") takes it away, back to the circle.
+    // Its back arrow takes it away, back to the circle.
     await tester.tap(find.descendant(of: find.byType(SettingsScreen), matching: find.byWidgetPredicate((w) => w is IconTap && w.label == 'Back')).first);
     await settle(tester);
     expect(find.byType(SettingsScreen), findsNothing);
@@ -119,7 +118,7 @@ void main() {
     expect(find.text('About this circle'), findsNothing);
     await tester.tap(find.text('Circle settings'));
     await settle(tester);
-    // Over the whole window, its sidebar beside the section (Matt, 2026-11-17: "a full screen sidebar and main page").
+    // Over the whole window, its sidebar beside the section.
     expect(find.byType(CircleSettingsPage), findsOneWidget);
     expect(find.byKey(const ValueKey('circle-settings-sidebar')), findsOneWidget);
     expect(tester.getRect(find.byType(CircleSettingsPage)).width, 900, reason: 'the whole window, not the pane');
@@ -134,8 +133,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // Matt, 2026-11-17: "replace the circle icon with the home page, hide the settings cog that's outside of the navbar
-  // remove the users icon from the header as well find some other icon to fill the missing space".
   testWidgets('the header holds only Add people, and the dock leads with Home, Invite in the face\'s room', (tester) async {
     Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
@@ -200,10 +197,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // Matt, 2026-11-29: "make sure the users list opens in an aside instead of a modal drawer". A Galaxy Z Fold 8 opened
+  // A Galaxy Z Fold 8 opened
   // out (2448 by 1848 at 420 dpi: 933 by 704) has the list and the chat side by side but no room for the members as a
-  // third column (Matt, 2026-12-07: "on the galaxy fold 8 the members list shouldn't show when unfolded it's still too
-  // narrow of a screen for three panels"): they are behind the members button and open over the page, as on a phone.
+  // third column: they are behind the members button and open over the page, as on a phone.
   for (final (name, size, shot) in [
     ('a phone', const Size(412, 892), 'phone'),
     ('a Galaxy Z Fold 8 opened out, on its side', const Size(933, 704), 'fold'),
@@ -284,7 +280,6 @@ void main() {
     });
   }
 
-  // Matt, 2026-12-04: "allow resizing the members list aside like the sidebar".
   testWidgets('the line between the chat and the members is dragged to make them wider or narrower, kept, and put back with a double tap', (tester) async {
     Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
@@ -583,8 +578,7 @@ void main() {
     expect(find.text('Invite people'), findsNothing);
   });
 
-  // Matt, 2026-11-17: "the space below the navbar and the space below the composer input should be the same increase
-  // the space below the composer bar just a bit". Measured from the screen's foot: the dock's lowest edge over the
+  // Measured from the screen's foot: the dock's lowest edge over the
   // list on a phone, and the composer's box in a conversation, with the bar a phone keeps at its foot.
   testWidgets('the composer stands as far above the screen\'s foot as the dock does', (tester) async {
     final sheet = await loadSheet(tester);

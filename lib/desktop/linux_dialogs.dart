@@ -1,4 +1,4 @@
-/// Choosing files on Linux (Matt, 2026-11-20: "add support on the website for linux based systems and downloads"):
+/// Choosing files on Linux:
 /// there is no panel of the app's own there, so the desktop's standard chooser is asked for, GNOME's zenity or KDE's
 /// kdialog, whichever is installed. None installed: nothing is chosen, as when a panel is put away.
 library;

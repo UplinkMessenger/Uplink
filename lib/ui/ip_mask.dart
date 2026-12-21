@@ -1,6 +1,4 @@
-/// Masking this device's network address from everyone, friends too (Matt, 2026-12-04: "is there a way to add a mask
-/// users can turn on to mask their IP even to friends through the relay like a vpn of sorts that runs on the relays";
-/// and of the Mac: "a bubble ... at the topbar that says "not masked" and users click it to turn on IP masking").
+/// Masking this device's network address from everyone, friends too.
 ///
 /// Masked ([Net.masked]), nothing of this device's goes to another person's device straight: every call, with friends
 /// too, is through the relay's TURN server alone (Net.callDirectWith, lib/voice/voice.dart's relay-only connections),
@@ -16,7 +14,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';

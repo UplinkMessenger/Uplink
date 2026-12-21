@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../account/account.dart';
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../l10n/words.dart';
 import 'common.dart';
 

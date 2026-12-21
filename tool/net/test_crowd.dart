@@ -15,9 +15,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// A crowd of test accounts for a private circle made to be broken (Matt, 2026-12-09: "I'll create a new private circle
-/// called "Break Uplink" and we'll spam it with users and messages but it will be private to only these test users
-/// instead of the main alpha", then "Make this script be able to scale up to have thousands of users as well"). Each
+/// A crowd of test accounts for a private circle made to be broken. Each
 /// account is a real identity of its own with an ordinary person's name; they are test accounts, kept to that circle,
 /// never put in front of real testers as people. Run as the updates bot is (tool/net/updates_bot.dart):
 ///
@@ -41,9 +39,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 /// - cycle: a few at a time (AT_ONCE, default 5) of USERS accounts from FROM (default 500), taken in turn for SECONDS:
 ///   each signs in, comes into SPACE asking only for HISTORY minutes of what was said (as an app back after a while),
 ///   stays STAY seconds doing 4 to 6 things (a message, an answer to a recent one, a word in a thread going or a new
-///   one, an emoji), and leaves for the next (Matt, 2026-12-09: "join with just a few bots at a time have them talk
-///   reply whatever then login to a different bot and interact with messages reply in open threads etc and cycle
-///   through about 500 users over time"). It stops itself where signing in takes over 5 s, or 5 in a row fail.
+///   one, an emoji), and leaves for the next. It stops itself where signing in takes over 5 s, or 5 in a row fail.
 /// - list: who is kept, and who has joined.
 /// - FROM / TO (with join or chat): only the accounts numbered FROM to TO-1, to spread a big crowd over runs.
 ///

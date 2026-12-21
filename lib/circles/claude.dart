@@ -1,6 +1,4 @@
-/// Claude in a circle (Matt, 2026-12-01: "add the ability to add claude to a Circle so users in that circle (if they
-/// have permission) can mention @claude and then ask a question and claude will reply the admin of the server should be
-/// able to set the anthropic api key").
+/// Claude in a circle.
 ///
 /// **Whose key, and whose device.** A circle's spaces are sealed end to end, so the relay can't read a question, and
 /// can't answer one. Claude answers from one device instead: the device of an owner or admin who turned it on and gave
@@ -41,7 +39,7 @@ import 'dart:typed_data' show BytesBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../claude/assistant.dart';
 import '../claude/openai.dart';
 import '../me/me.dart';
@@ -197,7 +195,7 @@ class AssistantCircle {
 
   /// The answering device itself (`hd`): an id that device made for itself and keeps alone. An account is one
   /// identity on all its devices, so [hostOf] names the account, and both of Matt's Macs took it for themselves and
-  /// answered every question (Matt, 2026-12-01: "I did that and it still didn't work"). Null where the circle names
+  /// answered every question. Null where the circle names
   /// none (set up before it was said), where any device of the answering account answers, as before.
   String? deviceOf(Circle c) {
     final d = _of(c)['hd'];

@@ -6,7 +6,7 @@ import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/standalone/welcome.dart';
-import 'package:ghost_messaging/ui/orbit_scene.dart';
+import 'package:ghost_messaging/ui/orbit/orbit_scene.dart';
 import 'package:ghost_messaging/ui/secure_reminder.dart';
 import 'package:ghost_messaging/ui/account_screens.dart';
 import 'package:ghost_relay/accounts.dart';
@@ -420,8 +420,6 @@ void main() {
     await relaySaves(tester);
   });
 
-  // Matt, 2026-12-12: "hid the seed phrase step too it's confusing users we can just ask them to back it up every 15
-  // days or set a password".
   testWidgets('signing up: a username and the app opens, with no recovery words step; the reminder 15 days on', (tester) async {
     final h = await SpaceHarness.load(tester);
     final phone = Device(accounts, handles, hasFriends: true);

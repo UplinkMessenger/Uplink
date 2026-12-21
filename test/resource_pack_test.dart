@@ -1,16 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/art/pixel_icons.g.dart';
 import 'package:ghost_messaging/packs/resource_pack.dart';
 import 'package:image/image.dart' as img;
+import 'package:uplink_icons/pixel_icons.g.dart';
 
-/// Resource packs for the look Runestone (lib/packs/; Matt, 2026-11-27: "see how we can get the dark vanilla texture
-/// pack", then "let's try the duckscape theme instead and bring in the pixelated looks"). A pack is fetched to the
+/// Resource packs for the look Runestone (lib/packs/). A pack is fetched to the
 /// device from its hub and never part of the app, so every pack here is one made in the test: flat colours under the
 /// hub's own file names, served by a stand-in for the hub on this machine. Nothing is fetched from anywhere.
 void main() {

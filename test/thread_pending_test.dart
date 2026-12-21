@@ -8,8 +8,7 @@ import 'package:ghost_messaging/ui/thread.dart';
 
 import 'support/list_harness.dart';
 
-/// A text to someone nobody has texted yet, beside Google Messages (Matt, 2026-11-26: "I can't open a new text message
-/// conversation"; the phone said "Unable to find or allocate a thread ID"). Android lets only the default SMS app make
+/// A text to someone nobody has texted yet, beside Google Messages. Android lets only the default SMS app make
 /// a conversation, so the phone opens a stand-in (below zero, empty: android Store.threadFor), and the page gives its
 /// place to the real conversation the first text made.
 

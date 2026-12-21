@@ -7,8 +7,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uplink_voice/rtc.dart';
 import 'package:uplink_voice/voice_settings.dart';
 
-/// Matt, 2026-12-04: "When I listen to spotify while in a voice call on uplink on mac and windows it makes the audio
-/// quieter still it's also lower quality almost like it's sending over different channels". A Bluetooth headset plays
+/// A Bluetooth headset plays
 /// everything as a phone call while its microphone is open, and a Mac kept a call's microphone open while muted. Muted
 /// for RtcMedia.micLetGoAfter, a Bluetooth headset's microphone is let go of on a Mac until unmuted (WebRTC's Mac sound
 /// told to mute by starting again without it), never under push to talk, and not on Windows, whose WebRTC already

@@ -11,7 +11,7 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/conversations.dart' show ConversationsScreen;
-import 'package:ghost_messaging/ui/name_tags.dart' show NameTag;
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart' show NameTag;
 import 'package:ghost_messaging/ui/nav_bar.dart' show NavRing;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
@@ -26,10 +26,7 @@ import 'support/profile_art.dart';
 /// this screenshot but replace the notification bell with the settings button"; lib/ui/profile_bubble.dart's
 /// ProfilePanel, lib/ui/nav_rail.dart, lib/ui/shell.dart).
 ///
-/// Since 2026-12-11 that panel is an island (Matt: "I like the "from your face" version with the settings cog included
-/// to the right"; lib/ui/profile_island.dart): at rest your face, your name and Settings in one capsule, no wider than
-/// the three, in the room the panel had; the name on the nameplate you wear ("the nameplate should show when there is
-/// nothing else on the card"), plain where you wear none ("Show plain name"). What it grows to hold is
+/// Since 2026-12-11 that panel is an island, plain where you wear none ("Show plain name"). What it grows to hold is
 /// test/profile_island_test.dart's.
 Finder _key(String k) => find.byKey(ValueKey(k));
 
@@ -85,8 +82,7 @@ void main() {
     }
     // No circle's plus beside New's: New's plus starts a circle or joins one too.
     expect(_key('rail-add-circle'), findsNothing);
-    // Under the last circle, More and then New's plus, at the very bottom (Matt, 2026-12-10: "move the + button to
-    // the very bottom of the list of items in the navigation rail").
+    // Under the last circle, More and then New's plus, at the very bottom.
     final last = tester.getRect(_key('rail-circle-${_circle(9).seed}'));
     final plus = tester.getRect(_key('rail-new')), friends = tester.getRect(_key('rail-more'));
     expect(friends.top, greaterThan(last.bottom - 1));
@@ -113,7 +109,7 @@ void main() {
     expect(panel.right, lessThan(side.center.dx), reason: 'no wider than what is in it: the list\'s foot is clear');
     expect(panel.bottom, lessThan(side.bottom));
     // Your face inside it, a step in from its start, top and foot, with how you are shown on it; your name a step
-    // after it, plain where you wear no nameplate (Matt, 2026-12-11: "Show plain name"); Settings a step after that,
+    // after it, plain where you wear no nameplate; Settings a step after that,
     // in the island's round end ("with the settings cog included to the right").
     final face = tester.getRect(_key('profile-bubble-face')), name = tester.getRect(_key('island-name')), settings = tester.getRect(_key('rail-settings'));
     expect(face.left, greaterThan(panel.left + 2));
@@ -167,7 +163,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // Matt, 2026-12-11: "the nameplate should show when there is nothing else on the card". Where you wear one, your
+  // Where you wear one, your
   // name on it is between your face and Settings while the island holds nothing else; the island is as much wider.
   testWidgets('a nameplate worn: at rest your name is on it, between your face and Settings', (tester) async {
     NameTag.debugTime = 0;
@@ -223,7 +219,6 @@ void main() {
     expect(find.text('Search settings'), findsOneWidget);
   });
 
-  // Matt, 2026-12-10: "remove the hover effects profile and make the settings button a circle".
   testWidgets('the pointer on your face changes nothing, and Settings is round', (tester) async {
     await frame(tester);
     BoxDecoration? ringOf() => tester
@@ -265,9 +260,7 @@ void main() {
     expect(AppShell.pillRoom(scope), greaterThanOrEqualTo(tester.getSize(_key('profile-panel')).height));
   });
 
-  // What scrolls behind the panel fades out under it, in the rail's tone and the list's (Matt, 2026-12-10: "Add a
-  // gradient overlay beneath the profile banner at the bottom of the sidebar so that content behind it is faded behind
-  // it instead of the content being full brightness and blending in to the profile").
+  // What scrolls behind the panel fades out under it, in the rail's tone and the list's.
   testWidgets('under the panel the rail and the list fade out, each in its own tone', (tester) async {
     await frame(tester);
     final panel = tester.getRect(_key('profile-panel')), face = tester.getRect(_key('profile-bubble-face'));

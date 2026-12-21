@@ -527,7 +527,7 @@ signs it again.
 - After a change, a build from before **can't read** what newer builds post in the circle's room or its spaces'
   chat, can't be heard in them, and can't set up a call with newer builds. Once it updates, it asks and is given the key. Messages the relay kept (7 days, 300 per room) then open when
   it next joins the room.
-- Browser guests in a circle space (`site/join`) don't know about epochs, so after a change they can't read the
+- Browser guests in a circle space (`apps/website/public/join`) don't know about epochs, so after a change they can't read the
   space's chat.
 
 ## What is protected, and what is NOT

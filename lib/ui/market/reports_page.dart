@@ -1,4 +1,4 @@
-/// Reports of plugins (Matt, 2026-11-20: "I'd like to be able to verify them for the store through a review process"):
+/// Reports of plugins:
 /// what people reported, why, in their words, who (where they chose to say), when, and marking each one dealt with.
 library;
 
@@ -9,9 +9,7 @@ import 'package:glacier/glacier.dart';
 
 import '../boned.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_api.dart';
 import '../../market/market_models.dart';
 import '../../market/market_state.dart';

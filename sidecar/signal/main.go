@@ -119,8 +119,7 @@ type request struct {
 	Profile bool `json:"profile"`
 }
 
-// groupEdit is a change to a group the person asks for (Matt, 2026-11-16: "Add them to a drawer when pressing and
-// holding on the group name add support for all supported featues"): each field left out is left as it is.
+// groupEdit is a change to a group the person asks for: each field left out is left as it is.
 type groupEdit struct {
 	Title             *string  `json:"title"`
 	Description       *string  `json:"description"`
@@ -185,8 +184,8 @@ func main() {
 	}
 	_ = os.MkdirAll(dir, 0o700)
 	// signalmeow's and libsignal's log to standard error, for Uplink's developer log; never standard output. And to
-	// signal.log in the store's folder, so a stuck send can be traced on the device afterwards (Matt, 2026-11-16:
-	// "Sending signal messages get stuck on sending"): started afresh once it passes a megabyte.
+	// signal.log in the store's folder, so a stuck send can be traced on the device afterwards: started afresh once it
+	// passes a megabyte.
 	logFile := openLog("signal.log")
 	defer logFile.Close()
 	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, logFile)}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
@@ -686,8 +685,7 @@ func send(ctx context.Context, c *signalmeow.Client, to string, dm *signalpb.Dat
 	}
 	// Each send's own steps, from signalmeow's debug lines under this send's context (fetching keys, sealed sender
 	// refused and sent again, the server's answer, sender keys for a group), marked trace=true so the app's Developer
-	// log keeps them: which step a slow send waits on (Matt, 2026-11-16: "Sending signal messages get stuck on
-	// sending"). None of them carries the message's words.
+	// log keeps them: which step a slow send waits on. None of them carries the message's words.
 	authed, unauthed := socketsUp(c)
 	ctx = log.Level(zerolog.DebugLevel).With().Bool("trace", true).Logger().WithContext(ctx)
 	zerolog.Ctx(ctx).Info().Bool("authed_ws", authed).Bool("unauthed_ws", unauthed).Msg("send begins")
@@ -1009,9 +1007,8 @@ func contact(ctx context.Context, c *signalmeow.Client, r *types.Recipient) map[
 			}
 		}
 	}
-	// Their "about" line and its emoji, as their Signal profile has them: shown on the card a tapped @mention opens (Matt,
-	// 2026-11-19: "when using telegram and other outside apps we should proxy through any profile information their APIs
-	// make available"). Empty where they wrote none.
+	// Their "about" line and its emoji, as their Signal profile has them: shown on the card a tapped @mention opens.
+	// Empty where they wrote none.
 	return map[string]any{
 		"aci": r.ACI.String(), "name": recipientName(r), "number": r.E164, "avatar": nullable(avatar),
 		"about": strings.TrimSpace(r.Profile.About), "aboutEmoji": strings.TrimSpace(r.Profile.AboutEmoji),
@@ -1030,8 +1027,7 @@ func contacts(ctx context.Context, c *signalmeow.Client) ([]map[string]any, erro
 			continue
 		}
 		// Nothing naming them here (the phone's contact sync often has no name, and only a profile key): their
-		// Signal profile, fetched with that key (Matt, 2026-11-16: "signal messages are not being properly tied to a
-		// username or group name").
+		// Signal profile, fetched with that key.
 		if recipientName(r) == "" && r.Profile.Key != (libsignalgo.ProfileKey{}) {
 			if fetched, err := c.ContactByACI(ctx, r.ACI); err == nil && fetched != nil {
 				r = fetched
@@ -1042,8 +1038,8 @@ func contacts(ctx context.Context, c *signalmeow.Client) ([]map[string]any, erro
 	return list, nil
 }
 
-// block blocks [aci] on Signal itself, or unblocks them (Matt, 2026-11-17: "add the signal helper and do your
-// recommendation"): kept in this device's store at once, so the helper drops what they send from now on, and said to
+// block blocks [aci] on Signal itself, or unblocks them: kept in this device's store at once, so the helper drops
+// what they send from now on, and said to
 // the person's other devices as Signal Desktop says it, a message-request answer for that one person (BLOCK, or ACCEPT
 // to unblock), which the phone applies to its own list and Signal's synced settings. Not the whole blocked list
 // (SyncMessage.Blocked): the phone takes that list as complete and would unblock anyone this device does not know of.
@@ -1455,8 +1451,7 @@ func nonNil(ts []uint64) []uint64 {
 
 // chatEvent turns something said in a chat into the app's event: "edited", "reaction", "deleted" or "message".
 func chatEvent(c *signalmeow.Client, evt *events.ChatEvent) {
-	// An edit (Matt, 2026-11-17: "Add support for edited messages on telegram and signal and the ability to see the
-	// original message"): which message, by its first time, and its words now; the app keeps what it said before.
+	// An edit: which message, by its first time, and its words now; the app keeps what it said before.
 	if em, ok := evt.Event.(*signalpb.EditMessage); ok {
 		event("edited", map[string]any{
 			"chat": evt.Info.ChatID, "from": evt.Info.Sender.String(), "target_ts": em.GetTargetSentTimestamp(),
@@ -1473,7 +1468,7 @@ func chatEvent(c *signalmeow.Client, evt *events.ChatEvent) {
 	chat := evt.Info.ChatID
 	sender := evt.Info.Sender
 	// A group heard from for the first time this run: its name, members and picture told to the app, off the receive
-	// loop (Matt, 2026-11-16: "the group titles are not coming through"). The app asks for groups once, on linking,
+	// loop. The app asks for groups once, on linking,
 	// when the store has none yet: a group is known only from its first message, which carries its key.
 	if group {
 		// A change to the group by someone (its name, picture, people, timer): told again, as it now is.
@@ -1508,8 +1503,7 @@ func message(c *signalmeow.Client, chat string, group bool, sender uuid.UUID, dm
 			media = append(media, m)
 		}
 	}
-	// A sticker is marked as one, so the app draws it on its own with no bubble behind it (Matt, 2026-11-20:
-	// "stickers in telegram chat and others render inside chat bubbles instead of transparent backgrounds").
+	// A sticker is marked as one, so the app draws it on its own with no bubble behind it.
 	if st := dm.GetSticker(); st != nil && st.GetData() != nil {
 		if m := mediaOf(st.GetData()); m != nil {
 			m["sticker"] = true
@@ -1541,8 +1535,7 @@ func message(c *signalmeow.Client, chat string, group bool, sender uuid.UUID, dm
 	return m
 }
 
-// mentionsOf is each @mention in a message's words, as Signal sends them (Matt, 2026-11-19: "when clicking on a @mention
-// anywhere including signal and telegram chats show this profile popup"): the body holds U+FFFC where each person is
+// mentionsOf is each @mention in a message's words, as Signal sends them: the body holds U+FFFC where each person is
 // named, and a body range says where (start and length in UTF-16 units, as Signal counts) and whose ACI it is. Ranges
 // that are only styles (bold, a spoiler) are left out. Never null, so the app always finds a list.
 func mentionsOf(dm *signalpb.DataMessage) []map[string]any {

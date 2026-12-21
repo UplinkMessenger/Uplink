@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../art/plugin_icon.dart';
 
 /// Every icon Settings draws, by the name the web app imports it under from `@glacier/icons` (a proxy over
@@ -30,10 +29,10 @@ enum SettingsGlyph {
   sunMoon,
   terminal,
   userGroup,
-  // Meetings' row: the people in a meeting (Matt, 2026-10-24: "use a different icon for meetings"), where it was the
+  // Meetings' row: the people in a meeting, where it was the
   // ghost (GHST-110).
   users,
-  // Sounds' row (Matt, 2026-10-27: "build ... the sounds settings"): a speaker.
+  // Sounds' row: a speaker.
   volume,
   x,
 }

@@ -11,8 +11,6 @@ import '../../app_state.dart';
 import '../split_handle.dart';
 import '../window_chrome.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../call_layouts.dart';
@@ -27,18 +25,17 @@ import 'space_design.dart';
 
 /// A space's call, laid out as Telegram's group voice chat (the one way a space's call is drawn: space_design.dart):
 /// headed by the space's name and how many are in voice, video tiles two across above a list of people, and at the foot
-/// one big microphone button with two round buttons either side of it. Drawn in Uplink's own look, light or dark as the app is (Matt,
-/// 2026-11-16: "Change the telegram one to be our colors without the gradients and our voice effects make the chat
-/// window 33% of the screen"): flat paper and ink, hairlines, and the app's wobbly green ripples (RippleAvatar) round
+/// one big microphone button with two round buttons either side of it. Drawn in Uplink's own look, light or dark as
+/// the app is: flat paper and ink, hairlines, and the app's wobbly green ripples (RippleAvatar) round
 /// whoever talks and round the microphone while you are live. No gradients anywhere. Made the app's own in its words
-/// too (Matt, 2026-11-16: "make it ours and less like telegram"): talking, listening, muted; Mic on and Muted; the
+/// too: talking, listening, muted; Mic on and Muted; the
 /// app's RoleTag; no sheet grabber; corners and gaps from the app's tokens.
 ///
 /// On a phone the chat opens as a second sheet over the voice chat; on a computer it is docked beside it, a third of
 /// the window wide, open from the start.
 ///
-/// Its ground is black in every look, and what stands on it is drawn in the look's dark half (Matt, 2026-12-04: "keep
-/// the call controls the same but make the background black on it"; lib/ui/call_layouts.dart's CallGround); the chat
+/// Its ground is black in every look, and what stands on it is drawn in the look's dark half
+/// (lib/ui/call_layouts.dart's CallGround); the chat
 /// beside or over it stays in the app's own theme. How its people are laid out is chosen by one value (CallLayout):
 /// one of the layouts that fit a great many people by themselves (the one that picks for itself, where nobody chose),
 /// or the list below as it was.
@@ -97,9 +94,9 @@ class _TelegramCallState extends State<TelegramCall> {
     final t = context.tokens;
     final pad = media.padding;
     final top = BorderRadius.vertical(top: Radius.circular(t.radius('xl')));
-    // Typing, the message bar stands just above the keyboard (Matt, 2026-11-16: "the chatbar doesn't move up when in
-    // the chat section of a space"). The chat adds the screen's own foot to what it is given, so the keyboard's height
-    // less that foot puts the bar on the keyboard; without a keyboard, room for the foot as before.
+    // Typing, the message bar stands just above the keyboard. The chat adds the screen's own foot to what it is
+    // given, so the keyboard's height less that foot puts the bar on the keyboard; without a keyboard, room for the
+    // foot as before.
     final keyboard = media.viewInsets.bottom;
     final chatBottom = keyboard > 0 ? math.max(1.0, keyboard - pad.bottom) : pad.bottom;
     return Stack(children: [
@@ -284,7 +281,7 @@ class _VoicePanelState extends State<_VoicePanel> {
 }
 
 /// The space's name and how many are in voice ("Just you" alone); Minimise on the left; on the right the call's view
-/// button (Matt, 2026-12-04: "Add a view button") and the menu.
+/// button and the menu.
 class _Header extends StatelessWidget {
   const _Header({required this.call, required this.open, required this.onMenu});
   final SpaceCall call;
@@ -326,7 +323,7 @@ class _Header extends StatelessWidget {
           Positioned.fill(
             child: Row(children: [
               SizedBox(width: edge),
-              // A back arrow, as every page's way back is (Matt, 2026-11-17: "make the down chevron a back arrow as well"): it still
+              // A back arrow, as every page's way back is: it still
               // puts the call away to its banner. In a pane the call is the space's own page, with nothing to put it away to.
               if (call.onMinimize != null || !call.chatBelow) _IconButton(icon: Lucide.arrowLeft, label: 'Back', onPressed: call.onMinimize),
               const Spacer(),
@@ -715,7 +712,7 @@ class _PersonRow extends StatelessWidget {
                 child: ExcludeSemantics(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    // Their role's colour, and the owner's crown, instead of a tag (Matt, 2026-11-17).
+                    // Their role's colour, and the owner's crown, instead of a tag.
                     Flexible(child: Text(p.shown, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: ink))),
                     // A guest as the app's call list shows one: the word, quiet, after the name.
                     if (p.guest) ...[SizedBox(width: t.space(2)), Text('guest', maxLines: 1, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))],
@@ -765,7 +762,7 @@ class _VideoGrid extends StatelessWidget {
   /// The height the list leaves for the grid; its rows shrink to fit it, to no less than 84 each.
   final double room;
 
-  /// On a computer (GMFB-58): tiles shaped 4:3 (Matt, 2026-11-23) and as large as [room] and the width allow, as many across as makes
+  /// On a computer (GMFB-58): tiles shaped 4:3 and as large as [room] and the width allow, as many across as makes
   /// them largest, no row under 240 high (the list scrolls instead); the grid in the middle.
   final bool roomy;
 
@@ -934,15 +931,14 @@ class _Controls extends StatelessWidget {
           slot('video', _RoundButton(icon: SpaceWords.videoIcon(call), label: SpaceWords.video(call), on: call.video, device: 'videoinput', onPressed: call.videoLocked ? null : call.onVideo)),
           slot('deafen', _RoundButton(icon: SpaceWords.deafenIcon(call), label: SpaceWords.deafen(call), on: call.deafened, device: 'audiooutput', onPressed: call.onDeafen)),
           slot('mic', _MicButton(call: call)),
-          // Share screen beside Leave, where this device can share one (Matt, 2026-11-25: "replace the who hide chat
-          // button with a share screen button"); it was Chat, which put the chat under the call away.
+          // Share screen beside Leave, where this device can share one; it was Chat, which put the chat under the
+          // call away.
           if (call.onScreen != null) slot('screen', _RoundButton(icon: LucideMore.screenShare, label: call.screen ? 'Stop sharing' : 'Share screen', on: call.screen, onPressed: () => call.onScreen!(context))),
           slot('leave', leave),
         ]))),
       );
     }
-    // No rule above the controls: it stopped short of the page's edges (Matt, 2026-11-17: "the border at the bottom for the
-    // controls should span the full width of the page or remove the border completely").
+    // No rule above the controls: it stopped short of the page's edges.
     return Container(
       padding: EdgeInsetsDirectional.fromSTEB(8, 8, 8, bottom + 14),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1018,8 +1014,7 @@ class _MicButton extends StatelessWidget {
   const _MicButton({required this.call});
   final SpaceCall call;
 
-  /// Only a little bigger than the buttons beside it (50) (Matt, 2026-11-16: "make the mic on button only slightly
-  /// bigger than the other icons").
+  /// Only a little bigger than the buttons beside it (50).
   static const size = 60.0;
 
   /// The ripples are drawn round a hidden face of this size, so that the rings, which run from its edge out to 1.85

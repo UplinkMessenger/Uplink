@@ -1,7 +1,7 @@
 // FFmpeg's own HTTP reader (the one libmpv plays http addresses with, on the Mac and Windows) against the loopback
-// server of lib/files/file_stream.dart (Matt, 2026-11-18: "would it be possible to setup streaming and buffering of
-// the file?"): an MKV served as it comes down is probed, and played from the middle (a seek, by Range). Opt in, as it
-// needs ffmpeg on the machine: STREAM_FFMPEG=/path/to/clip.mkv flutter test test/files_stream_ffmpeg_test.dart
+// server of lib/files/file_stream.dart: an MKV served as it comes down is probed, and played from the middle (a seek,
+// by Range). Opt in, as it needs ffmpeg on the machine: STREAM_FFMPEG=/path/to/clip.mkv flutter test
+// test/files_stream_ffmpeg_test.dart
 import 'dart:io';
 import 'dart:typed_data';
 

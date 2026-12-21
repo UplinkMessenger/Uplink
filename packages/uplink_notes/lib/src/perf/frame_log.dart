@@ -1,7 +1,7 @@
 /// What the app's frames cost, kept by the stretch of use they were drawn in, in a build made to be measured
 /// (`--dart-define=GHOST_PERF=true`; lib/perf/perf_run.dart walks the app and reads this).
 ///
-/// Matt, 2026-10-10: "The flutter app is still significantly more laggy than the react native version". Lag is a
+/// Lag is a
 /// frame that took longer than the screen gives it, so this keeps every frame's two halves as the engine itself
 /// timed them (`FrameTiming`): the **build** (Dart on the UI thread: building widgets, layout, painting into layers)
 /// and the **raster** (the GPU's side: the layers drawn, every shader, blur and offscreen picture). Which half is

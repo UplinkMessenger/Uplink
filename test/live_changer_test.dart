@@ -116,8 +116,6 @@ void main() {
       }
     }
 
-    // Matt, 2026-11-21: "Add support (by default) for the voice changer to use on the fly voice changing the
-    // elevenlabs is very slow and not real time".
     test('on this device: the effect is switched on in the microphone engine, nothing is taken or sent, and it follows the choice', () async {
       way = CallVoiceWay.device;
       final live = make();

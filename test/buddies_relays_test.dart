@@ -61,8 +61,8 @@ void main() {
   });
 
   // A request goes in the clear, which nothing answers: add waited the switchboard's four seconds (CarrierTraits.ackWait)
-  // for an answer that never came, every time (found with the live suite, 2026-12-11; Matt: "start on … anything else
-  // you found"). What the relay itself said of it is what the app shows, and came before.
+  // for an answer that never came, every time (found with the live suite, 2026-12-11). What the relay itself said of
+  // it is what the app shows, and came before.
   test('add returns as soon as the relay has the request, and says as before whether it could be passed on', () async {
     final island = net.relay('island.test', mode: FedMode.off);
     final alex = await app('alex', a), maya = await app('maya', b), sam = await app('sam', a);

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/emoji_data.dart';
+import 'package:ghost_messaging/emoji/emoji_data.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/pictures.dart';
 import 'package:ghost_messaging/sms.dart' show Sms, SmsCalls;
@@ -19,8 +19,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'support/list_harness.dart' show pumpScreen;
 import 'support/space_call_harness.dart';
 
-/// Enter in a space's box, and people's pictures by their messages (Matt, 2026-11-19: "Pressing enter isn't sending
-/// messages on desktop in circles. also Profile pictures are not loading in circles spaces").
+/// Enter in a space's box, and people's pictures by their messages.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const _kevin = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 

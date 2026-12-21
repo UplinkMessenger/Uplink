@@ -1,5 +1,4 @@
-/// What someone is playing, beside their name (Matt, 2026-11-20: "what about game presence sensing like discord has?",
-/// then "THat sounds good, let's build").
+/// What someone is playing, beside their name.
 ///
 /// **Yours.** While the Game activity plugin is on (lib/plugins/game_activity.dart; off until added), a Mac or a
 /// Windows computer looks every half minute for a game among its running programs (lib/games/game_sense.dart). What

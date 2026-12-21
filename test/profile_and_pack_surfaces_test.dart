@@ -6,7 +6,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/packs/resource_pack.dart';
 import 'package:ghost_messaging/ui/me.dart';
-import 'package:ghost_messaging/ui/name_tags.dart';
+import 'package:ghost_messaging/ui/name_tags/name_tags.dart';
 import 'package:ghost_messaging/ui/profile.dart';
 import 'package:ghost_messaging/ui/resource_packs_ui.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_cards.dart';

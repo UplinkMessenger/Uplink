@@ -30,10 +30,8 @@ import 'support/wallet_harness.dart' show MemoryVault, testConfig;
 import 'support/direct_world.dart' show PlainCarrier;
 
 /// Making an Uplink account and signing in to it on other devices, end to end against the relay's own accounts and
-/// handles (relay/lib/accounts.dart, handles.dart) in this process (Matt, 2026-11-17: "We need to have a way to login to
-/// existing accounts. We might need to add password based authentication as well as SMS verification for verified
-/// numbers"; "i also want accounts to be generated based on ethereum type addresses with a recovery seed we can back
-/// up"). Each device has its own identity, secure storage and preferences, as an install does.
+/// handles (relay/lib/accounts.dart, handles.dart) in this process. Each device has its own identity, secure storage
+/// and preferences, as an install does.
 class FakeTexts implements TextCodes {
   final sent = <String, String>{};
   var n = 0;
@@ -321,7 +319,6 @@ void main() {
     expect((await phone.account.devices()).single.here, isTrue);
   });
 
-  // Matt, 2026-11-30: "the signup flow should literally just be asking them for their username".
   test('made at sign-up with no password typed: the words shown without one, a password set later, and that signs in elsewhere', () async {
     final phone = Device(accounts, handles, hasFriends: true);
     await phone.claim('maya');

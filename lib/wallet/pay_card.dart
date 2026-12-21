@@ -1,6 +1,6 @@
-/// What the Wallet plugin says in a conversation with a friend, as words (Matt, 2026-11-28: "the ability to send
-/// crypto between friends within the app"). A message between friends is words and nothing else, kept and copied to
-/// one's other devices as words (lib/friends/file_card.dart, lib/souls/souls_send.dart), so each of these is words
+/// What the Wallet plugin says in a conversation with a friend, as words. A message between friends is words and
+/// nothing else, kept and copied to one's other devices as words (lib/friends/file_card.dart,
+/// lib/souls/souls_send.dart), so each of these is words
 /// too: a first line anyone can read, in a build with no Wallet plugin or from before it, and a last line for the app.
 ///
 /// - [WalletAsk]: "What's your wallet address?" A friend with the plugin answers it with a press.

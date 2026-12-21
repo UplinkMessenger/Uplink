@@ -8,7 +8,7 @@ import 'manage.dart';
 import 'remote_relay.dart';
 
 /// The link that carries Settings › Host Relay's requests to a relay on another device (docs/CIRCLE_RELAYS.md, section
-/// 9; Matt, 2026-12-06: "setup my home server as a relay with it's 8tb drive"). Each request is the device's
+/// 9). Each request is the device's
 /// ([ManageRequest], signed by the app's own key, which the relay's managers.json names once paired), given to the
 /// official relay the relay dialled as `{"dir":"relay-manage","relay","m"}`, which passes it over the relay's link
 /// (relay/lib/manage_link.dart) and gives back its answer ([ManageAnswer], signed by the relay's key, checked here).

@@ -2,8 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../reactions.dart' show isEmojiRun;
 
-/// Reactions to messages in a space's or a circle's chat (Matt, 2026-11-20: "add reactions after done to spaces and
-/// circles"): who put which emoji on which message, as the room said it.
+/// Reactions to messages in a space's or a circle's chat: who put which emoji on which message, as the room said it.
 ///
 /// Each person's each emoji on a message is on or off, with when that was said, and the newest word wins (so a
 /// reaction taken off and put back on, said in any order or said again by the hub's kept packets, ends as it was last
@@ -11,8 +10,8 @@ import '../reactions.dart' show isEmojiRun;
 /// the relay takes reactions (relay/lib/hub.dart toRoomReaction) so that someone who may not post in a read-only space
 /// may still react; a device coming in is handed them with the history (`reacts`).
 ///
-/// Since 2026-12-11 each is signed by whoever said it (lib/voice/space_seals.dart; Matt: "start on the per-message
-/// author signatures"), its seal kept with it, so that any device can hand it on in a history answer and whoever gets it
+/// Since 2026-12-11 each is signed by whoever said it (lib/voice/space_seals.dart), its seal kept with it, so that
+/// any device can hand it on in a history answer and whoever gets it
 /// can tell it is theirs: in a map of its own beside the reactions (`rs`), since 0.13.61 reads each as `[on, at]` and
 /// nothing more.
 @immutable

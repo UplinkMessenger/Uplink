@@ -121,8 +121,8 @@ RelayHosting? makeRelayHost() {
   return RelayHost(handover: RelayHandover(folder: RelayHost.defaultFolder, side: RelaySide.app));
 }
 
-/// A relay hosted from the app (docs/OPEN_NETWORK.md, section 5; Matt, 2026-11-22: "i'd like everyone to be able to host
-/// a relay from their client"): the same hub satellite.im runs (relay/lib/hub.dart), in the app.
+/// A relay hosted from the app (docs/OPEN_NETWORK.md, section 5): the same hub satellite.im runs
+/// (relay/lib/hub.dart), in the app.
 ///
 /// - **Its own key and folder**, under the folder this copy of the app keeps everything in (`relay/`: on a computer
 ///   beside the app's store, on Android in the app's files): `relay-key.json` (its name to everyone), `homes.json`

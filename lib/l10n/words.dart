@@ -30,9 +30,9 @@ class Words extends ChangeNotifier {
 
   /// The languages there are, by their code, each named in itself.
   ///
-  /// The twenty most spoken (Matt, 2026-11-26: "Add translations for the 20 most popular languages"). Chinese is
-  /// Simplified (a device in Chinese of any kind is given it). Then eight more, two of them written right to left
-  /// (Matt, 2026-11-26: "Translate some RLT and LTR languages"): Hebrew, Persian, Italian, Dutch, Polish, Ukrainian,
+  /// The twenty most spoken. Chinese is
+  /// Simplified (a device in Chinese of any kind is given it). Then eight more, two of them written right to left:
+  /// Hebrew, Persian, Italian, Dutch, Polish, Ukrainian,
   /// Thai and Greek. Arabic, Urdu, Hebrew and Persian draw the whole app mirrored ([rightToLeft]).
   static const languages = {
     'en': 'English',

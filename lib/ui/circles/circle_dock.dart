@@ -1,5 +1,4 @@
-/// The dock while a circle is open (Matt, 2026-11-17: "add a 'home' button on the dock while on the space and
-/// transform all the icons inside the dock to be related to the circle instead of the whole app"): Home first, back
+/// The dock while a circle is open: Home first, back
 /// to the conversations with the circle closed, then the circle's own places. The frame (lib/ui/shell.dart) swaps
 /// these in for the app's own rings while a circle is in the list's place, on a phone and a computer alike, and
 /// answers them (AppShellState's circle dock). It wears the circle's face at its head and the circle's hue on the
@@ -8,7 +7,6 @@
 library;
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../nav_bar.dart';
 import '../special_badges.dart' show uplinkLogoIcon;
@@ -32,11 +30,10 @@ abstract final class CircleDock {
         const NavItem(id: home, icon: uplinkLogoIcon, label: 'Home', logo: true),
         const NavItem(id: spaces, icon: Lucide.layoutList, label: 'Spaces'),
         const NavItem(id: members, icon: Lucide.users, label: 'Members'),
-        // No Invite of its own: adding people is in the Members drawer (Matt, 2026-11-18: "remove the add user from the header
-        // ... and in the dock and simply leave it under the users drawer").
+        // No Invite of its own: adding people is in the Members drawer.
         // "New" on Dial-Up's taskbar, where "New space" was drawn smaller than the other words to fit.
         if (canEdit) const NavItem(id: newSpace, icon: Lucide.plus, label: 'New space', short: 'New'),
-        // The app's Settings (Matt, 2026-11-18); the circle's own are in its menu, under its name.
+        // The app's Settings; the circle's own are in its menu, under its name.
         const NavItem(id: settings, icon: Lucide.settings, label: 'Settings'),
       ];
 }

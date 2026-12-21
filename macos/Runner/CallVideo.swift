@@ -6,7 +6,7 @@ import flutter_webrtc
 import FlutterMacOS
 
 /// A recording's picture, on the Mac (GMFB-42: "capture the webcams and screenshares in the call, not just the audio
-/// tracks"; Matt, 2026-11-23: "One composed video"): the call's cameras and shared screens drawn into one video,
+/// tracks"): the call's cameras and shared screens drawn into one video,
 /// 1280 by 720 at fifteen frames a second, encoded as it goes into a file of its own beside the voices' files.
 /// CallRecorder's mux copies that file's track into the recording's MP4 at the stop, after the voices.
 ///

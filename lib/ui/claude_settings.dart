@@ -1,4 +1,4 @@
-/// Settings › Claude (Matt, 2026-12-09: "also add a setting window for claude in settings when the plugin is enabled"):
+/// Settings › Claude:
 /// shown while the Claude plugin is on. The chat itself is lib/claude/claude_network.dart.
 ///
 /// - **On this computer**: whether Claude Code is here and signed in, whether tasks run here, the folder of the code,
@@ -16,8 +16,6 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../circles/claude.dart' show ClaudeError, ClaudeHost;
 import '../claude/assistant.dart';
 import '../claude/claude_dm.dart';
@@ -28,7 +26,6 @@ import '../claude/claude_runner.dart';
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../platform_info.dart';
 import '../plugins/settings.dart' show pluginPagesGroup;
@@ -286,8 +283,8 @@ String claudeStatusWords(ClaudeTaskStatus s) => switch (s) {
       ClaudeTaskStatus.stopped => 'Stopped'.t,
     };
 
-/// The page the computer's Anthropic API key is given on (Matt, 2026-12-09: "Is there a spot to enter your anthropic
-/// API key?"). Anthropic is asked whether the key is good before it is kept, in this computer's keychain.
+/// The page the computer's Anthropic API key is given on. Anthropic is asked whether the key is good before it is
+/// kept, in this computer's keychain.
 class ClaudeDeskKeyScreen extends StatefulWidget {
   const ClaudeDeskKeyScreen({super.key, this.assistant = Assistant.claude});
   final Assistant assistant;

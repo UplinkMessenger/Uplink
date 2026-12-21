@@ -1,6 +1,4 @@
-/// Discord's voice channels, joined as the person themselves through the Discord helper (sidecar/discord/voice.go;
-/// Matt, 2026-12-13: "is there a more reliable way we can join voice chats in discord from our app? the bot is kinda
-/// combersome it'd be better if we could just inspect how the web app does it and proxy through a bridge").
+/// Discord's voice channels, joined as the person themselves through the Discord helper (sidecar/discord/voice.go).
 ///
 /// The helper joins the channel as Discord's website does and is a WebRTC peer, on this computer, for each
 /// person in it. So a Discord channel is one of the app's own calls (lib/voice/voice.dart VoiceSession, drawn by the

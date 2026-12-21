@@ -8,11 +8,8 @@ import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../gm/google_signin_flow.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../net/crypto.dart';
 import '../net/net.dart';
 import '../sms.dart';
@@ -21,9 +18,8 @@ import '../invites/link_relay.dart';
 import '../l10n/words.dart';
 import '../site.dart';
 
-/// Google Messages' web connection on this phone (android GmWeb.kt; Matt, 2026-11-15: "Can you build the on phone
-/// google messages connection too?"): Google Messages' conversations whole in Uplink, with pictures, reactions and
-/// delivered and read marks, and no need for its notifications.
+/// Google Messages' web connection on this phone (android GmWeb.kt): Google Messages' conversations whole in Uplink,
+/// with pictures, reactions and delivered and read marks, and no need for its notifications.
 ///
 /// Paired by a QR code Google Messages on this phone scans; the phone cannot scan its own screen, so the code is
 /// shown on another: a link (satellite.im/pair) shared from here whose secret, after the #, gives a room on Uplink's relay
@@ -178,9 +174,8 @@ class _GmWebScreenState extends State<GmWebScreen> {
         ],
       ));
     } else if (_room == null) {
-      // Google-account pairing, all in one place (lib/gm/google_signin_flow.dart; Matt, 2026-11-15: "Please make setting
-      // up google messages a onboarding flow that is all in one place"): QR pairing is gone where Google Messages is
-      // signed in to an account.
+      // Google-account pairing, all in one place (lib/gm/google_signin_flow.dart): QR pairing is gone where Google
+      // Messages is signed in to an account.
       children.add(PaneSection(
         title: 'Set up Google Messages in Uplink',
         description: const Tr('Uplink then has every conversation, with pictures, reactions, and when your messages are delivered and read, without needing Google Messages\' notifications.'),

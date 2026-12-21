@@ -7,9 +7,9 @@ import '../kit/settings_type.dart';
 import '../kit/semantic_colors.dart';
 import 'dialup/parts.dart' show VoiceFace, voiceCorner;
 
-/// A face in a call, with wobbly rings going out from it while they talk (Matt, 2026-11-15: "make the profile
-/// picture habe wobbly ripples going out when talking"). [level] is how loud they are now, 0 to 1 (lib/voice/rtc.dart
-/// reads it from WebRTC): the rings come and go with it, wobble more the louder it is, and are still when quiet.
+/// A face in a call, with wobbly rings going out from it while they talk. [level] is how loud they are now, 0 to 1
+/// (lib/voice/rtc.dart reads it from WebRTC): the rings come and go with it, wobble more the louder it is, and are
+/// still when quiet.
 class RippleAvatar extends StatelessWidget {
   const RippleAvatar({super.key, required this.name, required this.level, this.size = 44, this.color, this.muted = false, this.ringed = false, this.child});
 
@@ -72,9 +72,8 @@ class RippleAvatar extends StatelessWidget {
             decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('app-paper-3')),
             // The ring is drawn over the face, not as the border of its ground: a decoration's border holds what is
             // inside it in by its own width, and a picture was then a square laid inside the ring, its corners cut off
-            // by the circle and its four sides flat, short of the edge (Matt, 2026-11-28: "for some reason my profile
-            // is squared and getting cut off"). Over it, the picture is the whole face, round, and stays one size as
-            // the ring thickens and thins with their voice.
+            // by the circle and its four sides flat, short of the edge. Over it, the picture is the whole face,
+            // round, and stays one size as the ring thickens and thins with their voice.
             foregroundDecoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(color: strength > 0.05 ? ink.withValues(alpha: (0.4 + strength * 0.6).clamp(0, 1)) : (ringed ? ink : t.color('app-rule')), width: strength > 0.05 || ringed ? 2.5 : 1),
@@ -116,9 +115,8 @@ class TalkingLine extends StatelessWidget {
 }
 
 /// Wobbly rings going out from [builder]'s child while someone talks, whatever its shape: a face's circle (no [corner]),
-/// or a tile with rounded corners ([corner]). Everywhere someone's talking is drawn, it is these (Matt, 2026-11-25: "make
-/// sure everywhere voice activity is logged uses the ripple animation"). They spill past the child by up to [reach] and
-/// take no room. [builder] is told how strongly they are drawn now, 0 to 1.
+/// or a tile with rounded corners ([corner]). Everywhere someone's talking is drawn, it is these. They spill past the
+/// child by up to [reach] and take no room. [builder] is told how strongly they are drawn now, 0 to 1.
 class VoiceRipples extends StatefulWidget {
   const VoiceRipples({super.key, required this.level, required this.builder, required this.reach, this.muted = false, this.color, this.corner});
   final double level;

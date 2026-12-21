@@ -8,7 +8,7 @@ Their file numbers follow this gallery order, kept stable for messages that refe
     python3 tool/sticker_packs.py mischief="~/Desktop/Mischief sticker sheet.png"     keeps a pack's own sheet, then makes all
     python3 tool/sticker_packs.py mischief=~/Desktop/AnimatedStickers                 makes that pack's stickers move
 
-The ghost's poses are the characters on the effects' sheets (art/effects/, cut by tool/effect_sprites.py, whose
+The ghost's poses are the characters on the effects' sheets (tool/art/effects/, cut by tool/effect_sprites.py, whose
 cutting this uses at the sheets' full size). A sticker is one pose with a sticker's white edge round it, on a clear
 square. Three packs, sixteen each:
 
@@ -20,7 +20,7 @@ square. Three packs, sixteen each:
 
 A fourth pack is drawn for itself and not made from the effects (Matt, 2026-11-13: "sliced ... the sticker pack
 from the desktop"): **mischief**, the dark-cute one, our ghost with little horns and a heart-tipped tail in black,
-purple and hot pink. Its sheet is sixteen stickers, four across and four down, kept in art/stickers/mischief.webp
+purple and hot pink. Its sheet is sixteen stickers, four across and four down, kept in tool/art/stickers/mischief.webp
 (nothing drawn is lost, the background remover's halo cleared) and cut by shape (effect_sprites.cut_grid).
 
 Mischief moves (Matt, 2026-11-14: "Update the sticker pack to use the animated sprites from the desktop"): given a
@@ -72,11 +72,11 @@ PACKS = {
     ],
 }
 
-# Packs drawn for themselves: the sheet in art/stickers/<pack>.webp, and how many across and down it holds.
+# Packs drawn for themselves: the sheet in tool/art/stickers/<pack>.webp, and how many across and down it holds.
 SHEET_PACKS = {
     'mischief': (4, 4),
 }
-SHEETS = os.path.join(ROOT, 'art', 'stickers')
+SHEETS = os.path.join(ROOT, 'tool', 'art', 'stickers')
 
 # The sweet pack's colours: what the ghost's white becomes, and what its grey line becomes.
 PASTELS = [
@@ -322,7 +322,7 @@ def moving(pack, folder):
 
 
 def keep_sheet(pack, source):
-    """Keeps a pack's own sheet in art/stickers/: every pixel as drawn, less the halo."""
+    """Keeps a pack's own sheet in tool/art/stickers/: every pixel as drawn, less the halo."""
     os.makedirs(SHEETS, exist_ok=True)
     px = np.array(Image.open(os.path.expanduser(source)).convert('RGBA'))
     px[px[..., 3] < effect_sprites.CLEAR] = 0
@@ -370,7 +370,7 @@ def main():
             continue
         sheet = os.path.join(SHEETS, pack + '.webp')
         if not os.path.exists(sheet):
-            print('%-9s no sheet in art/stickers/: left as it is' % pack)
+            print('%-9s no sheet in tool/art/stickers/: left as it is' % pack)
             continue
         found = effect_sprites.cut_grid(sheet, cols, rows)
         missing = [i + 1 for i, f in enumerate(found) if f is None]

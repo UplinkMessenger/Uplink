@@ -7,8 +7,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// A menu is a finger's hold and a mouse's other button alike, everywhere (Matt, 2026-11-29: "Audit the whole app and
-/// add right click and press and hold context menus everywhere it makes sense like circles, spaces etc"): the kit's
+/// A menu is a finger's hold and a mouse's other button alike, everywhere: the kit's
 /// press (GlacierPressable) answers both with the one thing, and a settings row (lib/kit/settings_kit.dart) can have
 /// a menu of its own, with a press or without, or say that its press is its menu.
 void main() {

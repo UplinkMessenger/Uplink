@@ -8,8 +8,7 @@ import (
 )
 
 // What is muted in Discord reaches the app: a server muted as a whole, a channel's own mute (and so its threads'), a
-// mute for a while that ends when it runs out, and each change while the helper runs said at once (Matt, 2026-12-09:
-// "a muted server on discord isn't muted on uplink").
+// mute for a while that ends when it runs out, and each change while the helper runs said at once.
 func TestServerMutes(t *testing.T) {
 	h := setup(t)
 	h.signIn()

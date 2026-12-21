@@ -1,5 +1,5 @@
-/// Watch together: a video or a song from a Files space played on everyone's device in a call, in step (Matt,
-/// 2026-11-19: "watch together"). The work is lib/voice/watch_together.dart's; this puts "Watch together" on a Files
+/// Watch together: a video or a song from a Files space played on everyone's device in a call, in step. The work is
+/// lib/voice/watch_together.dart's; this puts "Watch together" on a Files
 /// file's menu while in a call, and the line over the call to watch too.
 ///
 /// A plugin a whole circle can hold: in a circle's spaces it is there when the circle has it on, for everyone.
@@ -10,7 +10,6 @@ import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart';
 import '../kit/settings_type.dart';

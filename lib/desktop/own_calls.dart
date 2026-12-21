@@ -15,8 +15,7 @@ import 'platform.dart';
 import 'private_files.dart';
 import 'remote.dart';
 
-/// A computer paired with a phone, with friends and circles of its own (Matt, 2026-11-18: "I want desktop to be able to
-/// run standalone for internal friends and circles please fix that even if the desktop is linked").
+/// A computer paired with a phone, with friends and circles of its own.
 ///
 /// Texts are the phone's, asked across the link ([LinkCalls], [inner]). Friends by username are this computer's: the
 /// phone hands over its identity, its friends and its conversations with them once ([adopt], over the pairing's own
@@ -45,8 +44,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
 
   /// A friend's notification is this computer's to say, where it has any (a Mac: lib/desktop/notices.dart), and to
   /// take away once read. Asked of the link to the phone, as an Android phone asks its own side, both were refused
-  /// ("That is done on the phone."), so a friend's message here came with nothing said (Matt, 2026-12-07: "I don't
-  /// see stuff like "new message from tintin"").
+  /// ("That is done on the phone."), so a friend's message here came with nothing said.
   @override
   Future<void> sayNotice(Map<String, Object?> notice) async => ChatNotice.onComputer?.call(notice);
 

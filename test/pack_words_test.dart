@@ -2,9 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// The words the review key signs (Matt, 2026-11-20: "I'd like to be able to verify them for the store through a review
-/// process") are written in one file of the app and the relay's market alone: no later feature can become a way to have
-/// the review key sign an approval, a withdrawal or a retirement.
+/// The words the review key signs are written in one file of the app and the relay's market alone: no later feature
+/// can become a way to have the review key sign an approval, a withdrawal or a retirement.
 void main() {
   test('the review\'s words are only in the plugin kit\'s review.dart and relay/lib/market*.dart', () {
     const words = ['ghost-market approve', 'ghost-market revoke', 'ghost-market retire'];

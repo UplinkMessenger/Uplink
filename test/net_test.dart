@@ -255,8 +255,7 @@ void main() {
   });
 
   group('the switchboard', () {
-    // The relay comes first, the direct route after it (docs/OPEN_NETWORK.md; Matt, 2026-11-22: "the relay as a primary
-    // source but have p2p as a secondary back up").
+    // The relay comes first, the direct route after it (docs/OPEN_NETWORK.md).
     test('where the person has not said, the relay is tried first, then the direct route, the local network and SMS', () {
       final sms = FakeCarrier.pair('sms'), lan = FakeCarrier.pair('lan'), p2p = FakeCarrier.pair('p2p'), hub = FakeCarrier.pair('hub'), new_ = FakeCarrier.pair('later');
       final two = Two([new_, sms, lan, p2p, hub]);
@@ -522,7 +521,7 @@ void main() {
       expect(c.state.value, CarrierState.up, reason: c.problem);
     }
 
-    // Matt, 2026-11-18: a circle's members' messages seen on no device. A space asked for before the relay server was
+    // A circle's members' messages seen on no device. A space asked for before the relay server was
     // connected (as the app starts) was never joined: nothing came from it and what was written went nowhere.
     test('a room asked for before the connection is up is joined once it is, and what is said there comes', () async {
       final keys = 'ab' * 16, token = 'cd' * 32;
@@ -556,10 +555,10 @@ void main() {
       await late.stop();
     });
 
-    // Matt, 2026-11-16: "Yes, fix delivery". Back on the screen after a while, the app does not trust a connection the
+    // Back on the screen after a while, the app does not trust a connection the
     // phone may have let die: it asks the relay on it, and makes again one that does not answer. One that answers is
-    // kept: made again whatever its state, it took with it what the relay had written on it (Matt, 2026-12-07: "a
-    // bunch of the messages are missing"; test/hub_alive_test.dart has the one that does not answer). A short look
+    // kept: made again whatever its state, it took with it what the relay had written on it (test/hub_alive_test.dart
+    // has the one that does not answer). A short look
     // away leaves it be; one that is down is tried now.
     test('nudged: asked after a long time away and kept where it answers, left after a short one, tried at once when down', () async {
       final c = HubCarrier(url: url, signer: KeysSigner(NetKeys.generate()), retry: const Duration(hours: 1));
@@ -594,8 +593,6 @@ void main() {
       await c.stop();
     });
 
-    // Matt, 2026-11-17: "Do the server change in order to get presense sensing working ... for users who have signed up
-    // for a username and are part of our own system".
     test('a friend watched is told when someone puts the app away, comes back to it, and leaves, and when they were last on', () async {
       final a = NetKeys.generate(), b = NetKeys.generate();
       final hubA = HubCarrier(url: url, signer: KeysSigner(a)), hubB = HubCarrier(url: url, signer: KeysSigner(b));
@@ -803,8 +800,6 @@ void main() {
           }
         });
 
-    // Matt, 2026-11-14: "always open voice channels that you can jump in and out at any time and you can see who's
-    // connected".
     test('a room is looked at without joining it: who is in it now and as they come and go; a wrong token sees nothing', () async {
           final keys = [for (var i = 0; i < 3; i++) NetKeys.generate()];
           final hubs = [for (final k in keys) HubCarrier(url: url, signer: KeysSigner(k))];

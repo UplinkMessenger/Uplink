@@ -8,10 +8,7 @@ import '../platform.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../ui/common.dart';
 import '../../ui/computers.dart';
 import '../desk.dart';
@@ -19,14 +16,12 @@ import '../link/link.dart';
 import 'qr.dart';
 import '../../kit/semantic_colors.dart';
 
-/// The Mac's setup wizard (Matt, 2026-11-13: "it should attempt to use local networking by default and show the
-/// option for both in the setup wizard"): how to connect, the code for the phone to scan, the six digits to compare.
+/// The Mac's setup wizard: how to connect, the code for the phone to scan, the six digits to compare.
 /// What it drives is [PhoneLink]; the phone's half of it is lib/ui/computers.dart.
 class PairWizard extends StatefulWidget {
   const PairWizard({super.key, this.skipLabel, this.onSkip});
 
-  /// A way past linking a phone, which is never required (Matt, 2026-11-18: "make setting up SMS and such and linking
-  /// to a phone an optional step"): "Not now", or "Use without a phone". None where not given.
+  /// A way past linking a phone, which is never required: "Not now", or "Use without a phone". None where not given.
   final String? skipLabel;
   final VoidCallback? onSkip;
 

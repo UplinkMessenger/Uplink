@@ -436,8 +436,7 @@ class HumanCheck extends ChangeNotifier {
         if (gone.contains(c.id)) continue;
         // Its newest message a check this account sent, from another device most often (the phone asked while the
         // Mac was away): no sign of a conversation, so it is held and looked at, where the check is taken as this
-        // device's own ([_look]). Matt, 2026-12-03: "check messages are making it through to the sidebar and message
-        // notifications yet it's counting the messages the bot sends as verified".
+        // device's own ([_look]).
         final asked = c.lastFromMe && _checkText(c.snippet);
         if (st.known.contains(c.id)) {
           // Taken as a conversation for that check before this was seen to: held again, where it may be.

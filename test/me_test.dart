@@ -152,8 +152,7 @@ void main() {
     await maya.me.tryCode('(555) 010-0199', texted['+15550100199']!);
     expect(maya.me.number, '+15550100199');
     expect(maya.me.accounts, isEmpty, reason: 'a number is not an account friends are told about');
-    // The number verified turns "Tell friends I'm here" on by itself (Matt, 2026-11-14: "once an account is linked
-    // or the phone number verified, automatically tick tell friends I'm here").
+    // The number verified turns "Tell friends I'm here" on by itself.
     expect(maya.me.listed, isTrue);
 
     maya.me.setListed(true);
@@ -207,8 +206,7 @@ void main() {
     await _until(() => relay.hub!.handles!.linked == 0);
     expect(phone.me.number, isNull);
 
-    // "Tell friends I'm here" from the computer is the phone's (Matt, 2026-11-15: "tell friends i'm here toggle isn't
-    // working on mac and windows only on mobile").
+    // "Tell friends I'm here" from the computer is the phone's.
     final was = phone.me.listed;
     again.setListed(!was);
     expect(again.listed, !was, reason: 'the switch moves at once');

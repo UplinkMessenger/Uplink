@@ -10,7 +10,7 @@ import 'package:ghost_messaging/ui/tor_chip.dart' show TorChip;
 import 'support/direct_world.dart' show PlainCarrier;
 import 'support/list_harness.dart';
 
-/// Masking this device's network address from everyone, friends too (lib/ui/ip_mask.dart; Matt, 2026-12-04).
+/// Masking this device's network address from everyone, friends too (lib/ui/ip_mask.dart).
 void main() {
   bool friend(String id) => id == 'friend-id';
 
@@ -51,7 +51,6 @@ void main() {
   });
 
   testWidgets('the relay pill\'s shield: masking is a switch in its popunder, and the shield is checked once masked', (tester) async {
-    // Matt, 2026-12-07: "move ip masking, onion router and the relay into one popunder that has a shield icon".
     final app = AppState();
     await tester.runAsync(() => Net.instance.start(app, carriers: [PlainCarrier('hub')]));
     final sheet = await loadSheet(tester);

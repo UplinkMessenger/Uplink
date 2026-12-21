@@ -9,8 +9,8 @@ import 'package:pointycastle/export.dart';
 import '../l10n/words.dart';
 import '../platform_info.dart';
 
-/// A security key (a YubiKey or any FIDO2 key) as the app lock's optional second step (Matt, 2026-12-16: "the yubikey
-/// is an optional 2FA just like authy"). The key is added once ([SecurityKeyPlatform.make]: a FIDO2 credential made
+/// A security key (a YubiKey or any FIDO2 key) as the app lock's optional second step. The key is added once
+/// ([SecurityKeyPlatform.make]: a FIDO2 credential made
 /// on the key for [rpId]); after that the lock asks it to sign a fresh challenge ([SecurityKeyPlatform.ask]) and the
 /// app checks the signature here, in Dart, against the public key kept in the lock's record. The system's own code
 /// never decides whether the lock opens.

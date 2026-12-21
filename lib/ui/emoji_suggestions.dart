@@ -2,9 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
-import '../emoji_data.dart';
-import '../emoji_shortcodes.dart';
-import '../emoticons.dart';
+import '../emoji/emoji.dart';
 import '../kit/settings_type.dart';
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'mention_field.dart' show mentionKey;
@@ -13,7 +11,7 @@ import 'mention_field.dart' show mentionKey;
 /// to the joy emoji and auto suggest with a popup"): a whole ":joy:" becomes 😂 as its closing colon is typed, and while
 /// a ":jo" is being written the emoji it finds are offered over the box, as the people an "@…" finds are in a space's
 /// chat (lib/ui/mention_field.dart), with the same keys: up and down choose, Enter or Tab puts the chosen one in (Enter
-/// does not send while the list is open), Escape closes it, and a press puts that one in. lib/emoji_shortcodes.dart
+/// does not send while the list is open), Escape closes it, and a press puts that one in. lib/emoji/emoji_shortcodes.dart
 /// has the rules.
 ///
 /// A screen makes one for its box's controller ([EmojiShortcodeSuggester]), asks it first about each key its field's
@@ -59,7 +57,7 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
     if (_busy) return;
     final was = _was, now = controller.value;
     _was = now;
-    // A face typed as letters, ":D", made its emoji as the space after it is typed (GMFB-128; lib/emoticons.dart).
+    // A face typed as letters, ":D", made its emoji as the space after it is typed (GMFB-128; lib/emoji/emoticons.dart).
     if (app?.call()?.flag(Emoticons.key, fallback: true) ?? true) {
       final face = Emoticons.expand(was, now);
       if (face != null) {
@@ -105,7 +103,7 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
     _show(found.isEmpty ? null : q, found);
   }
 
-  /// As the message goes: a face it ends with, ":D", made its emoji (GMFB-128; lib/emoticons.dart), unless the person
+  /// As the message goes: a face it ends with, ":D", made its emoji (GMFB-128; lib/emoji/emoticons.dart), unless the person
   /// switched faces off. A box's send calls it first.
   void finishFaces() {
     if (!(app?.call()?.flag(Emoticons.key, fallback: true) ?? true)) return;

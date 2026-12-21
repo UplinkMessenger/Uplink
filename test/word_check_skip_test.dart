@@ -27,7 +27,7 @@ class _OpenerState extends State<_Opener> {
   Widget build(BuildContext context) => const Text('underneath');
 }
 
-/// Matt, 2026-11-20: "add a button to skip verifying the seed phrase". The check has a Skip, and after the first
+/// The check has a Skip, and after the first
 /// page (the account made already) it closes the check and leaves the app underneath.
 void main() {
   testWidgets('the words\' check can be skipped', (tester) async {

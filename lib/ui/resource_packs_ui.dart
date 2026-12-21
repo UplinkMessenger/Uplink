@@ -4,22 +4,17 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../custom_theme.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
 import '../packs/resource_pack.dart';
 import 'common.dart';
 
-/// Textures: what the look in use is drawn with, under every look in Settings › Appearance (Matt, 2026-11-27: "I think
-/// we should add texture packs to all themes, but remove the phosphor entirely and remove the dark dial uptheme, also
-/// remove lamplight and mist and make them texture packs for the Ghost theme").
+/// Textures: what the look in use is drawn with, under every look in Settings › Appearance.
 ///
 /// A look's packs are of two kinds (lib/looks.dart): sets of rules that are part of the app, which were looks of
 /// their own before (Mist and Lamplight, Uplink's), and a resource pack's pictures, fetched to the device (Runestone's:
-/// lib/packs/resource_pack.dart; Matt, 2026-11-27: "see how we can get the dark vanilla texture pack", then "let's
-/// try the duckscape theme instead and bring in the pixelated looks", and, of the look in flat stone on his phone, "I
-/// see the runestone theme but I wanted it to use the duckscape look"). The section lists the look's own first, then
+/// lib/packs/resource_pack.dart). The section lists the look's own first, then
 /// each pack, the one in use ticked; a look nobody has made a pack for yet says so.
 
 /// Settings › Appearance's section for the look in use, whichever it is.

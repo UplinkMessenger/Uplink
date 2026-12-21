@@ -86,8 +86,7 @@ class GlacierInput extends StatelessWidget {
 
   /// A control pinned inside the trailing edge at its own size, not an icon's: a message field's send button. The
   /// text pads clear of it by [trailingExtent], its width. Not in the React kit, whose fields put such a button
-  /// beside the input; added for Ghost.md's chat (Matt, 2026-10-17: "the send button should be nested inside the
-  /// input as well to the right"). Takes the place of [trailingIcon] when both are given.
+  /// beside the input; added for Ghost.md's chat. Takes the place of [trailingIcon] when both are given.
   final Widget? trailing;
 
   /// How wide [trailing] is, in logical pixels: the room the text keeps clear for it.

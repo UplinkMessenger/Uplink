@@ -1,5 +1,4 @@
-/// The Claude chat's pictures and files (Matt, 2026-12-10: "Add the ability for the Claude plugin to view and send
-/// images in chat for more robust prompting"): put up sealed and kept on the relay as a friend's are
+/// The Claude chat's pictures and files: put up sealed and kept on the relay as a friend's are
 /// (lib/friends/friend_files.dart), in the account's own space of files sent, and carried in the chat's message as a
 /// card of where they are and their keys ([FileCard], ClaudeMessage.files), so each of the account's devices brings
 /// them down: the phone that sent them, the computer that runs the task, and back.

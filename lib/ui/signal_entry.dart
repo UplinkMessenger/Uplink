@@ -6,10 +6,9 @@ import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../art/loading_logo.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../looks.dart';
-import 'orbit_scene.dart';
+import 'orbit/orbit_scene.dart';
 import 'window_chrome.dart';
 
 /// Keep the form, including its verification step, in Orbit over the night
