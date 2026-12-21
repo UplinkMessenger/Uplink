@@ -180,8 +180,13 @@ class CircleRole {
 
   Map<String, Object?> toJson() => {'id': id, 'n': name, 'h': hue, 'p': [for (final p in CirclePerm.values) if (perms.contains(p)) p.wire]};
 
+  /// How many times a role was read from a manifest's words, for a test that counts them.
+  @visibleForTesting
+  static int parses = 0;
+
   /// The role [j] is; null without an id, or a name of 1 to 40 characters. A hue this build doesn't know reads as blue.
   static CircleRole? fromJson(Object? j) {
+    parses++;
     if (j is! Map || j['id'] is! String || j['n'] is! String) return null;
     final name = (j['n'] as String).trim();
     if (name.isEmpty || name.length > 40) return null;
@@ -416,7 +421,16 @@ class CircleManifest {
   bool get isSigned => sig != null;
 
   /// The owner's id on the hub, from their key; '' for a circle with no owner.
-  String get ownerId => owner.isEmpty ? '' : NetCrypto.idOf(NetCrypto.unhex(owner));
+  String get ownerId => owner.isEmpty ? '' : _idOfOwner(owner);
+
+  /// How many times an owner's id was worked out from their key (a hash), for a test that counts them.
+  @visibleForTesting
+  static int ownerHashes = 0;
+
+  static String _idOfOwner(String owner) {
+    ownerHashes++;
+    return NetCrypto.idOf(NetCrypto.unhex(owner));
+  }
 
   /// The spaces in their order: by [CircleSpace.order], then by name.
   List<CircleSpace> get ordered => [...spaces]..sort((a, b) => a.order != b.order ? a.order.compareTo(b.order) : a.name.toLowerCase().compareTo(b.name.toLowerCase()));

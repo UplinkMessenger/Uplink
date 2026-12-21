@@ -1,0 +1,643 @@
+// What a circle's manifest costs to ask (the sixth performance audit, batch "manifest"): each measurement prints one
+// line, `PERF|<finding>|<what>|<number>|<unit>`.
+//
+// circles1: an owner's id (a hash), the roles, who has which, who is banned and the plugins were worked out again on
+// every asking; a chat row asks several times, each replayed message twice.
+// lens-layout2: the roles and their assignments were read from the manifest's words on every asking.
+// lens-state8: a manifest heard in a circle's room had its signature checked before the cheap "is it newer", and one
+// taken was checked twice.
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
+import 'package:ghost_messaging/ui/circles/members_drawer.dart' show CircleMembersList;
+import 'package:ghost_messaging/ui/flat_line.dart' show FlatLine;
+import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+
+import 'support/list_harness.dart';
+
+void _perf(String finding, String what, num n, String unit) {
+  // ignore: avoid_print
+  print('PERF|$finding|$what|$n|$unit');
+}
+
+/// The middle of [runs] timings of [what], in milliseconds: a noisy number, beside the counts.
+double _medianMs(int runs, void Function() what) {
+  final took = <int>[];
+  for (var i = 0; i < runs; i++) {
+    final w = Stopwatch()..start();
+    what();
+    took.add(w.elapsedMicroseconds);
+  }
+  took.sort();
+  return took[took.length ~/ 2] / 1000;
+}
+
+// --- a relay of one process (as test/perf_rooms_test.dart's): what one says, everyone else in the room hears ---------
+
+class _Hub {
+  final Map<String, Map<String, _Route>> rooms = {};
+}
+
+class _Route implements VoiceRoute {
+  _Route(this.hub, this.me);
+  final _Hub hub;
+  @override
+  final String me;
+  final _events = StreamController<RoomEvent>.broadcast(sync: true);
+  final _packets = StreamController<({String room, String from, Uint8List bytes})>.broadcast(sync: true);
+
+  @override
+  Future<List<String>> join(String room, String token) async {
+    final r = hub.rooms[room] ??= {}, others = r.keys.toList();
+    r[me] = this;
+    for (final o in [...r.values]) {
+      if (o != this) scheduleMicrotask(() => o._events.add(RoomEvent(room, came: me)));
+    }
+    return others;
+  }
+
+  @override
+  void leave(String room) {
+    if (hub.rooms[room]?.remove(me) == null) return;
+    for (final o in [...hub.rooms[room]!.values]) {
+      scheduleMicrotask(() => o._events.add(RoomEvent(room, went: me)));
+    }
+  }
+
+  @override
+  void send(String room, Uint8List bytes) {
+    for (final o in [...?hub.rooms[room]?.values]) {
+      if (o != this) scheduleMicrotask(() => o._packets.add((room: room, from: me, bytes: bytes)));
+    }
+  }
+
+  @override
+  void look(String room, String token) {}
+  @override
+  void unlook(String room) {}
+  @override
+  Stream<RoomEvent> get events => _events.stream;
+  @override
+  Stream<({String room, String from, Uint8List bytes})> get packets => _packets.stream;
+  @override
+  Stream<({String room, List<String> members})> get looks => const Stream.empty();
+}
+
+// --- a circle with a lot said in its manifest ------------------------------------------------------------------------
+
+const _roles = 20, _assigned = 200, _bannedCount = 10;
+
+/// Ids as the hub's are, made up: [n] of them, none a real key's.
+List<String> _ids(String mark, int n) => [for (var i = 0; i < n; i++) NetCrypto.hex(NetCrypto.sha256(utf8.encode('$mark $i')).sublist(0, 20))];
+
+/// A big circle's own fields: [_roles] roles (every fourth with a colour), a role each for [members], [banned] put
+/// out, eight plugins with Claude on, and what [space] says otherwise of everyone and of one role.
+Map<String, Object?> _fields({required List<String> members, List<String> banned = const [], String? space}) => {
+      'ro': [
+        for (var i = 0; i < _roles; i++)
+          {'id': 'r$i', 'n': 'Role $i', 'h': i % 4 == 0 ? circleHues[i % circleHues.length] : circleRoleNoHue, 'p': [if (i.isEven) 'w', if (i % 5 == 0) 'f', if (i % 7 == 0) 'v']},
+      ],
+      'ra': {for (final (i, id) in members.indexed) id: ['r${i % _roles}']},
+      if (banned.isNotEmpty) 'rm': banned,
+      'pl': {
+        'claude': {'on': true, 'h': 'the-host', 'ci': 'claude-own-id', 'm': 'a-model'},
+        'codex': {'on': false},
+        for (var i = 0; i < 6; i++) 'plugin$i': {'on': i.isEven, 'choice': i},
+      },
+      if (space != null) 'po': {space: {'@': '/f', 'r3': 'f/', 'r7': 'v/w'}},
+    };
+
+List<CircleSpace> _spaces(String digit, List<String> names) => [
+      for (final (i, s) in names.indexed) CircleSpace(seed: '$digit${'abcdef'[i]}' * 32, name: s, kind: SpaceKind.text, order: i),
+    ];
+
+Future<CircleManifest> _sign(CircleManifest m, NetKeys k) => m.signedBy(k.id, k.public, (b) async => NetCrypto.sign(k, b));
+
+/// A manifest as a device holds it: read back from its own words, as one heard or kept is.
+CircleManifest _read(CircleManifest m) => CircleManifest.fromJson(jsonDecode(jsonEncode(m.toJson())))!;
+
+/// A big circle owned by [owner], [members] with a role each (made up to [_assigned] with ids of nobody), ten banned.
+Future<Circle> _bigCircle(String digit, NetKeys owner, {List<String> members = const [], List<String> spaces = const ['General', 'Lounge', 'Games', 'Music', 'Pets']}) async {
+  final sp = _spaces(digit, spaces);
+  final all = [...members, ..._ids('member', _assigned - members.length)];
+  final ownerKey = NetCrypto.hex(owner.public);
+  final m = CircleManifest(owner: ownerKey, version: 1, name: 'Night Owls', hue: 'indigo', icon: 'sparkles', spaces: sp, extra: _fields(members: all, banned: _ids('banned', _bannedCount), space: sp.first.seed));
+  return Circle(seed: digit * 64, owner: ownerKey, manifest: _read(await _sign(m, owner)));
+}
+
+// --- the manifest's answers as they were worked out before anything was kept: what the kept ones must equal ---------
+
+List<CircleRole> _refRoles(CircleManifest m) {
+  final seen = <String>{};
+  final list = m.extra['ro'] is List ? m.extra['ro'] as List : const [];
+  // ignore: use_null_aware_elements
+  return [for (final r in list.take(circleRolesMax)) if (CircleRole.fromJson(r) case final x? when seen.add(x.id)) x];
+}
+
+Map<String, List<String>> _refAssignments(CircleManifest m) {
+  final known = {for (final r in _refRoles(m)) r.id};
+  final a = m.extra['ra'] is Map ? m.extra['ra'] as Map : const {};
+  return {
+    for (final e in a.entries)
+      if (e.value is List) '${e.key}': [for (final id in e.value as List) if (id is String && known.contains(id)) id],
+  }..removeWhere((_, v) => v.isEmpty);
+}
+
+String _refOwnerId(CircleManifest m) => m.owner.isEmpty ? '' : NetCrypto.idOf(NetCrypto.unhex(m.owner));
+
+List<CircleRole> _refRolesOf(CircleManifest m, String id) {
+  final mine = _refAssignments(m)[id] ?? const [];
+  return [for (final r in _refRoles(m)) if (mine.contains(r.id)) r];
+}
+
+Set<String> _refRemoved(CircleManifest m) => {for (final x in (m.extra['rm'] is List ? m.extra['rm'] as List : const [])) if (x is String && x != _refOwnerId(m)) x};
+
+Map<String, int> _refKicked(CircleManifest m) {
+  final k = m.extra['kk'] is Map ? m.extra['kk'] as Map : const {};
+  return {for (final e in k.entries) if (e.value is int && '${e.key}' != _refOwnerId(m)) '${e.key}': e.value as int};
+}
+
+Set<CirclePerm> _refPermsOf(CircleManifest m, String id) {
+  if (id.isEmpty) return const {};
+  if (id == _refOwnerId(m)) return CirclePerm.values.toSet();
+  if (_refRemoved(m).contains(id)) return const {};
+  final mine = _refRolesOf(m, id);
+  if (m.granted(id) && mine.isEmpty) return CirclePerm.values.toSet();
+  final all = {...m.everyone, for (final r in mine) ...r.perms};
+  if (!m.granted(id)) all.removeWhere((p) => p.signs);
+  return all;
+}
+
+int _refRankOf(CircleManifest m, String id) {
+  if (id.isNotEmpty && id == _refOwnerId(m)) return -2;
+  final mine = _refAssignments(m)[id] ?? const [];
+  final list = _refRoles(m);
+  final at = list.indexWhere((r) => mine.contains(r.id));
+  if (at >= 0) return at;
+  if (m.granted(id)) return -1;
+  return list.length;
+}
+
+int _refHoldersOf(CircleManifest m, String roleId) => _refAssignments(m).values.where((ids) => ids.contains(roleId)).length;
+
+String? _refNameHueOf(CircleManifest m, String id) => _refRolesOf(m, id).where((r) => r.hue != circleRoleNoHue && circleHues.contains(r.hue)).firstOrNull?.hue;
+
+Map<String, Map<String, CircleOverride>> _refOverrides(CircleManifest m) {
+  final po = m.extra['po'];
+  if (po is! Map) return const {};
+  final known = {CircleManifest.everyoneId, for (final r in _refRoles(m)) r.id};
+  final out = <String, Map<String, CircleOverride>>{};
+  for (final e in po.entries) {
+    if (e.value is! Map) continue;
+    final per = <String, CircleOverride>{
+      for (final r in (e.value as Map).entries)
+        if (known.contains('${r.key}') && !CircleOverride.fromWire(r.value).isEmpty) '${r.key}': CircleOverride.fromWire(r.value),
+    };
+    if (per.isNotEmpty) out['${e.key}'] = per;
+  }
+  return out;
+}
+
+bool _refCanSign(CircleManifest m, String id) => id.isNotEmpty && (id == _refOwnerId(m) || m.granted(id));
+
+Set<CirclePerm> _refPermsIn(CircleManifest m, String id, String spaceSeed) {
+  final base = _refPermsOf(m, id);
+  if (id.isEmpty || _refRemoved(m).contains(id) || _refCanSign(m, id)) return base;
+  final space = m.spaces.where((s) => s.seed == spaceSeed).firstOrNull;
+  var over = base;
+  final per = space == null ? null : _refOverrides(m)[space.seed];
+  if (space != null && per != null) {
+    final open = CirclePerm.inSpace(space.kind).toSet();
+    final out = {...base};
+    final all = per[CircleManifest.everyoneId];
+    if (all != null) {
+      out.removeAll(all.deny.intersection(open));
+      out.addAll(all.allow.intersection(open));
+    }
+    final mine = [for (final r in _refRolesOf(m, id)) ?per[r.id]];
+    out.removeAll({for (final o in mine) ...o.deny}.intersection(open));
+    out.addAll({for (final o in mine) ...o.allow}.intersection(open));
+    over = out;
+  }
+  final out = {...over, if (space != null) ...m.directAccess(id, space)};
+  return space != null && space.adminsOnly ? ({...out}..remove(CirclePerm.voice)) : out;
+}
+
+Map<String, Map<String, Object?>> _refPlugins(CircleManifest m) {
+  final pl = m.extra['pl'] is Map ? m.extra['pl'] as Map : const {};
+  return {
+    for (final e in pl.entries)
+      if (e.value is Map) '${e.key}': (e.value as Map).map((k, v) => MapEntry('$k', v)),
+  };
+}
+
+bool? _refPluginOn(CircleManifest m, String id) {
+  final p = _refPlugins(m)[id];
+  return p == null ? null : p['on'] == true;
+}
+
+List<CircleSpace> _refOrdered(CircleManifest m) => [...m.spaces]..sort((a, b) => a.order != b.order ? a.order.compareTo(b.order) : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+/// Every answer [m] gives about [ids] and its own fields is what it was before anything was kept.
+void _expectAsBefore(CircleManifest m, Iterable<String> ids, {String why = ''}) {
+  expect(m.ownerId, _refOwnerId(m), reason: why);
+  expect(m.roles, _refRoles(m), reason: why);
+  expect(m.roleAssignments, _refAssignments(m), reason: why);
+  expect(m.roleAssignments.keys.toList(), _refAssignments(m).keys.toList(), reason: 'in the same order. $why');
+  expect(m.removed, _refRemoved(m), reason: why);
+  expect(m.kicked, _refKicked(m), reason: why);
+  expect(m.overrides, _refOverrides(m), reason: why);
+  expect(m.plugins, _refPlugins(m), reason: why);
+  expect(m.ordered, _refOrdered(m), reason: why);
+  expect(m.sections, [
+    for (final (i, s) in _refOrdered(m).indexed)
+      if (!_refOrdered(m).take(i).any((x) => x.section == s.section)) s.section,
+  ], reason: why);
+  for (final r in [..._refRoles(m).map((r) => r.id), 'no-such-role']) {
+    expect(m.holdersOf(r), _refHoldersOf(m, r), reason: '$r. $why');
+  }
+  for (final p in [..._refPlugins(m).keys, 'no-such-plugin']) {
+    expect(m.pluginOn(p), _refPluginOn(m, p), reason: '$p. $why');
+  }
+  for (final id in ids) {
+    expect(m.rolesOf(id), _refRolesOf(m, id), reason: '$id. $why');
+    expect(m.permsOf(id), _refPermsOf(m, id), reason: '$id. $why');
+    expect(m.rankOf(id), _refRankOf(m, id), reason: '$id. $why');
+    expect(m.nameHueOf(id), _refNameHueOf(m, id), reason: '$id. $why');
+    expect(m.canSign(id), _refCanSign(m, id), reason: '$id. $why');
+    for (final s in [...m.spaces.map((s) => s.seed), 'f' * 64]) {
+      expect(m.permsIn(id, s), _refPermsIn(m, id, s), reason: '$id in $s. $why');
+      for (final r in [CircleManifest.everyoneId, ..._refRoles(m).map((r) => r.id)]) {
+        expect(m.overrideOf(s, r), _refOverrides(m)[s]?[r] ?? CircleOverride.none, reason: '$r in $s. $why');
+      }
+    }
+  }
+}
+
+// --- a manifest's lists that count their readings (lens-layout2), with no hook in the app's own code -----------------
+
+class _CountingList<E> extends ListBase<E> {
+  _CountingList(this._of);
+  final List<E> _of;
+  int takes = 0;
+  @override
+  int get length => _of.length;
+  @override
+  set length(int n) => _of.length = n;
+  @override
+  E operator [](int i) => _of[i];
+  @override
+  void operator []=(int i, E v) => _of[i] = v;
+  @override
+  Iterable<E> take(int count) {
+    takes++;
+    return _of.take(count);
+  }
+}
+
+class _CountingMap<K, V> extends MapView<K, V> {
+  _CountingMap(super.map);
+  int reads = 0;
+  @override
+  Iterable<MapEntry<K, V>> get entries {
+    reads++;
+    return super.entries;
+  }
+}
+
+// --- the app's own window on a big circle's space (as test/perf_rooms_test.dart's) -----------------------------------
+
+Future<({HangoutRoom room, List<HangoutRoom> people, HangoutRoom late, Circle busy})> _window(WidgetTester tester) async {
+  ListPhone([for (var i = 1; i < 9; i++) ListPhone.conversation(i, '+1555123000$i', 'See you at $i', name: 'Friend $i')]).install();
+  final hub = _Hub();
+  final keys = [for (var i = 0; i < 13; i++) NetKeys.generate()];
+  final busy = (await tester.runAsync(() => _bigCircle('7', NetKeys.generate(), members: [for (final k in keys) k.id])))!;
+  Circles.instance.join(busy);
+  final me = NetKeys.generate();
+  Voice.instance.testRoute = _Route(hub, me.id);
+  final general = busy.channels.first;
+  HangoutRoom person(int i) => HangoutRoom(channel: general, route: _Route(hub, keys[i].id), name: 'Person $i', signer: KeysSigner(keys[i]), store: MemoryHangoutStore());
+  final people = [for (var i = 0; i < 12; i++) person(i)];
+  final late = person(12);
+  addTearDown(() async {
+    for (final p in [...people, late]) {
+      await p.close();
+    }
+    for (final c in busy.channels) {
+      await Voice.instance.heldHangout(c)?.close();
+    }
+    Voice.instance.clearHangouts();
+    Voice.instance.testRoute = null;
+    await Circles.instance.clear();
+  });
+  final sheet = await loadSheet(tester);
+  await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1400, 900), platform: 'desktop');
+  final room = Voice.instance.hangoutFor(general)!;
+  await tester.runAsync(() async {
+    await room.open();
+    for (final p in people) {
+      await p.open();
+    }
+    for (var i = 0; i < 60; i++) {
+      people[i % 12].send('Message number $i');
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+  });
+  AppShellState.live!.openCircle(busy);
+  await settle(tester);
+  await settle(tester);
+  // Person 7's role may not write in this space (what the space says of r7, [_fields]): their five are not heard.
+  expect(room.messages, hasLength(55));
+  expect(room.messages.where((m) => m.from == keys[7].id), isEmpty);
+  expect(find.byType(HangoutChat), findsOneWidget);
+  expect(find.byType(CircleMembersList), findsOneWidget);
+  return (room: room, people: people, late: late, busy: busy);
+}
+
+/// [what] done by someone else, and the frames after it.
+Future<void> _does(WidgetTester tester, void Function() what) async {
+  await tester.runAsync(() async {
+    what();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+  });
+  for (var f = 0; f < 12; f++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
+    await loader.load();
+  });
+
+  group('circles1: what a manifest says of its people is worked out once', () {
+    test('asking 10,000 times who may write, who signs, whose name is coloured and whether Claude is on', () async {
+      final owner = NetKeys.generate();
+      final c = await _bigCircle('5', owner);
+      final m = c.manifest, seed = m.spaces.first.seed;
+      final member = _ids('member', _assigned)[7], banned = _ids('banned', _bannedCount).first, nobody = _ids('nobody', 1).first;
+      expect(m.roles, hasLength(_roles));
+      expect(m.roleAssignments, hasLength(_assigned));
+      expect(m.removed, hasLength(_bannedCount));
+      expect(m.plugins, hasLength(8));
+      // What a second reading of the same words answers, asked once: what every asking of the first must answer.
+      final again = _read(m);
+      final want = (in_: again.permsIn(member, seed), signs: again.canSign(member), hue: again.nameHueOf(member), claude: again.pluginOn('claude'));
+      expect(want.in_, contains(CirclePerm.voice), reason: 'their role is given the call in this space');
+      expect(want.in_, isNot(contains(CirclePerm.write)), reason: 'and may not write there');
+      expect(want.claude, isTrue);
+      // A manifest nobody has asked anything of yet, as one just heard is.
+      final fresh = _read(m);
+      const times = 10000;
+      final hashes = CircleManifest.ownerHashes, parses = CircleRole.parses;
+      final w = Stopwatch()..start();
+      for (var i = 0; i < times; i++) {
+        final got = (in_: fresh.permsIn(member, seed), signs: fresh.canSign(member), hue: fresh.nameHueOf(member), claude: fresh.pluginOn('claude'));
+        if (i % 1000 == 0) {
+          expect(got.in_, want.in_);
+          expect((got.signs, got.hue, got.claude), (want.signs, want.hue, want.claude));
+        }
+      }
+      w.stop();
+      final hashed = CircleManifest.ownerHashes - hashes, parsed = CircleRole.parses - parses;
+      _perf('circles1', 'owner-id hashes for 10,000 askings of permsIn, canSign, nameHueOf and pluginOn on one manifest (20 roles, 200 assignments, 10 banned, 8 plugins)', hashed, 'hashes');
+      _perf('circles1', 'roles read from the manifest\'s words for the same 40,000 askings', parsed, 'role parses');
+      _perf('circles1', 'time for the same 40,000 askings (one run, noisy)', w.elapsedMilliseconds, 'ms');
+      // And the answers are the old ones, for the owner, a member, someone banned and a stranger.
+      _expectAsBefore(fresh, [NetCrypto.idOf(owner.public), member, banned, nobody, '']);
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    testWidgets('someone coming into a space with its rows on screen', (tester) async {
+      final w = await _window(tester);
+      final rows = find.byType(FlatLine).evaluate().length;
+      expect(rows, greaterThan(10));
+      final present = w.room.present.length;
+      final hashes = CircleManifest.ownerHashes, parses = CircleRole.parses;
+      await _does(tester, () => unawaited(w.late.open()));
+      final hashed = CircleManifest.ownerHashes - hashes, parsed = CircleRole.parses - parses;
+      expect(w.room.present.length, present + 1, reason: 'they are here now');
+      _perf('circles1', 'message rows on screen in the space', rows, 'rows');
+      _perf('circles1', 'owner-id hashes when one more member comes into the open space (20 roles, 200 assignments, 10 banned)', hashed, 'hashes');
+      _perf('circles1', 'roles read from the manifest\'s words for the same event', parsed, 'role parses');
+      // What the rows draw is still drawn, and still changes: a new message from someone with a role.
+      await _does(tester, () => w.people[3].send('Who has the keys?'));
+      expect(find.descendant(of: find.byType(HangoutChat), matching: find.textContaining('Who has the keys?', findRichText: true)), findsOneWidget);
+    });
+
+    test('a history of 200 messages handed over in a circle\'s space', () async {
+      final hub = _Hub();
+      final writer = NetKeys.generate();
+      final c = await _bigCircle('4', NetKeys.generate(), members: [writer.id], spaces: const ['General']);
+      Circles.instance.join(c);
+      final general = Circles.instance.bySeed(c.seed)!.channels.first;
+      final theirs = HangoutRoom(channel: general, route: _Route(hub, writer.id), name: 'Writer', signer: KeysSigner(writer), store: MemoryHangoutStore());
+      Voice.instance.testRoute = _Route(hub, NetKeys.generate().id);
+      addTearDown(() async {
+        await theirs.close();
+        await Voice.instance.heldHangout(general)?.close();
+        Voice.instance.clearHangouts();
+        Voice.instance.testRoute = null;
+        await Circles.instance.clear();
+      });
+      await theirs.open();
+      for (var i = 0; i < 200; i++) {
+        theirs.send('Message number $i');
+      }
+      expect(theirs.messages, hasLength(200));
+      // This device comes in after, with the circle's own checks on who is heard (Voice.hangoutFor).
+      final room = Voice.instance.hangoutFor(general)!;
+      expect(room.shut, isNotNull);
+      expect(room.mayPost, isNotNull);
+      final hashes = CircleManifest.ownerHashes, parses = CircleRole.parses;
+      await room.open();
+      for (var i = 0; i < 100 && room.messages.length < 200; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      final hashed = CircleManifest.ownerHashes - hashes, parsed = CircleRole.parses - parses;
+      expect(room.messages, hasLength(200), reason: 'the whole history came');
+      expect(room.messages.last.text, 'Message number 199');
+      _perf('circles1', 'owner-id hashes while a 200-message history is taken in a circle\'s space (20 roles, 200 assignments, 10 banned)', hashed, 'hashes');
+      _perf('circles1', 'roles read from the manifest\'s words for the same history', parsed, 'role parses');
+    });
+  });
+
+  group('lens-layout2: the roles and who has them are read once', () {
+    /// Ten roles with no colour of their own and 200 people with one each, in lists that count their readings.
+    ({CircleManifest m, _CountingList<Object?> ro, _CountingMap<String, Object?> ra, List<String> people}) counted() {
+      final people = _ids('person', 200);
+      final ro = _CountingList<Object?>([for (var i = 0; i < 10; i++) {'id': 'r$i', 'n': 'Role $i', 'h': circleRoleNoHue, 'p': ['w']}]);
+      final ra = _CountingMap<String, Object?>({for (final (i, id) in people.indexed) id: ['r${i % 10}']});
+      return (m: CircleManifest(owner: '', name: 'x', raw: '{}', extra: {'ro': ro, 'ra': ra}), ro: ro, ra: ra, people: people);
+    }
+
+    test('25 rows asking for a name\'s colour, from people whose roles have none', () {
+      final f = counted();
+      void rows() {
+        for (var i = 0; i < 25; i++) {
+          // As spaceNameInk asks (lib/ui/hangout_screen.dart): the id they stand for now, then their own.
+          expect(f.m.nameHueOf(f.people[i]) ?? f.m.nameHueOf(f.people[i]), isNull);
+        }
+      }
+
+      final parses = CircleRole.parses;
+      rows();
+      _perf('lens-layout2', 'readings of the role list for 25 rows\' name colours (10 roles, 200 assignments)', f.ro.takes, 'list readings');
+      _perf('lens-layout2', 'roles read from the manifest\'s words for the same 25 rows', CircleRole.parses - parses, 'role parses');
+      _perf('lens-layout2', 'readings of the whole assignment map for the same 25 rows', f.ra.reads, 'map readings');
+      final was = (f.ro.takes, f.ra.reads);
+      rows();
+      _perf('lens-layout2', 'readings of the role list for the same 25 rows drawn a second time', f.ro.takes - was.$1, 'list readings');
+      _perf('lens-layout2', 'readings of the whole assignment map for the same 25 rows drawn a second time', f.ra.reads - was.$2, 'map readings');
+      final g = counted();
+      final ms = _medianMs(5, () {
+        for (var i = 0; i < 10000; i++) {
+          g.m.nameHueOf(g.people[i % 200]) ?? g.m.nameHueOf(g.people[i % 200]);
+        }
+      });
+      _perf('lens-layout2', 'time for 10,000 rows\' name colours (median of 5, noisy)', ms, 'ms');
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('the answers are what they were, for manifests of every shape', () async {
+      final owner = NetKeys.generate(), admin = NetKeys.generate();
+      final ownerKey = NetCrypto.hex(owner.public);
+      final grant = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)));
+      final people = _ids('person', 12);
+      final sp = [
+        ..._spaces('3', ['general', 'Lounge', 'Alpha']),
+        CircleSpace(seed: '3d' * 32, name: 'Call', kind: SpaceKind.voice, order: 1, section: 'Voice', extra: const {'adm': true}),
+        CircleSpace(seed: '3e' * 32, name: 'alpha', kind: SpaceKind.files, order: 2, section: 'Voice'),
+      ];
+      final shapes = <String, CircleManifest>{
+        'nothing said': CircleManifest(owner: ownerKey, name: 'x', spaces: sp),
+        'no owner': CircleManifest(owner: '', name: 'x', spaces: sp, extra: _fields(members: people, banned: people.take(2).toList(), space: sp.first.seed)),
+        'big': (await _bigCircle('5', owner)).manifest,
+        'an admin, bans, kicks and overrides': CircleManifest(owner: ownerKey, name: 'x', spaces: sp, adminGrants: {admin.id: grant}, extra: {
+          ..._fields(members: [admin.id, ...people], banned: [people[1], NetCrypto.idOf(owner.public), people[2]], space: sp[3].seed),
+          'kk': {people[3]: 5, NetCrypto.idOf(owner.public): 6, people[4]: 'no number'},
+          're': ['w', 'v', 'zz'],
+          'mg1': {sp.first.seed: {people[5]: 'wf'}},
+        }),
+        'the wrong shapes': CircleManifest(owner: ownerKey, name: 'x', spaces: sp, extra: {
+          'ro': [
+            {'id': 'a', 'n': 'A', 'h': 'blue', 'p': ['w', 'r']},
+            'not a role',
+            {'id': 'a', 'n': 'A again'},
+            {'id': 'b', 'n': ' ', 'p': ['w']},
+            {'id': 'c', 'n': 'C', 'h': 'no such hue', 'p': 'w'},
+            {'id': 'd', 'n': 'D', 'h': circleRoleNoHue},
+          ],
+          'ra': {people[0]: ['a', 'gone', 7, 'd'], people[1]: 'a', people[2]: ['gone'], people[3]: ['d', 'c'], admin.id: ['a']},
+          'rm': [people[6], 9, null],
+          'kk': 'nobody',
+          'pl': {'claude': {'on': 1}, 'codex': 'yes', 'pack': {'on': true, 'k': 'seven'}},
+          'po': {sp.first.seed: {'a': 'w/', 'gone': 'w/', '@': 'nothing', 'c': '/w'}, sp[1].seed: 'nothing', 'f' * 64: {'@': '/w'}},
+        }),
+      };
+      for (final e in shapes.entries) {
+        final ids = [NetCrypto.idOf(owner.public), admin.id, ...people, _ids('member', 3).last, ''];
+        // As made on this device, and as read back from its words.
+        _expectAsBefore(e.value, ids, why: e.key);
+        _expectAsBefore(_read(e.value), ids, why: '${e.key}, read back');
+        // Asked a second time, the same.
+        _expectAsBefore(e.value, ids, why: '${e.key}, again');
+      }
+    });
+  });
+
+  group('lens-state8: a heard manifest\'s signature is checked only where it could be taken, and once', () {
+    test('a room that holds version 5 hears it twenty times more, then version 6', () async {
+      final owner = NetKeys.generate();
+      final ownerKey = NetCrypto.hex(owner.public);
+      var m = CircleManifest(owner: ownerKey, name: 'Night Owls', version: 4, spaces: _spaces('2', ['General']));
+      final v5 = await _sign(m = m.next(), owner);
+      final v6 = await _sign(m.next(name: 'Night Owls!'), owner);
+      expect((v5.version, v6.version), (5, 6));
+      var held = Circle(seed: '2' * 64, owner: ownerKey, manifest: _read(v5));
+      final before = NetCrypto.verifications;
+      for (var i = 0; i < 20; i++) {
+        // Each as the room reads it from what was said (Circles' room, on 'circle').
+        final got = CircleManifest.fromJson(jsonDecode(jsonEncode(v5.toJson())))!;
+        expect(got.follows(held.manifest, held.owner), isFalse);
+      }
+      final stale = NetCrypto.verifications - before;
+      final got = CircleManifest.fromJson(jsonDecode(jsonEncode(v6.toJson())))!;
+      // The room asks whether it follows, then the circle takes it (Circles._heard, Circle.merged).
+      expect(got.follows(held.manifest, held.owner), isTrue);
+      held = held.merged(got)!;
+      expect(held.manifest.version, 6);
+      expect(held.name, 'Night Owls!');
+      _perf('lens-state8', 'signature checks for 20 hearings of the manifest already held', stale, 'verifications');
+      _perf('lens-state8', 'signature checks for those and one newer manifest heard and taken', NetCrypto.verifications - before, 'verifications');
+    });
+
+    test('what follows is what followed before: owner, admin and stranger, older and newer, signed well and badly', () async {
+      final owner = NetKeys.generate(), other = NetKeys.generate(), admin = NetKeys.generate(), stranger = NetKeys.generate();
+      final ownerKey = NetCrypto.hex(owner.public), otherKey = NetCrypto.hex(other.public);
+      final grant = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)));
+      // The ordering as it was: believed first, then whether it is newer.
+      bool followed(CircleManifest m, CircleManifest current, String o) {
+        if (!m.trustedFor(o) || m.version >= CircleManifest.versionCap) return false;
+        final newer = m.grantsVersion != current.grantsVersion ? m.grantsVersion > current.grantsVersion : m.version > current.version;
+        if (!newer) return false;
+        if (m.by == m.ownerId || !current.isSigned) return true;
+        return m.grantsVersion == current.grantsVersion && mapEquals(m.adminGrants, current.adminGrants);
+      }
+
+      CircleManifest at(String o, int version, {Map<String, String> grants = const {}}) => CircleManifest(owner: o, name: 'x', version: version, adminGrants: grants);
+      final held = await _sign(at(ownerKey, 5, grants: {admin.id: grant}), owner);
+      final heldNoAdmins = await _sign(at(ownerKey, 5), owner);
+      final unsigned = at(ownerKey, 5, grants: {admin.id: grant});
+      var cases = 0, yes = 0;
+      for (final o in [ownerKey, otherKey]) {
+        for (final version in [4, 5, 6]) {
+          for (final signer in [owner, admin, stranger]) {
+            for (final good in [true, false]) {
+              var m = await _sign(at(o, version, grants: {admin.id: grant}), signer);
+              // A bad one: the same words under a signature made for other words.
+              if (!good) m = CircleManifest.fromJson({...m.toJson(), 's': (await _sign(at(o, version + 100), signer)).sig})!;
+              for (final current in [held, heldNoAdmins, unsigned]) {
+                // A manifest read afresh for each asking, as the room's is.
+                final a = _read(m), b = _read(m);
+                final was = followed(a, current, ownerKey);
+                expect(b.follows(current, ownerKey), was, reason: 'owner ${o == ownerKey ? 'the same' : 'another'}, v$version, signed by ${signer == owner ? 'the owner' : signer == admin ? 'an admin' : 'a stranger'}, ${good ? 'well' : 'badly'}');
+                cases++;
+                if (was) yes++;
+              }
+            }
+          }
+        }
+      }
+      expect(cases, 108);
+      expect(yes, greaterThan(0));
+      expect(yes, lessThan(cases));
+      // A forged newer one is checked, and refused.
+      // The owner's name and key on words the owner never signed.
+      final forged = _read(CircleManifest.fromJson({...(await _sign(at(ownerKey, 7), owner)).toJson(), 's': (await _sign(at(ownerKey, 8), stranger)).sig})!);
+      var before = NetCrypto.verifications;
+      expect(forged.follows(held, ownerKey), isFalse);
+      expect(Circle(seed: '2' * 64, owner: ownerKey, manifest: held).merged(forged), isNull);
+      _perf('lens-state8', 'signature checks for a forged newer manifest, heard and then offered to the circle', NetCrypto.verifications - before, 'verifications');
+      // One numbered as high as numbers go is refused whoever signed it.
+      final top = await _sign(at(ownerKey, CircleManifest.versionCap), owner);
+      before = NetCrypto.verifications;
+      expect(top.follows(held, ownerKey), isFalse);
+      _perf('lens-state8', 'signature checks for a manifest numbered at the cap', NetCrypto.verifications - before, 'verifications');
+    });
+  });
+}
