@@ -1911,7 +1911,15 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return _chatRow(chatId, c);
   }
 
+  /// How many chat rows have been made ([_chatRow]), counted in a test (test/perf_audit6_networks_test.dart).
+  @visibleForTesting
+  static int debugChatRows = 0;
+
   InboxChat _chatRow(String chatId, Map<String, Object?> c) {
+    assert(() {
+      debugChatRows++;
+      return true;
+    }());
     final msgs = _messages[chatId] ?? const <Map<String, Object?>>[];
     // Where the service keeps threads, the chat's row is its own messages: a reply in a thread is neither its newest
     // words nor its time. Its time is its newest message of its own, or the newest the service named.
@@ -2516,6 +2524,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   @override
   String memberPresence(String who) => _presence[who] ?? '';
+
+  /// For whoever draws [memberPresence] (the workspace's People page). Its own, not [presenceChanges]: that one wakes
+  /// every face in the app, and none of them draws this.
+  final PresenceChanges memberPresenceChanges = PresenceChanges();
 
   @override
   Future<String?> directWith(String workspace, String who) async {

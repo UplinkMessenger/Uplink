@@ -88,6 +88,11 @@ class InboxAlerts {
     }
   }
 
+  /// How many chats' keys ([InboxAlert.key]) have been written out, counted in a test
+  /// (test/perf_audit6_networks_test.dart).
+  @visibleForTesting
+  static int debugKeys = 0;
+
   /// Looks at [n]'s list as it is now.
   @visibleForTesting
   void check(InboxNetwork n, Inbox inbox) {
@@ -113,6 +118,10 @@ class InboxAlerts {
     if (before == null) return;
     for (final c in chats) {
       final key = '${n.id}:${c.id}';
+      assert(() {
+        debugKeys++;
+        return true;
+      }());
       final was = before[c.id] ?? 0;
       if (c.unread == 0) {
         if (was > 0) cancel(_targets.remove(key) ?? key);
