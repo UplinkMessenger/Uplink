@@ -56,7 +56,7 @@ in `tool/ci/security.mjs`:
    than interpolated directly inside shell `run:` scripts.
 
 Release signing and client verification checks remain unchanged: desktop update signature verification
-(`lib/desktop/updates.dart`) and downloaded helper SHA-256 pin verification (`lib/inbox/helper_store.dart`,
+(`apps/uplink/lib/desktop/updates.dart`) and downloaded helper SHA-256 pin verification (`apps/uplink/lib/inbox/helper_store.dart`,
 `.github/workflows/helpers-check.yml`) continue to gate shipped binaries.
 
 ## Pinned SDKs and toolchains
@@ -65,7 +65,7 @@ PR and release workflows use the same pinned toolchains so PR checks match relea
 
 | Stack | Pinned version | Used for |
 | --- | --- | --- |
-| Flutter (`stable`, includes Dart `3.13.5`) | `3.47.6` | Root app, `apps/admin`, `apps/relay`, `apps/relay/headless` (uses Flutter's bundled `dart`), and Flutter packages (`glacier`, `uplink_icons`, `uplink_routes`, `uplink_voice`, `uplink_notes`) |
+| Flutter (`stable`, includes Dart `3.13.5`) | `3.47.6` | `apps/uplink`, `apps/admin`, `apps/relay`, `apps/relay/headless` (uses Flutter's bundled `dart`), and Flutter packages (`glacier`, `uplink_icons`, `uplink_routes`, `uplink_voice`, `uplink_notes`) |
 | Dart | `3.11.6` | `relay` server and compatible pure-Dart packages (`uplink_crypto`, `uplink_plugin_kit`) |
 | Rust (`native/p2p`) | `1.94.1` (`native/p2p/rust-toolchain.toml`) | `native/p2p` (`rustup toolchain install --no-self-update`) |
 
@@ -109,18 +109,19 @@ against the published data. Include `apps/website/public/tests/` in site deploym
 
 | Target | Runner / SDK | Triggered by | Checks run |
 | --- | --- | --- | --- |
-| **Root Flutter app** (`app-analyze`, `app-test`) | `ubuntu-24.04`, Flutter `3.47.6` | `lib/`, `test/`, `assets/`, `shaders/`, `web/`, platform dirs, `tool/`, `relay/`, `packages/`, root `pubspec.*`, `analysis_options.yaml` | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos lib test`, and 4 parallel shards running every non-live `test/**/*_test.dart` (`TZ=UTC`; root `test/flutter_test_config.dart` enables `OffTheMac` on Linux). |
-| **Relay server** (`relay`) | `ubuntu-24.04`, Dart `3.11.6` | `relay/`, `.github/workflows/relay.yml` | `dart pub get --enforce-lockfile`, `dart analyze lib bin test`, full `TZ=UTC dart test -j 2 --timeout 4x`, `TZ=Europe/Rome dart test test/stardust_locks_test.dart test/handles_utc_date_test.dart`, and `dart compile exe bin/relay.dart` + `timeout 10 ... --help` smoke check in a temp dir. |
-| **Admin app** (`apps/admin`) | `macos-26`, Flutter `3.47.6` | `apps/admin/`, `assets/`, `shaders/`, `web/`, `.github/workflows/admin.yml`, shared app deps | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos`, and full `flutter test --no-pub` (including macOS golden screenshots). |
+| **Flutter client** (`app-analyze`, `app-test`) | `ubuntu-24.04`, Flutter `3.47.6` | `apps/uplink/`, `tool/`, `services/relay/`, `packages/`, `native/`, companion apps, the website pin, docs and contracts | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos lib test`, and 4 parallel shards running every non-live `test/**/*_test.dart` (`TZ=UTC`; root `test/flutter_test_config.dart` enables `OffTheMac` on Linux). |
+| **Relay server** (`relay`) | `ubuntu-24.04`, Dart `3.11.6` | `services/relay/`, `.github/workflows/relay.yml` | `dart pub get --enforce-lockfile`, `dart analyze lib bin test`, full `TZ=UTC dart test -j 2 --timeout 4x`, `TZ=Europe/Rome dart test test/stardust_locks_test.dart test/handles_utc_date_test.dart`, and `dart compile exe bin/relay.dart` + `timeout 10 ... --help` smoke check in a temp dir. |
+| **Admin app** (`apps/admin`) | `macos-26`, Flutter `3.47.6` | `apps/admin/`, `apps/uplink/`, `.github/workflows/admin.yml`, shared app deps | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos`, and full `flutter test --no-pub` (including macOS golden screenshots). |
 | **Relay window app** (`apps/relay`) | `ubuntu-24.04`, Flutter `3.47.6` | `apps/relay/`, shared app deps | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos`, and full `flutter test --no-pub`. |
 | **Relay headless app** (`apps/relay/headless`) | `ubuntu-24.04`, Flutter `3.47.6` (bundled Dart) | `apps/relay/headless/`, shared app deps | `flutter pub get --enforce-lockfile`, `dart analyze`, `dart test`, and `dart build cli -t bin/uplink_relay.dart` + `timeout 10 ... help` smoke check. Uses Flutter's bundled Dart (`3.13+` for `qr ^4.0.1` and transitive Flutter plugin resolution) and `dart build cli` (required for transitive build hooks in `llamadart` and `objective_c`). |
 | **Packages** (`packages/*`) | `ubuntu-24.04` or `macos-26` for `uplink_notes` and `uplink_voice` | Own folder or local upstream package | Analyze all packages. Run `dart test` on Dart 3.11.6 for `uplink_crypto` and `uplink_plugin_kit`. Run `flutter test` for `glacier`, `uplink_icons`, `uplink_routes`, `uplink_notes`, and `uplink_voice`. Voice also requires Homebrew `ffmpeg` and `ffprobe` for its MP4 tests. |
-| **Native P2P** (`p2p`) | `ubuntu-24.04`, Rust `1.94.1` | `native/p2p/`, `packages/uplink_crypto/test/vectors/`, `test/vectors/`, `.github/workflows/p2p-core.yml` | `cargo test --release --locked` and `cargo build --release --locked`. |
+| **Native P2P** (`p2p`) | `ubuntu-24.04`, Rust `1.94.1` | `native/p2p/`, `packages/uplink_crypto/test/vectors/`, `apps/uplink/test/vectors/`, `.github/workflows/p2p-core.yml` | `cargo test --release --locked` and `cargo build --release --locked`. |
 | **Summary gate** (`PR CI Gate`) | `ubuntu-24.04` | Always (`if: always()`) | Fails if `changes` failed or any executed job ended in `failure` or `cancelled`. Use `PR CI Gate` as the single required branch-protection check. |
 
 ## Relay release workflow (`.github/workflows/relay.yml`)
 
 `relay.yml` runs on pushes to `main` touching `services/relay/**` or `.github/workflows/relay.yml` (and via `workflow_dispatch`).
+Relay tags and archives use the version in `apps/uplink/pubspec.yaml` without its build number. Include `[relay checks only]` in the merge commit message to verify changes without publishing.
 Linux x64 and arm64 programs compile on native runners while `check` runs analysis, the full UTC suite and the
 Europe/Rome regression tests. The release and container jobs both wait for all checks and both native smoke tests.
 Each job verifies the program archive before using it. The container uses the same executable as the download.
