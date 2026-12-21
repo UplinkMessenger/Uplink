@@ -32,9 +32,7 @@ import 'recorder.dart';
 /// where it is on this device already.
 bool namedAsRecording(String name) => RegExp(r'^rec[0-9a-f]+\.mp4$', caseSensitive: false).hasMatch(name);
 
-/// The call's recording in the file at [path], to open in the mixer, or null where it is not one (Matt, 2026-11-23:
-/// "i want to see the mixer when viewing sounds recordings but it just loads the media player view": a recording
-/// opened from a Files space or a chat went to the video player, as any MP4 does).
+/// The call's recording in the file at [path], to open in the mixer, or null where it is not one.
 ///
 /// A recording is known by what the recorder wrote in it (lib/voice/mp4_names.dart): sound in every track, the first
 /// named Everyone, then a track for each voice. One with a picture in it is left to the player, which shows it: a

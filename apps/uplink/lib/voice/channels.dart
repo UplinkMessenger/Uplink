@@ -168,8 +168,7 @@ class Voice extends ChangeNotifier {
   VoiceRoute? get route => _route;
 
   /// The seeds of channels removed on this device or its phone or computer, kept so that neither gives one back to
-  /// the other (Matt, 2026-11-15: "Removing a hangout channel doesn't remove it for all devices": the computer still
-  /// had it and, every few seconds, handed the phone it again). The newest [_goneKept].
+  /// the other. The newest [_goneKept].
   final List<String> _gone = [];
   static const _goneKept = 300;
 
@@ -676,8 +675,7 @@ class Voice extends ChangeNotifier {
     notifyListeners();
   }
 
-  // --- every space's chat, listened to while the app runs (Matt, 2026-11-17: spaces in the chats list "with a preview
-  // of the last message sent in the space"; he chose staying connected over a preview of what this device last saw) ---
+  // --- every space's chat, listened to while the app runs ---
 
   /// The spaces whose chat rooms this device stays in for the list: held once each ([hold]).
   final Set<String> _listening = {};
@@ -912,8 +910,7 @@ class Voice extends ChangeNotifier {
         if (Buddies.instance.byId(r.peer.id)?.state != 'yes') return;
         final c = VoiceChannel.fromJson({'s': b['s'], 'n': b['n'], 'o': b['o'], 'k': b['k']});
         if (c == null) return;
-        // Said on screen, Join and Not now, unless already in its call or a group is calling (Matt, 2026-11-16:
-        // invites into spaces).
+        // Said on screen, Join and Not now, unless already in its call or a group is calling.
         // The name this phone keeps for the friend first: the sender's own word for itself after.
         final ring = ringing;
         if (session?.channel.room != c.room && (ring == null || ring.invite || DateTime.now().difference(ring.at) >= _ringTime)) {

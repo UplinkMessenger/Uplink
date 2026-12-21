@@ -729,8 +729,7 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
       if (msg.name.isNotEmpty) names.putIfAbsent(msg.from, () => msg.name);
     }
   }
-  // Whoever added a file to one of its Files spaces, as far as this device has the list (Matt, 2026-11-18: members
-  // posting files were not listed).
+  // Whoever added a file to one of its Files spaces, as far as this device has the list.
   final files = FilesStore.instance;
   for (final ch in c.channels) {
     if (ch.kind != SpaceKind.files) continue;

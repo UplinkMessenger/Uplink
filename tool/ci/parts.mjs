@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Runs the tests of one of the repositories Uplink is built from, and says what came of them (tool/ci/messaging-parts.yml;
-// Matt, 2026-12-11: "add CI tags for each pass on the main Uplink repo for each of the repos it uses").
+// Runs the tests of one of the repositories Uplink is built from, and says what came of them (tool/ci/messaging-parts.yml).
 //
 //   node tool/ci/parts.mjs run <repo> <its folder> <result.json>     e.g. run crypto packages/uplink_crypto /tmp/r.json
 //   node tool/ci/parts.mjs gather <folder of results> <status folder>

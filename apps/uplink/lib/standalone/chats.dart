@@ -14,8 +14,7 @@ import '../friends/friends.dart';
 import '../net/crypto.dart';
 import '../sms.dart';
 
-/// Conversations with friends by username (Matt, 2026-11-15: "roll a version of the app that works without sms", then
-/// "Yes, Android next": an iPhone and an Android phone texting each other). Kept here in Dart, since no store of the
+/// Conversations with friends by username. Kept here in Dart, since no store of the
 /// phone's has room for someone with no number: on an iPhone of its own as all its conversations
 /// (StandaloneCalls), and on an Android phone beside its texts (OverlayCalls).
 ///
@@ -113,8 +112,7 @@ class UsernameChats {
       runAside(() => jsonEncode({'next': next, 'threads': [for (final t in threads) t.toJson()]}));
 
   /// Joins each conversation kept under `@name@relay` into `@name`'s where the friend is kept as plain `name` now and
-  /// nobody as `name@relay` (Matt, 2026-12-06, as Uplink's official relays became one network and friends there lost
-  /// the relay after their name: "also make sure all old messages and stuff still load and history and whatnot"). A
+  /// nobody as `name@relay`. A
   /// friend labelled by their relay for a while wrote into a conversation of that name, and their history before it is
   /// under the plain one: both are one conversation again, every message kept, in the order written. True where any
   /// was joined.

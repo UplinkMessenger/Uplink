@@ -1908,8 +1908,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   InboxChat _chatRow(String chatId, Map<String, Object?> c) {
     final msgs = _messages[chatId] ?? const <Map<String, Object?>>[];
     // Where the service keeps threads, the chat's row is its own messages: a reply in a thread is neither its newest
-    // words nor its time (Matt, 2026-12-07: a Slack channel stood over newer Uplink conversations, its line a reply
-    // under an older message). Its time is its newest message of its own, or the newest the service named.
+    // words nor its time. Its time is its newest message of its own, or the newest the service named.
     final last = service.threads ? msgs.reversed.where((m) => !_inThread(m)).firstOrNull : msgs.lastOrNull;
     // The newest words: the last message kept, unless the service's own line for the chat is newer.
     final lastAt = (last?['ts'] as int?) ?? 0;

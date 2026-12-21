@@ -13,8 +13,7 @@ import 'support/list_harness.dart';
 /// from, whichever way round the app is drawn. Arabic, Hebrew, Persian and Urdu draw it mirrored (lib/l10n/words.dart),
 /// and each bar was kept on the left whatever the way round: there the words start at the right, so the bar stood at
 /// the far end of what it marks, and the words began 3 nearer their edge than they do left to right, the bar's room
-/// being left on the other side (Matt, 2026-12-04, asked whether to fix the message accent bars that stay on the left
-/// when the app is mirrored: "Yes, fix them"). Each is drawn here both ways round and looked at dot by dot: a bar on
+/// being left on the other side. Each is drawn here both ways round and looked at dot by dot: a bar on
 /// the side the words start from, none on the other, and the words as far from the bar's edge both ways.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

@@ -1,6 +1,4 @@
-/// Uplink's VPN (Matt, 2026-12-08: a VPN in the app over WireGuard, its exits the official relays for now and servers
-/// of their own later; "Every connection" signed by the person's wallet; 5 GB a month free for each wallet at 20 Mbit/s;
-/// an account a week old, one wallet to an account; the person picks the relay; a meter of what is used).
+/// Uplink's VPN.
 ///
 /// Three parts, joined only by signed words (relay/lib/vpn_lease.dart says how the server's halves fit):
 ///

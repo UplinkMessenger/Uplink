@@ -4,7 +4,7 @@ import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/kept_lists.dart';
 import 'package:ghost_messaging/me/me.dart' show MeError;
 
-/// GMFB-176 (Matt, 2026-12-15: "yes", to chats linked on a computer syncing to the account's other devices): a computer
+/// GMFB-176: a computer
 /// keeps its linked chats on the account as a phone keeps its lists (lib/kept_lists.dart), and only those. What it
 /// writes back keeps everything else the account had: the phone's lists of the networks and its hidden texts, which a
 /// computer doesn't hold, are never written over with nothing.

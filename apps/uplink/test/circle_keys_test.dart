@@ -339,7 +339,7 @@ void main() {
       expect(NetCrypto.hex(mine.keys!.inboxKey), isNot(inbox));
     });
 
-    // B4 (Matt, 2026-12-05, of "Keys heal after a device is broken into": "Yes, B4 next").
+    // B4.
     test('an inbox is made anew each week: a copy of the device taken before gets no key made after, and a box sealed to the one before still opens for 38 days', () async {
       var now = DateTime.utc(2026, 12, 5).millisecondsSinceEpoch;
       const day = 24 * 3600 * 1000;
@@ -908,7 +908,7 @@ void main() {
       expect(mine.mayRenewKey(mine.bySeed(c.seed)!), isFalse);
     });
 
-    // B5 (Matt, 2026-12-05, of "Keys heal after a device is broken into": "Yes, B5 next"): a new key on a schedule.
+    // B5: a new key on a schedule.
     group('a new key each week', () {
       // On as it ships; each test that turns it off puts it back.
       setUp(() => CircleKeys.renews = true);

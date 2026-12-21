@@ -835,8 +835,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             !m.date.isBefore(p.date.subtract(const Duration(minutes: 1)))));
   }
 
-  /// [body], and the pictures [files], drawn at once as your newest message, sending (Matt, 2026-11-16, of a picture
-  /// sent: it "takes a long time to even appear in chat in the first place").
+  /// [body], and the pictures [files], drawn at once as your newest message, sending.
   Message _showPending(String body, {List<String> files = const []}) {
     final now = DateTime.now();
     final held = <Attachment>[];

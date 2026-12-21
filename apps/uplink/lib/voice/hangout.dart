@@ -767,8 +767,7 @@ class HangoutRoom extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// What each install here last said its profile wears, kept after it leaves (Matt, 2026-12-06, of a circle with
-  /// people on other relays: "users decorations like nametags and more aren't carrying across relays"). Their
+  /// What each install here last said its profile wears, kept after it leaves. Their
   /// decorations were drawn only from the greeting of someone in the space just now, so whoever had left, or was in
   /// another of the circle's spaces, showed none: their nameplate over their lines, the frame round their face, their
   /// card. Kept with the usernames, under a key of its own; nothing kept for someone who wears nothing.
@@ -1074,8 +1073,7 @@ class HangoutRoom extends ChangeNotifier {
   /// nobody and saw those here without their names until they spoke.
   void _hi({bool ask = false, String? to}) {
     // One that speaks for nobody's profile (Claude's own, lib/circles/claude_voice.dart): its name alone, never the
-    // picture, look, status or game of whoever's device it runs on (Matt, 2026-12-01: Claude's lines showed his face
-    // and name effect).
+    // picture, look, status or game of whoever's device it runs on.
     if (bare) return _say({'t': 'hi', 'n': name, if (username != null) 'u': username, 'a': false, if (ask) 'q': true, if (channel.blend) 'cb': ?blendTag?.call()?.toJson()}, to: to);
     final me = Me.instance;
     _say({'t': 'hi', 'n': name, if (username != null) 'u': username, 'a': _inVoice, if (_inVoice && _music.isNotEmpty) 'mp': _music, if (_inVoice && _picture.isNotEmpty) 'pv': _picture, if (ask) 'q': true, if (me.status.isNotEmpty) 'st': me.status, if (me.picture.isNotEmpty) 'ph': ProfilePictures.hashOf(me.picture), if (GamePresence.instance.forSpaces != null) 'ga': GamePresence.instance.forSpaces!.toJson(), if (!me.cosmetics.isEmpty) 'cx': me.cosmetics.toJson(), if (channel.blend) 'cb': ?blendTag?.call()?.toJson()}, to: to);

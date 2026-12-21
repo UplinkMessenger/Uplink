@@ -327,8 +327,7 @@ class Account extends ChangeNotifier {
     try {
       await relay.ask(put());
     } on AccountUnanswered {
-      // Lost on the way, there or back (Matt, 2026-12-08: a password on a new account was "Sealing…" a long time and
-      // then "The relay server did not answer", every relay being up): asked once more, on the connection made again,
+      // Lost on the way, there or back: asked once more, on the connection made again,
       // signed again, since the relay refuses the same signed words twice. Keeping the same backup again is no harm.
       await relay.ask(put());
     }

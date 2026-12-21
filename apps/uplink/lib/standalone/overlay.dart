@@ -11,8 +11,7 @@ import '../sms.dart';
 import 'chat_notice.dart';
 import 'chats.dart';
 
-/// On the Android phone: its friends by username, beside its texts (Matt, 2026-11-15: "Yes, Android next", so an
-/// iPhone without texts and an Android phone write to each other). Android's store of texts has no room for someone
+/// On the Android phone: its friends by username, beside its texts. Android's store of texts has no room for someone
 /// with no number, so their conversations are kept here in Dart ([UsernameChats]) and this stands in front of the
 /// phone's channel ([inner]):
 ///

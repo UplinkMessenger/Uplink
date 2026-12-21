@@ -2738,8 +2738,7 @@ class ConversationRow extends StatelessWidget {
   }
 }
 
-/// A row under the search (Matt, 2026-11-20, of Discord's list of places under its search: "layout the mark all read and
-/// the share feedback buttons to a icon list like shown in the screenshot under the searchbar"): its mark and its name
+/// A row under the search: its mark and its name
 /// in the page's quieter ink, a wash under the pointer, and a count at its end where it has one. Quiet where it has
 /// nothing to do.
 class QuickRow extends StatelessWidget {

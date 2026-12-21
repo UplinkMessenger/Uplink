@@ -1,9 +1,6 @@
 /// Quiet hours: texts that arrive between ten at night and seven in the morning from someone who is not a contact come
 /// without a sound, and from everyone where chosen, a contact's urgent words still sounding; and the conversations
-/// the filter hides (spam, political texts, debt collectors, sales) muted as they come (Matt, 2026-11-14, of the ideas
-/// to streamline someone's day: "Quiet hours with a pass-through: sales, political and debt texts never notify,
-/// people always do, and anything urgent from someone you know gets through", with "Commute and focus modes" grouped
-/// with it).
+/// the filter hides (spam, political texts, debt collectors, sales) muted as they come.
 ///
 /// The hours are worked out by the phone's own side as a text arrives (android Notifier.quietNow), whether the app is
 /// open or not: a quiet text is shown on a Quiet hours channel, without sound or vibration. The kinds are muted by the

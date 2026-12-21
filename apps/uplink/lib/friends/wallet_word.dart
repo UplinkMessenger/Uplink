@@ -6,8 +6,7 @@ import '../net/crypto.dart';
 import '../wallet/chains.dart' show EthAddress;
 
 /// A person's signed word that a wallet is theirs, told to their friends in what only those friends can open, so
-/// Stardust sent to them goes to the wallet they named and not to one the relay made up (Matt, 2026-12-11, "Friend's
-/// key vouches", after the contracts' audit, L7: until then the relay's word was all the sender's app had).
+/// Stardust sent to them goes to the wallet they named and not to one the relay made up.
 ///
 /// Signed by the account's key (P-256, as everything the account signs) over [signedBytes]: `ghost-wallet v1`, a
 /// newline, then the account's name, the chain's id, the wallet's address in lower case, and the time in milliseconds,

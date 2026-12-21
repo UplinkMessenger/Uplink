@@ -1,7 +1,5 @@
 /// A chat's map, in the gutter at its right: a short line for each message, one under another, from the oldest held
-/// at the top to the newest at the foot (Matt, 2026-11-25: "in the right hand of the chat gutter add this same style of
-/// chat scrolling to show frequency of messages and who differently sent messages etc", with a picture of a document's
-/// outline drawn as a column of ticks). A line's colour and side are who sent it (one's own in the accent from the
+/// at the top to the newest at the foot. A line's colour and side are who sent it (one's own in the accent from the
 /// right, each other person's in their own colour from the left, as their bubbles are), its length how fast the chat
 /// was going there (a long line is one of many within a few minutes, a short one stands alone), and the lines of what
 /// is on the screen now are the bright ones.

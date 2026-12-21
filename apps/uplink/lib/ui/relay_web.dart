@@ -43,8 +43,7 @@ const _overview = WorldBox(west: -180, east: 180, north: 71, south: -48);
 /// Whether a relay's name goes under its dot, so near neighbours (Frankfurt and Warsaw) don't cover each other.
 const _nameBelow = {'sao', 'fra', 'jnb', 'bom', 'sgp', 'nrt', 'syd'};
 
-/// Names beside their dots, where the relays are too close for above and below alone (Matt, 2026-12-06, adding
-/// Toronto, London, Amsterdam, Stockholm, Tel Aviv, Mexico City, Seoul and Singapore): London left of Amsterdam and
+/// Names beside their dots, where the relays are too close for above and below alone: London left of Amsterdam and
 /// Warsaw right of it, Seoul left of Tokyo (whose name goes under it), New Jersey right of Toronto; Santiago left of its dot,
 /// clear of São Paulo's name (added with Madrid and Paris). The map is the world's, so these stay where
 /// they are in the mirrored languages too.
@@ -511,8 +510,7 @@ class _WebPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     // Each link as a gentle arc, as a route on a map is drawn: solid while up, dashed in the danger colour while down.
-    // Very faint (Matt, 2026-12-06, with seventeen relays and 136 links: "make the connection lines between relays very
-    // faint, they are overwhelming right now"), so the relays and their names read first; a link down stays plainer.
+    // Very faint, so the relays and their names read first; a link down stays plainer.
     for (final l in links) {
       final path = _arc(l.a, l.b);
       final p = Paint()

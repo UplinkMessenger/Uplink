@@ -490,8 +490,7 @@ class ClaudeRunner extends ChangeNotifier {
       return _look();
     }
     // A computer with no key here leaves the task to one that is ready for it, so it isn't failed with "no key" as
-    // the account's other computer could have run it (Matt, 2026-12-10: "Sometimes sending a claude message it says
-    // "Anthropic api key is not set""; a MacBook Pro with Run tasks here on and no key took them from the Air). Where
+    // the account's other computer could have run it. Where
     // no other computer is ready, it takes the task to say so; another going quiet is told here (ClaudeDm._armReady).
     if ((k == null || k.trim().isEmpty) && dm.readyComputers.any((c) => c != device)) {
       _claiming.remove(task);
@@ -843,8 +842,7 @@ class ClaudeRunner extends ChangeNotifier {
   /// What the last line of a reply that needs the person's answer starts with.
   static const questionMark = 'Question:';
 
-  /// The person's standing notes for their work (Matt, 2026-12-09, asked whether Claude should have "your Uplink
-  /// rules and release notes": "Yes, add them"): the global ~/.claude/CLAUDE.md, and the memory index Claude Code keeps
+  /// The person's standing notes for their work: the global ~/.claude/CLAUDE.md, and the memory index Claude Code keeps
   /// for each project in [dir] (`~/.claude/projects/<its path, / as ->/memory/MEMORY.md`), its folder named so the notes
   /// it points to can be read. '' where there are none.
   static Future<String> notesFor(String dir, String home, {int most = 60000}) async {

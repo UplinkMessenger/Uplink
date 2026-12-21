@@ -114,9 +114,8 @@ class _InspectorPictureState extends State<InspectorPicture> {
 /// Opens [f]: a video straight into the player, played as it comes down (lib/files/file_stream.dart), or from the
 /// disk where it is here already; anything else in its preview.
 ///
-/// A call's recording opens in the mixer, each voice a track with its meter, fader, mute and solo (Matt, 2026-11-23:
-/// "i want to see the mixer when viewing sounds recordings but it just loads the media player view": to this it was a
-/// video as any MP4 is). It is known by its tracks (recordingIn), so by the file itself: one here already is looked
+/// A call's recording opens in the mixer, each voice a track with its meter, fader, mute and solo. It is known by
+/// its tracks (recordingIn), so by the file itself: one here already is looked
 /// into and opened as what it is; one not here yet is brought down first only when it is named as recordings are
 /// ([namedAsRecording]: its preview, with the progress, and then the mixer over it), since the mixer needs the whole
 /// file and its track names are at its end. Any other video, and any on a device whose mixer opens no file, plays as

@@ -1,5 +1,4 @@
-/// Every emoji, for the app's own emoji picker (Matt, 2026-11-19: "roll an in house emoji picker we should be able to
-/// pull the code out from other apps we've built"): Ghost Keyboard's emoji plugin's data and search
+/// Every emoji, for the app's own emoji picker: Ghost Keyboard's emoji plugin's data and search
 /// (ghost-kbd: android/.../Emoji.kt), ported. assets/emoji/emoji.tsv is emojibase-data's list (MIT,
 /// assets/emoji/LICENSE-emojibase), a line each: the emoji, its group, the Emoji version it came in, its name, its CLDR
 /// keywords, its five skin tones (where it has them) and its shortcodes.

@@ -30,8 +30,7 @@ enum Perm {
   uploadFiles('Add files', 'Add files to a Files space'),
   manageFiles('Manage files', 'Rename or delete anyone\'s files'),
 
-  // A feed (Matt, 2026-12-10, for a trading app built on the SDK whose leaders post and whose members talk under each
-  // post; "yes" to a comment permission): writing in a thread, under a post, and not in the chat itself. Send messages
+  // A feed: writing in a thread, under a post, and not in the chat itself. Send messages
   // covers it ([Roster.can]), so a roster from before it reads as it did, and the roles a space starts with don't name
   // it. A build from before it keeps it as a role's [Role.extra] but shows nobody's comments who has it alone.
   comment('Comment', 'Write under posts, in their threads, without starting new ones');

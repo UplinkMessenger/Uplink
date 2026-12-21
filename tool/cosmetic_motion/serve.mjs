@@ -27,7 +27,7 @@ createServer(async (req,res)=>{
   const name=pathname.slice(1)||'index.html';
   if(!['GET','HEAD'].includes(req.method)||(!files.has(name)&&!shared.has(name))) return res.writeHead(404).end();
   try {
-    const data=await readFile(new URL(shared.has(name)?'../../../../'+name:name,dir));
+    const data=await readFile(new URL(shared.has(name)?'../../../../'+(name.startsWith('assets/')?'apps/uplink/':'')+name:name,dir));
     if(name.endsWith('.apng')&&searchParams.has('slow')) slow(data);
     res.writeHead(200,{'Content-Type':mime[extname(name)],'Content-Length':data.length,'Cache-Control':'no-cache'});
     res.end(data);

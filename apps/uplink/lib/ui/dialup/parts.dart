@@ -115,8 +115,7 @@ class DialupFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final ring = Bevel.ringOf(context);
     // Where the look draws with a resource pack (lib/packs/): round, inside the pack's own orb, as the game frames
-    // what stands by its map (Matt, 2026-11-27: "find a different look for the profile pictures make them inside a
-    // circle like shown", with a picture of one). The orb's ring is 4 of its 34 pixels each side.
+    // what stands by its map. The orb's ring is 4 of its 34 pixels each side.
     final orb = packOf(context.tokens)?[_orbName];
     if (orb != null) {
       final inner = (size * 26 / 34).floorToDouble();

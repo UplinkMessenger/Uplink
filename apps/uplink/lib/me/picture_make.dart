@@ -64,8 +64,7 @@ class ProfilePicture {
 }
 
 /// [bytes] (any picture Flutter decodes) as a profile picture: the middle square, as JPEG, at the largest of a few
-/// sizes and qualities that fits (Matt, 2026-11-20: "my uploaded profile picture is super blurry": a photo made a PNG
-/// of at most 24000 characters came out 72 pixels across, drawn at up to 96 points). Null where it can't be read.
+/// sizes and qualities that fits. Null where it can't be read.
 ///
 /// [crop] is the square of it to keep, as shares of its width and height (0 to 1 each way; lib/ui/picture_crop.dart);
 /// the middle square where none is given.

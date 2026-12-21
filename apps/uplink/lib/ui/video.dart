@@ -85,9 +85,7 @@ class _VideoBubbleState extends State<VideoBubble> {
         final width = shape >= 1 ? most : most * 0.62;
         final height = (width / shape).clamp(t.lenOf('6rem'), most * 1.3);
         final disc = t.lenOf('3rem');
-        // Under it, how large it came (Matt, 2026-11-14: "the videos sent from iphone are extremely low quality":
-        // a phone that sends a video as a picture message shrinks it to fit the carrier's limit, and nothing here
-        // can give back what was taken out). The size always; why, where it came small from someone else.
+        // Under it, how large it came. The size always; why, where it came small from someone else.
         final facts = preview?.facts;
         final quiet = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.3);
         final player = MenuTarget(

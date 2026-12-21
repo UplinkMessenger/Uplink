@@ -117,8 +117,7 @@ class CircleKeys {
   /// [inboxKeepFor].
   final List<({NetKeys keys, Uint8List? kem, int retired})> _oldInboxes = [];
 
-  /// How often a device makes a new inbox (Matt, 2026-12-05, of "Keys heal after a device is broken into": "Yes, B4
-  /// next"). Someone who copied a device holds its inbox, so every key a circle makes afterwards is boxed to them too,
+  /// How often a device makes a new inbox. Someone who copied a device holds its inbox, so every key a circle makes afterwards is boxed to them too,
   /// for as long as the device keeps it: until now, until it signed out. Once its members have heard the new one, keys
   /// made after are boxed to that, which the copy doesn't hold.
   static const inboxRenewEvery = Duration(days: 7);

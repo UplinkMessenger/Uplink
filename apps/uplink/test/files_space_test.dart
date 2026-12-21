@@ -586,7 +586,7 @@ void main() {
       expect(a.transfers, isEmpty);
     });
 
-    // D10 (Matt, 2026-12-06, of "Keys heal after a device is broken into"): a circle's Files space under its keys.
+    // D10: a circle's Files space under its keys.
     group('in a circle, under its keys', () {
       late Circles circles;
       late Circle c;

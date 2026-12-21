@@ -2,8 +2,8 @@
 # strictly read-only permissions, and full unmodified test suites on compatible runners.
 #
 # What it checks (when touched directly or via a shared local dependency):
-#   - Root Flutter app (ubuntu-24.04, Flutter 3.47.6): lockfile-enforced pub get, `flutter analyze` (warnings fatal, infos kept),
-#     and 4-shard non-live unit suite (root test/flutter_test_config.dart installs OffTheMac on Linux).
+#   - Flutter client in apps/uplink (ubuntu-24.04, Flutter 3.47.6): lockfile-enforced pub get, `flutter analyze` (warnings fatal, infos kept),
+#     and 4-shard non-live unit suite (apps/uplink/test/flutter_test_config.dart installs OffTheMac on Linux).
 #   - Relay server (ubuntu-24.04, Dart 3.11.6): lockfile-enforced pub get, `dart analyze lib bin test` (warnings fatal, infos kept),
 #     full `dart test` in UTC, `Europe/Rome` timezone regressions (`stardust_locks_test.dart`, `handles_utc_date_test.dart`),
 #     and `dart compile exe bin/relay.dart` + `--help` smoke check.

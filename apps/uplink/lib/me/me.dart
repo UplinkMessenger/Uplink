@@ -57,8 +57,7 @@ class Network {
   /// Where in the account the code goes, for a network proved by code.
   final String where;
 
-  /// Shown as "Coming soon", and neither linked nor watched for yet (Matt, 2026-11-14: "remove mastadon and the
-  /// other options to link or mark them as 'coming soon'", once Discord, X and Telegram had their keys).
+  /// Shown as "Coming soon", and neither linked nor watched for yet.
   final bool soon;
 
   /// Who you follow there can be read, and so brought into the watch list.

@@ -21,10 +21,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'support/list_harness.dart';
 
 /// A voice space's call on a computer is the space's own page in the pane, beside the circle's list: the call on top,
-/// two thirds of the pane, and the space's chat with its composer under it (Matt, 2026-11-23, Mac 0.12.23: "when first
-/// joining a space we see this weird ui then clicking on the space shows the second screenshot, instead to a 66% top
-/// view with the third screenshot content at the top and the chat and compose bar at the bottom leaving the sidebar
-/// unchanged so you can still quickly navigate the circle"). Joining showed a sparse list of who is in it with the
+/// two thirds of the pane, and the space's chat with its composer under it. Joining showed a sparse list of who is in it with the
 /// call's buttons floating at its foot, and opening the space pushed the call over the whole window, the circle's list
 /// under it. Run with --update-goldens and SPLIT_SHOTS=before or after, the pictures are `build/space-split/<that>/*.png`.
 Future<void> _fonts() async {

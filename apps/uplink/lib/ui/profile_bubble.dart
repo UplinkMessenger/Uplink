@@ -511,8 +511,7 @@ class _PeekState extends State<_Peek> {
               if (!t.graphite) Row(children: [
                 Flexible(
                   // On your nameplate where you wear one, as anyone's profile shows theirs (lib/ui/profile_card.dart),
-                  // with room above and below for what it draws past its box (Matt, 2026-12-11, asked whether to draw
-                  // it on this card: "Yes, on the card"); else in your name effect.
+                  // with room above and below for what it draws past its box; else in your name effect.
                   child: nameplateStyle(dress.nameplate) != null
                       ? Padding(
                           key: const ValueKey('profile-peek-name'),

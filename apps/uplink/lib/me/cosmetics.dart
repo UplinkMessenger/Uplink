@@ -21,7 +21,7 @@ class Cosmetics {
   final String name;
   final String effect;
 
-  /// The frame round the profile card (Matt, 2026-11-30, the Space Station set).
+  /// The frame round the profile card.
   final String frame;
 
   /// The nameplate behind the name (lib/ui/name_tags/name_tags.dart).
@@ -267,8 +267,7 @@ class CosmeticCatalog {
     Cosmetic(CosmeticKind.frame, 'space-station', 'Space Station', Color(0xFFC9CDD3), second: Color(0xFFF2C230), pack: CosmeticPack.alpha),
     // The Ion Thruster, a blue ion plume off the end of the name (lib/ui/ion_name.dart).
     Cosmetic(CosmeticKind.name, 'ion-thruster', 'Ion Thruster', Color(0xFF46AAFF), second: Color(0xFF8CCFFF), style: NameStyle.thruster, pack: CosmeticPack.alpha),
-    // The gift name effects (Matt, 2026-11-30: "come up with 5 new name effects I can give out to people that show up
-    // as locked but can be gifted through the admin panel", then his picks from the "Gift Name Effects" preview page):
+    // The gift name effects:
     // each a GPU shader (lib/ui/shader_name.dart), sold in the shop for 500 Stardust or given by the relay.
     Cosmetic(CosmeticKind.name, 'prism', 'Prism', Color(0xFFFFFFFF), second: Color(0xFF9AF0FF), style: NameStyle.shader, price: 500),
     Cosmetic(CosmeticKind.name, 'embers', 'Embers', Color(0xFFFF7A1A), second: Color(0xFFFFD23F), style: NameStyle.shader, price: 500),
@@ -293,8 +292,7 @@ class CosmeticCatalog {
     Cosmetic(CosmeticKind.name, 'velvet', 'Velvet', Color(0xFF5A1473), second: Color(0xFFD98CF2), style: NameStyle.shader, price: 500),
     Cosmetic(CosmeticKind.name, 'scanner', 'Scanner', Color(0xFFFF2626), second: Color(0xFFEEF3F8), style: NameStyle.shader, price: 500),
     Cosmetic(CosmeticKind.name, 'demo-plasma', 'Demo Plasma', Color(0xFF33FF99), second: Color(0xFFFF33CC), style: NameStyle.shader, price: 500),
-    // The shader decorations round the picture and profile effects over the card (Matt, 2026-12-01: his picks from the
-    // "Decorations and Profile Effects" page, "please upload these to the store"): each a GPU shader that plays, winds
+    // The shader decorations round the picture and profile effects over the card: each a GPU shader that plays, winds
     // down in its own way and comes back (lib/ui/shader_cosmetics.dart), sold in the shop for 500 Stardust.
     Cosmetic(CosmeticKind.decoration, 'aurora-ring', 'Aurora Ring', Color(0xFF1AFF99), second: Color(0xFFB34DFF), style: NameStyle.shader, price: 500),
     Cosmetic(CosmeticKind.decoration, 'fire-crown', 'Fire Crown', Color(0xFFFF4D0A), second: Color(0xFFFFD94D), style: NameStyle.shader, price: 500),

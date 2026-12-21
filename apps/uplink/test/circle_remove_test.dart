@@ -132,7 +132,7 @@ void main() {
     expect(samDevice.removedFrom.value, 'Book club');
     expect(mine.bySeed(c.seed)!.manifest.removed, isEmpty, reason: 'a kick is not a ban');
     expect(mine.bySeed(c.seed)!.manifest.kicked.keys, [sam.id]);
-    // And off the members list (Matt, 2026-12-10: kicked members were said removed and stayed listed).
+    // And off the members list.
     expect(mine.isOut(mine.bySeed(c.seed)!, sam.id), isTrue, reason: 'kicked and not back: not among its members');
     expect(mine.isOut(mine.bySeed(c.seed)!, owner.id), isFalse);
 

@@ -3,9 +3,7 @@ part of 'profile_bubble.dart';
 /// What the island holds between your face and Settings.
 enum _Holds { nothing, me, call, said }
 
-/// The island: your profile at the sidebar's foot as one capsule that grows out of your face (Matt, 2026-12-11: "I
-/// like the "from your face" version with the settings cog included to the right", of six ways drawn for him; before
-/// it, from 2026-12-10, a frame across the whole foot with your name on it). At rest it is your face, with how you are
+/// The island: your profile at the sidebar's foot as one capsule that grows out of your face. At rest it is your face, with how you are
 /// shown on it, your name, and Settings at its right, no wider than the three. The name is there as long as the island
 /// holds nothing else: on the nameplate you wear (Matt, the same day: "the nameplate should show when there is nothing
 /// else on the card"), plain where you wear none ("Show plain name"). It grows across the list's foot, between the face

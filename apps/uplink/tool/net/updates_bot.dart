@@ -39,7 +39,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 /// id>,jerbo=<ghost id>' makes each "@kevin"
 /// in the words a mention of that id, in a post or an edit; an edit changes the words but notifies nobody.
 ///
-/// PICTURES (Matt, 2026-11-25: screenshots in the updates) sends a post with up to [picturesMost] pictures, as the app
+/// PICTURES sends a post with up to [picturesMost] pictures, as the app
 /// sends a picture in a space's chat ([postWithPictures]): each file sealed and put in the space's own storage on the
 /// relay by the app's FilesStore, and the message carrying each one's description (`a`) with its small picture.
 ///

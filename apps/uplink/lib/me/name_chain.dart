@@ -17,8 +17,7 @@ import '../wallet/rpc.dart';
 /// Matt's choices (2026-12-10): a name goes on the chain once it has been held 7 days, signed in the background
 /// ([Me]); where the relay and the chain disagree, **the chain wins**: its key is the one written to. Every reading here
 /// is asked straight of Monad's own server ([direct]), never through the relay, which could forge what it passes on and
-/// so make the chain agree with it (Matt, 2026-12-11, "Straight from Monad", after the contracts' audit, M2: until then
-/// only a disagreement was read straight). Monad's server sees this device's address and the name's hash; through
+/// so make the chain agree with it. Monad's server sees this device's address and the name's hash; through
 /// Tor or the VPN it sees theirs. A hop carries only connections to relays (lib/net/tunnel/tunnel.dart), so not this.
 abstract final class NameChain {
   static const words = 'ghost-name-chain v1\n';

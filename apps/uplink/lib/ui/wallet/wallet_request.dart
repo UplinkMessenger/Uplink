@@ -1,5 +1,5 @@
-/// Asking a friend for an amount, from a chat with them (Matt, 2026-11-28: a wallet in the chat bar with "send request
-/// etc"). What is asked for is said with its network, as everywhere ("25 USDC on Monad"), and carries this account's
+/// Asking a friend for an amount, from a chat with them. What is asked for is said with its network, as everywhere
+/// ("25 USDC on Monad"), and carries this account's
 /// own address on that network from the connected wallet, so the friend's app has everything it needs to pay with a
 /// press (lib/wallet/pay_card.dart, [WalletRequest]). Nothing is sent or signed here: it is a message.
 library;

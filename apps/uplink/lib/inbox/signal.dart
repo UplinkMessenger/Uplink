@@ -352,8 +352,7 @@ class Signal extends InboxNetwork with HelperWatch {
   }
 
   /// Someone's name, as the helper found it (contact sync, or their Signal profile: native/bridges/signal `who`). An empty
-  /// name is no name: it never stands in for one (Matt, 2026-11-16: "signal messages are not being properly tied to a
-  /// username or group name", when a chat showed its ACI).
+  /// name is no name: it never stands in for one.
   void _takeName(Map m) {
     final aci = m['aci'] as String?;
     if (aci == null) return;
@@ -900,8 +899,7 @@ class Signal extends InboxNetwork with HelperWatch {
         final r = (await _ask('send_media', {'to': chatId, 'path': path, 'mime': mime, 'name': name, 'text': i == paths.length - 1 ? caption : ''}) as Map?) ?? const {};
         final ts = (r['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
         // What was sent is kept for its bubble: a copy in Signal's own folder (the picked file is a copy Android may clear),
-        // and Signal's pointer to it, with its key, to fetch it again should the copy go (Matt, 2026-11-16: a picture
-        // sent showed "Bad state: the attachment has no key", the pointer kept having been only the picked file's path).
+        // and Signal's pointer to it, with its key, to fetch it again should the copy go.
         final kept = await _keepSent(path, ts, i, name);
         final pointer = r['pointer'] is Map ? r['pointer'] : {'local': kept};
         _messages.putIfAbsent(chatId, () => []).add({'ts': ts, 'from': '', 'mine': true, 'text': i == paths.length - 1 ? caption : '', 'media': [{'local': kept, 'mime': mime, 'name': name, 'pointer': pointer, if (sticker) 'sticker': true}], 'state': 'sent'});
