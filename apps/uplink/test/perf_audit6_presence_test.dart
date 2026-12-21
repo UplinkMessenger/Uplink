@@ -434,6 +434,10 @@ void main() {
       _perf('convlist4', 'merged listenables made by 100 reads of Presence.changes', reads.length, 'objects');
       final inner = Set<Listenable>.identity()..addAll([for (var i = 0; i < 100; i++) first.presenceChanges]);
       _perf('convlist4', 'merged listenables made by 100 reads of Inbox.presenceChanges', inner.length, 'objects');
+      // 100 of each before the audit.
+      expect(reads.length, 1);
+      expect(inner.length, 1);
+      expect(identical(a, reads.single), isTrue);
       // Other networks (as every test's are): what is listened to is theirs, never the ones before.
       final net = _Net();
       Inbox.instance = Inbox.of([net]);
@@ -470,6 +474,7 @@ void main() {
       _perf('convlist4', 'listeners added to one network\'s presence as 30 faces are first drawn', mountAdds, 'adds');
       _perf('convlist4', 'listeners removed from one network\'s presence as 30 faces are first drawn', mountRemoves, 'removes');
       expect(mountAdds - mountRemoves, 30, reason: 'each face listens once');
+      expect(mountAdds, 30);
 
       await _rebuild(tester, 10);
       final adds = net.counted.adds - mountAdds, removes = net.counted.removes - mountRemoves;
@@ -477,6 +482,9 @@ void main() {
       _perf('convlist4', 'listeners removed from one network\'s presence by 10 rebuilds of a list of 30 faces', removes, 'removes');
       _perf('lens-state5', 'listener adds and removes on one notifier by 10 rebuilds of 30 faces (15 such notifiers in the app)', adds + removes, 'operations');
       expect(net.counted.adds - net.counted.removes, 30, reason: 'each face still listens once');
+      // 300 of each before the audit: a face built again goes on listening as it was.
+      expect(adds, 0);
+      expect(removes, 0);
 
       // A network says someone's presence changed: every face asks once, and the one it is about shows it.
       net.asked = 0;

@@ -787,8 +787,10 @@ class Inbox {
     return null;
   }
 
-  /// Told whenever anyone's presence changes on any network.
-  Listenable get presenceChanges => Listenable.merge([for (final n in networks) n.presenceChanges, ClaudeNetwork.presence]);
+  /// Told whenever anyone's presence changes on any network. One thing for as long as these are the networks (they
+  /// are the same from when this is made): a new one at each asking had every face leave and join every network's
+  /// presence each time it was built.
+  late final Listenable presenceChanges = Listenable.merge([for (final n in networks) n.presenceChanges, ClaudeNetwork.presence]);
 
   /// The presence of whoever [address] names: `<network>:<id>` (a chat or person on that network), or a phone number,
   /// looked for on every network signed in. Online anywhere wins; else the latest seen.
@@ -798,7 +800,7 @@ class Inbox {
       final n = named(address.substring(0, colon));
       if (n != null) return n.state == InboxState.ready ? n.presenceOf(address.substring(colon + 1)) : null;
     }
-    final digits = address.replaceAll(RegExp(r'\D'), '');
+    final digits = address.replaceAll(_notDigit, '');
     if (digits.length < 7) return null;
     InboxPresence? best;
     for (final n in ready) {
@@ -809,6 +811,8 @@ class Inbox {
     }
     return best;
   }
+
+  static final _notDigit = RegExp(r'\D');
 
   /// The networks signed in, whose chats the list shows.
   List<InboxNetwork> get ready => [for (final n in networks) if (!n.soon && n.state == InboxState.ready) n];
