@@ -517,6 +517,51 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a confirmed change from SMS to a linked chat can be reviewed without reading the thread or drafting an SMS', (t) async {
+    const address = '+15550188';
+    final phone = ListPhone([ListPhone.conversation(88, address, 'See you there', name: 'Ava', minutes: 8, unread: true)])..install();
+    phone.messages[88] = [
+      {
+        'id': 12,
+        'kind': 'sms',
+        'address': address,
+        'body': 'See you there',
+        'date': ago(8).millisecondsSinceEpoch,
+        'outgoing': false,
+        'read': false,
+        'state': 'received',
+      },
+      {
+        'id': 11,
+        'kind': 'sms',
+        'address': address,
+        'body': 'Doors at six',
+        'date': ago(12).millisecondsSinceEpoch,
+        'outgoing': true,
+        'read': true,
+        'state': 'sent',
+      },
+    ];
+    final earlier = (await FollowedTopics.readText(88, 'sms:11'))!;
+    final later = TopicSource.linked(telegram, 'dm', telegram.messagesOf('dm').single)!;
+    final topics = FollowedTopics(app);
+    expect(await topics.attach('Opening time', earlier.ref), isTrue);
+    expect(await topics.attach('Opening time', later.ref), isTrue);
+    expect(await topics.confirm('Opening time', earlier.ref, later.ref), isTrue);
+    await open(t, '[["planChanges",0,0,12,5]]');
+    expect(earlier.via, 'Text message');
+    expectPreview(t, 'planChanges', 0, earlier.destination);
+    expect(find.textContaining('Earlier · '), findsOneWidget);
+    await tapPlot(t, 'planChanges-open');
+    expect(find.text('Undo confirmation'), findsOneWidget);
+    expect(find.text('Draft update'), findsNothing);
+    expect(phone.conversations.single['unread'], isTrue);
+    expect(phone.asked, isNot(contains('markRead 88')));
+    expect(telegram.read, isEmpty);
+    expect(telegram.sent, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('an incoming correction uses its original source and disappears if that version is edited', (t) async {
     final topics = FollowedTopics(app);
     final before = TopicSource.linked(signal, 'dm', signal.messagesOf('dm').last)!.ref;

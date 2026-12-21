@@ -545,6 +545,41 @@ void main() {
     await close(t);
   });
 
+  testWidgets('the seating chart previews a different Circle room before Join opens only the selected one', (t) async {
+    final circle = Circle(
+      seed: 'cb' * 32,
+      owner: '',
+      manifest: CircleManifest(
+        owner: '',
+        version: 1,
+        name: 'Drawing',
+        spaces: [CircleSpace.make('Hall'), CircleSpace.make('Lounge', order: 1)],
+      ),
+    );
+    Circles.instance.join(circle);
+    final hall = circle.channels.first;
+    room = circle.channels.last;
+    Voice.instance.putLook(hall.room, ['mia']);
+    addTearDown(() => Voice.instance.putLook(hall.room, []));
+    Voice.instance.putLook(room.room, ['ava', 'sam']);
+    Voice.instance.putHangout(
+      HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: MemoryHangoutStore()),
+    );
+    final joined = <String>[];
+    joinPressedSpace = (target) async => joined.add(target.room);
+    addTearDown(resetJoinPressedSpace);
+    await open(t, '[["seatingChart",0,0,12,5]]', shell: true);
+    expect(inside('seatingChart', 'Drawing · Hall · 1'), findsOneWidget);
+    await tap(t, by('seatingChart-mark-1'));
+    expect(inside('seatingChart', 'Drawing · Lounge · 2'), findsOneWidget);
+    expect(joined, isEmpty);
+    expect(find.byType(HangoutScreen), findsNothing);
+    await tap(t, by('seatingChart-open'));
+    expect(joined, [room.room]);
+    expect(t.widget<HangoutScreen>(find.byType(HangoutScreen)).channel.room, room.room);
+    await close(t);
+  });
+
   testWidgets('A full Discord room on the live tile explains its limit before attempting a connection', (t) async {
     final dir = Directory.systemTemp.createTempSync('dashboard-discord');
     final link = helper.FakeHelper()
