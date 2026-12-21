@@ -991,9 +991,17 @@ void main() {
     await settle(tester);
     final field = find.descendant(of: find.byType(InboxThreadView), matching: find.byType(EditableText));
     await tester.enterText(field, 'See you then');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    await tester.pump();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+      await tester.pump();
+    }
     await settle(tester);
     expect(tester.widget<EditableText>(field).controller.text, 'See you then');
     expect(nameless.threaded, isEmpty);
