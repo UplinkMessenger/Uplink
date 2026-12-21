@@ -1,7 +1,9 @@
 name: Live relays
-run-name: ${{ (github.event_name == 'schedule' || inputs.include_files) && 'Full 152-case live qualification' || '131 live cases, Files deferred' }}
+run-name: ${{ (github.event_name == 'schedule' || github.event_name == 'release' || inputs.include_files) && 'Full 152-case live qualification' || '131 live cases, Files deferred' }}
 
 on:
+  release:
+    types: [published]
   schedule:
     - cron: '27 2 * * *'
   workflow_dispatch:
@@ -20,7 +22,11 @@ concurrency:
 
 jobs:
   fleet:
-    if: github.ref == 'refs/heads/main' && github.repository == 'UplinkMessenger/Uplink'
+    if: >-
+      github.repository == 'UplinkMessenger/Uplink' &&
+      (github.ref == 'refs/heads/main' || (github.event_name == 'release' && startsWith(github.ref, 'refs/tags/v')))
+    outputs:
+      report: ${{ steps.upload.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -59,7 +65,7 @@ jobs:
       - name: Run the selected inventory once on all 20 official relays
         env:
           UPLINK_LIVE: '1'
-          INCLUDE_FILES: ${{ github.event_name == 'schedule' || inputs.include_files }}
+          INCLUDE_FILES: ${{ github.event_name == 'schedule' || github.event_name == 'release' || inputs.include_files }}
           GHOST_P2P_LIB: ${{ github.workspace }}/native/p2p/target/release/libghost_p2p.so
           UPLINK_SDK: ${{ github.workspace }}/build/live-sdk
           STREAM_FFMPEG: ${{ github.workspace }}/build/stream-check.mkv
@@ -81,10 +87,45 @@ jobs:
             (if .selectedPassed then "" else "\n\nCoverage or test checks failed. See the live-results artifact." end),
             (.tests[] | select(.outcome != "passed") |
               "\n- \(.file)\(if .failedAt then ":\(.failedAt)" else "" end) · \(.name)\(if .step then " · step \(.step)" else "" end)")' build/qa/live/result.json >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: live-results
           path: build/qa/live/result.json
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    name: Refresh the test page and README images
+    needs: fleet
+    # Publish failed tests too. A missing report leaves the last dated image intact.
+    if: >-
+      !cancelled() && needs.fleet.outputs.report != '' &&
+      github.repository == 'UplinkMessenger/Uplink' &&
+      (github.ref == 'refs/heads/main' || (github.event_name == 'release' && startsWith(github.ref, 'refs/tags/v')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: live-results
+          path: build/readme-input
+      - name: Match the report to the inventory from the exact tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/tool/ci/live_cases.json?ref=$GITHUB_SHA" > build/live-inventory.json
+      - name: Generate both images and the public test table
+        run: node tool/ci/readme_header.mjs build/readme-input/result.json build/readme-status build/live-inventory.json
+      - name: Publish only the generated files on readme-status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tool/ci/publish_readme.sh build/readme-status

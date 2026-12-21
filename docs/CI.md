@@ -18,7 +18,7 @@ in `tool/ci/security.mjs`:
    | Workflow | Top-level | Jobs with elevated permissions |
    | --- | --- | --- |
    | `pr-ci.yml` | `contents: read` | None (strictly read-only; safe for fork PRs) |
-   | `live-relays.yml` | `contents: read` | None (scheduled or manual runs on main) |
+   | `live-relays.yml` | `contents: read` | Only `publish` has `contents: write` for the generated `readme-status` branch |
    | `relay.yml` | `{}` | `release`: `contents: write`; `image`: `contents: read`, `packages: write`; `names`: `packages: write` (`check` and `program` get `contents: read` only) |
    | `admin.yml` | `{}` | `windows`: `contents: read`, `id-token: write` (`linux` gets `contents: read`; `try-linux` gets `{}`) |
    | `windows.yml` | `{}` | `installer`: `contents: read`, `id-token: write` |
@@ -67,7 +67,22 @@ with `--enforce-lockfile` where supported.
 - A macOS worker runs the native file channel, voice recording, media playback, Telegram import, TDLib shutdown and CommonCrypto suites. It verifies the app's pinned TDLib and media frameworks and fails on any skipped case. Both Linux and Mac exercise every media fixture against Uplink. For the unrestricted player, both require the shared playlist controls and the bundled Mac version must also follow the complete reference set.
 - The coverage job merges the four Linux LCOV files and Mac coverage with an import-only run to include untouched files. Every UI render method is required. Review `ui-coverage` for the exact missed lines. Select `strict_ui` with `run_all` to require every measured UI line.
 - The performance job benchmarks both versions on one runner. Each gets three fixed blocks of 15 samples per layout. Each theme screen contributes one timed mount per pass through the fixtures, so a single pause is less likely to affect consecutive samples. The base and candidate alternate. Each pair uses the same screen order. The first pair uses the normal fixture order and the other two use fixed shuffle seeds for the theme fixtures. Any failed command stops the job. The report shows the median and nearest-rank p90 over all 45 mounts per version. CI compares the two sides of each matching block before counting slowdowns. A missing layout or incomplete block fails. A slowdown fails if at least two pairs exceed both 20% and 1 ms for the median, or at least two pairs exceed both 40% and 2 ms for p90. The report lists the counts and individual alerts. All six raw measurements are in `screen-performance`. Manual runs compare against current main.
-- [Live relays](../.github/workflows/live-relays.yml) runs once daily at 02:27 UTC and on manual dispatch from main. It never runs on PRs. Scheduled and default manual runs cover all 152 cases on 20 relays with synthetic accounts and media. The 21 Files checks use three temporary spaces, including the drive. To conserve the daily creation quota, a manual run can clear `include_files` and run the other 131 cases. No test is retried. The report keeps `clean` false for a partial run even when every selected case passes. Only the result summary is uploaded.
+- [Live relays](../.github/workflows/live-relays.yml) runs daily at 02:27 UTC, on manual dispatch from main, and on publication of a `v` app release at its tagged commit. It never runs on PRs. Release, scheduled and default manual runs cover all 152 cases on 20 relays with synthetic accounts and media. The 21 Files checks use three temporary spaces, including the drive. To conserve the daily creation quota, a manual run can clear `include_files` and run the other 131 cases. No test is retried. The report keeps `clean` false for a partial run even when every selected case passes. Only the result summary is uploaded.
+
+### README test results
+
+The [test page](https://uplinkmessenger.com/tests/) and the README use [one renderer](../site/tests/banner.mjs).
+The read-only fleet job uploads `result.json`. The publisher matches each test by file and name against
+`tool/ci/live_cases.json` at the tested commit. It publishes two self-contained SVGs and a filtered
+`latest.json` together on the [readme-status branch](https://github.com/UplinkMessenger/Uplink/tree/readme-status).
+No logs or failure details are copied. Each mark follows inventory order within its suite.
+Failed tests remain visible. Missing or skipped tests are marked missing. An invalid or absent report
+leaves the last dated image in place. The page checks once a minute while visible. GitHub may cache the images.
+
+To preview a run locally, set `GITHUB_RUN_ID` and `GITHUB_SHA` to its numeric run ID and full commit,
+then run `node tool/ci/readme_header.mjs result.json build/readme-status path/to/live_cases.json`.
+Use the inventory from that commit. Run `node tool/serve-site.mjs` and open `/tests/` to see the page
+against the published data. Include `site/tests/` in site deployments when changing the renderer.
 
 ### Project matrix
 

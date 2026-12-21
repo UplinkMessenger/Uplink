@@ -32,6 +32,7 @@ const writes = {
   'tool/ci/messaging-security.yml': {say:'contents'},
   '.github/workflows/admin.yml': {windows:'id-token'},
   '.github/workflows/windows.yml': {installer:'id-token'},
+  '.github/workflows/live-relays.yml': {publish:'contents'},
   '.github/workflows/relay.yml': {stage:'contents', image:'packages', names:'packages', release:'contents', latest:'packages'},
 };
 function check(path, workflow) {
@@ -130,4 +131,22 @@ test('build and badge jobs run from trusted refs and avoid workflow completion p
     assert.match(draw.if, /github\.ref == 'refs\/heads\/main'/);
     assert.match(draw.if, /github\.repository == 'InfamousVague\/glyph'/);
   }
+});
+
+test('only the scoped report publisher writes to the live status branch', () => {
+  const workflow = workflows['.github/workflows/live-relays.yml'];
+  const {fleet, publish} = workflow.jobs;
+  assert.deepEqual((workflow.on ?? workflow.true).release.types, ['published']);
+  assert.deepEqual(fleet.permissions ?? workflow.permissions, {contents:'read'});
+  assert.deepEqual(publish.permissions, {contents:'write'});
+  assert.equal(publish.needs,'fleet');
+  assert.match(publish.if,/!cancelled\(\).*needs\.fleet\.outputs\.report/);
+  for (const job of [fleet, publish]) {
+    assert.match(job.if,/github\.repository == 'UplinkMessenger\/Uplink'/);
+    assert.match(job.if,/github\.event_name == 'release'.*refs\/tags\/v/);
+    for (const step of job.steps) if (step.run) execFileSync('bash',['-n'],{input:step.run});
+  }
+  assert.equal(publish.steps[0].with.ref,'main');
+  assert.equal(publish.steps[0].with['persist-credentials'],false);
+  assert.equal(publish.steps.at(-1).run,'bash tool/ci/publish_readme.sh build/readme-status');
 });

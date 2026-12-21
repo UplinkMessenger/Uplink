@@ -1,8 +1,8 @@
 <div align="center">
-<a href="https://github.com/UplinkMessenger/Uplink/actions/runs/50665144803">
+<a href="https://uplinkmessenger.com/tests/">
   <picture>
-    <source media="(max-width: 650px)" srcset=".github/readme/uplink-mobile.webp">
-    <img width="100%" src=".github/readme/uplink.webp" alt="Uplink — Talk freely with the people you love. E2E results from 20 Dec 2026 across 20 relays. 131 cases passed and 21 Files cases were deferred.">
+    <source media="(max-width: 650px)" srcset="https://raw.githubusercontent.com/UplinkMessenger/Uplink/readme-status/uplink-mobile.svg">
+    <img width="100%" src="https://raw.githubusercontent.com/UplinkMessenger/Uplink/readme-status/uplink.svg" alt="Uplink — Talk freely with the people you love. Open the latest end-to-end test results by suite.">
   </picture>
 </a>
 
@@ -13,7 +13,7 @@
 <details>
 <summary>18 more workflows and test details</summary>
 
-[CI guide](docs/CI.md) · [All E2E cases](tool/ci/live_cases.json) · [Live run](https://github.com/UplinkMessenger/Uplink/actions/runs/50665144803)
+[CI guide](docs/CI.md) · [All E2E cases](tool/ci/live_cases.json) · [Live results](https://uplinkmessenger.com/tests/)
 
 [![Docs](https://github.com/UplinkMessenger/uplink-docs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-docs/actions/workflows/ci.yml?query=branch%3Amain) [![Keys extension](https://github.com/UplinkMessenger/uplink-keys-extension/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-keys-extension/actions/workflows/check.yml?query=branch%3Amain)
 

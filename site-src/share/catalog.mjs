@@ -29,6 +29,7 @@ const highlights = [
   ['/c/', 'Join a|circle.', 'sky', 'heart', 'Uplink'],
   ['/join/', 'Join a|space.', 'stars', 'rocket', 'Uplink'],
   ['/d/', 'Shared|files.', 'north', 'files', 'Uplink'],
+  ['/tests/', 'Live test|results.', 'sky', 'dish', 'Uplink Engineering'],
   ['/pair/', 'Link a|device.', 'night', 'phone', 'Uplink'],
 ];
 

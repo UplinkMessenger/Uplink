@@ -56,7 +56,7 @@ test('public PR jobs stay offline and live CI uses the single-pass runner', () =
   assert.doesNotMatch(live, /pull_request|live_e2e\.dart|continue-on-error/);
   assert.match(live, /dart tool\/ci\/live_once\.dart/);
   assert.match(live, /include_files:\s*\n\s+description: [^\n]+\n\s+type: boolean\s+default: true/);
-  assert.ok(live.includes("INCLUDE_FILES: ${{ github.event_name == 'schedule' || inputs.include_files }}"));
+  assert.ok(live.includes("INCLUDE_FILES: ${{ github.event_name == 'schedule' || github.event_name == 'release' || inputs.include_files }}"));
   assert.match(live, /args=\(--without-files\)\s+if \[\[ "\$INCLUDE_FILES" == true \]\]; then args=\(\); fi/);
   for (const path of ['offline_shard.dart', 'browser_tests.dart', 'quality/ui_coverage.dart', 'perf/compare.dart']) {
     assert.ok(offline.includes(path), path);

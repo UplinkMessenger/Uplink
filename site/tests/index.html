@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live test results · Uplink</title>
+<meta name="description" content="Explore Uplink’s latest end-to-end test run across the relay network and download the current README graphic.">
+<link rel="canonical" href="https://uplinkmessenger.com/tests/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Live test results · Uplink">
+<meta property="og:url" content="https://uplinkmessenger.com/tests/">
+<meta property="og:image" content="https://uplinkmessenger.com/art/orbit/tests.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Uplink live test results">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://uplinkmessenger.com/art/orbit/tests.jpg">
+<meta name="twitter:image:alt" content="Uplink live test results">
+<link rel="icon" href="/icon.png">
+<style>
+@font-face{font-family:Inter;src:url(/fonts/InterVariable-latin.ttf);font-weight:100 900;font-display:swap}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--muted:#b3bedc;--line:#ffffff23;--ice:#9befff}
+body{margin:0;background:radial-gradient(ellipse 60% 600px at 15% 16%,#1b2263,transparent),#090e21;color:#f5f7ff;font:15px/1.5 Inter,system-ui,sans-serif}
+main{width:min(1160px,91%);margin:auto;padding-bottom:80px}
+a{color:var(--ice);text-decoration:none}
+a:hover{text-decoration:underline}
+nav,.tools,.actions,.heading,.formats,summary{display:flex;align-items:center;gap:20px}
+nav{border-bottom:1px solid var(--line);min-height:72px;font-weight:600;font-size:14px}
+nav a{color:var(--muted)}
+nav a:first-child{margin-right:auto;display:flex;align-items:center}
+nav img{width:73px}
+.hero{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(340px,1fr);gap:5%;align-items:center;padding:48px 0}
+figure{margin:0;position:relative;aspect-ratio:1100/753}
+figure img{position:absolute;width:100%;height:100%;object-fit:contain}
+h1,h2,p{margin:0}
+h1,h2{letter-spacing:-.022em;word-spacing:.03em;font-weight:730;line-height:1.1}
+h1{font-size:clamp(32px,3.5vw,52px)}
+h2{font-size:30px}
+#meta,#note,#refresh,footer{color:var(--muted);font-size:14px}
+#meta{margin:14px 0 20px}
+#counts{font-weight:750;font-size:19px;letter-spacing:-.02em;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:6px 18px}
+#note{margin:8px 0}
+#run{display:inline-block;font-weight:600;margin:8px 0}
+.tools{border-top:1px solid var(--line);margin-top:18px;padding-top:22px;gap:12px;flex-wrap:wrap}
+button,input,select,.download{font:inherit;font-size:14px;font-weight:600;background:#151e3a;color:#f5f7ff;border:1px solid var(--line);border-radius:10px;padding:11px 14px;cursor:pointer}
+input{cursor:text;min-width:0;flex:1;font-weight:450}
+input::placeholder{color:var(--muted)}
+.formats{background:#060a18;border-radius:12px;padding:4px;gap:2px}
+button{background:none;border:0;color:var(--muted);padding:9px 13px}
+button[aria-pressed=true]{background:#26335e;color:#fff}
+.download{display:inline-flex;align-items:center;gap:10px;background:var(--ice);color:#08112b;font-weight:750}
+.download:hover{background:#c8f7ff;text-decoration:none}
+:focus-visible{outline:3px solid #b8bcff;outline-offset:3px}
+#refresh{margin-top:14px;font-size:13px}
+.heading{justify-content:space-between;margin:18px 0}
+.actions{gap:8px}
+details{border-top:1px solid var(--line)}
+summary{cursor:pointer;padding:16px 4px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:before{content:'';border-top:2px solid var(--muted);border-right:2px solid var(--muted);width:7px;height:7px;transform:rotate(45deg)}
+details[open] summary:before{transform:rotate(135deg)}
+summary:hover{background:#8daaff0b}
+summary strong{flex:1}
+summary small{width:230px;text-align:right;color:var(--muted);font-size:14px}
+.marks{display:flex;gap:4px;justify-content:flex-end}
+i{width:5px;height:16px;border-radius:2px}
+ul{margin:0;padding:0 0 14px 30px}
+li{display:flex;gap:20px;justify-content:space-between;padding:8px 6px;color:#d9e0f6;font-size:14px;overflow-wrap:anywhere}
+li span{font-weight:600}
+footer{border-top:1px solid var(--line);padding-top:18px}
+@media(max-width:870px){
+ .hero{display:flex;flex-direction:column;align-items:stretch;padding:28px 0;gap:22px}
+ figure{width:100%}
+ .heading{align-items:stretch;flex-direction:column;gap:12px}
+ summary{gap:12px}
+ summary small{width:auto;max-width:50%}
+ .marks{display:none}
+ nav{gap:14px}
+ li{font-size:13px}
+ ul{padding-left:12px}
+}
+@media(max-width:470px){.tools{gap:8px}button,.download,select,input{font-size:13px;padding:10px}nav img{width:60px}figure.phone{aspect-ratio:665/762}}
+</style>
+</head>
+<body>
+<main>
+<nav><a href="/" aria-label="Uplink home"><img alt="Uplink" src="/art/uplink-logo.webp"></a><a href="/docs/">Docs</a><a href="https://github.com/UplinkMessenger/Uplink">GitHub ↗</a></nav>
+<section class="hero">
+  <figure><img id="preview" alt="Uplink test results" src="https://raw.githubusercontent.com/UplinkMessenger/Uplink/readme-status/uplink.svg"></figure>
+  <div>
+    <h1>Live test results</h1>
+    <p id="meta">Loading the latest report…</p>
+    <div id="counts"></div><p id="note"></p>
+    <a id="run" href="https://github.com/UplinkMessenger/Uplink/actions/workflows/live-relays.yml">View on GitHub ↗</a>
+    <div class="tools">
+      <div class="formats" role="group" aria-label="Image layout">
+        <button aria-pressed="true" id="desktop">Desktop</button>
+        <button aria-pressed="false" id="mobile">Mobile</button>
+      </div>
+      <a class="download" id="save" download="uplink.svg">Download SVG ↓</a>
+    </div>
+    <p id="refresh" role="status"></p>
+  </div>
+</section>
+<section aria-labelledby="suite-heading">
+  <div class="heading">
+    <h2 id="suite-heading">Test suites</h2>
+    <div class="actions">
+      <input type="search" aria-label="Search tests" placeholder="Search tests" id="search">
+      <select id="filter" aria-label="Filter by status"><option value="">All results</option><option>Passed</option><option>Failed</option><option>Deferred</option><option>Missing</option></select>
+    </div>
+  </div>
+  <div id="suites"></div>
+</section>
+<footer>Each mark represents one test. Open a suite for individual results. <a id="inventory" href="https://github.com/UplinkMessenger/Uplink/blob/main/tool/ci/live_cases.json">Test inventory ↗</a></footer>
+</main>
+<script type="module" src="page.mjs"></script>
+</body>
+</html>
