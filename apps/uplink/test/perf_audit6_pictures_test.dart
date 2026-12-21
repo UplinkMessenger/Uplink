@@ -348,6 +348,23 @@ void main() {
       expect(imageCache.containsKey(FileImage(File(path))), isFalse);
     });
 
+    testWidgets('closed before it was decoded, it is not kept once it is', (tester) async {
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, _presser((context) => showPictureOverlay(context, bytes: big)), AppState(), size: const Size(1100, 760), platform: 'desktop');
+      await tester.tap(find.byKey(const ValueKey('open')));
+      await settle(tester);
+      expect(imageCache.currentSizeBytes, 0, reason: 'no time given to decode it yet');
+      expect(imageCache.containsKey(MemoryImage(big)), isTrue, reason: 'asked for, and on its way');
+      await close(tester);
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      expect(imageCache.containsKey(MemoryImage(big)), isFalse);
+      expect(imageCache.currentSizeBytes, 0, reason: 'decoded for nobody, and kept by nobody');
+      expect(imageCache.liveImageCount, 0);
+    });
+
     testWidgets('the row it was opened from keeps its own small picture', (tester) async {
       final sheet = await loadSheet(tester);
       // As a chat's row draws it: the same bytes, decoded at the row's width.
