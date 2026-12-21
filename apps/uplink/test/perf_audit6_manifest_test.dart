@@ -129,12 +129,22 @@ Future<CircleManifest> _sign(CircleManifest m, NetKeys k) => m.signedBy(k.id, k.
 /// A manifest as a device holds it: read back from its own words, as one heard or kept is.
 CircleManifest _read(CircleManifest m) => CircleManifest.fromJson(jsonDecode(jsonEncode(m.toJson())))!;
 
-/// A big circle owned by [owner], [members] with a role each (made up to [_assigned] with ids of nobody), ten banned.
-Future<Circle> _bigCircle(String digit, NetKeys owner, {List<String> members = const [], List<String> spaces = const ['General', 'Lounge', 'Games', 'Music', 'Pets']}) async {
+/// An admin list as the circle's owner makes one: a grant for each of [admins], and their signature over the whole of it
+/// as its generation [gv].
+({Map<String, String> grants, int gv, String gs}) _adminList(NetKeys owner, List<String> admins, {int gv = 1}) {
+  final key = NetCrypto.hex(owner.public);
+  final grants = {for (final id in admins) id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(key, id)))};
+  return (grants: grants, gv: gv, gs: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantsMessage(key, gv, grants))));
+}
+
+/// A big circle owned by [owner], [members] with a role each (made up to [_assigned] with ids of nobody), ten banned,
+/// and [admins] made admins by the owner.
+Future<Circle> _bigCircle(String digit, NetKeys owner, {List<String> members = const [], List<String> admins = const [], List<String> spaces = const ['General', 'Lounge', 'Games', 'Music', 'Pets']}) async {
   final sp = _spaces(digit, spaces);
   final all = [...members, ..._ids('member', _assigned - members.length)];
   final ownerKey = NetCrypto.hex(owner.public);
-  final m = CircleManifest(owner: ownerKey, version: 1, name: 'Night Owls', hue: 'indigo', icon: 'sparkles', spaces: sp, extra: _fields(members: all, banned: _ids('banned', _bannedCount), space: sp.first.seed));
+  final list = admins.isEmpty ? null : _adminList(owner, admins);
+  final m = CircleManifest(owner: ownerKey, version: 1, name: 'Night Owls', hue: 'indigo', icon: 'sparkles', spaces: sp, adminGrants: list?.grants ?? const {}, grantsVersion: list?.gv ?? 0, grantsSig: list?.gs, extra: _fields(members: all, banned: _ids('banned', _bannedCount), space: sp.first.seed));
   return Circle(seed: digit * 64, owner: ownerKey, manifest: _read(await _sign(m, owner)));
 }
 
@@ -173,14 +183,35 @@ Map<String, int> _refKicked(CircleManifest m) {
   return {for (final e in k.entries) if (e.value is int && '${e.key}' != _refOwnerId(m)) '${e.key}': e.value as int};
 }
 
+bool _refGrantsTrusted(CircleManifest m) {
+  if (m.grantsVersion == 0) return true;
+  final gs = m.grantsSig;
+  if (gs == null || m.owner.isEmpty) return false;
+  try {
+    return NetCrypto.verifyOnce(NetCrypto.unhex(m.owner), CircleManifest.grantsMessage(m.owner, m.grantsVersion, m.adminGrants), NetCrypto.unhex(gs));
+  } catch (_) {
+    return false;
+  }
+}
+
+bool _refGranted(CircleManifest m, String id) {
+  final g = m.adminGrants[id];
+  if (g == null || m.owner.isEmpty || !_refGrantsTrusted(m)) return false;
+  try {
+    return NetCrypto.verifyOnce(NetCrypto.unhex(m.owner), CircleManifest.grantMessage(m.owner, id), NetCrypto.unhex(g));
+  } catch (_) {
+    return false;
+  }
+}
+
 Set<CirclePerm> _refPermsOf(CircleManifest m, String id) {
   if (id.isEmpty) return const {};
   if (id == _refOwnerId(m)) return CirclePerm.values.toSet();
   if (_refRemoved(m).contains(id)) return const {};
   final mine = _refRolesOf(m, id);
-  if (m.granted(id) && mine.isEmpty) return CirclePerm.values.toSet();
+  if (_refGranted(m, id) && mine.isEmpty) return CirclePerm.values.toSet();
   final all = {...m.everyone, for (final r in mine) ...r.perms};
-  if (!m.granted(id)) all.removeWhere((p) => p.signs);
+  if (!_refGranted(m, id)) all.removeWhere((p) => p.signs);
   return all;
 }
 
@@ -190,7 +221,7 @@ int _refRankOf(CircleManifest m, String id) {
   final list = _refRoles(m);
   final at = list.indexWhere((r) => mine.contains(r.id));
   if (at >= 0) return at;
-  if (m.granted(id)) return -1;
+  if (_refGranted(m, id)) return -1;
   return list.length;
 }
 
@@ -214,7 +245,7 @@ Map<String, Map<String, CircleOverride>> _refOverrides(CircleManifest m) {
   return out;
 }
 
-bool _refCanSign(CircleManifest m, String id) => id.isNotEmpty && (id == _refOwnerId(m) || m.granted(id));
+bool _refCanSign(CircleManifest m, String id) => id.isNotEmpty && (id == _refOwnerId(m) || _refGranted(m, id));
 
 bool _refTrustedFor(CircleManifest m, String owner) {
   if (owner.isEmpty || m.owner != owner) return false;
@@ -271,6 +302,7 @@ List<CircleSpace> _refOrdered(CircleManifest m) => [...m.spaces]..sort((a, b) =>
 /// Every answer [m] gives about [ids] and its own fields is what it was before anything was kept.
 void _expectAsBefore(CircleManifest m, Iterable<String> ids, {String why = ''}) {
   expect(m.ownerId, _refOwnerId(m), reason: why);
+  expect(m.grantsTrusted, _refGrantsTrusted(m), reason: why);
   expect(m.roles, _refRoles(m), reason: why);
   expect(m.roleAssignments, _refAssignments(m), reason: why);
   expect(m.roleAssignments.keys.toList(), _refAssignments(m).keys.toList(), reason: 'in the same order. $why');
@@ -294,6 +326,7 @@ void _expectAsBefore(CircleManifest m, Iterable<String> ids, {String why = ''}) 
     expect(m.permsOf(id), _refPermsOf(m, id), reason: '$id. $why');
     expect(m.rankOf(id), _refRankOf(m, id), reason: '$id. $why');
     expect(m.nameHueOf(id), _refNameHueOf(m, id), reason: '$id. $why');
+    expect(m.granted(id), _refGranted(m, id), reason: '$id. $why');
     expect(m.canSign(id), _refCanSign(m, id), reason: '$id. $why');
     for (final s in [...m.spaces.map((s) => s.seed), 'f' * 64]) {
       expect(m.permsIn(id, s), _refPermsIn(m, id, s), reason: '$id in $s. $why');
@@ -337,14 +370,16 @@ class _CountingMap<K, V> extends MapView<K, V> {
 
 // --- the app's own window on a big circle's space (as test/perf_rooms_test.dart's) -----------------------------------
 
-Future<({HangoutRoom room, List<HangoutRoom> people, HangoutRoom late, Circle busy, NetKeys owner})> _window(WidgetTester tester) async {
+/// [admin]: the person at this device is one of five admins the circle's owner made.
+Future<({HangoutRoom room, List<HangoutRoom> people, HangoutRoom late, Circle busy, NetKeys owner, String me})> _window(WidgetTester tester, {bool admin = false}) async {
   ListPhone([for (var i = 1; i < 9; i++) ListPhone.conversation(i, '+1555123000$i', 'See you at $i', name: 'Friend $i')]).install();
   final hub = _Hub();
   final keys = [for (var i = 0; i < 13; i++) NetKeys.generate()];
   final owner = NetKeys.generate();
-  final busy = (await tester.runAsync(() => _bigCircle('7', owner, members: [for (final k in keys) k.id])))!;
-  Circles.instance.join(busy);
   final me = NetKeys.generate();
+  final admins = admin ? [me.id, for (var i = 0; i < 4; i++) NetKeys.generate().id] : const <String>[];
+  final busy = (await tester.runAsync(() => _bigCircle('7', owner, members: [for (final k in keys) k.id], admins: admins)))!;
+  Circles.instance.join(busy);
   Voice.instance.testRoute = _Route(hub, me.id);
   final general = busy.channels.first;
   HangoutRoom person(int i) => HangoutRoom(channel: general, route: _Route(hub, keys[i].id), name: 'Person $i', signer: KeysSigner(keys[i]), store: MemoryHangoutStore());
@@ -387,7 +422,7 @@ Future<({HangoutRoom room, List<HangoutRoom> people, HangoutRoom late, Circle bu
   expect(room.messages.where((m) => m.from == keys[7].id), isEmpty);
   expect(find.byType(HangoutChat), findsOneWidget);
   expect(find.byType(CircleMembersList), findsOneWidget);
-  return (room: room, people: people, late: late, busy: busy, owner: owner);
+  return (room: room, people: people, late: late, busy: busy, owner: owner, me: me.id);
 }
 
 /// [what] done by someone else, waited for until it is [heard] here (a machine busy with other builds takes its
@@ -585,6 +620,33 @@ void main() {
       expect(inChat('Still heard'), findsOneWidget);
       expect(has('Still here'), isFalse);
       expect(inChat('Still here'), findsNothing);
+    });
+
+    test('asking 1,000 times what an admin may do and whether they sign', () async {
+      final owner = NetKeys.generate(), admin = NetKeys.generate();
+      final m = _read((await _bigCircle('5', owner, admins: [admin.id, for (var i = 0; i < 4; i++) NetKeys.generate().id])).manifest);
+      final seed = m.spaces.first.seed, member = _ids('member', _assigned)[7];
+      expect((m.adminGrants.length, m.grantsVersion), (5, 1));
+      const times = 1000;
+      final checks = CircleManifest.grantChecks;
+      final w = Stopwatch()..start();
+      for (var i = 0; i < times; i++) {
+        if (!m.permsIn(admin.id, seed).contains(CirclePerm.write) || !m.canSign(admin.id) || m.canSign(member)) fail('asking $i was answered otherwise');
+      }
+      w.stop();
+      _perf('circles1', 'askings about the signature on an admin list or a grant for 1,000 askings each of permsIn and canSign about an admin (5 admins)', CircleManifest.grantChecks - checks, 'signature askings');
+      _perf('circles1', 'time for the same 2,000 askings and 1,000 about a member (one run, noisy)', w.elapsedMilliseconds, 'ms');
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    testWidgets('the same for an admin at this device: someone coming in with the rows on screen', (tester) async {
+      final w = await _window(tester, admin: true);
+      expect(Circles.instance.bySeed(w.busy.seed)!.manifest.granted(w.me), isTrue);
+      expect(find.byType(FlatLine).evaluate().length, greaterThan(10));
+      final present = w.room.present.length;
+      final checks = CircleManifest.grantChecks;
+      await _does(tester, () => unawaited(w.late.open()), heard: () => w.room.present.length > present);
+      expect(w.room.present.length, present + 1, reason: 'they are here now');
+      _perf('circles1', 'askings about the signature on an admin list or a grant when one more member comes into the open space, seen by an admin (5 admins)', CircleManifest.grantChecks - checks, 'signature askings');
     });
 
     test('a history of 200 messages handed over in a circle\'s space', () async {

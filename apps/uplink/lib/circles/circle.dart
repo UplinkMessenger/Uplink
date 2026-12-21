@@ -408,12 +408,17 @@ class CircleManifest {
     if (grantsVersion == 0) return true;
     final gs = grantsSig;
     if (gs == null || owner.isEmpty) return false;
+    grantChecks++;
     try {
       return NetCrypto.verifyOnce(NetCrypto.unhex(owner), grantsMessage(owner, grantsVersion, adminGrants), NetCrypto.unhex(gs));
     } catch (_) {
       return false;
     }
   }
+
+  /// How many times the signature on an admin list or on one admin's grant was asked about, for a test that counts them.
+  @visibleForTesting
+  static int grantChecks = 0;
 
   /// The manifest as a room message would carry it fits one hub packet (64 KB), with room for the seal round it.
   bool get fitsAPacket => raw.length <= 60000 && utf8.encode(jsonEncode({'t': 'circle', 'm': toJson()})).length <= 60000;
@@ -489,6 +494,7 @@ class CircleManifest {
   bool granted(String id) {
     final g = adminGrants[id];
     if (g == null || owner.isEmpty || !grantsTrusted) return false;
+    grantChecks++;
     try {
       return NetCrypto.verifyOnce(NetCrypto.unhex(owner), grantMessage(owner, id), NetCrypto.unhex(g));
     } catch (_) {
