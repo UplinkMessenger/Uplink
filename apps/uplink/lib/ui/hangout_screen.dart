@@ -769,6 +769,11 @@ class HangoutChat extends StatefulWidget {
   /// already open.
   static final threadAsked = ValueNotifier<({String seed, String root, bool write})?>(null);
 
+  /// How many times a chat has gone through everything it holds to list its rows, and to find where each is, for a test
+  /// to count (test/perf_audit6_circlechat_test.dart).
+  @visibleForTesting
+  static int rowPasses = 0;
+
   @override
   State<HangoutChat> createState() => _HangoutChatState();
 }
@@ -1359,10 +1364,12 @@ class _HangoutChatState extends State<HangoutChat> {
         ];
         if (system || greet || blendNotes.isNotEmpty) list.sort((a, b) => _atOf(a).compareTo(_atOf(b)));
         final rows = [...list.reversed, if (welcome) _welcomeRow];
+        HangoutChat.rowPasses++;
         // The space's own roles, and in a circle its roles too (lib/circles: CirclePerm.write; spaceMayWrite).
         final mayWrite = spaceMayWrite(room, circles: widget.circles);
         // Where each message is now: a row keeps its place in the tree, and what it holds, as others come in under it.
         final places = {for (final (i, row) in rows.indexed) if (row is HangoutMessage) row.id: going.length + i};
+        HangoutChat.rowPasses++;
         final chat = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // The message the owner or an admin pinned, over everything (GMFB-134).
           _PinnedBar(room: room, onShow: _showMessage),

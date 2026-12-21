@@ -3214,7 +3214,7 @@ class HangoutRoom extends ChangeNotifier {
       case 'hist':
         // Handed on as the circle's: all of it is, but what the one handing it on heard where pages did (`pu`). An app
         // from before says none of that, so none of what it hands on goes to a page from here.
-        if (inside && channel.web != null && m['m'] is List) _keepInside([for (final x in m['m'] as List) if (x is Map && x['pu'] != 1 && !messages.any((h) => h.id == x['id'])) '${x['id']}']);
+        if (inside && channel.web != null && m['m'] is List) _keepInside([for (final x in m['m'] as List) if (x is Map && x['pu'] != 1 && !messages.any((h) => historyLookups++ >= 0 && h.id == x['id'])) '${x['id']}']);
         if (inside && channel.web != null && m['m'] is List) _keepProved([for (final x in m['m'] as List) if (x is Map && x['mb'] == 1) '${x['id']}']);
         _heardHistory(from, m['m']);
       case 'roster':
