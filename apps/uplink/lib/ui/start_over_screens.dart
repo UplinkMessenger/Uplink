@@ -110,26 +110,41 @@ class _StartOverScreenState extends State<StartOverScreen> {
   /// From what it does to the lock: the fingerprint or face (the app lock's, or the device's where no app lock is
   /// set), else the app's PIN, then the password now where one is set.
   Future<void> _start() async {
+    if (_busy || _step != StartOverStep.what) return;
     final why = Recovery.instance.whyNot;
     if (why != null) return setState(() => _problem = why.t);
     final lock = _lock;
-    if (lock != null) {
-      if ((lock.isSet ? lock.biometric : true) && await lock.askCanBiometric()) {
-        if (!await lock.askBiometric('Start over with new keys'.t)) return;
-      } else if (lock.isSet) {
-        if (mounted) setState(() => _pin = true);
+    setState(() => _busy = true);
+    try {
+      if (lock != null) {
+        final canAsk = (!lock.isSet || lock.biometric) && await lock.askCanBiometric();
+        if (!mounted) return;
+        if (canAsk) {
+          if (!await lock.askBiometric('Start over with new keys'.t) || !mounted) return;
+        } else if (lock.isSet) {
+          _pin = true;
+        }
       }
+      _go(Account.instance.noPasswordYet && !_pin ? StartOverStep.words : StartOverStep.lock);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    _go(Account.instance.noPasswordYet && !_pin ? StartOverStep.words : StartOverStep.lock);
   }
 
   Future<void> _checkPin(String pin) async {
-    final lock = _lock!;
-    if (await lock.check(pin)) {
-      setState(() => _pin = false);
-      if (Account.instance.noPasswordYet) _go(StartOverStep.words);
-    } else if (mounted) {
-      setState(() => _problem = 'That PIN isn\'t right.'.t);
+    if (_busy || !_pin) return;
+    setState(() => _busy = true);
+    try {
+      final accepted = await _lock!.check(pin);
+      if (!mounted) return;
+      if (accepted) {
+        _pin = false;
+        _go(Account.instance.noPasswordYet ? StartOverStep.words : StartOverStep.lock);
+      } else {
+        setState(() => _problem = 'That PIN isn\'t right.'.t);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -138,7 +153,7 @@ class _StartOverScreenState extends State<StartOverScreen> {
     setState(() => _busy = true);
     try {
       await Account.instance.keysWith(_now.text);
-      _go(StartOverStep.words);
+      if (mounted) _go(StartOverStep.words);
     } on AccountError catch (e) {
       if (mounted) setState(() => _problem = e.message.t);
     } finally {
@@ -149,6 +164,7 @@ class _StartOverScreenState extends State<StartOverScreen> {
   bool get _checked => [for (var i = 0; i < 3; i++) _three[i].text.trim().toLowerCase() == _draft.words[_asked[i]]].every((ok) => ok);
 
   Future<void> _make() async {
+    if (_step != StartOverStep.password) return;
     if (_password.text.length < minPassword) return setState(() => _problem = 'A password is at least {n} characters.'.tf({'n': minPassword}));
     if (_password.text != _again.text) return setState(() => _problem = 'The two passwords are not the same.'.t);
     _go(StartOverStep.working);
@@ -227,7 +243,7 @@ class _StartOverScreenState extends State<StartOverScreen> {
           gap(),
           SettingsCallout(icon: _icon(Lucide.triangleAlert), child: const Tr('Do this on a device you trust. If this device may be the one that was copied, reset it first.')),
           gap(8),
-          PairButton(key: const ValueKey('start-over-go'), label: 'Start over', icon: Lucide.arrowRight, onPressed: _start),
+          PairButton(key: const ValueKey('start-over-go'), label: 'Start over', icon: Lucide.arrowRight, onPressed: _busy ? null : _start),
           gap(2),
           PairButton(label: 'Not now', icon: Lucide.x, quiet: true, onPressed: () => Navigator.of(context).pop()),
         ]);
@@ -237,7 +253,7 @@ class _StartOverScreenState extends State<StartOverScreen> {
             PaneSection(
               title: 'Your app\'s PIN',
               footer: _problemText(context),
-              children: [Padding(padding: EdgeInsets.all(t.space(3)), child: PinPad(submitLabel: 'Next'.t, submitIcon: Lucide.arrowRight, onSubmit: _checkPin))],
+              children: [Padding(padding: EdgeInsets.all(t.space(3)), child: PinPad(enabled: !_busy, submitLabel: 'Next'.t, submitIcon: Lucide.arrowRight, onSubmit: _checkPin))],
             )
           else ...[
             PaneSection(

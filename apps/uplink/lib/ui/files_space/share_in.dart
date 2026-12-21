@@ -232,11 +232,7 @@ class FilesShareIn {
   /// mounts ([navigateWith]).
   static void attach([GlobalKey<NavigatorState>? navigator]) {
     if (navigator != null) _navigator = navigator;
-    _sub ??= FilePlatform.sharedIn().listen((uris) {
-      if (uris.isEmpty) return;
-      // The app's first frame may not be up yet when it was opened by the share.
-      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_shared(uris)));
-    });
+    _sub ??= FilePlatform.sharedIn().listen(takeShared);
     if (FilePlatform.canDrop && _drops == null) {
       _drops = FilePlatform.dropped.listen(_dropped);
       FilePlatform.over.addListener(_hint);
@@ -246,6 +242,16 @@ class FilesShareIn {
   }
 
   // --- a phone: shared in from another app -------------------------------------------------------------------------
+
+  @visibleForTesting
+  static void takeShared(List<String> uris) {
+    if (uris.isEmpty) return;
+    // The first frame may not be up yet when a share launches the app.
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) => unawaited(_shared(uris)));
+    // Registering a callback alone does not wake an idle window.
+    binding.ensureVisualUpdate();
+  }
 
   /// Files another app shared, by their content addresses: described (name, size, type) and offered to a Files
   /// space, each copied into the app's own folder once one is chosen.

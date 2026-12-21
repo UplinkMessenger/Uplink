@@ -676,24 +676,21 @@ class PastPictures extends StatelessWidget {
         SizedBox(height: t.space(2)),
         Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
           for (final (i, kept) in past.indexed)
-            GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onSecondaryTapUp: (_) => _forget(context, kept),
-              child: GlacierPressable(
-                key: ValueKey('past-picture-$i'),
-                onPressed: () => unawaited(use(context, kept)),
-                onLongPress: () => _forget(context, kept),
-                semanticLabel: 'Earlier picture ${i + 1}. Use it again',
-                builder: (context, state) => GlacierFocusRing(
-                  visible: state.focused || state.hovered,
-                  color: state.focused ? null : t.color('app-ink-3'),
-                  offset: 2,
-                  child: AnimatedScale(
-                    scale: state.pressed ? 0.94 : 1,
-                    duration: t.duration('glacier-duration-fast'),
-                    curve: t.curve('glacier-ease-out'),
-                    child: ProfileFace(name: '', picture: kept, size: size),
-                  ),
+            // GlacierPressable already routes secondary clicks to onLongPress.
+            GlacierPressable(
+              key: ValueKey('past-picture-$i'),
+              onPressed: () => unawaited(use(context, kept)),
+              onLongPress: () => _forget(context, kept),
+              semanticLabel: 'Earlier picture ${i + 1}. Use it again',
+              builder: (context, state) => GlacierFocusRing(
+                visible: state.focused || state.hovered,
+                color: state.focused ? null : t.color('app-ink-3'),
+                offset: 2,
+                child: AnimatedScale(
+                  scale: state.pressed ? 0.94 : 1,
+                  duration: t.duration('glacier-duration-fast'),
+                  curve: t.curve('glacier-ease-out'),
+                  child: ProfileFace(name: '', picture: kept, size: size),
                 ),
               ),
             ),

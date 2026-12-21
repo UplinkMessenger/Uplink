@@ -203,6 +203,19 @@ class _Engine extends VideoEngine {
 }
 
 void main() {
+  test('a player with no track controls ignores saved language choices while watching', () async {
+    final engine = _Engine();
+    addTearDown(engine.dispose);
+    await engine.open('film.mp4');
+    await engine.play();
+    final before = engine.value;
+    await engine.chooseAudio('en');
+    await engine.chooseSubtitle('fr');
+    await engine.chooseSubtitle(null);
+    expect(engine.value, same(before));
+    expect(engine.said, ['play']);
+  });
+
   test('watching together: the file and where it is go to the call, and a player that is out of step is moved', () async {
     final hub = _Hub();
     final c = VoiceChannel.make('Film night');

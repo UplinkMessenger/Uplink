@@ -128,6 +128,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// The service has answered for this workspace's channels (or failed to): until then none is not said of it.
   bool _read = false;
   String? _error;
+  int _listRequest = 0;
 
   @override
   void initState() {
@@ -138,7 +139,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   @override
   void didUpdateWidget(WorkspaceScreen old) {
     super.didUpdateWidget(old);
-    if (old.workspace != widget.workspace) {
+    if (old.workspace != widget.workspace || old.network != widget.network) {
       _joined = const [];
       _read = false;
       _error = null;
@@ -153,18 +154,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   Future<void> _list() async {
+    // Ignore late replies even if the user has switched back to the same workspace.
+    final request = ++_listRequest;
     final of = widget.workspace;
     unawaited(_voiceHelper?.readVoiceChannels(of));
     try {
       final list = await _w.channels(widget.workspace);
-      if (!mounted || of != widget.workspace) return;
+      if (!mounted || request != _listRequest) return;
       ChatMapWarmup.instance.workspace(_n, of, list);
       setState(() {
         _joined = list;
         _read = true;
       });
     } catch (e) {
-      if (!mounted || of != widget.workspace) return;
+      if (!mounted || request != _listRequest) return;
       setState(() {
         _error = '$e'.replaceFirst(RegExp(r'^(Bad state|StateError): '), '');
         _read = true;
@@ -212,9 +215,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     for (final ch in _joined) {
       if (channelIds.contains(ch.chatId) || ch.archived) continue;
       if (_n case final AccountHelper helper when helper.accessRevoked(ch.chatId)) continue;
-      // Whether it is muted as the network last listed it: muted or unmuted in the service since this list was taken,
-      // it is listed again there.
-      final muted = (_w.channelOf(ch.chatId) ?? ch).muted || ws.mutedNow;
+      // A leave, archive or mute event supersedes the list taken when the page opened.
+      final current = _w.channelOf(ch.chatId) ?? ch;
+      if (!current.member || current.archived) continue;
+      final muted = current.muted || ws.mutedNow;
       channels.add((id: ch.chatId, name: ch.name, private: ch.private, unread: ch.unread, mentions: ch.mentions, muted: muted, ch: ch));
     }
     final categorised = WorkspaceChannel.categorised([for (final c in channels) if (c.ch != null) c.ch!]);
@@ -369,7 +373,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             ],
             if (channelCount == 0 && !_read)
               BonedList(label: 'Loading', count: 8, row: (context, i) => WorkspaceChatTile(network: _n.id, icon: Lucide.hash, name: boneWords(12, i), onPress: () {}))
-            else if (channelCount == 0 && _joined.isEmpty && !folding.isFolded('category:'))
+            else if (_error == null && channelCount == 0 && !folding.isFolded('category:'))
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
                 child: Text(_w.offers(WorkspaceFeature.browse) ? 'Not in any channels yet. Browse them to join one.'.t : 'No channels you can read here.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),

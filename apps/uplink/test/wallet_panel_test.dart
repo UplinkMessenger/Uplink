@@ -2,10 +2,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
+import 'package:ghost_messaging/sms.dart' show Message;
 import 'package:ghost_messaging/ui/wallet/coin_icon.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_cards.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_panel.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_request.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_screen.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_send.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/pay_card.dart';
@@ -119,6 +121,144 @@ void main() {
       }
       wallets.clear();
     });
+
+    final request = WalletRequest(
+      asset: WalletAsset.usdcMonad,
+      value: BigInt.from(25000000),
+      to: myAddress,
+      id: 'a1b2c3d4e5f60718',
+    );
+
+    for (final variant in ['matching', 'amount', 'recipient', 'asset', 'direction', 'older', 'notice', 'attachment']) {
+      testWidgets('a request only links to its own payment card ($variant)', (tester) async {
+        final reply = WalletPayment(
+          chain: WalletChain.monad,
+          value: variant == 'amount' ? BigInt.one : request.value,
+          to: variant == 'recipient' ? mayaAddress : request.to,
+          tx: txHash(1),
+          asset: variant == 'asset' ? WalletAsset.mon : request.asset,
+          request: request.id,
+        );
+        final ask = Message.from({'id': 1, 'date': 1, 'kind': 'sms', 'body': request.words, 'outgoing': true});
+        final answer = Message.from({
+          'id': 2,
+          'date': variant == 'older' ? 0 : 2,
+          'kind': 'sms',
+          'body': reply.words,
+          'outgoing': variant == 'direction',
+          if (variant == 'notice') 'notice': 'edit',
+          if (variant == 'attachment')
+            'parts': [
+              {'id': 2, 'type': 'image/png'},
+            ],
+        });
+        final messages = variant == 'older' ? [ask, answer] : [answer, ask];
+        await pumpScreen(
+          tester,
+          await loadSheet(tester),
+          Builder(
+            builder: (context) {
+              return walletCardFor(context, ask, maya(), messages, messages.indexOf(ask), line: (s) => Text(s))!;
+            },
+          ),
+          AppState(),
+        );
+        final linked = variant == 'matching';
+        expect(tester.widget<WalletRequestCard>(find.byType(WalletRequestCard)).paid, linked);
+        expect(find.textContaining('Not paid yet'), linked ? findsNothing : findsOneWidget);
+        expect(find.textContaining('Paid.'), findsNothing, reason: 'a message alone is not a confirmed payment');
+        await done(tester);
+      });
+    }
+
+    Future<void> panel(WidgetTester tester, Wallet w, {WalletFriend? friend}) async {
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        Builder(
+          builder: (context) {
+            return GestureDetector(
+              onTap: () => showWalletPanel(
+                context,
+                friend ?? maya(),
+                wallet: w,
+                requests: [(card: request, mine: true, paid: false)],
+              ),
+              child: const Text('Open panel'),
+            );
+          },
+        ),
+        AppState(),
+        size: const Size(520, 1120),
+      );
+      await tester.tap(find.text('Open panel'));
+      await settle(tester);
+    }
+
+    Future<void> action(WidgetTester tester, String key) async {
+      final target = find.byKey(ValueKey('wallet-panel-$key'));
+      await tester.ensureVisible(target);
+      await settle(tester);
+      await tester.tap(target);
+      await settle(tester);
+    }
+
+    for (final (key, page) in [
+      ('send', SendCoinsScreen),
+      ('request', RequestCoinsScreen),
+      ('manage', WalletScreen),
+      ('connect', WalletScreen),
+    ]) {
+      testWidgets('the wallet panel opens $key above the chat, closing only the drawer', (tester) async {
+        final w = await connected(tester);
+        if (key == 'connect') await w.disconnect();
+        await panel(tester, w);
+        if (key != 'connect') {
+          expect(find.textContaining('You asked for 25 USDC on Monad. Not paid yet.'), findsOneWidget);
+          chain.balances[myAddress.toLowerCase()] = parseCoins('1.5')!;
+          await action(tester, 'refresh');
+          expect(tester.widget<Text>(find.byKey(const ValueKey('wallet-panel-held-143'))).data, '1.5');
+        }
+        await action(tester, key);
+        expect(find.byType(page), findsOneWidget);
+        expect(find.byType(WalletPanelScreen, skipOffstage: false), findsNothing);
+        Navigator.of(tester.element(find.byType(page))).pop();
+        await settle(tester);
+        expect(find.text('Open panel'), findsOneWidget);
+        expect(written, isEmpty);
+        await done(tester);
+      });
+    }
+
+    for (final variant in ['share', 'offline', 'disconnected']) {
+      testWidgets('wallet address sharing asks before writing and rechecks the connected wallet ($variant)', (
+        tester,
+      ) async {
+        final w = await connected(tester);
+        final friend = maya();
+        await panel(
+          tester,
+          w,
+          friend: variant == 'offline'
+              ? (id: friend.id, name: friend.name, address: friend.address, write: (String _) async => false)
+              : friend,
+        );
+        await action(tester, 'share');
+        expect(written, isEmpty);
+        expect(find.text('Share my address'), findsOneWidget);
+        if (variant == 'disconnected') await w.disconnect();
+        await tester.tap(find.text('Share my address'));
+        await settle(tester);
+        if (variant == 'share') {
+          expect(written.single, w.shareable!.words);
+          expect(find.text('Shared your wallet address with Maya'), findsOneWidget);
+        } else {
+          expect(written, isEmpty);
+          expect(find.textContaining(variant == 'offline' ? "Couldn't share it" : 'wallet changed'), findsOneWidget);
+        }
+        await done(tester);
+      });
+    }
 
     testWidgets('the panel: what the wallet holds on each network, what went each way with Maya, her request to pay, and the actions', (tester) async {
       final h = await SpaceHarness.load(tester);

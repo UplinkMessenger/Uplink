@@ -913,7 +913,9 @@ class VoiceSession extends ChangeNotifier {
       await whispers._gate(MicRoute.room);
       whispers._blocked = false;
     }
-    notifyListeners();
+    // dispose starts this asynchronous cleanup too. By the time the media
+    // stops, ChangeNotifier may already have released all its listeners.
+    if (hasListeners) notifyListeners();
   }
 
   /// [quiet]: no sound for it, as push to talk's own pressing and letting go are (lib/keys.dart).

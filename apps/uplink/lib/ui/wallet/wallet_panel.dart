@@ -100,10 +100,7 @@ class WalletPanelScreen extends StatefulWidget implements UsagePage {
   State<WalletPanelScreen> createState() => _WalletPanelScreenState();
 }
 
-class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindingObserver, WalletAttending<WalletPanelScreen> {
-  final Map<String, BigInt?> _holds = {};
-  final Set<String> _asked = {};
-
+class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindingObserver, WalletAttending<WalletPanelScreen>, WalletBalances<WalletPanelScreen> {
   @override
   Wallet get wallet => widget.wallet ?? Wallet.instance;
   Payments get _ledger => widget.ledger ?? Payments.instance;
@@ -131,21 +128,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
     super.dispose();
   }
 
-  void _read(WalletAsset a) {
-    if (!_asked.add(a.id)) return;
-    unawaited(
-      wallet.balance(a.chain, asset: a.native ? null : a).then((b) {
-        if (mounted) setState(() => _holds[a.id] = b);
-      }),
-    );
-  }
-
-  void _refresh() {
-    setState(() {
-      _asked.clear();
-      _holds.clear();
-    });
-  }
+  void _refresh() => setState(clearBalances);
 
   /// Opens [page] over the drawer's chat: the drawer goes first, so the page is the chat's own.
   void _go(WidgetBuilder page) {
@@ -203,9 +186,9 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
   );
 
   Widget _coinRow(Tokens t, WalletAsset a) {
-    if (wallet.loaded) _read(a);
-    final held = _holds[a.id];
-    final amount = !_holds.containsKey(a.id) ? '…' : (held == null ? 'Couldn\'t read' : coinsAbout(held, places: a.places, most: a.places < 4 ? a.places : 4));
+    final balance = balanceFor(a);
+    final held = balance.held;
+    final amount = (held == null ? 'Couldn\'t read' : coinsAbout(held, places: a.places, most: a.places < 4 ? a.places : 4));
     return Padding(
       key: ValueKey('wallet-panel-balance-${a.id}'),
       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(3)),
@@ -225,7 +208,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (!_holds.containsKey(a.id))
+              if (!balance.read)
                 BonedText('0.2500', key: ValueKey('wallet-panel-held-${a.id}'), label: null, style: pageText(t, t.fontSize('md'), weight: 'semibold'))
               else
                 Text(

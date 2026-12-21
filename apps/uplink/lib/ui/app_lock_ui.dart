@@ -817,6 +817,22 @@ class _AppLockPaneState extends State<AppLockPane> {
     }
   }
 
+  // Apply one setting at a time so two edits cannot both start from the
+  // same saved record and overwrite one another.
+  Future<void> _saving = Future<void>.value();
+
+  void _saveSetting(Future<void> Function() save) {
+    final lock = _lock;
+    _saving = _saving.then((_) async {
+      if (!mounted || _lock != lock) return;
+      try {
+        await save();
+      } catch (_) {
+        if (mounted && _lock == lock) toast(context, 'That couldn\'t be kept on this device. Nothing changed.'.t);
+      }
+    });
+  }
+
   Future<void> _setBiometric(bool on) async {
     final lock = _lock;
     // Switched on only once the device has taken a fingerprint or a face, so it is known to work here.
@@ -824,7 +840,7 @@ class _AppLockPaneState extends State<AppLockPane> {
       if (mounted) toast(context, _hello ? 'Windows Hello wasn\'t given, so this stays off.'.t : 'Your fingerprint or face wasn\'t taken, so this stays off.');
       return;
     }
-    await lock.setBiometric(on);
+    if (mounted && lock == _lock) await lock.setBiometric(on);
   }
 
   @override
@@ -885,7 +901,7 @@ class _AppLockPaneState extends State<AppLockPane> {
                   key: const ValueKey('lock-after'),
                   fullWidth: true,
                   value: '${lock.after}',
-                  onValueChange: (v) => unawaited(lock.setAfter(int.tryParse(v) ?? 60)),
+                  onValueChange: (v) => _saveSetting(() => lock.setAfter(int.tryParse(v) ?? 60)),
                   ariaLabel: 'Lock after',
                   options: const [
                     GlacierSegmentedOption(value: '0', label: Tr('At once')),
@@ -900,7 +916,7 @@ class _AppLockPaneState extends State<AppLockPane> {
                   icon: icon(Lucide.shieldCheck),
                   label: appLockBioLabel(),
                   hint: Text(_bioHint()),
-                  control: GlacierSwitch(checked: lock.biometric, onCheckedChange: (v) => unawaited(_setBiometric(v)), ariaLabel: appLockBioLabel()),
+                  control: GlacierSwitch(checked: lock.biometric, onCheckedChange: (v) => _saveSetting(() => _setBiometric(v)), ariaLabel: appLockBioLabel()),
                 ),
               SettingRow(
                 key: const ValueKey('lock-now'),
@@ -965,6 +981,12 @@ class PinSetScreen extends StatefulWidget {
 class _PinSetScreenState extends State<PinSetScreen> {
   /// Whether the PIN now has been given, where it is asked for.
   late bool _known = widget.mode == PinSetMode.set;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_known) _watchWait();
+  }
 
   /// The new PIN as first typed, until it is typed again.
   String? _first;
@@ -1156,10 +1178,7 @@ class _AuthenticatorSetupScreenState extends State<AuthenticatorSetupScreen> {
                 label: 'Copy the key'.t,
                 icon: Lucide.copy,
                 quiet: true,
-                onPressed: () {
-                  unawaited(Clipboard.setData(ClipboardData(text: _secret)));
-                  toast(context, 'Copied'.t);
-                },
+                onPressed: () => copyWithFeedback(context, _secret, 'Copied'.t),
               ),
               SizedBox(height: t.space(6)),
               Text(

@@ -17,7 +17,6 @@ import '../../circles/circles.dart';
 import '../../circles/paid_circle.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
-import '../../platform_info.dart';
 import '../../store_build.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/own_wallet.dart' show OwnSendQuote;
@@ -26,6 +25,7 @@ import '../../voice/voice.dart' show VoiceChannel;
 import '../common.dart';
 import '../wallet/own_approve.dart';
 import '../wallet/wallet_screen.dart' show WalletScreen;
+import 'circle_device.dart';
 import 'circle_invite_card.dart' show CircleInviteCard, CircleInviteRow, joinCircleInvite;
 import 'circle_screen.dart' show CircleRowFace;
 import 'circle_settings.dart' show CircleSettingsSection, openCircleSettingsFull;
@@ -35,7 +35,7 @@ import 'new_circle.dart' show circlePeople;
 part 'circle_pass_ui.dart';
 
 /// Whether paid circles are offered on this device: not on iOS, and only once the CirclePass is on the chain.
-bool get paidCirclesHere => !StoreBuild.on && !PlatformInfo.isIOS && OwnChain.circlePass != null && WalletAsset.stardust != null;
+bool get paidCirclesHere => !StoreBuild.on && !const CircleDevice().restrictPayments && OwnChain.circlePass != null && WalletAsset.stardust != null;
 
 /// Getting a quote and reviewing it both take time. Check the same circle and wallet before showing
 /// the sheet and again before the wallet can submit the approved call.
@@ -74,7 +74,8 @@ enum _Access { none, once, period }
 
 /// Circle settings › Paid.
 class CirclePaidSection extends StatefulWidget {
-  const CirclePaidSection({super.key, required this.circle});
+  const CirclePaidSection({super.key, required this.circle, this.device = const CircleDevice()});
+  final CircleDevice device;
   final Circle circle;
 
   @override
@@ -342,10 +343,10 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     final pay = c.manifest.pay;
     final collect = pay == null || !pay.billsPosts ? const <({String id, SpendReceipt r})>[] : PaidPosts.instance.toCollect(pay);
     if (StoreBuild.on) return const SizedBox.shrink();
-    if (!paidCirclesHere) {
+    if (!paidCirclesHere || widget.device.restrictPayments) {
       return SettingsCallout(
         child: Text(
-          PlatformInfo.isIOS
+          widget.device.restrictPayments
               ? 'Make a circle paid from Uplink on Android or a computer.'.t
               : 'Paid circles open once their contract is on {network}.'.tf({'network': OwnChain.chain.name}),
         ),
@@ -541,7 +542,8 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
 /// Offers a pass purchase or extension, or a deposit for posts. Active members
 /// can do both from the same page. The wallet approves each operation.
 class PaidCircleCard extends StatefulWidget {
-  const PaidCircleCard({super.key, required this.circle, required this.reading, this.renew = false, this.add = false, this.leaving = false});
+  const PaidCircleCard({super.key, required this.circle, required this.reading, this.renew = false, this.add = false, this.leaving = false, this.device = const CircleDevice()});
+  final CircleDevice device;
   final bool renew, add, leaving;
   final Circle circle;
 
@@ -634,9 +636,9 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
     }
     final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'));
     final choices = <Widget>[];
-    if (!paidCirclesHere) {
+    if (!paidCirclesHere || widget.device.restrictPayments) {
       choices.add(
-        Text(PlatformInfo.isIOS ? 'Pay for this circle from Uplink on Android or a computer.'.t : 'Paying isn\'t open on this network yet.'.t, style: style),
+        Text(widget.device.restrictPayments ? 'Pay for this circle from Uplink on Android or a computer.'.t : 'Paying isn\'t open on this network yet.'.t, style: style),
       );
     } else if (Wallet.instance.own == null) {
       choices.add(Text('Make an Uplink wallet in Settings › Wallet to pay.'.t, style: style));

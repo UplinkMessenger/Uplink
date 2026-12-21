@@ -144,7 +144,7 @@ class WalletHome extends StatefulWidget implements UsagePage {
   State<WalletHome> createState() => WalletHomeState();
 }
 
-class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, WalletAttending<WalletHome> {
+class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, WalletAttending<WalletHome>, WalletBalances<WalletHome> {
   @override
   Wallet get wallet => widget.wallet ?? Wallet.instance;
 
@@ -172,10 +172,6 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// The connected wallet's request this page last opened the wallet app for, so it is opened once a request.
   int? _openedFor;
-
-  /// What each coin holds once read, by the address it was read for and the coin's id; and which were asked.
-  final Map<String, BigInt?> _holds = {};
-  final Set<String> _asked = {};
 
   @override
   void initState() {
@@ -225,25 +221,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  void _readAgain() => setState(() {
-        _asked.clear();
-        _holds.clear();
-      });
-
-  /// What [a] holds: whether it has been read yet, and what was read (null where it couldn't be).
-  ({bool read, BigInt? held}) _held(WalletAsset a) {
-    // Which wallet it is isn't known yet: nothing to ask of.
-    if (!wallet.loaded) return (read: false, held: null);
-    final key = '${wallet.addressOn(a.chain) ?? ''}|${a.id}';
-    if (_asked.add(key)) {
-      unawaited(wallet.balance(a.chain, asset: a.native ? null : a).then((b) {
-        if (mounted) setState(() => _holds[key] = b);
-      }, onError: (_) {
-        if (mounted) setState(() => _holds[key] = null);
-      }));
-    }
-    return (read: _holds.containsKey(key), held: _holds[key]);
-  }
+  void _readAgain() => setState(clearBalances);
 
   void _go(String url) => unawaited((widget.open ?? Sms.instance.openLink)(url));
 
@@ -318,7 +296,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// What [a] holds, as [_figure] draws it: "…" while it is read, "Couldn't read" where it can't be.
   Widget _holding(Tokens t, WalletAsset a, {double? size, bool symbol = true}) {
-    final h = _held(a);
+    final h = balanceFor(a);
     final key = ValueKey('wallet-home-held-${a.id}');
     if (!h.read) return Boned(key: key, child: _figure(t, '0.2500', symbol ? a.symbol : '', size: size));
     if (h.held == null) return Text('Couldn\'t read'.t, key: key, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-3')));
@@ -1096,7 +1074,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     if (bad != null) return bad;
     if (_outAmount.text.trim().isEmpty || (v != null && v <= BigInt.zero)) return 'Say how much to send.'.t;
     if (v == null) return 'That isn\'t an amount.'.t;
-    final held = _held(a).held;
+    final held = balanceFor(a).held;
     if (held != null && v > held) return 'Your wallet holds {amount}.'.tf({'amount': a.amount(held)});
     return null;
   }
@@ -1120,7 +1098,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// Fills in all that is held; a network's own coin less nothing, so the fee is the wallet's to say it can't pay.
   void _outAll(WalletAsset a) {
-    final held = _held(a).held;
+    final held = balanceFor(a).held;
     if (held == null) return;
     _outAmount.text = coinsWords(held, places: a.places);
     _outEdited();
@@ -1168,8 +1146,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         _outSent = (asset: a, value: v, to: to, tx: tx);
         _outTo.clear();
         _outAmount.clear();
-        _asked.clear();
-        _holds.clear();
+        clearBalances();
       });
       toast(context, 'Sent {amount}'.tf({'amount': a.amount(v)}));
     } on WalletError catch (e) {
@@ -1227,7 +1204,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final a = _outAsset;
     final hue = WalletHues.withdraw;
     if (a == null) return const SizedBox.shrink();
-    final held = _held(a);
+    final held = balanceFor(a);
     final target = _outTarget;
     final addressWhy = _outAddressWhy;
     final why = _outWhy;

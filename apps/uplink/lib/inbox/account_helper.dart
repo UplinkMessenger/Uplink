@@ -713,6 +713,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   void _forget() {
     _accessEpoch++;
     sources.purge();
+    _clearTyping();
     _chats.clear();
     _messages.clear();
     _deleted.clear();
@@ -948,6 +949,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             break;
           }
           c['member'] = false;
+          _typing.remove(chat);
           sources.purge(chat: chat);
           _channelList.remove(_teamOf(chat));
           _save();
@@ -958,6 +960,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   void _forgetThread(String chat) {
     _revokedThreads.add(chat);
+    _typing.remove(chat);
     _accessEpoch++;
     _channelList.remove(_teamOf(chat));
     _messages.remove(chat);
@@ -1191,7 +1194,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     for (final k in const ['team', 'kind', 'name', 'topic', 'purpose', 'category', 'category_id', 'parent', 'parent_name']) {
       if (m[k] is String) c[k] = m[k];
     }
-    if (m['member'] == false) sources.purge(chat: chat);
+    if (m['member'] == false) {
+      _typing.remove(chat);
+      sources.purge(chat: chat);
+    }
     for (final k in const [
       'archived', 'member', 'can_send', 'nsfw', 'announce', 'thread', 'bot',
       'can_start_thread', 'can_start_private_thread', 'can_browse_threads',
@@ -2276,6 +2282,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   void _dropWorkspace(String team) {
     _accessEpoch++;
     _removedTeams.add(team);
+    _typing.removeWhere((chat, _) => _teamOf(chat) == team);
     _news.removeWhere((chat, _) => _teamOf(chat) == team);
     _exhausted.removeWhere((chat) => _teamOf(chat) == team);
     sources.purge(team: team);
@@ -2538,6 +2545,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     await _ask('leave', {'to': chatId});
     final c = _chats[chatId];
     if (c != null) c['member'] = false;
+    _typing.remove(chatId);
     sources.purge(chat: chatId);
     _channelList.remove(_teamOf(chatId));
     _save();
@@ -2578,7 +2586,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   @override
-  Future<void> pinMessage(String chatId, String messageId, {bool remove = false}) => _ask('pin', {'to': chatId, 'target': messageId, 'remove': remove});
+  Future<void> pinMessage(String chatId, String messageId, {bool remove = false}) async {
+    // A message menu can outlive its channel membership.
+    if (accessRevoked(chatId) || channelOf(chatId)?.member == false) {
+      throw StateError('Source unavailable.');
+    }
+    await _ask('pin', {'to': chatId, 'target': messageId, 'remove': remove});
+  }
 
   @override
   Future<List<WorkspaceFound>> search(String workspace, String query) async {
@@ -2620,12 +2634,19 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// Someone typing in [chat]: said for five seconds after the last time the service said so.
   void _heardTyping(String chat, String who) {
     if (chat.isEmpty || who.isEmpty || who == selfFor(chat) || who == _me) return;
+    if (_chats[chat]?['member'] == false || _revokedThreads.contains(chat) || _removedTeams.contains(_teamOf(chat))) return;
     final names = _typing.putIfAbsent(chat, () => {});
     final already = names.containsKey(who);
     names[who] = DateTime.now();
     if (already) return;
     _typingSweep ??= Timer.periodic(const Duration(seconds: 1), (_) => _sweepTyping());
     notifyChat(chat);
+  }
+
+  void _clearTyping() {
+    _typingSweep?.cancel();
+    _typingSweep = null;
+    _typing.clear();
   }
 
   void _sweepTyping() {
@@ -3113,6 +3134,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @override
   void dispose() {
     _disposed = true;
+    _clearTyping();
     unawaited(_voice.close());
     helperDone();
     onlineInUplink.removeListener(_sayOnline);

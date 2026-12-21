@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -5,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
+import 'package:ghost_messaging/app_lock/app_lock.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/l10n/words.dart';
@@ -17,6 +19,30 @@ import 'package:ghost_relay/handles.dart';
 import '../tool/l10n.dart' as l10n;
 import 'account_flow_test.dart' show Device, FakeTexts;
 import 'support/list_harness.dart';
+
+class _DevicePrompt extends AppLock {
+  _DevicePrompt({this.usePin = false}) : super(timers: false);
+  final bool usePin;
+  final answer = Completer<bool>();
+  int prompts = 0;
+  @override
+  bool get isSet => true;
+  @override
+  bool get biometric => !usePin;
+  @override
+  Future<bool> askCanBiometric() async => true;
+  @override
+  Future<bool> askBiometric(String reason) {
+    prompts++;
+    return answer.future;
+  }
+
+  @override
+  Future<bool> check(String pin) {
+    prompts++;
+    return answer.future;
+  }
+}
 
 /// Starting over's pages (lib/ui/start_over_screens.dart; docs/COMPROMISE_RECOVERY.md, section 10).
 void main() {
@@ -41,6 +67,102 @@ void main() {
         Recovery.instance = r = Recovery(phone.account);
         await r.start();
       });
+
+  Future<void> use(WidgetTester t, String key) async {
+    final button = find.byKey(ValueKey(key));
+    await t.ensureVisible(button);
+    await settle(t);
+    await t.tap(button);
+    await settle(t);
+  }
+
+  Future<void> lockPage(WidgetTester t, _DevicePrompt prompt) async {
+    addTearDown(prompt.dispose);
+    phone.store.set('acct_address', 'test-account');
+    Account.instance = phone.account;
+    addTearDown(() => Account.instance = null);
+    Recovery.instance = r = Recovery(phone.account);
+    await pumpScreen(t, await loadSheet(t), StartOverScreen(lock: prompt), AppState(), size: const Size(480, 1300));
+    await settle(t);
+    await use(t, 'start-over-go');
+    if (prompt.usePin) {
+      for (final digit in '5278'.split('')) {
+        await use(t, 'pin-key-$digit');
+      }
+      await use(t, 'pin-submit');
+    }
+  }
+
+  for (final pin in [false, true]) {
+    testWidgets('the device prompt may finish after leaving Start over (PIN $pin)', (t) async {
+      final prompt = _DevicePrompt(usePin: pin);
+      await lockPage(t, prompt);
+      expect(prompt.prompts, 1);
+      await t.pumpWidget(const SizedBox());
+      prompt.answer.complete(true);
+      await settle(t);
+      expect(t.takeException(), isNull);
+      expect(r.underway, isFalse);
+    });
+
+    testWidgets('a denied device prompt stays on its original page (PIN $pin)', (t) async {
+      final prompt = _DevicePrompt(usePin: pin);
+      await lockPage(t, prompt);
+      if (!pin) await use(t, 'start-over-go');
+      prompt.answer.complete(false);
+      await settle(t);
+      expect(prompt.prompts, 1);
+      expect(find.text('YOUR PASSWORD NOW'), findsNothing);
+      if (pin) {
+        expect(find.text("That PIN isn't right."), findsOneWidget);
+      } else {
+        expect(find.byKey(const ValueKey('start-over-go')), findsOneWidget);
+      }
+      expect(r.underway, isFalse);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('after the PIN, the current password is still required before a new draft', (t) async {
+    final prompt = _DevicePrompt(usePin: true);
+    await lockPage(t, prompt);
+    prompt.answer.complete(true);
+    await settle(t);
+    expect(find.text('YOUR PASSWORD NOW'), findsOneWidget);
+    expect(find.byType(EditableText), findsOneWidget);
+    expect(find.byKey(const ValueKey('start-over-written')), findsNothing);
+    expect(r.underway, isFalse);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('completed recovery can be dismissed from Settings after reading the result', (t) async {
+    await kept(t, {
+      'step': 'done',
+      'relay': 'ok',
+      'friendsOf': 0,
+      'circlesOf': 0,
+      'drive': {'done': true},
+    });
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      Builder(builder: startOverSection),
+      AppState(),
+      size: const Size(480, 1200),
+    );
+    await settle(t);
+    await use(t, 'start-over-progress');
+    expect(find.byType(StartOverProgressScreen), findsOneWidget);
+    expect(find.textContaining('Compare safety numbers'), findsWidgets);
+    await t.tap(find.text('Done'));
+    await settle(t);
+    expect(find.byKey(const ValueKey('start-over-progress')), findsNothing);
+    await use(t, 'start-over');
+    expect(find.byType(StartOverScreen), findsOneWidget);
+    await t.tap(find.text('Not now'));
+    await settle(t);
+    expect(find.byType(StartOverScreen), findsNothing);
+  });
 
   testWidgets('offered in Settings › Security only while the switch is on', (tester) async {
     expect(Recovery.on, isTrue, reason: 'on for everyone (stage 4)');

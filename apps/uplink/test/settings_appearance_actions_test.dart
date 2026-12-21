@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/effects.dart';
+import 'package:ghost_messaging/emoji/emoji_sets.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/packs/resource_pack.dart';
@@ -136,6 +137,24 @@ void main() {
     expect(requested, ['pickFiles']);
     expect(find.byType(CustomThemeEditor), findsNothing);
     expect(CustomTheme.saved(app), isEmpty);
+  });
+  testWidgets('a retired emoji choice selects the fallback that is actually drawing the text', (tester) async {
+    app.setEmoji('retired-font');
+    await show(tester, 'emoji-effects', size: const Size(550, 3100));
+    final picks = tester.widgetList<Pick>(find.byType(Pick)).where((p) => p.label.endsWith(' emoji'));
+    expect(picks.where((p) => p.checked).single.label, "Use This phone's emoji");
+    expect(app.emoji, 'retired-font', reason: 'a preview must not overwrite a synced choice');
+    await press(tester, find.byWidget(picks.singleWhere((p) => p.label == 'Use Twemoji emoji')));
+    expect(app.emoji, 'twemoji');
+  });
+  testWidgets('a lazy loader receives each preview font but never the system family', (tester) async {
+    final prior = ensureEmojiFont;
+    final requests = <String>{};
+    ensureEmojiFont = (name) async => requests.add(name);
+    addTearDown(() => ensureEmojiFont = prior);
+    await show(tester, 'emoji-effects', size: const Size(550, 3100));
+    expect(requests, emojiFontAssets.keys.toSet());
+    expect(app.emoji, 'system');
   });
   testWidgets('the combined emoji and effects page plays a preview and then removes it', (tester) async {
     await show(tester, 'emoji-effects', size: const Size(550, 3100));

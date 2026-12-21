@@ -21,6 +21,7 @@ import 'dart:io' show File;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../account/account.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../files/files_store.dart';
@@ -28,6 +29,7 @@ import '../../friends/buddies.dart';
 import '../../friends/file_card.dart';
 import '../../friends/friends.dart';
 import '../../me/me.dart';
+import '../../net/net.dart';
 import '../../platform_info.dart';
 import '../../sms.dart';
 import '../../standalone/chats.dart';
@@ -66,7 +68,8 @@ Future<String?> sendPathToRoom(HangoutRoom room, String path, ChatUploads upload
   void watch() {
     if (done.isCompleted) return;
     if (!room.outgoing.contains(o)) {
-      done.complete(null);
+      // Both a sent message and a discarded upload leave the outgoing list.
+      done.complete(room.messages.any((m) => m.id == o.id) ? null : 'Sending cancelled.');
     } else if (o.failed) {
       done.complete('${o.error ?? o.files.first.error ?? 'It didn\'t go.'} It waits in $name\'s chat, with Try again.');
     }
@@ -96,6 +99,8 @@ List<Buddy> friendsForFiles({Iterable<Buddy>? from, bool Function(Buddy)? elsewh
   return friends;
 }
 
+const _destinationChanged = 'The destination changed. Choose a chat again.';
+
 /// Sends the file at [path] to [friend] as [name], the way the + in their chat does (lib/ui/thread.dart,
 /// _sendFilesToFriend): sealed up through [uploads] into the account's "sent to friends" space, then the card that
 /// says where it is, as a message. Null once the card has gone, else why it didn't. [mineKey], [send] and [refusal]
@@ -109,6 +114,7 @@ Future<String?> sendPathToFriend(
   Future<List<int>?> Function()? mineKey,
   Future<bool> Function(String address, String words)? send,
   String? Function()? refusal,
+  bool Function()? canSend,
 }) async {
   final key = await (mineKey ?? Me.instance.mineKey)();
   if (key == null) return 'Files to a friend need an Uplink account on this device.';
@@ -121,6 +127,7 @@ Future<String?> sendPathToFriend(
   } catch (_) {
     return 'It couldn\'t be read to send.';
   }
+  if (canSend?.call() == false) return _destinationChanged;
   final out = OutgoingFile(path: path, name: shown, size: size, mime: FileKind.mimeOf(shown));
   final SpaceFile up;
   try {
@@ -133,6 +140,7 @@ Future<String?> sendPathToFriend(
     uploads.drop(out);
     return 'It didn\'t go up: $e';
   }
+  if (canSend?.call() == false) return _destinationChanged;
   final card = FileCard(seed: seed, files: [up]);
   if (!await (send ?? Friends.instance.sendText)(UsernameChats.addressOf(friend.username), card.words)) {
     return (refusal ?? () => Friends.instance.lastRefusal)() ?? 'No connection. A friend by username is reached over the internet, through the relay.';
@@ -150,12 +158,23 @@ void sendFileToChat(BuildContext context, VoiceChannel from, SpaceFile f, {requi
     return;
   }
 
+  final account = Account.instance.address;
+  final sender = Net.instance.id;
+  bool sameSender() => Account.instance.address == account && Net.instance.id == sender;
+  void changed() => toasts.toast(message: const Text(_destinationChanged), tone: GlacierToastTone.danger);
+
   Future<void> sendFriend(Buddy b) async {
+    // A username can point to a different friend by the time the download
+    // or upload completes. The card must still go to the selected identity.
+    bool current() => sameSender() && (friends ?? friendsForFiles()).any((now) =>
+        now.state == 'yes' && now.id == b.id && now.username == b.username && now.key == b.key);
+    if (!current()) return changed();
     if (store.cached(f) == null) toasts.toast(message: Text('Getting ${f.name}…'));
     try {
       final path = await store.fetch(from, f);
+      if (!current()) return changed();
       toasts.toast(message: Text('Sending ${f.name} to ${b.shown}'));
-      final why = await sendPathToFriend(b, path, store, name: f.name);
+      final why = await sendPathToFriend(b, path, store, name: f.name, canSend: current);
       toasts.toast(message: Text(why ?? '${f.name} sent to ${b.shown}'), tone: why == null ? GlacierToastTone.success : GlacierToastTone.danger);
     } on FilesError catch (e) {
       // -1: stopped by the person as it came down.
@@ -166,15 +185,19 @@ void sendFileToChat(BuildContext context, VoiceChannel from, SpaceFile f, {requi
   }
 
   Future<void> send(VoiceChannel c) async {
+    bool current() => sameSender() && chatsForFiles(from: spaces).any((now) => now.seed == c.seed && now.circle == c.circle);
+    if (!current()) return changed();
     if (store.cached(f) == null) toasts.toast(message: Text('Getting ${f.name}…'));
     HangoutRoom? room;
     try {
       final path = await store.fetch(from, f);
+      if (!current()) return changed();
       room = await Voice.instance.hold(c);
       if (room == null) {
         toasts.toast(message: const Tr('Not connected to the relay yet. Try again in a moment.'), tone: GlacierToastTone.danger);
         return;
       }
+      if (!current()) return changed();
       toasts.toast(message: Text('Sending ${f.name} to ${c.name}'));
       final why = await sendPathToRoom(room, path, store);
       toasts.toast(message: Text(why ?? '${f.name} sent to ${c.name}'), tone: why == null ? GlacierToastTone.success : GlacierToastTone.danger);

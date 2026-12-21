@@ -162,7 +162,8 @@ class _ResourcePackHubScreenState extends State<ResourcePackHubScreen> {
     setState(() => _getting = e.id);
     try {
       await _packs.install(widget.app, e);
-      if (!mounted) return;
+      // Finishing a download must not dismiss a page or dialog opened in the meantime.
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       toast(context, '${ResourcePacks.nameOf(e)}: ${'in use'.t}');
       Navigator.of(context).maybePop();
     } catch (_) {

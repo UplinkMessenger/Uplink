@@ -2222,7 +2222,15 @@ class Me extends ChangeNotifier {
   Future<Map<String, dynamic>> referral() => _readingReferral ??= () async {
     final generation = _generation;
     try {
-      return await _ask({'dir': 'referral?'}, 'referral', key: 'referral:');
+      // Verification can change while the first read is in flight. Its
+      // listeners share this future, so refresh the answer before any of
+      // them cache a pass for the previous verification state.
+      while (generation == _generation) {
+        final verified = number != null;
+        final answer = await _ask({'dir': 'referral?'}, 'referral', key: 'referral:');
+        if (generation == _generation && verified == (number != null)) return answer;
+      }
+      throw MeError('The relay connection changed.');
     } finally {
       if (generation == _generation) _readingReferral = null;
     }

@@ -290,9 +290,18 @@ class VideoPlayerEngine extends VideoEngine {
 /// libmpv under the controls, by way of media_kit: the computers and Android ([VideoEngine.usesMediaKit]). It draws
 /// through a texture (media_kit_video) the controls lie over as they do over ExoPlayer's.
 class MediaKitEngine extends VideoEngine {
+  MediaKitEngine() : this.withFactory(heldPlayer, mkv.VideoController.new);
+
+  /// Provides the platform and texture for tests. Media still goes through [openHeld].
+  @visibleForTesting
+  MediaKitEngine.withFactory(this._createPlayer, this._createController);
+  final mk.Player Function() _createPlayer;
+  final mkv.VideoController Function(mk.Player) _createController;
+
   mk.Player? _player;
   mkv.VideoController? _controller;
   final _listening = <StreamSubscription<Object?>>[];
+  Completer<void>? _stopOpening;
 
   /// How long a file has to say how long it runs before it is taken as one libmpv can't read; longer for one served as
   /// it comes down, whose first chunks (and, for an MKV, its index at the end) come from the relay first.
@@ -302,9 +311,9 @@ class MediaKitEngine extends VideoEngine {
   @override
   Future<void> open(String path) async {
     try {
-      final player = heldPlayer();
+      final player = _createPlayer();
       _player = player;
-      _controller = mkv.VideoController(player);
+      _controller = _createController(player);
       final s = player.stream;
       final loaded = Completer<void>();
       _listening
@@ -330,15 +339,22 @@ class MediaKitEngine extends VideoEngine {
             loaded.completeError(e);
           }
         }));
-      final address = VideoEngine.isAddress(path);
-      await openHeld(player, path, play: false).timeout(address ? _patienceStreamed : _patience);
-      await loaded.future.timeout(address ? _patienceStreamed : _patience);
+      // A decoder can report failure before openHeld completes. Listen to
+      // both immediately so that error reaches the screen, even if open stalls.
+      final stopped = _stopOpening = Completer<void>();
+      await Future.any<void>([
+        Future.wait<void>([openHeld(player, path, play: false), loaded.future], eagerError: true),
+        stopped.future,
+      ]).timeout(VideoEngine.isAddress(path) ? _patienceStreamed : _patience);
+      if (stopped.isCompleted) return;
       _aspect();
       _set(value.copyWith(ready: true));
     } on TimeoutException {
       _set(value.copyWith(error: 'it did not start'));
     } catch (e) {
       _set(value.copyWith(error: '$e'));
+    } finally {
+      _stopOpening = null;
     }
   }
 
@@ -425,6 +441,8 @@ class MediaKitEngine extends VideoEngine {
 
   @override
   Future<void> release() async {
+    _stopOpening?.complete();
+    _stopOpening = null;
     for (final l in _listening) {
       unawaited(l.cancel());
     }

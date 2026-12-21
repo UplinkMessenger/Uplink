@@ -442,8 +442,8 @@ PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, re
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   final at = now ?? DateTime.now().millisecondsSinceEpoch;
   String who(String id) {
-    final n = nameOf?.call(id);
-    return n == null || n.isEmpty ? (id.length >= 6 ? id.substring(0, 6) : id) : n;
+    final n = (nameOf ?? _friendName)(id);
+    return n.isEmpty ? (id.length >= 6 ? id.substring(0, 6) : id) : n;
   }
 
   final compares = ledger != null && check != null;
@@ -869,14 +869,14 @@ List<Widget> routesCheckPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   if (net.board == null) return const [];
   return [
-    relayCheckSection(context, ledger: net.ledger, check: net.check, watch: NameWatch.instance, relay: net.hubUrl, directOn: net.p2p?.on ?? false, directOffered: net.directOffered && net.directProblem == null, nameOf: _friendName),
+    relayCheckSection(context, ledger: net.ledger, check: net.check, watch: NameWatch.instance, relay: net.hubUrl, directOn: net.p2p?.on ?? false, directOffered: net.directOffered && net.directProblem == null),
   ];
 }
 
 /// Settings › Routes › People you can reach: an invitation by text, each person with a test of the way to them, and
 /// the name this phone goes by.
-List<Widget> routesPeoplePage(BuildContext context, SettingsModel m) {
-  final net = Net.instance;
+List<Widget> routesPeoplePage(BuildContext context, SettingsModel m, {Net? network}) {
+  final net = network ?? Net.instance;
   final board = net.board;
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
 
@@ -1344,8 +1344,9 @@ class _RelayPassBoxState extends State<RelayPassBox> {
 /// Where the LoRa route's Meshtastic board is (Net.loraBoard): an address on the network, a computer's serial port, or
 /// `usb` for one plugged into this phone, with the ports and boards found here now to pick from. Empty, no LoRa route.
 class LoraBoardBox extends StatefulWidget {
-  const LoraBoardBox({super.key, required this.net});
+  const LoraBoardBox({super.key, required this.net, this.places = boardPlaces});
   final Net net;
+  final Future<List<String>> Function() places;
 
   @override
   State<LoraBoardBox> createState() => _LoraBoardBoxState();
@@ -1354,13 +1355,13 @@ class LoraBoardBox extends StatefulWidget {
 class _LoraBoardBoxState extends State<LoraBoardBox> {
   late final _where = TextEditingController(text: widget.net.loraBoard);
   List<String>? _found;
-  bool _refused = false;
+  bool _refused = false, _applying = false;
   static const _examples = '192.168.1.20 · /dev/cu.usbserial-0001 · usb';
 
   @override
   void initState() {
     super.initState();
-    boardPlaces().then((found) {
+    widget.places().then((found) {
       if (mounted) setState(() => _found = found);
     }, onError: (_) {
       if (mounted) setState(() => _found = const []);
@@ -1374,9 +1375,15 @@ class _LoraBoardBoxState extends State<LoraBoardBox> {
   }
 
   Future<void> _use() async {
-    final ok = await widget.net.setLoraBoard(_where.text);
-    if (!mounted) return;
-    setState(() => _refused = !ok);
+    if (_applying) return;
+    final address = _where.text;
+    setState(() => _applying = true);
+    try {
+      final ok = await widget.net.setLoraBoard(address);
+      if (mounted && _where.text == address) setState(() => _refused = !ok);
+    } finally {
+      if (mounted) setState(() => _applying = false);
+    }
   }
 
   @override
@@ -1401,15 +1408,24 @@ class _LoraBoardBoxState extends State<LoraBoardBox> {
         const BonedRow(icon: AppIcon(Lucide.usb, size: 18), label: 21, press: true, said: 'Loading…'),
       for (final place in _found ?? const <String>[])
         if (place != now)
-          SettingRow(key: ValueKey('lora-found-$place'), icon: const AppIcon(Lucide.usb, size: 18), label: place, onPress: () => setState(() => _where.text = place)),
-      GlacierInput(key: const ValueKey('lora-board-field'), controller: _where, placeholder: _examples, ariaLabel: 'LoRa board', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _use()),
+          SettingRow(key: ValueKey('lora-found-$place'), icon: const AppIcon(Lucide.usb, size: 18), label: place, onPress: () => setState(() {
+            _where.text = place;
+            _refused = false;
+          })),
+      GlacierInput(
+        key: const ValueKey('lora-board-field'), controller: _where, placeholder: _examples, ariaLabel: 'LoRa board',
+        autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _use(),
+        onChange: (_) {
+          if (_refused) setState(() => _refused = false);
+        },
+      ),
       if (_refused)
         Padding(
           padding: EdgeInsets.only(top: t.space(2)),
           child: Text('This device can\'t reach a board there.'.t, key: const ValueKey('lora-board-refused'), style: pageText(t, t.fontSize('sm'), color: t.color('app-danger'))),
         ),
       SizedBox(height: t.space(2)),
-      SettingRow(key: const ValueKey('lora-board-use'), icon: const AppIcon(Lucide.check, size: 18), label: 'Use this board', onPress: _use),
+      SettingRow(key: const ValueKey('lora-board-use'), icon: const AppIcon(Lucide.check, size: 18), label: 'Use this board', disabled: _applying, onPress: _use),
     ]);
   }
 }

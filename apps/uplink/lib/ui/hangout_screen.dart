@@ -2179,7 +2179,14 @@ extension on _Message {
         return TipBadge(
           key: ValueKey('tips-${m.id}'),
           tally: tally,
-          onTap: () => showTippers(context, paid: [for (final s in room.tipsSaidOn(m.id)) ?TipBook.instance.paid(s.id)], nameOf: (id) => id == room.me ? 'You'.t : Voice.instance.nameOf(id)),
+          onTap: () => showTippers(
+            context,
+            said: room.tipsSaidOn(m.id),
+            author: m.from,
+            hashOf: (_) => tipHashInSpace(room.channel.chatRoom, m.id),
+            same: HangoutRoom.samePerson,
+            nameOf: (id) => id == room.me ? 'You'.t : Voice.instance.nameOf(id),
+          ),
         );
       },
     );

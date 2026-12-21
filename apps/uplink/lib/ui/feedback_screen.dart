@@ -183,7 +183,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     super.dispose();
   }
 
-  bool get _ready => !_sending && _text.text.trim().isNotEmpty;
+  bool get _ready => !_sending && !_picking && _text.text.trim().isNotEmpty;
 
   static LucideIcon _iconOf(FeedbackType type) => switch (type) {
         FeedbackType.bug => LucideMore.bug,
@@ -216,6 +216,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       final picked = await (widget.pickPictures ?? _pickFromDevice)();
       var refused = false, left = false;
       for (final p in picked) {
+        if (!mounted) return;
         if (_shots.length >= FeedbackReport.mostShots) {
           left = true;
           break;
@@ -248,7 +249,11 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     ui.Image? image;
     try {
       final codec = await ui.instantiateImageCodec(bytes);
-      image = (await codec.getNextFrame()).image;
+      try {
+        image = (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
       final long = math.max(image.width, image.height);
       final base = name.contains('.') ? name.substring(0, name.lastIndexOf('.')) : name;
       for (final most in const [2400, 1800, 1400, 1080, 800]) {
@@ -256,9 +261,18 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         final w = math.max(1, (image.width * k).round()), h = math.max(1, (image.height * k).round());
         final recorder = ui.PictureRecorder();
         ui.Canvas(recorder).drawImageRect(image, Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()), Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..filterQuality = FilterQuality.medium);
-        final small = await recorder.endRecording().toImage(w, h);
-        final png = await small.toByteData(format: ui.ImageByteFormat.png);
-        small.dispose();
+        final picture = recorder.endRecording();
+        ByteData? png;
+        try {
+          final small = await picture.toImage(w, h);
+          try {
+            png = await small.toByteData(format: ui.ImageByteFormat.png);
+          } finally {
+            small.dispose();
+          }
+        } finally {
+          picture.dispose();
+        }
         if (png == null) continue;
         final out = png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
         if (out.length <= _shotTarget) return FeedbackShot(name: '$base.png', mime: 'image/png', bytes: out);

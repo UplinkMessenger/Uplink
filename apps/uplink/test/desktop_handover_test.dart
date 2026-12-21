@@ -11,8 +11,12 @@ import 'package:ghost_messaging/desktop/main.dart';
 import 'package:ghost_messaging/desktop/own_calls.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
 import 'package:ghost_messaging/desktop/store.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/handover.dart';
+import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart';
 
 class _Link extends PhoneLink {
@@ -28,6 +32,7 @@ class _Phone extends LinkCalls {
   _Phone(super.link, super.store);
 
   final methods = <Map>[];
+  final secrets = <String, String>{};
   final answer = <String, Object?>{};
   bool supported = true;
   bool failed = false;
@@ -38,12 +43,31 @@ class _Phone extends LinkCalls {
 
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
+    if (method == 'secretRead') return secrets[arguments['name']] as T?;
+    if (method == 'secretKeep') {
+      secrets[arguments['name'] as String] = arguments['value'] as String;
+      return null;
+    }
     if (method != 'handover') return null;
     methods.add((arguments as Map)['what'] as Map);
     await delay?.future;
     if (failed) throw Exception('Phone busy');
     return answer as T;
   }
+}
+
+class _ConversationEvents extends Fake implements Friends {
+  final events = <String>[];
+  @override
+  void nowOfAccount() => events.add('account');
+  @override
+  void catchUpAgain() => events.add('new friends');
+}
+
+class _Roster extends Fake implements Buddies {
+  final snapshots = <String>[];
+  @override
+  Future<void> takeAll(String json) async => snapshots.add(json);
 }
 
 void main() {
@@ -141,6 +165,53 @@ void main() {
     expect(app.choice(Account.desktopSyncKey, ''), 'account');
     expect(jsonDecode(app.choice('me_from_phone', '')), {'me_username': 'reader', 'me_display': 'Reader', 'me_bio': 'Local profile'});
     expect(DeskHandover.state.value.phase, 'done');
+  });
+
+  test('a matching phone can add and revoke account copies without replacing edited profile fields', () async {
+    final net = Net.instance;
+    final previousId = net.id;
+    final events = _ConversationEvents();
+    final roster = _Roster();
+    Friends.instance = events;
+    Buddies.instance = roster;
+    const id = 'fixture-phone';
+    net.id = id;
+    addTearDown(() {
+      net.forgetMine();
+      net.id = previousId;
+      Friends.instance = null;
+      Buddies.instance = null;
+    });
+    final own = DeskOwnCalls(phone, dir, keychain: false);
+    app
+      ..keep('me_display', 'Local display name')
+      ..keep('me_from_phone', jsonEncode({'me_bio': 'Old bio'}));
+    final accountCopy = 'ab' * 32;
+    phone.answer.addAll({
+      'account': {'a': 'local-fixture', 'm': accountCopy},
+      'me': {'id': id, 'u': 'reader', 'n': 'Old display name', 'b': 'Old bio'},
+      'buddies': jsonEncode([const Buddy(id: 'one', key: 'fixture', username: 'alex').toJson()]),
+    });
+    monitor(own);
+    link.connectedBy('local');
+    await Future<void>.delayed(Duration.zero);
+    expect((app.choice('me_username', ''), app.choice('me_display', ''), app.choice('me_bio', '')), ('reader', 'Local display name', ''));
+    expect(phone.secrets[Me.mineSecret], accountCopy);
+    expect(net.byId(id), isNotNull);
+    expect(events.events, ['account']);
+    phone.answer['buddies'] = jsonEncode([const Buddy(id: 'two', key: 'fixture', username: 'blair').toJson()]);
+    DeskHandover.retry!();
+    await Future<void>.delayed(Duration.zero);
+    expect(events.events, ['account', 'new friends']);
+    expect(jsonDecode(roster.snapshots.last), hasLength(2));
+    phone.answer['account'] = <String, Object?>{};
+    DeskHandover.retry!();
+    await Future<void>.delayed(Duration.zero);
+    expect(phone.secrets[Me.mineSecret], isEmpty);
+    expect(net.byId(id), isNull);
+    expect(own.phoneAccount, isNull);
+    expect(events.events, ['account', 'new friends']);
+    expect(restarted.isCompleted, isFalse);
   });
 
   test('an adopted identity exchanges only friends, throttles reconnects and allows explicit refresh', () async {

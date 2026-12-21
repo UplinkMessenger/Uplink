@@ -383,10 +383,13 @@ class _InviteCodeCardState extends State<InviteCodeCard> {
 
 /// Use the same link everywhere someone can copy or share a pass.
 class ReferralPass extends StatelessWidget {
-  const ReferralPass({super.key, required this.standing, this.inFriends = false});
+  const ReferralPass({super.key, required this.standing, this.inFriends = false, this.canShare});
 
   final Map<String, dynamic> standing;
   final bool inFriends;
+
+  /// Whether the enclosing app provides a native sharing sheet.
+  final bool? canShare;
 
   Future<void> _copy(BuildContext context, String text) async {
     try {
@@ -411,7 +414,7 @@ class ReferralPass extends StatelessWidget {
     final code = standing['code'] as String?;
     final link = code == null ? null : _myReferralLink(code);
     final prefix = inFriends ? 'invite-card' : 'referral';
-    final native = PlatformInfo.isIOS || PlatformInfo.isAndroid;
+    final native = canShare ?? (PlatformInfo.isIOS || PlatformInfo.isAndroid);
 
     Widget button(String id, String label, LucideIcon icon, VoidCallback action, {bool solid = false, bool iconOnly = false}) => GlacierPressable(
       key: ValueKey('$prefix-$id'),

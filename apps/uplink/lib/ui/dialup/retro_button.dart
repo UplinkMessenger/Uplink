@@ -86,9 +86,11 @@ class RetroButton extends StatelessWidget {
                 if (icon != null && label != null) const SizedBox(width: 6),
                 // Its emoji in square pixels where the look draws them so (a reply that is one: lib/art/pixel_emoji.dart).
                 if (label != null)
-                  pixelEmojiOn(t)
-                      ? Text.rich(TextSpan(children: pixelEmojiSpans([TextSpan(text: label)], style)), maxLines: 1, overflow: TextOverflow.ellipsis, style: style)
-                      : Text(label!, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+                  Flexible(
+                    child: pixelEmojiOn(t)
+                        ? Text.rich(TextSpan(children: pixelEmojiSpans([TextSpan(text: label)], style)), maxLines: 1, overflow: TextOverflow.ellipsis, style: style)
+                        : Text(label!, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+                  ),
               ],
             );
         Widget drawn = Bevel(

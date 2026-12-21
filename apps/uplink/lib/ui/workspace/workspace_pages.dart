@@ -8,7 +8,6 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -40,10 +39,7 @@ import '../inbox_ui.dart' show InboxChatScreen;
 part 'discord_thread_actions.dart';
 
 /// Copies [text] and says [said].
-void copyText(BuildContext context, String text, String said) {
-  Clipboard.setData(ClipboardData(text: text));
-  toast(context, said);
-}
+Future<void> copyText(BuildContext context, String text, String said) => copyWithFeedback(context, text, said);
 
 String _plain(Object e) => '$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '');
 
@@ -1540,8 +1536,7 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
   @override
   void copy(String text, {String? say}) {
     if (!_available) return;
-    Clipboard.setData(ClipboardData(text: text));
-    if (say != null) this.say(say);
+    unawaited(copyWithFeedback(context, text, say));
   }
 
   @override

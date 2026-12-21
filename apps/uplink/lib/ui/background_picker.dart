@@ -39,6 +39,7 @@ class BackgroundPicker extends StatefulWidget {
 class _BackgroundPickerState extends State<BackgroundPicker> {
   bool _mixing = false;
   bool _busy = false;
+  int _choice = 0;
 
   /// Whether everyone here is known to have Uplink; null until Android has said.
   bool? _known;
@@ -112,6 +113,7 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
   void _set(ChatBackground? next) {
     final app = AppState.of(context);
     final before = ChatBackground.parse(app.choice(_key, ''));
+    _choice++;
     app.set(_key, next?.raw ?? '');
     _dirty = true;
     // A picture no longer worn is not kept.
@@ -121,19 +123,26 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
   /// A picture from the phone as the background: the first one picked is copied into the app's own files and worn.
   Future<void> _pickPicture() async {
     if (_busy) return;
+    final choice = _choice;
     setState(() => _busy = true);
     try {
       final uris = await Sms.instance.pickImages();
-      if (uris.isEmpty) return;
+      // Import replaces this chat's private file. Don't start it after the picker
+      // closes, or let the copy finishing override a more recent choice.
+      if (!mounted || choice != _choice || uris.isEmpty) return;
       final path = await Sms.instance.importBackground(uris.first, _file);
       if (!mounted) return;
+      if (choice != _choice) {
+        if (path != null) await Sms.instance.deleteBackground(_file);
+        return;
+      }
       if (path == null) {
         toast(context, 'That picture couldn\'t be read.', tone: GlacierToastTone.danger);
       } else {
         _set(ChatBackground('image', path));
       }
     } catch (e) {
-      if (mounted) toast(context, 'Couldn\'t use that picture: $e', tone: GlacierToastTone.danger);
+      if (mounted && choice == _choice) toast(context, 'Couldn\'t use that picture: $e', tone: GlacierToastTone.danger);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

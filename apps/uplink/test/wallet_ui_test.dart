@@ -17,7 +17,9 @@ import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/ui/wallet/coin_icon.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_cards.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_panel.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_request.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_send.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
@@ -138,6 +140,146 @@ void main() {
       await w.shut();
     }
     wallets.clear();
+  });
+
+  for (final action in ['request', 'send', 'share']) {
+    testWidgets('the wallet offers $action only for accepted friends', (tester) async {
+      final previous = Buddies.instance;
+      final contacts = Buddies(_NoBuddies())
+        ..all = const [
+          Buddy(username: 'maya', id: 'maya-id', key: 'a', name: 'Maya'),
+          Buddy(username: 'jules', id: 'jules-id', key: 'b', name: 'Jules'),
+          Buddy(username: 'other', id: 'other-id', key: 'c', name: 'Other', state: 'in'),
+        ];
+      final book = WalletBook.instance;
+      final app = AppState();
+      Buddies.instance = contacts;
+      WalletBook.instance = WalletBook(app: app)
+        ..learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
+      addTearDown(() {
+        Buddies.instance = previous;
+        WalletBook.instance = book;
+        contacts.dispose();
+      });
+      final w = await connected(tester);
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        WalletHome(wallet: w, place: WalletPlace.send),
+        app,
+        size: const Size(1280, 900),
+      );
+      await settle(tester);
+      expect(find.byKey(const ValueKey('wallet-home-friend-other-id')), findsNothing);
+      expect(find.byKey(const ValueKey('wallet-home-friend-jules-id')), findsOneWidget);
+      expect(find.text('No wallet address shared yet'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('wallet-home-friend-$action-maya-id')));
+      await settle(tester);
+      switch (action) {
+        case 'request':
+          expect(tester.widget<RequestCoinsScreen>(find.byType(RequestCoinsScreen)).name, 'Maya');
+        case 'send':
+          expect(tester.widget<SendCoinsScreen>(find.byType(SendCoinsScreen)).friend, 'maya-id');
+        case 'share':
+          expect(find.textContaining('with Maya?'), findsOneWidget);
+          expect(find.text('Share my address'), findsOneWidget);
+      }
+      expect(written, isEmpty);
+      await done(tester);
+    });
+  }
+
+  testWidgets('a disconnected wallet leads to connection settings without sharing anything', (tester) async {
+    final wallet = make();
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Builder(
+        builder: (context) {
+          return GestureDetector(
+            onTap: () => shareWalletAddress(context, maya(), wallet: wallet),
+            child: const Text('Share'),
+          );
+        },
+      ),
+      AppState(),
+    );
+    await tester.tap(find.text('Share'));
+    await settle(tester);
+    expect(find.byType(WalletScreen), findsOneWidget);
+    expect(find.text('Connect a wallet first, then share its address.'), findsOneWidget);
+    expect(written, isEmpty);
+    await done(tester);
+  });
+
+  testWidgets('a reused wallet card learns updates and its menu acts on the currently shown address', (tester) async {
+    final w = await connected(tester);
+    final book = WalletBook();
+    final text = ValueNotifier(false);
+    final updated = ValueNotifier(false);
+    addTearDown(text.dispose);
+    addTearDown(updated.dispose);
+    final copies = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copies.add(call.arguments['text'] as String);
+      return null;
+    });
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      ListenableBuilder(
+        listenable: Listenable.merge([text, updated]),
+        builder: (_, _) {
+          final shown = updated.value ? mayaAddress : myAddress;
+          Widget line(String words) => Text(words);
+          return Column(
+            children: [
+              WalletAddressCard(
+                card: WalletAddress(address: shown, chains: const [143]),
+                mine: false,
+                friend: maya(),
+                at: updated.value ? 2 : 1,
+                book: book,
+                wallet: w,
+                line: text.value ? line : null,
+              ),
+              WalletAskCard(mine: false, friend: maya(), line: line),
+              WalletPaymentCard(
+                card: WalletPayment(chain: WalletChain.monad, value: BigInt.one, to: shown, tx: txHash(2)),
+                mine: false,
+                name: 'Maya',
+                checks: false,
+                line: line,
+              ),
+            ],
+          );
+        },
+      ),
+      AppState(),
+    );
+    await settle(tester);
+    expect(book.of('maya-id')?.card.address, myAddress);
+    updated.value = true;
+    await settle(tester);
+    expect(book.of('maya-id')?.card.address, mayaAddress);
+    await tester.tap(find.text(mayaAddress));
+    await settle(tester);
+    await tester.tap(find.text('Copy the address'));
+    await settle(tester);
+    expect(copies, [mayaAddress]);
+    text.value = true;
+    await settle(tester);
+    expect(find.textContaining('Receives MON and USDC on Monad'), findsOneWidget);
+    expect(find.textContaining('asked for your wallet address'), findsOneWidget);
+    text.value = false;
+    await settle(tester);
+    await tester.tap(find.text(mayaAddress));
+    await settle(tester);
+    await tester.tap(find.text('Send coins to Maya'));
+    await settle(tester);
+    expect(find.byType(SendCoinsScreen), findsOneWidget);
+    expect(written, isEmpty);
+    await done(tester);
   });
 
   test('the plugin: in Plugins, off until added, and plain about what it reaches', () {

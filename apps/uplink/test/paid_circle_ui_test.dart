@@ -9,6 +9,7 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/stardust/stardust_voucher.dart' show Eip712;
 import 'package:ghost_messaging/store_build.dart';
+import 'package:ghost_messaging/ui/circles/circle_device.dart';
 import 'package:ghost_messaging/ui/circles/circle_invite_card.dart';
 import 'package:ghost_messaging/ui/circles/circle_paid.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart' show CircleScreen;
@@ -85,6 +86,12 @@ class _Wallet extends Wallet {
     }
     return '0x${'12' * 32}';
   }
+}
+
+class _RestrictedDevice extends CircleDevice {
+  const _RestrictedDevice();
+  @override
+  bool get restrictPayments => true;
 }
 
 void main() {
@@ -175,6 +182,45 @@ void main() {
     Wallet.instance = priorWallet;
     wallet.account.forget();
     wallet.dispose();
+  });
+
+  testWidgets('a network with no pass contract cannot offer approval or change prices', (tester) async {
+    final contract = OwnChain.circlePass;
+    addTearDown(() => OwnChain.circlePass = contract);
+    OwnChain.circlePass = null;
+    await show(tester, CirclePaidSection(circle: circle));
+    expect(find.textContaining('Paid circles open once'), findsOneWidget);
+    asMember();
+    await show(tester, PaidCircleCard(circle: circle, reading: false));
+    expect(key('paid-circle-card'), findsNothing);
+    expect(wallet.calls, isEmpty);
+  });
+
+  testWidgets('a device that restricts payments offers neither purchase nor pricing controls', (tester) async {
+    const phone = _RestrictedDevice();
+    await show(tester, CirclePaidSection(circle: circle, device: phone));
+    expect(find.textContaining('Make a circle paid from Uplink'), findsOneWidget);
+    asMember();
+    await show(tester, PaidCircleCard(circle: circle, reading: false, device: phone));
+    expect(find.textContaining('Pay for this circle from Uplink'), findsOneWidget);
+    expect(key('paid-buy-1'), findsNothing);
+    expect(wallet.calls, isEmpty);
+  });
+
+  testWidgets('the owner sees separate blend access and no charge on ordinary spaces', (tester) async {
+    circle = circle.copyWith(
+      manifest: circle.manifest.next(
+        spaces: [
+          CircleSpace.make('Main', kind: SpaceKind.text),
+          CircleSpace.make('Together', order: 1).withBlendHost(BlendHost.fresh()),
+        ],
+      ),
+    );
+    circles.all = [circle];
+    await pumpScreen(tester, await loadSheet(tester), MemberPassPage(seed: circle.seed), AppState(), size: const Size(540, 1800));
+    expect(find.text('Separate blend access'), findsOneWidget);
+    expect(find.text('No post charge'), findsOneWidget);
+    expect(wallet.calls, isEmpty);
   });
 
   testWidgets('owners can change access mode, invalid prices and periods never reach approval', (tester) async {
@@ -797,6 +843,7 @@ void main() {
     for (final (days, label) in [(1, '1 Stardust a day'), (0, '1 Stardust, for life'), (-1, 'Free to read')]) {
       testWidgets('an invite previews "$label" before any wallet interaction', (tester) async {
         offer(days.clamp(0, 1), postsOnly: days < 0);
+        expect(payWords(terms), days < 0 ? '0.25 Stardust a post' : label);
         circles.signerOverride = KeysSigner(member);
         await show(tester, CircleInviteTerms(invite: CircleInvite(circle, 'Kai', DateTime.now())));
         expect(find.textContaining(label), findsOneWidget);

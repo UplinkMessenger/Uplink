@@ -80,7 +80,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
   /// The username looked up, and what was found; null while nothing whole is typed or the answer is coming.
   String? _looked;
   BuddyLookup? _found;
-  // Counts the lookups begun, so an answer that comes after a newer one was asked is dropped.
+  // Each edit invalidates pending results immediately, including during the debounce.
   int _asked = 0;
 
   /// What the one found asks of someone new for a request to reach their Messages (Pay to DM me): 0 for nothing, or
@@ -104,44 +104,45 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
   /// The search field changed: a whole, well-formed username is looked up once typing has paused for 350 ms.
   void _typed(String _) {
     _wait?.cancel();
-    setState(() => _problem = null);
-    if (_me.username == null) return;
-    final name = tidyHandle(_field.text);
-    // A username here, or name@relay for someone on another relay (lib/net/home_record.dart).
-    if (!Buddies.goodAddress(name)) {
-      setState(() {
-        _looked = null;
-        _found = null;
-      });
-      return;
-    }
-    // A name on another relay is not asked of anyone as it is typed (lib/friends/buddies.dart lookup says so at once):
-    // only when Add is pressed.
-    _wait = Timer(const Duration(milliseconds: 350), () => _look(name));
-  }
-
-  Future<void> _look(String name) async {
     final asked = ++_asked;
     setState(() {
-      _looked = name;
+      _problem = null;
+      _looked = null;
       _found = null;
       _price = 0;
     });
+    if (_me.username == null) return;
+    final name = tidyHandle(_field.text);
+    // A username here, or name@relay for someone on another relay (lib/net/home_record.dart).
+    if (!Buddies.goodAddress(name)) return;
+    // A name on another relay is not asked of anyone as it is typed (lib/friends/buddies.dart lookup says so at once):
+    // only when Add is pressed.
+    _wait = Timer(const Duration(milliseconds: 350), () => _look(name, asked));
+  }
+
+  Future<void> _look(String name, int asked) async {
+    setState(() => _looked = name);
     try {
       final found = await _buddies.lookup(name);
-      if (mounted && asked == _asked) setState(() => _found = found);
+      if (!mounted || asked != _asked) return;
+      setState(() => _found = found);
       final id = found == BuddyLookup.someone ? _buddies.foundIdOf(name) : null;
       if (id != null && _paysHere) {
         final price = await (widget.pay ?? PayToDm.instance).priceOf(id);
         if (mounted && asked == _asked) setState(() => _price = price);
       }
     } catch (e) {
-      if (mounted && asked == _asked) setState(() => _problem = '$e');
+      if (!mounted || asked != _asked) return;
+      setState(() {
+        if (_found == null) _looked = null;
+        _problem = '$e';
+      });
     }
   }
 
   /// Takes the username typed as your own; the drawer turns to the search once it is yours.
   Future<void> _claim() async {
+    if (_busy || Sms.followsPhone) return;
     final want = tidyHandle(_field.text);
     if (!Me.goodUsername(want)) {
       setState(() => _problem = '3 to 20 letters, digits or _, starting with a letter.');
@@ -153,8 +154,9 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
     });
     try {
       await _me.claimUsername(want);
+      if (!mounted) return;
       _field.clear();
-      if (mounted) toast(context, 'You\'re @$want');
+      toast(context, 'You\'re @$want');
     } catch (e) {
       if (mounted) setState(() => _problem = '$e');
     } finally {
@@ -165,7 +167,9 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
   /// Pays what [name] asks of someone new, to the relay's hold wallet, and asks them to be a friend with the payment's
   /// id: the request lands at the top of their Messages, and the Stardust comes back if they answer.
   Future<void> _payAndAsk(String name) async {
-    final id = _buddies.foundIdOf(name);
+    if (_busy || name != _looked) return;
+    final buddies = _buddies;
+    final id = buddies.foundIdOf(name);
     if (id == null || _price <= 0) return;
     setState(() {
       _busy = true;
@@ -183,22 +187,28 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       if (mounted) setState(() => _busy = false);
       return;
     }
-    await _add(name, pay: pay);
+    // A committed payment still needs its request if the drawer has since closed.
+    await _sendRequest(buddies, name, pay: pay);
   }
 
-  /// Asks [name] to be a friend, or accepts where they asked first, and says which happened. [pay]: the id of what was
-  /// paid to reach them ([_payAndAsk]).
-  Future<void> _add(String name, {String pay = ''}) async {
+  /// Asks [name] to be a friend, or accepts where they asked first.
+  Future<void> _add(String name) async {
+    if (_busy || name != _looked) return;
     setState(() {
       _busy = true;
       _problem = null;
     });
+    await _sendRequest(_buddies, name);
+  }
+
+  /// [pay] is the receipt for a paid request, or empty for a regular request.
+  Future<void> _sendRequest(Buddies buddies, String name, {String pay = ''}) async {
     try {
-      final b = await _buddies.add(name, pay: pay);
+      final b = await buddies.add(name, pay: pay);
       if (!mounted) return;
-      if (_buddies.unreached(b)) {
+      if (buddies.unreached(b)) {
         // Found on their relay, but this app's relay couldn't pass the request to it.
-        setState(() => _problem = addUnreachedWords(b.username, _buddies.unreachedWhy(b)));
+        setState(() => _problem = addUnreachedWords(b.username, buddies.unreachedWhy(b)));
       } else {
         toast(context, b.state == 'yes' ? 'You and @${b.username} are friends' : 'Friend request sent to @${b.username}');
         chainWarning(context, b.username);
@@ -282,6 +292,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
     final known = name == null ? null : _buddies.all.where((b) => b.username == name).firstOrNull;
     Widget? result;
     if (name != null) {
+      final request = known != null && _buddies.unreached(known) ? 'Friend request queued' : 'Friend request sent';
       final (sub, action) = switch (_found) {
         null => ('Looking…', null),
         BuddyLookup.nobody => ('Nobody has this username', null),
@@ -289,12 +300,12 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
         // On another relay: nobody there is asked until Add is pressed, so nothing is known of them yet.
         BuddyLookup.elsewhere => switch (known?.state) {
             'yes' => ('Friends already', null),
-            'asked' => ('Friend request sent', null),
+            'asked' => (request, null),
             _ => ('On ${name.substring(name.indexOf('@') + 1)}: Add asks that relay', _Button(key: const ValueKey('add-found'), label: _busy ? 'Asking…' : 'Add', icon: Lucide.userPlus, filled: true, onPress: _busy ? null : () => _add(name))),
           },
         BuddyLookup.someone => switch (known?.state) {
             'yes' => ('Friends already', null),
-            'asked' => ('Friend request sent', null),
+            'asked' => (request, null),
             'invited' => ('Asked to be your friend', _Button(key: const ValueKey('add-found'), label: 'Accept', filled: true, onPress: _busy ? null : () => _add(name))),
             _ => (name.contains('@') ? 'On ${name.substring(name.indexOf('@') + 1)}' : 'On Uplink', _Button(key: const ValueKey('add-found'), label: _busy ? 'Asking…' : 'Add', icon: Lucide.userPlus, filled: true, onPress: _busy ? null : () => _add(name))),
           },

@@ -82,6 +82,42 @@ mixin WalletAttending<T extends StatefulWidget> on State<T> implements WidgetsBi
   }
 }
 
+/// Keep one read per asset. Refreshing or selecting another address replaces
+/// the entry, so a previous request cannot publish into the current view.
+mixin WalletBalances<T extends StatefulWidget> on State<T>, WalletAttending<T> {
+  final _balances = <String, _BalanceRead>{};
+
+  void clearBalances() => _balances.clear();
+
+  ({bool read, BigInt? held}) balanceFor(WalletAsset asset) {
+    if (!wallet.loaded) return (read: false, held: null);
+    final address = wallet.addressOn(asset.chain);
+    final cached = _balances[asset.id];
+    if (cached != null && cached.address == address) return cached.result;
+    final entry = _balances[asset.id] = _BalanceRead(address);
+    unawaited(_readBalance(asset, entry));
+    return entry.result;
+  }
+
+  Future<void> _readBalance(WalletAsset asset, _BalanceRead entry) async {
+    BigInt? value;
+    try {
+      value = await wallet.balance(asset.chain, asset: asset.native ? null : asset);
+    } catch (_) {
+      // Display the same unavailable state as a null result.
+    }
+    if (mounted && identical(_balances[asset.id], entry)) {
+      setState(() => entry.result = (read: true, held: value));
+    }
+  }
+}
+
+class _BalanceRead {
+  _BalanceRead(this.address);
+  final String? address;
+  ({bool read, BigInt? held}) result = (read: false, held: null);
+}
+
 class WalletScreen extends StatefulWidget implements UsagePage {
   const WalletScreen({super.key, this.wallet, this.pane = false, this.open});
 
@@ -103,7 +139,7 @@ class WalletScreen extends StatefulWidget implements UsagePage {
   State<WalletScreen> createState() => _WalletScreenState();
 }
 
-class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver, WalletAttending<WalletScreen> {
+class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver, WalletAttending<WalletScreen>, WalletBalances<WalletScreen> {
   @override
   Wallet get wallet => widget.wallet ?? Wallet.instance;
 
@@ -125,32 +161,15 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     super.dispose();
   }
 
-  /// What the built-in wallet holds, by asset id, once read; and which address that was read for.
-  final Map<String, BigInt?> _holds = {};
-  String? _readFor;
-
-  void _readOwn(String address) {
-    if (_readFor == address) return;
-    _readFor = address;
-    _holds.clear();
-    for (final a in WalletAsset.builtIn) {
-      unawaited(wallet.balance(a.chain, asset: a.native ? null : a).then((b) {
-        if (mounted && _readFor == address) setState(() => _holds[a.id] = b);
-      }));
-    }
-  }
-
   void _readAgain() {
-    final a = _readFor;
-    if (a == null) return;
-    setState(() => _readFor = null);
-    _readOwn(a);
+    if (mounted) setState(clearBalances);
   }
 
   Widget _held(Tokens t, WalletAsset a) {
-    final h = _holds[a.id];
+    final balance = balanceFor(a);
+    final h = balance.held;
     final style = pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2'));
-    if (!_holds.containsKey(a.id)) return BonedText('0.2500 ${a.symbol}', label: null, style: style);
+    if (!balance.read) return BonedText('0.2500 ${a.symbol}', label: null, style: style);
     if (h == null) return Text('Couldn\'t read'.t, style: style);
     return Text('${coinsAbout(h, places: a.places, most: 4)} ${a.symbol}', key: ValueKey('wallet-own-held-${a.id}'), style: style);
   }
@@ -164,7 +183,6 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
   List<Widget> _own(Tokens t) {
     final own = wallet.own!;
     final address = own.address;
-    _readOwn(address);
     final mono = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), mono: true);
     final other = wallet.session;
     final stardust = WalletAsset.stardust;

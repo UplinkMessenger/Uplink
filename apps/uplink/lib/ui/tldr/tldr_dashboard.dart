@@ -668,6 +668,8 @@ class _Head extends StatelessWidget {
     ]));
     return LayoutBuilder(builder: (context, box) {
       final wide = box.maxWidth >= 920 && scope == null;
+      final editAction = _Action(key: const ValueKey('tldr-edit'), icon: Lucide.pencilLine, words: 'Edit layout'.t,
+        iconOnly: box.maxWidth < (scope == null ? 300 : 540), onPressed: edit);
       final actions = ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 308),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -687,7 +689,7 @@ class _Head extends StatelessWidget {
           if (scope != null)
             Expanded(child: Text(ownWords(scope.name ?? ''), maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink-2'))))
-          else if (wide) Expanded(child: details) else const Spacer(),
+          else if (wide) Expanded(child: details),
           if (scope != null && day.sources.isNotEmpty) ...[
             _Action(key: const ValueKey('tldr-sources'), icon: Lucide.listFilter, words: 'Sources'.t,
               iconOnly: box.maxWidth < 540,
@@ -696,8 +698,12 @@ class _Head extends StatelessWidget {
                   list: (_) => _Sources(day: day))),
             if (box.maxWidth >= 540) SizedBox(width: t.space(3)),
           ],
-          _Action(key: const ValueKey('tldr-edit'), icon: Lucide.pencilLine, words: 'Edit layout'.t,
-            iconOnly: box.maxWidth < (scope == null ? 300 : 540), onPressed: edit),
+          // In the compact dashboard the edit label takes the room left by
+          // the title and switch. A long translation can then ellipsize.
+          if (scope == null && !wide)
+            Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: editAction))
+          else
+            editAction,
           if (scope == null) SizedBox(width: t.space(3)),
           if (scope == null && box.maxWidth >= 475) ...[
             ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .28), child: Tr('Dashboard', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2')))),

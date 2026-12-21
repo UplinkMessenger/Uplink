@@ -178,7 +178,16 @@ class _VideoScreenState extends State<VideoScreen> {
         return;
       }
     } else {
-      path = widget.path ?? await widget.file;
+      // The route can close before a remote phone finishes copying a video.
+      // In that case dispose did not yet have a path it could remove.
+      final dropFile = widget.dropFile;
+      try {
+        path = widget.path ?? await widget.file;
+      } catch (_) {
+        // Failed transfers and unavailable videos have the same recovery below.
+        path = null;
+      }
+      if (!mounted && dropFile) _drop(path);
     }
     if (!mounted) return;
     _path = path;

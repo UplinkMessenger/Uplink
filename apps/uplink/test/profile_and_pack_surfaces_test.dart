@@ -82,7 +82,7 @@ void main() {
       ),
     );
     expect(find.text('concert tickets'), findsNWidgets(3));
-    for (final text in ['You asked Maya', 'Add the Wallet plugin', 'Paid. Your payment']) {
+    for (final text in ['You asked Maya', 'Add the Wallet plugin', 'Check your payment status']) {
       final target = find.textContaining(text);
       expect(target, findsOneWidget);
       await tester.tap(target, warnIfMissed: false);

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart' as circles;
@@ -13,6 +15,7 @@ import 'package:ghost_messaging/kit/settings_kit.dart' show PaneBody;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/circles/circle_relays_ui.dart';
 import 'package:ghost_messaging/ui/host_relay.dart';
+import 'package:ghost_messaging/ui/nav_bar.dart' show HoverTip;
 import 'package:ghost_messaging/relay_host/remote_relay.dart';
 import 'package:ghost_messaging/ui/remote_relay_ui.dart';
 import 'package:ghost_messaging/ui/uplink_relay_section.dart';
@@ -20,6 +23,7 @@ import 'package:ghost_messaging/l10n/words.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;
 
 import '../tool/l10n.dart' as l10n;
+import 'support/settings_actions.dart';
 import 'support/space_call_harness.dart';
 
 /// Settings › Host Relay on the screen (lib/ui/host_relay.dart, docs/CIRCLE_RELAYS.md section 1): the wizard's five
@@ -209,7 +213,240 @@ Widget _page(Widget body) => GhostPage(
       body: ListView(padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 48), children: [PaneBody(children: [body])]),
     );
 
+class _TroubledHost extends _Host {
+  _TroubledHost({super.limits, super.on});
+
+  ViaKind connection = ViaKind.off;
+  bool failPass = true;
+  @override
+  ViaLink get viaLink => ViaLink(connection);
+  @override
+  HostState get state => on && connection == ViaKind.linking ? HostState.starting : super.state;
+  @override
+  Future<List<DriveChoice>> drives() async => throw StateError('Volume offline');
+  @override
+  Future<HostLimits?> loadLimits() async => throw StateError('Cannot read settings');
+  @override
+  Future<void> setPass(String? phrase) async {
+    if (failPass) throw StateError('Writing preferences failed');
+    await super.setPass(phrase);
+  }
+}
+
+class _SlowHost extends _Host {
+  _SlowHost() : super(on: true, limits: HostLimits.quick);
+  final ready = Completer<void>();
+  int attempts = 0;
+
+  @override
+  Future<String?> setLimits(HostLimits limits) async {
+    attempts++;
+    await ready.future;
+    return super.setLimits(limits);
+  }
+}
+
+void _hostControls() {
+  Finder key(String suffix) => keyed('host-$suffix');
+  Future<void> show(WidgetTester tester, Widget child) => drawSettings(tester, _page(child), size: const Size(640, 1260));
+  Future<void> select(WidgetTester tester, String suffix) => press(tester, key(suffix));
+
+  test('the summary distinguishes a dormant relay from one paused with a chosen circle', () {
+    final host = _TroubledHost();
+    expect(hostRelaySummary(host), 'Not set up');
+    host.limits = HostLimits.quick;
+    expect(hostRelaySummary(host), 'Off');
+    host.circlesChosen.add('a');
+    expect(hostRelaySummary(host), 'Paused');
+    host.on = true;
+    expect(hostRelaySummary(host), 'Running · 1 circle');
+    host.circlesChosen.add('b');
+    expect(hostRelaySummary(host), 'Running · 2 circles');
+    host.circlesChosen.clear();
+    expect(hostRelaySummary(host), 'Running');
+    host.connection = ViaKind.linking;
+    expect(hostRelaySummary(host), contains('Starting'));
+  });
+
+  testWidgets('circle candidates use the display name and include every room that contributes to usage', (tester) async {
+    final signer = KeysSigner(NetKeys.generate());
+    final clubs = circles.Circles.forTest(signer: signer);
+    addTearDown(clubs.clear);
+    final actual = circles.Circles.instance;
+    final previous = actual.signerOverride;
+    actual.signerOverride = signer;
+    addTearDown(() async {
+      actual.signerOverride = previous;
+      await actual.clear();
+    });
+    final circle = (await tester.runAsync(() => clubs.make(name: 'Book group')))!;
+    actual.all = [circle];
+    final candidate = hostCirclesNow().single;
+    expect(candidate.name, circle.name);
+    expect(candidate.members, greaterThan(0));
+    expect(candidate.rooms, RelayOffers.roomsOf(circle));
+    expect(candidate.mine, isTrue);
+  });
+
+  testWidgets('a standalone dashboard reports only the selected circle and can return to setup', (tester) async {
+    final host = _Host(on: true, chosen: {'a'});
+    await show(tester, HostRelayPane(host: host, circles: () => _circles, standalone: true));
+    expect(host.rooms, {'a': {'a', 'a1'}});
+    await select(tester, 'set-up');
+    expect(key('wizard'), findsOneWidget);
+    for (var i = 0; i < 5; i++) {
+      await select(tester, 'next');
+    }
+    expect(host.limits, isNotNull);
+    expect(key('dashboard'), findsOneWidget);
+  });
+
+  testWidgets('missing preferences and drives leave setup usable, and an unsaved phrase prevents starting', (tester) async {
+    final host = _TroubledHost();
+    await show(tester, HostRelayPane(host: host, circles: () => const []));
+    expect(key('wizard'), findsOneWidget);
+    for (var i = 0; i < 4; i++) {
+      await select(tester, 'next');
+    }
+    await tester.enterText(find.byType(EditableText), 'test phrase');
+    await select(tester, 'next');
+    expect(host.on, isFalse);
+    expect(host.savedPhrase, isNull);
+    expect(find.textContaining('Could not save the relay pass phrase'), findsOneWidget);
+    host.failPass = false;
+    await select(tester, 'next');
+    expect(host.on, isTrue);
+    expect(host.savedPhrase, 'test phrase');
+  });
+
+  testWidgets('local usage rolls the rooms of a chosen circle into the same row', (tester) async {
+    final host = _running();
+    await show(tester, HostRelayPane(host: host, circles: () => _circles));
+    expect(find.descendant(of: key('dash-circle-a'), matching: find.textContaining('this month')), findsOneWidget);
+  });
+
+  for (final running in [true, false]) {
+    testWidgets('a handed-off relay opens the helper or resumes locally (running: $running)', (tester) async {
+      final host = _Shared()..handedAway = true..otherSideRuns = running;
+      var opened = 0;
+      await show(tester, HostRelayDashboard(host: host, circles: _circles, openUplinkRelay: () async => opened++));
+      expect(find.text(running ? 'Running in Uplink Relay' : "Uplink Relay isn't open"), findsOneWidget);
+      expect(key('chart'), findsNothing);
+      await select(tester, 'away-open');
+      expect(opened, 1);
+      await select(tester, 'away-back');
+      expect(host.moves, [false]);
+      expect(key('chart'), findsOneWidget);
+    });
+  }
+
+  testWidgets('a declined offer is distinct from an unoffered circle, which can be added by name', (tester) async {
+    final host = _Host(on: true, chosen: {'a'});
+    await show(tester, HostRelayDashboard(host: host, circles: _circles, stateOf: (_) => HostCircleState.declined));
+    expect(find.text('Declined'), findsOneWidget);
+    await select(tester, 'offer-more');
+    await selectText(tester, 'Night Owls');
+    expect(host.circlesChosen, {'a', 'b'});
+  });
+
+  testWidgets('switching to daily traffic plots 96 quarter hours and expanding activity shows older events', (tester) async {
+    final host = _running();
+    await show(tester, HostRelayDashboard(host: host, circles: _circles, now: () => _at));
+    await selectText(tester, 'Day');
+    final chart = tester.widget<TrafficChart>(key('chart'));
+    expect((chart.stepSecs, chart.slots), (900, 96));
+    expect(chart.series, host.stats.value.day);
+    expect(key('activity-4'), findsNothing);
+    await select(tester, 'activity-more');
+    expect(key('activity-4'), findsOneWidget);
+    await select(tester, 'activity-more');
+    expect(key('activity-4'), findsNothing);
+    await select(tester, 'reach-more');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('keyboard steps respect a circle minimum and can change its share independently', (tester) async {
+    final changes = <HostLimits>[];
+    await show(tester, HostSharesBox(limits: HostLimits.quick, circles: _circles, onChanged: changes.add));
+    final scope = find.descendant(of: key('share-a'), matching: find.byType(Focus)).last;
+    Focus.of(tester.element(find.descendant(of: scope, matching: find.byType(MouseRegion)).first)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    expect(changes, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    expect(changes.single.weightOf('a'), 2);
+    expect(changes.single.weightOf('b'), 1);
+  });
+
+  testWidgets('a drive read failure still allows editing speed and undoing it before saving', (tester) async {
+    final host = _TroubledHost(on: true, limits: HostLimits.quick);
+    await show(tester, HostRelayDashboard(host: host, circles: _circles));
+    await select(tester, 'limits-edit');
+    final choice = find.descendant(of: key('up'), matching: find.text('Unlimited'));
+    await press(tester, choice);
+    expect(key('limits-undo'), findsOneWidget);
+    await select(tester, 'limits-undo');
+    expect(host.limits, HostLimits.quick);
+    expect(key('limits-save'), findsNothing);
+    await press(tester, choice);
+    await select(tester, 'limits-save');
+    expect(host.limits!.up, 0);
+    expect(key('limits-save'), findsNothing);
+  });
+
+  testWidgets('an in-flight limits update is sent once and does not erase later changes', (tester) async {
+    final host = _SlowHost();
+    await show(tester, HostRelayDashboard(host: host, circles: _circles));
+    await select(tester, 'limits-edit');
+    await press(tester, find.descendant(of: key('up'), matching: find.text('Unlimited')));
+    await tester.ensureVisible(key('limits-save'));
+    await tester.pump();
+    await tester.tap(key('limits-save'));
+    await tester.tap(key('limits-save'));
+    await tester.pump();
+    await press(tester, find.bySemanticsLabel('A day later'));
+    host.ready.complete();
+    await tester.pump();
+    expect(host.attempts, 1);
+    expect(host.limits!.up, 0);
+    expect(key('limits-save'), findsOneWidget);
+    await select(tester, 'limits-save');
+    expect(host.attempts, 2);
+    expect(host.limits!.resetDay, 2);
+  });
+
+  testWidgets('a rejected limits change keeps the draft for correction or retry', (tester) async {
+    final host = _running()..limitError = 'Drive unavailable';
+    await show(tester, HostRelayDashboard(host: host, circles: _circles));
+    await select(tester, 'limits-edit');
+    await press(tester, find.descendant(of: key('up'), matching: find.text('Unlimited')));
+    await select(tester, 'limits-save');
+    expect(host.limits!.up, 5 * _mb);
+    expect(key('limits-save'), findsOneWidget);
+    host.limitError = null;
+    await select(tester, 'limits-save');
+    expect(host.limits!.up, 0);
+  });
+
+  testWidgets('the health label reports the current link condition even when the drive list is unavailable', (tester) async {
+    final host = _TroubledHost(on: true, limits: HostLimits.quick);
+    for (final entry in {
+      ViaKind.linkedOnly: 'Linked, not yet taken as a circle relay.',
+      ViaKind.linking: 'Linking…',
+      ViaKind.refused: 'Refused for now.',
+      ViaKind.down: "Can't reach them just now.",
+      ViaKind.off: 'While it runs.',
+    }.entries) {
+      host.connection = entry.key;
+      await show(tester, HostRelayDashboard(host: host, circles: _circles));
+      final hint = find.descendant(of: key('health-link'), matching: find.byType(HoverTip));
+      expect(tester.widget<HoverTip>(hint).message, entry.value);
+    }
+  });
+}
+
 void main() {
+  group('host controls', _hostControls);
   setUp(() => Words.instance.setForTest('en', const {}));
   tearDown(() => Words.instance.setForTest('en', const {}));
 

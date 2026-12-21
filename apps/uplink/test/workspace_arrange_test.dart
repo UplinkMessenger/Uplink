@@ -10,6 +10,7 @@ import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/workspace_layout.dart';
 import 'package:ghost_messaging/ui/workspace/arrange_channels.dart';
+import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
@@ -65,6 +66,187 @@ void main() {
   }
 
   double top(WidgetTester tester, String text) => tester.getTopLeft(find.text(text).first).dy;
+
+  Object? slack(Map<String, Object?> r, {String channel = 'daily'}) => switch (r['op']) {
+    'workspaces' => [
+      {'id': 'T1', 'name': 'Acme', 'domain': 'acme', 'me': 'U1', 'connected': true},
+    ],
+    'channels' => [
+      {'id': 'T1-C1', 'name': channel, 'member': true},
+    ],
+    _ => null,
+  };
+
+  testWidgets('a channel removed by Slack disappears from the cached sidebar too', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, helper) = await started(tester, (r) {
+      if (r['op'] == 'chats') {
+        return [
+          {'id': 'T1-C1', 'team': 'T1', 'kind': 'channel', 'title': '#daily', 'member': true, 'group': true},
+        ];
+      }
+      return slack(r);
+    }, 'slack');
+    addTearDown(n.dispose);
+    await h.shoot(tester, WorkspaceScreen(network: n, workspace: 'T1'), 'left-channel');
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(find.text('daily'), findsOneWidget);
+    await tester.runAsync(() async {
+      helper.event({'ev': 'left', 'chat': 'T1-C1'});
+      await settle();
+    });
+    await tester.pumpAndSettle();
+    expect(n.channelOf('T1-C1')?.member, isFalse);
+    expect(find.text('daily'), findsNothing);
+    expect(find.text('Not in any channels yet. Browse them to join one.'), findsOneWidget);
+  });
+
+  testWidgets('replacing the account in the same workspace clears the old account’s channels', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (first, _) = await started(tester, slack, 'slack');
+    final (second, _) = await started(tester, (r) => slack(r, channel: 'planning'), 'slack-second');
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    final account = ValueNotifier(first);
+    addTearDown(account.dispose);
+    await h.shoot(
+      tester,
+      ValueListenableBuilder(
+        valueListenable: account,
+        builder: (_, n, _) => WorkspaceScreen(network: n, workspace: 'T1'),
+      ),
+      'switch-account',
+    );
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(find.text('daily'), findsOneWidget);
+    account.value = second;
+    await tester.pump();
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(find.text('daily'), findsNothing);
+    expect(find.text('planning'), findsOneWidget);
+  });
+
+  testWidgets('a channel list failure can recover after switching away and back', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, helper) = await started(tester, (r) {
+      if (r['op'] == 'channels') throw StateError('Listing paused');
+      return slack(r);
+    }, 'slack');
+    addTearDown(n.dispose);
+    final team = ValueNotifier('T1');
+    addTearDown(team.dispose);
+    await h.shoot(
+      tester,
+      ValueListenableBuilder(
+        valueListenable: team,
+        builder: (_, id, _) => WorkspaceScreen(network: n, workspace: id),
+      ),
+      'switch-team',
+    );
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Listing paused'), findsOneWidget);
+    expect(find.text('Not in any channels yet. Browse them to join one.'), findsNothing);
+    team.value = 'gone';
+    await tester.pumpAndSettle();
+    expect(find.text('Not signed in to this workspace'), findsOneWidget);
+    helper.answer = slack;
+    team.value = 'T1';
+    await tester.pump();
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Listing paused'), findsNothing);
+    expect(find.text('daily'), findsOneWidget);
+  });
+
+  testWidgets('Slack sidebar opens activity, channel browsing and a new conversation in the current team', (
+    tester,
+  ) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, _) = await started(tester, slack, 'slack');
+    addTearDown(n.dispose);
+    await h.shoot(
+      tester,
+      WorkspaceScreen(network: n, workspace: 'T1'),
+      'sidebar-navigation',
+      choices: const {'look': 'sharp'},
+    );
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    for (final heading in ['CHANNELS', 'DIRECT MESSAGES']) {
+      await tester.tap(find.text(heading));
+      await tester.pumpAndSettle();
+      if (heading == 'CHANNELS') expect(find.text('daily'), findsNothing);
+      await tester.tap(find.text(heading));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('daily'), findsOneWidget);
+    for (final (button, page) in [
+      (find.byKey(const ValueKey('workspace-activity')), WorkspaceActivity),
+      (find.byKey(const ValueKey('workspace-browse')), WorkspaceChannelsPage),
+      (find.bySemanticsLabel('New message'), WorkspaceMembersPage),
+    ]) {
+      await tester.tap(button);
+      await tester.pump();
+      await tester.runAsync(settle);
+      await tester.pumpAndSettle();
+      final screen = find.byType(page);
+      expect(screen, findsOneWidget);
+      if (page == WorkspaceMembersPage) expect(tester.widget<WorkspaceMembersPage>(screen).toWrite, isTrue);
+      Navigator.of(tester.element(screen)).pop();
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('a custom section can be created for a channel, renamed, then removed without losing its channel', (
+    tester,
+  ) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, _) = await started(tester, discord, 'discord');
+    addTearDown(n.dispose);
+    await h.shoot(
+      tester,
+      WorkspaceScreen(network: n, workspace: '100'),
+      'custom-sections',
+      size: SpaceHarness.computer,
+    );
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    Future<void> choose(String text, {bool menu = false}) async {
+      final row = find.text(text);
+      if (menu) {
+        await tester.longPress(row);
+      } else {
+        await tester.tap(row);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> name(String label) async {
+      await tester.enterText(find.byType(EditableText), label);
+      await tester.tap(find.byKey(const ValueKey('words-save')));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('news', menu: true);
+    await choose('Move to…');
+    await choose('New section…');
+    await name('  Incoming  ');
+    expect(top(tester, 'INCOMING'), lessThan(top(tester, 'news')));
+    await choose('INCOMING', menu: true);
+    await choose('Rename');
+    await name('Alerts');
+    expect(find.text('INCOMING'), findsNothing);
+    expect(top(tester, 'ALERTS'), lessThan(top(tester, 'news')));
+    await choose('ALERTS', menu: true);
+    await choose('Remove section');
+    expect(find.text('ALERTS'), findsNothing);
+    expect(top(tester, 'news'), lessThan(top(tester, 'CLUBS')));
+    await tester.pump(const Duration(seconds: 6));
+  });
 
   testWidgets('a Discord server drawn as arranged: a category moved up, a channel and a voice channel moved into it', (tester) async {
     final h = await SpaceHarness.load(tester);

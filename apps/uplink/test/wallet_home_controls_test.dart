@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_panel.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart' show OwnSendQuote;
 import 'package:ghost_messaging/wallet/wallet.dart';
@@ -19,6 +20,13 @@ const _recipient = '0x3333333333333333333333333333333333333333';
 class _Wallet extends Wallet {
   _Wallet() : super(vault: MemoryVault());
   bool offline = false;
+  final delayed = <Completer<BigInt?>>[];
+
+  void switchAccount() {
+    current = _second;
+    notifyListeners();
+  }
+
   String current = _first;
   Object? failure;
   final requests = <(String, BigInt)>[];
@@ -35,6 +43,9 @@ class _Wallet extends Wallet {
   @override
   Future<BigInt?> balance(WalletChain chain, {WalletAsset? asset}) async {
     if (offline) throw StateError('unavailable');
+    if (asset == null && chain == WalletChain.monad && delayed.isNotEmpty) {
+      return delayed.removeAt(0).future;
+    }
     return BigInt.from(7) * BigInt.from(10).pow(asset?.places ?? 18);
   }
 
@@ -108,6 +119,62 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(minutes: 1));
   }
+
+  for (final switchAccounts in [false, true]) {
+    testWidgets('the latest wallet balance wins after ${switchAccounts ? 'switching accounts' : 'refreshing'}', (
+      t,
+    ) async {
+      final stale = Completer<BigInt?>();
+      wallet.delayed.add(stale);
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        WalletPanelScreen(
+          friend: (id: 'maya', name: 'Maya', address: '@maya', write: (String _) async => false),
+          wallet: wallet,
+        ),
+        AppState(),
+        size: const Size(520, 1060),
+      );
+      await settle(t);
+      String? held() => switch (t.widget(find.byKey(const ValueKey('wallet-panel-held-143')))) {
+        Text(:final data) => data,
+        _ => null,
+      };
+      expect(held(), isNull);
+      if (switchAccounts) {
+        wallet.switchAccount();
+      } else {
+        final refresh = find.byKey(const ValueKey('wallet-panel-refresh'));
+        await t.ensureVisible(refresh);
+        await settle(t);
+        await t.tap(refresh);
+      }
+      await settle(t);
+      expect(held(), '7');
+      stale.complete(parseCoins('42'));
+      await settle(t);
+      expect(held(), '7');
+      await close(t);
+    });
+  }
+
+  testWidgets('an unavailable balance leaves the other controls usable', (t) async {
+    wallet.offline = true;
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      WalletPanelScreen(
+        friend: (id: 'maya', name: 'Maya', address: '@maya', write: (String _) async => false),
+        wallet: wallet,
+      ),
+      AppState(),
+    );
+    await settle(t);
+    expect(find.text("Couldn't read"), findsWidgets);
+    expect(find.byKey(const ValueKey('wallet-panel-request')), findsOneWidget);
+    await close(t);
+  });
 
   testWidgets('the selected deposit network supplies the QR address, clipboard and explorer', (t) async {
     await show(t, WalletPlace.overview, phone: true);

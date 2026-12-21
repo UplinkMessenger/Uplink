@@ -15,6 +15,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/soundboard.dart';
 import 'package:ghost_messaging/ui/automod_screens.dart';
 import 'package:ghost_messaging/ui/circles/access_commands.dart';
+import 'package:ghost_messaging/ui/circles/blend_ui.dart';
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/soundboard_screen.dart';
@@ -285,8 +286,14 @@ void main() {
     expect(find.textContaining('What everyone in the circle may do'), findsOneWidget);
     expect(key('role-delete'), findsNothing);
   });
+  Finder toggle(String name) => find.descendant(of: key(name), matching: find.byType(GlacierSwitch));
+
+  Future<void> denied(WidgetTester tester, String message) async {
+    expect(find.textContaining(message), findsOneWidget);
+    await tester.pump(const Duration(seconds: 7));
+  }
+
   group('space settings actions', () {
-    Finder toggle(String name) => find.descendant(of: key(name), matching: find.byType(GlacierSwitch));
     RecordSaveTo destination() => RecordCallPlugin.saveToIn(getCircle())!;
     Future<void> plugins(WidgetTester tester) async {
       final old = PluginRegistry.instance;
@@ -366,6 +373,56 @@ void main() {
       expect(getCircle().manifest.version, before);
       await tap(tester, key('overview-manage-pricing'));
       expect(key('circle-view-body-paid'), findsOneWidget);
+    });
+
+    testWidgets('a deep link to the space list respects role restrictions', (tester) async {
+      cs.signerOverride = KeysSigner(NetKeys.generate());
+      await show(tester, section: CircleSettingsSection.spaces);
+      expect(circleSettingsShown(circle), isNot(contains(CircleSettingsSection.spaces)));
+      expect(key('circle-settings-space-${general.seed}'), findsNothing);
+      expect(key('circle-settings-new-space'), findsNothing);
+    });
+
+    testWidgets('a web link remains private when authority changes during confirmation', (tester) async {
+      await show(tester, section: CircleSettingsSection.spaces);
+      await tap(tester, key('circle-settings-space-${general.seed}'));
+      await tap(tester, toggle('space-web'));
+      cs.signerOverride = KeysSigner(NetKeys.generate());
+      await tap(tester, find.text('Open to websites').last);
+      await denied(tester, "Couldn't change General");
+      expect(getCircle().space(general.seed)!.webOpen, isFalse);
+    });
+
+    for (final enabled in [true, false]) {
+      testWidgets('changing a blend rechecks management rights, initially enabled=$enabled', (tester) async {
+        if (enabled) expect(await tester.runAsync(() => cs.blends.enable(circle, general.seed)), isTrue);
+        final now = getCircle();
+        final page = BlendSection(circle: now, space: now.space(general.seed)!);
+        final h = await SpaceHarness.load(tester);
+        await pumpScreen(tester, h.sheet, SingleChildScrollView(child: page), AppState(), size: const Size(630, 1140));
+        if (enabled) await tap(tester, toggle('blend-on'));
+        cs.signerOverride = KeysSigner(NetKeys.generate());
+        await tap(tester, enabled ? find.text('End the blend') : toggle('blend-on'));
+        await denied(tester, enabled ? "Couldn't change the blend" : "Couldn't open General to blend");
+        expect(getCircle().space(general.seed)!.blendHost != null, enabled);
+      });
+    }
+
+    testWidgets('a blend invitation does not bypass the current permissions of the receiving circle', (tester) async {
+      final host = (await tester.runAsync(() => cs.make(name: 'Night Owls', spaces: [CircleSpace.make('Lounge')])))!;
+      final seed = host.spaces.first.seed;
+      expect(await tester.runAsync(() => cs.blends.enable(host, seed)), isTrue);
+      final inv = (await tester.runAsync(() => cs.blends.invite(host, seed)))!;
+      final h = await SpaceHarness.load(tester);
+      final page = JoinBlendSection(circle: circle);
+      await pumpScreen(tester, h.sheet, SingleChildScrollView(child: page), AppState(), size: const Size(660, 1190));
+      await tester.enterText(find.byType(EditableText), inv.link);
+      await settle(tester);
+      expect(find.text('Lounge'), findsOneWidget);
+      cs.signerOverride = KeysSigner(NetKeys.generate());
+      await tap(tester, key('join-blend-add'));
+      await denied(tester, "Couldn't add the blend");
+      expect(getCircle().space(seed), isNull);
     });
 
     testWidgets('a public website link can be copied before the user closes access', (tester) async {
@@ -466,16 +523,10 @@ void main() {
   });
 
   group('permission changes with the editor open', () {
-    Finder toggle(String name) => find.descendant(of: key(name), matching: find.byType(GlacierSwitch));
     Future<void> openRole(WidgetTester tester, CircleRole role, String tab) async {
       await show(tester);
       await tap(tester, key('circle-role-${role.id}'));
       await tap(tester, find.descendant(of: key('role-tabs'), matching: find.text(tab)));
-    }
-
-    Future<void> denied(WidgetTester tester, String message) async {
-      expect(find.textContaining(message), findsOneWidget);
-      await tester.pump(const Duration(seconds: 7));
     }
 
     testWidgets('a pending rename preserves color and permissions changed on another device', (tester) async {

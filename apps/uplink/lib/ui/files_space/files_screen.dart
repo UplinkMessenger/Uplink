@@ -1423,15 +1423,24 @@ String get _saveWord => FilePlatform.canShare ? 'Save' : 'Download';
 void _moveTo(BuildContext context, VoiceChannel c, SpaceFile f, FilesStore store, {String? here}) {
   final folders = store.of(c).folders.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
   final into = here != null && SpaceFile.folderNames(here).length < SpaceFile.maxDepth ? here : null;
+  Future<void> move(String? destination) async {
+    final current = store.of(c).files[f.id];
+    if (current == null || current.folder != f.folder || !await store.move(c, current, destination)) {
+      if (context.mounted) toast(context, "Couldn't move that file.", tone: GlacierToastTone.danger);
+    }
+  }
+
   showChoices(context, title: 'Move ${f.name} to', choices: [
-    if (f.folder != null) Choice('The top of the space', Lucide.layoutGrid, () => store.move(c, f, null)),
+    if (f.folder != null) Choice('The top of the space', Lucide.layoutGrid, () => move(null)),
     for (final d in folders)
-      if (d != f.folder) Choice(SpaceFile.folderName(d), Lucide.folder, () => store.move(c, f, d), hint: SpaceFile.folderParent(d) == null ? null : folderWhere(SpaceFile.folderParent(d)!)),
+      if (d != f.folder) Choice(SpaceFile.folderName(d), Lucide.folder, () => move(d), hint: SpaceFile.folderParent(d) == null ? null : folderWhere(SpaceFile.folderParent(d)!)),
     Choice('New folder', Lucide.folderPlus, () => askFileWords(context, title: 'New folder', hint: into == null ? 'At the top of the space.' : 'In ${SpaceFile.folderName(into)}.', then: (name) async {
           final d = SpaceFile.joinFolder(into, name);
-          if (d == null) return;
-          await store.newFolder(c, name, parent: into);
-          await store.move(c, store.of(c).files[f.id] ?? f, d);
+          if (d == null || !await store.newFolder(c, name, parent: into)) {
+            if (context.mounted) toast(context, "Couldn't make that folder.", tone: GlacierToastTone.danger);
+            return;
+          }
+          await move(d);
         })),
   ]);
 }

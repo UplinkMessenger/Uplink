@@ -3,7 +3,9 @@
 /// every method, each with a page of its own that documents it and runs it.
 library;
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
+import 'dart:convert';
+
+import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -37,15 +39,15 @@ const _groupNames = {
   'ui': 'The screen',
 };
 
-void _copy(BuildContext context, String text, String said) {
-  Clipboard.setData(ClipboardData(text: text));
-  toast(context, said);
-}
-
 /// Settings › API's sections: serving on this phone, serving through the relay, the recent calls, and every method
 /// by group.
-List<Widget> apiPane(BuildContext context, SettingsModel m) {
+List<Widget> apiPane(BuildContext context, SettingsModel m, {
+  ValueChanged<AppState>? applyLocal,
+  ValueChanged<AppState>? applyRemote,
+}) {
   final app = m.app;
+  final local = applyLocal ?? ApiServer.instance.apply;
+  final remote = applyRemote ?? ApiRemote.instance.apply;
   final t = context.tokens;
   final localOn = ApiServer.on(app);
   final remoteOn = ApiRemote.on(app);
@@ -70,7 +72,7 @@ List<Widget> apiPane(BuildContext context, SettingsModel m) {
             ariaLabel: 'Serve the API',
             onCheckedChange: (on) {
               app.setFlag('api_local', on);
-              ApiServer.instance.apply(app);
+              local(app);
             },
           ),
         ),
@@ -85,18 +87,18 @@ List<Widget> apiPane(BuildContext context, SettingsModel m) {
             onCheckedChange: localOn
                 ? (on) {
                     app.setFlag('api_lan', on);
-                    ApiServer.instance.apply(app);
+                    local(app);
                   }
                 : null,
           ),
         ),
         if (localOn) ...[
-          SettingRow(icon: _icon(Lucide.keyRound), label: 'Copy the token', hint: const Tr('Authorization: Bearer <token>'), onPress: () => _copy(context, ApiServer.token(app), 'Token copied')),
+          SettingRow(icon: _icon(Lucide.keyRound), label: 'Copy the token', hint: const Tr('Authorization: Bearer <token>'), onPress: () => copyWithFeedback(context, ApiServer.token(app), 'Token copied')),
           SettingRow(
             icon: _icon(Lucide.copy),
             label: 'Copy an example',
             hint: const Tr('A curl command that calls app.info.'),
-            onPress: () => _copy(context, 'curl -s -X POST -H "Authorization: Bearer ${ApiServer.token(app)}" http://127.0.0.1:${ApiServer.port(app)}/api/app.info', 'Example copied'),
+            onPress: () => copyWithFeedback(context, 'curl -s -X POST -H "Authorization: Bearer ${ApiServer.token(app)}" http://127.0.0.1:${ApiServer.port(app)}/api/app.info', 'Example copied'),
           ),
           SettingRow(icon: _icon(Lucide.refreshCw), label: 'Make a new token', hint: const Tr('Whoever has the old one is shut out.'), onPress: () {
             ApiServer.newToken(app);
@@ -127,21 +129,21 @@ List<Widget> apiPane(BuildContext context, SettingsModel m) {
             ariaLabel: 'Through the relay',
             onCheckedChange: (on) {
               app.setFlag('api_remote', on);
-              ApiRemote.instance.apply(app);
+              remote(app);
             },
           ),
         ),
         if (remoteOn) ...[
-          SettingRow(icon: _icon(Lucide.keyRound), label: 'Copy the connection string', hint: const Tr('ghostapi1:… Whoever has it can call the API: keep it as you would a password.'), onPress: () => _copy(context, ApiRemote.connection(app), 'Connection string copied')),
+          SettingRow(icon: _icon(Lucide.keyRound), label: 'Copy the connection string', hint: const Tr('ghostapi1:… Whoever has it can call the API: keep it as you would a password.'), onPress: () => copyWithFeedback(context, ApiRemote.connection(app), 'Connection string copied')),
           SettingRow(
             icon: _icon(Lucide.copy),
             label: 'Copy an example',
             hint: const Tr('Calls app.info with tool/ghost-api.mjs, from the repository.'),
-            onPress: () => _copy(context, 'node messaging/tool/ghost-api.mjs --remote ${ApiRemote.connection(app)} app.info', 'Example copied'),
+            onPress: () => copyWithFeedback(context, 'node messaging/tool/ghost-api.mjs --remote ${ApiRemote.connection(app)} app.info', 'Example copied'),
           ),
           SettingRow(icon: _icon(Lucide.refreshCw), label: 'Make a new connection string', hint: const Tr('The old one stops working at once.'), onPress: () {
             ApiRemote.newConnection(app);
-            ApiRemote.instance.apply(app);
+            remote(app);
             toast(context, 'New connection string made');
           }),
         ],
@@ -203,7 +205,7 @@ class _ApiMethodPageState extends State<ApiMethodPage> {
   String _start() {
     final m = widget.method;
     final ex = m.example ?? {for (final p in m.params) if (p.required && p.example != null) p.name: p.example};
-    return prettyJson(ex).replaceAll('\n', ' ').replaceAll(RegExp(r'\s+'), ' ');
+    return jsonEncode(jsonSafe(ex));
   }
 
   @override
@@ -230,7 +232,7 @@ class _ApiMethodPageState extends State<ApiMethodPage> {
     if (widget.method.danger) {
       var go = false;
       await showChoices(context, title: '${widget.method.name} changes or removes something. Run it?', choices: [Choice('Run it', Lucide.play, () => go = true, danger: true)]);
-      if (!go) return;
+      if (!go || !mounted) return;
     }
     setState(() => _running = true);
     try {
@@ -294,7 +296,7 @@ class _ApiMethodPageState extends State<ApiMethodPage> {
                     SizedBox(height: t.space(1)),
                     Text(_result!, style: mono),
                     SizedBox(height: t.space(2)),
-                    PairButton(label: 'Copy the answer', icon: Lucide.copy, quiet: true, onPressed: () => _copy(context, _result!, 'Answer copied')),
+                    PairButton(label: 'Copy the answer', icon: Lucide.copy, quiet: true, onPressed: () => copyWithFeedback(context, _result!, 'Answer copied')),
                   ]),
                 ),
             ],

@@ -175,7 +175,10 @@ class WatchTogether extends ChangeNotifier implements VideoSync {
 
   @override
   void detach(VideoEngine engine) {
-    if (identical(_engine, engine)) _engine = null;
-    notifyListeners();
+    if (!identical(_engine, engine)) return;
+    _engine = null;
+    // VideoScreen detaches while the route is being unmounted. Its caller's
+    // Watch button can rebuild once Flutter has unlocked the widget tree.
+    scheduleMicrotask(notifyListeners);
   }
 }

@@ -1,16 +1,18 @@
 // The Files space screen. Apart from test/files_space_test.dart: a widget test's binding answers every HTTP request
 // with a 400, and those tests talk to a real relay.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/file_platform.dart';
+import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -27,6 +29,33 @@ import 'package:ghost_messaging/ui/video_engine.dart';
 
 import 'support/fake_video.dart';
 import 'support/list_harness.dart';
+
+/// Echo the store's own file operations after the single file seeded by put().
+/// This keeps the real list, permission checks and folder reconciliation in the widget tests.
+class _FolderTransport implements FilesHttp {
+  _FolderTransport(this.author);
+  final String author;
+  final entries = <Map<String, Object>>[];
+  int get seq => entries.length + 1;
+
+  @override
+  Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
+    final log = url.path.endsWith('/log');
+    final after = int.tryParse(url.queryParameters['after'] ?? '') ?? 0;
+    if (log && method == 'POST') {
+      expect(after, seq);
+      entries.add({'s': seq + 1, 'by': author, 'at': 100, 'o': base64Encode(body!), 'c': 1});
+    }
+    final info = FilesInfo(seq: seq, quota: 1 << 30).toJson();
+    final result = log
+        ? {'seq': seq, 'ops': entries.where((e) => (e['s'] as int) > after).toList(), 'info': info}
+        : info;
+    return (status: 200, body: Stream<List<int>>.value(utf8.encode(jsonEncode(result))));
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 class _PictureStore extends Fake implements FilesStore {
   @override
@@ -79,6 +108,106 @@ void main() {
     });
 
     List<String> rows() => [for (final e in find.byType(FileRow).evaluate()) (e.widget as FileRow).file.name];
+
+    Future<void> choose(WidgetTester tester, String label) async {
+      await tester.tap(find.text(label).last);
+      await settle(tester);
+    }
+
+    Future<void> submit(WidgetTester tester, String name) async {
+      await tester.enterText(find.byType(EditableText).last, name);
+      await tester.tap(find.byKey(const ValueKey('file-words-save')));
+      await settle(tester);
+    }
+
+    Future<void> withFolders(WidgetTester tester, SpaceFile owned) async {
+      final transport = _FolderTransport(me.id);
+      await tester.runAsync(store.clear);
+      store = FilesStore.forTest(
+        base: Uri.parse('https://files.test/files'),
+        signer: me,
+        data: dir,
+        http: () => transport,
+        browser: true,
+      );
+      store.put(space, [owned]);
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        FilesSpaceScreen(channel: space, store: store),
+        AppState(),
+        size: const Size(1160, 810),
+      );
+      await settle(tester);
+    }
+
+    testWidgets('new folders open, follow their renamed path and return to the parent on deletion', (tester) async {
+      await withFolders(tester, file(8, 'agenda.txt', 42, 9, by: me.id));
+      await tester.tap(find.byKey(const ValueKey('folder-new')));
+      await settle(tester);
+      await submit(tester, 'Projects');
+      expect(store.of(space).folders, contains('Projects'));
+      expect(find.byKey(const ValueKey('crumb-Projects')), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Folder options'));
+      await settle(tester);
+      await choose(tester, 'Rename');
+      await submit(tester, 'Archive');
+      expect(store.of(space).folders, ['Archive']);
+      expect(find.byKey(const ValueKey('crumb-Archive')), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Folder options'));
+      await settle(tester);
+      await choose(tester, 'Delete');
+      await choose(tester, 'Delete folder');
+      expect(store.of(space).folders, isEmpty);
+      expect(rows(), ['agenda.txt']);
+    });
+
+    testWidgets('moving to a new folder refuses a name collision without moving the file', (tester) async {
+      final owned = file(8, 'agenda.txt', 42, 9, by: me.id);
+      await withFolders(tester, owned);
+      expect(await store.newFolder(space, 'Work'), isTrue);
+      await settle(tester);
+      await tester.longPress(find.text('agenda.txt').first);
+      await settle(tester);
+      await choose(tester, 'Move to folder');
+      await choose(tester, 'New folder');
+      await submit(tester, 'Work');
+      expect(store.of(space).files[owned.id]!.folder, isNull);
+      expect(find.text("Couldn't make that folder."), findsOneWidget);
+    });
+
+    testWidgets('a file can go into a newly made folder, back to the top and then into an existing folder', (
+      tester,
+    ) async {
+      final owned = file(8, 'agenda.txt', 42, 9, by: me.id);
+      await withFolders(tester, owned);
+      Future<void> move(String destination) async {
+        await tester.longPress(find.text('agenda.txt').first);
+        await settle(tester);
+        await choose(tester, 'Move to folder');
+        await choose(tester, destination);
+      }
+
+      await move('New folder');
+      await submit(tester, 'Work');
+      expect(store.of(space).files[owned.id]!.folder, 'Work');
+      await tester.tap(find.byKey(const ValueKey('folder-Work')));
+      await settle(tester);
+      await move('The top of the space');
+      expect(store.of(space).files[owned.id]!.folder, isNull);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      await move('Work');
+      expect(store.of(space).files[owned.id]!.folder, 'Work');
+      await tester.tap(find.byKey(const ValueKey('folder-Work')));
+      await settle(tester);
+      await tester.longPress(find.text('agenda.txt').first);
+      await settle(tester);
+      await choose(tester, 'Delete');
+      expect(store.of(space).files, contains(owned.id));
+      await choose(tester, 'Delete');
+      expect(store.of(space).files, isEmpty);
+    });
 
     for (final action in ['New folder in it', 'Rename', 'Move to folder', 'Delete']) {
       testWidgets('an offline $action leaves the original folder and its file intact', (tester) async {
@@ -494,6 +623,76 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Dial-Up shows upload progress and a retryable failure has a desktop cancel menu', (tester) async {
+      final failed = Transfer.shown(space: space, name: 'interrupted.txt', size: 1100, state: TransferState.failed);
+      store.putTransfer(failed);
+      store.putTransfer(Transfer.shown(space: space, name: 'ready.txt', size: 1200, state: TransferState.done));
+      final partial = FilesPart(
+        id: '4' * 32,
+        by: me.id,
+        size: 2048,
+        have: 1024,
+        at: DateTime.now().subtract(const Duration(days: 2)),
+      );
+      store.put(space, [file(7, 'sample.txt', 10, 1)], info: FilesInfo(used: 2048, quota: 16384, parts: [partial]));
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        FilesSpaceScreen(channel: space, store: store),
+        AppState()
+          ..set('look', 'dialup')
+          ..set('files_view', 'grid'),
+        size: const Size(1240, 980),
+        platform: 'desktop',
+      );
+      await settle(tester);
+      expect(find.text('Added'), findsOneWidget);
+      expect(find.textContaining('2 days ago'), findsOneWidget);
+      expect(find.byType(FileTile), findsOneWidget);
+      await tester.tap(find.text('interrupted.txt'), kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await settle(tester);
+      expect(find.text('Retry'), findsOneWidget);
+      await choose(tester, 'Cancel upload');
+      expect(store.transfers, isNot(contains(failed)));
+      expect(find.text('interrupted.txt'), findsNothing);
+      expect(find.text('ready.txt'), findsOneWidget);
+    });
+
+    testWidgets('the last allowed folder depth hides the new folder command until navigating back', (tester) async {
+      final segments = List.generate(SpaceFile.maxDepth, (i) => 'Dir$i');
+      store.put(space, const [], folders: {segments.join('/')});
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState());
+      for (var depth = 1; depth <= segments.length; depth++) {
+        await tester.tap(find.byKey(ValueKey('folder-${segments.take(depth).join('/')}')));
+        await settle(tester);
+      }
+      expect(find.byKey(const ValueKey('folder-new')), findsNothing);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byKey(const ValueKey('folder-new')), findsOneWidget);
+    });
+
+    testWidgets('a folder rename and move cannot silently merge an existing destination', (tester) async {
+      final owned = file(8, 'agenda.txt', 42, 9, folder: 'Work', by: me.id);
+      store.put(space, [owned], folders: {'Home/Work', 'Work'});
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState());
+      final folder = find.byKey(const ValueKey('folder-Work'));
+      await tester.longPress(folder);
+      await settle(tester);
+      await choose(tester, 'Rename');
+      await submit(tester, 'Home');
+      expect(find.textContaining('already a folder called Home'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      await tester.longPress(folder);
+      await settle(tester);
+      await choose(tester, 'Move to folder');
+      await choose(tester, 'Home');
+      expect(find.textContaining('already a folder called Work'), findsOneWidget);
+      expect(store.of(space).files[owned.id]?.folder, 'Work');
+      expect(store.of(space).error, isNull);
+    });
+
     testWidgets('a file over the limit offers no Try again; one that may go again does', (tester) async {
       final sheet = await loadSheet(tester);
       store.putTransfer(Transfer.shown(space: space, name: 'huge.zip', size: 9000, state: TransferState.failed, error: 'Too big: files can be up to 2.1 GB each.', retryable: false));
@@ -521,6 +720,9 @@ void main() {
       await settle(tester);
       expect(find.text('Remove it'), findsOneWidget);
       expect(find.textContaining('It can\'t go on from here'), findsOneWidget);
+      await choose(tester, 'Remove it');
+      expect(find.text("It couldn't be removed just now. Try again in a moment."), findsOneWidget);
+      expect(store.unfinished(space), hasLength(2));
       expect(tester.takeException(), isNull);
     });
 

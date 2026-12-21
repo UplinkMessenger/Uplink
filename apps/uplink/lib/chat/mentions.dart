@@ -51,14 +51,18 @@ class Mention {
   /// naming an id that could be one, not ending between the two halves of a character, none over another, in order,
   /// and [most] at the most. The others are left out and the words still say what they say: a mention that names
   /// someone the words do not show is never taken, since it would call them without anyone seeing it.
-  static List<Mention> checked(Iterable<Mention> mentions, String text) {
+  ///
+  /// Only the workspace renderer opts into [channelLinks]. A #channel received
+  /// from the account helper is a link, never a person to notify on the wire.
+  static List<Mention> checked(Iterable<Mention> mentions, String text, {bool channelLinks = false}) {
     final sorted = [...mentions]..sort((a, b) => a.start != b.start ? a.start.compareTo(b.start) : a.length.compareTo(b.length));
     final kept = <Mention>[];
     var from = 0;
     for (final m in sorted) {
       if (kept.length >= most) break;
       if (m.start < from || m.length < 2 || m.length > longest || m.end > text.length || !_id.hasMatch(m.id)) continue;
-      if (text.codeUnitAt(m.start) != 0x40) continue;
+      final prefix = text.codeUnitAt(m.start);
+      if (prefix != 0x40 && !(channelLinks && prefix == 0x23 && m.id.startsWith('n:channel:') && m.id.length > 'n:channel:'.length)) continue;
       if (m.end < text.length && _lowHalf(text.codeUnitAt(m.end)) && _highHalf(text.codeUnitAt(m.end - 1))) continue;
       final words = text.substring(m.start, m.end);
       if (words.contains('\n') || words.trim().length != words.length) continue;

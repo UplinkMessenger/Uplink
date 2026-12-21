@@ -533,14 +533,14 @@ class AppLock extends ChangeNotifier {
   Future<void> setAfter(int seconds) async {
     final r = _record;
     if (r == null || r.after == seconds || !afterChoices.contains(seconds)) return;
-    await _keep(r.copyWith(after: seconds));
+    await _keepOrThrow(r.copyWith(after: seconds));
     notifyListeners();
   }
 
   Future<void> setBiometric(bool on) async {
     final r = _record;
     if (r == null || r.bio == on) return;
-    await _keep(r.copyWith(bio: on));
+    await _keepOrThrow(r.copyWith(bio: on));
     notifyListeners();
   }
 
@@ -551,8 +551,8 @@ class AppLock extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// [_keep] where the person is told if it wasn't kept: a change to the second step, which they would otherwise
-  /// believe made.
+  /// Publish a settings change only once it has been stored. Callers show
+  /// an error and keep the previous selection if persistence fails.
   Future<void> _keepOrThrow(LockRecord next) async {
     await store.write(jsonEncode(next.toJson()));
     _record = next;

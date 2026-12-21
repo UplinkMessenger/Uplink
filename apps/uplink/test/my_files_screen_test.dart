@@ -292,6 +292,96 @@ void main() {
 
   // Matt, 2026-12-11: "the \"my files\" circle isn't showing up on this mac but is on others": a computer paired with a
   // phone keeps no account of its own; the phone's is its account, and the phone hands it the key the drive is made from.
+  group('choosing where a file goes', () {
+    final file = SpaceFile(
+      id: '8' * 32,
+      name: 'notes.txt',
+      size: 10,
+      mime: 'text/plain',
+      sha: '',
+      key: Uint8List(32),
+      prefix: Uint8List(8),
+      by: 'me',
+      byName: 'Me',
+      at: 1,
+    );
+    const maya = Buddy(username: 'maya', id: 'first', key: '', name: 'Maya');
+    final chat = VoiceChannel.make('Books', kind: SpaceKind.text);
+
+    Future<_Reader> choose(
+      WidgetTester t, {
+      List<Buddy> friends = const [],
+      List<VoiceChannel> spaces = const [],
+    }) async {
+      final store = _Reader();
+      ListPhone([]).install();
+      await pumpScreen(t, await loadSheet(t), const Text('Drive'), AppState());
+      sendFileToChat(t.element(find.text('Drive')), drive, file, store: store, friends: friends, spaces: spaces);
+      await settle(t);
+      return store;
+    }
+
+    Future<void> finish(WidgetTester t) async {
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+    }
+
+    testWidgets('there is no transfer when there are no destinations', (t) async {
+      final store = await choose(t);
+      expect(find.textContaining('There is no space or friend'), findsOneWidget);
+      expect(store.fetches, 0);
+      await finish(t);
+    });
+
+    for (final friend in [false, true]) {
+      testWidgets('a changed destination cancels the transfer during download (friend $friend)', (t) async {
+        final friends = [maya];
+        final spaces = [chat];
+        final store = await choose(t, friends: friends, spaces: spaces);
+        await t.tap(find.text(friend ? 'Maya' : 'Books'));
+        await settle(t);
+        expect(store.fetches, 1);
+        expect(find.text('Getting notes.txt…'), findsOneWidget);
+        friends[0] = const Buddy(username: 'maya', id: 'second', key: '', name: 'Maya');
+        spaces.clear();
+        store.result.complete('local-file.txt');
+        await settle(t);
+        expect(find.text('The destination changed. Choose a chat again.'), findsOneWidget);
+        expect(find.textContaining('Sending notes.txt'), findsNothing);
+        await finish(t);
+      });
+
+      for (final error in [FilesError(403, 'No access'), FilesError(-1, 'Cancelled'), StateError('offline')]) {
+        testWidgets('source download error is handled for friend $friend ($error)', (t) async {
+          final store = await choose(t, friends: [maya], spaces: [chat]);
+          await t.tap(find.text(friend ? 'Maya' : 'Books'));
+          await settle(t);
+          store.result.completeError(error);
+          await settle(t);
+          expect(store.fetches, 1);
+          if (error is FilesError) {
+            expect(find.text(error.message), error.status == -1 ? findsNothing : findsOneWidget);
+          } else {
+            expect(find.textContaining("Couldn't send it:"), findsOneWidget);
+          }
+          expect(find.textContaining('sent to'), findsNothing);
+          await finish(t);
+        });
+      }
+    }
+
+    testWidgets('an offline room gives a connection error instead of reporting delivery', (t) async {
+      final store = await choose(t, spaces: [chat]);
+      await t.tap(find.text('Books'));
+      await settle(t);
+      store.result.complete('local-file.txt');
+      await settle(t);
+      expect(find.textContaining('Not connected to the relay yet'), findsOneWidget);
+      expect(find.textContaining('sent to Books'), findsNothing);
+      await finish(t);
+    });
+  });
+
   group('a computer paired with a phone', () {
     test('has My files where the phone is in an account, and not where it is in none', () async {
       final root = Directory.systemTemp.createTempSync('ghost-my-files-paired');
@@ -315,6 +405,30 @@ void main() {
   });
 
   group('a file sent into a space\'s chat', () {
+    test('discarding a pending file cannot report that it was sent', () async {
+      final room = _room();
+      final up = _Uploads();
+      final f = File('${Directory.systemTemp.createTempSync('send-cancel-').path}/notes.txt')
+        ..writeAsStringSync('hello');
+      addTearDown(() => f.parent.deleteSync(recursive: true));
+      final result = sendPathToRoom(room, f.path, up);
+      room.discard(room.outgoing.single, up);
+      expect(await result, 'Sending cancelled.');
+      expect(room.messages, isEmpty);
+      expect(up.dropped, 1);
+      expect(f.existsSync(), isTrue);
+    });
+
+    test('missing source files stop before the room queues a message', () async {
+      final room = _room();
+      final up = _Uploads();
+      final dir = Directory.systemTemp.createTempSync('send-missing-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      expect(await sendPathToRoom(room, '${dir.path}/missing.txt', up), "It couldn't be read to send.");
+      expect(up.asked, 0);
+      expect(room.outgoing, isEmpty);
+    });
+
     test('only spaces with a chat are offered, this device\'s own before a circle\'s', () {
       const lounge = VoiceChannel(seed: '1111111111111111111111111111111111111111111111111111111111111111', name: 'Lounge', kind: SpaceKind.text);
       const box = VoiceChannel(seed: '2222222222222222222222222222222222222222222222222222222222222222', name: 'Drop box', kind: SpaceKind.files);
@@ -351,6 +465,35 @@ void main() {
       expect([for (final b in friendsForFiles(from: all, elsewhere: elsewhere, ownNetwork: true)) b.shown], ['Maya', 'zed']);
       expect(friendsForFiles(from: all, elsewhere: elsewhere, ownNetwork: false), isEmpty);
     });
+
+    for (final removedDuringUpload in [false, true]) {
+      test(
+        'recheck a file recipient before upload and before delivering the card (during upload $removedDuringUpload)',
+        () async {
+          final up = _Uploads();
+          final dir = Directory.systemTemp.createTempSync('send-selection-');
+          addTearDown(() => dir.deleteSync(recursive: true));
+          final file = File('${dir.path}/notes.txt')..writeAsStringSync('notes');
+          final sent = <String>[];
+          final result = await sendPathToFriend(
+            friend('maya'),
+            file.path,
+            up,
+            mineKey: () async => List.filled(32, 17),
+            byName: 'Me',
+            canSend: () => removedDuringUpload && up.asked == 0,
+            send: (to, words) async {
+              sent.add(to);
+              return true;
+            },
+          );
+          expect(result, 'The destination changed. Choose a chat again.');
+          expect(sent, isEmpty);
+          expect(up.asked, removedDuringUpload ? 1 : 0);
+          expect(file.readAsStringSync(), 'notes');
+        },
+      );
+    }
 
     test('it goes up into the account\'s "sent to friends" space and the friend is sent its card; a stop says why', () async {
       final up = _Uploads();
@@ -393,7 +536,20 @@ HangoutRoom _room() {
   return HangoutRoom(channel: channel, route: _NoRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store);
 }
 
+class _Reader extends Fake implements FilesStore {
+  final result = Completer<String>();
+  int fetches = 0;
+  @override
+  String? cached(SpaceFile f) => null;
+  @override
+  Future<String> fetch(VoiceChannel c, SpaceFile f) {
+    fetches++;
+    return result.future;
+  }
+}
+
 class _Uploads implements ChatUploads {
+  int dropped = 0;
   bool failing = false;
   int asked = 0;
   String? into;
@@ -407,7 +563,7 @@ class _Uploads implements ChatUploads {
   }
 
   @override
-  void drop(OutgoingFile f) {}
+  void drop(OutgoingFile f) => dropped++;
 }
 
 class _NoRoute implements VoiceRoute {

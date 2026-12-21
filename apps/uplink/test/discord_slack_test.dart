@@ -206,6 +206,14 @@ void main() {
     expect(tester.widget<InboxChatScreen>(find.byType(InboxChatScreen).last).chatId, thread);
     expect(n.childThread(parent, '201'), thread);
     expect(n.threadOrigin(thread), (parent, '201'));
+    await tester.tap(find.text('Back to original'));
+    await ui.settle(tester);
+    expect(tester.widget<InboxChatScreen>(find.byType(InboxChatScreen).last).chatId, parent);
+    expect(find.text('Original question'), findsWidgets);
+    await tester.tap(find.text('Open thread'));
+    await ui.settle(tester);
+    expect(tester.widget<InboxChatScreen>(find.byType(InboxChatScreen).last).chatId, thread);
+    expect(w.ops.where((op) => op == 'start_message_thread'), hasLength(2));
     final request = w.asked.lastWhere((r) => r['op'] == 'start_message_thread');
     expect((request['to'], request['team'], request['target'], request['name']), (parent, '10', '201', 'Project'));
     expect(w.ops, isNot(contains('send')));

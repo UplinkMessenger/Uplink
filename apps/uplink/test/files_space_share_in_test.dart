@@ -4,10 +4,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circle.dart';
+import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -255,6 +257,74 @@ void main() {
       expect(find.text('Adding 2 files to Hand-ins. 1 file couldn\'t be read.'), findsOneWidget);
     });
 
+    for (final described in [true, false]) {
+      testWidgets('an incoming share wakes an idle window (metadata $described)', (t) async {
+        final key = GlobalKey<NavigatorState>();
+        FilesShareIn.navigateWith(key);
+        const uri = 'content://example/Report%20notes.md';
+        var describedFiles = 0;
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (
+          call,
+        ) async {
+          if (call.method != 'describeFiles') return null;
+          describedFiles++;
+          expect(call.arguments['uris'], [uri]);
+          if (!described) throw PlatformException(code: 'unavailable');
+          return [
+            {'uri': uri, 'name': 'Title.md', 'size': 6},
+          ];
+        });
+        await pumpScreen(
+          t,
+          await loadSheet(t),
+          Navigator(
+            key: key,
+            onGenerateRoute: (_) => PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox.expand()),
+          ),
+          AppState(),
+        );
+        await t.pumpAndSettle();
+        FilesShareIn.takeShared([]);
+        expect(t.binding.hasScheduledFrame, isFalse);
+        FilesShareIn.takeShared([uri]);
+        expect(t.binding.hasScheduledFrame, isTrue, reason: 'an idle app has no future frame until another tap');
+        await settle(t);
+        expect(describedFiles, 1);
+        expect(find.text(described ? 'Title.md' : 'Report notes.md'), findsOneWidget);
+        await t.tap(find.text('OK'));
+        await settle(t);
+        expect(find.byType(IncomingFilesList), findsNothing);
+      });
+    }
+
+    testWidgets('a confirmed share outside the shell opens the selected space', (t) async {
+      final dir = Directory.systemTemp.createTempSync('share-to-space-');
+      final old = FilesStore.instance;
+      final store = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: dir);
+      FilesStore.instance = store;
+      addTearDown(() async {
+        FilesStore.instance = old;
+        await store.clear();
+        dir.deleteSync(recursive: true);
+      });
+      final to = <String>[];
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        _Asker(
+          (context) =>
+              FilesShareIn.offer(context, [_files.first], spaces: [_own], upload: (c, paths, owned) => to.add(c.seed)),
+        ),
+        AppState(),
+      );
+      await settle(t);
+      await t.tap(find.text('Hand-ins'));
+      await settle(t);
+      expect(to, [_own.seed]);
+      expect(t.widget<FilesSpaceScreen>(find.byType(FilesSpaceScreen)).channel, _own);
+      await t.pumpWidget(const SizedBox());
+    });
+
     testWidgets('a drop on the window asks where only while no Files space is showing', (tester) async {
       final sheet = await loadSheet(tester);
       final dir = Directory.systemTemp.createTempSync('ghost-share-in-drop');
@@ -281,6 +351,19 @@ void main() {
       FilesShareIn.attach(other);
       await pumpScreen(tester, sheet, Navigator(key: other, onGenerateRoute: (_) => PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox.expand())), AppState());
       expect(FilesShareIn.filesShowing(), isFalse);
+      if (FilePlatform.canDrop) {
+        FilePlatform.over.value = true;
+        await settle(tester);
+        expect(find.byType(IncomingDropHint), findsOneWidget);
+        FilePlatform.over.value = false;
+        await settle(tester);
+        expect(find.byType(IncomingDropHint), findsNothing);
+      }
+      FilesShareIn.takeDrop([dir.path]);
+      await settle(tester);
+      expect(find.textContaining("A folder can't be added"), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      await settle(tester);
       drop();
       await settle(tester);
       expect(find.text('Add “minutes.docx” to'), findsOneWidget);

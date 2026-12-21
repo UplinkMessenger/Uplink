@@ -24,7 +24,7 @@ import '../../kit/settings_type.dart';
 import '../../plugins/registry.dart';
 import '../../plugins/wallet.dart';
 import '../../sms.dart' show Message, Sms;
-import '../../wallet/chains.dart' show shortAddress;
+import '../../wallet/chains.dart' show EthAddress, shortAddress;
 import '../../wallet/pay_card.dart';
 import '../../wallet/payments.dart';
 import '../../wallet/wallet.dart';
@@ -85,6 +85,11 @@ void shareWalletAddress(BuildContext context, WalletFriend friend, {Wallet? wall
     }
     showChoices(context, title: 'Share ${card.shown} with ${friend.name}? Anyone who has an address can see what it holds and every transfer it has made.', choices: [
       Choice('Share my address', Lucide.keyRound, () {
+        if (!context.mounted) return;
+        if (w.shareable?.words != card.words) {
+          toast(context, 'Your wallet changed. Choose the address again.');
+          return;
+        }
         unawaited(() async {
           var sent = false;
           try {
@@ -96,6 +101,23 @@ void shareWalletAddress(BuildContext context, WalletFriend friend, {Wallet? wall
       }),
     ]);
   }));
+}
+
+/// A matching card lets the reader check the transfer without offering to pay twice.
+/// Confirmation is reported by the payment card after its independent lookup.
+bool hasWalletPaymentCard(WalletRequest request, Message original, Iterable<Message> newer) {
+  for (final reply in newer) {
+    if (reply.outgoing == original.outgoing || reply.notice != null || reply.attachments.isNotEmpty) continue;
+    final payment = WalletPayment.of(reply.body);
+    if (payment != null &&
+        payment.request == request.id &&
+        payment.asset.id == request.asset.id &&
+        payment.value == request.value &&
+        EthAddress.same(payment.to, request.to)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// [m] as one of the wallet's cards, drawn; null for every other message. [msgs] is the conversation newest first and
@@ -136,8 +158,7 @@ Widget? walletCardFor(BuildContext context, Message m, WalletFriend friend, List
   }
   final asked = WalletRequest.of(m.body);
   if (asked != null) {
-    // Paid where a payment naming it is further down the page (newer), from the other side.
-    final paid = msgs.take(i).any((o) => o.outgoing != m.outgoing && WalletPayment.of(o.body)?.request == asked.id);
+    final paid = hasWalletPaymentCard(asked, m, msgs.take(i));
     return WalletRequestCard(key: ValueKey('wallet-request-${m.key}'), card: asked, mine: m.outgoing, friend: friend, paid: paid, on: on, maxWidth: maxWidth, onLongPress: onLongPress, line: line);
   }
   if (WalletAsk.of(m.body) != null) {
@@ -431,14 +452,14 @@ class WalletRequestCard extends StatelessWidget {
     final name = friend.name;
     final title = mine ? 'You asked $name for ${card.label}' : '$name asks for ${card.label}';
     final under = paid
-        ? (mine ? 'Paid. $name\'s payment is in the chat below.' : 'Paid. Your payment is in the chat below.')
+        ? (mine ? "Check $name's payment status in the chat below." : 'Check your payment status in the chat below.')
         : (mine
             ? 'To your address on ${card.asset.chain.name}. Not paid yet.'
             : (on ? 'To ${shortAddress(card.to)} on ${card.asset.chain.name}. Press to pay: your wallet asks you first.' : 'Add the Wallet plugin in Settings › Plugins to pay it.'));
     final draw = line;
     if (draw != null) return draw('$title. ${card.note.isEmpty ? '' : '${card.note}. '}$under');
     return _CardBox(
-      icon: paid ? Lucide.circleCheck : LucideMore.wallet,
+      icon: paid ? Lucide.link2 : LucideMore.wallet,
       art: CoinIcon(card.asset, size: 26),
       title: title,
       line: card.note.isEmpty ? under : card.note,

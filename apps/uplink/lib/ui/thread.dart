@@ -380,11 +380,21 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     Navigator.of(context).pushReplacement(PageRouteBuilder<void>(pageBuilder: (context, _, _) => ThreadScreen(thread: thread, people: _people)));
   }
 
-  /// Sends [body] as words alone: a text to the people here, or in a group of friends to each member by the app's
-  /// routes, which is the only way one is written to. Throws [_NotSent] where the group can't be written to or reached.
+  /// Sends plain words from a retry, correction or reaction through the same
+  /// route as the composer. Never hand a username or its message to SMS.
   Future<void> _sendWords(String body) async {
     if (!_isGhost) {
-      _follow(await Sms.instance.send(_people.map((p) => p.address).toList(), body));
+      final to = _people.map((p) => p.address).toList();
+      if (to.any(UsernameChats.isUsername)) {
+        if (to.length != 1 || !Sms.ownNetwork) {
+          throw _NotSent('a friend by username is written to from the phone itself, or from a computer with an account of its own');
+        }
+        if (!await Friends.instance.sendText(to.first, body)) {
+          throw _NotSent(Friends.instance.lastRefusal ?? 'no connection. A friend by username is reached over the internet, through the relay');
+        }
+        return;
+      }
+      _follow(await Sms.instance.send(to, body));
       return;
     }
     final closed = _closed;
@@ -563,7 +573,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     try {
       await (yes ? Friends.instance.accept(who.address) : Friends.instance.decline(who.address));
       if (mounted && yes) toast(context, 'You and ${who.label} are friends');
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) toast(context, 'Couldn\'t update the friend request: ${_said(e)}', tone: GlacierToastTone.danger);
+    }
     _e2eChanged();
   }
 
@@ -1336,25 +1348,22 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// This account's Uplink id, as the relay names tippers.
   String get _myId => StardustV2.instance.api.me;
 
-  /// What [m]'s badge shows: the tips its chat said were made on it that the relay says were paid, from the one who
-  /// said each (you, or the friend), to its writer.
-  TipTally _tipsOn(Message m) {
-    final said = _tips[m.key];
-    final friend = _soulsFriend;
-    if (said == null || friend == null) return TipTally.none;
-    final me = _myId;
-    return TipBook.instance.tally([for (final s in said) TipSaid(id: s.id, by: s.by.isEmpty ? me : friend.id, n: s.n)], author: m.outgoing ? me : friend.id, hashOf: (id) => tipHashInChat(me, friend.id, id), me: me);
-  }
-
-  /// [m]'s tip badge, where it has any tips paid: pressed, who tipped what.
+  /// [m]'s tip badge and details both count only the receipts verified for its writer in this chat.
   Widget? _tipBadge(Message m) {
-    final tally = _tipsOn(m);
-    if (tally.isEmpty) return null;
+    final claims = _tips[m.key];
+    if (claims == null) return null;
     final friend = _soulsFriend;
+    if (friend == null) return null;
+    final me = _myId;
+    final author = m.outgoing ? me : friend.id;
+    final said = [for (final s in claims) TipSaid(id: s.id, by: s.by.isEmpty ? me : friend.id, n: s.n)];
+    String hashOf(String id) => tipHashInChat(me, friend.id, id);
+    final tally = TipBook.instance.tally(said, author: author, hashOf: hashOf);
+    if (tally.isEmpty) return null;
     return TipBadge(
       key: ValueKey('tips-${m.key}'),
       tally: tally,
-      onTap: () => showTippers(context, paid: [for (final s in _tips[m.key] ?? const <TipSaid>[]) ?TipBook.instance.paid(s.id)], nameOf: (id) => id == _myId ? 'You'.t : (friend?.shown ?? '')),
+      onTap: () => showTippers(context, said: said, author: author, hashOf: hashOf, nameOf: (id) => id == me ? 'You'.t : friend.shown),
     );
   }
 
@@ -1517,24 +1526,30 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     ));
   }
 
+  final _retrying = <String>{};
+
   Future<void> _retry(Message m, {String? body}) async {
+    if (!_retrying.add(m.key)) return;
     try {
-      if (_isGhost) {
-        // In a group of friends what did not go is taken away and written again, by the routes.
-        await Sms.instance.deleteMessage(m);
-        await _sendWords(body ?? m.body);
-      } else if (m.kind == 'mms') {
+      if (!_isGhost && m.kind == 'mms') {
         // A picture message goes again with its own pictures, read back from Android's store. Sending its words
         // alone, as this did, lost the picture of every picture message that was tried again.
         await Sms.instance.resendMms(m.id, body: body);
       } else {
-        await Sms.instance.deleteMessage(m);
+        // Keep the failed message available if the phone or group refuses the retry.
         await _sendWords(body ?? m.body);
+        try {
+          await Sms.instance.deleteMessage(m);
+        } catch (e) {
+          if (mounted) toast(context, 'Sent, but couldn\'t remove the old copy: ${_said(e)}', tone: GlacierToastTone.danger);
+        }
       }
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send: ${_said(e)}', tone: GlacierToastTone.danger);
+    } finally {
+      _retrying.remove(m.key);
     }
-    _load();
+    if (mounted) _load();
   }
 
   /// What went wrong, as the phone put it, without the wrapping a channel's error comes in.
@@ -1623,11 +1638,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final requests = <ChatRequest>[];
     for (var i = 0; i < msgs.length; i++) {
       final m = msgs[i];
-      if (m.notice != null || !walletCardLike(m.body)) continue;
+      if (m.notice != null || m.attachments.isNotEmpty || !walletCardLike(m.body)) continue;
       final paid = WalletPayment.of(m.body);
       if (paid != null) payments.add((card: paid, mine: m.outgoing));
       final asked = WalletRequest.of(m.body);
-      if (asked != null) requests.add((card: asked, mine: m.outgoing, paid: msgs.take(i).any((o) => o.outgoing != m.outgoing && WalletPayment.of(o.body)?.request == asked.id)));
+      if (asked != null) requests.add((card: asked, mine: m.outgoing, paid: hasWalletPaymentCard(asked, m, msgs.take(i))));
     }
     unawaited(showWalletPanel(context, friend, payments: payments, requests: requests));
   }
@@ -3553,7 +3568,7 @@ class _LinkedTextState extends State<LinkedText> {
     _mentionTaps.clear();
     _spoilerTaps.clear();
     _revealed.clear();
-    _mentions = Mention.checked(widget.mentions, widget.text);
+    _mentions = Mention.checked(widget.mentions, widget.text, channelLinks: true);
     bool inMention(MessageLink l) => _mentions.any((m) => l.start < m.end && l.end > m.start);
     _links = [for (final l in MessageLink.find(widget.text)) if (!inMention(l)) l];
     _format = MessageFormat.parse(widget.text, keep: [for (final m in _mentions) (m.start, m.end)], links: [for (final l in _links) (l.start, l.end)]);

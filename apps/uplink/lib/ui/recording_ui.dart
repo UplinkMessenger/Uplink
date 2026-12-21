@@ -51,15 +51,16 @@ class _RecordingStudioState extends State<RecordingStudio> {
     final rec = widget.preview ?? CallRecorder.instance;
       final panel = ListenableBuilder(listenable: rec, builder: (context, _) {
         final active = rec.recording != null && !rec.starting;
+        VoidCallback select(bool recording) => () {
+          FocusScope.of(context).unfocus();
+          setState(() => studio = recording);
+        };
         Widget segment(bool recording, String name, LucideIcon icon) {
           final selected = studio == recording;
           final color = t.color(selected ? 'app-ink' : 'app-ink-2');
           return Expanded(child: Semantics(selected: selected, child: GlacierPressable(
             semanticLabel: name,
-            onPressed: () {
-              FocusScope.of(context).unfocus();
-              setState(() => studio = recording);
-            },
+            onPressed: select(recording),
             builder: (context, state) => Container(
               height: 38,
               decoration: BoxDecoration(borderRadius: BorderRadius.circular(t.radius('md')),
@@ -88,7 +89,7 @@ class _RecordingStudioState extends State<RecordingStudio> {
             TickerMode(enabled: !studio, child: widget.chat),
             TickerMode(enabled: studio, child: active
                 ? RecordingTimeline(key: ObjectKey(rec), recorder: rec, fullScreen: true, embedded: true,
-                    onClose: () => setState(() => studio = false),
+                    onClose: select(false),
                     onStop: widget.onPreviewStop ?? () => RecordingBanner._stop(context))
                 : widget.onPreviewStart != null
                     ? Center(child: GlacierPressable(semanticLabel: 'Start demo recording', onPressed: widget.onPreviewStart!,
@@ -452,7 +453,7 @@ class TranscriptScreen extends StatelessWidget implements UsagePage {
             icon: Lucide.send,
             label: 'Send the words to ${r.space}',
             onPressed: () {
-              final file = r.path.replaceFirst(RegExp(r'\.mp4\$'), '.txt');
+              final file = CallScribe.instance.textPathOf(r);
               final o = room.sendFiles([(path: file, owned: false)], FilesStore.instance, text: words.summary ?? 'The words of the call');
               toast(context, o == null ? 'They couldn\'t be sent there' : 'Sending to ${r.space}');
             },

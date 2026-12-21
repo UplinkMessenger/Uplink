@@ -83,16 +83,22 @@ class HostRelayPane extends StatefulWidget {
 }
 
 class _HostRelayPaneState extends State<HostRelayPane> {
-  bool _read = false, _again = false;
+  bool _read = false, _again = false, _initialSetup = false;
 
   @override
   void initState() {
     super.initState();
-    unawaited(widget.host.loadLimits().then((_) {
-      if (mounted) setState(() => _read = true);
-    }, onError: (Object _) {
-      if (mounted) setState(() => _read = true);
-    }));
+    void ready() {
+      if (!mounted) return;
+      setState(() {
+        _read = true;
+        // setLimits notifies before the pass phrase is saved. Keep the initial
+        // wizard in place until all its steps succeed, including a retry.
+        _initialSetup = !widget.host.setUp && (widget.standalone || widget.host is! RelayHosting || widget.circles().isEmpty);
+      });
+    }
+
+    unawaited(widget.host.loadLimits().then((_) => ready(), onError: (Object _) => ready()));
   }
 
   @override
@@ -120,7 +126,7 @@ class _HostRelayPaneState extends State<HostRelayPane> {
         if (widget.standalone) {
           host.circleRooms({for (final c in circles) if (host.circlesChosen.contains(c.room)) c.room: c.rooms});
         }
-        if (!widget.standalone && !host.setUp && !_again && host is RelayHosting && circles.isNotEmpty) {
+        if (!widget.standalone && !host.setUp && !_again && !_initialSetup && host is RelayHosting && circles.isNotEmpty) {
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
             _localCircles(host, offers, circles),
             SizedBox(height: context.tokens.space(5)),
@@ -135,13 +141,13 @@ class _HostRelayPaneState extends State<HostRelayPane> {
             ]),
           ]);
         }
-        if (!host.setUp || _again) {
+        if (!host.setUp || _again || _initialSetup) {
           return HostRelayWizard(
             key: const ValueKey('host-wizard'),
             host: host,
             circles: circles,
             start: host.limits,
-            onDone: () => setState(() => _again = false),
+            onDone: () => setState(() => _initialSetup = _again = false),
             onCancel: _again ? () => setState(() => _again = false) : null,
           );
         }
@@ -316,10 +322,6 @@ class _HostRelayWizardState extends State<HostRelayWizard> {
       setState(() => _busy = false);
       return toast(context, problem, tone: GlacierToastTone.danger);
     }
-    for (final c in widget.circles) {
-      final on = _chosen.contains(c.room);
-      if (on != host.circlesChosen.contains(c.room)) host.chooseCircle(c.room, on, name: c.name);
-    }
     final phrase = _pass.text.trim();
     try {
       if (phrase.isNotEmpty) await host.setPass(phrase);
@@ -327,6 +329,11 @@ class _HostRelayWizardState extends State<HostRelayWizard> {
       if (!mounted) return;
       setState(() => _busy = false);
       return toast(context, host.problem ?? 'Could not save the relay pass phrase. Check storage permissions and retry.', tone: GlacierToastTone.danger);
+    }
+    if (!mounted) return;
+    for (final c in widget.circles) {
+      final on = _chosen.contains(c.room);
+      if (on != host.circlesChosen.contains(c.room)) host.chooseCircle(c.room, on, name: c.name);
     }
     if (!host.on) await host.setOn(true);
     if (!mounted) return;
@@ -806,7 +813,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
   TrafficView _span = TrafficView.minute;
   HostLimits? _draft;
   List<DriveChoice>? _drives;
-  bool _editLimits = false, _allActivity = false, _reach = false, _moving = false;
+  bool _editLimits = false, _saving = false, _allActivity = false, _reach = false, _moving = false;
 
   DateTime get _now => widget.now?.call() ?? DateTime.now();
 
@@ -1106,6 +1113,22 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
         choices: [for (final c in others) Choice(c.name, Lucide.users, () => widget.host.chooseCircle(c.room, true, name: c.name), hint: _circleLine(c))],
       );
 
+  Future<void> _saveLimits(HostLimits draft) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final problem = await widget.host.setLimits(draft);
+      if (!mounted) return;
+      if (problem == null && _draft == draft) {
+        _draft = null;
+        _editLimits = false;
+      }
+      toast(context, problem ?? 'Its new limits are in place'.t, tone: problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   List<Widget> _limitsSections(BuildContext context) {
     final t = context.tokens;
     final kept = widget.host.limits;
@@ -1161,15 +1184,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
             InkButton(
               key: const ValueKey('host-limits-save'),
               label: 'Save limits',
-              onPressed: () async {
-                final problem = await widget.host.setLimits(draft);
-                if (!context.mounted) return;
-                setState(() {
-                  _draft = null;
-                  if (problem == null) _editLimits = false;
-                });
-                toast(context, problem ?? 'Its new limits are in place'.t, tone: problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
-              },
+              onPressed: _saving ? null : () => _saveLimits(draft),
             ),
           ]),
         ),

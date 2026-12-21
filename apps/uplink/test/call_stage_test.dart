@@ -6,7 +6,12 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
+import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/hangout_screen.dart' show RolesScreen;
+import 'package:ghost_messaging/ui/recording_ui.dart' show RecordingStudio;
+import 'package:ghost_messaging/ui/ripple_avatar.dart';
 import 'package:ghost_messaging/ui/screen_share.dart';
+import 'package:ghost_messaging/ui/settings.dart' show SettingsSectionScreen;
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart' show showPerson;
@@ -15,6 +20,7 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart' show pumpScreen, settle;
+import 'support/settings_actions.dart' show keyed, popPage, press, selectText;
 import 'support/space_call_harness.dart';
 
 /// What is shown large in a call (GMFB-27, "Viewers see the share as its own large tile, can pin it, and full-screen
@@ -87,6 +93,129 @@ void main() {
     Voice.instance.session = null;
     CallPin.clear();
     MacChrome.covered.value = false;
+  });
+
+  testWidgets('the active speaker ignores music and muted people while the music face tracks its own levels', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final music = ValueNotifier<Map<String, double>>(const {'music': 1});
+    addTearDown(music.dispose);
+    final levels = MergedLevels(h.levels, music);
+    expect({levels, MergedLevels(h.levels, music)}, hasLength(1));
+    const song = SpacePerson(id: 'music', name: 'Music', doing: 'Playing');
+    final start = DateTime(2026, 5, 6, 22, 45);
+    final call = SpaceCall(
+      channel: VoiceChannel.make('Listening together'),
+      people: [...h.call(withChat: false).people, song],
+      levels: levels,
+      changes: levels,
+      since: start,
+    );
+    expect(call.hasChatButton, isTrue);
+    expect(h.call(chatBelow: true, withChat: false).hasChatButton, isFalse);
+    expect(call.clock(start.add(const Duration(minutes: 4, seconds: 5))), '4:05');
+    expect(call.clock(start.add(const Duration(hours: 1, minutes: 2, seconds: 9))), '1:02:09');
+    expect(call.loudest(levels.value)?.id, 'a');
+    await pumpScreen(tester, h.sheet, Center(child: SpaceFace(call: call, person: song)), AppState());
+    expect(tester.widget<RippleAvatar>(find.byType(RippleAvatar)).level, 1);
+    h.levels.value = {'b': .98, 'a': SpaceCall.talking};
+    music.value = {'music': .85};
+    await tester.pump();
+    expect(call.loudest(levels.value), isNull);
+    expect(tester.widget<RippleAvatar>(find.byType(RippleAvatar)).level, .85);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('space call pin, back and View keep the same session and restore the shared screen', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final session = _call();
+    const page = SpaceCallPage(inline: true, chatBelow: true);
+    expect(page.usagePage, 'call');
+    await pumpScreen(tester, h.sheet, page, AppState(), size: SpaceHarness.computer);
+    expect(find.text("Maya Chen's screen"), findsOneWidget);
+    await press(tester, keyed('stage-pin'));
+    expect(CallPin.inCall(session), 'a');
+    await selectText(tester, 'Back to call');
+    expect(CallPin.inCall(session), isNull);
+    expect(find.byType(ScreenStage), findsNothing);
+    expect(find.byType(CallBanners), findsOneWidget);
+    await selectText(tester, 'View');
+    expect(find.byType(ScreenStage), findsOneWidget);
+    await selectText(tester, 'Back to call');
+    await press(tester, keyed('tg-slot-mic'));
+    expect(session.muted, isTrue);
+    await press(tester, keyed('tg-slot-deafen'));
+    expect(session.deafened, isTrue);
+    await press(tester, keyed('tg-slot-video'));
+    expect(session.video, isTrue);
+    expect(Voice.instance.session, same(session));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('a recording request stays visible above the call and the local studio keeps its own chat', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final session = _call()
+      ..members['a'] = const VoiceMember('a', name: 'Maya Chen', recording: 'ask', recordsVideo: true)
+      ..recording = 'mine';
+    await pumpScreen(tester, h.sheet, const SpaceCallPage(inline: true), AppState(), size: SpaceHarness.computer);
+    expect(find.byType(RecordingStudio), findsOneWidget);
+    expect(keyed('recording-ask-ask'), findsOneWidget);
+    expect(find.textContaining('Include your voice and video?'), findsOneWidget);
+    expect(session.unanswered, ['ask']);
+    expect(tester.getBottomLeft(keyed('recording-ask-ask')).dy, lessThanOrEqualTo(tester.getTopLeft(keyed('space-call')).dy));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('the stage menu changes who can speak, counts hands and offers the room settings', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final room = h.room();
+    Voice.instance.putHangout(room);
+    addTearDown(Voice.instance.clearHangouts);
+    final session = VoiceSession(channel: room.channel, route: _NoRoute(), media: _NoMedia(), name: 'Me')
+      ..members['c'] = const VoiceMember('c', name: 'Riley', hand: true);
+    Voice.instance.session = session;
+    await pumpScreen(tester, h.sheet, const Text('Call'), AppState(), size: SpaceHarness.computer);
+    final context = tester.element(find.text('Call'));
+    void choose(String label) => SpaceCall.stageExtras(session, room).singleWhere((e) => e.label.startsWith(label)).run(context);
+    choose('Make it a stage');
+    await settle(tester);
+    expect(room.stage, isTrue);
+    expect(SpaceCall.live()?.hands, 1);
+    session.locked = true;
+    choose('Raise your hand');
+    expect(session.hand, isTrue);
+    choose('Lower your hand');
+    expect(session.hand, isFalse);
+    choose('End the stage');
+    await settle(tester);
+    expect(room.stage, isFalse);
+    SpaceCall.live()!.onSettings!(context);
+    await settle(tester);
+    expect(tester.widget<RolesScreen>(find.byType(RolesScreen)).room, same(room));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('browser call help and the device action both open voice settings', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final prior = Sms.browser;
+    Sms.browser = true;
+    addTearDown(() => Sms.browser = prior);
+    _call();
+    await pumpScreen(tester, h.sheet, const Text('Call'), AppState(), size: SpaceHarness.computer);
+    final context = tester.element(find.text('Call'));
+    final call = SpaceCall.live()!;
+    call.extras.singleWhere((e) => e.label == 'In a browser').run(context);
+    await settle(tester);
+    await selectText(tester, 'Voice and video settings');
+    expect(find.byType(SettingsSectionScreen), findsOneWidget);
+    await popPage(tester);
+    call.onDevices!(context);
+    await settle(tester);
+    expect(find.byType(SettingsSectionScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('a shared screen goes full screen over the whole window on a computer, and Esc or the button leaves it', (tester) async {

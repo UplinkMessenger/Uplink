@@ -1,13 +1,17 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/plugins/workspace_access.dart';
 import 'package:ghost_messaging/ui/inbox_thread.dart';
+import 'package:ghost_messaging/ui/thread.dart' show LinkedText;
+import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show WorkspaceProfilePage;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 
 import 'inbox_account_helper_test.dart' as bridge show FakeHelper, msg, settle;
@@ -105,6 +109,265 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
   }
+
+  Future<void> directory(WidgetTester t, {bool interrupted = false, bool error = false}) async {
+    if (!interrupted) {
+      await connect(t);
+      final previous = helper.answer;
+      helper.answer = (r) => switch (r['op']) {
+        'people' => [
+          {'id': 'U1', 'name': 'Robin'},
+          {'id': 'U2', 'name': 'Rose'},
+        ],
+        'channels' => [
+          {'id': 'T1-F', 'name': 'finance', 'member': true},
+          {'id': 'T1-A', 'name': 'files', 'member': true, 'archived': true},
+          {'id': 'T1-H', 'name': 'firm', 'member': false},
+        ],
+        'mention_roles' when error => throw StateError('Unavailable'),
+        'mention_roles' => {'G2': 'oncall'},
+        _ => previous(r),
+      };
+    }
+    // A status update can report a gap just before the refreshed workspace list
+    // reconnects. The chat survives it, but any previous permissions may not.
+    final before = network.accessEpoch;
+    helper.event({
+      'ev': 'linked',
+      'linked': true,
+      'me': 'me-1',
+      'name': 'Matt',
+      'handle': 'matt',
+      'connected': true,
+      'conversation_v2': true,
+      if (interrupted)
+        'workspaces': [
+          {'id': team, 'name': 'Project', 'connected': false, 'me': 'me-1'},
+        ],
+    });
+    await settle(t);
+    await t.runAsync(bridge.settle);
+    await settle(t);
+    expect(network.conversationV2, isTrue);
+    expect(network.workspaceOf(channel)?.connected, isTrue);
+    if (interrupted) expect(network.accessEpoch, greaterThan(before));
+  }
+
+  testWidgets('Channel suggestions omit inaccessible destinations and send the selected entity', (t) async {
+    await directory(t);
+    await open(t);
+    await t.enterText(field, 'See #fi');
+    await settle(t);
+    expect(find.byKey(const ValueKey('mention-channel:A')), findsNothing);
+    expect(find.byKey(const ValueKey('mention-channel:H')), findsNothing);
+    await tap(t, find.byKey(const ValueKey('mention-channel:F')));
+    await tap(t, send);
+    final message = requests('send').single;
+    expect(message['text'], 'See #finance');
+    expect(message['entities'], [
+      {'start': 4, 'length': 8, 'user': 'channel:F'},
+    ]);
+    await close(t);
+  });
+
+  testWidgets('Arrows and Enter choose a workspace member, Escape dismisses without sending', (t) async {
+    await directory(t);
+    await open(t);
+    await t.enterText(field, '@Ro');
+    await settle(t);
+    expect(find.byKey(const ValueKey('mention-U1')), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(find.byKey(const ValueKey('mention-U1')), findsNothing);
+    await t.enterText(field, 'Hi @Ro');
+    await settle(t);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await settle(t);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(t);
+    expect(requests('send'), isEmpty);
+    await tap(t, send);
+    expect(requests('send').single['entities'], [
+      {'start': 3, 'length': 5, 'user': 'U2'},
+    ]);
+    await close(t);
+  });
+
+  for (final error in [false, true]) {
+    testWidgets('Groups distinguish an empty result from a directory error (error $error)', (t) async {
+      await directory(t, error: error);
+      await open(t);
+      await t.enterText(field, 'See @Rob');
+      await settle(t);
+      await tap(t, find.text('Find user groups'));
+      expect(
+        find.text(error ? 'The group directory is unavailable.' : 'No matching groups are available.'),
+        findsOneWidget,
+      );
+      expect(find.text('See @Rob'), findsOneWidget);
+      expect(requests('send'), isEmpty);
+      await close(t);
+    });
+  }
+
+  testWidgets('A workspace access change invalidates previous mentions before adding one or sending', (t) async {
+    await directory(t);
+    await open(t);
+    await t.enterText(field, 'Hi @Ro');
+    await settle(t);
+    await tap(t, find.byKey(const ValueKey('mention-U1')));
+    await directory(t, interrupted: true);
+    final draft = t.widget<EditableText>(field).controller.text;
+    await t.enterText(field, '$draft @Ro');
+    await settle(t);
+    await tap(t, find.byKey(const ValueKey('mention-U2')));
+    expect(find.text('Account changed. Remove the previous mentions first.'), findsOneWidget);
+    await tap(t, send);
+    expect(find.text('Account changed. Select the mentions again.'), findsOneWidget);
+    expect(requests('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('An edit started before a workspace gap cannot overwrite the reconnected account', (t) async {
+    await directory(t);
+    await open(t);
+    await t.longPress(find.text('Meet here'));
+    await settle(t);
+    await tap(t, find.text('Edit').last);
+    await t.enterText(field, 'Meet next week');
+    await directory(t, interrupted: true);
+    await tap(t, send);
+    expect(requests('edit'), isEmpty);
+    expect(find.text('Account changed. Open the message again to edit it.'), findsOneWidget);
+    await close(t);
+  });
+
+  for (final user in ['U1', 'channel:F', 'channel:other', 'role:G2']) {
+    testWidgets('Typed workspace mention $user resolves only within its own workspace', (t) async {
+      await directory(t);
+      helper.event({
+        'ev': 'chat',
+        'id': 'T1-F',
+        'team': team,
+        'title': '#finance',
+        'name': 'finance',
+        'member': true,
+        'group': true,
+        'kind': 'channel',
+      });
+      final text = user.startsWith('channel:')
+          ? '#finance'
+          : user.startsWith('role:')
+          ? '@oncall'
+          : '@Robin';
+      helper.event({
+        ...bridge.msg(channel, 'mention', text, ts: 1763200003000),
+        'group': true,
+        'entities': [
+          {'start': 0, 'length': text.length, 'user': user},
+        ],
+      });
+      await settle(t);
+      await open(t);
+      await settle(t);
+      final body = find.byWidgetPredicate((w) => w is LinkedText && w.text == text);
+      final linked = t.widget<LinkedText>(body);
+      expect(linked.mentions.single.id, 'n:$user');
+      await t.tapAt(t.getTopLeft(body) + const Offset(15, 8));
+      await settle(t);
+      switch (user) {
+        case 'U1':
+          final page = t.widget<WorkspaceProfilePage>(find.byType(WorkspaceProfilePage));
+          expect(page.member.id, 'U1');
+          expect(page.workspace, team);
+        case 'channel:F':
+          expect(t.widget<InboxChatScreen>(find.byType(InboxChatScreen)).chatId, 'T1-F');
+        case 'channel:other':
+          expect(find.text('Channel unavailable'), findsOneWidget);
+        default:
+          expect(find.byType(WorkspaceProfilePage), findsNothing);
+          expect(t.widget<InboxChatScreen>(find.byType(InboxChatScreen)).chatId, channel);
+      }
+      await close(t);
+    });
+  }
+
+  testWidgets('The secondary button on the channel title offers workspace actions', (t) async {
+    await directory(t);
+    await open(t);
+    await t.tap(find.text('#logistics').first, buttons: kSecondaryButton);
+    await settle(t);
+    expect(find.text('Change the topic'), findsOneWidget);
+    expect(find.text('Leave #logistics'), findsOneWidget);
+    await close(t);
+  });
+
+  for (final action in ['hover', 'Reply in thread', 'Jump to parent']) {
+    testWidgets('A thread shortcut stays with its parent ($action)', (t) async {
+      await connect(t);
+      await open(t);
+      expect(find.byKey(const ValueKey('thread-line-r')), findsOneWidget);
+      if (action == 'hover') {
+        final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: t.getCenter(find.text('Meet here').first));
+        await settle(t);
+        await t.pump(const Duration(milliseconds: 200));
+        await t.tap(find.byKey(const ValueKey('hover-thread')), kind: PointerDeviceKind.mouse);
+        await settle(t);
+        await mouse.removePointer();
+      } else {
+        await t.longPress(find.byKey(const ValueKey('thread-line-r')));
+        await settle(t);
+        await tap(t, find.text(action));
+      }
+      if (action == 'Jump to parent') {
+        expect(find.byType(InboxThreadScreen), findsNothing);
+        expect(find.text('Meet here').hitTestable(), findsOneWidget);
+      } else {
+        final thread = t.widget<InboxThreadScreen>(find.byType(InboxThreadScreen));
+        expect(thread.root.id, 'r');
+        expect(thread.write, isTrue);
+        expect(find.text('At noon'), findsOneWidget);
+      }
+      expect(requests('send'), isEmpty);
+      await close(t);
+    });
+  }
+
+  testWidgets('Missing workspace messages first load their thread at the requested id', (t) async {
+    await directory(t);
+    final previous = helper.answer;
+    helper.answer = (r) => r['op'] == 'thread' ? {'messages': []} : previous(r);
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      InboxChatScreen(network: network, chatId: channel, showMessage: 'deleted', showRoot: 'r'),
+      state,
+    );
+    await settle(t);
+    final around = requests('thread').singleWhere((r) => r['around'] == 'deleted');
+    expect(around['target'], 'r');
+    expect(around['to'], channel);
+    expect(find.text('This message is unavailable.'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('Pressing the channel name opens that channel’s workspace menu', (t) async {
+    await directory(t);
+    await open(t);
+    await tap(t, find.text('#logistics').first);
+    expect(find.text('Change the topic'), findsOneWidget);
+    expect(find.text('Leave #logistics'), findsOneWidget);
+    await close(t);
+  });
+
+  test('Channel labels are links only for known channel entities in the rendered message', () {
+    const channel = Mention(0, 8, 'n:channel:F');
+    expect(Mention.checked([channel], '#finance', channelLinks: true), [channel]);
+    expect(Mention.listFromJson([channel.toJson()], '#finance'), isEmpty);
+    expect(Mention.checked(const [Mention(0, 8, 'n:U1')], '#finance', channelLinks: true), isEmpty);
+    expect(Mention.checked(const [Mention(0, 8, 'n:channel:')], '#finance', channelLinks: true), isEmpty);
+  });
 
   testWidgets('a dated reply and workspace buttons stay readable at the narrowest two-pane width', (t) async {
     await connect(t);

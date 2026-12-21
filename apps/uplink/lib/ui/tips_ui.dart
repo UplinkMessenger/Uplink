@@ -153,12 +153,26 @@ class _TipScreenState extends State<TipScreen> {
       _sending = true;
       _problem = null;
     });
+    // The sheet may close before the result arrives. Keep the original chat,
+    // sender and receipt store together for the whole operation.
+    final tip = widget;
+    final book = tip.book ?? TipBook.instance;
+    final spend = _v2;
+    final sender = spend.api.me;
+    final hash = tip.hashFor(id);
     try {
-      await _v2.tip(widget.to, n, id, widget.hashFor(id));
-      (widget.book ?? TipBook.instance).madeHere(StardustTipPaid(id: id, from: _v2.api.me, to: widget.to, n: n, m: widget.hashFor(id)));
+      final result = await spend.tip(tip.to, n, id, hash);
+      if (!result.done) {
+        if (mounted) {
+          toast(context, 'Still waiting for confirmation. Check your wallet before paying again.'.t);
+          Navigator.of(context).pop();
+        }
+        return;
+      }
+      book.madeHere(StardustTipPaid(id: id, from: sender, to: tip.to, n: n, m: hash));
       var written = false;
       try {
-        written = await widget.said(n, id);
+        written = await tip.said(n, id);
       } catch (_) {}
       HapticFeedback.lightImpact();
       if (!mounted) return;
@@ -274,9 +288,21 @@ class _TipScreenState extends State<TipScreen> {
 String _percent(int bps) => bps % 100 == 0 ? '${bps ~/ 100}' : (bps / 100).toStringAsFixed(bps % 10 == 0 ? 1 : 2);
 
 /// Who tipped a message what: a sheet of names and amounts, the most first. [nameOf] says a tipper's name.
-Future<void> showTippers(BuildContext context, {required List<StardustTipPaid> paid, required String Function(String id) nameOf}) {
+Future<void> showTippers(
+  BuildContext context, {
+  required List<TipSaid> said,
+  required String author,
+  required String Function(String id) hashOf,
+  required String Function(String id) nameOf,
+  bool Function(String, String)? same,
+}) {
   final by = <String, int>{};
-  for (final p in paid) {
+  final book = TipBook.instance;
+  for (final claim in said) {
+    // A receipt can be real but belong to another conversation. Apply the same
+    // author, sender and message checks as the badge before showing its value.
+    final p = book.paid(claim.id);
+    if (p == null || book.tally([claim], author: author, hashOf: hashOf, same: same).isEmpty) continue;
     by[p.from] = (by[p.from] ?? 0) + p.n;
   }
   final rows = by.entries.toList()..sort((a, b) => b.value.compareTo(a.value));

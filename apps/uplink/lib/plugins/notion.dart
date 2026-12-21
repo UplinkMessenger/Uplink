@@ -96,12 +96,24 @@ abstract final class NotionCircle {
   /// Forgets what was read (a test's; and a token changed).
   static void forget() => _readers.clear();
 
+  // A reply or a confirmation can arrive after another device changed the integration.
+  static bool _unchanged(Circle circle) {
+    final current = Circles.instance.bySeed(circle.seed);
+    return current != null &&
+        current.owner == circle.owner &&
+        tokenOf(current) == tokenOf(circle) &&
+        current.manifest.pluginOn(NotionPlugin.pluginId) == circle.manifest.pluginOn(NotionPlugin.pluginId);
+  }
+
   /// Keeps [token] for [c] and turns Notion on there, once Notion has taken it: the integration's name where it was
   /// kept. Throws a [NotionError] where Notion refuses it, and a [StateError] where this device may not change the
   /// circle.
-  static Future<String> keep(Circle c, String token) async {
+  static Future<String> keep(Circle c, String token, {bool Function()? stillEditing}) async {
     final t = token.trim();
     final name = await Notion(t, send: (method, url, headers, body) => send(method, url, headers, body)).check();
+    if (stillEditing?.call() == false || !_unchanged(c)) {
+      throw StateError('The Notion settings changed. Review them and try again.');
+    }
     if (!await Circles.instance.setPlugin(c, NotionPlugin.pluginId, on: true, choices: {'tok': t})) throw StateError('Your role in ${c.name} can\'t change its plugins.');
     forget();
     return name;
@@ -109,6 +121,7 @@ abstract final class NotionCircle {
 
   /// Takes the circle's token away and turns Notion off there.
   static Future<bool> remove(Circle c) async {
+    if (!_unchanged(c)) return false;
     final ok = await Circles.instance.setPlugin(c, NotionPlugin.pluginId, on: false, choices: {'tok': ''});
     if (ok) forget();
     return ok;

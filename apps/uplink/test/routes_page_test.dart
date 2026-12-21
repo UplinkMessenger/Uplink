@@ -5,14 +5,25 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
+import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/net/switchboard.dart';
+import 'package:ghost_messaging/ui/network.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/direct_world.dart';
+import 'support/settings_actions.dart';
 import 'support/space_call_harness.dart';
+
+class _Recent extends NetEvent {
+  _Recent(super.words, this.age) : super(via: 'hub');
+  final Duration age;
+  @override
+  DateTime get at => DateTime.now().subtract(age);
+}
 
 /// Settings › Routes as one short page: a summary with the routes' own
 /// switch, a row with a switch for each route, and rows to the rest, each opening its own page.
@@ -43,6 +54,28 @@ void main() {
       return null;
     });
   }
+
+  testWidgets('an idle route is off while Lately retains anonymous route history and event times', (tester) async {
+    mockNet();
+    final net = Net.instance;
+    final carrier = PlainCarrier('hub');
+    await tester.runAsync(() => net.start(AppState(), carriers: [carrier]));
+    try {
+      carrier.state.value = CarrierState.off;
+      net.recent.insertAll(0, [_Recent('Sent', const Duration(minutes: 8)), _Recent('Received', const Duration(hours: 4))]);
+      net.board!.seedUsed({'unknown-identity': RouteUse(sentBy: 'hub', sentAt: DateTime.now())});
+      expect(routeMarks().firstWhere((mark) => mark.id == 'hub').state, RouteMarkState.off);
+      await drawSettings(tester, const SettingsSectionScreen('network'));
+      expect(find.descendant(of: keyed('route-hub'), matching: find.text('Off')), findsOneWidget);
+      await press(tester, keyed('routes-lately'));
+      expect(find.textContaining('8 min ago'), findsOneWidget);
+      expect(find.textContaining('4 h ago'), findsOneWidget);
+      expect(find.text('unknown-'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => net.shutdown());
+    }
+  });
 
   testWidgets('a summary with its switch, a row and a switch for each route, all on one screen of a phone and of a Mac, and drawn mirrored right to left', (tester) async {
     final h = await SpaceHarness.load(tester);

@@ -941,21 +941,22 @@ List<Widget> _manageLooks(BuildContext context, SettingsModel m) {
 
 // --- Emoji ------------------------------------------------------------------------------------------------------------
 
-/// [set], its font asked for where sets are fetched only once wanted (a browser: [ensureEmojiFont]).
-EmojiSet _fetched(EmojiSet set) {
-  if (set.family != null) ensureEmojiFont(set.family!);
-  return set;
-}
-
 List<Widget> _emoji(BuildContext context, SettingsModel m) {
   final t = context.tokens;
   final app = m.app;
+  final selected = emojiSetInUse(app.emoji);
+  // A browser fetches the samples' fonts on demand. On devices with bundled
+  // fonts the loader does nothing. The system set has no font to request.
+  final sets = offeredEmojiSets;
+  for (final set in sets) {
+    if (set.family case final family?) unawaited(ensureEmojiFont(family));
+  }
   return [
     PaneSection(
       title: 'Emoji set',
       footer: const Tr('How emoji are drawn in this app. What the other person sees is drawn by their own phone.'),
       children: [
-        for (final set in offeredEmojiSets)
+        for (final set in sets)
           SettingRow(
             label: set.name,
             hint: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -971,8 +972,7 @@ List<Widget> _emoji(BuildContext context, SettingsModel m) {
                   ),
               ]),
             ]),
-            // In a browser each set is fetched as its row is first shown, and the one drawn where none was chosen is ticked.
-            control: Pick(checked: PlatformInfo.isWeb ? emojiFamilyOf(app.emoji) == _fetched(set).family : app.emoji == set.id, label: 'Use ${set.name} emoji', onPress: () => app.setEmoji(set.id)),
+            control: Pick(checked: selected.id == set.id, label: 'Use ${set.name} emoji', onPress: () => app.setEmoji(set.id)),
           ),
       ],
     ),

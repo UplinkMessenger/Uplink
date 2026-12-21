@@ -5,16 +5,13 @@
 library;
 
 import 'dart:async';
-import '../interaction_motion.dart';
-import '../../analytics/analytics.dart';
-import '../../platform_info.dart';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../me/me.dart';
@@ -27,11 +24,13 @@ import '../../voice/channels.dart';
 import '../../voice/hangout.dart' show HangoutRoom;
 import '../../voice/voice.dart';
 import '../common.dart';
+import '../interaction_motion.dart';
 import '../profile_card.dart';
 import '../dialup/bevel.dart';
 import '../shell.dart';
 import '../../sms.dart' show Sms;
 import 'blend_ui.dart' show JoinBlendSection;
+import 'circle_device.dart';
 import 'circle_face.dart';
 import 'circle_settings.dart';
 import 'circle_picture.dart';
@@ -480,7 +479,8 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
 
 /// A new space in [circle]: its kind as three cards, its name, and a heading (those the circle has offered to tap).
 class NewCircleSpaceScreen extends StatefulWidget implements UsagePage {
-  const NewCircleSpaceScreen({super.key, required this.circle, this.section});
+  const NewCircleSpaceScreen({super.key, required this.circle, this.section, this.device = const CircleDevice()});
+  final CircleDevice device;
   final Circle circle;
   final String? section;
 
@@ -502,7 +502,7 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
   bool _sms = false;
 
   /// Whether this device can text for a space: an Android phone, the phone's texting app being this one.
-  static bool get _canText => !kIsWeb && PlatformInfo.isAndroid;
+  bool get _canText => widget.device.canHostSms;
 
   @override
   void initState() {

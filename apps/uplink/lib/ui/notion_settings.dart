@@ -104,7 +104,8 @@ class _NotionTokenScreenState extends State<NotionTokenScreen> {
     String? why;
     String? name;
     try {
-      name = await NotionCircle.keep(c, token);
+      name = await NotionCircle.keep(c, token,
+          stillEditing: () => mounted && widget.seed == c.seed && ModalRoute.of(context)?.isCurrent == true);
     } on NotionError catch (e) {
       why = e.problem == NotionProblem.token ? 'Notion refused that token. Copy it again from the integration\'s page in Notion.' : e.words;
     } on StateError catch (e) {
@@ -146,6 +147,7 @@ class _NotionTokenScreenState extends State<NotionTokenScreen> {
                   key: const ValueKey('notion-token-field'),
                   controller: _token,
                   type: GlacierInputType.password,
+                  disabled: _busy,
                   placeholder: 'ntn_…'.t,
                   ariaLabel: 'Notion integration token',
                   autoCorrect: false,

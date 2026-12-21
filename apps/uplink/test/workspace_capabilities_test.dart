@@ -15,7 +15,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/workspace_access.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_tools.dart';
-import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show DiscordThreadDirectory, WorkspacePluginHost;
+import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show DiscordThreadDirectory, WorkspacePluginHost, workspaceMessageChoices;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, msg, settle;
 import 'support/plugin_modules.dart';
@@ -381,6 +381,61 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final outcome in ['allowed', 'declined', 'left']) {
+    testWidgets('pinning a workspace message reports the actual result ($outcome)', (tester) async {
+      final host = await hostForMessage(tester);
+      final message = n.messagesOf('T1-C').last;
+      final choices = workspaceMessageChoices(host.context, n, 'T1-C', message);
+      final pin = choices.singleWhere((c) => c.label == 'Pin to the channel');
+      if (outcome == 'declined') {
+        helper.answer = (r) {
+          if (r['op'] == 'pin') throw StateError('Pins disabled');
+          return null;
+        };
+      }
+      if (outcome == 'left') {
+        await tester.runAsync(() async {
+          helper.event({'ev': 'left', 'chat': 'T1-C'});
+          await settle();
+        });
+      }
+      pin.onPress();
+      await tester.runAsync(settle);
+      await tester.pumpAndSettle();
+      final sent = helper.asked.where((m) => m['op'] == 'pin');
+      if (outcome == 'left') {
+        expect(sent, isEmpty);
+        expect(find.text('Source unavailable.'), findsOneWidget);
+      } else {
+        expect(sent.single['target'], message.id);
+        expect(sent.single['to'], 'T1-C');
+        expect(find.text(outcome == 'declined' ? 'Pins disabled' : 'Pinned'), findsOneWidget);
+      }
+      if (outcome != 'allowed') expect(find.text('Pinned'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('legacy phone actions cannot alter a workspace or send without its composer', (tester) async {
+    final host = await hostForMessage(tester);
+    final before = n.messagesOf('T1-C').map((message) => message.id).toList();
+    final requests = helper.asked.length;
+    host.open(123);
+    await tester.pumpAndSettle();
+    expect(find.text('Select a workspace source to open it.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    host.write('draft only');
+    await host.markRead(123);
+    host.move(123, 'later');
+    await host.deleteThread(123);
+    await host.reload();
+    await tester.pumpAndSettle();
+    expect(find.text('Open the channel composer to prepare a draft.'), findsOneWidget);
+    expect(n.messagesOf('T1-C').map((message) => message.id), before);
+    expect(helper.asked.skip(requests), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('disabled workspace tools cannot continue copying or presenting pages', (tester) async {
     final host = await hostForMessage(tester);
     final copied = <String>[];
@@ -389,7 +444,7 @@ void main() {
       return null;
     });
     host.copy('selected', say: 'Copied');
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(copied, ['selected']);
     expect(find.text('Copied'), findsOneWidget);
     host.prefs.setFlag('sample', true);

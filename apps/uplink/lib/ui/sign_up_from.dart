@@ -50,7 +50,7 @@ class SignUpProfile {
   /// The picture as a profile keeps it (Me.setPicture), or null.
   final ProfilePicture? picture;
 
-  bool get isEmpty => name.isEmpty && username.isEmpty && status.isEmpty && picture == null;
+  bool get isEmpty => name.isEmpty && username.isEmpty && status.isEmpty && bio.isEmpty && picture == null;
 }
 
 /// [handle] as an Uplink username: lower case, letters, numbers, dots and underscores; '' where it can't be made one.
@@ -63,7 +63,17 @@ String usernameFrom(String handle) {
 /// [status] cut to what a profile's status holds (Me.statusMost).
 String statusFrom(String status) {
   final s = status.replaceAll(RegExp(r'\s+'), ' ').trim();
-  return s.length <= Me.statusMost ? s : '${s.substring(0, Me.statusMost - 1).trimRight()}…';
+  if (s.runes.length <= Me.statusMost) return s;
+  // Me counts code points. Leave room for the ellipsis without splitting an
+  // emoji, a combining mark or a joined sequence at the cutoff.
+  final prefix = StringBuffer();
+  var used = 0;
+  for (final character in s.characters) {
+    used += character.runes.length;
+    if (used >= Me.statusMost) break;
+    prefix.write(character);
+  }
+  return '${prefix.toString().trimRight()}…';
 }
 
 /// For a test: what brings a picture's bytes down from an address.
@@ -156,7 +166,9 @@ Future<SignUpProfile?> signUpFrom(BuildContext context, String source) async {
       InboxProfile? p;
       for (var i = 0; i < 4 && (p == null || p.name.isEmpty); i++) {
         if (i > 0) await Future<void>.delayed(const Duration(seconds: 2));
-        p = await n.ownProfile().catchError((_) => null);
+        if (!context.mounted || n.state != InboxState.ready) return null;
+        // A later failed read must not discard a username or bio already received.
+        p = await n.ownProfile().catchError((_) => null) ?? p;
       }
       if (p == null) return SignUpProfile(from: n.name);
       return signUpFromInbox(n.name, p);

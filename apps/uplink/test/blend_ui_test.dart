@@ -241,6 +241,55 @@ void main() {
       expect(blends.hostOf(w.seed)!.host.waiting, hasLength(blendCirclesMax - 1));
     });
 
+
+    testWidgets('a revoked host cannot reserve a place through an open invitation drawer', (tester) async {
+      final w = await twoCircles(tester);
+      await invites(tester, w.circles, w.owls, w.seed);
+      w.circles.signerOverride = KeysSigner(NetKeys.generate());
+      await press(tester, key('invite-circle-qr'));
+      expect(find.textContaining("Couldn't make an invite"), findsOneWidget);
+      expect(w.circles.blends.hostOf(w.seed)!.host.waiting, isEmpty);
+      expect(key('invite-circle-qr-code'), findsNothing);
+    });
+
+    testWidgets('a revoked host cannot recall a pending invitation using a stale menu', (tester) async {
+      final w = await twoCircles(tester);
+      final blends = w.circles.blends;
+      await invites(tester, w.circles, w.owls, w.seed);
+      await press(tester, key('invite-circle-qr'));
+      final id = blends.hostOf(w.seed)!.host.waiting.single.id;
+      await press(tester, key('invite-circle-waiting-$id'));
+      w.circles.signerOverride = KeysSigner(NetKeys.generate());
+      await press(tester, find.text('Call it back'));
+      expect(find.textContaining("Couldn't change the blend"), findsOneWidget);
+      expect(blends.hostOf(w.seed)!.host.waiting.single.id, id);
+    });
+
+    for (final allowed in [true, false]) {
+      testWidgets('the offer drawer only opens a newly added blend with current rights, allowed=$allowed', (tester) async {
+        final w = await twoCircles(tester);
+        final blends = w.circles.blends;
+        final invite = (await tester.runAsync(() => blends.invite(w.owls, w.seed)))!;
+        final offer = blends.offer(invite.link, from: 'Maya')!;
+        await page(tester, const Text('My circles'), size: const Size(460, 1190));
+        showBlendOffer(tester.element(find.text('My circles')), offer, circles: w.circles);
+        await work(tester);
+        if (!allowed) w.circles.signerOverride = KeysSigner(NetKeys.generate());
+        await press(tester, key('blend-offer-circle-${w.comets.seed}'));
+        final joined = w.circles.bySeed(w.comets.seed)!.space(w.seed);
+        if (allowed) {
+          expect(joined?.blendGuest?.hostName, 'Night Owls');
+          expect(blends.offers, isEmpty);
+          expect(find.text('Lounge'), findsWidgets);
+        } else {
+          expect(joined, isNull);
+          expect(blends.offers, isNotEmpty);
+          expect(find.textContaining("Couldn't add the blend"), findsOneWidget);
+        }
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
     testWidgets('an off-relay invitation explains where it belongs and offers no destination', (tester) async {
       final w = await twoCircles(tester);
       final inv = (await tester.runAsync(() => w.circles.blends.invite(w.owls, w.seed)))!;
