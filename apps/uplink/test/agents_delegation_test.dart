@@ -10,11 +10,14 @@ import 'package:ghost_messaging/api/methods.dart';
 import 'package:ghost_messaging/api/server.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/forward_secrecy.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/ui/agents_pane.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
 import 'package:ghost_messaging/ui/circles/circle_view.dart';
+import 'package:ghost_messaging/ui/common/agent_badge.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -625,6 +628,53 @@ void main() {
   });
 
   group('Explicit agent UI & space mode indicators', () {
+    testWidgets('new agent form exposes scope and expiration before creation', (tester) async {
+      final app = AppState();
+      await pumpScreen(tester, await loadSheet(tester), NewAgentScreen(app: app), app);
+      expect(find.byKey(const ValueKey('new-agent-name')), findsOneWidget);
+      expect(find.byKey(const ValueKey('new-agent-circle')), findsOneWidget);
+      expect(find.byKey(const ValueKey('new-agent-ttl')), findsOneWidget);
+      expect(find.text('All circles'), findsOneWidget);
+      expect(find.text('Never (until revoked)'), findsOneWidget);
+    });
+
+    testWidgets('agent details list only authorized spaces and disable copy actions on revocation', (tester) async {
+      final sheet = await loadSheet(tester);
+      final owner = NetKeys.generate();
+      final setup = (await tester.runAsync(() => _makeCircle(ownerKeys: owner)))!;
+      final previous = AgentsManager.instance;
+      final mgr = AgentsManager.forTest(circles: setup.circles, roomLookup: (_) => null);
+      AgentsManager.instance = mgr;
+      addTearDown(() => AgentsManager.instance = previous);
+      final agent = (await tester.runAsync(() => mgr.create(name: 'Build Bot', signer: KeysSigner(owner), principalName: 'Marco')))!;
+      final app = AppState();
+      await pumpScreen(tester, sheet, AgentDetailScreen(agentId: agent.id, app: app), app, size: const Size(440, 1200));
+      SettingRow action(String key) => tester.widget<SettingRow>(find.byKey(ValueKey(key)));
+      Finder spaceRow(CircleSpace space) => find.byWidgetPredicate((widget) => widget is SettingRow && widget.label == '# ${space.name}');
+      expect(action('agent-copy-token').onPress, isNotNull);
+      expect(action('agent-copy-mcp').onPress, isNotNull);
+      expect(spaceRow(setup.mixed), findsOneWidget);
+      expect(spaceRow(setup.agents), findsOneWidget);
+      expect(spaceRow(setup.human), findsNothing);
+      expect(await tester.runAsync(() => mgr.revoke(agent.id)), isTrue);
+      await tester.pump();
+      expect(action('agent-copy-token').onPress, isNull);
+      expect(action('agent-copy-mcp').onPress, isNull);
+      expect(spaceRow(setup.mixed), findsNothing);
+      expect(find.byKey(const ValueKey('agent-remove')), findsOneWidget);
+    });
+
+    testWidgets('space mode pills label restricted spaces and omit the default mixed label', (tester) async {
+      await pumpScreen(tester, await loadSheet(tester), const Column(children: [
+        SpaceAgentModePill(mode: SpaceAgentMode.human),
+        SpaceAgentModePill(mode: SpaceAgentMode.agents, compact: true),
+        SpaceAgentModePill(mode: SpaceAgentMode.mixed),
+      ]), AppState());
+      expect(find.text('Human only'), findsOneWidget);
+      expect(find.text('Agents only'), findsOneWidget);
+      expect(find.text('Mixed'), findsNothing);
+    });
+
     testWidgets('renders explicit agent badge + on behalf of label and agents-only composer banner', (tester) async {
       final sheet = await loadSheet(tester);
       final owner = NetKeys.generate();
