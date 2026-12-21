@@ -114,11 +114,12 @@ const RELAY_APPS = '/uplink-relay-mac.dmg /uplink-relay-server-macos-arm64.zip /
 // each kept under its own SHA-256 with its licence and where its source is beside it.
 const MAC_THIN = '/ghost-messaging-mac-arm64.zip /ghost-messaging-mac-arm64.dmg /ghost-messaging-mac-x64.zip /ghost-messaging-mac-x64.dmg';
 const HELPERS = '/helpers/*';
+const CHUNKS = '/chunks/*';
 // Uplink Admin for every computer (tool/release/release-admin.mjs --publish), linked from /docs/uplink-admin/#download. Kept with
 // the release's files and linked into each copy of the site, as the newsletter's count is, so no block names them.
 const ADMIN_APPS = ['uplink-admin-mac.dmg', 'uplink-admin-setup.exe', 'uplink-admin-linux.deb', 'uplink-admin-linux-x64.tar.gz', 'admin-apps.json'];
 // The release's own files, as every block that serves them names them.
-const RELEASED = `/${APK} /apk.json /${MAC_ZIP} /${MAC_DMG} ${MAC_THIN} ${HELPERS} /mac.json /ghost-messaging-setup.exe /windows.json /ghost-messaging-linux.deb /ghost-messaging-linux-x64.tar.gz /linux.json ${RELAY_APPS}`;
+const RELEASED = `/${APK} /apk.json /${MAC_ZIP} /${MAC_DMG} ${MAC_THIN} ${HELPERS} ${CHUNKS} /mac.json /ghost-messaging-setup.exe /windows.json /ghost-messaging-linux.deb /ghost-messaging-linux-x64.tar.gz /linux.json ${RELAY_APPS}`;
 // The downloads by Uplink's name (GMFB-121, tintin: "for windows it downloads ghost-messaging-setup.exe should be renamed
 // to uplink setup"; Matt, 2026-12-03: "All downloads"): each the same file as its old name, which the release scripts
 // still write and installed copies still update from. A browser names a download after its address, so these are what

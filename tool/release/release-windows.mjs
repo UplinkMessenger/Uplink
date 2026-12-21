@@ -31,6 +31,7 @@ import { verifyReleaseSource } from '../lib/release_source.mjs';
 import { requireNotes } from '../lib/notes.mjs';
 import { GLYPH, RUNS_IN, UPLINK, finished, runnerFor, signingLacks, started } from '../lib/runners.mjs';
 import { WINDOWS, updateSigner } from '../lib/update_sign.mjs';
+import { remoteInstallChunkMaps, writeChunkMap } from '../lib/update_chunks.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 // The site's address since 2026-11-15 (tool/release/deploy-site.mjs); /opt/ghost-sms-* keep their names on the box.
@@ -136,12 +137,13 @@ const found = (function find(dir) {
 })(OUT);
 if (!found) fail(`No ${EXE} in run ${run}'s artifacts.`);
 const bytes = readFileSync(found);
+const exeChunks = writeChunkMap(found, OUT);
 // The least version let on (tool/require-version.mjs) is kept from the live description to this one.
 const minVersion = (await liveRelease())?.minVersion;
-const info = { version: versionName, versionCode: Number(versionCode), sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, url: EXE, build: new Date().toISOString(), run: Number(run), ...(minVersion ? { minVersion } : {}) };
+const info = { version: versionName, versionCode: Number(versionCode), sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, url: EXE, chunks: exeChunks.feed, build: new Date().toISOString(), run: Number(run), ...(minVersion ? { minVersion } : {}) };
 info.sig = signer.sign(WINDOWS, info);
 writeFileSync(join(OUT, FEED), JSON.stringify(info, null, 2) + '\n');
-say(`ok ${EXE}: ${(info.bytes / 1e6).toFixed(1)} MB, sha256 ${info.sha256.slice(0, 16)}…`);
+say(`ok ${EXE}: ${(info.bytes / 1e6).toFixed(1)} MB (${(exeChunks.bytes / 1024).toFixed(1)} KB chunk map), sha256 ${info.sha256.slice(0, 16)}…`);
 
 // The box and its login: tool/lib/box.mjs, from ~/.config/uplink/release.env.
 const { BOX_ENV_KEYS, boxSshOptions, openBox } = await import('../lib/box.mjs');
@@ -150,18 +152,20 @@ const box = openBox(loadEnv(BOX_ENV_KEYS), boxSshOptions({ connectTimeout: 20 })
 say('> Logging in to the box');
 box.logIn();
 const STAGE = '/tmp/ghost-messaging-windows-stage';
-box.ssh(`rm -rf ${STAGE} && mkdir -p ${STAGE}`);
+box.ssh(`rm -rf ${STAGE} && mkdir -p ${STAGE}/chunks`);
 say(`> Uploading (${(info.bytes / 1e6).toFixed(1)} MB)`);
 box.rsync(['--progress'], found, `${STAGE}/${EXE}`);
+box.rsync([], exeChunks.path, `${STAGE}/chunks/${exeChunks.fileName}`);
 box.rsync([], join(OUT, FEED), `${STAGE}/${FEED}`);
 say('> Publishing');
-// The installer first, whole, by rename; windows.json last. The live two are kept outside the web root first.
+// The installer and chunk map first, whole, by rename; windows.json last. The live two are kept outside the web root first.
 box.ssh(`set -e
 SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
 [ "$(sha256sum ${STAGE}/${EXE} | cut -d' ' -f1)" = "${info.sha256}" ] || { echo "x the installer arrived changed"; exit 1; }
 stamp=$(date -u +%Y%m%d%H%M%S)
 $SUDO mkdir -p ${RELEASE} ${BACKUPS}
 if [ -f ${RELEASE}/${FEED} ]; then $SUDO mkdir -p ${BACKUPS}/windows-before-$stamp && $SUDO cp -p ${RELEASE}/${FEED} ${RELEASE}/${EXE} ${BACKUPS}/windows-before-$stamp/; fi
+${remoteInstallChunkMaps([exeChunks], STAGE, RELEASE)}
 $SUDO install -m 644 -o root -g root ${STAGE}/${EXE} ${RELEASE}/.${EXE}.new
 $SUDO mv -f ${RELEASE}/.${EXE}.new ${RELEASE}/${EXE}
 $SUDO install -m 644 -o root -g root ${STAGE}/${FEED} ${RELEASE}/.${FEED}.new

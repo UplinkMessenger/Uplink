@@ -42,6 +42,7 @@ import { verifyReleaseSource } from '../lib/release_source.mjs';
 import { requireNotes } from '../lib/notes.mjs';
 import { androidHelpers, helpersDefine } from '../lib/android_helpers.mjs';
 import { requireGuards } from '../lib/guards.mjs';
+import { remoteInstallChunkMaps, writeChunkMap } from '../lib/update_chunks.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 // The site's address since 2026-11-15 (tool/release/deploy-site.mjs); /opt/ghost-sms-* keep their names on the box.
@@ -259,18 +260,20 @@ copyFileSync(built, join(out, APK));
 const contents = capture('unzip', ['-Z1', built]).split('\n');
 for (const h of helpers) if (contents.some((f) => f.endsWith('/' + h.file))) fail(`The APK carries ${h.name}'s helper, which it is to fetch.`);
 const bytes = readFileSync(join(out, APK));
+const apkChunks = writeChunkMap(join(out, APK), out);
 const info = {
   version: versionName,
   versionCode,
   sha256: createHash('sha256').update(bytes).digest('hex'),
   bytes: bytes.length,
   url: APK,
+  chunks: apkChunks.feed,
   build: new Date().toISOString().replace(/\D/g, '').slice(0, 14),
   // The least version let on (tool/require-version.mjs) is kept from the live description to this one.
   ...(live?.minVersion ? { minVersion: live.minVersion } : {}),
 };
 writeFileSync(join(out, 'apk.json'), `${JSON.stringify(info, null, 2)}\n`);
-say(`ok Uplink ${info.version} (code ${info.versionCode}), ${(info.bytes / 1e6).toFixed(1)} MB, in build/release`);
+say(`ok Uplink ${info.version} (code ${info.versionCode}), ${(info.bytes / 1e6).toFixed(1)} MB (${(apkChunks.bytes / 1024).toFixed(1)} KB chunk map), in build/release`);
 if (!deploy) process.exit(0);
 
 // --- publishing, to the box -------------------------------------------------------------------------------------
@@ -288,14 +291,15 @@ const box = openBox(env, boxSshOptions({ connectTimeout: 20 }));
 say('> Logging in to the box');
 box.logIn();
 const STAGE = '/tmp/ghost-messaging-stage';
-box.ssh(`rm -rf ${STAGE} && mkdir -p ${STAGE}`);
+box.ssh(`rm -rf ${STAGE} && mkdir -p ${STAGE}/chunks`);
 say(`> Uploading (${(info.bytes / 1e6).toFixed(1)} MB)`);
 // The helpers first: no copy is told of an app whose helpers are not there yet. One published before is the same file.
 for (const h of helpers) box.rsync(['--progress'], h.path, `${STAGE}/${h.file}`);
 box.rsync(['--progress'], join(out, APK), `${STAGE}/${APK}`);
+box.rsync([], apkChunks.path, `${STAGE}/chunks/${apkChunks.fileName}`);
 box.rsync([], join(out, 'apk.json'), `${STAGE}/apk.json`);
 say('> Publishing');
-// The APK first, whole, by rename; apk.json last, so no installed copy is told of an APK still arriving. The live
+// The APK and chunk map first, whole, by rename; apk.json last, so no installed copy is told of an APK still arriving. The live
 // files are kept outside the web root first, but not its folders: helpers/ (tool/release/release-helpers.mjs) is only added to.
 box.ssh(`set -e
 SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
@@ -306,6 +310,7 @@ if [ -f ${RELEASE}/apk.json ]; then $SUDO mkdir -p ${BACKUPS}/before-$stamp && $
 ${helpers.map((h) => `[ "$(sha256sum ${STAGE}/${h.file} | cut -d' ' -f1)" = "${h.sha256}" ] || { echo "x ${h.file} arrived changed"; exit 1; }
 $SUDO mkdir -p ${RELEASE}/helpers/${h.name}/${h.sha256}
 [ -f ${RELEASE}/helpers/${h.name}/${h.sha256}/${h.file} ] || { $SUDO install -m 644 -o root -g root ${STAGE}/${h.file} ${RELEASE}/helpers/${h.name}/${h.sha256}/.new && $SUDO mv -f ${RELEASE}/helpers/${h.name}/${h.sha256}/.new ${RELEASE}/helpers/${h.name}/${h.sha256}/${h.file}; }`).join('\n')}
+${remoteInstallChunkMaps([apkChunks], STAGE, RELEASE)}
 $SUDO install -m 644 -o root -g root ${STAGE}/${APK} ${RELEASE}/.${APK}.new
 $SUDO mv -f ${RELEASE}/.${APK}.new ${RELEASE}/${APK}
 $SUDO install -m 644 -o root -g root ${STAGE}/apk.json ${RELEASE}/.apk.json.new
