@@ -24,6 +24,14 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.16', '2026-12-21', [
+    'Paste a GitHub link to add the plugin and preview repositories, issues, pull requests and commits. Connect multiple GitHub accounts for private previews.',
+    'On your phone, tap the grid beside search or swipe left across the empty search bar to open your TL;DR dashboard.',
+    'Start typing your next message as soon as you tap Send. Drafts and attachments stay with the right chat when you switch conversations.',
+    'Marking a Slack workspace as read now clears unread channels. Outgoing messages stay in place as they send.',
+    'Expand Markdown, text and code files in chat or download a copy.',
+    'Android and desktop updates work even when the download server sends the whole file instead of the requested part.',
+  ]),
   ReleaseNotes('0.15.15', '2026-12-21', [
     'Choose from nine new widgets in the TL;DR dashboard editor. Your current layout stays the same.',
     'See where linked conversations move between apps, find links shared across chats and compare when topics come up.',
