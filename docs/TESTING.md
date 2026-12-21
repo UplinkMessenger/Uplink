@@ -119,7 +119,7 @@ for service in teams googlechat; do
   dart compile exe "tool/adapters/$service.dart" -o "build/adapters/$service-sidecar"
 done
 export CARGO_TARGET_DIR="$PWD/build/p2p-target"
-cargo build --locked --manifest-path native/p2p/Cargo.toml
+cargo build --locked --manifest-path ../../native/p2p/Cargo.toml
 export GHOST_P2P_LIB="$CARGO_TARGET_DIR/debug/libghost_p2p.dylib"
 export STREAM_FFMPEG="$PWD/build/qa/stream-check.mkv"
 export QWEN_GGUF
@@ -130,7 +130,7 @@ The final command reaches the public helper host and requests a synthetic, unpai
 Leave the QR code unscanned. The test creates isolated data directories and does not need personal sign-in
 credentials. The raw test results and coverage are in `build/qa/optional-native.jsonl` and
 `build/qa/optional-native.info`. Override their directory with `UPLINK_QA_OUT`.
-For a full run with the same dependencies, export `GHOST_GMSIDECAR_LIVE="$PWD/build/gmsidecar/mac/gmsidecar"`
+For a full run with the same dependencies, export `GHOST_GMSIDECAR_LIVE="$PWD/../../build/gmsidecar/mac/gmsidecar"`
 along with `UPLINK_HELPERS_LIVE=1` and `GHOST_MLKEM_BENCH=1`. Pass `--dart-define=CHECK_ADAPTER_BINARIES=true` to Flutter.
 
 ## Release performance
