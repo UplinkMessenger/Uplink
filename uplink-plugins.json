@@ -1,0 +1,19 @@
+{
+  "repo": "uplink-plugins",
+  "run": "50660802821",
+  "sha": "39737c425347df46d820d4a23f8abd876f25247b",
+  "ended": "2026-12-20T18:06:19.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "Validate every portable example with the SDK",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

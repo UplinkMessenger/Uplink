@@ -1,0 +1,31 @@
+{
+  "repo": "uplink-icons",
+  "run": "50660994726",
+  "sha": "2768ce8b0ea441ffce5f36b759093514c86c82b5",
+  "ended": "2026-12-20T18:08:38.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "flutter pub get",
+          "state": "passed"
+        },
+        {
+          "name": "flutter analyze",
+          "state": "passed"
+        },
+        {
+          "name": "flutter test --no-pub --coverage",
+          "state": "passed"
+        },
+        {
+          "name": "Save Flutter line coverage",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

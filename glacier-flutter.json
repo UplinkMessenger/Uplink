@@ -1,0 +1,31 @@
+{
+  "repo": "glacier-flutter",
+  "run": "50660984543",
+  "sha": "d3e215c2a8c22abdb38e44110ff0e1130cd21c33",
+  "ended": "2026-12-20T18:08:33.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "flutter pub get",
+          "state": "passed"
+        },
+        {
+          "name": "flutter analyze --no-fatal-infos",
+          "state": "passed"
+        },
+        {
+          "name": "flutter test --no-pub --coverage",
+          "state": "passed"
+        },
+        {
+          "name": "Save Flutter line coverage",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

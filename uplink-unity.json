@@ -1,0 +1,19 @@
+{
+  "repo": "uplink-unity",
+  "run": "50660795358",
+  "sha": "9d8f7e431fd9521111ef45ea3fa28a6a4f87fc57",
+  "ended": "2026-12-20T18:06:12.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "Test identity lifecycle and migration against the runtime source",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

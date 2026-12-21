@@ -1,0 +1,31 @@
+{
+  "repo": "uplink-routes",
+  "run": "50660997340",
+  "sha": "54ee84032412f0ea0fb556dd0b117a61c3acec1a",
+  "ended": "2026-12-20T18:10:05.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "flutter pub get",
+          "state": "passed"
+        },
+        {
+          "name": "flutter analyze",
+          "state": "passed"
+        },
+        {
+          "name": "flutter test --no-pub --coverage -j 1",
+          "state": "passed"
+        },
+        {
+          "name": "Save Flutter line coverage",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

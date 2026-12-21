@@ -1,0 +1,35 @@
+{
+  "repo": "uplink-voice",
+  "run": "50661000117",
+  "sha": "83b086e0e3f2efabaa4202547a5ed353ab536390",
+  "ended": "2026-12-20T18:10:53.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "flutter pub get",
+          "state": "passed"
+        },
+        {
+          "name": "flutter analyze",
+          "state": "passed"
+        },
+        {
+          "name": "Require recording fixtures and system codecs",
+          "state": "passed"
+        },
+        {
+          "name": "flutter test --no-pub --coverage",
+          "state": "passed"
+        },
+        {
+          "name": "Save Flutter line coverage",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

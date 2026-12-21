@@ -1,0 +1,271 @@
+{
+  "repo": "uplink-bridges",
+  "run": "50660977115",
+  "sha": "69d1484b004e9f41718311f50800f1823301bf24",
+  "ended": "2026-12-20T18:08:53.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "helper (discord)",
+      "cases": [
+        {
+          "name": "go mod verify",
+          "state": "passed"
+        },
+        {
+          "name": "go build -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go vet -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags \"$TAGS\" ./...",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "helper (gmessages)",
+      "cases": [
+        {
+          "name": "go mod verify",
+          "state": "passed"
+        },
+        {
+          "name": "go build -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go vet -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags \"$TAGS\" ./...",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "helper (instagram)",
+      "cases": [
+        {
+          "name": "go mod verify",
+          "state": "passed"
+        },
+        {
+          "name": "go build -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go vet -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags \"$TAGS\" ./...",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "helper (linkedin)",
+      "cases": [
+        {
+          "name": "go mod verify",
+          "state": "passed"
+        },
+        {
+          "name": "go build -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go vet -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags \"$TAGS\" ./...",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "helper (matrix)",
+      "cases": [
+        {
+          "name": "go mod verify",
+          "state": "passed"
+        },
+        {
+          "name": "go build -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go vet -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags \"$TAGS\" ./...",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "helper (messenger)",
+      "cases": [
+        {
+          "name": "go mod verify",
+          "state": "passed"
+        },
+        {
+          "name": "go build -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go vet -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags \"$TAGS\" ./...",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "helper (slack)",
+      "cases": [
+        {
+          "name": "go mod verify",
+          "state": "passed"
+        },
+        {
+          "name": "go build -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go vet -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags \"$TAGS\" ./...",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "helper (twitter)",
+      "cases": [
+        {
+          "name": "go mod verify",
+          "state": "passed"
+        },
+        {
+          "name": "go build -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go vet -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags \"$TAGS\" ./...",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "helper (whatsapp)",
+      "cases": [
+        {
+          "name": "go mod verify",
+          "state": "passed"
+        },
+        {
+          "name": "go build -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go vet -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags \"$TAGS\" ./...",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "shared",
+      "cases": [
+        {
+          "name": "sh tool/same.sh",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "signal",
+      "cases": [
+        {
+          "name": "go mod verify",
+          "state": "passed"
+        },
+        {
+          "name": "go vet ./...",
+          "state": "passed"
+        },
+        {
+          "name": "go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

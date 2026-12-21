@@ -1,0 +1,27 @@
+{
+  "repo": "uplink-docs",
+  "run": "50661054850",
+  "sha": "d7490e3f7236fc1f1cc442ca275bd725c7018deb",
+  "ended": "2026-12-20T18:09:55.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "Render and verify the documentation and both book readers",
+          "state": "passed"
+        },
+        {
+          "name": "Populate the package cache used by the offline Dart example builder",
+          "state": "passed"
+        },
+        {
+          "name": "Compile the published TypeScript, Rust, Go and Dart examples",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

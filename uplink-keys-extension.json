@@ -1,0 +1,39 @@
+{
+  "repo": "uplink-keys-extension",
+  "run": "50660981273",
+  "sha": "0f6594777289993c869f0d41b68f2e3b6b53d7c4",
+  "ended": "2026-12-20T18:07:50.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "check",
+      "cases": [
+        {
+          "name": "npm ci --ignore-scripts",
+          "state": "passed"
+        },
+        {
+          "name": "npm run test",
+          "state": "passed"
+        },
+        {
+          "name": "npm run typecheck",
+          "state": "passed"
+        },
+        {
+          "name": "npm run build",
+          "state": "passed"
+        },
+        {
+          "name": "npm audit --omit=dev",
+          "state": "passed"
+        },
+        {
+          "name": "The zip and its hash",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

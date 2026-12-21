@@ -1,0 +1,31 @@
+{
+  "repo": "uplink-plugin-kit",
+  "run": "50660997041",
+  "sha": "7f1ac5fabfbea595763e3ae23606240a6ff79828",
+  "ended": "2026-12-20T18:08:17.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "dart pub get",
+          "state": "passed"
+        },
+        {
+          "name": "dart analyze",
+          "state": "passed"
+        },
+        {
+          "name": "dart test --file-reporter=json:results.jsonl",
+          "state": "passed"
+        },
+        {
+          "name": "Save test events",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

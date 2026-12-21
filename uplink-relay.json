@@ -1,0 +1,35 @@
+{
+  "repo": "uplink-relay",
+  "run": "50660993002",
+  "sha": "4090a652e6e5d5900cc91f8e98302ee824f48f4b",
+  "ended": "2026-12-20T18:11:53.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "Include the app's marketplace parity fixtures",
+          "state": "passed"
+        },
+        {
+          "name": "dart pub get",
+          "state": "passed"
+        },
+        {
+          "name": "dart analyze lib bin test",
+          "state": "passed"
+        },
+        {
+          "name": "dart test -j 2 --timeout 4x",
+          "state": "passed"
+        },
+        {
+          "name": "Exercise local-date boundaries outside UTC",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

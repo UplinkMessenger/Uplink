@@ -1,0 +1,53 @@
+{
+  "repo": "uplink-p2p",
+  "run": "50661004047",
+  "sha": "c538afd63aa421a4ea6e94eaad4fd91ef8e30e40",
+  "ended": "2026-12-20T18:21:56.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test (ubuntu-22.04)",
+      "cases": [
+        {
+          "name": "The vectors, where the tests look for them",
+          "state": "passed"
+        },
+        {
+          "name": "Rust, as rust-toolchain.toml names it",
+          "state": "passed"
+        },
+        {
+          "name": "The core's tests",
+          "state": "passed"
+        },
+        {
+          "name": "Verify the release library builds",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "test (windows-latest)",
+      "cases": [
+        {
+          "name": "The vectors, where the tests look for them",
+          "state": "passed"
+        },
+        {
+          "name": "Rust, as rust-toolchain.toml names it",
+          "state": "passed"
+        },
+        {
+          "name": "The core's tests",
+          "state": "passed"
+        },
+        {
+          "name": "Verify the release library builds",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

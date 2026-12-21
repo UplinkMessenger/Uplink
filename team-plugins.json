@@ -1,0 +1,27 @@
+{
+  "repo": "team-plugins",
+  "run": "50660987927",
+  "sha": "592ed66e5b134a1bc320afc3c0a3d17b7e29e49f",
+  "ended": "2026-12-20T18:08:03.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "packages",
+      "cases": [
+        {
+          "name": "dart pub get --enforce-lockfile",
+          "state": "passed"
+        },
+        {
+          "name": "dart analyze --fatal-infos",
+          "state": "passed"
+        },
+        {
+          "name": "Validate all published manifests against their source",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

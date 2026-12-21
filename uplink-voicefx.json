@@ -1,0 +1,27 @@
+{
+  "repo": "uplink-voicefx",
+  "run": "50661003838",
+  "sha": "494ac464b31b1cc934a0619f3bd9ea216b298337",
+  "ended": "2026-12-20T18:08:27.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "sh test/run.sh",
+          "state": "passed"
+        },
+        {
+          "name": "sh test/run_pack.sh",
+          "state": "passed"
+        },
+        {
+          "name": "Check the Swift package integration",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}
