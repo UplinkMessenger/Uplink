@@ -69,7 +69,7 @@ export function pageWithHub(html, hub) {
 
 /** The policy of the app's build, as the page in web/ (under [root]) says it with satellite.im's hub. */
 export function appPolicy(root) {
-  const policy = policyOf(readFileSync(`${root}/web/index.html`, 'utf8'));
+  const policy = policyOf(readFileSync(`${root}/apps/uplink/web/index.html`, 'utf8'));
   if (policy == null) throw new Error('web/index.html has no Content-Security-Policy.');
   return withHub(policy, APP_HUB);
 }

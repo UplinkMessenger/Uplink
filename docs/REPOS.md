@@ -1,13 +1,13 @@
 # Uplink source layout
 
-This checkout includes the source for local dependencies. Run `flutter pub get` at the root.
-The native entry point is [lib/main.dart](../lib/main.dart). The [browser entry point](../lib/web/main.dart)
-uses the same Flutter package and the host page in [web](../web/).
+This checkout includes the source for local dependencies. Run **make bootstrap** at the root, then **make run**. Use **make run ARGS="-d macos"** to select a device.
+The native entry point is [lib/main.dart](../apps/uplink/lib/main.dart). The [browser entry point](../apps/uplink/lib/web/main.dart)
+uses the same Flutter package and the host page in [web](../apps/uplink/web/).
 
 | Location | Purpose |
 | --- | --- |
-| [lib](../lib/) | Application logic, screens in `ui/` and shared controls in `kit/` |
-| [assets](../assets/) and [shaders](../shaders/) | Runtime files declared in [pubspec.yaml](../pubspec.yaml) |
+| [lib](../apps/uplink/lib/) | Application logic, screens in `ui/` and shared controls in `kit/` |
+| [assets](../apps/uplink/assets/) and [shaders](../apps/uplink/shaders/) | Runtime files declared in [pubspec.yaml](../apps/uplink/pubspec.yaml) |
 | [packages](../packages/) | Local Dart packages including Glacier, icons, notes, crypto, routing, plugin APIs and voice |
 | [native](../native/) and [sidecar](../sidecar/) | Native libraries and network helpers, built by the scripts in [tool](../tool/) |
 | [relay](../relay/) | Dart relay server, also used when hosting inside the app |
@@ -16,17 +16,17 @@ uses the same Flutter package and the host page in [web](../web/).
 | [contracts](../contracts/) | Stardust contracts and deployment records used in compatibility tests |
 | [docs/plugins](plugins/) | Installable examples for the [plugin SDK](plugin-sdk.md) |
 | [tool/art](../tool/art/) | Source images and animation inputs for asset generators |
-| [test](../test/) and [integration_test](../integration_test/) | Automated checks, fixtures and golden images. See [Testing](TESTING.md) |
+| [test](../apps/uplink/test/) and [integration_test](../apps/uplink/integration_test/) | Automated checks, fixtures and golden images. See [Testing](TESTING.md) |
 
 ## Flutter imports
 
-Shared controls live in [lib/ui/common/](../lib/ui/common/). Screens that combine controls can import
-[common.dart](../lib/ui/common.dart). Inside a component, import the individual files it uses to avoid
-a dependency on unrelated screens. The [icon exports](../lib/art/app_icon.dart) and
-[settings kit](../lib/kit/settings_kit.dart) follow the same pattern.
+Shared controls live in [lib/ui/common/](../apps/uplink/lib/ui/common/). Screens that combine controls can import
+[common.dart](../apps/uplink/lib/ui/common.dart). Inside a component, import the individual files it uses to avoid
+a dependency on unrelated screens. The [icon exports](../apps/uplink/lib/art/app_icon.dart) and
+[settings kit](../apps/uplink/lib/kit/settings_kit.dart) follow the same pattern.
 
-Related features have their own entry points for [emoji](../lib/emoji/emoji.dart),
-[chat topics](../lib/topics/topics.dart) and [summaries](../lib/tldr.dart).
+Related features have their own entry points for [emoji](../apps/uplink/lib/emoji/emoji.dart),
+[chat topics](../apps/uplink/lib/topics/topics.dart) and [summaries](../apps/uplink/lib/tldr.dart).
 
 ## Website
 
@@ -40,7 +40,7 @@ Run these commands at the repository root after changing documentation or plugin
 ```sh
 node tool/build-docs.mjs
 node tool/build-docs.mjs --check
-node --test test/site_*test.mjs apps/website/src/redesigns/*.test.mjs
+node --test apps/website/test/site_*test.mjs apps/website/src/redesigns/*.test.mjs
 ```
 
 The [Uplink organization](https://github.com/UplinkMessenger) also maintains standalone repositories

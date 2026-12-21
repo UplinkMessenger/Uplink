@@ -19,9 +19,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const land = readFileSync(join(ROOT, 'lib/ui/world_land.dart'), 'utf8');
-const relaysDart = readFileSync(join(ROOT, 'lib/net/official_relays.dart'), 'utf8');
-const webDart = readFileSync(join(ROOT, 'lib/ui/relay_web.dart'), 'utf8');
+const land = readFileSync(join(ROOT, 'apps/uplink/lib/ui/world_land.dart'), 'utf8');
+const relaysDart = readFileSync(join(ROOT, 'apps/uplink/lib/net/official_relays.dart'), 'utf8');
+const webDart = readFileSync(join(ROOT, 'apps/uplink/lib/ui/relay_web.dart'), 'utf8');
 
 /** The coasts of a `const name = <List<double>>[ … ];` list: each `[lon, lat, …]` as numbers. */
 function coasts(name) {
@@ -85,7 +85,7 @@ const svg = `<svg class="rm-map" viewBox="0 0 ${W} ${H}" role="img" aria-labelle
 // from the same list, and the flat map stays for a browser without WebGL or scripts.
 // Each relay's own address, as OfficialRelay.host has it (the box at backendHost, the others at <code>.backendHost), for
 // the page to time its /mesh from the visitor's browser.
-const backend = /const backendHost = '([^']+)'/.exec(readFileSync(join(ROOT, 'lib/site.dart'), 'utf8'))[1];
+const backend = /const backendHost = '([^']+)'/.exec(readFileSync(join(ROOT, 'apps/uplink/lib/site.dart'), 'utf8'))[1];
 const home = /const homeCode = '(\w+)'/.exec(relaysDart)[1];
 const tiledRelays = relays.map((r) => ({ code: r.code, city: r.city, lon: r.lon, lat: r.lat, side: side(r.code), host: r.code === home ? backend : `${r.code}.${backend}` }));
 const attr = (s) => s.replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/</g, '&lt;');

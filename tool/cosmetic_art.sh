@@ -20,7 +20,7 @@ case $kind in
   *) size=${4:?give a size for $kind} ;;
 esac
 here=$(cd "$(dirname "$0")/.." && pwd)
-out=$here/assets/cosmetics/$kind
+out=$here/apps/uplink/assets/cosmetics/$kind
 mkdir -p "$out"
 work=$(mktemp -d "${TMPDIR:-/tmp}/cosmetic.XXXXXX")
 w=${size%x*} h=${size#*x}

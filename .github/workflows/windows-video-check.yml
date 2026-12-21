@@ -46,6 +46,7 @@ jobs:
           node-version: 22
 
       - run: flutter pub get
+        working-directory: apps/uplink
 
       - name: A browser to call from
         shell: pwsh
@@ -64,6 +65,7 @@ jobs:
           $out = "$env:RUNNER_TEMP\rec"
           New-Item -ItemType Directory -Force $out | Out-Null
           $peer = Start-Process node -ArgumentList 'tool/voicebench/video_peer.mjs', '47931' -PassThru -NoNewWindow -RedirectStandardOutput "$out\peer.log" -RedirectStandardError "$out\peer.err"
+          Set-Location apps/uplink
           flutter test integration_test/recording_video_native_test.dart -d windows "--dart-define=REC_DIR=$($out -replace '\\','/')" --dart-define=REC_PORT=47931
           $code = $LASTEXITCODE
           if (-not $peer.HasExited) { Stop-Process -Id $peer.Id -Force }

@@ -113,7 +113,7 @@ mod tests {
 
     /// The vectors, read where the repository keeps them (two folders up from this crate).
     fn vectors() -> Value {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/vectors/ml_kem_768.json");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/uplink/test/vectors/ml_kem_768.json");
         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("the ML-KEM vectors at {path}: {e}"));
         serde_json::from_str(&text).expect("the ML-KEM vectors are JSON")
     }

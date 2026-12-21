@@ -14,7 +14,8 @@ test('a partial release resumes only the missing platform and publishes one veri
   for (const file of ['release-all.mjs', 'lib/release_source.mjs', 'lib/release_record.mjs', 'lib/release_security.mjs']) {
     copyFileSync(new URL('../' + file, import.meta.url), join(dir, 'tool', file));
   }
-  put('pubspec.yaml', 'version: 1.2.3+4');
+  mkdirSync(join(dir, 'apps/uplink'), { recursive: true });
+  put('apps/uplink/pubspec.yaml', 'version: 1.2.3+4');
   put('tool/lib/runners.mjs', "export const GLYPH = 'builder', UPLINK = 'publisher';");
   put('tool/lib/built_ref.mjs', "export const desktopSha = () => 'a'.repeat(40);");
   put('tool/lib/notes.mjs', 'export function requireNotes() {}');

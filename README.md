@@ -50,11 +50,13 @@ You can also [connect your existing chats](https://uplinkmessenger.com/docs/netw
 
 ## Build it
 
+The Flutter project lives in [apps/uplink](apps/uplink/). Run these targets from the repository root or use Flutter directly in that directory.
+
 With [Flutter stable](https://docs.flutter.dev/get-started/install) and Dart 3.11+ installed, connect a device or start an emulator. Run these commands from the project root.
 
 ```sh
-flutter pub get
-flutter run
+make bootstrap
+make run
 ```
 
 [Source layout](docs/REPOS.md) · [Run the tests](docs/TESTING.md) · [Build an installable plugin](https://uplinkmessenger.com/docs/build-a-plugin/)

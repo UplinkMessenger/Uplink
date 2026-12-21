@@ -221,7 +221,7 @@ void main() {
         expect(issues(jsonDecode(utf8.decode(canonicalBytes(jsonDecode(utf8.decode(bytes)))))), [('id_example', 'id')], reason: name);
       }
       expect(mine.keys.toSet(), examplePacks.keys.toSet());
-    }, skip: mine.isEmpty ? '../test/fixtures/packs isn\'t on this branch yet (the app\'s, merged first)' : null);
+    }, skip: mine.isEmpty ? '../apps/uplink/test/fixtures/packs isn\'t on this branch yet (the app\'s, merged first)' : null);
   });
 
   group('each issue the relay gives', () {

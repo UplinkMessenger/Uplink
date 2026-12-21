@@ -11,7 +11,7 @@ environment:
 # window plugins Uplink Relay's window uses are not here, so no native library of theirs is built for a server.
 dependencies:
   ghost_messaging:
-    path: ../../..
+    path: ../../uplink
   ghost_relay:
     path: ../../../relay
   # The pairing code as a QR code in the terminal.

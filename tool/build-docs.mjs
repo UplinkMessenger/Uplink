@@ -814,7 +814,7 @@ if (existsSync(EXAMPLES)) {
     written.set(`examples/${f}`, readFileSync(join(EXAMPLES, f)));
     // Bookmarked .ghostplugin links predate the SDK. Keep serving the
     // original v1 bytes to clients that cannot read the new format.
-    const legacy = join(ROOT, 'test/fixtures/packs', f);
+    const legacy = join(ROOT, 'apps/uplink/test/fixtures/packs', f);
     if (existsSync(legacy)) written.set(`examples/${f.replace(/\.uplinkplugin$/, '.ghostplugin')}`, readFileSync(legacy));
   }
 }

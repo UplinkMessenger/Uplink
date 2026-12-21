@@ -9,9 +9,9 @@ const dir = 'build/ios/llamadart-ios';
 const geoDir = 'build/ios/geolocator-foreground';
 const override = `dependency_overrides:
   glacier:
-    path: packages/glacier
+    path: ../../packages/glacier
   uplink_crypto:
-    path: packages/uplink_crypto
+    path: ../../packages/uplink_crypto
   llamadart:
     path: ${dir}
   geolocator_apple:

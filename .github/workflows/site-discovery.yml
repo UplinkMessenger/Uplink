@@ -10,7 +10,7 @@ on:
       - tool/lib/widget_script.mjs
       - tool/lib/html_md.mjs
       - tool/lib/site_facts.mjs
-      - test/site_*test.mjs
+      - apps/website/test/site_*test.mjs
       - .github/workflows/site-discovery.yml
   workflow_dispatch:
 
@@ -29,7 +29,7 @@ jobs:
         with:
           node-version: 24
       - name: Check sitemap, direct links, widget integrity and analytics
-        run: node --test test/site_*test.mjs apps/website/src/redesigns/*.test.mjs
+        run: node --test apps/website/test/site_*test.mjs apps/website/src/redesigns/*.test.mjs
       - name: Type-check the first program exactly as served to agents
         run: |
           mkdir "$RUNNER_TEMP/example"

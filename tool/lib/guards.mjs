@@ -8,6 +8,7 @@
  * build is here: the web page's policy, its files and the extension's pins are the web build's to check
  * (test/web_build_test.dart, run by tool/build-web.mjs), so a phone's or a computer's release never waits on them.
  */
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 export const guardTests = ['test/platform_info_test.dart', 'test/aside_test.dart', 'test/source_guards_test.dart'];
@@ -15,7 +16,7 @@ export const guardTests = ['test/platform_info_test.dart', 'test/aside_test.dart
 /** Runs [guardTests] in [root]; stops the release with [fail], before anything is built or sent, where one fails. */
 export function requireGuards(root, fail) {
   console.log(`> The guard tests: ${guardTests.join(', ')}`);
-  const result = spawnSync('flutter', ['test', ...guardTests], { cwd: root, stdio: 'inherit' });
+  const result = spawnSync('flutter', ['test', ...guardTests], { cwd: join(root, 'apps/uplink'), stdio: 'inherit' });
   if (result.error) fail(`flutter test could not run for the guard tests: ${result.error.message}`);
   if (result.status !== 0) fail(`A guard test failed (${guardTests.join(', ')}). Nothing was built or sent: what it says is wrong in the source, and a release built from it would carry it. Fix that, commit, then release.`);
   console.log('ok the guard tests pass');

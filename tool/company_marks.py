@@ -27,13 +27,13 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-COMPANIES = os.path.join(ROOT, 'lib', 'plugins', 'companies.dart')
-OUT = os.path.join(ROOT, 'lib', 'plugins', 'company_marks.g.dart')
+COMPANIES = os.path.join(ROOT, 'apps/uplink/lib', 'plugins', 'companies.dart')
+OUT = os.path.join(ROOT, 'apps/uplink/lib', 'plugins', 'company_marks.g.dart')
 # The networks Settings › Me links (lib/me/me.dart), whose rows wear their own logos (Matt, 2026-11-14: "use the
 # real brandicons on the icons for discord telegram and X and bluesky and github etc"). `--networks` writes these
 # alone, leaving the companies' file as it is.
-NETWORKS = os.path.join(ROOT, 'lib', 'me', 'me.dart')
-NETWORKS_OUT = os.path.join(ROOT, 'lib', 'me', 'network_marks.g.dart')
+NETWORKS = os.path.join(ROOT, 'apps/uplink/lib', 'me', 'me.dart')
+NETWORKS_OUT = os.path.join(ROOT, 'apps/uplink/lib', 'me', 'network_marks.g.dart')
 # The services a link card names (lib/plugins/embeds.dart; Matt, 2026-11-14: "smart embeds added to expand spotify
 # links, youtube, etc"), by the id embeds.dart gives each, with its colour. `--embeds` writes these alone.
 EMBEDS = [
@@ -42,7 +42,7 @@ EMBEDS = [
     ('x', 'x'), ('reddit', 'reddit'), ('instagram', 'instagram'), ('twitch', 'twitch'), ('bandcamp', 'bandcamp'),
     ('pinterest', 'pinterest'),
 ]
-EMBEDS_OUT = os.path.join(ROOT, 'lib', 'plugins', 'embed_marks.g.dart')
+EMBEDS_OUT = os.path.join(ROOT, 'apps/uplink/lib', 'plugins', 'embed_marks.g.dart')
 
 # Whether the marks the pack has taken out and still carries are used (Matt, 2026-11-14: "Use older logos").
 OLDER = True

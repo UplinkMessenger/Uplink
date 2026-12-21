@@ -19,7 +19,7 @@ const { values } = parseArgs({ options: {
 } });
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = (cmd, ...args) => execFileSync(cmd, args, { cwd: root, encoding: 'utf8' }).trim();
-const [, version, code] = readFileSync(join(root, 'pubspec.yaml'), 'utf8').match(/^version:\s*([0-9.]+)\+(\d+)/m);
+const [, version, code] = readFileSync(join(root, 'apps/uplink/pubspec.yaml'), 'utf8').match(/^version:\s*([0-9.]+)\+(\d+)/m);
 const file = join(root, 'build', 'releases', version + '.json');
 const source = read('git', 'rev-parse', 'HEAD');
 if (!values.status) claimRelease(join(root, 'build/releases'));
