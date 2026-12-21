@@ -226,6 +226,16 @@ void main() {
     expect(key('planChanges-mark-0'), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
+  testWidgets('a layout with Call rewind keeps its other widgets on every platform', (t) async {
+    await open(t, '[["callRewind",0,0,6,5],["contextZoom",6,0,6,5]]');
+    expect(find.text('Call rewind'), findsOneWidget);
+    expect(key('contextZoom-mark-0'), findsOneWidget);
+    if (!CallRecorder.supported) {
+      expect(find.text('Call rewind needs a device that supports call recording.'), findsOneWidget);
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('rewind aligns a shared file to existing speech from the same space', (t) async {
     final folder = Directory.systemTemp.createTempSync('rewind');
     CallRecorder.folderForTest = folder;

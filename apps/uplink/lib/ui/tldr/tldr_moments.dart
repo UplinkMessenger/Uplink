@@ -170,7 +170,8 @@ class _CallRewindState extends State<_CallRewind> {
   Widget build(BuildContext context) {
     const empty = 'No saved transcripts with shared files';
     final current = owner;
-    if (!CallRecorder.supported || current == null || widget.day.scope?.network != null) return _Plots(const [], empty.t);
+    if (!CallRecorder.supported) return _Plots(const [], 'Call rewind needs a device that supports call recording.'.t);
+    if (current == null || widget.day.scope?.network != null) return _Plots(const [], empty.t);
     final files = <String, List<DashboardMessage>>{};
     for (final m in widget.items) {
       final space = m.event.space;
