@@ -165,6 +165,12 @@ class CommandPaletteState extends State<CommandPalette> {
   /// What is typed, trimmed.
   String _query = '';
   late final _tasks = _PaletteTasks(this);
+
+  // A slow local source can span many frames. Tests advance a per-palette
+  // clock without sleeping or changing the production scan budget.
+  @visibleForTesting
+  Stopwatch Function() scanStopwatch = Stopwatch.new;
+
   bool _expanded = false;
 
   @override

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart' show Clock;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -1123,13 +1124,23 @@ void main() {
 
   testWidgets('A large cached inbox search narrows to the newest result without marking conversations read', (t) async {
     manyChats();
-    await open(t);
+    await open(t, search: false);
+    var ticks = 0, batches = 0;
+    final time = Clock(() => DateTime.fromMillisecondsSinceEpoch(++ticks, isUtc: true));
+    CommandPalette.live!.scanStopwatch = () {
+      batches++;
+      return time.stopwatch();
+    };
+    shell.quickSwitch();
+    await settle(t);
     await t.enterText(getInput(), 'On busy-124 message 28');
     await t.pump();
+    final first = batches;
     for (var i = 0; i < 70 && find.text('Searching…').evaluate().isNotEmpty; i++) {
       await t.pump(const Duration(milliseconds: 35));
     }
     await settle(t);
+    expect(batches, greaterThan(first + 1), reason: 'the remaining chats need multiple timer turns');
     expect(labels(), contains('On busy-124 message 28'));
     expect(labels(), isNot(contains('On busy-123 message 28')));
     expect(network.read, isEmpty);

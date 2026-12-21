@@ -339,7 +339,7 @@ class _PaletteIndex {
   void _drain() {
     final rows = _backlog;
     if (rows == null) return;
-    final watch = Stopwatch()..start();
+    final watch = owner.scanStopwatch()..start();
     while (_cursor < rows.length) {
       _record(rows[_cursor++]);
       if (watch.elapsedMicroseconds >= 2600) return;
@@ -649,7 +649,7 @@ class _PaletteIndex {
       return;
     }
     if (_scanned) return;
-    final watch = Stopwatch()..start();
+    final watch = owner.scanStopwatch()..start();
     do {
       if (_at >= destinations.length) {
         _scanned = true;
