@@ -1,0 +1,35 @@
+name: Dashboard checks
+on:
+  push:
+    branches: ['codex/verify-dashboard-01a29a2d']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/uplink
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: false
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter test --no-pub -r expanded test/tldr_visuals_test.dart
+      - if: always()
+        run: dart analyze lib/tldr lib/ui/tldr lib/voice/scribe.dart test/tldr_visuals_test.dart
+      - if: always()
+        run: flutter test --no-pub --concurrency=2 -r expanded test/tldr_{controls,insights,dashboard,layout,editor,cache,week}_test.dart test/community_dashboard_test.dart test/followed_topics_test.dart
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dashboard-preview
+          retention-days: 1
+          if-no-files-found: ignore
+          path: apps/uplink/build/tldr/visuals.png
