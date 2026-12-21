@@ -67,11 +67,15 @@ class Tokens {
 
   /// Counted in a debug build only, for a test that measures (the app's test/perf_audit6_tokens_test.dart): the
   /// scopes made by [child], each a pass over every rule of the sheet; the typed reads that built a string to look
-  /// their answer up by; the characters [resolve] tested for being part of a word; and the text styles [textAt] built.
+  /// their answer up by; the whole names [raw], [radius] and [fontSize] put together from the short one they were given
+  /// (`--app-icons` from `app-icons`, `glacier-font-size-md` from `md`); the characters [resolve] tested for being part
+  /// of a word; and the text styles [textAt] built.
   @visibleForTesting
   static int debugScopesMade = 0;
   @visibleForTesting
   static int debugKeysBuilt = 0;
+  @visibleForTesting
+  static int debugNamesBuilt = 0;
   @visibleForTesting
   static int debugWordTests = 0;
   @visibleForTesting
@@ -173,7 +177,15 @@ class Tokens {
   bool get isDark => attrs['theme'] == 'dark';
 
   /// A property's name as the sheet writes it: callers may leave the `--` off.
-  static String _name(String name) => name.startsWith('--') ? name : '--$name';
+  static String _name(String name) => name.startsWith('--') ? name : _built('--$name');
+
+  static String _built(String name) {
+    assert(() {
+      debugNamesBuilt++;
+      return true;
+    }());
+    return name;
+  }
 
   /// The property's computed value, every `var()` and `env()` in it resolved, or null where nothing declares it.
   String? raw(String name) => _rawOf(_name(name), const {});
@@ -383,10 +395,10 @@ class Tokens {
   static final List<String> _spaceNames = [for (var step = 0; step <= 24; step++) 'glacier-space-$step'];
 
   /// `--glacier-radius-NAME`: none, xs, sm, md, lg, xl, 2xl, full.
-  double radius(String name) => len('glacier-radius-$name');
+  double radius(String name) => len(_built('glacier-radius-$name'));
 
   /// `--glacier-font-size-NAME`: xs, sm, md, lg, xl, 2xl, 3xl, 4xl, 5xl.
-  double fontSize(String name) => len('glacier-font-size-$name');
+  double fontSize(String name) => len(_built('glacier-font-size-$name'));
 
   FontWeight weight(String name) => _weight(len('glacier-font-weight-$name'));
 

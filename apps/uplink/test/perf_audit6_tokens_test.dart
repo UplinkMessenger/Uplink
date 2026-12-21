@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/file_kinds.dart';
 import 'package:ghost_messaging/kit/settings_css.dart' show appendTokenRules;
 import 'package:ghost_messaging/kit/settings_kit.dart';
@@ -17,6 +18,7 @@ import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show circleHueInk;
 import 'package:ghost_messaging/ui/common/avatar.dart';
 import 'package:ghost_messaging/ui/files_space/file_badge.dart';
+import 'package:ghost_messaging/ui/shell.dart' show AppShell;
 import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
@@ -549,6 +551,64 @@ void main() {
       }
       expect(colors, greaterThan(200));
       expect(lens, greaterThan(200));
+    });
+
+    testWidgets('cosmetics6: reads by a short name', (tester) async {
+      final sheet = await loadSheet(tester);
+      final t = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'});
+      // A step of a scale, a word a look's rules set, and one no rule here sets (every icon asks for it at each build).
+      void read() {
+        t.fontSize('md');
+        t.radius('lg');
+        t.raw('app-chrome-style');
+        t.raw('app-icons');
+      }
+
+      // Warm: each answer is already kept.
+      read();
+      final before = Tokens.debugNamesBuilt;
+      for (var i = 0; i < 2500; i++) {
+        read();
+      }
+      perf('cosmetics6', 'names put together for 10,000 kept reads by a short name (fontSize, radius, raw)', Tokens.debugNamesBuilt - before, 'strings');
+
+      final size = medianMicros(() {
+        for (var i = 0; i < 200000; i++) {
+          t.fontSize('md');
+        }
+      });
+      final raw = medianMicros(() {
+        for (var i = 0; i < 200000; i++) {
+          t.raw('app-chrome-style');
+        }
+      });
+      perf('cosmetics6', 'one kept t.fontSize(name), median of 9 runs of 200,000 (noisy, debug VM)', (size / 200000 * 1000).round(), 'ns');
+      perf('cosmetics6', 'one kept t.raw(name), median of 9 runs of 200,000 (noisy, debug VM)', (raw / 200000 * 1000).round(), 'ns');
+    });
+
+    testWidgets('cosmetics6: a window with 60 conversations built again', (tester) async {
+      final sheet = await loadSheet(tester);
+      ListPhone([for (final (i, p) in people(60).indexed) ListPhone.conversation(i + 1, p.address, 'Text $i', name: p.name, minutes: i)]).install();
+      await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1200, 900), platform: 'desktop', theme: 'dark');
+      expect(find.text('Text 0'), findsOneWidget);
+      void again(Element element) {
+        element.markNeedsBuild();
+        element.visitChildren(again);
+      }
+
+      // Every widget inside the window's frame, once: what one change that reaches them all costs.
+      var builds = 0;
+      debugOnRebuildDirtyWidget = (_, _) => builds++;
+      addTearDown(() => debugOnRebuildDirtyWidget = null);
+      final names = Tokens.debugNamesBuilt, keys = Tokens.debugKeysBuilt, styles = Tokens.debugStylesBuilt;
+      tester.element(find.byType(AppShell)).visitChildren(again);
+      await tester.pump();
+      debugOnRebuildDirtyWidget = null;
+      perf('cosmetics6', 'widgets built when everything in a window with 60 conversations is built once again', builds, 'builds');
+      perf('cosmetics6', 'names and keys put together by the token reads of that rebuild', Tokens.debugNamesBuilt - names + Tokens.debugKeysBuilt - keys, 'strings');
+      perf('cosmetics6', 'TextStyles built by the token reads of that rebuild', Tokens.debugStylesBuilt - styles, 'TextStyles');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('cosmetics6: text styles', (tester) async {
