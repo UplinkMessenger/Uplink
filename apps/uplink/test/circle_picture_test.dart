@@ -575,6 +575,26 @@ void main() {
           if (image.image case ResizeImage(:final imageProvider)) imageProvider else image.image,
       ];
 
+      testWidgets('a corrupted full banner falls back to the embedded preview without downloading again', (tester) async {
+        final folder = Directory.systemTemp.createTempSync('circle-broken-banner-');
+        addTearDown(() => folder.deleteSync(recursive: true));
+        final full = File('${folder.path}/broken.png')..writeAsBytesSync([1, 2, 3]);
+        uploads.path = full.path;
+        await banner(tester, richBanner());
+        final pictures = find.descendant(of: find.byType(CircleBanner), matching: find.byType(Image));
+        final provider = tester.widget<Image>(pictures.first).image;
+        final stream = provider.resolve(ImageConfiguration.empty);
+        Object? failure;
+        final listener = ImageStreamListener((_, _) => fail('a corrupt image must fail decoding'), onError: (e, _) => failure = e);
+        stream.addListener(listener);
+        addTearDown(() => stream.removeListener(listener));
+        await until(tester, () => failure != null, 'broken full banner');
+        await settle(tester);
+        expect(providers(tester).whereType<MemoryImage>().map((image) => image.bytes), contains(orderedEquals(halves(54, 18))));
+        expect(uploads.requests, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+
       testWidgets('browser banners use tab bytes and recover when an expired URL gets replaced', (tester) async {
         final c = richBanner(name: 'cover.apng');
         uploads.browser = true;
@@ -673,6 +693,37 @@ void main() {
           await tester.pump(const Duration(seconds: 7));
           await settle(tester);
         }
+      });
+
+      testWidgets('an evicted temporary photo reports the read failure and can be selected again', (tester) async {
+        final folder = Directory.systemTemp.createTempSync('circle-evicted-');
+        addTearDown(() => folder.deleteSync(recursive: true));
+        final cached = File('${folder.path}/photo.png');
+        messenger.setMockMethodCallHandler(
+          sms,
+          (call) async => switch (call.method) {
+            'pickImages' => ['content://camera/photo.png'],
+            'cacheCopy' => cached.path,
+            _ => null,
+          },
+        );
+        var failed = false;
+        await ask(tester, (context) async {
+          failed = await pickProfilePicture(context) == null;
+        });
+        await until(tester, () => failed, 'evicted photo');
+        await settle(tester);
+        expect(find.textContaining("Couldn't use that picture"), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 7));
+        cached.writeAsBytesSync(halves(100, 100));
+        await ask(tester, (context) async {
+          await pickProfilePicture(context);
+        });
+        await until(tester, () => _key('picture-crop').evaluate().isNotEmpty, 'retry after eviction');
+        expect(cached.existsSync(), isFalse);
+        Navigator.of(tester.element(_key('picture-crop'))).pop();
+        await settle(tester);
       });
 
       testWidgets('a native content URI releases its temporary cache copy when the image cannot be read', (tester) async {

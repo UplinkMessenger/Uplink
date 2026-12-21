@@ -137,6 +137,43 @@ void main() {
     await t.pump(const Duration(minutes: 1));
   }
 
+  testWidgets('a replacement wallet with the same address re-reads balances and owns the listener', (t) async {
+    final replacement = _Wallet()..offline = true;
+    final selected = ValueNotifier(wallet);
+    addTearDown(() {
+      selected.dispose();
+      replacement.dispose();
+    });
+    final stale = Completer<BigInt?>();
+    wallet.delayed.add(stale);
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      ValueListenableBuilder(
+        valueListenable: selected,
+        builder: (_, current, _) => WalletPanelScreen(
+          friend: (id: 'maya', name: 'Maya', address: '@maya', write: (String _) async => false),
+          wallet: current,
+        ),
+      ),
+      AppState(),
+      size: const Size(520, 1060),
+    );
+    await settle(t);
+    expect(wallet.delayed, isEmpty);
+    selected.value = replacement;
+    await settle(t);
+    stale.complete(parseCoins('42'));
+    await settle(t);
+    final held = find.byKey(const ValueKey('wallet-panel-held-143'));
+    expect(t.widget<Text>(held).data, "Couldn't read");
+    replacement.offline = false;
+    replacement.switchAccount();
+    await settle(t);
+    expect(t.widget<Text>(held).data, '7');
+    await close(t);
+  });
+
   for (final switchAccounts in [false, true]) {
     testWidgets('the latest wallet balance wins after ${switchAccounts ? 'switching accounts' : 'refreshing'}', (
       t,

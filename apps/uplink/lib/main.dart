@@ -332,6 +332,49 @@ Future<void> bubbleMain(List<String> args) => runBubble(args);
 
 final _navigator = GlobalKey<NavigatorState>();
 
+/// Joins in circles, notified (once for the app's life).
+StreamSubscription<CircleJoin>? _circleJoins;
+
+/// The phone's look waking an app Android held back (Sms.wakes), heard once for the app's life.
+StreamSubscription<void>? _wakes;
+
+/// Start the local phone services even when a network is unavailable.
+void startPhoneServices(
+  AppState app, {
+  Future<void> Function(AppState) connectPeople = startPeople,
+  Future<void> Function()? pullSignIns,
+}) {
+  // The app's routes to other phones with it (lib/net/net.dart): set up once, as the app opens.
+  // And friends, who are reached by them (lib/friends/friends.dart).
+  // The interface sounds (lib/sounds.dart) read the person's choices from here.
+  Sounds.instance.start(app);
+  if (PlatformInfo.isIOS) DeskNotices.start(app);
+  // The keyboard's commands and push to talk (lib/keys.dart).
+  Keys.instance.start(app);
+  // With no screen (Sms.noScreen) the app is put away from its first word to the relay: friends watching see
+  // nobody come back, only their message arrive. And an app Android held back, still running, is told when the
+  // phone's look finds something held for it: its connection to the relay, long dead, is made again at once.
+  if (Sms.noScreen) Net.instance.setAway(true);
+  _wakes ??= Sms.instance.wakes.stream.listen((_) => Net.instance.resume(const Duration(hours: 1)));
+  // The app's own network, friends, groups, voice and circles, and friends by username (lib/people.dart).
+  unawaited(Future<void>.sync(() => connectPeople(app)).catchError((Object error) {
+    debugPrint('Phone conversation startup failed: ${error.runtimeType}');
+  }));
+  // Once the networks are up, bring sign-ins into step. The helpers were
+  // still starting at relay hello and would otherwise wait for the timer.
+  unawaited(startAppInbox(app, navigator: _navigator).then((_) => (pullSignIns ?? CurlSync.instance.pull)()).catchError((Object error) {
+    debugPrint('Phone inbox startup failed: ${error.runtimeType}');
+  }));
+  _circleJoins ??= watchPhoneAlerts(app, Sms.instance, Circles.instance.joined);
+  // Summaries of unread conversations by the phone's own model (lib/summaries.dart): where it stands, and asked
+  // for where it can be had.
+  Summaries.instance.start(app);
+  ChatMapWarmup.instance.start(app);
+  // SMS spaces this phone texts for (lib/circles/sms_space.dart): their messages out by text, and the replies in.
+  SmsSpaces.instance.start(app);
+  registerPhoneAnswers(app);
+}
+
 /// With `adb shell setprop log.tag.GhostPerf VERBOSE` set before the app starts, how long frames take is written to
 /// Android's log every two seconds there are any: how many, and the slowest and the middle one's build and raster
 /// times in milliseconds. Nothing is measured otherwise. (The Android side logs each of its calls the same way.)
@@ -460,11 +503,6 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
 
   /// Each page that opens in the pane asks for a look for a newer version, as each page of the app does.
   final _paneWatch = <NavigatorObserver>[if (!StoreBuild.on) UpdateWatch()];
-  /// Joins in circles, notified (once for the app's life).
-  static StreamSubscription<CircleJoin>? _circleJoins;
-
-  /// The phone's look waking an app Android held back (Sms.wakes), heard once for the app's life.
-  static StreamSubscription<void>? _wakes;
 
   /// The default SMS app, or beside Google Messages (SmsStatus.usable); null until asked.
   bool? _isDefault;
@@ -563,7 +601,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       // The app's own updates: a look at most twice a day, as it opens. Never in the App Store build, nor as the app
       // is started with no screen, which is nobody opening it ([_screenCame] looks once someone does).
       if (!StoreBuild.on && !Sms.noScreen) Sms.instance.updateBackground();
-      (widget.startServices ?? _startServices)(app);
+      (widget.startServices ?? startPhoneServices)(app);
       // Android's questions need a screen to be asked on: owed until there is one.
       if (!s.contacts || !s.notifications) {
         if (Sms.noScreen) {
@@ -578,33 +616,6 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     }
   }
 
-  void _startServices(AppState app) {
-    // The app's routes to other phones with it (lib/net/net.dart): set up once, as the app opens.
-    // And friends, who are reached by them (lib/friends/friends.dart).
-    // The interface sounds (lib/sounds.dart) read the person's choices from here.
-    Sounds.instance.start(app);
-    if (PlatformInfo.isIOS) DeskNotices.start(app);
-    // The keyboard's commands and push to talk (lib/keys.dart).
-    Keys.instance.start(app);
-    // With no screen (Sms.noScreen) the app is put away from its first word to the relay: friends watching see
-    // nobody come back, only their message arrive. And an app Android held back, still running, is told when the
-    // phone's look finds something held for it: its connection to the relay, long dead, is made again at once.
-    if (Sms.noScreen) Net.instance.setAway(true);
-    _wakes ??= Sms.instance.wakes.stream.listen((_) => Net.instance.resume(const Duration(hours: 1)));
-    // The app's own network, friends, groups, voice and circles, and friends by username (lib/people.dart).
-    startPeople(app);
-    // Once the networks are up, bring sign-ins into step. The helpers were
-    // still starting at relay hello and would otherwise wait for the timer.
-    unawaited(startAppInbox(app, navigator: _navigator).then((_) => CurlSync.instance.pull()));
-    _circleJoins ??= watchPhoneAlerts(app, Sms.instance, Circles.instance.joined);
-    // Summaries of unread conversations by the phone's own model (lib/summaries.dart): where it stands, and asked
-    // for where it can be had.
-    Summaries.instance.start(app);
-    ChatMapWarmup.instance.start(app);
-    // SMS spaces this phone texts for (lib/circles/sms_space.dart): their messages out by text, and the replies in.
-    SmsSpaces.instance.start(app);
-    registerPhoneAnswers(app);
-  }
 
   /// Opens what was asked for from outside the app, in the frame: a circle, a space, a network's chat, a pairing,
   /// a conversation by its thread or its people, or a new message.

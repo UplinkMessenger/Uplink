@@ -36,7 +36,8 @@ class _TilePictureState extends State<TilePicture> {
   static int _running = 0;
 
   /// Files the relay no longer has, or that came down wrong: not asked for again each time they scroll into view.
-  static final _gone = <String>{};
+  static final _gone = Expando<Set<(String, String)>>();
+  int _generation = 0;
 
   ImageProvider? _picture;
   bool _coming = false;
@@ -53,7 +54,8 @@ class _TilePictureState extends State<TilePicture> {
   @override
   void didUpdateWidget(TilePicture old) {
     super.didUpdateWidget(old);
-    if (old.file.id != widget.file.id) {
+    if (old.file.id != widget.file.id || old.channel.seed != widget.channel.seed || !identical(old.store, widget.store)) {
+      _generation++;
       _waiting.remove(this);
       _picture = null;
       _coming = _shown = false;
@@ -77,7 +79,10 @@ class _TilePictureState extends State<TilePicture> {
       _picture = FileImage(File(path));
       return;
     }
-    if (path == null && (!ask || f.size > autoFetchMost || _gone.contains(f.id) || (store.browser && !browserShowsHere(f)))) return;
+    if (path == null && (!ask || f.size > autoFetchMost ||
+        (_gone[store]?.contains((widget.channel.seed, f.id)) ?? false) || (store.browser && !browserShowsHere(f)))) {
+      return;
+    }
     _coming = true;
     _waiting.add(this);
     // After this build: the store tells its listeners, this grid among them, that a download has begun.
@@ -97,22 +102,26 @@ class _TilePictureState extends State<TilePicture> {
 
   Future<void> _bring() async {
     final f = widget.file, store = widget.store;
+    final generation = _generation, channel = widget.channel;
     ImageProvider? picture;
     try {
-      final path = await store.fetch(widget.channel, f);
+      final path = await store.fetch(channel, f);
+      if (!mounted || generation != _generation) return;
       if (store.browser) {
         final bytes = await HeldFiles.bytes(path);
         if (bytes != null) picture = MemoryImage(bytes);
       } else {
         // By the name it has now, in case it was renamed on its way.
-        picture = FileImage(File((mounted && widget.file.id == f.id ? store.cached(widget.file) : null) ?? path));
+        picture = FileImage(File(store.cached(widget.file) ?? path));
       }
     } on FilesError catch (e) {
-      if (const {-2, 404, 410}.contains(e.status)) _gone.add(f.id);
+      if (const {-2, 404, 410}.contains(e.status)) {
+        (_gone[store] ??= <(String, String)>{}).add((channel.seed, f.id));
+      }
     } catch (_) {
       // Out of reach: the small picture stands, and the tile asks again the next time it scrolls into view.
     }
-    if (!mounted || widget.file.id != f.id) return;
+    if (!mounted || generation != _generation) return;
     setState(() {
       _picture = picture;
       _coming = false;

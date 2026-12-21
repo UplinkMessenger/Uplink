@@ -18,17 +18,20 @@ import '../../platform_info.dart';
 import '../common.dart';
 import '../../l10n/words.dart';
 
+typedef FolderPickerHost = ({String system, Future<ProcessResult> Function(String, List<String>) run});
+
 /// The computer's own "choose a folder", asked of the system with nothing new built into the app: the Mac's
 /// (`choose folder` through osascript), Windows' folder dialog (through PowerShell), and GNOME's zenity or KDE's
 /// kdialog on Linux. The path chosen; null where it was put away or there is no chooser.
-Future<String?> pickSyncFolder([String drive = 'My files', String? prompt]) async {
+Future<String?> pickSyncFolder([String drive = 'My files', String? prompt, FolderPickerHost? host]) async {
+  final system = host?.system ?? PlatformInfo.operatingSystem;
   // Into a script's and a command's quoted words, and a space's name is whatever its owner wrote: letters, digits
   // and a few marks only, so nothing in it can end the quoted words. [prompt]: what to ask in place of syncing (the
   // Claude chat's code folder).
   final words = (prompt ?? 'Choose a folder to sync with $drive').replaceAll(RegExp(r'[^\p{L}\p{N} ._-]', unicode: true), ' ').trim();
   final tries = <(String, List<String>)>[
-    if (PlatformInfo.isMacOS) ('osascript', ['-e', 'POSIX path of (choose folder with prompt "$words")']),
-    if (PlatformInfo.isWindows)
+    if (system == 'macos') ('osascript', ['-e', 'POSIX path of (choose folder with prompt "$words")']),
+    if (system == 'windows')
       (
         windowsPowerShell,
         [
@@ -38,16 +41,17 @@ Future<String?> pickSyncFolder([String drive = 'My files', String? prompt]) asyn
           "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; \$d = New-Object System.Windows.Forms.FolderBrowserDialog; \$d.Description = '$words'; \$d.ShowNewFolderButton = \$true; if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.SelectedPath) }",
         ]
       ),
-    if (PlatformInfo.isLinux) ...[
+    if (system == 'linux') ...[
       ('zenity', ['--file-selection', '--directory', '--title=$words']),
       ('kdialog', ['--getexistingdirectory', PlatformInfo.environment['HOME'] ?? '.', '--title', words]),
     ],
   ];
   for (final (tool, args) in tries) {
     try {
-      final r = await Process.run(tool, args, stdoutEncoding: utf8);
+      final r = host == null ? await Process.run(tool, args, stdoutEncoding: utf8) : await host.run(tool, args);
       if (r.exitCode != 0) return null;
-      final path = '${r.stdout}'.trim();
+      // Strip the dialog's line ending only. Spaces can be part of a folder name.
+      final path = '${r.stdout}'.replaceFirst(RegExp(r'\r?\n$'), '');
       return path.isEmpty ? null : path;
     } on ProcessException {
       // Not installed: the next.
@@ -74,6 +78,7 @@ class FolderSyncEntry extends StatefulWidget {
 
 class _FolderSyncEntryState extends State<FolderSyncEntry> {
   bool _choosing = false;
+  int _selection = 0;
 
   @override
   void initState() {
@@ -83,17 +88,28 @@ class _FolderSyncEntryState extends State<FolderSyncEntry> {
     unawaited(widget.sync.pass());
   }
 
+  @override
+  void didUpdateWidget(FolderSyncEntry oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.sync, widget.sync)) return;
+    _selection++;
+    _choosing = false;
+    widget.sync.load();
+    unawaited(widget.sync.pass());
+  }
+
   Future<void> _choose() async {
     if (_choosing) return;
+    final selection = ++_selection;
     setState(() => _choosing = true);
     try {
       final pick = widget.pick;
       final path = await (pick == null ? pickSyncFolder(widget.sync.driveName) : pick());
-      if (path == null || !mounted) return;
+      if (path == null || !mounted || selection != _selection) return;
       final why = widget.sync.choose(path);
       if (why != null && mounted) toast(context, why);
     } finally {
-      if (mounted) setState(() => _choosing = false);
+      if (mounted && selection == _selection) setState(() => _choosing = false);
     }
   }
 

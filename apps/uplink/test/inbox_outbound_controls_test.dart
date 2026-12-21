@@ -7,6 +7,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
+import 'package:ghost_messaging/sms.dart' show Conversation;
 import 'package:ghost_messaging/stickers.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
@@ -60,12 +61,13 @@ class _Network extends FakeNetwork {
 
 void main() {
   late _Network network;
+  late ListPhone phone;
   final field = find.byType(EditableText);
   Finder key(String key) => find.byKey(ValueKey('composer-$key'));
   setUp(() {
     network = _Network();
     Inbox.instance = Inbox.of([network]);
-    ListPhone([]).install();
+    phone = ListPhone([])..install();
     addTearDown(() {
       Inbox.instance = null;
       network.dispose();
@@ -119,6 +121,18 @@ void main() {
     network.busy = true;
     await t.pump(InboxBusyLine.every * 2);
     expect(network.checks, stopped);
+    await close(t);
+  });
+  testWidgets('The send action posts a thread reply once and keeps the keyboard focused', (t) async {
+    await show(t, app: AppState()..setFlag('enter_sends', true), thread: 'root');
+    await t.enterText(field, 'Updated agenda');
+    await settle(t);
+    await t.testTextInput.receiveAction(TextInputAction.send);
+    await settle(t);
+    expect(network.responses, [('chat', 'root', 'Updated agenda')]);
+    expect(network.sent, isEmpty);
+    expect(t.widget<EditableText>(field).controller.text, isEmpty);
+    expect(t.widget<EditableText>(field).focusNode.hasFocus, isTrue);
     await close(t);
   });
   testWidgets('Thread replies do not offer a vault handoff to the parent chat', (t) async {
@@ -288,6 +302,97 @@ void main() {
       await close(t);
     });
   }
+  for (final outcome in ['caption rejected', 'file rejected', 'friendship ended', 'route changed']) {
+    testWidgets('Linked username delivery retries only pending content when $outcome', (t) async {
+      final app = AppState();
+      ChatLinks.reset(app);
+      MergedChats.reset();
+      final words = MergedChats.sendWords;
+      final files = MergedChats.sendFriendFiles;
+      final friend = MergedChats.isFriend;
+      addTearDown(() {
+        MergedChats.sendWords = words;
+        MergedChats.sendFriendFiles = files;
+        MergedChats.isFriend = friend;
+        ChatLinks.reset();
+        MergedChats.reset();
+      });
+      network.listStore = app;
+      const recipient = '@luna';
+      final chat = ChatLinks.instance.link('text:$recipient', 'telegram:chat');
+      final merged = MergedChats.instance;
+      final calls = <String>[];
+      var retry = false;
+      var connected = true;
+      MergedChats.isFriend = (address) => connected && address == recipient;
+      MergedChats.sendFriendFiles = (address, paths) async {
+        calls.add('file $address ${paths.single}');
+        if (!retry && outcome == 'file rejected') throw StateError('Card refused');
+        if (outcome == 'friendship ended') connected = false;
+      };
+      Future<void> sendWords(String address, String text) async {
+        calls.add('words $address $text');
+        if (outcome == 'route changed') merged.choose(chat, 'telegram:chat');
+        if (!retry) throw StateError('Caption refused');
+      }
+
+      if (outcome != 'friendship ended') MergedChats.sendWords = sendWords;
+      merged.noteTexts([Conversation.from(ListPhone.conversation(7, recipient, 'Hi', name: 'Luna', minutes: 1))]);
+      merged.watching = chat;
+      merged.choose(chat, 'text:$recipient');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('ghost_messaging/sms'),
+        (call) async {
+          if (call.method == 'send') {
+            calls.add('SMS');
+            return 9;
+          }
+          if (call.method == 'pickFiles') return ['content:sample'];
+          if (call.method == 'cacheCopy') return 'agenda.txt';
+          return null;
+        },
+      );
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: InboxComposer(network: merged, chatId: chat, title: 'Luna'),
+        ),
+        app,
+      );
+      expect(merged.target(chat), 'text:$recipient');
+      await tap(t, key('plus'));
+      await t.enterText(field, 'Plan');
+      await tap(t, key('send'));
+      const card = 'file @luna agenda.txt';
+      const caption = 'words @luna Plan';
+      expect(calls, [card, if (outcome == 'caption rejected' || outcome == 'route changed') caption]);
+      if (outcome == 'route changed') {
+        expect(merged.target(chat), 'telegram:chat');
+        expect(t.widget<EditableText>(field).controller.text, isEmpty);
+        expect(find.textContaining('agenda.txt'), findsNothing);
+        await tap(t, find.text('Copy unsent text'));
+        expect(phone.copied, ['Plan']);
+        expect(network.uploads, isEmpty);
+        await close(t);
+        return;
+      }
+      expect(MergedChats.viaOf('text:$recipient'), 'uplink');
+      expect(t.widget<EditableText>(field).controller.text, 'Plan');
+      expect(find.textContaining('agenda.txt'), outcome == 'file rejected' ? findsWidgets : findsNothing);
+      if (outcome != 'file rejected') expect(find.textContaining('Files sent'), findsOneWidget);
+      retry = true;
+      connected = true;
+      MergedChats.sendWords = sendWords;
+      await tap(t, key('send'));
+      expect(calls, [card, if (outcome == 'caption rejected') caption, if (outcome == 'file rejected') card, caption]);
+      expect(t.widget<EditableText>(field).controller.text, isEmpty);
+      expect(network.uploads, isEmpty);
+      await close(t);
+    });
+  }
+
   testWidgets('An unsupported file reply keeps the unsent attachment and caption', (t) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('ghost_messaging/sms'),

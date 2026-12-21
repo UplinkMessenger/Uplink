@@ -1,5 +1,6 @@
 // "Sync a folder" in My files on a computer (GMFB-38: "Sync a folder on your computer with a drive"): the entry's
 // words, the folder chosen shown with its path and state line, a refused folder said why, and Stop syncing.
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -74,6 +75,108 @@ void main() {
   });
 
   FolderSync sync() => FolderSync(data: () => Directory('${dir.path}/app/folder-sync'), drive: () async => _NoDrive(), home: () => '${dir.path}/home', own: () => ['${dir.path}/app'], quiet: Duration.zero);
+
+  group('desktop folder chooser', () {
+    for (final system in ['macos', 'windows', 'linux']) {
+      test('$system preserves a selected path, including spaces at the end of its name', () async {
+        final calls = <String>[];
+        final path = system == 'windows' ? r'C:\Team Files' : '/home/test/Team Files ';
+        final result = await pickSyncFolder('Équipe 2', null, (
+          system: system,
+          run: (tool, args) async {
+            calls.add(tool);
+            expect(args.join(' '), contains('Équipe 2'));
+            return ProcessResult(10, 0, system == 'windows' ? path : '$path\n', '');
+          },
+        ));
+        expect(result, path);
+        expect(
+          calls.single,
+          endsWith(switch (system) {
+            'windows' => 'powershell.exe',
+            'linux' => 'zenity',
+            _ => 'osascript',
+          }),
+        );
+      });
+    }
+    test('a missing Linux picker tries KDE, while an explicit cancel ends the selection', () async {
+      for (final missing in [true, false]) {
+        final calls = <String>[];
+        final result = await pickSyncFolder('Team', 'Select folder', (
+          system: 'linux',
+          run: (tool, args) async {
+            calls.add(tool);
+            if (tool == 'zenity') {
+              if (missing) throw ProcessException(tool, args);
+              return ProcessResult(10, 1, '/cancelled', '');
+            }
+            expect(args.last, 'Select folder');
+            return ProcessResult(11, 0, '/temporary/project\n', '');
+          },
+        ));
+        expect(calls, missing ? ['zenity', 'kdialog'] : ['zenity']);
+        expect(result, missing ? '/temporary/project' : null);
+      }
+    });
+    test('missing tools, an empty reply or an unexpected failure leave the selection empty', () async {
+      for (final system in ['unavailable', 'macos', 'windows']) {
+        final path = await pickSyncFolder('Team', null, (
+          system: system,
+          run: (tool, args) async {
+            if (system == 'windows') throw StateError('unavailable');
+            return ProcessResult(12, 0, '\n', '');
+          },
+        ));
+        expect(path, isNull);
+      }
+    });
+  });
+
+  testWidgets('a folder picked for one space cannot be attached to a replacement space', (t) async {
+    final choice = Completer<String?>();
+    final target = Directory('${dir.path}/home/Example')..createSync(recursive: true);
+    final first = sync();
+    final second = FolderSync(
+      data: () => Directory('${dir.path}/app/second'),
+      drive: () async => _NoDrive(),
+      home: () => '${dir.path}/home',
+      own: () => ['${dir.path}/app'],
+      quiet: Duration.zero,
+      space: 'team',
+      driveName: 'Team files',
+    );
+    final current = ValueNotifier(first);
+    addTearDown(() {
+      current.dispose();
+      first.stop();
+      second.stop();
+    });
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      Center(
+        child: ValueListenableBuilder(
+          valueListenable: current,
+          builder: (_, sync, _) => FolderSyncEntry(sync: sync, pick: () => choice.future),
+        ),
+      ),
+      AppState(),
+      size: const Size(800, 660),
+      platform: 'desktop',
+    );
+    await t.tap(_key('folder-sync-choose'));
+    await t.pump();
+    current.value = second;
+    await settle(t);
+    expect(find.textContaining('Everyone in the space'), findsOneWidget);
+    choice.complete(target.path);
+    await settle(t);
+    expect(first.root, isNull);
+    expect(second.root, isNull);
+    expect(find.text(target.path), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
 
   testWidgets('a test\'s store alone shows no entry; with a sync it offers a folder, shows it, and stops', (tester) async {
     store.put(drive, [SpaceFile(id: '1'.padLeft(32, '0'), name: 'a.pdf', size: 9, mime: 'application/pdf', sha: '', key: Uint8List(32), prefix: Uint8List(8), by: Drive.signerOf(drive)!.id, byName: 'Matt', at: 1)], info: const FilesInfo(used: 9, quota: 1 << 30));

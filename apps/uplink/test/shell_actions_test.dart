@@ -521,6 +521,22 @@ void main() {
     await settle(tester);
     expect(shell.openWorkspaceKey, 'slack:T1', reason: 'Back skips every page of a signed-out workspace');
     expect(shell.paneShowing, 'inbox:slack:T1-C1');
+    await tester.tap(_key('workspace-title'));
+    await settle(tester);
+    final signOut = find.text('Sign out of Team T1').last;
+    await tester.ensureVisible(signOut);
+    await tester.tap(signOut);
+    // The helper checks disk for a remaining session before closing the page.
+    for (var i = 0; i < 100 && shell.openWorkspaceKey != null; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await settle(tester);
+    expect(helper.asked.singleWhere((r) => r['op'] == 'unlink')['team'], 'T1');
+    expect(slack.workspaces.map((w) => w.id), ['T3']);
+    expect(shell.openWorkspaceKey, isNull);
+    expect(shell.paneShowing, isNull);
+    slack.flush();
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 15));
   });
@@ -730,6 +746,52 @@ void main() {
     await tester.tap(find.text('Clear cache and resync'));
     await settle(tester);
     expect(reviews, 1);
+  });
+
+  testWidgets('a desktop with bevel chrome keeps its empty conversation prompt after closing a detail page', (tester) async {
+    state.setFlag('tldr_dashboard', false);
+    final shell = await open(tester, bevel: true);
+    final prompt = find.text('Choose a conversation');
+    expect(prompt, findsOneWidget);
+    final ink = tester.widget<Text>(prompt).style!.color;
+    expect(ink, isNotNull);
+    shell.show(const Text('A detail'), showing: 'details');
+    await settle(tester);
+    expect(find.text('A detail'), findsOneWidget);
+    shell.close();
+    await settle(tester);
+    expect(tester.widget<Text>(prompt).style!.color, ink);
+  });
+
+  testWidgets('a circle dock press arriving while membership is removed safely closes the old sidebar', (tester) async {
+    state.set(NavStyle.pref, NavStyle.classic.name);
+    final circle = Circles.instance.join(_team);
+    final shell = await open(tester);
+    shell.openCircle(circle, bare: true);
+    await settle(tester);
+    final spaces = _key('nav-circle-spaces');
+    expect(spaces, findsOneWidget);
+    // A remote change can arrive between pointer down and up.
+    final press = await tester.startGesture(tester.getCenter(spaces));
+    await Circles.instance.leave(circle);
+    await press.up();
+    await settle(tester);
+    expect(shell.openCircleSeed, isNull);
+    expect(openCircleSpaceSeed.value, isNull);
+  });
+
+  testWidgets('a pending circle invitation that was left cannot open its welcome space', (tester) async {
+    state.set(NavStyle.pref, NavStyle.classic.name);
+    final shell = await open(tester);
+    // A desktop can receive a link to a circle the phone has since left.
+    shell.openCircle(_team, land: true);
+    await settle(tester);
+    expect(find.text('You left this circle.'), findsOneWidget);
+    expect(openCircleSpaceSeed.value, isNull);
+    shell.leaveCircle();
+    await settle(tester);
+    expect(shell.openCircleSeed, isNull);
+    expect(find.text('You left this circle.'), findsNothing);
   });
 
   testWidgets('the bevel dock stays present in the list and a settings pane returns to the list', (tester) async {

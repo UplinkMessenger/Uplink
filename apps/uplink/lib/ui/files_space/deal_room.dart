@@ -47,6 +47,16 @@ String _when(DateTime at) {
   return '${at.year}-${two(at.month)}-${two(at.day)} ${two(at.hour)}:${two(at.minute)}';
 }
 
+Future<void> _copyDealLink(BuildContext context, String url) async {
+  try {
+    await Clipboard.setData(ClipboardData(text: url));
+  } catch (_) {
+    if (context.mounted) toast(context, "Couldn't copy the link. Try again.".t, tone: GlacierToastTone.danger);
+    return;
+  }
+  if (context.mounted) toast(context, 'Link copied.'.t, tone: GlacierToastTone.success);
+}
+
 /// Opens "Share as a link" for [files] of [c] ([title]: what the link is called at first, a folder's name or a file's).
 void shareAsLink(BuildContext context, VoiceChannel c, List<SpaceFile> files, {required FilesStore store, required String title}) {
   if (files.isEmpty) return toast(context, 'There are no files here to share yet.'.t);
@@ -85,6 +95,7 @@ class _DealShareScreenState extends State<DealShareScreen> {
   }
 
   Future<void> _make() async {
+    if (_making || _made != null) return;
     final access = widget.store.dealAccess(widget.channel);
     if (access == null) return toast(context, 'Not connected to the relay yet. Try again in a moment.'.t);
     setState(() => _making = true);
@@ -97,10 +108,10 @@ class _DealShareScreenState extends State<DealShareScreen> {
         life: _life,
         manifest: DealManifest(title: _title.text.trim().isEmpty ? widget.title : _title.text.trim(), from: Me.instance.displayName, files: widget.files, watermark: _watermark, downloads: _downloads),
       );
-      await Clipboard.setData(ClipboardData(text: link.url));
       if (!mounted) return;
+      // The share already exists even if the clipboard refuses the copy.
       setState(() => _made = link);
-      toast(context, 'Link copied.'.t, tone: GlacierToastTone.success);
+      await _copyDealLink(context, link.url);
     } catch (e) {
       if (mounted) toast(context, '$e', tone: GlacierToastTone.danger);
     } finally {
@@ -114,6 +125,7 @@ class _DealShareScreenState extends State<DealShareScreen> {
     Widget icon(LucideIcon i) => AppIcon(i, size: 18);
     final total = widget.files.fold<int>(0, (n, f) => n + f.size);
     final made = _made;
+    final locked = _making || made != null;
     return GhostPage(
       key: const ValueKey('deal-share'),
       title: 'Share as a link'.t,
@@ -126,7 +138,7 @@ class _DealShareScreenState extends State<DealShareScreen> {
               description: Text('${widget.files.length == 1 ? widget.files.single.name : '${widget.files.length} files'} · ${fileSize(total)}'),
               footer: const Tr('Anyone with the link can open these in a browser, with nothing to install. They are sealed end to end: the relay holding them can\'t read them, and the key is in the link itself.'),
               children: [
-                SettingRowBox(child: GlacierInput(key: const ValueKey('deal-title'), controller: _title, ariaLabel: 'Title'.t, placeholder: 'Title'.t, size: GlacierFieldSize.md, disabled: made != null)),
+                SettingRowBox(child: GlacierInput(key: const ValueKey('deal-title'), controller: _title, ariaLabel: 'Title'.t, placeholder: 'Title'.t, size: GlacierFieldSize.md, disabled: locked)),
               ],
             ),
             PaneSection(title: 'Open for', children: [
@@ -134,8 +146,8 @@ class _DealShareScreenState extends State<DealShareScreen> {
                 SettingRow(
                   key: ValueKey('deal-life-${life.name}'),
                   label: _lifeWords(life),
-                  disabled: made != null,
-                  control: Pick(checked: _life == life, label: _lifeWords(life), disabled: made != null, onPress: () => setState(() => _life = life)),
+                  disabled: locked,
+                  control: Pick(checked: _life == life, label: _lifeWords(life), disabled: locked, onPress: () => setState(() => _life = life)),
                 ),
             ]),
             PaneSection(title: 'Viewers', children: [
@@ -144,14 +156,14 @@ class _DealShareScreenState extends State<DealShareScreen> {
                 icon: icon(Lucide.shieldCheck),
                 label: 'Ask who\'s viewing',
                 hint: const Tr('Viewers give their name and email first. You see who opened what, and their name is drawn across every file.'),
-                control: GlacierSwitch(checked: _watermark, disabled: made != null, ariaLabel: 'Ask who\'s viewing'.t, onCheckedChange: (v) => setState(() => _watermark = v)),
+                control: GlacierSwitch(checked: _watermark, disabled: locked, ariaLabel: 'Ask who\'s viewing'.t, onCheckedChange: (v) => setState(() => _watermark = v)),
               ),
               SettingRow(
                 key: const ValueKey('deal-downloads'),
                 icon: icon(Lucide.download),
                 label: 'Allow downloads',
                 hint: const Tr('Off, the files can be read in the browser but aren\'t offered to save. Someone set on keeping a copy can still take a screenshot.'),
-                control: GlacierSwitch(checked: _downloads, disabled: made != null, ariaLabel: 'Allow downloads'.t, onCheckedChange: (v) => setState(() => _downloads = v)),
+                control: GlacierSwitch(checked: _downloads, disabled: locked, ariaLabel: 'Allow downloads'.t, onCheckedChange: (v) => setState(() => _downloads = v)),
               ),
             ]),
             if (made == null)
@@ -162,13 +174,10 @@ class _DealShareScreenState extends State<DealShareScreen> {
               PaneSection(
                 key: const ValueKey('deal-made'),
                 title: 'Your link',
-                footer: const Tr('It\'s copied. Paste it wherever you like. Shared links, in the space\'s files, shows who opened it and turns it off.'),
+                footer: const Tr('Open Shared links in this space to see who opened the link or turn it off.'),
                 children: [
                   SettingRowBox(child: Text(made.url, key: const ValueKey('deal-url'), style: pageText(t, t.fontSize('sm')))),
-                  SettingRow(icon: icon(Lucide.copy), label: 'Copy the link', onPress: () async {
-                    await Clipboard.setData(ClipboardData(text: made.url));
-                    if (context.mounted) toast(context, 'Link copied.'.t, tone: GlacierToastTone.success);
-                  }),
+                  SettingRow(icon: icon(Lucide.copy), label: 'Copy the link', onPress: () => _copyDealLink(context, made.url)),
                   SettingRow(icon: icon(Lucide.users), label: 'Shared links', onPress: () => openDealLinks(context, widget.channel, store: widget.store)),
                 ],
               ),
@@ -299,7 +308,10 @@ class _DealLinkScreenState extends State<DealLinkScreen> {
 
   Future<void> _read() async {
     final access = widget.store.dealAccess(widget.channel);
-    if (access == null) return;
+    if (access == null) {
+      _why = 'Not connected to the relay yet. Try again in a moment.'.t;
+      return;
+    }
     try {
       final v = await _rooms.views(_link, filesBase: access.base, signer: access.signer);
       if (mounted) setState(() => _views = v);
@@ -309,6 +321,7 @@ class _DealLinkScreenState extends State<DealLinkScreen> {
   }
 
   Future<void> _do(Future<void> Function(Uri base, NetSigner signer) what) async {
+    if (_busy) return;
     final access = widget.store.dealAccess(widget.channel);
     if (access == null) return toast(context, 'Not connected to the relay yet. Try again in a moment.'.t);
     setState(() => _busy = true);
@@ -339,10 +352,7 @@ class _DealLinkScreenState extends State<DealLinkScreen> {
               PaneBody(children: [
                 PaneSection(title: 'The link', children: [
                   SettingRowBox(child: Text(l.url, style: pageText(t, t.fontSize('sm')))),
-                  SettingRow(icon: icon(Lucide.copy), label: 'Copy the link', onPress: () async {
-                    await Clipboard.setData(ClipboardData(text: l.url));
-                    if (context.mounted) toast(context, 'Link copied.'.t, tone: GlacierToastTone.success);
-                  }),
+                  SettingRow(icon: icon(Lucide.copy), label: 'Copy the link', onPress: () => _copyDealLink(context, l.url)),
                   SettingRow(icon: icon(Lucide.clock), label: 'Made', value: Text(_when(l.created))),
                   SettingRow(icon: icon(Lucide.fileText), label: 'Files', value: Text(l.files.length == 1 ? l.files.single.name : '${l.files.length}')),
                   SettingRow(icon: icon(Lucide.shieldCheck), label: 'Ask who\'s viewing', value: Text(l.watermark ? 'Yes'.t : 'No'.t)),

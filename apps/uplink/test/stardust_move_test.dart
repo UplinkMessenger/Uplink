@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account_crypto.dart';
+import 'package:ghost_messaging/app_state.dart';
+
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show NetSigner;
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
@@ -121,6 +123,18 @@ class _Monad {
         };
         return (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': 1, 'result': result}));
       });
+}
+
+class _GuideApi extends Fake implements StardustBridgeApi {
+  Object? failure;
+  int requests = 0;
+  @override
+  Future<StardustStanding> standing() async => const StardustStanding(wallet: null, free: 0, vouchers: []);
+  @override
+  Future<int> link(String address, String Function(String text) signText) async {
+    requests++;
+    throw failure!;
+  }
 }
 
 void main() {
@@ -369,6 +383,89 @@ void main() {
       expect(find.text('Deposit 40 Stardust'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 1));
+    });
+
+    Future<Wallet> guide(WidgetTester t, _GuideApi api) async {
+      final w = await built(t, _Monad());
+      Me.instance.asking = (_) async => {'dir': 'referral', 'friends': const []};
+      addTearDown(() => Me.instance.asking = null);
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        SingleChildScrollView(
+          child: StardustGuide(startOnWallet: true, withWallet: true, wallet: w, api: api, open: (_) {}),
+        ),
+        AppState(),
+        size: const Size(600, 1270),
+      );
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await settle(t);
+      return w;
+    }
+
+    for (final offline in [false, true]) {
+      testWidgets('the guide leaves the link option available after a failed attempt (offline: $offline)', (t) async {
+        final api = _GuideApi()
+          ..failure = offline ? StateError('offline') : const StardustMoveError('not_ready', 'Try tomorrow');
+        await guide(t, api);
+        final link = find.byKey(const ValueKey('guide-link'));
+        await t.tap(link);
+        await settle(t);
+        expect(api.requests, 1);
+        expect(link, findsOneWidget);
+        expect(find.text(offline ? 'The relay server did not answer.' : 'Try tomorrow'), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+
+    testWidgets('the open guide follows a change to automatic delivery and drops the withdrawal steps', (t) async {
+      final api = _GuideApi();
+      await guide(t, api);
+      expect(find.text('Wait for it to unlock'), findsOneWidget);
+      addTearDown(() => Me.instance.hear({'dir': 'souls', 'n': 0}));
+      Me.instance.hear({
+        'dir': 'souls',
+        'n': 45,
+        'chain': {
+          'chain': 10143,
+          'token': '0x1111111111111111111111111111111111111111',
+          'wallet': _address.toLowerCase(),
+          'balance': 45,
+          'coming': 0,
+          'spending': 0,
+          'locked': 0,
+          'held': const [],
+        },
+      });
+      await settle(t);
+      expect(find.byKey(const ValueKey('guide-step-v2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('guide-link')), findsNothing);
+      expect(find.text('Withdraw Stardust'), findsNothing);
+      expect(api.requests, 0);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the guide opens its wallet tab, explains a missing wallet and navigates to its settings', (t) async {
+      accountHere = false;
+      final w = await built(t, _Monad());
+      Me.instance.asking = (_) async => {'dir': 'referral', 'friends': const []};
+      addTearDown(() => Me.instance.asking = null);
+      await pumpScreen(t, await loadSheet(t), const Text('Launch'), AppState(), size: const Size(600, 1250));
+      final sheet = showStardustGuide(t.element(find.text('Launch')), wallet: true, walletFor: w, api: _GuideApi());
+      await settle(t);
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await settle(t);
+      expect(find.textContaining('This device has no Uplink wallet'), findsOneWidget);
+      expect(find.byKey(const ValueKey('guide-link')), findsNothing);
+      final open = find.byKey(const ValueKey('guide-open-wallet'));
+      await t.ensureVisible(open);
+      await t.tap(open);
+      await settle(t);
+      await sheet;
+      expect(find.byType(StardustGuide), findsNothing);
+      expect(t.widget<WalletScreen>(find.byType(WalletScreen)).wallet, same(w));
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(minutes: 1));
     });
 
     testWidgets('the Stardust guide: the invite steps with your code, then the wallet tab links the Uplink wallet', (tester) async {

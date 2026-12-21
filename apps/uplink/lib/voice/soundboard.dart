@@ -340,13 +340,25 @@ class Soundboard extends ChangeNotifier {
   }
 
   /// Takes [s] from [c]'s sounds. Its sealed file stays on the relay until the relay clears it, as a replaced banner's does.
-  Future<bool> remove(Circle c, BoardSound s) => _keep(c, [for (final x in circleSounds(c)) if (x.id != s.id) x]);
+  Future<bool> remove(Circle c, BoardSound s) {
+    final current = Circles.instance.bySeed(c.seed) ?? c;
+    final sounds = circleSounds(current);
+    if (!sounds.any((x) => x.id == s.id)) return Future.value(false);
+    return _keep(current, [for (final x in sounds) if (x.id != s.id) x]);
+  }
 
   /// Names [s] again in [c].
-  Future<bool> rename(Circle c, BoardSound s, {String? name, String? emoji}) => _keep(c, [
-        for (final x in circleSounds(c))
-          if (x.id == s.id) BoardSound(id: x.id, name: (name ?? x.name).trim().isEmpty ? x.name : (name ?? x.name).trim(), emoji: emoji ?? x.emoji, file: x.file) else x,
-      ]);
+  Future<bool> rename(Circle c, BoardSound s, {String? name, String? emoji}) {
+    // The editor can outlive a change to another pad, or the removal of this one.
+    final current = Circles.instance.bySeed(c.seed) ?? c;
+    final sounds = circleSounds(current);
+    if (!sounds.any((x) => x.id == s.id)) return Future.value(false);
+    final nextName = name?.trim() ?? '';
+    return _keep(current, [
+      for (final x in sounds)
+        if (x.id == s.id) BoardSound(id: x.id, name: nextName.isEmpty ? x.name : nextName, emoji: emoji ?? x.emoji, file: x.file) else x,
+    ]);
+  }
 
   /// Writes [sounds] as the circle's own, in its manifest's choices for the plugin; false where the circle refused.
   Future<bool> _keep(Circle c, List<BoardSound> sounds) async {

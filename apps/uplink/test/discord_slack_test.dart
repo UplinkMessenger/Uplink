@@ -223,6 +223,42 @@ void main() {
     await ui.settle(tester);
   });
 
+  testWidgets('a completed thread request cannot pop a newer page above the confirmation', (tester) async {
+    final (n, w) = await start(discordService, threadActions: true);
+    addTearDown(n.dispose);
+    Inbox.instance = Inbox.of([n]);
+    w.event(textChannel);
+    await tester.pump();
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), const Text('Room'), app);
+    showWorkspaceChannelMenu(tester.element(find.text('Room')), n, parent);
+    await ui.settle(tester);
+    await tester.tap(find.text('Start thread'));
+    await ui.settle(tester);
+    final input = find.descendant(of: find.byKey(const ValueKey('discord-thread-name')), matching: find.byType(EditableText));
+    final submit = find.byKey(const ValueKey('discord-thread-submit'));
+    await tester.enterText(input, 'Project');
+    await ui.settle(tester);
+    final nav = Navigator.of(tester.element(submit));
+    w.answer = (r) {
+      if (r['op'] == 'start_thread') {
+        nav.push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const Text('Incoming call')));
+        return childChat;
+      }
+      return null;
+    };
+    await tester.tap(submit);
+    await ui.settle(tester);
+    expect(find.text('Incoming call'), findsOneWidget);
+    expect(n.channelOf(thread)?.name, 'Project');
+    nav.pop();
+    await ui.settle(tester);
+    expect(tester.widget<EditableText>(input).controller.text, 'Project');
+    expect(w.ops.where((op) => op == 'start_thread'), hasLength(1));
+    n.flush();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await ui.settle(tester);
+  });
+
   testWidgets('Discord private threads use a separate action in the channel menu', (tester) async {
     final (n, w) = await start(discordService, threadActions: true);
     Inbox.instance = Inbox.of([n]);

@@ -12,9 +12,11 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;
+import 'package:ghost_messaging/ui/chat_rail.dart' show ChatRail;
 import 'package:ghost_messaging/ui/common/buttons.dart' show IconTap;
 import 'package:ghost_messaging/ui/followed_topics.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/recording_float.dart' show RecordingPlaybackDrawer;
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/recorder.dart';
@@ -495,6 +497,164 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 4));
   });
+
+  testWidgets('returning from an unchanged draft keeps the confirmed change and never sends automatically', (tester) async {
+    final change = await confirm(signal.source!.ref, telegram.source!.ref);
+    await openList(tester);
+    await press(tester, find.text('Draft update'));
+    await tester.enterText(find.byType(EditableText), 'Please use the north entrance');
+    await settle(tester);
+    await press(tester, find.text('Open draft for Jo · Signal'));
+    final chat = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+    expect(chat.draft, 'Please use the north entrance');
+    expect(await chat.validateDraft!(), isTrue);
+    Navigator.of(tester.element(find.byType(InboxChatScreen))).pop();
+    await settle(tester);
+    await settle(tester);
+    expect(find.text('Undo confirmation'), findsOneWidget);
+    expect(find.text('Please use the north entrance'), findsNothing);
+    expect(topics.all.single.change, change);
+    expect(signal.sends + telegram.sends, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
+  testWidgets('a confirmed update can have no recipients or several outgoing messages to choose from', (tester) async {
+    phone.messages[1]!.single['outgoing'] = false;
+    final received = (await FollowedTopics.readText(1, 'sms:1'))!;
+    await confirm(received.ref, telegram.source!.ref);
+    await openList(tester);
+    expect(find.textContaining('Add an earlier direct message'), findsOneWidget);
+    expect(find.text('Draft update'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+    topics.remove(_name);
+    phone.messages[1]!.single['outgoing'] = true;
+    final sent = (await FollowedTopics.readText(1, 'sms:1'))!;
+    await confirm(sent.ref, telegram.source!.ref);
+    expect(await topics.attach(_name, signal.source!.ref), isTrue);
+    await openList(tester);
+    expect(find.textContaining('Choose who to update.'), findsOneWidget);
+    expect(find.text('Draft update'), findsNWidgets(2));
+    expect(find.text('To Jo on Signal'), findsOneWidget);
+    expect(find.text('To Jo on Uplink'), findsOneWidget);
+    expect(signal.sends + telegram.sends, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
+  testWidgets('a newer suggestion can be inspected without replacing the confirmed change', (tester) async {
+    signal.edit = 'Friday show at 8:15 PM, room 1';
+    telegram.edit = 'Show on Saturday at 8:15 PM, room 1';
+    final change = await confirm(signal.source!.ref, telegram.source!.ref);
+    phone.messages[1]!.single.addAll({
+      'body': 'Show on Saturday at 8:15 PM, room 2',
+      'date': _now.add(const Duration(minutes: 12)).millisecondsSinceEpoch,
+    });
+    await openList(tester);
+    await press(tester, find.text('Possible change · Place'));
+    expect(find.text('Back to confirmed change'), findsOneWidget);
+    expect(find.textContaining('room 2'), findsWidgets);
+    await press(tester, find.text('Back to confirmed change'));
+    expect(find.text('Draft update'), findsOneWidget);
+    expect(find.text('Back to confirmed change'), findsNothing);
+    expect(topics.all.single.change, change);
+    expect(topics.all.single.refs, hasLength(2));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
+  testWidgets('an edited suggestion cannot be added unseen to the timeline', (tester) async {
+    await topics.attach(_name, signal.source!.ref);
+    await openList(tester);
+    expect(find.text(_after), findsWidgets);
+    telegram.edit = 'Later edit that has not been reviewed';
+    await press(tester, find.text('Add to timeline'));
+    expect(find.text('The source changed or is unavailable.'), findsWidgets);
+    expect(topics.all.single.refs.single.provider, 'signal');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('a followed call opens at the selected transcript line and expires when its file disappears', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('topic-call-');
+    CallRecorder.folderForTest = dir;
+    final room = VoiceChannel.make('The band');
+    Voice.instance.own = [room];
+    final recording = Recording(
+      id: 'rec-moment',
+      path: '${dir.path}/show.mp4',
+      space: room.name,
+      seed: room.seed,
+      at: _now,
+      seconds: 200,
+      people: ['Maya'],
+    );
+    const line = SaidLine(
+      who: 'Maya',
+      start: Duration(seconds: 47),
+      end: Duration(seconds: 50),
+      text: 'Loading the speakers',
+    );
+    addTearDown(() {
+      Voice.instance.own = [];
+      CallRecorder.instance.delete(recording);
+      CallRecorder.folderForTest = null;
+      dir.deleteSync(recursive: true);
+    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ghost/scribe'),
+      (_) async => throw PlatformException(code: 'No media decoder in this test'),
+    );
+    File('${dir.path}/show.transcript.json').writeAsStringSync(jsonEncode(const Transcript(lines: [line])));
+    await pumpScreen(tester, await loadSheet(tester), const Center(child: Text('Transcript')), app);
+    final context = tester.element(find.text('Transcript'));
+    followMoment(context, recording, line);
+    await settle(tester);
+    expect(find.text('This recording is unavailable for topics.'), findsWidgets);
+    expect(find.text('Save topic'), findsNothing);
+    File(recording.path).createSync();
+    CallRecorder.instance.keep(recording);
+    followMoment(context, recording, line);
+    await settle(tester);
+    await tester.enterText(find.byType(EditableText), _name);
+    await press(tester, find.text('Save topic'));
+    expect(topics.all.single.refs.single.provider, 'call');
+    openFollowedTopics(context, name: _name);
+    await settle(tester);
+    await press(tester, find.text('Open original'));
+    final drawer = tester.widget<RecordingPlaybackDrawer>(find.byType(RecordingPlaybackDrawer));
+    expect(drawer.recording.id, recording.id);
+    expect(drawer.start, line.start);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+    File(recording.path).deleteSync();
+    expect(await topics.resolve(topics.all.single.refs.single), isNull);
+  });
+
+
+  for (final provider in ['text', 'signal']) {
+    testWidgets('a chat map follows only the selected $provider message and ignores missing rows', (tester) async {
+      final Widget page = provider == 'text'
+          ? ThreadScreen(thread: 1, people: (await FollowedTopics.readText(1, 'sms:1'))!.conversation!.people)
+          : InboxChatScreen(network: signal, chatId: 'chat');
+      await pumpScreen(tester, await loadSheet(tester), page, app);
+      final map = tester.widget<ChatRail>(find.byType(ChatRail));
+      expect(map.follow!('removed'), isNull);
+      final action = map.follow!(map.marks.single.id)!;
+      expect(action.label, 'Follow this topic');
+      action.onPress();
+      await settle(tester);
+      await tester.enterText(find.byType(EditableText).last, _name);
+      await press(tester, find.text('Save topic'));
+      expect(topics.all.single.refs.single.provider, provider);
+      expect(topics.all.single.refs.single.message, provider == 'text' ? 'sms:1' : 'one');
+      expect(signal.sends, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 4));
+    });
+  }
+
 
   testWidgets('the dashboard flags a change across chats, lets you dismiss it and accepts a newer revision', (tester) async {
     await topics.attach(_name, signal.source!.ref);

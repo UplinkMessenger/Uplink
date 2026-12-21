@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui_engine;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -8,6 +9,7 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';
+import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
 import 'support/list_harness.dart' as ui;
@@ -388,6 +390,80 @@ void main() {
     await heard(tester);
     expect(find.text('Nothing found'), findsOneWidget);
   });
+
+  testWidgets('a Slack direct message opens its own conversation from the workspace sidebar', (tester) async {
+    answer = (r) => r['op'] == 'history' ? {'messages': []} : [];
+    await started(tester);
+    helper.event({'ev': 'chat', 'id': 'T1-D1', 'title': 'Maya', 'group': false, 'team': 'T1', 'kind': 'dm', 'unread': 1});
+    await heard(tester);
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspaceScreen(network: n, workspace: 'T1'), AppState());
+    await heard(tester);
+    await tester.tap(find.byKey(const ValueKey('workspace-chat-T1-D1')));
+    await heard(tester);
+    final chat = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+    expect(chat.chatId, 'T1-D1');
+    expect(chat.fallback?.group, isFalse);
+    n.flush();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a remote custom emoji uses its cached image at the display pixel width and copies its shortcode', (tester) async {
+    const url = 'https://emoji.invalid/planet.png';
+    answer = (r) => r['op'] == 'emoji' ? [{'name': 'planet', 'url': url}] : null;
+    await started(tester);
+    // The display in pumpScreen uses two physical pixels per point.
+    const image = ResizeImage(NetworkImage(url), width: 72);
+    final key = await image.obtainKey(ImageConfiguration.empty);
+    final recorder = ui_engine.PictureRecorder();
+    Canvas(recorder).drawColor(const Color(0xFF445566), BlendMode.src);
+    final picture = recorder.endRecording();
+    final frame = picture.toImageSync(72, 72);
+    picture.dispose();
+    final cache = PaintingBinding.instance.imageCache;
+    cache.putIfAbsent(key, () => OneFrameImageStreamCompleter(Future.value(ImageInfo(image: frame))));
+    addTearDown(() => cache.evict(key));
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspaceEmojiPage(network: n, workspace: 'T1'), AppState());
+    await heard(tester);
+    final emoji = find.byKey(const ValueKey('emoji-planet'));
+    final rendered = tester.widget<RawImage>(find.descendant(of: emoji, matching: find.byType(RawImage)));
+    expect(rendered.image?.width, 72);
+    await tester.tap(emoji);
+    await heard(tester);
+    expect(copied, [':planet:']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final fromPin in [false, true]) {
+    testWidgets('opening a Slack ${fromPin ? "pin" : "channel"} goes to its source without posting', (tester) async {
+      answer = (r) => switch (r['op']) {
+        'channels' => [
+          {'id': 'T1-C1', 'name': 'general', 'member': true, 'can_send': true},
+        ],
+        'pins' => {
+          'messages': [
+            {'id': '1.0', 'from': 'U2', 'name': 'Jo', 'text': 'Keep this', 'ts': 1763200000000},
+          ],
+        },
+        'history' => {'messages': []},
+        _ => null,
+      };
+      await started(tester);
+      await ui.pumpScreen(
+        tester, await ui.loadSheet(tester),
+        fromPin ? WorkspacePinsPage(network: n, chatId: 'T1-C1') : WorkspaceChannelsPage(network: n, workspace: 'T1'),
+        AppState(),
+      );
+      await heard(tester);
+      await tester.tap(find.byKey(ValueKey(fromPin ? 'pin-1.0' : 'channels-row-T1-C1')));
+      await heard(tester);
+      final chat = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+      expect(chat.chatId, 'T1-C1');
+      expect(chat.showMessage, fromPin ? '1.0' : isNull);
+      expect(helper.ops, isNot(contains('send')));
+      n.flush();
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('search opened with words asks at once; what Slack refuses is said plainly', (tester) async {
     answer = (r) => r['op'] == 'search' ? throw StateError('not_allowed_token_type') : null;

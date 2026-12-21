@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/blocking.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
 import 'package:ghost_messaging/ui/shell.dart';
@@ -87,6 +88,24 @@ void main() {
     expect(network.chatsWith, isEmpty);
     await close(t);
   });
+  testWidgets('A phone-only contact loses its text route if the phone disconnects while the row is visible', (t) async {
+    final original = (Sms.standalone, Sms.phoneTexts);
+    addTearDown(() {
+      Sms.standalone = original.$1;
+      Sms.phoneTexts = original.$2;
+    });
+    Sms.standalone = true;
+    Sms.phoneTexts = true;
+    await open(t);
+    expect(find.text('Robin'), findsOneWidget);
+    Sms.phoneTexts = false;
+    await press(t, 'Robin');
+    expect(find.textContaining("no way to message Robin"), findsWidgets);
+    expect(phone.threads, isEmpty);
+    expect(network.chatsWith, isEmpty);
+    await close(t);
+  });
+
   testWidgets('Blocking an Uplink friend goes to a username confirmation', (t) async {
     await open(t);
     await press(t, 'Lena Lam', hold: true);

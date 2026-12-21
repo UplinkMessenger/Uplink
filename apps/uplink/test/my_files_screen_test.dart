@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
@@ -23,6 +24,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/ui/files_space/my_files.dart';
 import 'package:ghost_messaging/ui/files_space/send_to_chat.dart';
@@ -119,6 +121,53 @@ void main() {
       await settle(tester);
       expect(find.byType(FileRow), findsNWidgets(2));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the desktop sidebar opens shared links, returns to the drive and manages folders', (t) async {
+      store.put(drive, [file(1, 'travel.zip', 300)]);
+      final app = AppState()..set(NavStyle.pref, NavStyle.rail.name);
+      final shell = GlobalKey<AppShellState>();
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        AppShell(key: shell),
+        app,
+        size: const Size(1290, 880),
+        platform: 'desktop',
+      );
+      shell.currentState!.show(
+        MyFilesScreen(drive: () async => drive, store: store),
+        showing: 'files:mine',
+      );
+      await settle(t);
+      final sidebar = _key('drive-sidebar');
+      Finder button(String id) => find.descendant(of: sidebar, matching: _key(id));
+      expect(find.descendant(of: sidebar, matching: find.text('No folders yet')), findsOneWidget);
+      await t.tap(button('files-deal-links'));
+      await settle(t);
+      expect(_key('deal-links'), findsOneWidget);
+      expect(find.text('Not connected to the relay yet.'), findsOneWidget);
+      await t.tap(button('drive-new-folder'));
+      await settle(t);
+      expect(_key('deal-links'), findsNothing);
+      expect(find.text('At the top of the space.'), findsOneWidget);
+      Navigator.of(t.element(_key('file-words-save'))).pop();
+      await settle(t);
+      store.put(drive, [file(2, 'budget.pdf', 40, folder: 'Work')]);
+      await settle(t);
+      final folder = button('drive-folder-Work');
+      final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(t.getCenter(folder));
+      await settle(t);
+      final menu = find.byWidgetPredicate((w) => w is IconTap && w.label == 'More for Work');
+      expect(find.descendant(of: folder, matching: menu), findsOneWidget);
+      await mouse.removePointer();
+      await t.longPress(folder);
+      await settle(t);
+      expect(find.text('New folder in it'), findsOneWidget);
+      expect(find.text('Rename'), findsOneWidget);
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('the shell sidebar navigates the drive, filters every view and gives way on a phone', (tester) async {

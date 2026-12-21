@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/friends/file_card.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/safety_number.dart';
 import 'package:ghost_messaging/net/crypto.dart';
@@ -26,6 +28,7 @@ import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/vault/exchange.dart' show VaultCard;
 import 'package:ghost_messaging/vault/vault_screen.dart' show VaultScreen;
 import 'package:ghost_messaging/voice/friend_calls.dart';
+import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import 'package:glacier/glacier.dart' show TokenSheet;
 
@@ -50,13 +53,42 @@ class _Directory extends ProfileFriends {
 
 class _Port extends Fake implements FriendsPort {}
 
+class _Uploads extends Fake implements FilesStore {
+  final sent = <OutgoingFile>[];
+
+  @override
+  Future<SpaceFile> uploadForChat(
+    VoiceChannel c,
+    OutgoingFile f, {
+    required String byName,
+    required int thumbMost,
+    required void Function() moved,
+    Object? source,
+  }) async {
+    sent.add(f);
+    return SpaceFile(
+      id: '15' * 16,
+      name: f.name,
+      size: f.size,
+      mime: f.mime,
+      sha: '',
+      key: Uint8List(32),
+      prefix: Uint8List(8),
+      by: 'tester',
+      byName: byName,
+      at: 1,
+    );
+  }
+}
+
 class _Messages extends Friends {
   _Messages() : super(_Port());
   final sent = <(String, String)>[];
+  int? refuseAt;
   @override
   Future<bool> sendText(String address, String words) async {
     sent.add((address, words));
-    return true;
+    return sent.length != refuseAt;
   }
 
   @override
@@ -209,6 +241,61 @@ void main() {
       await settle(t);
       expect(find.text('Copy text'), findsOneWidget);
       expect(messages.sent, isEmpty);
+      await close(t);
+    });
+  }
+
+  for (final refusal in ['caption', 'card', 'none']) {
+    testWidgets('Sending a file and caption retries only the undelivered part (refused $refusal)', (t) async {
+      final uploads = _Uploads();
+      final previous = FilesStore.instance;
+      FilesStore.instance = uploads;
+      addTearDown(() => FilesStore.instance = previous);
+      messages.refuseAt = switch (refusal) {
+        'card' => 1,
+        'caption' => 2,
+        _ => null,
+      };
+      await open(t);
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (c) async {
+        calls.add(c.method);
+        return switch (c.method) {
+          'pickImages' => ['content://photos/$refusal/diagram.txt'],
+          'keepFile' => {'path': 'temporary/diagram.txt', 'name': 'diagram.txt', 'size': 10},
+          'secretRead' when c.arguments['name'] == Me.mineSecret => '52' * 32,
+          'messages' => [_line(1, 'See you')],
+          _ => null,
+        };
+      });
+      await tap(t, key('composer-plus'));
+      await tap(t, find.text('Photos'));
+      expect(find.text('diagram.txt'), findsOneWidget);
+      final field = find.byType(EditableText);
+      const caption = 'Here is the plan';
+      await t.enterText(field, caption);
+      await settle(t);
+      await tap(t, key('composer-send'));
+      expect(uploads.sent.single.name, 'diagram.txt');
+      expect(FileCard.of(messages.sent.first.$2)!.files.single.name, 'diagram.txt');
+      if (refusal != 'none') {
+        expect(t.widget<EditableText>(field).controller.text, caption);
+        if (refusal == 'caption') {
+          expect(find.textContaining('the files went, the words did not'), findsWidgets);
+          expect(find.text('diagram.txt'), findsNothing, reason: 'The friend already received this file.');
+        } else {
+          expect(find.text('diagram.txt'), findsOneWidget);
+          expect(messages.sent, hasLength(1), reason: 'The caption must wait for the file.');
+        }
+        await tap(t, key('composer-send'));
+      }
+      expect(uploads.sent.length, refusal == 'card' ? 2 : 1);
+      expect(messages.sent.where((entry) => FileCard.of(entry.$2) != null).length, uploads.sent.length);
+      expect(messages.sent.last, (_person.address, caption));
+      expect(calls, isNot(contains('send')));
+      expect(t.widget<EditableText>(field).controller.text, isEmpty);
+      expect(find.text('diagram.txt'), findsNothing);
       await close(t);
     });
   }

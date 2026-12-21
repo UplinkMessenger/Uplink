@@ -717,6 +717,9 @@ void main() {
     expect([host.moves, opened], [[true], 1], reason: 'handed over, then Uplink Relay opened to take it');
     await h.again(tester, 'host-uplink-relay-runs', dir: _dir);
     expect(find.byKey(const ValueKey('uplink-relay-runs')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('uplink-relay-open')));
+    await tester.pump();
+    expect(opened, 2);
     await tester.tap(find.byKey(const ValueKey('uplink-relay-back')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pump();

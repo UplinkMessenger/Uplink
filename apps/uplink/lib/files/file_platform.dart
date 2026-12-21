@@ -62,27 +62,33 @@ class FilePlatform {
   /// Files chosen with the device's own picker, at most [most] where the picker can be told; none where it was put
   /// away. On an iPhone or iPad, pictures from Photos ([canPickPictures]).
   static Future<List<PickedFile>> pick({int most = 50}) async {
+    if (most < 1) return const [];
     if (_photos) return [for (final p in await MacPlatform.pickPictures(most: most)) (path: p, owned: true)];
     if (_phone) {
       final out = <PickedFile>[];
-      for (final uri in await Sms.instance.pickFiles()) {
+      for (final uri in (await Sms.instance.pickFiles()).take(most)) {
         out.add((path: (await Sms.instance.keepFile(uri)).path, owned: true));
       }
       return out;
     }
-    return [for (final p in await pickPaths()) (path: p, owned: false)];
+    return [for (final p in await pickPaths(most: most)) (path: p, owned: false)];
   }
+
+  @visibleForTesting
+  static Future<ProcessResult> Function(String, List<String>) runPicker = Process.run;
 
   /// A computer's own panel for any file: the paths chosen. Also what a Telegram chat's + uses on a computer
   /// (lib/desktop/remote.dart).
   static Future<List<String>> pickPaths({int most = 50}) async {
+    if (most < 1) return const [];
     // Linux: the desktop's own chooser (lib/desktop/linux_dialogs.dart).
-    if (!kIsWeb && PlatformInfo.isLinux) return linuxPick(most: most);
+    if (!kIsWeb && PlatformInfo.isLinux) return linuxPick(most: most, run: runPicker);
     try {
-      return [for (final p in (await _system.invokeMethod<List>('pickFiles', {'most': most})) ?? const []) '$p'];
+      final paths = await _system.invokeMethod<List>('pickFiles', {'most': most}) ?? const [];
+      return [for (final p in paths.take(most)) '$p'];
     } on MissingPluginException {
       // A desktop build without the any-file panel: its picture panel.
-      return MacPlatform.pickPictures(most: most);
+      return (await MacPlatform.pickPictures(most: most)).take(most).toList();
     } catch (_) {
       return const [];
     }

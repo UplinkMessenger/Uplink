@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
@@ -19,6 +20,15 @@ import '../sms.dart';
 import '../store_build.dart';
 import '../voice/channels.dart' show Voice;
 import '../web/http.dart' show pageHttp;
+
+/// The browser transport for a usage batch. The native app uses HttpClient.
+typedef UsagePageRequest = Future<({int status, Map<String, String> headers, Uint8List body})> Function(
+  String method,
+  Uri url,
+  Map<String, String> headers,
+  List<int> body, {
+  required int most,
+});
 
 /// Usage events use a random analytics identifier. Account transitions rotate the identifier and
 /// session without assigning earlier events to the account or sending a username.
@@ -627,10 +637,11 @@ class Analytics {
   /// Send one encoded batch to the selected relay. A successful status alone
   /// does not confirm delivery when a relay lacks the usage endpoint.
   @visibleForTesting
-  static Future<void> sendBatch(Uri url, String body) async {
+  static Future<void> sendBatch(Uri url, String body, {UsagePageRequest? browser}) async {
     final bytes = utf8.encode(body);
-    if (PlatformInfo.isWeb) {
-      final res = await pageHttp('POST', url, {'content-type': 'application/json'}, bytes, most: 64 * 1024);
+    final request = browser ?? (PlatformInfo.isWeb ? pageHttp : null);
+    if (request != null) {
+      final res = await request('POST', url, {'content-type': 'application/json'}, bytes, most: 64 * 1024);
       _judge(res.status, passed: res.headers[relayPassHeader]);
       return;
     }

@@ -1,17 +1,20 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/ui/wallet/coin_icon.dart' show NetworkIcon;
 import 'package:ghost_messaging/ui/wallet/own_approve.dart';
+import 'package:ghost_messaging/ui/wallet/stardust_move.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/eth_tx.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
+import 'package:ghost_messaging/wallet/wc/wc_relay.dart';
 
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
@@ -57,6 +60,84 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 1));
   }
+
+  test('the funding notes distinguish the main network from the test faucet', () {
+    expect(ownFundWords(test: false), contains('network called Monad'));
+    expect(ownFundWords(test: false), isNot(contains('faucet')));
+    expect(ownFundWords(test: true), contains('faucet.monad.xyz'));
+  });
+
+  testWidgets('the built-in wallet offers the same address when funding and when copying', (t) async {
+    final w = await built(t);
+    await pumpScreen(t, await loadSheet(t), WalletScreen(wallet: w), AppState());
+    final copied = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add(call.arguments['text'] as String);
+      return null;
+    });
+    for (final key in ['address', 'fund']) {
+      final row = find.byKey(ValueKey('wallet-own-$key'));
+      await t.scrollUntilVisible(row, 240, scrollable: find.byType(Scrollable).first);
+      await settle(t);
+      await t.tap(row);
+      await settle(t);
+      expect(copied.last, _address);
+      await t.pump(const Duration(seconds: 6));
+    }
+    expect(copied, [_address, _address]);
+    expect(relay.dialled, isEmpty);
+    await done(t);
+  });
+
+  for (final action in ['deposit', 'withdraw']) {
+    testWidgets('opening $action from settings and going back refreshes balances without moving tokens', (t) async {
+      final w = await built(t);
+      await pumpScreen(t, await loadSheet(t), WalletScreen(wallet: w), AppState());
+      final row = find.byKey(ValueKey('wallet-own-$action'));
+      await t.ensureVisible(row);
+      await settle(t);
+      await t.tap(row);
+      await settle(t);
+      final move = find.byType(StardustMoveScreen);
+      expect(t.widget<StardustMoveScreen>(move).deposit, action == 'deposit');
+      expect(t.widget<StardustMoveScreen>(move).wallet, same(w));
+      Navigator.of(t.element(move)).pop();
+      await settle(t);
+      expect(find.text('1.5 MON'), findsOneWidget);
+      expect(find.text('42 SDUST'), findsOneWidget);
+      expect(relay.dialled, isEmpty);
+      await done(t);
+    });
+  }
+
+  testWidgets('a failed balance read can be refreshed while linking another wallet is unavailable', (t) async {
+    var offline = true;
+    final w = Wallet(
+      config: const WcRelayConfig(projectId: ''),
+      vault: MemoryVault(),
+      dial: relay.dial,
+      words: () async => _words.split(' '),
+      rpc: (c) => offline ? ChainRpc(c, post: (_, _) async => (status: 503, body: '')) : _monad(),
+    );
+    wallets.add(w);
+    await t.runAsync(w.load);
+    await pumpScreen(t, await loadSheet(t), WalletScreen(wallet: w), AppState());
+    await settle(t);
+    expect(find.text("Couldn't read"), findsWidgets);
+    expect(t.takeException(), isNull);
+    offline = false;
+    final mon = find.byKey(const ValueKey('wallet-own-mon'));
+    await t.ensureVisible(mon);
+    await settle(t);
+    await t.tap(mon);
+    await settle(t);
+    expect(find.text('1.5 MON'), findsOneWidget);
+    final unavailable = find.byKey(const ValueKey('wallet-not-set-up'));
+    await t.scrollUntilVisible(unavailable, 240, scrollable: find.byType(Scrollable).first);
+    expect(unavailable, findsOneWidget);
+    expect(relay.dialled, isEmpty);
+    await done(t);
+  });
 
   testWidgets('the built-in wallet: its address and code, MON and Stardust, how to fund it, and what its key is', (tester) async {
     final w = await built(tester);

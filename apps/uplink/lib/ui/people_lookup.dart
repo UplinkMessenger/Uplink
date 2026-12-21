@@ -34,6 +34,23 @@ class _PeopleLookupState extends State<PeopleLookup> {
     }
   }
 
+  bool _current(InboxNetwork network, String? account, int generation, String? scope) =>
+      mounted &&
+      generation == _generation &&
+      network.state == InboxState.ready &&
+      account == network.account &&
+      identical(Inbox.instance.named(network.id), network) &&
+      (scope == null || network.lookupScopes.containsKey(scope));
+
+  /// A menu may outlive the account or workspace that offered this search.
+  VoidCallback _choose(InboxNetwork network, {String? scope}) {
+    final generation = _generation;
+    final account = network.account;
+    return () {
+      if (_current(network, account, generation, scope)) unawaited(_lookup(network, scope: scope));
+    };
+  }
+
   Future<void> _lookup(InboxNetwork network, {String? scope}) async {
     if (!mounted || _busy != null || network.state != InboxState.ready) return;
     final q = widget.query.trim();
@@ -43,16 +60,13 @@ class _PeopleLookupState extends State<PeopleLookup> {
     }
     final scopes = network.lookupScopes;
     if (scope == null && scopes.isNotEmpty) {
-      final previous = _generation;
       unawaited(
         showChoices(
           context,
           title: network.id == 'discord' ? 'Choose a server' : 'Choose a workspace',
           choices: [
             for (final e in scopes.entries)
-              Choice(e.value, Lucide.search, () {
-                if (mounted && previous == _generation) unawaited(_lookup(network, scope: e.key));
-              }),
+              Choice(e.value, Lucide.search, _choose(network, scope: e.key)),
           ],
         ),
       );
@@ -60,13 +74,7 @@ class _PeopleLookupState extends State<PeopleLookup> {
     }
     final generation = ++_generation;
     final account = network.account;
-    bool current() =>
-        mounted &&
-        generation == _generation &&
-        network.state == InboxState.ready &&
-        account == network.account &&
-        Inbox.instance.named(network.id) == network &&
-        (scope == null || network.lookupScopes.containsKey(scope));
+    bool current() => _current(network, account, generation, scope);
     setState(() {
       _busy = network.name;
       _feedback = null;
@@ -91,7 +99,7 @@ class _PeopleLookupState extends State<PeopleLookup> {
             title: 'Invite ${c.id} to a private Matrix chat?',
             choices: [
               Choice('Send invitation', Lucide.userPlus, () {
-                if (current()) widget.open(c);
+                if (current() && !network.hiddenFromDirectory.contains(c.id)) widget.open(c);
               }),
               Choice('Cancel', Lucide.x, () {}),
             ],
@@ -145,11 +153,6 @@ class _PeopleLookupState extends State<PeopleLookup> {
     final hint = only == null ? 'Choose which network receives your search' : only.lookupHint;
     final detailStyle = pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'));
     void choose() {
-      if (only != null) {
-        unawaited(_lookup(only));
-        return;
-      }
-      final generation = _generation;
       showChoices(
         context,
         title: 'Search on one network',
@@ -158,9 +161,7 @@ class _PeopleLookupState extends State<PeopleLookup> {
             Choice(
               n.name,
               Lucide.search,
-              () {
-                if (mounted && generation == _generation) unawaited(_lookup(n));
-              },
+              _choose(n),
               hint: n.lookupHint,
               mark: inboxMark(n, size: 22, badge: true),
             ),
@@ -171,7 +172,7 @@ class _PeopleLookupState extends State<PeopleLookup> {
     return GlacierPressable(
       key: const ValueKey('search-beyond-contacts'),
       semanticLabel: title,
-      onPressed: _busy == null ? choose : null,
+      onPressed: _busy != null ? null : only == null ? choose : _choose(only),
       builder: (context, state) => Container(
         margin: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
         padding: EdgeInsets.all(t.space(3)),

@@ -11,9 +11,6 @@ import '../chat/composer_handoff.dart';
 import '../analytics/analytics.dart';
 import '../app_seen.dart';
 import 'dart:io';
-import '../platform_info.dart';
-
-
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -61,6 +58,7 @@ import 'chat_rows.dart';
 import 'watched.dart' show DrawnFor;
 import 'boned.dart';
 import 'common.dart';
+import 'inbox_link_code.dart';
 import 'followed_topics.dart';
 import 'skeleton.dart';
 import 'window_title.dart';
@@ -1471,8 +1469,9 @@ class _BlueskySignInScreenState extends State<BlueskySignInScreen> {
 /// computer it is drawn here; on the phone, which cannot scan its own screen, it is drawn on another screen too, by
 /// the link to Uplink's pairing page (the same sealed room the Google Messages QR code uses), or the address copied.
 class SignalLinkScreen extends StatefulWidget implements UsagePage {
-  const SignalLinkScreen({super.key, required this.network});
+  const SignalLinkScreen({super.key, required this.network, this.pairing});
   final Signal network;
+  final PairRoom? pairing;
 
   /// What usage events call this page (lib/analytics).
   @override
@@ -1484,7 +1483,7 @@ class SignalLinkScreen extends StatefulWidget implements UsagePage {
 
 class _SignalLinkScreenState extends State<SignalLinkScreen> {
   /// The code on another screen, on the phone (lib/net/pair_room.dart).
-  final _room = PairRoom();
+  late final _code = InboxLinkCode(widget.pairing, () => widget.network.qr);
 
   @override
   void initState() {
@@ -1494,25 +1493,16 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
   }
 
   Future<void> _elsewhere() async {
-    if (!_room.open && !await _room.openRoom(onCame: () => _showCode())) {
-      // Nothing would reach the page (GMFB-15): say so rather than share a link that draws nothing.
-      if (mounted) toast(context, 'Uplink\'s relay can\'t be reached right now, so the code can\'t go to another screen. Check Settings › Network.', tone: GlacierToastTone.danger);
-      return;
-    }
-    _showCode();
-    final link = _room.link;
-    if (link != null && mounted) await Sms.instance.shareText('Link Signal to Uplink', link);
+    await _code.share(context, 'Signal');
     if (mounted) setState(() {});
   }
 
-  void _showCode() {
-    final qr = widget.network.qr;
-    if (qr != null && _room.open) _room.showCode(qr);
-  }
-
   void _changed() {
-    _showCode();
-    if (widget.network.state == InboxState.ready && _room.open) _room.done();
+    if (widget.network.state == InboxState.ready) {
+      _code.close(linked: true);
+    } else {
+      _code.refresh();
+    }
     if (widget.network.state == InboxState.ready && mounted) {
       toast(context, 'Signal linked${widget.network.account == null ? '' : ' as ${widget.network.account}'}');
       Navigator.of(context).maybePop();
@@ -1522,7 +1512,7 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
   @override
   void dispose() {
     widget.network.removeListener(_changed);
-    _room.close();
+    _code.close();
     super.dispose();
   }
 
@@ -1556,12 +1546,12 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
                         ),
                       ),
                     ),
-                    if (qr != null && PlatformInfo.isAndroid)
+                    if (qr != null && _code.available)
                       SettingRow(
                         icon: _icon(Lucide.share2),
                         label: 'Show it on another screen',
-                        hint: Text(_room.open
-                            ? 'Open ${_room.link} on a computer or tablet: the code is drawn there, and changes there as it does here. Scan it with Signal on this phone.'
+                        hint: Text(_code.link != null
+                            ? 'Open ${_code.link} on a computer or tablet: the code is drawn there, and changes there as it does here. Scan it with Signal on this phone.'
                             : 'This phone can\'t scan its own screen: a link opens the code on any other screen, sealed so only that page can read it.'),
                         onPress: _elsewhere,
                       ),
@@ -3089,6 +3079,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     if (_files.isNotEmpty) {
       if (_sendingFiles) return;
       final files = List<String>.of(_files);
+      final destination = _mediaDestination;
       setState(() {
         _files.clear();
         _sendingFiles = true;
@@ -3104,16 +3095,26 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           thread: thread != null,
         );
       } catch (e) {
-        // Kept in the box, with the network's reason said.
         if (mounted) {
-          setState(() {
-            if (_files.isEmpty) _files.addAll(files);
-          });
-          if (_text.text.isEmpty) _text.text = text;
+          // A linked chat may have switched to a different destination
+          // while the file card and its separate caption were in flight.
+          final delivered = e is LinkedCaptionFailed;
+          final restore = destination == _mediaDestination && _editing == null && _replying == null &&
+              _files.isEmpty && _text.text.isEmpty;
+          if (restore) {
+            if (!delivered) setState(() => _files.addAll(files));
+            _text.text = text;
+          }
           toast(
             context,
-            'Couldn\'t send: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '')}',
+            delivered
+                ? 'Files sent. The caption could not be sent.'
+                : 'Couldn\'t send: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '')}',
             tone: GlacierToastTone.danger,
+            action: restore || text.isEmpty ? null : GlacierToastAction(
+              label: 'Copy unsent text',
+              onPress: () => Clipboard.setData(ClipboardData(text: text)),
+            ),
           );
         }
       } finally {

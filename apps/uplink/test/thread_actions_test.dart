@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show base64Decode;
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
@@ -6,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart' hide group;
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/chat/notes_to_self.dart';
 import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
@@ -22,6 +24,7 @@ import 'package:ghost_messaging/stickers.dart';
 import 'package:ghost_messaging/ui/chat_settings.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap, RightClick;
 import 'package:ghost_messaging/ui/emoji_picker.dart' show EmojiSheet;
+import 'package:ghost_messaging/ui/jump_to_latest.dart' show JumpToLatest, ScrollMemory;
 import 'package:ghost_messaging/ui/message_line.dart';
 import 'package:ghost_messaging/ui/picture_overlay.dart' show PictureOverlay;
 import 'package:ghost_messaging/ui/report_sheet.dart' show ReportForm;
@@ -1247,6 +1250,15 @@ void main() {
       await settle(t);
       await tap(t, find.text('Copy text'));
       expect(phone.copied, [card.line]);
+      if (!transcript) {
+        // The PDF chip has its own file menu. A secondary press on the
+        // enclosing message should offer only the card's public summary.
+        final cardArea = find.byKey(const ValueKey('file-card-sms:6'));
+        t.widget<GestureDetector>(cardArea).onSecondaryTap!();
+        await settle(t);
+        await tap(t, find.text('Copy text'));
+        expect(phone.copied, [card.line, card.line]);
+      }
       await close(t);
     });
   }
@@ -1285,6 +1297,117 @@ void main() {
     expect(drawsLines(t.element(find.byType(MessageLine).first)), isTrue);
     expect(find.textContaining('Maya Chen:', findRichText: true), findsOneWidget);
     expect(find.textContaining('Recent note', findRichText: true), findsOneWidget);
+    await close(t);
+  });
+
+  for (final transcript in [true, false]) {
+    testWidgets('A call notice supports copying without offering a reply or edit (transcript $transcript)', (t) async {
+      await open(
+        t,
+        transcript: transcript,
+        lines: [
+          {..._line('Missed audio call', mine: false), 'notice': 'call'},
+        ],
+      );
+      await t.longPress(find.textContaining('Missed audio call', findRichText: true).first);
+      await settle(t);
+      expect(find.text('Reply'), findsNothing);
+      expect(find.text('Edit'), findsNothing);
+      await tap(t, find.text('Copy text'));
+      expect(phone.copied, ['Missed audio call']);
+      expect(phone.args('send'), isEmpty);
+      await close(t);
+    });
+  }
+
+  testWidgets('The sent copy of a text replaces its pending row only once', (t) async {
+    const body = 'New time after lunch';
+    await open(t, draft: body);
+    final sending = phone.sending = Completer<void>();
+    await tap(t, _key('send'));
+    expect(find.text(body), findsOneWidget);
+    phone.messages.add({..._line(body), 'date': DateTime.now().millisecondsSinceEpoch});
+    sending.complete();
+    await settle(t);
+    expect(find.text(body), findsOneWidget);
+    await t.longPress(find.text(body));
+    await settle(t);
+    expect(find.text('Delete message'), findsOneWidget, reason: 'the confirmed row has a stable message ID');
+    expect(phone.args('deleteMessage'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('A Dial-Up transcript requests older rows once at its top and reveals the start when complete', (
+    t,
+  ) async {
+    ScrollMemory.forget('sms:9');
+    addTearDown(() => ScrollMemory.forget('sms:9'));
+    await open(t, transcript: true, lines: [for (var i = 120; i > 0; i--) _line('Post $i', id: i)]);
+    final shorter = phone.reading = Completer<void>();
+    Sms.instance.changes.add(9);
+    await settle(t);
+    final history = phone.reading = Completer<void>();
+    final scroll = t.widget<JumpToLatest>(find.byType(JumpToLatest)).controller;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await settle(t);
+    expect(phone.args('messages').last['limit'], 120);
+    shorter.complete();
+    await settle(t);
+    expect(phone.args('messages').last['limit'], 420);
+    final count = phone.args('messages').length;
+    scroll.jumpTo(scroll.position.maxScrollExtent - 1);
+    await settle(t);
+    expect(phone.args('messages').length, count);
+    phone.messages.add(_line('The first post', id: 0));
+    history.complete();
+    await settle(t);
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await settle(t);
+    expect(find.textContaining('The first post', findRichText: true), findsOneWidget);
+    expect(phone.args('messages').length, count);
+    await close(t);
+  });
+
+  testWidgets('Changing the caption reuses the video preview and removing it keeps the caption', (t) async {
+    await open(t);
+    var frames = 0;
+    final bytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ghost_desktop/system'),
+      (call) async {
+        if (call.method != 'videoFrame') return null;
+        frames++;
+        return bytes;
+      },
+    );
+    // The native reader on macOS uses a channel. Elsewhere, a missing file
+    // exercises the same draft UI without launching a platform player.
+    final path = PlatformInfo.isMacOS ? 'test/fixtures/media/true.mp4' : 'missing-video.mp4';
+    phone.picks.add(path);
+    await tap(t, _key('plus'));
+    final play = find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.play);
+    if (PlatformInfo.isMacOS) {
+      for (var i = 0; i < 100 && play.evaluate().isEmpty; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump(const Duration(milliseconds: 10));
+      }
+      expect(frames, 1);
+      expect(play, findsOneWidget);
+    } else {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await settle(t);
+      expect(find.text('missing-video.mp4'), findsOneWidget);
+      expect(play, findsNothing);
+    }
+    await t.enterText(find.byType(EditableText), 'Still writing the caption');
+    await settle(t);
+    expect(frames, PlatformInfo.isMacOS ? 1 : 0);
+    await tap(t, _press('Remove video'));
+    expect(_press('Remove video'), findsNothing);
+    expect(words(t), 'Still writing the caption');
+    expect(phone.args('send'), isEmpty);
     await close(t);
   });
 

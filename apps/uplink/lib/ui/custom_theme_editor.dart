@@ -147,7 +147,7 @@ Future<void> importLook(BuildContext context, AppState app) async {
   }
   String? text;
   try {
-    final picked = await FilePlatform.pick();
+    final picked = await FilePlatform.pick(most: 1);
     if (picked.isEmpty) return;
     try {
       text = await readLookText(picked.first.path);

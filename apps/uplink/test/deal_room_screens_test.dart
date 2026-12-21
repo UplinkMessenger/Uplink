@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -85,6 +86,147 @@ void main() {
     await tester.tap(find.text(text).last);
     await settle(tester);
   }
+
+  testWidgets('this install keeps shared links in a dedicated storage entry', (t) async {
+    const sms = MethodChannel('ghost_messaging/sms');
+    final memory = <String, String>{};
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(sms, (call) async {
+      final name = call.arguments['name'] as String;
+      switch (call.method) {
+        case 'secretKeep':
+          memory[name] = call.arguments['value'] as String;
+          return null;
+        case 'secretRead':
+          return memory[name];
+        default:
+          fail('unexpected call ${call.method}');
+      }
+    });
+    expect(await dealRooms.vault.read(), isNull);
+    await dealRooms.vault.write('{}');
+    expect(memory, {'deal_links': '{}'});
+    expect(await dealRooms.vault.read(), '{}');
+  });
+
+  testWidgets('a refused list request reports the error without offering to make a duplicate link', (t) async {
+    relay.refuse = (403, {'err': 'Unavailable list'});
+    await show(t, DealLinksScreen(channel: space, store: store, rooms: rooms));
+    await settle(t);
+    expect(find.textContaining('Unavailable list'), findsOneWidget);
+    expect(find.textContaining('No links yet'), findsNothing);
+  });
+
+  testWidgets('a listed link stays usable after a failed history request and a refused change', (t) async {
+    final link = await rooms.make(
+      filesBase: Uri.parse('https://relay.example/files'),
+      space: 's',
+      token: 'sample',
+      signer: signer,
+      life: DealLife.week,
+      manifest: DealManifest(
+        title: 'Slides',
+        from: 'Me',
+        files: [file(1, 'slides.pdf', 3)],
+        watermark: true,
+        downloads: false,
+      ),
+    );
+    await show(t, DealLinksScreen(channel: space, store: store, rooms: rooms));
+    await settle(t);
+    relay.refuse = (403, {'err': 'Unavailable history'});
+    await tapText(t, 'Slides');
+    expect(find.textContaining('Unavailable history'), findsOneWidget);
+    await tapText(t, 'Copy the link');
+    expect(copied, [link.url]);
+    await t.pump(const Duration(seconds: 6));
+    relay.refuse = (403, {'err': 'Cannot revoke'});
+    await tapText(t, 'Turn the link off');
+    expect(find.textContaining('Cannot revoke'), findsOneWidget);
+    expect(find.text('Turn the link off'), findsOneWidget);
+    expect(rooms.links!.single.open, isTrue);
+  });
+
+  testWidgets('a refused clipboard write keeps the created link and lets the user copy it again', (t) async {
+    await show(
+      t,
+      DealShareScreen(channel: space, files: [file(1, 'report.pdf', 20)], store: store, title: 'Report', rooms: rooms),
+    );
+    var allow = false;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        if (!allow) throw PlatformException(code: 'unavailable');
+        copied.add(call.arguments['text'] as String);
+      }
+      return null;
+    });
+    await tapText(t, 'Make the link');
+    final link = rooms.links!.single;
+    expect(find.text(link.url), findsOneWidget);
+    expect(find.text('Make the link'), findsNothing);
+    expect(find.textContaining("It's copied."), findsNothing);
+    expect(find.textContaining("Couldn't copy the link"), findsOneWidget);
+    expect(copied, isEmpty);
+    allow = true;
+    await t.pump(const Duration(seconds: 6));
+    await tapText(t, 'Copy the link');
+    expect(copied, [link.url]);
+    expect(relay.shares, hasLength(1));
+  });
+
+  testWidgets('a delayed share locks the selected options, sends once and does not copy after leaving', (t) async {
+    relay.wait = Completer<void>();
+    await show(
+      t,
+      DealShareScreen(channel: space, files: [file(1, 'report.pdf', 20)], store: store, title: 'Report', rooms: rooms),
+    );
+    final make = find.text('Make the link');
+    await t.ensureVisible(make);
+    await t.pump();
+    await t.tap(make);
+    await t.tap(make);
+    await settle(t);
+    expect(relay.requests, hasLength(1));
+    expect(
+      t
+          .widget<GlacierSwitch>(
+            find.descendant(of: find.byKey(const ValueKey('deal-downloads')), matching: find.byType(GlacierSwitch)),
+          )
+          .disabled,
+      isTrue,
+    );
+    await t.pumpWidget(const SizedBox());
+    relay.wait!.complete();
+    await settle(t);
+    expect(relay.shares, hasLength(1));
+    expect(copied, isEmpty);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a link viewed offline reports missing history instead of loading forever', (t) async {
+    final link = await rooms.make(
+      filesBase: Uri.parse('https://relay.example/files'),
+      space: 's',
+      token: 'sample',
+      signer: signer,
+      life: DealLife.week,
+      manifest: DealManifest(
+        title: 'Offline',
+        from: 'Me',
+        files: [file(1, 'example.pdf', 20)],
+        watermark: false,
+        downloads: false,
+      ),
+    );
+    final offline = FilesStore.forTest(base: null, signer: signer, data: dir);
+    await show(t, DealLinkScreen(channel: space, link: link, store: offline, rooms: rooms));
+    expect(find.textContaining('Not connected to the relay yet'), findsOneWidget);
+    await tapText(t, 'Turn the link off');
+    expect(relay.shares.single['revoked'], isNull);
+    expect(find.textContaining('Try again in a moment'), findsNWidgets(2));
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+    await t.runAsync(offline.clear);
+  });
 
   testWidgets('a link is made with what was chosen, copied, and shown where the button was', (tester) async {
     final files = [file(1, 'Term sheet.pdf', 48213), file(2, 'Cap table.pdf', 2000)];
@@ -201,10 +343,12 @@ class _Relay implements FilesHttp {
   final views = <String, List<Map>>{};
   (int, Map?)? refuse;
   var _n = 0;
+  Completer<void>? wait;
 
   @override
   Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
     requests.add((method: method, url: url, headers: headers, body: body ?? const []));
+    if (wait != null) await wait!.future;
     FilesAnswer answer(int status, Object? json) => (status: status, body: Stream.value(utf8.encode(json == null ? '' : jsonEncode(json))));
     if (refuse case (final status, final json)) return answer(status, json);
     final parts = url.pathSegments;

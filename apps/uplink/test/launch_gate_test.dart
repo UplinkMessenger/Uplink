@@ -194,12 +194,16 @@ void main() {
     final open = source.indexOf('launch.open(GhostMessagingApp(');
     expect(up, greaterThan(0));
     expect(open, greaterThan(up));
-    for (final read in ['await standaloneSetup()', 'await overlaySetup()', 'state.load()', 'AccentSheets.load()', 'InstalledPlugins.instance.load(', 'AppLock.start(']) {
+    for (final read in ['await openStandalonePhone(', 'await overlaySetup()', 'state.load()', 'AccentSheets.load()', 'InstalledPlugins.instance.load(', 'AppLock.start(']) {
       expect(source.indexOf(read), inExclusiveRange(up, open), reason: '$read is waited for under the splash');
     }
     final between = source.substring(up, open).split('\n').map((line) => line.replaceFirst(RegExp(r'//.*$'), '')).join('\n');
-    final ways = RegExp(r'\breturn\b[^;]*;').allMatches(between).map((m) => m.group(0)!).toList();
-    expect(ways, isNotEmpty);
+    // openStandalonePhone draws StoreUnreadableNotice itself before returning
+    // false. app_inbox_launch_test.dart exercises the keychain and storage failures.
+    const guarded = 'if (!await openStandalonePhone(StandaloneCalls.defaultDir())) return;';
+    expect(between, contains(guarded));
+    final remaining = between.replaceFirst(guarded, '');
+    final ways = RegExp(r'\breturn\b[^;]*;').allMatches(remaining).map((m) => m.group(0)!);
     for (final way in ways) {
       expect(way, startsWith('return runApp('), reason: 'a way out of the start that draws nothing over the splash');
     }

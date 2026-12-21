@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;
@@ -67,9 +68,10 @@ class _Messages extends Fake implements Friends {
 
 class _Biometrics extends AppLockPlatform {
   bool accepts = false;
+  bool available = true;
   VoidCallback? onPrompt;
   @override
-  Future<bool> canBiometric() async => true;
+  Future<bool> canBiometric() async => available;
   @override
   Future<bool> askBiometric(String reason) async {
     onPrompt?.call();
@@ -565,6 +567,117 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await waitForCleanup(tester, VaultHost.waitForClose(account));
   }
+
+  testWidgets('Vault stays closed until a newly configured PIN is used to authenticate', (t) async {
+    final fixture = await installVault();
+    fixture.device.available = false;
+    await pumpScreen(t, await loadSheet(t), VaultScreen(grant: () => true), fixture.app, size: const Size(560, 1060));
+    await t.tap(find.text('Unlock Vault'));
+    await waitForEntry(t, 'Set up App lock PIN');
+    await t.tap(find.text('Set up App lock PIN'));
+    await settle(t);
+    Future<void> submit() async {
+      for (final label in ['1', '2', '3', '4']) {
+        await t.tap(find.byKey(ValueKey('pin-key-$label')));
+        await t.pump();
+      }
+      await t.tap(find.byKey(const ValueKey('pin-submit')));
+      await settle(t);
+    }
+
+    await submit();
+    expect(find.text('Type it again'), findsOneWidget);
+    await submit();
+    await waitForEntry(t, 'Vault locked');
+    expect(AppLock.instance.isSet, isTrue);
+    expect(find.text('Set up App lock PIN'), findsNothing);
+    expect(find.text('Add an item'), findsNothing);
+    expect(secure, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Vault stays locked when the biometric dialog does not return focus', (t) async {
+    final fixture = await installVault();
+    fixture.device.accepts = true;
+    fixture.device.onPrompt = () => t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    addTearDown(() => t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    await pumpScreen(t, await loadSheet(t), VaultScreen(grant: () => true), fixture.app);
+    await t.tap(find.text('Unlock Vault'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 6));
+    expect(find.text('Return to Uplink and try again.'), findsOneWidget);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(t);
+    expect(find.text('Vault locked'), findsOneWidget);
+    expect(secure, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Vault relocks when the sharing destination is replaced during an edit', (t) async {
+    final fixture = await installVault();
+    fixture.device.accepts = true;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final destination = ValueNotifier('First thread');
+    addTearDown(destination.dispose);
+    final sent = <String>[];
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      ValueListenableBuilder(
+        valueListenable: destination,
+        builder: (_, name, _) => VaultScreen(
+          grant: () => true,
+          chat: (destination: name, unencrypted: false, send: (value) async => sent.add(value)),
+        ),
+      ),
+      fixture.app,
+      size: const Size(520, 1050),
+    );
+    await t.tap(find.text('Unlock Vault'));
+    await waitForEntry(t, 'Save your first secret');
+    await t.tap(find.text('Save your first secret'));
+    await waitForEntry(t, 'Save item');
+    await t.enterText(find.byType(EditableText).first, 'Example entry');
+    destination.value = 'Second thread';
+    await settle(t);
+    expect(find.text('Vault locked'), findsOneWidget);
+    expect(find.text('Example entry'), findsNothing);
+    expect(sent, isEmpty);
+    await closeScreen(t, fixture.account);
+  });
+
+  testWidgets('a withdrawn Vault grant closes the open page at the next activity check', (t) async {
+    final fixture = await installVault();
+    fixture.device.accepts = true;
+    var allowed = true;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpScreen(t, await loadSheet(t), VaultScreen(grant: () => allowed), fixture.app, size: const Size(480, 820));
+    await t.tap(find.text('Unlock Vault'));
+    await waitForEntry(t, 'Add an item');
+    await t.sendEventToBinding(
+      PointerScrollEvent(position: t.getCenter(find.text('Add an item')), scrollDelta: const Offset(0, 4)),
+    );
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    allowed = false;
+    await t.pump(const Duration(seconds: 2));
+    expect(find.text('Vault locked'), findsOneWidget);
+    expect(find.text('Add an item'), findsNothing);
+    await t.tap(find.bySemanticsLabel('Back').first);
+    await settle(t);
+    await closeScreen(t, fixture.account);
+  });
+
+  testWidgets('a disabled Vault extension sends the user to the Marketplace before opening a page', (t) async {
+    final fixture = await installVault();
+    fixture.app.set(PluginRegistry.switchKey(fixture.p), 'off');
+    await pumpScreen(t, await loadSheet(t), const Text('Open'), fixture.app);
+    await openVault(t.element(find.text('Open')));
+    await settle(t);
+    expect(find.textContaining('Add Vault from the Marketplace'), findsOneWidget);
+    expect(find.byType(VaultScreen), findsNothing);
+    expect(secure, isEmpty);
+  });
 
   Future<void> tapEntry(WidgetTester tester, String label) async {
     await waitForEntry(tester, label);

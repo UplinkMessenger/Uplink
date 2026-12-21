@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +7,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/effects.dart';
 import 'package:ghost_messaging/emoji/emoji_sets.dart';
+import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/packs/resource_pack.dart';
@@ -123,18 +126,28 @@ void main() {
       expect(keyed('import-look'), findsNothing);
       return;
     }
-    if (PlatformInfo.isLinux) {
-      // Linux opens an external process. Do not launch it in a widget test.
-      expect(keyed('import-look'), findsOneWidget);
-      return;
-    }
-    final requested = <String>[];
+    final commands = <(String, List<String>)>[];
+    final run = FilePlatform.runPicker;
+    FilePlatform.runPicker = (command, args) async {
+      commands.add((command, args));
+      return ProcessResult(0, 1, '', '');
+    };
+    addTearDown(() => FilePlatform.runPicker = run);
+    final requested = <MethodCall>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/system'), (call) async {
-      requested.add(call.method);
+      requested.add(call);
       return <String>[];
     });
     await press(tester, keyed('import-look'));
-    expect(requested, ['pickFiles']);
+    if (PlatformInfo.isLinux) {
+      expect(commands.single.$1, 'zenity');
+      expect(commands.single.$2, isNot(contains('--multiple')));
+      expect(requested, isEmpty);
+    } else {
+      expect(requested.single.method, 'pickFiles');
+      expect(requested.single.arguments, {'most': 1});
+      expect(commands, isEmpty);
+    }
     expect(find.byType(CustomThemeEditor), findsNothing);
     expect(CustomTheme.saved(app), isEmpty);
   });

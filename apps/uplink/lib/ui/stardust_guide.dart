@@ -2,8 +2,8 @@
 ///
 /// Two tabs on one sheet: **Invite friends**, the referral steps with this person's own code where it has one
 /// (relay/lib/referrals.dart), and **Your wallet**, the Uplink wallet made from the account linked for withdrawing
-/// (lib/stardust/stardust_bridge_api.dart's link) with what can and can't be withdrawn. Shown once to everyone with a
-/// username ([showStardustGuideIfDue], after What's new), and again from the Stardust sheet.
+/// (lib/stardust/stardust_bridge_api.dart's link) with what can and can't be withdrawn. Opened from the wallet
+/// or the Stardust sheet.
 ///
 /// The wallet tab is left out where Stardust is never withdrawn: an iPhone (App Store 3.1.1 and 3.1.5(b), as the wallet
 /// page's buttons are) and a browser, which has no built-in wallet.
@@ -15,7 +15,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
-import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
@@ -34,21 +33,8 @@ import 'wallet/stardust_links.dart' show OpenUrl;
 import 'wallet/stardust_move.dart';
 import 'wallet/wallet_screen.dart';
 
-/// Kept with the device's choices once the guide has been shown.
-const stardustGuideSeenKey = 'stardust_guide_seen';
-
 /// Whether this device can show the wallet tab: one that withdraws Stardust.
 bool get stardustGuideHasWallet => !PlatformInfo.isWeb && !PlatformInfo.isIOS && !StoreBuild.on;
-
-/// Shows the guide once, to someone with a username: called after What's new. Never under a test, where the frame is
-/// pumped by hand.
-Future<void> showStardustGuideIfDue(BuildContext context) async {
-  if (PlatformInfo.environment.containsKey('FLUTTER_TEST')) return;
-  final app = AppState.of(context);
-  if (app.flag(stardustGuideSeenKey, fallback: false) || Me.instance.username == null) return;
-  app.setFlag(stardustGuideSeenKey, true);
-  await showStardustGuide(context);
-}
 
 /// The guide, open on [wallet]'s tab or the invite one.
 Future<void> showStardustGuide(BuildContext context, {bool wallet = false, Wallet? walletFor, StardustBridgeApi? api}) {
@@ -301,7 +287,17 @@ class _StardustGuideState extends State<StardustGuide> {
           ),
           SizedBox(height: t.space(4)),
         ],
-        ...(wallet ? _walletTab(t) : _invite(t)),
+        if (wallet)
+          ListenableBuilder(
+            listenable: Me.instance,
+            builder: (context, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _walletTab(t),
+            ),
+          )
+        else
+          ..._invite(t),
       ]),
     );
   }

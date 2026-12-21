@@ -950,6 +950,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final to = _people.map((p) => p.address).toList();
     if (to.isEmpty) return;
     final files = List<String>.of(_attachments);
+    var filesDelivered = false;
     // An answer (GMFB-93) goes with the start of the message it answers quoted over it; words are needed to answer.
     final replying = _replying;
     final body = replying != null && typed.isNotEmpty ? dmReplyBody(sentWith(replying.body).text, typed) : typed;
@@ -982,6 +983,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           final asCard = files.isNotEmpty && to.length == 1 && own && UsernameChats.isUsername(to.first);
           if (asCard) {
             await _sendFilesToFriend(to.first, files);
+            // The caption goes separately. If it fails, retry only the words.
+            filesDelivered = true;
             if (body.isNotEmpty && !await Friends.instance.sendText(to.first, body)) throw _NotSent('the files went, the words did not: ${Friends.instance.lastRefusal ?? 'no connection'}');
             if (pending != null && mounted) _dropPending(pending);
           } else if (!byRoute && to.any(UsernameChats.isUsername)) {
@@ -1006,7 +1009,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         final restore = _editing == null && _text.text.isEmpty && _replying == null;
         if (restore) _text.text = typed;
         setState(() {
-          _attachments.addAll(files);
+          if (!filesDelivered) _attachments.addAll(files);
           if (restore) _replying = replying;
         });
         toast(context, 'Couldn\'t send: ${_said(e)}', tone: GlacierToastTone.danger,

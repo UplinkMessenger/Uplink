@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo, MediaStream, MediaStreamTrack;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/live_chat.dart';
@@ -14,12 +16,60 @@ import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
+import 'package:ghost_messaging/voice/rtc.dart';
 
 import 'support/list_harness.dart';
 import 'support/open_space_fakes.dart';
 import 'support/space_call_harness.dart';
 
 Finder _key(String name) => find.byKey(ValueKey(name));
+
+class _Track extends Fake implements MediaStreamTrack {
+  @override
+  String get id => 'offline-mic';
+  @override
+  String get kind => 'audio';
+  @override
+  bool enabled = true;
+  @override
+  Future<void> stop() async {}
+}
+
+class _Input extends Fake implements MediaStream {
+  final track = _Track();
+  @override
+  String get id => 'offline-input';
+  @override
+  List<MediaStreamTrack> getAudioTracks() => [track];
+  @override
+  List<MediaStreamTrack> getTracks() => [track];
+  @override
+  List<MediaStreamTrack> getVideoTracks() => const [];
+  @override
+  Future<void> dispose() async {}
+}
+
+class _Audio implements SoundDevices {
+  final requests = <Map<String, dynamic>>[];
+  @override
+  Future<void> ready() async {}
+  @override
+  Future<List<MediaDeviceInfo>> list() async => const [];
+  @override
+  Future<MediaStream> open(Map<String, dynamic> constraints) async {
+    requests.add(constraints);
+    return _Input();
+  }
+
+  @override
+  Future<void> selectInput(String id) async {}
+  @override
+  Future<void> selectOutput(String id) async {}
+  @override
+  Future<void> speakerphone(bool on) async {}
+  @override
+  Future<({String input, String output})> defaults() async => (input: '', output: '');
+}
 
 void main() {
   final circles = Circles.instance;
@@ -124,32 +174,76 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('opening a live chat from a desktop pane selects its own circle and room', (t) async {
-    final channel = circle.channels.single;
-    final store = MemoryHangoutStore();
-    store.keepRoster(channel.chatRoom, Roster.first(channel.owner));
-    store.keepMessages(channel.chatRoom, [
-      HangoutMessage(id: 'note', from: 'maya', name: 'Maya', text: 'Join us!', at: DateTime.now().millisecondsSinceEpoch - 60000),
-    ]);
-    final room = HangoutRoom(channel: channel, route: FakeRoute(FakeHub(), owner.id), name: 'Me', store: store);
-    await t.runAsync(room.open);
-    room.present['maya'] = const HangoutPerson('maya', name: 'Maya');
-    Voice.instance.putHangout(room);
-    Voice.instance.putLook(channel.room, ['maya']);
-    try {
-      await show(t, const AppShell());
-      final shell = AppShellState.live!;
-      expect(LiveChat.read(room)?.connected, isTrue);
-      expect(LiveChat.read(room)?.voice, contains('maya'));
-      shell.show(ListView(children: const [LiveChats()]), showing: 'live');
-      await settle(t);
-      await tap(t, find.text('Open chat').last);
-      expect(shell.openCircleSeed, circle.seed);
-      expect(t.widget<HangoutScreen>(find.byType(HangoutScreen)).channel.seed, channel.seed);
-      expect(Voice.instance.session, isNull);
-    } finally {
-      await t.pumpWidget(const SizedBox());
-      await t.runAsync(room.close);
-    }
-  });
+  for (final join in [false, true]) {
+    testWidgets('a live chat selects its own circle and room from the desktop pane, joining voice=$join', (t) async {
+      final audio = _Audio();
+      final voice = Voice.instance;
+      final oldAudio = RtcMedia.sound, oldSeen = CallSeen.now, oldRoute = voice.route;
+      final hidden = ValueNotifier(false);
+      // Use a fake microphone, no peer routes and no level-meter connections.
+      RtcMedia.sound = audio;
+      CallSeen.now = hidden;
+      const rtc = MethodChannel('FlutterWebRTC.Method');
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(rtc, (call) async => null);
+      addTearDown(() {
+        RtcMedia.sound = oldAudio;
+        CallSeen.now = oldSeen;
+        hidden.dispose();
+        voice.testRoute = oldRoute;
+        messenger.setMockMethodCallHandler(rtc, null);
+      });
+      final channel = circle.channels.single;
+      final store = MemoryHangoutStore();
+      store.keepRoster(channel.chatRoom, Roster.first(channel.owner));
+      store.keepMessages(channel.chatRoom, [
+        HangoutMessage(id: 'note', from: 'maya', name: 'Maya', text: 'Join us!', at: DateTime.now().millisecondsSinceEpoch - 60000),
+      ]);
+      final room = HangoutRoom(channel: channel, route: FakeRoute(FakeHub(), owner.id), name: 'Me', store: store);
+      await room.open();
+      room.present['maya'] = const HangoutPerson('maya', name: 'Maya');
+      voice.testRoute = FakeRoute(FakeHub(), owner.id);
+      voice.putHangout(room);
+      Voice.instance.putLook(channel.room, ['maya']);
+      try {
+        await show(t, const AppShell());
+        final shell = AppShellState.live!;
+        expect(LiveChat.read(room)?.connected, isTrue);
+        expect(LiveChat.read(room)?.voice, contains('maya'));
+        shell.show(ListView(children: const [LiveChats()]), showing: 'live');
+        await settle(t);
+        await tap(t, find.text(join ? 'Join' : 'Open chat').last);
+        if (join) {
+          for (var i = 0; i < 100 && voice.joining != null; i++) {
+            await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+            await t.pump(const Duration(milliseconds: 30));
+          }
+          await settle(t);
+          expect(voice.joining, isNull);
+          expect(audio.requests.single['video'], isFalse);
+          expect(voice.session?.joined, isTrue);
+          expect(voice.session?.channel.room, channel.room);
+        } else {
+          expect(audio.requests, isEmpty);
+          expect(voice.session, isNull);
+        }
+        expect(shell.openCircleSeed, circle.seed);
+        expect(t.widget<HangoutScreen>(find.byType(HangoutScreen)).channel.seed, channel.seed);
+      } finally {
+        await t.pumpWidget(const SizedBox());
+        if (join) {
+          var left = false;
+          final leaving = voice.leave().whenComplete(() => left = true);
+          // Unsubscribing the shared voice streams also schedules real microtasks.
+          for (var i = 0; i < 100 && !left; i++) {
+            await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+            await t.pump(const Duration(milliseconds: 30));
+          }
+          expect(left, isTrue, reason: 'the fake call released its room and input');
+          await leaving;
+        }
+        await room.close();
+      }
+    });
+  }
 }

@@ -67,16 +67,27 @@ class InspectorPicture extends StatefulWidget {
 }
 
 class _InspectorPictureState extends State<InspectorPicture> {
-  late final Future<ImageProvider?> _picture = _load();
+  late Future<ImageProvider?> _picture = _load();
+  int _generation = 0;
+
+  @override
+  void didUpdateWidget(InspectorPicture oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file.id != widget.file.id || oldWidget.channel.seed != widget.channel.seed ||
+        !identical(oldWidget.store, widget.store)) {
+      _generation++;
+      _picture = _load();
+    }
+  }
 
   Future<ImageProvider?> _load() async {
-    final store = widget.store, file = widget.file;
+    final store = widget.store, file = widget.file, generation = _generation;
     var path = store.cached(file);
     if (path == null) {
       if (store.browser && !browserShowsHere(file)) return null;
       // Let quick changes of selection pass without starting a transfer for every file crossed.
       await Future<void>.delayed(const Duration(milliseconds: 180));
-      if (!mounted) return null;
+      if (!mounted || generation != _generation) return null;
       path = await store.fetch(widget.channel, file);
     }
     if (!store.browser) return FileImage(File(path));
@@ -88,6 +99,7 @@ class _InspectorPictureState extends State<InspectorPicture> {
   Widget build(BuildContext context) {
     final placeholder = FileTilePicture(file: widget.file, fit: BoxFit.contain);
     return FutureBuilder<ImageProvider?>(
+      key: ObjectKey(_picture),
       future: _picture,
       builder: (context, snapshot) {
         final provider = snapshot.data;
@@ -198,6 +210,16 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
 
   /// The call's recording this file turned out to be ([FilePreviewScreen.mixer]).
   Recording? _recording;
+  int _generation = 0;
+
+  @override
+  void didUpdateWidget(FilePreviewScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file.id != widget.file.id || oldWidget.channel.seed != widget.channel.seed ||
+        !identical(oldWidget.store, widget.store) || oldWidget.mixer != widget.mixer) {
+      _bring();
+    }
+  }
 
   @override
   void initState() {
@@ -208,11 +230,16 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
   /// Gets the file to show: the copy on this device where there is one, sound as a stream, and anything else brought
   /// down whole. Called again by Try again after a failure.
   void _bring() {
+    final generation = ++_generation;
+    _path = null;
+    _bytes = null;
+    _recording = null;
+    _tooBig = _streamed = false;
     _error = null;
     final had = _store.cached(widget.file);
     if (had != null && !_store.browser) {
       _path = had;
-      if (widget.mixer) unawaited(_look(had));
+      if (widget.mixer) unawaited(_look(had, generation));
       return;
     }
     // In a browser, what would be held whole in the tab only to be looked at is not brought down by opening it
@@ -230,15 +257,15 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
     // A new transfer notifies the Files list beneath this route. Let the
     // first build finish before starting it.
     unawaited(Future<void>.microtask(() async {
-      if (!mounted) return;
-      await _fetch();
+      if (!mounted || generation != _generation) return;
+      await _fetch(generation);
     }));
   }
 
-  Future<void> _fetch() async {
+  Future<void> _fetch(int generation) async {
     try {
       final p = await _store.fetch(widget.channel, widget.file);
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       // A browser's picture or words, read back from where the tab holds them (the first 256 KB of words).
       final kind = widget.file.kind;
       final bytes = !_store.browser
@@ -248,24 +275,24 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
               : kind == FileKind.image
                   ? await HeldFiles.bytes(p)
                   : null;
-      if (mounted) {
+      if (mounted && generation == _generation) {
         setState(() {
           _path = p;
           _bytes = bytes;
         });
-        if (widget.mixer) unawaited(_look(p));
+        if (widget.mixer) unawaited(_look(p, generation));
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e is FilesError ? e : FilesError(0, '$e'));
+      if (mounted && generation == _generation) setState(() => _error = e is FilesError ? e : FilesError(0, '$e'));
     }
   }
 
   /// The file is here, at [p], and was opened as a call's recording might be ([FilePreviewScreen.mixer]): where it is
   /// one, the mixer opens over this page, which then has Open in the mixer beside Play.
-  Future<void> _look(String p) async {
+  Future<void> _look(String p, int generation) async {
     if (widget.file.kind != FileKind.video) return;
     final r = await recordingIn(p, id: 'file-${widget.file.id}', space: widget.channel.name);
-    if (r == null || !mounted) return;
+    if (r == null || !mounted || generation != _generation) return;
     setState(() => _recording = r);
     openRecordingFile(context, r, p, widget.file);
   }
@@ -277,6 +304,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ListenableBuilder(
+      key: ValueKey(_generation),
       listenable: _store,
       builder: (context, _) {
         final f = _file;

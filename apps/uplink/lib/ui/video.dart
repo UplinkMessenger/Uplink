@@ -48,23 +48,28 @@ class _VideoBubbleState extends State<VideoBubble> {
   @override
   void didUpdateWidget(VideoBubble old) {
     super.didUpdateWidget(old);
-    if (old.video.id != widget.video.id) _preview = Sms.instance.videoPreview(widget.video);
+    if (old.video.id != widget.video.id) {
+      _preview = Sms.instance.videoPreview(widget.video);
+      _starting = false;
+    }
   }
 
   /// Opens the player over the whole screen; a second press while it is opening does nothing.
   Future<void> _play() async {
     if (_starting) return;
+    final preview = _preview;
     setState(() => _starting = true);
     try {
       // The app's own player, opened at once over the video's picture while its file is made. A computer's file is a
       // copy of the phone's bytes, removed once the player has gone.
-      final poster = (await _preview.catchError((_) => const VideoPreview())).picture;
-      if (!mounted) return;
+      final poster = (await preview.catchError((_) => const VideoPreview())).picture;
+      // A recycled message row can now show a different clip.
+      if (!mounted || !identical(preview, _preview)) return;
       await Navigator.of(context, rootNavigator: true).push(videoRoute(VideoScreen.coming(file: Sms.instance.videoFile(widget.video), poster: poster, title: widget.title ?? widget.video.name, dropFile: Sms.remote)));
     } catch (e) {
-      if (mounted) toast(context, voiceProblem(e), tone: GlacierToastTone.danger);
+      if (mounted && identical(preview, _preview)) toast(context, voiceProblem(e), tone: GlacierToastTone.danger);
     } finally {
-      if (mounted) setState(() => _starting = false);
+      if (mounted && identical(preview, _preview)) setState(() => _starting = false);
     }
   }
 
@@ -72,6 +77,7 @@ class _VideoBubbleState extends State<VideoBubble> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return FutureBuilder<VideoPreview>(
+      key: ValueKey(widget.video.id),
       future: _preview,
       builder: (context, snap) {
         final preview = snap.data;
@@ -83,14 +89,19 @@ class _VideoBubbleState extends State<VideoBubble> {
         // Never wider than a phone's bubble, on a computer's wide window either.
         final most = math.min(widget.maxWidth, t.lenOf('22rem'));
         final width = shape >= 1 ? most : most * 0.62;
-        final height = (width / shape).clamp(t.lenOf('6rem'), most * 1.3);
+        final maxHeight = most * 1.3;
+        final height = (width / shape).clamp(math.min(t.lenOf('6rem'), maxHeight), maxHeight).toDouble();
         final disc = t.lenOf('3rem');
         // Under it, how large it came. The size always; why, where it came small from someone else.
         final facts = preview?.facts;
         final quiet = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.3);
         final player = MenuTarget(
-          open: () => mediaMenu(context, name: textFileName(widget.video), mime: widget.video.type,
-            playable: true, open: _play, resolve: () => textAttachmentFile(widget.video)),
+          open: () {
+            final video = widget.video;
+            mediaMenu(context, name: textFileName(video), mime: video.type, playable: true, open: () {
+              if (context.mounted) _play();
+            }, resolve: () => textAttachmentFile(video));
+          },
           child: GlacierPressable(
             onPressed: _play,
             semanticLabel: 'Play video',

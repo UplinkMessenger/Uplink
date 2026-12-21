@@ -324,6 +324,63 @@ void main() {
       expect(places[false], places[true]);
     });
 
+    for (final change in ['delete', 'reorder', 'arrival']) {
+      testWidgets('keyed transcript rows stay contiguous after $change during scrollback', (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        final messages = List.generate(300, (i) => i);
+        Widget page() {
+          final ids = messages.toList();
+          final index = {for (var i = 0; i < ids.length; i++) ids[i]: i};
+          return Directionality(
+            textDirection: TextDirection.ltr,
+            child: ChatListView.builder(
+              controller: controller,
+              reverse: true,
+              itemCount: ids.length,
+              idOf: (i) => ids[i],
+              findChildIndexCallback: (key) => index[(key as ValueKey<int>).value],
+              itemBuilder: (_, i) => SizedBox(key: ValueKey<int>(ids[i]), height: 64),
+            ),
+          );
+        }
+
+        await tester.pumpWidget(page());
+        controller.jumpTo(6400);
+        await tester.pump();
+        final rows = _rows(controller);
+        final start = rows.indexOf(rows.firstChild!);
+        expect(start, greaterThan(10));
+        final visible = find.byKey(const ValueKey<int>(104));
+        final previous = tester.getRect(visible);
+        expect(previous.center.dy, inInclusiveRange(0, 600));
+        switch (change) {
+          case 'delete':
+            messages.removeRange(5, 7);
+          case 'reorder':
+            // A corrected send time moves a cached row beyond the cache on the newer side.
+            messages.insert(start - 6, messages.removeAt(start + 1));
+          case 'arrival':
+            // An older timestamp is restored in the same batch as a new message.
+            messages.add(messages.removeAt(rows.indexOf(rows.lastChild!) - 1));
+            messages.insert(0, -1);
+        }
+        await tester.pumpWidget(page());
+        await tester.pump();
+        _sound(tester, controller);
+        expect(visible, findsOneWidget);
+        if (change == 'arrival') expect(tester.getRect(visible), previous);
+        final first = rows.indexOf(rows.firstChild!);
+        final last = rows.indexOf(rows.lastChild!);
+        for (var i = first; i <= last; i++) {
+          expect(find.byKey(ValueKey<int>(messages[i]), skipOffstage: false), findsOneWidget);
+        }
+        expect(last - first, lessThan(30), reason: 'reordering does not build the intervening history');
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+
     testWidgets('sent far, it builds what is near and not what is between', (tester) async {
       final counts = <bool, int>{};
       for (final stock in [true, false]) {

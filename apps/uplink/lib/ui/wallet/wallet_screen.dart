@@ -58,13 +58,15 @@ String ownFundWords({required bool test}) => test
 /// to the front (the person was away in their wallet, approving).
 mixin WalletAttending<T extends StatefulWidget> on State<T> implements WidgetsBindingObserver {
   Wallet get wallet;
+  late Wallet _attended;
 
   void walletChanged() {
     if (mounted) setState(() {});
   }
 
   void attendWallet() {
-    wallet.hold();
+    _attended = wallet;
+    _attended.hold();
     wallet.addListener(walletChanged);
     WidgetsBinding.instance.addObserver(this);
     unawaited(wallet.wake());
@@ -72,8 +74,16 @@ mixin WalletAttending<T extends StatefulWidget> on State<T> implements WidgetsBi
 
   void leaveWallet() {
     WidgetsBinding.instance.removeObserver(this);
-    wallet.removeListener(walletChanged);
-    wallet.release();
+    _attended.removeListener(walletChanged);
+    _attended.release();
+  }
+
+  @override
+  void didUpdateWidget(T oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(wallet, _attended)) return;
+    leaveWallet();
+    attendWallet();
   }
 
   @override
@@ -93,8 +103,8 @@ mixin WalletBalances<T extends StatefulWidget> on State<T>, WalletAttending<T> {
     if (!wallet.loaded) return (read: false, held: null);
     final address = wallet.addressOn(asset.chain);
     final cached = _balances[asset.id];
-    if (cached != null && cached.address == address) return cached.result;
-    final entry = _balances[asset.id] = _BalanceRead(address);
+    if (cached != null && identical(cached.wallet, wallet) && cached.address == address) return cached.result;
+    final entry = _balances[asset.id] = _BalanceRead(wallet, address);
     unawaited(_readBalance(asset, entry));
     return entry.result;
   }
@@ -113,7 +123,8 @@ mixin WalletBalances<T extends StatefulWidget> on State<T>, WalletAttending<T> {
 }
 
 class _BalanceRead {
-  _BalanceRead(this.address);
+  _BalanceRead(this.wallet, this.address);
+  final Wallet wallet;
   final String? address;
   ({bool read, BigInt? held}) result = (read: false, held: null);
 }
@@ -177,7 +188,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
   void _go(String url) => unawaited((widget.open ?? Sms.instance.openLink)(url));
 
   /// [value] with the mark of a page that opens in the browser after it.
-  Widget _toExplorer(Tokens t, Widget value) => Row(mainAxisSize: MainAxisSize.min, children: [value, SizedBox(width: t.space(2)), AppIcon(Lucide.externalLink, size: 16, color: t.color('app-ink-3'))]);
+  Widget _toExplorer(Tokens t, Widget value) => Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: value), SizedBox(width: t.space(2)), AppIcon(Lucide.externalLink, size: 16, color: t.color('app-ink-3'))]);
 
   /// The built-in wallet's page: its address, what it holds, how to fund it, and another wallet instead.
   List<Widget> _own(Tokens t) {
