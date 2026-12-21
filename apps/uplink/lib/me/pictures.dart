@@ -87,7 +87,8 @@ class ProfilePictures extends ChangeNotifier {
       if (_by.remove(id) != null) notifyListeners();
       return;
     }
-    final marked = markOf != null && markOf.isNotEmpty;
+    // Someone with no sharper picture than the small one says that one alone: named by itself, not by another.
+    final marked = markOf != null && markOf.isNotEmpty && markOf != picture;
     final had = _by[id];
     // The one kept already, under its own mark (a friend's packet with their picture as it was): it was read through
     // when it was kept and its mark is the one had, with no need to read and hash up to 48,000 characters again to

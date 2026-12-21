@@ -773,6 +773,37 @@ void main() {
       expect(told, 5);
     });
 
+    test('someone whose one picture is the small one: kept again, by a space\'s answer or their packet, it is not hashed', () {
+      final pictures = ProfilePictures.instance;
+      final only = _weight(12000, 5);
+      var told = 0;
+      void count() => told++;
+      pictures.addListener(count);
+      addTearDown(() => pictures.removeListener(count));
+      // They have no sharper one, so their answer in a space is the one picture, marked by itself.
+      pictures.keep('f1', only, markOf: only);
+      expect(told, 1);
+      expect(pictures.of('f1', hash: ProfilePictures.hashOf(only)), only);
+      ProfilePictures.hashesMade = 0;
+      for (var i = 0; i < 20; i++) {
+        pictures.keep('f1', String.fromCharCodes(only.codeUnits));
+        pictures.keep('f1', String.fromCharCodes(only.codeUnits), markOf: String.fromCharCodes(only.codeUnits));
+      }
+      expect(ProfilePictures.hashesMade, 0, reason: 'the picture kept already, whose mark is its own (40 before)');
+      expect(told, 1, reason: 'nothing changed, nobody told');
+      expect(pictures.of('f1', hash: ProfilePictures.hashOf(only)), only);
+      // Then a sharper one, named by the small one still.
+      final sharp = _weight(30000, 6);
+      pictures.keep('f1', sharp, markOf: only);
+      expect(told, 2);
+      expect(pictures.of('f1', hash: ProfilePictures.hashOf(only)), sharp);
+      expect(pictures.of('f1', hash: ProfilePictures.hashOf(sharp)), isNull);
+      // And the small one alone again.
+      pictures.keep('f1', only, markOf: only);
+      expect(told, 3);
+      expect(pictures.of('f1', hash: ProfilePictures.hashOf(only)), only);
+    });
+
     test('this person\'s own picture\'s mark is kept from one greeting to the next', () {
       final mine = _weight(14000, 21), newer = _weight(14000, 22);
       final mark = ProfilePictures.hashOf(mine);
