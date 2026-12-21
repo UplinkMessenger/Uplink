@@ -6,6 +6,7 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/me/own_links.dart';
 import 'package:ghost_messaging/me/picture_make.dart';
+import 'package:ghost_messaging/net/moves.dart';
 import 'package:ghost_messaging/net/own_room.dart' show OwnRoom;
 import 'package:ghost_messaging/net/packet.dart';
 
@@ -216,7 +217,41 @@ void main() {
       }
     });
 
-    test('the asking another device\'s word that it is here calls for waits while the room is still handing over, and is not made for what that device asked first', () async {
+    testWidgets('disposing friends cancels startup and pending profile updates and drops the move listener', (tester) async {
+      final previous = Moves.instance;
+      final moves = _ObservedMoves();
+      Moves.instance = moves;
+      addTearDown(() => Moves.instance = previous);
+      final phone = _Device(VouchWorld(), 'sam');
+      final friends = Buddies(phone);
+      await friends.start();
+      expect(moves.observed, isTrue);
+      me.setBanner('Zmlyc3Q=');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(phone.mine.single.kind, Buddies.profileKind);
+      expect(phone.mine.single.body['m'], 'banner');
+      phone.mine.clear();
+      me.setBanner('cGVuZGluZw==');
+      await tester.pump();
+      friends.dispose();
+      expect(moves.observed, isFalse);
+      await tester.pump(Buddies.startWait + const Duration(seconds: 2));
+      expect(phone.mine, isEmpty);
+    });
+
+    testWidgets('closing friends while storage is opening does not reattach the old account', (tester) async {
+      final phone = _Device(VouchWorld(), 'sam');
+      final friends = Buddies(phone);
+      final opening = friends.start();
+      friends.dispose();
+      await opening;
+      expect(friends.started, isFalse);
+      await tester.pump(Buddies.startWait);
+      expect(phone.mine, isEmpty);
+    });
+
+    testWidgets('another device asking during handover suppresses a duplicate profile request', (tester) async {
       final wait = Buddies.hereWait;
       addTearDown(() => Buddies.hereWait = wait);
       Buddies.hereWait = const Duration(milliseconds: 150);
@@ -224,20 +259,19 @@ void main() {
       final maya = VouchPort(w, 'maya');
       final phone = _Device(w, 'sam');
       final b = await makeFriends([(maya, phone)]);
-      await pumpEventQueue();
+      await tester.pump();
       phone.mine.clear();
       bool asking(Envelope e) => (e.kind == Buddies.ownKind && e.body['q'] == 1) || (e.kind == Buddies.profileKind && e.body['q'] is Map);
       phone.handingOver = true;
       phone.deliver(phone, Envelope(kind: OwnRoom.helloKind, body: const {'d': 'desk'}, ack: false));
-      await Future<void>.delayed(Buddies.hereWait * 4);
+      await tester.pump();
+      await tester.pump(Buddies.hereWait * 4);
       expect(phone.mine.where(asking), isEmpty, reason: 'the room is still handing over');
       // The desk asks what the phone holds of the profile before the phone asks it: only the vouches are asked.
       phone.deliver(phone, Envelope(kind: Buddies.profileKind, body: {'q': {for (final p in Me.ownParts) p: me.ownAt(p)}}));
+      await tester.pump();
       phone.handingOver = false;
-      for (var i = 0; i < 200 && phone.mine.where(asking).isEmpty; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-      await Future<void>.delayed(Buddies.hereWait);
+      await tester.pump(Buddies.hereWait * 2);
       expect([for (final e in phone.mine.where(asking)) e.kind], [Buddies.ownKind]);
       for (final x in b.values) {
         x.dispose();
@@ -283,6 +317,10 @@ void main() {
       }
     });
   });
+}
+
+class _ObservedMoves extends Moves {
+  bool get observed => hasListeners;
 }
 
 /// One device of an account that has others: what it tells them is written down, with whether it was to be kept for
