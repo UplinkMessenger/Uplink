@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('the review\'s words are only in the plugin kit\'s review.dart and relay/lib/market*.dart', () {
     const words = ['ghost-market approve', 'ghost-market revoke', 'ghost-market retire'];
-    final allowed = RegExp(r'^(packages/uplink_plugin_kit/lib/review\.dart|relay/lib/market[^/]*\.dart)$');
+    final allowed = RegExp(r'^\.\./\.\./(packages/uplink_plugin_kit/lib/review\.dart|relay/lib/market[^/]*\.dart)$');
     final found = <String>[];
     var read = 0;
     for (final root in ['lib', '../../packages/uplink_plugin_kit/lib', '../../relay/lib']) {
@@ -28,7 +28,7 @@ void main() {
         }
       }
     }
-    expect(read, greaterThan(100), reason: 'run from messaging/, where lib/ is');
+    expect(read, greaterThan(100), reason: 'run from apps/uplink');
     expect(found, isEmpty);
     expect(File('../../packages/uplink_plugin_kit/lib/review.dart').readAsStringSync(), allOf(contains(words[0]), contains(words[1]), contains(words[2])));
   });

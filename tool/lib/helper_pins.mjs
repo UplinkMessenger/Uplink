@@ -71,6 +71,7 @@ export function sourceVersion(root, name) {
       if (!existsSync(join(root, 'apps/uplink', path))) return null;
       hash.update(path).update('\0').update(readFileSync(join(root, 'apps/uplink', path), 'utf8').replace(/\r\n/g, '\n')
         // Hash workspace paths as they appeared before the Flutter project moved.
+        .replace('      path: ../../relay\n', '      path: relay\n')
         .replace(/^      path: "\.\.\/\.\.\/(packages|native)\//gm, '      path: "$1/')).update('\0');
     }
     return hash.digest('hex').slice(0,12);
