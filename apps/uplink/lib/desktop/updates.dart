@@ -449,9 +449,12 @@ class MacUpdates extends ChangeNotifier {
       _set(MacUpdatePhase.downloading);
       final zip = await _fetch(found, here);
       final answer = await _host.install(zip.path, sha256: found.sha256, bytes: found.bytes);
-      if (answer == 'ready') {
-        // Keep the previous base until the platform has accepted the new package.
+      // Both outcomes follow platform verification. Keep the file a manual
+      // install command points to, and retain the old base on rejection.
+      if (answer == 'ready' || answer.startsWith('manual: ')) {
         _pruneOtherFiles(Directory(here.dir), keepPath: zip.path);
+      }
+      if (answer == 'ready') {
         _set(MacUpdatePhase.ready);
         // Never where that asks for a password, which only a press may bring up.
         // Nor while a call or anything else is under way unless this copy is too old to go on (RequiredVersion), when
@@ -572,6 +575,7 @@ class MacUpdates extends ChangeNotifier {
     }
 
     var assembled = false;
+    var allowRanges = true;
     final chunks = release.chunks;
     if (chunks != null && baseFiles.isNotEmpty) {
       final incClient = _client()..connectionTimeout = const Duration(seconds: 15);
@@ -587,6 +591,7 @@ class MacUpdates extends ChangeNotifier {
           onProgress: reportProgress,
         );
         assembled = outcome.usedIncremental;
+        allowRanges = !outcome.retryWithoutRanges;
       } catch (_) {
         assembled = false;
       } finally {
@@ -606,6 +611,7 @@ class MacUpdates extends ChangeNotifier {
       try {
         await downloadUpdate(
           client: client,
+          allowRanges: allowRanges,
           url: release.url,
           bytes: release.bytes,
           file: part,

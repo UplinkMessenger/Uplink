@@ -2,7 +2,7 @@
 
 Each published package has a small binary map of its contents. A client with a previous package can reuse identical chunks at any offset and request only missing ranges from the ordinary package URL. A user can skip versions. The release builder needs only the new package, and the server needs no patch generation service or per-version patch chain.
 
-Desktop keeps the most recent package in the update cache. Allow space for that package and the incoming one during the transfer, plus normal installation space. A clean desktop install or a cleared cache needs a full download to seed the cache. Android can also read the installed base APK.
+Desktop keeps the previous package until the platform verifies its replacement. A manual install keeps the package named by the install command and removes older downloads. Allow space for both packages during the transfer, plus normal installation space. A clean desktop install or a cleared cache needs a full download to seed the cache. Android can also read the installed base APK and clears abandoned APK partials before retrying.
 
 ## Release and hosting
 
@@ -10,6 +10,8 @@ Desktop keeps the most recent package in the update cache. Allow space for that 
 - Serve `/chunks/<package-sha256>.ucm` from the release directory. Existing Caddy installations can preview the additional route with `node tool/release/deploy-release-paths.mjs --print` and apply it by omitting `--print` during deployment. Publish the map and package before the feed. Keep the existing package URL available for direct downloads and clients without incremental support.
 - The optional `chunks` object belongs to the individual file in the release feed. It contains the map URL, size in bytes and SHA-256. The map is separate so existing clients can still read feeds within their 64 KiB limit.
 - Serve byte ranges without transforming the package. Check that a request with `Range: bytes=0-31` and `Accept-Encoding: identity` returns HTTP 206 with a matching `Content-Range` and exactly 32 bytes. A proxy returning HTTP 200 instead must still allow full downloads.
+
+If a range response is invalid or a reconstructed package fails verification, desktop can retry once with a plain GET, including for packages of 8 MiB or more. A missing map or a lack of reusable chunks still permits parallel downloads from servers that support ranges.
 
 The map helps choose which bytes to fetch. It cannot authorize installation. The entire reconstructed file must match the release size and SHA-256, and the existing platform checks still apply. If the base is unavailable, the map is unusable, or reconstruction fails, the complete package remains available.
 

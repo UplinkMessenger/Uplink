@@ -374,6 +374,7 @@ object Updater {
      */
     private fun downloadAndInstall(context: Context, release: Release, silentOnly: Boolean) {
         val file = apkFile(context, release)
+        file.parentFile?.let(::clearPartialApks)
         if (!(file.exists() && file.length() == release.bytes && sha256(file) == release.sha256)) {
             // The right size and the wrong hash is not the release: it goes, so it is never taken for a download that is ready.
             if (file.exists() && file.length() == release.bytes) file.delete()
@@ -565,6 +566,14 @@ object Updater {
     }
 
     private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+}
+
+// Downloads run on one executor. Leftover partials belong to interrupted attempts,
+// and native staging needs to create the current build's partial exclusively.
+internal fun clearPartialApks(directory: File) {
+    directory.listFiles()?.forEach { file ->
+        if (file.name.endsWith(".apk.part") && file.isFile) file.delete()
+    }
 }
 
 /** Where Android's installer reports on a session [Updater] committed. */
