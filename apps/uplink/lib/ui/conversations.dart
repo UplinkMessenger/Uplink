@@ -507,6 +507,19 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// The chats of the network whose own tab is shown, as the build under way read them; null outside a build.
   List<InboxChat>? _tabChats;
 
+  /// One person's linked chats as this page lists them (lib/inbox/merged_chats.dart: the archived ones on the Archived
+  /// page). Each asking walks every linked person's chats, and a build of Messages asked three times: the rows, and
+  /// the unread count twice. Asked once for a build now, and never kept past it ([_building]): what they are made
+  /// from changes without a word to this list, and a menu or the command palette asks between builds.
+  List<InboxChat> get _linkedHere {
+    final merged = MergedChats.instance;
+    if (!_building) return widget.archived ? merged.archivedChats : merged.shownChats;
+    return _linked ??= widget.archived ? merged.archivedChats : merged.shownChats;
+  }
+
+  List<InboxChat>? _linked;
+  bool _building = false;
+
   /// The archive's number as the archive's page last counted it (AppShellState.archived), for the Archived row.
   void _archivedHeard() {
     final n = _shell?.archived.value;
@@ -660,10 +673,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // merged_chats.dart); each chat is still in its own network's tab and a filter's section.
     final merged = MergedChats.instance;
     final folding = _section == null;
-    if (folding) merged.noteTexts([...?_all, ...shown]);
+    if (folding) {
+      merged.noteTexts([...?_all, ...shown]);
+      // The linked chats are made from the texts just told of.
+      _linked = null;
+    }
     final chats = [
       for (final n in [...Inbox.instance.ready, if (folding) merged, if (folding) ...ClaudeNetwork.visible])
-        for (final c in widget.archived ? n.archivedChats : n.shownChats)
+        for (final c in identical(n, merged) ? _linkedHere : widget.archived ? n.archivedChats : n.shownChats)
           if ((workspaceChatsHere || !workspaceOnly(c)) &&
               !(folding && merged.folds(c)) &&
               (q.isEmpty || c.title.toLowerCase().contains(q) || c.snippet.toLowerCase().contains(q) || (c.network == MergedChats.networkId && merged.answers(c.id, q))) &&
@@ -1323,13 +1340,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     ConversationsScreen.unreadChatWalks++;
     // One person's linked chats count once in Messages and the Archive, as their one row (lib/inbox/merged_chats.dart).
     final merged = MergedChats.instance;
-    if (widget.archived) return [for (final n in [...Inbox.instance.ready, merged]) for (final c in n.archivedChats) if (c.unread > 0 && !merged.folds(c)) c];
+    if (widget.archived) return [for (final n in [...Inbox.instance.ready, merged]) for (final c in identical(n, merged) ? _linkedHere : n.archivedChats) if (c.unread > 0 && !merged.folds(c)) c];
     if (section == circlesTab) return const [];
     final net = inboxOfTab(section);
     if (net != null) return net.state == InboxState.ready ? [for (final c in net.shownChats) if (c.unread > 0) c] : const [];
     return [
       for (final n in [...Inbox.instance.ready, if (section == null) merged, if (section == null) ...ClaudeNetwork.visible])
-        for (final c in n.shownChats)
+        for (final c in identical(n, merged) ? _linkedHere : n.shownChats)
           // Use the same eligibility as the main list and its filters.
           if (c.unread > 0 &&
               !workspaceOnly(c) &&
@@ -1622,6 +1639,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   @override
   Widget build(BuildContext context) {
+    _building = true;
     try {
       final page = UsageScreen(
         _usagePage,
@@ -1634,6 +1652,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       return page;
     } finally {
       _tabChats = null;
+      _linked = null;
+      _building = false;
     }
   }
 
@@ -1733,10 +1753,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // flat across the well, so its actions are too.
     final card = dialup ? (inset: EdgeInsets.zero, radius: 0.0) : (inset: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')), radius: t.lenOf('1rem'));
 
-    final unreadHere = unreadShown;
     // The Messages ring's number (GMFB-17): what is unread in Messages itself, whichever tab is open here.
-    if (!widget.archived && _all != null) {
-      final inMessages = _unreadTexts(null).length + _unreadChats(null).length + _unreadSpaces(null).length;
+    final inMessages = widget.archived || _all == null ? null : _unreadTexts(null).length + _unreadChats(null).length + _unreadSpaces(null).length;
+    // While Messages is the tab shown that is this tab's count too: every network's chats are walked once for it.
+    final unreadHere = _section == null && inMessages != null ? inMessages : unreadShown;
+    if (inMessages != null) {
       final shell = _shell;
       if (shell != null && shell.messagesUnread.value != inMessages) {
         WidgetsBinding.instance.addPostFrameCallback((_) {

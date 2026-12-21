@@ -454,6 +454,9 @@ void main() {
       }
       _perf('convlist5', 'walks of every linked person\'s chats (MergedChats._people) for one build of Messages', (MergedChats.walks - walks) / builds, 'walks per build');
       _perf('convlist5', 'counts of the other networks\' unread chats (201 chats) for one build of Messages', (ConversationsScreen.unreadChatWalks - counts) / builds, 'walks per build');
+      // It was three walks and two counts.
+      expect(MergedChats.walks - walks, builds);
+      expect(ConversationsScreen.unreadChatWalks - counts, builds);
       expect(tester.takeException(), isNull);
       await close(tester);
     });
@@ -497,10 +500,41 @@ void main() {
       telegram.change('t-kev', (c) => c.copyWith(unread: 0));
       await frames();
       expect(shell.messagesUnread.value, 0);
-      // Asked outside a build (the command palette, a menu), the count is worked out then, never kept from the last one.
+      // Asked outside a build (the command palette, a menu), the count is worked out then, never kept from the last
+      // build: a linked chat that became unread with no word to the list is counted.
+      discord.held = [for (final c in discord.held) c.copyWith(unread: 2)];
+      discord.stamp++;
+      expect(ConversationsScreen.live!.unreadShown, 1);
       telegram.held = [for (final c in telegram.held) c.id == 'c7' ? c.copyWith(unread: 1) : c];
       telegram.stamp++;
-      expect(ConversationsScreen.live!.unreadShown, 1);
+      expect(ConversationsScreen.live!.unreadShown, 2);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('the Archived page has one person\'s archived chats as one row, walked once a build', (tester) async {
+      final (telegram, discord) = linked();
+      await telegram.archive('t-kev', true);
+      await discord.archive('d-kev', true);
+      await telegram.archive('c9', true);
+      await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(archived: true), app, size: const Size(540, 970));
+      await settle(tester);
+      expect(find.text('Kevin Ortiz'), findsOneWidget);
+      expect(find.text('kevo'), findsNothing);
+      expect(find.text('Person 9'), findsOneWidget);
+      expect(find.byType(InboxChatRow), findsNWidgets(2));
+      final list = tester.element(find.byType(ConversationsScreen));
+      final walks = MergedChats.walks;
+      for (var i = 0; i < 10; i++) {
+        list.markNeedsBuild();
+        await _frame(tester);
+      }
+      expect(MergedChats.walks - walks, 10, reason: 'it was two a build: the rows, and the unread count');
+      // One of the pair back in Messages: the person is no longer the archive's.
+      await discord.archive('d-kev', false);
+      await _frame(tester);
+      expect(find.text('Kevin Ortiz'), findsNothing);
+      expect(find.byType(InboxChatRow), findsOneWidget);
       expect(tester.takeException(), isNull);
       await close(tester);
     });
