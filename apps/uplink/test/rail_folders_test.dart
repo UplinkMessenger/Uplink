@@ -3,10 +3,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kLongPressTimeout, kSecondaryButton;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction, SemanticsAction;
-import 'package:flutter/services.dart' show FontLoader, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show FontLoader, LogicalKeyboardKey, TextInputAction;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:glacier/glacier.dart' show GlacierContext;
+import 'package:glacier/glacier.dart' show GlacierContext, GlacierMenu, GlacierMenuItem, TokenSheet;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
@@ -14,7 +14,7 @@ import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/ui/nav_bar.dart' show NavItem;
+import 'package:ghost_messaging/ui/nav_bar.dart' show NavItem, NavPill, NavRing;
 import 'package:ghost_messaging/ui/nav_rail.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/rail_order.dart';
@@ -149,6 +149,35 @@ void main() {
       expect([for (final s in order.arrange(present)) (s as RailItemSlot).key], [_k(_book), _k(_owls), _k(_alpha)]);
     });
 
+    test('a drop whose target disappeared preserves the source folder', () {
+      final order = RailOrder(state);
+      final present = [_k(_owls), _k(_book), _k(_alpha)];
+      final id = order.combine(present, _k(_book), _k(_owls))!;
+      final before = order.shared;
+      expect(order.combine(present, _k(_owls), 'w:slack:missing'), isNull);
+      expect(order.shared, before);
+      expect(order.folder(id)!.items, [_k(_owls), _k(_book)]);
+    });
+
+    test('combining onto a folder member inserts after that member and reuses the folder', () {
+      state.keep(RailOrder.pref, '{broken');
+      final order = RailOrder(state);
+      expect(order.debugEntries, isEmpty);
+      final present = [_k(_owls), _k(_book), _k(_alpha)];
+      final id = order.combine(present, _k(_book), _k(_owls))!;
+      expect(order.combine(present, _k(_alpha), _k(_owls)), id);
+      expect(order.debugEntries, hasLength(1));
+      expect(order.folder(id)!.items, [_k(_owls), _k(_alpha), _k(_book)]);
+    });
+
+    test('a keyboard move crosses a signed-out workspace without dropping it from the saved order', () {
+      final order = RailOrder(state);
+      final all = [_k(_owls), 'w:slack:T1', _k(_book)];
+      order.place(all, _k(_book));
+      order.move([_k(_owls), _k(_book)], _k(_book), -1);
+      expect(RailOrder(state).debugEntries, [_k(_book), _k(_owls), 'w:slack:T1']);
+    });
+
     test('something not on the rail now keeps its place; a folder with one of its things here is drawn as that one', () {
       final order = RailOrder(state);
       final all = [_k(_owls), 'w:slack:T1', _k(_alpha)];
@@ -244,7 +273,14 @@ void main() {
     await tester.tap(_key('circle-hue-coral'));
     await settle(tester);
     expect(f.hue, 'coral');
-    order.rename(f.id, ' Work ');
+    final rename = await tester.startGesture(tester.getCenter(_key('rail-folder-${f.id}')), kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
+    await rename.up();
+    await settle(tester);
+    await tester.tap(find.text('Rename folder'));
+    await settle(tester);
+    await tester.enterText(find.byType(EditableText).last, ' Work ');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
     expect(f.name, 'Work');
     expect(RailOrder(state).folders.single.name, 'Work', reason: 'kept');
     order.dissolve(f.id);
@@ -346,13 +382,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a keyboard and a screen reader move one too', (tester) async {
-    final semantics = tester.ensureSemantics();
+  testWidgets('the edges of a closed folder place a circle beside it, the middle moves it inside', (tester) async {
+    await frame(tester);
+    final order = RailOrder.of(state);
+    final id = order.combine([_k(_owls), _k(_book), _k(_alpha)], _k(_book), _k(_owls))!;
+    final head = _key('rail-entry-$id');
+    await settle(tester);
+    await drag(tester, tester.getCenter(_entry(_alpha)), top(tester, head));
+    expect(tester.getCenter(_entry(_alpha)).dy, lessThan(tester.getCenter(head).dy));
+    await drag(tester, tester.getCenter(_entry(_alpha)), bottom(tester, head));
+    expect(tester.getCenter(_entry(_alpha)).dy, greaterThan(tester.getCenter(head).dy));
+    await drag(tester, tester.getCenter(_entry(_alpha)), tester.getCenter(head));
+    expect(order.folder(id)!.items, [_k(_owls), _k(_book), _k(_alpha)]);
+    expect(_entry(_alpha), findsNothing);
+    await tester.tap(head);
+    await settle(tester);
+    await drag(tester, tester.getCenter(_entry(_alpha)), top(tester, _entry(_book)));
+    expect(order.folder(id)!.items, [_k(_owls), _k(_alpha), _k(_book)]);
+    expect(_drawn(tester), ['Night Owls', 'Alpha Testers', 'Book Club']);
+  });
+
+  Future<void> accessibleRail(WidgetTester tester, {bool bevel = false}) async {
     // The rail alone: in the whole app a first-run card over the page holds the screen reader there.
     final sheet = await loadSheet(tester);
     await pumpScreen(
       tester,
-      sheet,
+      bevel ? TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]) : sheet,
       Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -379,6 +434,170 @@ void main() {
       size: const Size(1000, 760),
       platform: 'desktop',
     );
+  }
+
+  testWidgets('screen readers can move a folder and extract its first circle', (tester) async {
+    final semantics = tester.ensureSemantics();
+
+    final order = RailOrder.of(state);
+    final id = order.combine([_k(_owls), _k(_book), _k(_alpha)], _k(_book), _k(_owls))!;
+    order.rename(id, 'Friends');
+    _unread(_owls, 2);
+    await accessibleRail(tester, bevel: true);
+    expect(find.descendant(of: _key('rail-folder-count-$id'), matching: find.text('2')), findsOneWidget);
+    Future<void> action(String label, String what) async {
+      final node = tester.getSemantics(find.bySemanticsLabel(RegExp('^$label')));
+      final act = CustomSemanticsAction.getIdentifier(CustomSemanticsAction(label: what));
+      expect(node.getSemanticsData().customSemanticsActionIds, contains(act));
+      node.owner!.performAction(node.id, SemanticsAction.customAction, act);
+      await settle(tester);
+    }
+    await action('Friends, Folder', 'Move down');
+    final folder = _key('rail-entry-$id');
+    expect(tester.getCenter(folder).dy, greaterThan(tester.getCenter(_entry(_alpha)).dy));
+    await tester.tap(folder);
+    await settle(tester);
+    await action('Night Owls', 'Move out of folder');
+    expect(order.folders, isEmpty);
+    expect(_entry(_owls), findsOneWidget);
+    expect(_entry(_book), findsOneWidget);
+    semantics.dispose();
+  });
+
+  for (final beside in [false, true]) {
+    testWidgets('a secondary press on a bevel menu stays anchored to the active ring (beside: $beside)', (tester) async {
+      final sheet = await loadSheet(tester);
+      final selected = <String>[];
+      final item = NavItem(
+        id: 'settings', icon: Lucide.plus, label: 'Settings',
+        menu: (_) => [
+          GlacierMenuItem(onSelect: () => selected.add('theme'), child: const Text('Change theme')),
+        ],
+      );
+      await pumpScreen(
+        tester, TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]),
+        beside
+          ? Center(child: NavRing(key: const ValueKey('nav-settings'), item: item, shown: true, onPressed: () => selected.add('settings')))
+          : Align(alignment: Alignment.bottomCenter, child: NavPill(active: 'settings', items: [item], onSelect: selected.add)),
+        state, size: const Size(880, 660), platform: 'desktop',
+      );
+      final ring = _key('nav-settings');
+      final before = tester.widget<GlacierMenu>(find.byType(GlacierMenu)).anchor!;
+      final center = tester.getCenter(ring);
+      expect(before.holds(tester.hitTestOnBinding(center).path, center), isTrue);
+      expect(before.holds(tester.hitTestOnBinding(const Offset(1, 1)).path, const Offset(1, 1)), isFalse);
+      await rightClick(tester, ring);
+      final after = tester.widget<GlacierMenu>(find.byType(GlacierMenu)).anchor!;
+      expect(after, before);
+      expect(after.hashCode, before.hashCode);
+      expect(after.rect()!.contains(center), isTrue);
+      await tester.tap(find.text('Change theme'));
+      await settle(tester);
+      expect(selected, ['theme']);
+    });
+  }
+
+  testWidgets('bevel taskbar keeps short labels, full hover descriptions and unread destinations', (tester) async {
+    final sheet = await loadSheet(tester);
+    final bevel = TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]);
+    final selected = <String>[];
+    await pumpScreen(
+      tester,
+      bevel,
+      Align(
+        alignment: Alignment.bottomCenter,
+        child: NavPill(
+          active: 'messages',
+          items: const [
+            NavItem(id: 'messages', icon: Lucide.plus, label: 'Messages'),
+            NavItem(id: 'new', icon: Lucide.plus, label: 'New conversation', short: 'New', count: 3),
+          ],
+          onSelect: selected.add,
+        ),
+      ),
+      state,
+    );
+    expect(find.text('New'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(tester.getCenter(_key('nav-new')));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('New conversation'), findsOneWidget);
+    await mouse.removePointer();
+    await tester.tap(_key('nav-new'));
+    await tester.pump();
+    expect(find.text('New conversation'), findsNothing);
+    expect(selected, ['new']);
+  });
+
+  for (final bevel in [true, false]) {
+    testWidgets('workspace and circle badges keep their targets and menus (bevel: $bevel)', (tester) async {
+      _unread(_owls, 3);
+      state.set('look', 'ghost');
+      state.setTheme('light');
+      const ws = InboxWorkspace(network: 'slack', id: 'T1', name: 'Acme');
+      final work = RailWorkspace(network: AccountHelper(slackService, link: () async => null), workspace: ws, unread: 6, mentions: 2);
+      final sheet = await loadSheet(tester);
+      final selected = <String>[];
+      final menu = <String>[];
+      await pumpScreen(
+        tester,
+        bevel ? TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]) : sheet,
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Builder(
+            builder: (context) => SizedBox(
+              width: NavRail.width(context.tokens),
+              child: NavRail(
+                circles: [_owls, _alpha],
+                openCircle: _alpha.seed,
+                order: bevel ? RailOrder.of(state) : null,
+                home: const NavItem(id: 'messages', icon: Lucide.plus, label: 'Home', count: 4),
+                items: const [
+                  NavItem(id: 'contacts', icon: Lucide.plus, label: 'Contacts', count: 7),
+                  NavItem(id: 'settings', icon: Lucide.plus, label: 'Settings'),
+                ],
+                active: 'messages',
+                onSelect: selected.add,
+                onCircle: (c) => selected.add(c.name),
+                onCircleMenu: (c, _) => menu.add(c.name),
+                workspaces: [work],
+                openWorkspace: ws.key,
+                onWorkspace: (w) => selected.add(w.workspace.name),
+                onWorkspaceMenu: (w, _) => menu.add(w.workspace.name),
+              ),
+            ),
+          ),
+        ),
+        state,
+        size: const Size(1000, 760),
+        platform: 'desktop',
+      );
+      final space = _key('rail-workspace-${ws.key}');
+      final circle = _key('rail-circle-${_owls.seed}');
+      expect(_key('rail-unread-${_owls.seed}'), findsOneWidget);
+      expect(_key('rail-workspace-mentions-${ws.key}'), findsOneWidget);
+      if (!bevel) expect(_key('rail-workspace-halo-${ws.key}'), findsOneWidget);
+      for (final target in [space, circle]) {
+        await tester.tap(target);
+        await rightClick(tester, target);
+      }
+      await tester.tap(_key('rail-home'));
+      await settle(tester);
+      await tester.tap(_key('rail-more'));
+      await settle(tester);
+      expect(find.descendant(of: _key('rail-contacts'), matching: find.text('7')), findsOneWidget);
+      await tester.tap(_key('rail-contacts'));
+      await settle(tester);
+      expect(selected, ['Acme', 'Night Owls', 'messages', 'contacts']);
+      expect(menu, ['Acme', 'Night Owls']);
+    });
+  }
+
+  testWidgets('a keyboard and a screen reader move one too', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await accessibleRail(tester);
     final node = tester.getSemantics(find.bySemanticsLabel(RegExp('^Alpha Testers')));
     final up = CustomSemanticsAction.getIdentifier(const CustomSemanticsAction(label: 'Move up'));
     expect(node.getSemanticsData().customSemanticsActionIds, contains(up));
@@ -401,6 +620,16 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     await settle(tester);
     expect(_drawn(tester), ['Night Owls', 'Alpha Testers', 'Book Club']);
+    for (var i = 0; i < 12 && !onAlpha(); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(onAlpha(), isTrue);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await settle(tester);
+    expect(_drawn(tester), ['Alpha Testers', 'Night Owls', 'Book Club']);
     semantics.dispose();
   });
 

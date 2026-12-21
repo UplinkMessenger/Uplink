@@ -30,12 +30,14 @@ String voiceClock(Duration d) {
 String voiceProblem(Object e) => e is PlatformException ? (e.message ?? '$e') : '$e';
 
 /// What to do when the microphone was refused, in this device's own words (GMFB-32: a computer records too).
-String micRefusedWords() {
-  if (PlatformInfo.isMacOS) return 'Allow the microphone for Uplink in System Settings › Privacy & Security › Microphone to record a voice message.';
-  if (PlatformInfo.isWindows) return 'Turn on microphone access for desktop apps in Windows Settings › Privacy & security › Microphone to record a voice message.';
-  if (PlatformInfo.isIOS) return 'Allow the microphone for Uplink in the iPhone\'s Settings to record a voice message.';
-  return 'Allow the microphone for Uplink in Android\'s settings to record a voice message.';
-}
+String micRefusedWords({String? operatingSystem}) => switch (operatingSystem ?? PlatformInfo.operatingSystem) {
+  'macos' => 'Allow the microphone for Uplink in System Settings › Privacy & Security › Microphone to record a voice message.',
+  'windows' => 'Turn on microphone access for desktop apps in Windows Settings › Privacy & security › Microphone to record a voice message.',
+  'ios' => 'Allow the microphone for Uplink in the iPhone\'s Settings to record a voice message.',
+  'android' => 'Allow the microphone for Uplink in Android\'s settings to record a voice message.',
+  'web' => 'Allow microphone access for this site in your browser to record a voice message.',
+  _ => 'Check your microphone input and allow Uplink to record audio in your system settings.',
+};
 
 /// The composer while a voice message is being recorded: throw it away, how long it has run and how loud it is, send.
 class VoiceRecorder extends StatefulWidget {
@@ -321,6 +323,12 @@ class _VoiceBubbleState extends State<VoiceBubble> {
     final through = _length > Duration.zero ? (_at.inMilliseconds / _length.inMilliseconds).clamp(0.0, 1.0) : 0.0;
     final disc = t.lenOf('2.25rem');
     final audio = widget.attachment;
+    final label = Padding(
+      padding: EdgeInsetsDirectional.only(end: t.space(2)),
+      child: widget.playable && _readingLength && !under && _length == Duration.zero
+          ? BonedText('0:00', label: 'Loading…', style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink))
+          : Text(said, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
+    );
     return MenuTarget(open: !widget.playable ? null : audio != null
         ? () => mediaMenu(context, name: textFileName(audio), mime: audio.type, playable: true,
             playing: _playing, open: _toggle, resolve: () => textAttachmentFile(audio))
@@ -347,16 +355,19 @@ class _VoiceBubbleState extends State<VoiceBubble> {
         else
           Padding(padding: EdgeInsets.symmetric(horizontal: t.space(1)), child: AppIcon(Lucide.mic, size: 16, color: ink, wash: false)),
         SizedBox(width: t.space(2)),
-        if (widget.playable) ...[
-          Expanded(child: SizedBox(height: t.lenOf('1.25rem'), child: CustomPaint(painter: _TrackPainter(through, ink, knob: under)))),
-          SizedBox(width: t.space(3)),
-        ],
-        Padding(
-          padding: EdgeInsetsDirectional.only(end: t.space(2)),
-          child: widget.playable && _readingLength && !under && _length == Duration.zero
-              ? BonedText('0:00', label: 'Loading…', style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink))
-              : Text(said, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
-        ),
+        // Keep the clock readable in a narrow transcript. A missing duration
+        // has no progress to draw, and its longer label needs room to wrap.
+        if (!widget.playable || (!under && _length == Duration.zero && !_readingLength))
+          Flexible(child: label)
+        else
+          Expanded(child: LayoutBuilder(builder: (context, box) {
+            if (box.maxWidth < t.lenOf('6rem')) return label;
+            return Row(children: [
+              Expanded(child: SizedBox(height: t.lenOf('1.25rem'), child: CustomPaint(painter: _TrackPainter(through, ink, knob: under)))),
+              SizedBox(width: t.space(3)),
+              ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth - t.space(3) - 10), child: label),
+            ]);
+          })),
       ]),
     ));
   }
@@ -377,7 +388,7 @@ class _TrackPainter extends CustomPainter {
     canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, y, size.width, thick), r), Paint()..color = ink.withValues(alpha: 0.28));
     final played = size.width * through;
     if (played > 0) canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, y, played, thick), r), Paint()..color = ink);
-    if (knob) canvas.drawCircle(Offset(played.clamp(5.0, size.width - 5.0), size.height / 2), 5, Paint()..color = ink);
+    if (knob && size.width >= 10) canvas.drawCircle(Offset(played.clamp(5.0, size.width - 5.0), size.height / 2), 5, Paint()..color = ink);
   }
 
   @override

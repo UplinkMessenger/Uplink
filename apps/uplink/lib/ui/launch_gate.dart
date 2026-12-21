@@ -114,6 +114,7 @@ class _LaunchGateState extends State<LaunchGate> {
   Widget build(BuildContext context) {
     final launch = widget._launch;
     final app = launch.app;
+    if (app != null) launch._appShown();
     // The app keeps its place for good (the first of the stack, by its key), so the splash coming off it changes
     // nothing of it; each fills the screen, as the app did when it stood here alone.
     return Stack(fit: StackFit.expand, alignment: Alignment.center, children: [
@@ -169,8 +170,14 @@ class LaunchHandle extends ChangeNotifier {
     if (_app != null) return;
     _app = app;
     took = _clock.elapsed;
-    _settling = Timer(LaunchGate.settle, _leave);
     notifyListeners();
+  }
+
+  // Start the delay on the first frame with the app underneath. If loading
+  // finishes before the gate mounts, fading earlier would create the opacity
+  // animation already at zero. Its onEnd would never remove the splash.
+  void _appShown() {
+    _settling ??= Timer(LaunchGate.settle, _leave);
   }
 
   void _leave() {

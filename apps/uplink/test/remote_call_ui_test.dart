@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/packet.dart';
+import 'package:ghost_messaging/ui/call_moved_note.dart';
 import 'package:ghost_messaging/ui/remote_call_ui.dart';
 import 'package:ghost_messaging/voice/channels.dart' show MovedAway;
 import 'package:ghost_messaging/voice/remote_call.dart';
@@ -36,7 +39,12 @@ class _Here extends ChangeNotifier implements RemoteCallHere {
   @override
   Future<void> leave() async {}
   @override
-  Future<void> join(VoiceChannel channel) async => joined.add(channel);
+  Future<void> join(VoiceChannel channel) async {
+    await pending?.future;
+    joined.add(channel);
+  }
+
+  Completer<void>? pending;
 }
 
 void main() {
@@ -151,5 +159,70 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('remote-call-mute')));
     await frames(tester);
     expect(port.sent.length, before, reason: 'nothing asked');
+  });
+
+  test('the remote pill describes supported platforms and uses a generic label for unknown names', () {
+    for (final name in ['Mac', 'Windows PC', 'Linux PC', 'iPhone', 'Android phone', 'browser', 'unexpected']) {
+      final state = RemoteCallState(device: 'other', deviceName: name, channel: VoiceChannel.make('Friday'), heard: DateTime.now());
+      expect(remoteDeviceWords(state), name == 'unexpected' ? 'another of your devices' : 'your $name');
+    }
+  });
+
+  testWidgets('a failed call transfer leaves the controls available for a retry', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    await h.shoot(tester, page(), 'remote-call-transfer');
+    await showRemoteCallPanel(tester.element(find.byType(RemoteCallNote)));
+    await frames(tester);
+    expect(find.text('Remote control'), findsNothing);
+    macInCall();
+    await frames(tester);
+    await tester.tap(find.byKey(const ValueKey('remote-call-pill')));
+    await frames(tester);
+    here.pending = Completer<void>();
+    final transfer = find.byKey(const ValueKey('remote-call-switch'));
+    await tester.tap(transfer);
+    await frames(tester);
+    here.pending!.completeError(StateError('Microphone unavailable'));
+    await frames(tester);
+    expect(find.textContaining('Microphone unavailable'), findsOneWidget);
+    expect(transfer, findsOneWidget);
+    expect(remote.shown?.device, 'mac-1');
+    await tester.pump(const Duration(seconds: 7));
+    await frames(tester);
+    here.pending = null;
+    await tester.tap(transfer);
+    await frames(tester);
+    expect(here.joined.single.name, 'Friday hang');
+    expect(remote.shown, isNull);
+    expect(transfer, findsNothing);
+  });
+
+  testWidgets('an unsuccessful reconnect from the moved note explains why it failed', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    final note = MovedAway(bring: (_) async => throw StateError('Connection lost'))..moved(VoiceChannel.make('Planning'));
+    await h.shoot(tester, CallMovedNote(note: note, child: const SizedBox.expand()), 'remote-call-return');
+    await tester.tap(find.text('Bring it back here'));
+    await frames(tester);
+    expect(find.textContaining('Connection lost'), findsOneWidget);
+    expect(note.value, isNull);
+    await tester.pump(const Duration(seconds: 7));
+  });
+
+  test('an old transfer does not clear a newer call on the same device', () async {
+    macInCall();
+    here.pending = Completer<void>();
+    final transfer = remote.switchHere(remote.shown!);
+    remote.received({
+      't': 'rcs',
+      'd': 'mac-1',
+      'n': 'Mac',
+      'c': {'s': 'a' * 64, 'n': 'Planning'},
+    }, mine: true);
+    here.pending!.complete();
+    await transfer;
+    expect(here.joined.single.name, 'Friday hang');
+    expect(remote.shown?.channel.name, 'Planning');
   });
 }

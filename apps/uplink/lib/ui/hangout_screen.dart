@@ -5,6 +5,7 @@ import '../chat/composer_handoff.dart';
 import '../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, CircleWelcome, SystemNoteKind, slowModeLabel, slowModeLeft;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async';
+import 'dart:io' show File, FileSystemException;
 import 'dart:math' as math;
 import 'command_palette/command_palette.dart' show ChatSearch;
 import '../app_seen.dart';
@@ -57,7 +58,7 @@ import 'circles/blend_ui.dart' show BlendBadge, BlendCircleHeading, BlendOutFoot
 import '../circles/blend.dart' show BlendTag;
 import '../chat/reaction_usage.dart';
 import '../chat/reactions.dart' show reactionChoices;
-import 'reaction_stickers.dart' show ReactionChips, ReactionPickRow;
+import 'reaction_stickers.dart' show ReactionPickRow;
 import 'circles/circle_welcome.dart' show CircleGreetLine, CircleSystemLine, CircleWelcomeCard, greetWords, waveWords, ReadOnlyAdminLine, ReadOnlyFoot;
 import 'circles/new_circle.dart' show circleNameInk, circlePeople, circleMemberActions;
 import 'circles/access_commands.dart';
@@ -107,7 +108,6 @@ import '../me/me.dart' show Me;
 import '../friends/buddies.dart' show Buddies;
 import '../me/pictures.dart';
 import 'cosmetics_ui.dart' show DressedFace;
-import 'name_tags/name_tags.dart' show NameTag, nameplateStyle;
 import 'message_hover_bar.dart';
 import 'mention_field.dart';
 import 'poll_card.dart';
@@ -776,7 +776,7 @@ class HangoutChat extends StatefulWidget {
 class _HangoutChatState extends State<HangoutChat> {
   /// The box this chat is written in (its words, files, the message being changed or answered): [SpaceComposer],
   /// which a thread's replies are written in too.
-  final _composer = GlobalKey<SpaceComposerState>();
+  var _composer = GlobalKey<SpaceComposerState>();
 
   /// Where this space's chat was left, and its list's controller, which starts there (lib/ui/jump_to_latest.dart).
   /// The page can stay as the room changes
@@ -791,6 +791,19 @@ class _HangoutChatState extends State<HangoutChat> {
 
   /// Messages going in a puff, deleted once it has gone off (lib/ui/poof.dart).
   final Set<String> _poofing = {};
+
+  // A delete is confirmed before its animation starts. If the pane goes away
+  // first, finish it on the original room after the current build.
+  void _finishDeletes(HangoutRoom room) {
+    if (_poofing.isEmpty) return;
+    final pending = room.messages.where((m) => _poofing.contains(m.id)).toList();
+    _poofing.clear();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final m in pending) {
+        room.delete(m);
+      }
+    });
+  }
 
   /// Who came into the room and who left while it was open here, for Dial-Up's Host lines ("Riley has entered the
   /// room."): kept by this page alone, as the era's transcripts were, so they start empty each time it is opened.
@@ -994,6 +1007,13 @@ class _HangoutChatState extends State<HangoutChat> {
     }
     if (old.room != widget.room) {
       old.room.removeListener(_roomChanged);
+      _finishDeletes(old.room);
+      _names.clear();
+      // The chat can be reused across spaces. Never carry its pending files,
+      // recording, draft or quote over to a different recipient.
+      if (old.room.channel.chatRoom != widget.room.channel.chatRoom || old.room.me != widget.room.me) {
+        _composer = GlobalKey<SpaceComposerState>();
+      }
       _comings.clear();
       _here = null;
       _threadRoot = null;
@@ -1002,6 +1022,9 @@ class _HangoutChatState extends State<HangoutChat> {
       _shownId = null;
       widget.room.addListener(_roomChanged);
       _roomChanged(first: true);
+      _openRequested();
+    } else if (widget.showMessage != null && widget.showMessage != old.showMessage) {
+      _openRequested();
     }
   }
 
@@ -1016,11 +1039,21 @@ class _HangoutChatState extends State<HangoutChat> {
     AppSeen.follow();
     AppSeen.front.addListener(_frontChanged);
     _roomChanged(first: true);
-    // Opened from a snoozed message's notification (lib/main.dart): that message, once the chat is drawn.
-    final show = widget.showMessage ?? Snoozed.instance.takeShow(_snoozeKey);
     Snoozed.instance.showRequests.addListener(_revealRequested);
-    if (show != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _showMessage(show) : null);
     HangoutChat.threadAsked.addListener(_threadAsked);
+    _openRequested();
+  }
+
+  // The pane can switch spaces without being remounted. Resolve incoming
+  // search, reminder and thread requests against the room they came from.
+  void _openRequested() {
+    final room = widget.room;
+    final show = widget.showMessage ?? Snoozed.instance.takeShow(_snoozeKey);
+    if (show != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.room == room) _showMessage(show);
+      });
+    }
     _threadAsked();
   }
 
@@ -1030,7 +1063,7 @@ class _HangoutChatState extends State<HangoutChat> {
     if (asked == null || asked.seed != widget.room.channel.seed) return;
     HangoutChat.threadAsked.value = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || widget.room.channel.seed != asked.seed) return;
       final root = widget.room.messages.where((m) => m.id == asked.root).firstOrNull;
       if (root == null) {
         toast(context, 'That thread isn\'t here any more');
@@ -1038,10 +1071,13 @@ class _HangoutChatState extends State<HangoutChat> {
       }
       _openThread(root, write: asked.write && widget.room.mayWriteIn(root.id));
     });
+    // An external request can arrive while the chat is completely idle.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
   void dispose() {
+    _finishDeletes(widget.room);
     Snoozed.instance.showRequests.removeListener(_revealRequested);
     HangoutChat.threadAsked.removeListener(_threadAsked);
     AppSeen.front.removeListener(_frontChanged);
@@ -1218,7 +1254,7 @@ class _HangoutChatState extends State<HangoutChat> {
             final name = mine ? 'You' : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name);
             final lastOfRun = newer == null || newer.m == null || newer.m!.from != m.from || !sameDay(newer.at, m.at);
             line = Poof(
-              key: ValueKey('poof-${m.id}'),
+              key: ValueKey((room, m.id)),
               gone: _poofing.contains(m.id),
               side: AxisDirection.left,
               onDone: () {
@@ -1287,8 +1323,9 @@ class _HangoutChatState extends State<HangoutChat> {
     final t = context.tokens;
     final room = widget.room;
     return ListenableBuilder(
-      // And the circle's, whose roles colour the names.
-      listenable: Listenable.merge([room, Circles.instance]),
+      // The circle's roles colour names. The beveled transcript also lists
+      // callers, whose arrival and departure need not change the chat.
+      listenable: Listenable.merge([room, Circles.instance, if (isDialup(context)) Voice.instance.shape]),
       builder: (context, _) {
         final circles = widget.circles ?? Circles.instance;
         final circle = circles.circleOf(room.channel);
@@ -1324,7 +1361,6 @@ class _HangoutChatState extends State<HangoutChat> {
         final rows = [...list.reversed, if (welcome) _welcomeRow];
         // The space's own roles, and in a circle its roles too (lib/circles: CirclePerm.write; spaceMayWrite).
         final mayWrite = spaceMayWrite(room, circles: widget.circles);
-        final (mineBg, mineInk) = myBubble(t, AppState.of(context));
         // Where each message is now: a row keeps its place in the tree, and what it holds, as others come in under it.
         final places = {for (final (i, row) in rows.indexed) if (row is HangoutMessage) row.id: going.length + i};
         final chat = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1343,16 +1379,12 @@ class _HangoutChatState extends State<HangoutChat> {
                 : isDialup(context)
                 ? _chatRoom(room)
                 : loading || (rows.isEmpty && going.isEmpty && !room.opened)
-                ? DrawnFor(of: [room, t, mineBg, mineInk], builder: (context) => SkeletonChat(
+                ? DrawnFor(of: [room, t], builder: (context) => SkeletonChat(
                     label: 'Loading messages…',
                     row: (context, b) => _Message(
                       room: room,
                       message: HangoutMessage(id: b.id, from: b.mine ? room.me : 'bone-${b.who}', name: b.mine ? '' : b.name, text: b.text, at: b.at.millisecondsSinceEpoch),
                       first: b.first,
-                      last: b.last,
-                      mineBg: mineBg,
-                      mineInk: mineInk,
-                      flat: true,
                     ),
                   ))
                 : rows.isEmpty && going.isEmpty
@@ -1404,7 +1436,6 @@ class _HangoutChatState extends State<HangoutChat> {
                       final row = rows[i];
                       if (identical(row, _welcomeRow)) return CircleWelcomeCard(circle: circle!, name: room.name);
                       final before = i == rows.length - 1 || rows[i + 1] is! HangoutMessage ? null : rows[i + 1] as HangoutMessage;
-                      final after = i == 0 || rows[i - 1] is! HangoutMessage ? null : rows[i - 1] as HangoutMessage;
                       if (row is CircleSystemNote) {
                         final at = DateTime.fromMillisecondsSinceEpoch(row.at);
                         final prev = i == rows.length - 1 ? null : rows[i + 1];
@@ -1432,12 +1463,11 @@ class _HangoutChatState extends State<HangoutChat> {
                       // A system line just before starts the day too where the day turned there.
                       final prev = i == rows.length - 1 ? null : rows[i + 1];
                       final newDay = prev == null || prev is HangoutMessage ? !sameDay(before) : !_sameDay(_atOf(prev), m.at);
-                      // In a circle's channel a pause of five minutes starts a new run, its name and time shown again,
+                      // A pause of five minutes starts a new run, its name and time shown again,
                       // as Slack and Discord do (lib/ui/flat_line.dart).
                       bool apart(HangoutMessage a, HangoutMessage b) => FlatLine.apart(DateTime.fromMillisecondsSinceEpoch(a.at), DateTime.fromMillisecondsSinceEpoch(b.at));
                       // A system line beside it (lib/circles/welcome.dart) ends the run as a day's turn does.
                       final first = newDay || before == null || before.from != m.from || apart(m, before);
-                      final last = after == null || !sameDay(after) || after.from != m.from || apart(after, m);
                       // Its thread's line under it, where it has one (GMFB-36): on the left under the words.
                       final thread = threads?[m.id];
                       final open = openThreadId == m.id, sought = m.id == _shownId, puffing = _poofing.contains(m.id);
@@ -1445,17 +1475,17 @@ class _HangoutChatState extends State<HangoutChat> {
                       // Drawn again only where something of its own changed: the message, its place in its run, its
                       // thread, its day; or anything told round the messages ([_around], HangoutRoom.changes).
                       final bubble = DrawnFor(
-                        of: [room, m, first, last, day, thread?.count, thread?.last, thread == null ? null : ago(DateTime.fromMillisecondsSinceEpoch(thread.last.at)), open, sought, puffing, mineBg, mineInk, t, room.changes, _around],
+                        of: [room, m, first, day, thread?.count, thread?.last, thread == null ? null : ago(DateTime.fromMillisecondsSinceEpoch(thread.last.at)), open, sought, puffing, t, room.changes, _around],
                         builder: (context) {
                           final message = Poof(
-                            key: ValueKey('poof-${m.id}'),
+                            key: ValueKey((room, m.id)),
                             gone: puffing,
                             side: AxisDirection.left,
                             onDone: () {
                               _poofing.remove(m.id);
                               room.delete(m);
                             },
-                            child: _Message(key: ValueKey(m.id), room: room, message: m, first: first, last: last, mineBg: mineBg, mineInk: mineInk, flat: true, onDelete: () => setState(() => _poofing.add(m.id)), onEdit: () => _startEdit(m), onReply: () => _startReply(m), onThread: () => _openThread(m, write: true), onMention: _mentionPressed, onPerson: _openPerson),
+                            child: _Message(key: ValueKey(m.id), room: room, message: m, first: first, onDelete: () => setState(() => _poofing.add(m.id)), onEdit: () => _startEdit(m), onReply: () => _startReply(m), onThread: () => _openThread(m, write: true), onMention: _mentionPressed, onPerson: _openPerson),
                           );
                           final shown = thread == null
                               ? message
@@ -1832,16 +1862,11 @@ class SpaceLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (mineBg, mineInk) = myBubble(context.tokens, AppState.of(context));
     void person(String id) => showProfile(context, ProfileSubject.ghost(id: id, name: spaceNameOf(room, id), room: room));
     return _Message(
       room: room,
       message: message,
       first: first,
-      last: true,
-      mineBg: mineBg,
-      mineInk: mineInk,
-      flat: true,
       inThread: true,
       onDelete: onDelete,
       onEdit: onEdit,
@@ -1851,8 +1876,7 @@ class SpaceLine extends StatelessWidget {
   }
 }
 
-/// A space's bubble and what stands round it: the name over a run's first ([head]), the face by its last, the time under
-/// that. A message still being read is drawn with it too, in bones ([_NoRoomYet]), so it stands where the real one will.
+/// The loading placeholders in [_NoRoomYet] show a name, face and timestamp for each run.
 class _SpaceRun extends StatelessWidget {
   const _SpaceRun({required this.mine, required this.first, required this.last, required this.at, required this.face, this.head = const [], required this.child});
   final bool mine, first, last;
@@ -1892,10 +1916,10 @@ class _SpaceRun extends StatelessWidget {
   }
 }
 
-/// The ground a space's words stand on.
+/// A loading placeholder for a message in [_NoRoomYet].
 class _SpaceGround extends StatelessWidget {
-  const _SpaceGround({required this.mine, required this.first, required this.last, required this.mineBg, this.mentionsMe = false, required this.child});
-  final bool mine, first, last, mentionsMe;
+  const _SpaceGround({required this.mine, required this.first, required this.last, required this.mineBg, required this.child});
+  final bool mine, first, last;
   final Color mineBg;
   final Widget child;
 
@@ -1908,8 +1932,8 @@ class _SpaceGround extends StatelessWidget {
       child: Container(
         padding: t.chatBubblePadding,
         decoration: BoxDecoration(
-          color: mentionsMe ? Color.alphaBlend(t.color('app-accent').withValues(alpha: 0.12), theirBubble(t, onBackground: false)) : (mine ? mineBg : theirBubble(t, onBackground: false)),
-          border: mentionsMe ? Border.all(color: t.color('app-accent'), width: 1.5) : chatBubbleRim(t, mine, mineBg),
+          color: mine ? mineBg : theirBubble(t, onBackground: false),
+          border: chatBubbleRim(t, mine, mineBg),
           borderRadius: BorderRadius.only(
             topLeft: !mine && !first ? tight : round,
             bottomLeft: !mine && !last ? tight : round,
@@ -1923,9 +1947,9 @@ class _SpaceGround extends StatelessWidget {
   }
 }
 
-/// One message of a space's chat: a bubble, as in a conversation, or a channel's line ([flat]) in a circle.
+/// One line of a space's chat or a thread in it.
 class _Message extends StatelessWidget {
-  const _Message({super.key, required this.room, required this.message, required this.first, required this.last, required this.mineBg, required this.mineInk, this.onDelete, this.onEdit, this.onReply, this.onThread, this.flat = false, this.onMention, this.onPerson, this.inThread = false});
+  const _Message({super.key, required this.room, required this.message, required this.first, this.onDelete, this.onEdit, this.onReply, this.onThread, this.onMention, this.onPerson, this.inThread = false});
   final HangoutRoom room;
   final HangoutMessage message;
 
@@ -1933,15 +1957,8 @@ class _Message extends StatelessWidget {
   /// in a thread carries for a build that knows no threads, is left out, the message being at the view's top.
   final bool inThread;
 
-  /// Drawn as Slack and Discord draw a channel: everyone on the left, yourself too, a run's first message
-  /// with the face, the name and the time over it, the words on the page with no bubble.
-  final bool flat;
-
-  /// The first and the last of a run from one person on one day.
-  final bool first, last;
-
-  /// This person's own bubble colours (lib/appearance/backgrounds.dart myBubble), as in a conversation of texts.
-  final Color mineBg, mineInk;
+  /// A run's first message shows the face, name and time.
+  final bool first;
 
   /// Deletes it, with its puff.
   final VoidCallback? onDelete;
@@ -1961,7 +1978,7 @@ class _Message extends StatelessWidget {
   /// Their face or name pressed: their profile card.
   final ValueChanged<String>? onPerson;
 
-  /// [child], pressed for [message]'s writer's profile card, with a hand over it on a computer.
+  /// A circle member's actions, or the writer's profile if they are no longer listed.
   void _personMenu(BuildContext context) {
     final circles = Circles.instance;
     final circle = circles.circleOf(room.channel);
@@ -1971,19 +1988,6 @@ class _Message extends StatelessWidget {
       if (person != null) return circleMemberActions(context, circle, person);
     }
     onPerson?.call(message.from);
-  }
-
-  Widget _toPerson(BuildContext context, Widget child) {
-    final on = onPerson;
-    if (on == null || _assistant) return child;
-    final menu = room.channel.circle == null ? null : () => _personMenu(context);
-    return MenuTarget(
-      open: menu, focusable: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => on(message.from), onSecondaryTap: menu == null ? () => on(message.from) : null, onLongPress: menu, child: Semantics(button: true, child: child)),
-      ),
-    );
   }
 
   /// Claude's answer, written by the install its circle names (lib/circles/claude.dart): drawn with Claude's face.
@@ -1998,11 +2002,9 @@ class _Message extends StatelessWidget {
 
   /// The message, saying [shown]'s words where a plugin shows them otherwise, with the words as they came over it.
   Widget _build(BuildContext context, ShownView? shown) {
-    final t = context.tokens;
     final m = message;
     final mine = m.from == room.me;
     final name = m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name;
-    final faceGap = _SpaceRun.faceGap(t, mine: mine);
     // Pressed and held: copy it, or delete it at once with a puff.
     // Reactions: the row over the menu, as in a
     // conversation of texts; in a read-only space too, where only posting is the admins'.
@@ -2051,112 +2053,7 @@ class _Message extends StatelessWidget {
       ]);
     }
 
-    if (flat) return _hover(context, menu, react, _flat(context, shown, menu, reacted, react));
-    final maxWidth = _SpaceRun.maxWidth(context);
-    final words = ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      child: _SpaceGround(
-        mine: mine,
-        first: first,
-        last: last,
-        mineBg: mineBg,
-        mentionsMe: mentionsMe,
-        child: m.reply == null
-            ? _words(t, shown, pageText(t, t.chatTextSize, color: mine ? mineInk : t.color('app-ink'), height: 1.3), mine ? mineInk : t.color('app-ink'))
-            : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                SpaceQuote(reply: m.reply!, me: room.me, ink: mine ? mineInk : t.color('app-ink')),
-                SizedBox(height: t.space(1)),
-                _words(t, shown, pageText(t, t.chatTextSize, color: mine ? mineInk : t.color('app-ink'), height: 1.3), mine ? mineInk : t.color('app-ink')),
-              ]),
-      ),
-    );
-    // A sticker on the page with no bubble; files over the words, the words' bubble only where there are any.
-    final Widget body;
-    final plugin = pluginCardOf(m, mine: mine);
-    if (plugin != null) {
-      // A plugin's note: its card, in place of the bubble (lib/ui/plugin_note_card.dart).
-      body = PluginChatCardView(card: plugin.card, plugin: plugin.plugin, maxWidth: maxWidth);
-    } else if (m.poll != null) {
-      body = PollCard(room: room, message: m, maxWidth: maxWidth);
-    } else if (m.sticker != null) {
-      body = SpaceSticker(name: m.sticker!, side: math.min(t.lenOf('9.5rem'), maxWidth));
-    } else if (m.files.isNotEmpty) {
-      body = Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        SpaceChatFiles(
-          channel: room.channel,
-          message: m,
-          mine: mine,
-          maxWidth: PhotoStack.maxAcross(context),
-          ground: mine ? mineBg : theirBubble(t, onBackground: false),
-          ink: mine ? mineInk : t.color('app-ink'),
-          rim: chatBubbleRim(t, mine, mineBg),
-        ),
-        if (m.text.isNotEmpty) ...[SizedBox(height: t.space(1)), words],
-      ]);
-    } else {
-      // Notion links, opened out under the bubble where the circle has Notion (lib/ui/notion_card.dart).
-      // And every other link's card, a GIF's or a picture's link as the picture (lib/ui/link_cards.dart).
-      final notion = [...notionCardsUnder(context, room.channel, m.text, maxWidth: maxWidth), ...linkCardsUnder(context, m.text, skip: (url) => NotionLink.of(url) != null)];
-      // And an app's cards, under its words or in their place (lib/ui/message_card_view.dart).
-      final cards = messageCardsUnder(context, m, maxWidth: math.min(maxWidth, t.lenOf('26rem')));
-      final said = m.text.isNotEmpty || m.reply != null;
-      body = notion.isEmpty && cards.isEmpty
-          ? words
-          : Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [if (said) words, ...notion, ...cards]);
-    }
-    // As pills under the bubble, as Discord and Slack show them (lib/ui/reaction_stickers.dart's ReactionChips).
-    // The bar a computer's mouse brings up goes by the bubble (lib/ui/message_hover_bar.dart).
-    final anchored = MessageHoverAnchor(mine: mine, child: body);
-    final tipped = _tipBadge(context, m);
-    final stuck = reacted.isEmpty && tipped == null
-        ? anchored
-        : Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            anchored,
-            ?tipped,
-            if (reacted.isNotEmpty) ReactionChips(key: ValueKey('reactions-${m.id}'), kinds: [for (final r in reacted) (emoji: r.emoji, count: r.count, mine: r.mine)], onToggle: room.mayReact ? react : null, onAdd: room.mayReact ? menu : null, who: _whoReacted(reacted)),
-          ]);
-
-    return _hover(context, menu, react, GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onLongPress: menu,
-      onSecondaryTap: menu,
-      child: _SpaceRun(
-        mine: mine,
-        first: first,
-        last: last,
-        at: DateTime.fromMillisecondsSinceEpoch(m.at),
-        face: (size) => _assistant ? ClaudeFace(size: size, assistant: _author!) : _toPerson(context, ChatFace(room: room, id: m.from, name: name, size: size)),
-        head: [
-          // The name over a run's first bubble in its role's colour (the app's primary colour where the role has none),
-          // by their role's colour alone.
-          if (first && !mine)
-            Padding(
-              // Room above and below a plate that draws past its box, so it keeps off the bubble (as lib/ui/flat_line.dart).
-              padding: _assistant || !NameTag.standsOutOf(room.wornBy(m.from).nameplate)
-                  ? EdgeInsetsDirectional.only(start: faceGap + t.space(3), bottom: 2)
-                  : EdgeInsetsDirectional.only(start: faceGap + t.space(3), top: t.space(1), bottom: t.space(2)),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                // On their nameplate where they wear one, as in the members list.
-                Flexible(
-                  child: _toPerson(context, switch (_assistant ? '' : (room.wornBy(m.from).nameplate)) {
-                    final plate when plate.isNotEmpty && nameplateStyle(plate) != null =>
-                      FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: NameTag(name, key: ValueKey('space-plate-${m.id}'), id: plate, style: pageText(t, t.fontSize('sm'), weight: 'semibold'))),
-                    _ => Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: _assistant ? assistantColor(_author!) : (spaceNameInk(t, room, m.from) ?? t.color('app-accent')))),
-                  }),
-                ),
-                if (_assistant) ClaudeTag(small: true, assistant: _author!) else VerifiedBadge(id: m.from, username: room.usernames[m.from], me: m.from == room.me, size: 15),
-                // In a blend, the circle they write from (lib/circles/blend.dart).
-                if (_tag case final tag?) ...[SizedBox(width: t.space(1)), CircleTagChip(tag: tag, small: true)],
-                if (!room.fromCircle(m)) ...[SizedBox(width: t.space(1)), _FromWebsite(id: m.id)],
-              ]),
-            ),
-          // Your own run in a blend says your circle too, over its first bubble.
-          if (first && mine && _tag != null)
-            Padding(padding: EdgeInsetsDirectional.only(end: t.space(1), bottom: 2), child: CircleTagChip(tag: _tag!, small: true)),
-        ],
-        child: stuck,
-      ),
-    ));
+    return _hover(context, menu, react, _flat(context, shown, menu, reacted, react));
   }
 }
 
@@ -2199,13 +2096,11 @@ extension on _Message {
           if (room.heldOwn.contains(message.id)) heldMark(style, ink),
         ],
         mentions: shown == null ? message.mentions : const [],
-        mentionStyle: mentionStyle(t, on: message.from == room.me && !flat ? ink : null),
+        mentionStyle: mentionStyle(t),
         onMention: onMention,
       );
   }
 
-  /// The message as a channel's line ([flat]): the face in a gutter by a run's first message, the name in its role's
-  /// colour and the time beside it, and the words, files or sticker under them on the page (lib/ui/flat_line.dart).
   /// Who gave each of [reacted], by name, "You" first where it's yours: for the popover a reaction rested on opens.
   Map<String, List<String>> _whoReacted(List<ReactionTally> reacted) => {
         for (final r in reacted)
@@ -3365,7 +3260,9 @@ class _SlowModeLine extends StatelessWidget {
 ///
 /// In the box's place where this person may not write: why not (a read-only space, a role, a circle out of its blend).
 class SpaceComposer extends StatefulWidget {
-  const SpaceComposer({super.key, required this.room, this.thread, this.uploads, this.circles, this.nameOf, this.jump, this.write = false});
+  const SpaceComposer({super.key, required this.room, this.thread, this.uploads, this.circles, this.nameOf, this.jump, this.write = false, this.pickFiles = FilePlatform.pick});
+
+  final Future<List<PickedFile>> Function({int most}) pickFiles;
   final ValueChanged<String>? jump;
   final HangoutRoom room;
 
@@ -3453,7 +3350,6 @@ class SpaceComposerState extends State<SpaceComposer> {
   @override
   void initState() {
     super.initState();
-    _shortcodes = EmojiShortcodeSuggester(_text, app: () => mounted ? AppState.maybeOf(context) : null);
     // A reply pressed on a TL;DR card (lib/chat/composer_handoff.dart): written in, to send or change.
     final handed = widget.thread == null ? ComposerHandoff.take('space:${widget.room.channel.seed}') : null;
     if (handed != null) {
@@ -3463,6 +3359,9 @@ class SpaceComposerState extends State<SpaceComposer> {
         if (mounted) _focus.requestFocus();
       });
     }
+    // Install the listener after loading the draft. It reads AppState when
+    // the text changes and inherited widgets aren't available in initState.
+    _shortcodes = EmojiShortcodeSuggester(_text, app: () => mounted ? AppState.maybeOf(context) : null);
     // The composer lays itself out by whether there are words (lib/ui/composer_box.dart).
     _text.addListener(() {
       final typing = _text.text.isNotEmpty;
@@ -3492,6 +3391,7 @@ class SpaceComposerState extends State<SpaceComposer> {
 
   @override
   void dispose() {
+    if (_recording != null) Sms.instance.cancelVoice().catchError((_) {});
     _commandScroll.dispose();
     _typingOut.dispose();
     _slowTimer?.cancel();
@@ -3796,10 +3696,11 @@ class SpaceComposerState extends State<SpaceComposer> {
       return;
     }
     try {
-      final picked = await FilePlatform.pick(most: HangoutMessage.mostFiles - _picked.length);
+      final picked = await widget.pickFiles(most: HangoutMessage.mostFiles - _picked.length);
       if (!mounted || picked.isEmpty) return;
-      setState(() => _picked.addAll(picked.take(HangoutMessage.mostFiles - _picked.length)));
-      if (picked.length + _picked.length > HangoutMessage.mostFiles) toast(context, 'Up to ${HangoutMessage.mostFiles} files go with one message.');
+      final remaining = HangoutMessage.mostFiles - _picked.length;
+      setState(() => _picked.addAll(picked.take(remaining)));
+      if (picked.length > remaining) toast(context, 'Up to ${HangoutMessage.mostFiles} files go with one message.');
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add that: $e', tone: GlacierToastTone.danger);
     }
@@ -3837,15 +3738,40 @@ class SpaceComposerState extends State<SpaceComposer> {
 
   /// Stops the recording and sends it as a voice message.
   Future<void> _sendVoice() async {
+    final room = widget.room;
+    final thread = widget.thread;
     setState(() => _recording = null);
+    // Both finishing the recording and changing its voice can outlast the
+    // composer or a change to the circle's file permissions.
+    bool allowed() {
+      if (!mounted || !identical(room, widget.room) || thread != widget.thread) return false;
+      if (_mayAttach && !room.outOfBlend && _slowLeft <= Duration.zero) return true;
+      toast(context, _mayAttach ? 'Couldn\'t send the voice message.' : 'Your role here can\'t send files.', tone: GlacierToastTone.danger);
+      return false;
+    }
+
+    String? temporary;
     try {
-      // In another voice, where Voice changer is on (lib/voice/voice_changer.dart): never as it was, should that fail.
-      final changing = VoiceChanger.instance.active;
-      if (changing && mounted) toast(context, 'Changing your voice…');
-      final path = await VoiceChanger.instance.forSending(await Sms.instance.finishVoice());
-      if (!_queueMessage(() => widget.room.sendFiles([(path: path, owned: true)], _uploads, voice: true, thread: widget.thread) != null, files: 1, kind: 'voice') && mounted) toast(context, 'Couldn\'t send the voice message.', tone: GlacierToastTone.danger);
+      final recording = temporary = await Sms.instance.finishVoice();
+      if (!allowed()) return;
+      if (VoiceChanger.instance.active && mounted) toast(context, 'Changing your voice…');
+      final path = temporary = await VoiceChanger.instance.forSending(recording);
+      if (!allowed()) return;
+      if (_queueMessage(() => room.sendFiles([(path: path, owned: true)], _uploads, voice: true, thread: thread) != null, files: 1, kind: 'voice')) {
+        temporary = null; // The upload owns it now.
+      } else if (mounted) {
+        toast(context, 'Couldn\'t send the voice message.', tone: GlacierToastTone.danger);
+      }
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the voice message: ${voiceProblem(e)}', tone: GlacierToastTone.danger);
+    } finally {
+      if (temporary != null) {
+        try {
+          File(temporary).deleteSync();
+        } on FileSystemException {
+          // The voice changer also releases the original file on failure.
+        }
+      }
     }
   }
 

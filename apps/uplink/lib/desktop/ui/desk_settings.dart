@@ -248,9 +248,13 @@ class _GmPageState extends State<_GmPage> {
                   onPress: () => showChoices(context, title: 'Unpair Google Messages from this computer?', choices: [
                     // Where each conversation was left goes too (lib/ui/jump_to_latest.dart): paired again, perhaps with another phone,
                     // the same thread numbers name other conversations.
-                    Choice('Unpair', Lucide.unlink, () {
-                      ScrollMemory.forgetAll('sms:');
-                      gm.unpair();
+                    Choice('Unpair', Lucide.unlink, () async {
+                      try {
+                        await gm.unpair();
+                        ScrollMemory.forgetAll('sms:');
+                      } catch (_) {
+                        if (context.mounted) toast(context, "Couldn't unpair Google Messages. Try again.", tone: GlacierToastTone.danger);
+                      }
                     }, danger: true),
                   ]),
                 ),

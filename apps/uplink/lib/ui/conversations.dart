@@ -612,9 +612,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   List<Object> _mixed(List<Conversation> shown) {
     // Codes: a Telegram sign-in code is there among the texted ones; any other section is the texts' own.
     final codes = !widget.archived && _codesHost != null;
-    // Spam: a chat that looks like a scam is in Spam with spam texts, while the spam filter is on (lib/inbox/scams.dart).
-    final spam = !widget.archived && _spamHost != null;
-    String? spamOf(InboxChat c) => spam && !(Inbox.instance.named(c.network)?.localList('notspam').contains(c.id) ?? false) ? scamOf(c) : null;
     final q = _query.toLowerCase();
     // Every other kind the filters sort, as a text is (ListPlugins.sort's chats).
     bool sorted(InboxChat c) => widget.archived || _plugins.showsChat('${c.network}:${c.id}', _section, searching: q.isNotEmpty);
@@ -633,8 +630,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               (q.isEmpty || c.title.toLowerCase().contains(q) || c.snippet.toLowerCase().contains(q) || (c.network == MergedChats.networkId && merged.answers(c.id, q))) &&
               switch (_section) {
                 CodesPlugin.section => (codes && inboxCode(c) != null) || sorted(c),
-                SpamPlugin.section => spamOf(c) != null || sorted(c),
-                _ => !(codes && inboxCode(c) != null) && spamOf(c) == null && sorted(c),
+                _ => !(codes && inboxCode(c) != null) && sorted(c),
               })
             c,
     ];
@@ -784,35 +780,59 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   /// What each signed-in network's chat says of itself, for the filters to sort it with the texts: its newest message,
   /// whether whoever wrote is a contact, a group, unread, muted, and whether the newest message is this account's.
-  List<({String key, MessageFacts facts})> _chatFacts() => [
-        for (final n in Inbox.instance.ready)
-          for (final c in n.shownChats)
-            if (!workspaceOnly(c))
-            (
-              key: '${c.network}:${c.id}',
-              facts: MessageFacts(
-                thread: ListPlugins.chatThread('${c.network}:${c.id}'),
-                senders: [c.title],
-                text: c.snippet,
-                contact: !c.stranger && !c.service,
-                group: c.group,
-                date: c.date,
-                unread: c.unread > 0,
-                muted: c.muted,
-                outgoing: c.lastFromMe,
-              ),
-            ),
-      ];
+  List<({String key, MessageFacts facts})> _chatFacts(Map<String, bool> networkSpam) {
+    final chats = <({String key, MessageFacts facts})>[];
+    final checkSpam = _spamHost != null;
+    for (final n in Inbox.instance.ready) {
+      final trusted = checkSpam ? n.localList('notspam') : const <String>{};
+      for (final c in n.shownChats) {
+        if (workspaceOnly(c)) continue;
+        final key = '${c.network}:${c.id}';
+        if (trusted.contains(c.id)) {
+          networkSpam[key] = false;
+        } else if (checkSpam && scamOf(c) != null) {
+          networkSpam[key] = true;
+        }
+        chats.add((
+          key: key,
+          facts: MessageFacts(
+            thread: ListPlugins.chatThread(key),
+            senders: [c.title],
+            text: c.snippet,
+            contact: !c.stranger && !c.service,
+            group: c.group,
+            date: c.date,
+            unread: c.unread > 0,
+            muted: c.muted,
+            outgoing: c.lastFromMe,
+          ),
+        ));
+      }
+    }
+    return chats;
+  }
 
   /// The spam filter's host while it is on: chats that look like scams go to Spam.
   PluginHost? get _spamHost => widget.archived ? null : _plugins.hostFor(context, SpamPlugin.section);
+
+  /// Connected accounts can refuse read receipts independently of the phone.
+  Future<bool> _markChatRead(InboxNetwork? network, InboxChat chat, {bool report = true}) async {
+    if (network == null) return false;
+    try {
+      await network.markRead(chat.id);
+      return true;
+    } catch (_) {
+      if (mounted && report) toast(context, 'Couldn\'t mark this chat as read.', tone: GlacierToastTone.danger);
+      return false;
+    }
+  }
 
   /// A chat in Spam: why it is there, and Not spam to put it back for good.
   void _pluginActions(InboxChat chat, InboxNetwork network, PluginHost host, PluginAction action) {
     showChoices(context, title: chat.title, choices: [
       Choice(action.label, action.icon, () => action.run(host)),
       Choice('Open conversation', Lucide.messageSquare, () => openInboxChat(context, network, chat)),
-      if (chat.unread > 0) Choice('Mark as read', Lucide.checkCheck, () => network.markRead(chat.id)),
+      if (chat.unread > 0) Choice('Mark as read', Lucide.checkCheck, () => _markChatRead(network, chat)),
     ]);
   }
 
@@ -843,7 +863,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       icon: Lucide.copy,
       run: (host) async {
         host.copy(code, say: 'Copied $code');
-        await network.markRead(chat.id);
+        await _markChatRead(network, chat);
       },
     );
     final c = Conversation(
@@ -1220,23 +1240,19 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     for (final row in [...unread, ...chats]) {
       _readHere(row);
     }
-    for (final c in chats) {
-      if (c is InboxChat) unawaited(Inbox.instance.named(c.network)?.markRead(c.id));
-    }
+    final receipts = Future.wait([
+      for (final c in chats.whereType<InboxChat>()) _markChatRead(Inbox.instance.named(c.network), c, report: false),
+    ]);
     for (final v in spaces) {
       Voice.instance.markRead(v);
     }
-    if (unread.isEmpty && chats.isNotEmpty) {
-      toast(context, '${chats.length} marked as read');
-      return;
-    }
-    if (unread.isEmpty) {
+    if (unread.isEmpty && chats.isEmpty) {
       toast(context, 'Nothing is unread in ${inboxOfTab(section)?.name ?? _plugins.tabName(section)}');
       return;
     }
     // Shown at once: the dots go as the button is let go, not as the phone gets round to each.
     final ids = {for (final c in unread) c.id};
-    _feed.patchAll(ids, (c) => c.copyWith(unread: false));
+    if (ids.isNotEmpty) _feed.patchAll(ids, (c) => c.copyWith(unread: false));
     var failed = 0;
     for (final c in unread) {
       try {
@@ -1245,11 +1261,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         failed++;
       }
     }
-    _load();
+    if (unread.isNotEmpty && mounted) _load();
+    failed += (await receipts).where((read) => !read).length;
     if (!mounted) return;
+    final count = unread.isEmpty ? '${chats.length}' : _count(unread.length + chats.length);
     toast(
       context,
-      failed == 0 ? '${_count(unread.length + chats.length)} marked as read' : '${unread.length + chats.length - failed} marked as read; $failed could not be',
+      failed == 0 ? '$count marked as read' : '${unread.length + chats.length - failed} marked as read. $failed could not be marked.',
       tone: failed == 0 ? GlacierToastTone.neutral : GlacierToastTone.danger,
     );
   }
@@ -1279,7 +1297,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               switch (section) {
                 null => true,
                 CodesPlugin.section => inboxCode(c) != null || _plugins.sectionOfChat('${c.network}:${c.id}')?.id == section,
-                SpamPlugin.section => scamOf(c) != null || _plugins.sectionOfChat('${c.network}:${c.id}')?.id == section,
                 _ => _plugins.showsChat('${c.network}:${c.id}', section, searching: false),
               })
             c,
@@ -1422,27 +1439,49 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   /// Mutes [c]'s notifications, or lets them sound again: from its menu, or the command palette.
   Future<void> _mute(Conversation c) async {
-    await Sms.instance.threadFlag('muted', c.id, !c.muted);
+    try {
+      await Sms.instance.threadFlag('muted', c.id, !c.muted);
+    } catch (e) {
+      if (mounted) toast(context, 'Couldn\'t ${c.muted ? 'unmute' : 'mute'}: $e', tone: GlacierToastTone.danger);
+      return;
+    }
+    if (!mounted) return;
     await _load();
     if (mounted) toast(context, c.muted ? 'Notifications on' : 'Muted. Messages still arrive, quietly.');
   }
 
   /// Archives [c], or takes it back out: from its menu, or by dragging its row to the left.
-  Future<void> _archive(Conversation c) async {
-    _patch(c.id, (x) => x.copyWith(archived: !c.archived));
-    try {
-      await Sms.instance.archive(c.id, !c.archived);
-    } catch (e) {
-      if (mounted) toast(context, 'Couldn\'t ${c.archived ? 'unarchive' : 'archive'}: $e', tone: GlacierToastTone.danger);
+  Future<void> _archive(Conversation c) => _changeArchive([c.id], !c.archived);
+
+  /// One write per thread, including for Undo. Keep refused rows selected and
+  /// only offer to reverse moves that actually reached the phone.
+  Future<void> _changeArchive(List<int> ids, bool to, {bool selection = false, bool undo = false}) async {
+    final moved = <int>[];
+    Object? failure;
+    if (ids.length == 1 && mounted) _patch(ids.single, (x) => x.copyWith(archived: to));
+    for (final id in ids) {
+      try {
+        await Sms.instance.archive(id, to);
+        moved.add(id);
+      } catch (e) {
+        failure ??= e;
+        if (ids.length == 1 && mounted) _patch(id, (x) => x.copyWith(archived: !to));
+      }
     }
-    _load();
     if (!mounted) return;
-    toast(context, c.archived ? 'Moved back to Messages' : 'Archived',
-        action: GlacierToastAction(label: 'Undo', onPress: () async {
-          _patch(c.id, (x) => x.copyWith(archived: c.archived));
-          await Sms.instance.archive(c.id, c.archived);
-          _load();
-        }));
+    if (selection) setState(() => _selected.removeAll(moved));
+    await _load();
+    if (!mounted || (undo && failure == null)) return;
+    final action = undo || moved.isEmpty ? null : GlacierToastAction(label: 'Undo', onPress: () => _changeArchive(moved, !to, undo: true));
+    if (failure != null) {
+      final failed = selection || ids.length > 1 ? ' ${_count(ids.length - moved.length)}' : '';
+      toast(context, 'Couldn\'t ${to ? 'archive' : 'unarchive'}$failed: $failure', tone: GlacierToastTone.danger, action: action);
+      return;
+    }
+    final message = selection
+        ? '${_count(moved.length)} ${to ? 'archived' : 'moved back to Messages'}'
+        : (to ? 'Archived' : 'Moved back to Messages');
+    toast(context, message, action: action);
   }
 
   @override
@@ -1518,22 +1557,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 
   /// Archives the selected conversations (or, on the Archived page, moves them back), with an Undo in the toast.
-  Future<void> _archiveSelected() async {
-    final ids = _selected.toList();
-    final to = !widget.archived;
-    for (final id in ids) {
-      await Sms.instance.archive(id, to);
-    }
-    if (mounted) setState(_selected.clear);
-    await _load();
-    if (!mounted) return;
-    toast(context, to ? '${_count(ids.length)} archived' : '${_count(ids.length)} moved back to Messages', action: GlacierToastAction(label: 'Undo', onPress: () async {
-      for (final id in ids) {
-        await Sms.instance.archive(id, !to);
-      }
-      _load();
-    }));
-  }
+  Future<void> _archiveSelected() => _changeArchive(_selected.toList(), !widget.archived, selection: true);
 
   void _settings([String? section]) async {
     final shell = _shell;
@@ -1577,7 +1601,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       _plugins.shown = (k) => ListPlugins.kindShown(app, k);
       _plugins.othersShown = () => ListPlugins.othersShownFor(app);
     }
-    final sorted = _plugins.sort(widget.archived ? null : _all, chats: widget.archived ? const [] : _chatFacts());
+    final networkSpam = <String, bool>{};
+    final sorted = _plugins.sort(widget.archived ? null : _all,
+        chats: widget.archived ? const [] : _chatFacts(networkSpam), networkSpam: networkSpam);
     final network = widget.archived ? null : inboxOfTab(_section);
     final inbox = network != null && (t.graphite ? _hasNetworkTab(network) : network.state == InboxState.ready) ? network : null;
     // Under the rail there is no Circles tab: what was on it is the rail's, and its invites are atop Messages.
@@ -1604,8 +1630,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               // Held by the Human check (lib/inbox/human_check.dart, GMFB-23): on its page, from the filter's menu, not here.
               if (!inbox.heldIds.contains(c.id) &&
                   (_query.isEmpty || c.title.toLowerCase().contains(_query.toLowerCase()) || c.snippet.toLowerCase().contains(_query.toLowerCase())) &&
-                  !_plugins.hidesChat('${c.network}:${c.id}', searching: _query.isNotEmpty) &&
-                  (_spamHost == null || _query.isNotEmpty || (Inbox.instance.named(c.network)?.localList('notspam').contains(c.id) ?? false) || scamOf(c) == null))
+                  !_plugins.hidesChat('${c.network}:${c.id}', searching: _query.isNotEmpty))
                 c,
           ]
         : _section == circlesTab
@@ -1913,7 +1938,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                         if (chat.unread > 0)
                           Choice('Mark as read', Lucide.checkCheck, () {
                             _readHere(chat);
-                            network.markRead(chat.id);
+                            _markChatRead(network, chat);
                           }),
                         Choice(pinned ? 'Unpin' : 'Pin', pinned ? Lucide.pinOff : Lucide.pin, () => network.pin(chat.id, !pinned)),
                         Choice(widget.archived ? 'Unarchive' : 'Archive', widget.archived ? Lucide.archiveRestore : Lucide.archive, () => network.archive(chat.id, !widget.archived)),

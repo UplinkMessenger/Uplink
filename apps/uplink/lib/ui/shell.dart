@@ -403,12 +403,20 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       return kind == null || kind.isEmpty ? 'Conversation' : '${kind[0].toUpperCase()}${kind.substring(1)}';
     }
     if (circleOpen) return name ?? 'Circle';
+    if (_workspace != null) return _workspaceScope?.name ?? 'Workspace';
     return _archivedOpen ? 'Archive' : 'Messages';
+  }
+
+  String get _historySide {
+    if (settingsOpen) return 'settings';
+    if (circleOpen && _circleSeed != null) return '${NavPlace.circlePrefix}$_circleSeed';
+    if (_workspaceKey != null) return '${NavPlace.workspacePrefix}$_workspaceKey';
+    return _archivedOpen ? 'archive' : 'messages';
   }
 
   NavPlace get _place => NavPlace(
         title: _historyTitle,
-        side: settingsOpen ? 'settings' : circleOpen && _circleSeed != null ? '${NavPlace.circlePrefix}$_circleSeed' : _archivedOpen ? 'archive' : 'messages',
+        side: _historySide,
         page: _open == null ? null : _page,
         thread: _open == null ? null : _thread,
         showing: _open == null ? null : _showing,
@@ -432,7 +440,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     final open = _open;
     if (open != null && open.isActive && !open.isCurrent) return true;
     final top = _top(_side.currentState);
-    return top != null && !top.isFirst && top != _archive && top != _settings && top != _circle;
+    return top != null && !top.isFirst && top != _archive && top != _settings && top != _circle && top != _workspace;
   }
 
   /// A page came or went: the place is looked at once this frame is drawn.
@@ -486,21 +494,23 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     while (true) {
       final to = history.step(by);
       if (to == null) return false;
-      // A circle left since is nowhere to go: the next place is tried.
+      // Skip circles left since, and workspaces hidden or signed out since.
       final seed = to.circle;
       final circle = seed == null ? null : Circles.instance.bySeed(seed);
-      if (seed != null && circle == null) {
+      final key = to.workspace;
+      final workspace = key == null ? null : railWorkspaces().where((item) => item.$2.key == key).firstOrNull;
+      if ((seed != null && circle == null) || (key != null && workspace == null)) {
         history.drop(by: by);
         by = by.sign;
         continue;
       }
-      _goTo(to, circle);
+      _goTo(to, circle, workspace);
       return true;
     }
   }
 
   /// Makes the window [to] again: the list's place first, then the pane's page as it was opened.
-  void _goTo(NavPlace to, Circle? circle) {
+  void _goTo(NavPlace to, Circle? circle, (InboxNetwork, InboxWorkspace)? workspace) {
     _stepping = true;
     if (to.side != 'settings' && settingsOpen) closeSettings();
     switch (to.side) {
@@ -517,6 +527,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         home();
       default:
         if (circle != null && (_circleSeed != circle.seed || !circleOpen)) openCircle(circle, bare: true);
+        if (workspace != null && _workspaceKey != workspace.$2.key) openWorkspace(workspace.$1, workspace.$2, bare: true);
     }
     final page = to.page;
     if (page == null) {
@@ -885,8 +896,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         }
         go('messages');
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (Keys.searchFocus.context != null) Keys.searchFocus.requestFocus();
+          if (mounted && Keys.searchFocus.context != null) Keys.searchFocus.requestFocus();
         });
+        // Returning to an already visible list may schedule no frame at all.
+        WidgetsBinding.instance.ensureVisualUpdate();
       case KeyCommand.messages:
         go('messages');
       case KeyCommand.contacts:
@@ -1357,20 +1370,25 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// Opens a network's workspace in the list's place, laid out as a circle is
   /// (lib/ui/workspace/workspace_screen.dart), with its first channel beside it on a computer.
-  void openWorkspace(InboxNetwork network, InboxWorkspace ws) {
+  /// History restores its own pane, so skips opening the default channel with [bare].
+  void openWorkspace(InboxNetwork network, InboxWorkspace ws, {bool bare = false}) {
     final side = _side.currentState;
     if (side == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _side.currentState != null) openWorkspace(network, ws);
+        if (mounted && _side.currentState != null) openWorkspace(network, ws, bare: bare);
       });
       return;
     }
     final scope = TldrScope.workspace(network, ws);
     final dashboard = _wide && scope.enabled(AppState.of(context));
-    if (dashboard || _page is TldrDashboard ||
-        (_showing != null && !(_showing!.startsWith('inbox:${network.id}:') || _showing!.startsWith('workspace:')))) {
-      close();
-    }
+    // Two workspaces can share a network. Keep the chat beside the list only
+    // when it belongs to the workspace being opened, including an empty one.
+    final w = workspacesOf(network);
+    final prefix = 'inbox:${network.id}:';
+    final page = _showing;
+    final here = page != null && page.startsWith(prefix) && w?.workspaceOf(page.substring(prefix.length))?.id == ws.id;
+    final workspacePage = _workspaceKey == ws.key && (page?.startsWith('workspace:') ?? false);
+    if (dashboard || _page is TldrDashboard || (page != null && !here && !workspacePage)) close();
     final atOnce = _wide || _circle != null || _workspace != null;
     side.popUntil((r) => r.isFirst);
     final route = SwipeBackRoute<void>(
@@ -1392,13 +1410,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         _workspaceScope = null;
       });
     });
-    if (_wide && !dashboard) {
+    if (_wide && !dashboard && !here && !bare) {
       // Its first channel with something unread, else its first channel by name.
-      final w = workspacesOf(network);
       final chats = [for (final c in network.shownChats) if (w?.workspaceOf(c.id)?.id == ws.id) c];
       final channel = chats.where((c) => c.unread > 0).firstOrNull ??
           (chats.where((c) => w?.kindOf(c.id) == WorkspaceChatKind.channel).toList()..sort((a, b) => a.title.compareTo(b.title))).firstOrNull;
-      if (channel != null && !(_showing ?? '').startsWith('inbox:${network.id}:')) {
+      if (channel != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           final ctx = _side.currentContext;
           if (mounted && _workspace == route && ctx != null && !scope.enabled(AppState.of(ctx))) {

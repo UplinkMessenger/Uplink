@@ -245,6 +245,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// A voice message is being recorded (lib/ui/voice.dart): the most seconds it may run. Null when none is.
   int? _recordingLimit;
+  bool _startingVoice = false;
   StreamSubscription<void>? _voiceStopped;
 
   /// What [_messages] draws as: reaction texts folded onto their messages, your corrections onto your edits.
@@ -441,7 +442,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     });
     if (widget.draft == null) {
       Sms.instance.draft(widget.thread).then((d) {
-        if (mounted && d != null && d.isNotEmpty && _text.text.isEmpty) _text.text = d;
+        if (mounted && d != null && d.isNotEmpty && _text.text.isEmpty && _editing == null) _restoreDraft(d);
       });
     }
   }
@@ -495,6 +496,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (fold == _foldOn) return;
     _foldOn = fold;
     if (_messages != null) _load();
+  }
+
+  /// Loading saved words should never tell a friend that we've started typing.
+  void _restoreDraft(String text) {
+    _restoringDraft = true;
+    try {
+      _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    } finally {
+      _restoringDraft = false;
+    }
   }
 
   /// Reads the conversation's name and which group it is again, and redraws if either changed.
@@ -908,9 +919,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final typed = _text.text.trim();
     if ((typed.isEmpty && _attachments.isEmpty) || _sending) return;
     if (widget.validateDraft case final check?) {
-      _sending = true;
-      final valid = await check();
-      _sending = false;
+      setState(() => _sending = true);
+      final bool valid;
+      try {
+        valid = await check();
+      } catch (_) {
+        if (mounted) toast(context, 'Couldn\'t check this update. Try again.', tone: GlacierToastTone.danger);
+        return;
+      } finally {
+        if (mounted) setState(() => _sending = false);
+      }
       if (!mounted || typed != _text.text.trim()) return;
       if (!valid) {
         toast(context, 'This update is out of date. Review the topic again.');
@@ -971,13 +989,20 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       Sounds.instance.play(UiSound.messageFailed);
       if (pending != null && mounted) _dropPending(pending);
       if (mounted) {
-        // What was to be sent is put back, pictures too, and what it answered: nothing went.
-        _text.text = typed;
+        // The keyboard stays up during a send. Never replace a new draft or
+        // an edit with the failed one, or attach its quote to the new words.
+        final restore = _editing == null && _text.text.isEmpty && _replying == null;
+        if (restore) _text.text = typed;
         setState(() {
           _attachments.addAll(files);
-          _replying ??= replying;
+          if (restore) _replying = replying;
         });
-        toast(context, 'Couldn\'t send: ${_said(e)}', tone: GlacierToastTone.danger);
+        toast(context, 'Couldn\'t send: ${_said(e)}', tone: GlacierToastTone.danger,
+          action: restore || typed.isEmpty ? null : GlacierToastAction(
+            label: 'Copy unsent text',
+            onPress: () => Clipboard.setData(ClipboardData(text: typed)),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -1009,7 +1034,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// The microphone: starts recording a voice message, asking Android for the microphone the first time.
   Future<void> _record() async {
-    if (_sending || _recordingLimit != null) return;
+    if (_sending || _recordingLimit != null || _startingVoice) return;
+    _startingVoice = true;
     try {
       final limit = await Sms.instance.startVoice();
       if (!mounted) {
@@ -1030,6 +1056,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       setState(() => _recordingLimit = limit);
     } catch (e) {
       if (mounted) toast(context, voiceProblem(e), tone: GlacierToastTone.danger);
+    } finally {
+      _startingVoice = false;
     }
   }
 
@@ -1123,8 +1151,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// Picks pictures to send with the next message: five at most in all.
   Future<void> _attach() async {
-    final uris = await Sms.instance.pickImages();
-    if (uris.isNotEmpty && mounted) setState(() => _attachments.addAll(uris.take(5 - _attachments.length)));
+    try {
+      final uris = await Sms.instance.pickImages();
+      if (uris.isNotEmpty && mounted && _attachments.length < 5) setState(() => _attachments.addAll(uris.take(5 - _attachments.length)));
+    } catch (e) {
+      if (mounted) toast(context, 'Couldn\'t add the attachment: ${_said(e)}', tone: GlacierToastTone.danger);
+    }
   }
 
   /// A reaction that is a screen effect (a balloon, fireworks: lib/effects.dart) plays over the conversation when it
@@ -2439,14 +2471,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if ((_isGhost || _e2e.on) && _typingChat != null)
             SyncedDraft(chat: _typingChat!, controller: _text, editing: () => _editing != null,
-              restore: (text) {
-                _restoringDraft = true;
-                try {
-                  _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
-                } finally {
-                  _restoringDraft = false;
-                }
-              }),
+              restore: _restoreDraft),
           // Both phones have Uplink and nothing has been exchanged: encryption is offered, until it is
           // turned on or the banner is dismissed.
           // They asked to be friends: said here until it is answered.

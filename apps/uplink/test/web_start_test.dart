@@ -61,7 +61,16 @@ void main() {
     await tester.pumpWidget(WebApp(state: AppState(), accents: accents));
     await tester.pump();
     expect(find.byType(WebHome, skipOffstage: false), findsOneWidget);
-    expect(Navigator.of(tester.element(find.byType(WebHome))).canPop(), isFalse);
+    final navigator = Navigator.of(tester.element(find.byType(WebHome)));
+    expect(navigator.canPop(), isFalse);
+    navigator.pushNamed('/');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(navigator.canPop(), isTrue);
+    navigator.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(navigator.canPop(), isFalse);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 2));
   });
@@ -326,6 +335,25 @@ void main() {
     expect(browserNameOf(''), 'Browser');
   });
 
+  testWidgets('Use it here waits for the other tab to release the profile and reports a blocked store', (tester) async {
+    final profile = MemoryBrowserProfile();
+    var released = 0;
+    await MemoryBrowser(profile: profile).holdTab(onAsked: () async => released++);
+    final previous = Browser.instance;
+    addTearDown(() => Browser.instance = previous);
+    Browser.instance = MemoryBrowser(profile: profile)..noStore = true;
+    await webMain();
+    await tester.pump();
+    expect(released, 0);
+    await tester.tap(find.text('Use it here'));
+    await tester.pump();
+    await tester.pump();
+    expect(released, 1);
+    expect(find.textContaining("won't keep anything"), findsOneWidget);
+    expect(profile.store.sealed, isEmpty);
+    expect(Sms.browser, isFalse);
+  });
+
   group('in the app\'s place', () {
     testWidgets('a browser that can\'t run it is told why, and nothing is started', (tester) async {
       await webMain(browser: MemoryBrowser(unfit: 'Uplink needs a secure address to run in a browser: one that starts with https.'));
@@ -404,6 +432,10 @@ void main() {
       expect(profile.store.sealed, kept);
       expect(profile.store.wipes, 0);
       expect(browser.reloads, 0);
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(browser.reloads, 1);
+      expect(profile.store.sealed, kept);
       expect(Sms.browser, isFalse);
       expect(tester.takeException(), isNull);
     });

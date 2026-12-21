@@ -803,7 +803,9 @@ class _StreamViewState extends State<StreamView> {
   // Laying out a placeholder must never take the picture from a live tile.
   late final bool _standIn;
   RTCVideoRenderer? _renderer;
-  bool _ready = false, _taking = false;
+  // Only the current attempt may attach its renderer. A native texture can
+  // arrive after the view has been removed or handed another stream.
+  Object? _taking;
   late String _id = widget.stream.id;
 
   /// Whether this one may draw the stream now: nobody took it, or this did.
@@ -826,7 +828,7 @@ class _StreamViewState extends State<StreamView> {
     if (!mounted) return;
     if (_mine) {
       unawaited(_take());
-    } else if (_renderer != null) {
+    } else if (_renderer != null || _taking != null) {
       setState(_drop);
     }
   }
@@ -834,41 +836,43 @@ class _StreamViewState extends State<StreamView> {
   /// A renderer for the stream, once nothing stands in the way: none still letting go of it, and, taking it from
   /// elsewhere, none holding it.
   Future<void> _take() async {
-    if (_renderer != null || _taking) return;
-    _taking = true;
+    if (_renderer != null || _taking != null) return;
+    final attempt = _taking = Object();
+    final id = _id;
+    bool current() => mounted && identical(_taking, attempt) && _mine;
     try {
-      await StreamClaims.free(_id, all: widget.claim);
-      if (!mounted || !_mine || _renderer != null) return;
+      await StreamClaims.free(id, all: widget.claim);
+      if (!current()) return;
       final r = RTCVideoRenderer();
-      StreamClaims._hold(_id);
-      _renderer = r;
-      r.addListener(_shape);
+      StreamClaims._hold(id);
       try {
         await r.initialize();
       } catch (_) {
-        // No renderer to be had (a platform without one): nothing is drawn.
-        if (identical(_renderer, r)) _drop();
+        StreamClaims._let(id, r.dispose());
         return;
       }
-      if (!identical(_renderer, r)) return;
-      if (!mounted || !_mine) {
-        _drop();
+      // Disposing before initialize returns would leave the new texture
+      // unaccounted for. Release it against the stream that reserved it.
+      if (!current()) {
+        StreamClaims._let(id, r.dispose());
         return;
       }
+      _renderer = r;
+      r.addListener(_shape);
       r.srcObject = widget.stream;
-      setState(() => _ready = true);
     } finally {
-      _taking = false;
-      if (mounted && !_ready) setState(() {});
+      if (identical(_taking, attempt)) {
+        _taking = null;
+        if (mounted) setState(() {});
+      }
     }
   }
 
-  /// Lets go of the renderer, if there is one.
   void _drop() {
+    _taking = null;
     final r = _renderer;
     if (r == null) return;
     _renderer = null;
-    _ready = false;
     r.removeListener(_shape);
     StreamClaims._let(_id, r.dispose());
   }
@@ -882,9 +886,8 @@ class _StreamViewState extends State<StreamView> {
   @override
   void didUpdateWidget(StreamView old) {
     super.didUpdateWidget(old);
-    if (_standIn || identical(old.stream, widget.stream)) return;
-    if (old.stream.id != widget.stream.id) {
-      // Another stream altogether: the renderer is let go of, and one taken for this.
+    if (_standIn) return;
+    if (old.stream.id != widget.stream.id || old.claim != widget.claim) {
       if (old.claim) StreamClaims.give(_id, this);
       _drop();
       _id = widget.stream.id;
@@ -892,7 +895,7 @@ class _StreamViewState extends State<StreamView> {
       unawaited(_take());
       return;
     }
-    if (_ready) _renderer?.srcObject = widget.stream;
+    if (!identical(old.stream, widget.stream)) _renderer?.srcObject = widget.stream;
   }
 
   @override
@@ -908,11 +911,11 @@ class _StreamViewState extends State<StreamView> {
   @override
   Widget build(BuildContext context) {
     if (_standIn) return const BoneWhole(child: SizedBox.expand());
-    if (_taking && !_ready && _mine && GlacierTheme.maybeOf(context) != null) {
+    if (_taking != null && _mine && GlacierTheme.maybeOf(context) != null) {
       return const SkeletonPicture(label: 'Loading video');
     }
     final r = _renderer;
-    return _ready && r != null ? RTCVideoView(r, mirror: widget.mirror, objectFit: widget.contain ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover) : const SizedBox.shrink();
+    return r != null ? RTCVideoView(r, mirror: widget.mirror, objectFit: widget.contain ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover) : const SizedBox.shrink();
   }
 }
 

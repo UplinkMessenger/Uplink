@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
+import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/vault/device_store.dart';
 import 'package:ghost_messaging/vault/exchange.dart';
 import 'package:ghost_messaging/vault/host.dart';
@@ -14,17 +17,52 @@ import 'package:ghost_messaging/app_lock/app_lock.dart';
 import 'package:ghost_messaging/desktop/platform.dart';
 import 'package:ghost_messaging/desktop/system_vault.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/friends/friends.dart';
+import 'package:ghost_messaging/friends/safety_number.dart';
+import 'package:ghost_messaging/net/carrier.dart';
+import 'package:ghost_messaging/net/packet.dart';
+import 'package:ghost_messaging/net/switchboard.dart';
+import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'app_lock_test.dart' as locks show MemoryStore;
+import 'net_test.dart' show Book;
+import 'support/direct_world.dart' show PlainCarrier;
 import 'support/plugin_modules.dart';
 import 'support/list_harness.dart';
+import 'support/space_call_harness.dart' show SpaceHarness;
 
-class _Buddies extends Fake implements Buddies {
-  _Buddies(this.id);
+class _Port extends Fake implements BuddiesPort {}
+
+class _RemoteStore implements VaultStore {
+  Json data = Vault.empty();
+  @override
+  Future<Json> load(String account) async => data;
+  @override
+  Future<void> commit(Json document) async {
+    data = document;
+  }
+
+  @override
+  Future<void> close() async {}
+}
+
+class _Buddies extends Buddies {
+  _Buddies(this.id) : super(_Port());
   final String id;
   @override
   ({String id, String key}) get me => (id: id, key: 'fake');
+}
+
+class _Messages extends Fake implements Friends {
+  final deliveries = <(String, String)>[];
+  @override
+  bool online = true;
+  @override
+  Future<bool> sendText(String address, String words) async {
+    if (online) deliveries.add((address, words));
+    return online;
+  }
 }
 
 class _Biometrics extends AppLockPlatform {
@@ -281,15 +319,14 @@ void main() {
     );
   });
 
-  testWidgets('biometric rejection, local edit and background redaction', (
-    tester,
-  ) async {
+  Future<({AppState app, _Biometrics device, String account, PackPlugin p})>
+  installVault({NetKeys? local}) async {
     final previous = PluginRegistry.instance,
         installed = InstalledPlugins.instance,
         lock = AppLock.instance;
     final friends = Buddies.instance, id = Net.instance.id;
     final device = _Biometrics();
-    final account = newVaultId();
+    final account = local?.id ?? newVaultId();
     final bytes = coreBytes('vault');
     final package = parsePack(bytes, appVersion: '0.14.5', submission: true);
     final p = PackPlugin(
@@ -335,7 +372,33 @@ void main() {
     });
     ListPhone(const []).install();
     final app = AppState()..set(PluginRegistry.switchKey(p), 'on');
+    return (app: app, device: device, account: account, p: p);
+  }
+
+  Future<void> waitForEntry(WidgetTester tester, String text) async {
+    for (int i = 0; i < 160; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      if (find.text(text).evaluate().isNotEmpty) return;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    expect(
+      find.text(text),
+      findsOneWidget,
+      reason: tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data)
+          .join(' | '),
+    );
+  }
+
+  testWidgets('biometric rejection, local edit and background redaction', (
+    tester,
+  ) async {
+    final (:app, :device, :account, :p) = await installVault();
     final sheet = await loadSheet(tester);
+    Future<void> until(String text) => waitForEntry(tester, text);
     await pumpScreen(
       tester,
       sheet,
@@ -352,23 +415,6 @@ void main() {
     expect(vaultPlugin(app), same(p));
     device.accepts = true;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    Future<void> until(String text) async {
-      for (int i = 0; i < 45; i++) {
-        await tester.pump(const Duration(milliseconds: 20));
-        if (find.text(text).evaluate().isNotEmpty) return;
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-      }
-      expect(
-        find.text(text),
-        findsOneWidget,
-        reason: tester
-            .widgetList<Text>(find.byType(Text))
-            .map((t) => t.data)
-            .join(' | '),
-      );
-    }
 
     device.onPrompt = () => tester.binding.handleAppLifecycleStateChanged(
       AppLifecycleState.inactive,
@@ -503,6 +549,377 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  Future<void> waitForCleanup(WidgetTester tester, Future<void> pending) async {
+    var closed = false;
+    pending.then((_) => closed = true);
+    for (var i = 0; i < 160 && !closed; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(closed, isTrue);
+  }
+
+  Future<void> closeScreen(WidgetTester tester, String account) async {
+    await tester.pumpWidget(const SizedBox());
+    await waitForCleanup(tester, VaultHost.waitForClose(account));
+  }
+
+  Future<void> tapEntry(WidgetTester tester, String label) async {
+    await waitForEntry(tester, label);
+    final entry = find.text(label).last;
+    await tester.ensureVisible(entry);
+    await tester.pump();
+    await tester.tap(entry);
+    await settle(tester);
+  }
+
+  Future<void> back(WidgetTester tester) async {
+    await tester.tap(find.bySemanticsLabel('Back').first);
+    await settle(tester);
+  }
+
+  testWidgets(
+    'generated secrets stay masked, clear only their own clipboard and can be deleted',
+    (tester) async {
+      final (:app, :device, :account, p: _) = await installVault();
+      device.accepts = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      String? clipboard;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard = call.arguments['text'];
+        }
+        if (call.method == 'Clipboard.getData') return {'text': clipboard};
+        return null;
+      });
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        VaultScreen(grant: () => true),
+        app,
+        size: const Size(390, 960),
+        theme: 'dark',
+      );
+      Future<void> tap(String label) => tapEntry(tester, label);
+      await tap('Unlock Vault');
+      await tap('Save your first secret');
+      final fields = find.byType(EditableText);
+      String generated() =>
+          tester.widget<EditableText>(fields.last).controller.text;
+      await tap('Generate 24-character password');
+      expect(generated(), hasLength(24));
+      await tap('Type');
+      await tap('Wi-Fi');
+      expect(find.text('Network name'), findsOneWidget);
+      await tap('Type');
+      await tap('Secure note');
+      expect(find.text('Secure note'), findsOneWidget);
+      expect(generated(), hasLength(24));
+      expect(find.textContaining('Generate '), findsNothing);
+      await tap('Type');
+      await tap('PIN');
+      await tap('Generate 6-digit PIN');
+      final pin = generated();
+      expect(pin, matches(RegExp(r'^[0-9]{6}$')));
+      expect(tester.widget<EditableText>(fields.last).obscureText, isTrue);
+      await tester.enterText(fields.first, 'Door code');
+      await tap('Save item');
+      await tap('Reveal secret');
+      expect(find.text(pin), findsOneWidget);
+      await tap('Hide secret');
+      expect(find.text(pin), findsNothing);
+      await tap('Copy secret');
+      expect(clipboard, pin);
+      await tester.pump(const Duration(seconds: 31));
+      expect(clipboard, '');
+      await tap('Copy secret');
+      expect(clipboard, pin);
+      clipboard = 'later copy';
+      await tester.pump(const Duration(seconds: 31));
+      expect(clipboard, 'later copy');
+      await tap('Share secret');
+      expect(find.text('Add a friend first'), findsOneWidget);
+      await back(tester);
+      await tap('Door code');
+      await tap('Delete item');
+      expect(find.text('Delete this item and end its shares?'), findsOneWidget);
+      await tap('Delete item');
+      await waitForEntry(tester, 'Save your first secret');
+      expect(find.text('Door code'), findsNothing);
+      await tester.tap(find.bySemanticsLabel('Lock now').first);
+      await settle(tester);
+      expect(find.text('Vault locked'), findsOneWidget);
+      await closeScreen(tester, account);
+    },
+  );
+
+  Future<({AppState app, Buddy friend, Peer viewer, PlainCarrier inbound})>
+  connect(WidgetTester tester) async {
+    final local = NetKeys.generate(), remote = NetKeys.generate();
+    final (:app, :device, :account, p: _) = await installVault(local: local);
+    final (outbound, inbound) = PlainCarrier.pair('hub');
+    final shared = NetCrypto.netKey(
+      NetCrypto.conversationKey(local, remote.public)!,
+    );
+    device.accepts = true;
+    final friend = Buddy(
+      username: 'maya',
+      id: remote.id,
+      key: base64Encode(remote.public),
+    );
+    Buddies.instance.all = [friend];
+    SafetyNumber.setVerified(app, id: friend.id, key: friend.key, on: true);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ghost_messaging/sms'),
+      (call) async {
+        switch (call.method) {
+          case 'netIdentity':
+            return {'id': account, 'key': base64Encode(local.public)};
+          case 'netPeers':
+            return [
+              {'id': friend.id, 'key': shared, 'address': '@maya'},
+            ];
+          case 'netSmsDrain':
+            return const <Object>[];
+        }
+        return null;
+      },
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.runAsync(() => Net.instance.start(app, carriers: [outbound]));
+
+    expect(Net.instance.byId(friend.id)?.key, shared);
+    expect(verifiedBuddy(app, friend.id), isTrue);
+
+    return (
+      app: app,
+      friend: friend,
+      viewer: Peer(id: account, key: shared),
+      inbound: inbound,
+    );
+  }
+
+  testWidgets(
+    'a shared collection refresh must not reveal another secret automatically',
+    (tester) async {
+      final (:app, :friend, :viewer, :inbound) = await connect(tester);
+      final board = Switchboard(
+        me: friend.id,
+        peers: Book()..all[viewer.id] = viewer,
+        carriers: [inbound],
+      );
+      await board.start();
+      final owner = await Vault.unlock(friend.id, _RemoteStore());
+      final exchange = VaultExchange(owner, (id) => id == viewer.id, (
+        id,
+        data,
+      ) async {
+        await board.send(
+          viewer,
+          Envelope(kind: 'vault.v1', body: data, ack: false),
+        );
+      });
+      final subscription = board.received.listen((message) {
+        if (message.sealed && message.envelope.kind == 'vault.v1') {
+          exchange.receive(message.peer.id, message.envelope.body);
+        }
+      });
+      final Secret first, second;
+      final Grant grant;
+      final folder = await owner.createFolder('Family');
+      first = Secret(
+        'Router',
+        SecretKind.wifi,
+        'Home',
+        password,
+        folder: folder,
+      );
+      second = Secret(
+        'Side door',
+        SecretKind.pin,
+        '',
+        '234567',
+        folder: folder,
+      );
+      await owner.save(first);
+      await owner.save(second);
+      grant = await owner.share(
+        folder,
+        viewer.id,
+        Lifetime.day,
+        collection: true,
+      );
+      final card = VaultCard(grant.id, grant.once, grant.expires);
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        Builder(
+          builder: (context) =>
+              vaultMessage(context, card.text, friend, false)!,
+        ),
+        app,
+        size: const Size(390, 960),
+        theme: 'dark',
+      );
+      expect(find.textContaining('From @maya'), findsOneWidget);
+      Future<void> tap(String label) => tapEntry(tester, label);
+      await tap('Unlock in Vault');
+      await tap('Unlock Vault');
+      await tap('Side door');
+      expect(find.text(second.value), findsNothing);
+      await back(tester);
+      await tap('Router');
+      await tap('Reveal secret');
+      expect(find.text(first.value), findsOneWidget);
+      // The change notice is lost. The next refresh returns only the other item.
+      await owner.delete(first.id);
+      await tester.pump(const Duration(seconds: 11));
+      await waitForEntry(tester, 'Side door');
+      expect(find.text(second.value), findsNothing);
+      await tap('Reveal secret');
+      expect(find.text(second.value), findsOneWidget);
+      // An edit notification must clear an open preview immediately.
+      await owner.save(
+        Secret(
+          'Side door',
+          SecretKind.pin,
+          '',
+          '555555',
+          id: second.id,
+          folder: folder,
+        ),
+      );
+      await exchange.changed(grant);
+      await waitForEntry(tester, 'Reveal secret');
+      expect(find.text(second.value), findsNothing);
+      expect(find.text('555555'), findsNothing);
+      await owner.revoke(grant.id);
+      // Simulate a lost revocation notification and subsequent request timeout.
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pump(const Duration(seconds: 16));
+      await waitForEntry(tester, 'Vault locked');
+      expect(find.textContaining('Unavailable.'), findsOneWidget);
+      await waitForCleanup(tester, subscription.cancel());
+      exchange.close();
+      await waitForCleanup(tester, board.dispose());
+      await waitForCleanup(tester, owner.close());
+      await closeScreen(tester, viewer.id);
+      await waitForCleanup(tester, Net.instance.shutdown());
+    },
+  );
+
+  testWidgets(
+    'a verified contact can receive only the requested grant and access can be revoked',
+    (tester) async {
+      final (:app, friend: _, :viewer, inbound: _) = await connect(tester);
+      final account = viewer.id;
+      final previous = Friends.instance;
+      final messages = _Messages();
+      Friends.instance = messages;
+      addTearDown(() => Friends.instance = previous);
+      await tester.runAsync(() async {
+        final v = await Vault.unlock(account, DeviceStore());
+        final folder = await v.createFolder('Home');
+        await v.createFolder('Empty');
+        await v.save(
+          Secret('Router', SecretKind.wifi, 'MyWifi', password, folder: folder),
+        );
+        await v.close();
+      });
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        VaultScreen(grant: () => true),
+        app,
+        size: const Size(390, 1050),
+        theme: 'dark',
+      );
+      Future<void> tap(String label) => tapEntry(tester, label);
+      await tap('Unlock Vault');
+      await tap('Empty');
+      expect(
+        find.text('Add an item to this collection before sharing.'),
+        findsOneWidget,
+      );
+      await tap('@maya');
+      expect(find.text('Send a locked card'), findsNothing);
+      await back(tester);
+      await tap('Home');
+      expect(
+        find.text('This includes current and future items in the collection.'),
+        findsOneWidget,
+      );
+      await tap('@maya');
+      expect(find.byType(GlacierSwitch), findsNothing);
+      await tap('Expires');
+      await tap('Until revoked');
+      await tap('Share with @maya');
+      await waitForEntry(tester, 'Home · Until revoked · Revoke');
+      final first = messages.deliveries.single;
+      expect(first.$1, '@maya');
+      expect(first.$2, isNot(contains(password)));
+      final card = VaultCard.parse(first.$2)!;
+      expect(card.expires, 0);
+      expect(card.once, isFalse);
+      await back(tester);
+      await tap('Router');
+      await tap('Edit item');
+      expect(
+        find.textContaining('Saving shares this version with @maya'),
+        findsOneWidget,
+      );
+      await tap('No collection');
+      expect(find.textContaining('Saving shares'), findsNothing);
+      await tap('Save item');
+      await tap('Share secret');
+      await tap('@maya');
+      await tap('Recipient');
+      await tap('@maya');
+      await tap('Expires');
+      await tap('10 minutes');
+      await tester.tap(find.byType(GlacierSwitch));
+      await tester.pump();
+      messages.online = false;
+      await tap('Share with @maya');
+      await waitForEntry(
+        tester,
+        'Could not complete that action. Check the details and connection.',
+      );
+      expect(messages.deliveries, hasLength(1));
+      messages.online = true;
+      await tap('Share with @maya');
+      await waitForEntry(tester, 'Home · Until revoked · Revoke');
+      expect(messages.deliveries, hasLength(2));
+      final single = VaultCard.parse(messages.deliveries.last.$2)!;
+      expect(single.id, isNot(card.id));
+      expect(single.once, isTrue);
+      expect(single.expires - nowMs(), inInclusiveRange(540000, 600000));
+      expect(find.textContaining(' · Revoke'), findsNWidgets(2));
+      const collectionGrant = 'Home · Until revoked · Revoke';
+      await tap(collectionGrant);
+      for (
+        var i = 0;
+        i < 160 && find.text(collectionGrant).evaluate().isNotEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(find.text(collectionGrant), findsNothing);
+      await tap('Router · One use · 10 min left · Revoke');
+      await waitForEntry(tester, 'No outstanding shares');
+      // Flush the switchboard's delayed receipt write for the change notices.
+      await tester.pump(const Duration(seconds: 3));
+      await closeScreen(tester, account);
+      await waitForCleanup(tester, Net.instance.shutdown());
+    },
+  );
+
   testWidgets('locked screen never opens through a disabled grant', (
     tester,
   ) async {
@@ -520,5 +937,42 @@ void main() {
     expect(find.text('Add an item'), findsNothing);
     expect(find.textContaining('Sign in on this device'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a Vault share stays in the thread where it was opened', (
+    tester,
+  ) async {
+    final harness = await SpaceHarness.load(tester);
+    final setup = await installVault();
+    final room = harness.room(threaded: true);
+    addTearDown(room.close);
+    final thread = ValueNotifier<String>('1');
+    addTearDown(thread.dispose);
+    await pumpScreen(
+      tester,
+      harness.sheet,
+      Center(
+        child: ValueListenableBuilder<String>(
+          valueListenable: thread,
+          builder: (_, root, _) => SpaceComposer(room: room, thread: root),
+        ),
+      ),
+      setup.app,
+      size: const Size(800, 900),
+    );
+    await tester.tap(find.byKey(const ValueKey('composer-vault')));
+    await settle(tester);
+    final target = tester.widget<VaultScreen>(find.byType(VaultScreen)).chat!;
+    expect(target.destination, 'everyone in ${room.channel.name}');
+    expect(target.unencrypted, isFalse);
+    // Exercise the handoff with test data. Unlock and confirmation have
+    // their own tests above.
+    await target.send('example value');
+    expect(room.messages.last.text, 'example value');
+    expect(room.messages.last.thread, '1');
+    thread.value = '2';
+    await settle(tester);
+    await expectLater(target.send('wrong audience'), throwsStateError);
+    expect(room.messages.map((m) => m.text), isNot(contains('wrong audience')));
   });
 }

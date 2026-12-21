@@ -21,6 +21,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
 import '../tool/l10n.dart' as l10n;
+
+
 import 'support/list_harness.dart' show settle;
 
 /// A circle's settings as Discord's server settings: the tri toggle a space's overrides are set with, the roles'
@@ -482,5 +484,173 @@ void main() {
       }
     }
     expect(tester.takeException(), isNull);
+  });
+
+  group('circle settings actions', () {
+    Finder key(String name) => find.byKey(ValueKey(name));
+    Finder toggle(String name) => find.descendant(of: key(name), matching: find.byType(GlacierSwitch));
+    Future<void> words(WidgetTester tester, String value) async {
+      await tester.enterText(find.byType(EditableText).last, value);
+      await tap(tester, key('words-save'));
+    }
+
+    Future<void> changed(WidgetTester tester, Circle circle, bool Function(Circle) check) async {
+      bool done() => check(Circles.instance.bySeed(circle.seed)!);
+      await _until(tester, done);
+      await settle(tester);
+      expect(done(), isTrue);
+    }
+
+    const wide = Size(1320, 1500);
+
+    testWidgets('rename, assign and remove a role without removing a member’s other roles', (tester) async {
+      final cast = _Cast();
+      final c = await join(tester, cast);
+      await pump(
+        tester,
+        CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.roles),
+        size: wide,
+      );
+      await tap(tester, key('circle-role-${cast.mods.id}'));
+      Future<void> tab(String name) => tap(tester, find.descendant(of: key('role-tabs'), matching: find.text(name)));
+      await tab('Display');
+      await tap(tester, key('role-rename'));
+      await words(tester, 'Facilitators');
+      await changed(tester, c, (now) => now.manifest.roles.any((r) => r.id == cast.mods.id && r.name == 'Facilitators'));
+      await tab('Members');
+      final sam = toggle('role-holder-${cast.sam}');
+      expect(tester.widget<GlacierSwitch>(sam).checked, isFalse);
+      await tap(tester, sam);
+      await changed(tester, c, (now) => now.manifest.holdersOf(cast.mods.id) == 2);
+      await tap(tester, sam);
+      await changed(tester, c, (now) => now.manifest.holdersOf(cast.mods.id) == 1);
+      await tab('Display');
+      await tap(tester, key('role-delete'));
+      expect(find.textContaining('Delete Facilitators?'), findsOneWidget);
+      expect(Circles.instance.bySeed(c.seed)!.manifest.roles, hasLength(4));
+      await tap(tester, find.text('Delete role').last);
+      await changed(tester, c, (now) => now.manifest.roles.length == 3);
+      final m = Circles.instance.bySeed(c.seed)!.manifest;
+      expect(m.rolesOf(cast.theo).single.id, cast.readers.id);
+      expect(m.rolesOf(cast.sam).single.id, cast.readers.id);
+    });
+
+    testWidgets('admin filtering and granting access both require the correct person', (tester) async {
+      final cast = _Cast();
+      final c = await join(tester, cast);
+      await pump(
+        tester,
+        CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.members),
+        size: wide,
+      );
+      await tap(tester, find.text('Admins').last);
+      expect(key('circle-person-${cast.sam}'), findsNothing);
+      expect(key('circle-person-${cast.maya.id}'), findsOneWidget);
+      await tap(tester, find.text('All').last);
+      await tap(tester, key('member-menu-${cast.sam}'));
+      expect(find.text('Promote'), findsOneWidget);
+      await tester.tapAt(const Offset(2, 2));
+      await settle(tester);
+      await tap(tester, key('circle-person-${cast.sam}'));
+      expect(key('person-admin'), findsNothing);
+      await tap(tester, toggle('person-role-${cast.readers.id}'));
+      await changed(tester, c, (now) => now.manifest.rolesOf(cast.sam).isEmpty);
+      await tap(tester, toggle('person-admin'));
+      expect(find.text('Apply changes'), findsOneWidget);
+      expect(Circles.instance.bySeed(c.seed)!.manifest.adminGrants, isNot(contains(cast.sam)));
+      await tap(tester, find.text('Apply changes'));
+      await changed(tester, c, (now) => now.manifest.adminGrants.containsKey(cast.sam));
+      expect(Circles.instance.bySeed(c.seed)!.manifest.adminGrants, contains(cast.maya.id));
+    });
+
+    testWidgets('assigning another role to an existing admin is reviewed before it changes', (tester) async {
+      final cast = _Cast();
+      final c = await join(tester, cast);
+      await pump(
+        tester,
+        CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.members),
+        size: wide,
+      );
+      await tap(tester, key('circle-person-${cast.maya.id}'));
+      await tap(tester, toggle('person-role-${cast.readers.id}'));
+      expect(find.textContaining('New roles'), findsOneWidget);
+      expect(Circles.instance.bySeed(c.seed)!.manifest.rolesOf(cast.maya.id), hasLength(1));
+      await tap(tester, find.text('Apply changes'));
+      await changed(tester, c, (now) => now.manifest.rolesOf(cast.maya.id).length == 2);
+    });
+
+    testWidgets('a space keeps its grouping and slow mode when its name and kind change', (tester) async {
+      final cast = _Cast();
+      final c = await join(tester, cast);
+      final seed = cast.lounge.seed;
+      CircleSpace space(Circle now) => now.spaces.singleWhere((s) => s.seed == seed);
+      await pump(
+        tester,
+        CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.spaces),
+        size: wide,
+      );
+      await tap(tester, key('circle-settings-space-$seed'));
+      await tap(tester, key('space-heading'));
+      await words(tester, 'Meetups');
+      await changed(tester, c, (now) => space(now).section == 'Meetups');
+      await tap(tester, key('space-slow'));
+      await tap(tester, find.text('One message every 5 seconds'));
+      await changed(tester, c, (now) => slowModeOf(space(now)) == 5);
+      await tap(tester, key('space-rename'));
+      await words(tester, 'Planning');
+      await changed(tester, c, (now) => space(now).name == 'Planning');
+      await tap(tester, key('space-kind'));
+      await tap(tester, find.text('Make it text'));
+      await changed(tester, c, (now) => space(now).kind == SpaceKind.text);
+      final kept = space(Circles.instance.bySeed(c.seed)!);
+      expect(kept.section, 'Meetups');
+      expect(slowModeOf(kept), 5);
+    });
+
+    testWidgets('an invite copies the full local link and rejects invalid words before contacting the relay', (tester) async {
+      final cast = _Cast();
+      final c = await join(tester, cast);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+        return null;
+      });
+      await pump(
+        tester,
+        CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.invite),
+        size: wide,
+      );
+      await tap(tester, key('circle-copy-link'));
+      expect(copied, c.link);
+      expect(find.text('Invite link copied'), findsOneWidget);
+      await tap(tester, key('circle-word-choose'));
+      await words(tester, 'a');
+      expect(find.textContaining('A word is 3 to 32'), findsOneWidget);
+      expect(Circles.instance.bySeed(c.seed)!.inviteWord, isNull);
+    });
+
+    for (final deleting in [true, false]) {
+      final action = deleting ? 'Delete' : 'Leave';
+      testWidgets('$action circle requires confirmation and removes the right local circle', (tester) async {
+        final cast = _Cast();
+        final c = await join(tester, cast, as: deleting ? null : cast.maya);
+        final other = (await tester.runAsync(_Cast().circle))!;
+        Circles.instance.join(other);
+        await pump(
+          tester,
+          CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.members),
+          size: wide,
+        );
+        await tap(tester, key(deleting ? 'circle-delete' : 'circle-leave'));
+        expect(find.textContaining('$action Book Club?'), findsOneWidget);
+        expect(Circles.instance.bySeed(c.seed), isNotNull);
+        await tap(tester, find.text('$action circle').last);
+        await _until(tester, () => Circles.instance.bySeed(c.seed) == null);
+        await settle(tester);
+        expect(Circles.instance.bySeed(c.seed), isNull);
+        expect(Circles.instance.bySeed(other.seed), isNotNull);
+        expect(find.text('You left this circle.'), findsOneWidget);
+      });
+    }
   });
 }

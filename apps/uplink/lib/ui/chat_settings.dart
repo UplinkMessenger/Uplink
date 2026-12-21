@@ -55,25 +55,31 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     final friends = Friends.instance;
     switch (_e2e.friend) {
       case '':
-        await friends.add(who.address);
-        if (mounted) toast(context, 'Friend request sent to ${who.label}');
+        await _changeFriend(() => friends.add(who.address), 'Friend request sent to ${who.label}');
       case 'invited':
-        await friends.accept(who.address);
-        if (mounted) toast(context, 'You and ${who.label} are friends');
+        await _changeFriend(() => friends.accept(who.address), 'You and ${who.label} are friends');
       default:
         final friend = _e2e.isFriend;
         // An iPhone or a computer of its own sends no texts: nothing goes "as a text again" there.
         final stop = Sms.standalone ? 'Stop being friends with {name}?'.tf({'name': who.label}) : 'Stop being friends with ${who.label}? What you write to them goes as a text again.';
         showChoices(context, title: friend ? stop : 'Take back the friend request to ${who.label}?', choices: [
-          Choice(friend ? 'Remove friend' : 'Take back', Lucide.userRound, () async {
-            await friends.remove(who.address);
-            _load();
-          }, danger: true),
+          Choice(friend ? 'Remove friend' : 'Take back', Lucide.userRound, () => _changeFriend(() => friends.remove(who.address)), danger: true),
         ]);
-        return;
     }
-    _load();
   }
+
+  Future<void> _changeFriend(Future<void> Function() change, [String? success]) async {
+    try {
+      await change();
+      if (mounted && success != null) toast(context, success);
+    } catch (e) {
+      if (mounted) toast(context, e is StateError ? e.message : 'Couldn\'t update friendship.', tone: GlacierToastTone.danger);
+    }
+    // Re-read the phone even after a refusal. The local change and its
+    // delivery to the other person can have different outcomes.
+    if (mounted) await _load();
+  }
+
   StreamSubscription<int>? _changes;
 
   /// The group of friends this conversation is, where it is one (lib/friends/groups.dart).
@@ -454,7 +460,13 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                     label: (c?.archived ?? false) ? 'Move back to Messages' : 'Archive',
                     onPress: () async {
                       final to = !(c?.archived ?? false);
-                      await Sms.instance.archive(thread, to);
+                      try {
+                        await Sms.instance.archive(thread, to);
+                      } catch (e) {
+                        if (context.mounted) toast(context, 'Couldn\'t ${to ? 'archive' : 'unarchive'}: $e', tone: GlacierToastTone.danger);
+                        return;
+                      }
+                      if (!mounted) return;
                       await _load();
                       if (context.mounted) toast(context, to ? 'Archived' : 'Moved back to Messages');
                     },

@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/desktop/link/crypto.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/main.dart';
@@ -21,7 +23,11 @@ import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/account_screens.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/voice/channels.dart';
+import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 import 'package:glacier/glacier.dart';
+
+import 'support/call_crowd.dart';
 
 /// A computer with no phone linked: a username, then linking offered and passed by, then the app; linking from
 /// Settings opens the app again on the phone.
@@ -43,6 +49,25 @@ class _Link extends PhoneLink {
   }
 }
 
+/// Simulate the Review reset boundary without starting another app instance.
+class _Review extends ReviewSync {
+  _Review(super.profile);
+
+  final restarts = <bool>[];
+  List<Object?> saved = const [];
+
+  @override
+  Future<List<Object?>> savedMemberships(String account, String device) async {
+    return account == 'account' ? saved : [];
+  }
+
+  @override
+  Future<void> request(Future<bool> Function() restart, {bool roomsOnly = false}) async {
+    restarts.add(roomsOnly);
+    throw StateError('Cannot restart during a widget test');
+  }
+}
+
 void main() {
   late Directory dir;
   setUp(() {
@@ -55,7 +80,7 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  Future<({_Link link, DeskStore store, int Function() restarts})> open(WidgetTester tester, {String? username, Size size = const Size(1100, 740), PairedPhone? phone, ReviewSync? review}) async {
+  Future<({_Link link, DeskStore store, int Function() restarts})> open(WidgetTester tester, {String? username, Size size = const Size(1100, 740), PairedPhone? phone, ReviewSync? review, bool signedIn = true}) async {
     tester.view.physicalSize = size * 2.0;
     tester.view.devicePixelRatio = 2.0;
     addTearDown(tester.view.reset);
@@ -75,11 +100,87 @@ void main() {
     if (phone != null) link.linked(phone);
     var restarts = 0;
     final state = AppState();
-    if (review != null) state.set('acct_address', 'account');
+    if (review != null && signedIn) state.set('acct_address', 'account');
     await tester.pumpWidget(DesktopApp(review: review, sheet: sheet, state: state, link: link, calls: LinkCalls(link, store), store: store, relaunch: () async => restarts++));
     await settle(tester);
     return (link: link, store: store, restarts: () => restarts);
   }
+
+  group('Review recovery', () {
+    late bool strip;
+    late _Review review;
+    final button = find.byKey(const ValueKey('review-resync'));
+    setUp(() {
+      strip = MacChrome.stripEnabled;
+      MacChrome.stripEnabled = true;
+      review = _Review(dir);
+    });
+
+    tearDown(() async {
+      MacChrome.stripEnabled = strip;
+      Voice.instance.session = null;
+      Account.instance.lastListError = null;
+      await Circles.instance.clear();
+    });
+
+    testWidgets('launch failures and signed-out recovery explain what to do', (tester) async {
+      review.error = 'Could not replay rooms';
+      await open(tester, username: 'reader', review: review, signedIn: false);
+      expect(find.text(review.error!), findsOneWidget);
+      await tester.tap(button);
+      await settle(tester);
+      expect(find.textContaining('Sign in to an Uplink account'), findsOneWidget);
+      expect(review.restarts, isEmpty);
+    });
+
+    testWidgets('an active call blocks a restart without dismissing the app', (tester) async {
+      await open(tester, username: 'reader', review: review);
+      Voice.instance.session = crowdSession(2);
+      await tester.tap(button);
+      await settle(tester);
+      expect(find.textContaining('Leave the call'), findsOneWidget);
+      expect(review.restarts, isEmpty);
+      expect(find.byType(AppShell), findsOneWidget);
+    });
+
+    testWidgets('saved memberships can be restored before replaying just rooms', (tester) async {
+      Account.instance.lastListError = AccountError('Too many requests');
+      await open(tester, username: 'reader', review: review);
+      await tester.tap(button);
+      await settle(tester);
+      expect(find.textContaining('Account request limit reached'), findsOneWidget);
+      await tester.tap(find.text('Use saved circle memberships'));
+      await settle(tester);
+      expect(find.textContaining('No saved circle memberships'), findsOneWidget);
+      final circle = Circle(
+        seed: '4' * 64, owner: '',
+        manifest: CircleManifest(owner: '', version: 1, name: 'Team', hue: 'indigo', icon: 'sparkles', spaces: [
+          CircleSpace(seed: '4a' * 32, name: 'General', kind: SpaceKind.text),
+        ]),
+      );
+      review.saved = [circle.toJson()];
+      await tester.tap(button);
+      await settle(tester);
+      await tester.tap(find.text('Use saved circle memberships'));
+      await settle(tester);
+      expect(Circles.instance.bySeed(circle.seed)?.name, 'Team');
+      expect(find.textContaining('Using saved memberships'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Close sync monitor'));
+      await settle(tester);
+      await tester.tap(button);
+      await settle(tester);
+      await tester.tap(find.text('Replay circles and spaces only'));
+      await settle(tester);
+      expect(review.restarts, [true]);
+      expect(find.text('Could not restart Review. Try again.'), findsOneWidget);
+      await tester.tap(button);
+      await settle(tester);
+      await tester.tap(find.text('Clear cache and restart'));
+      await settle(tester);
+      expect(review.restarts, [true, false]);
+      expect(find.byType(AppShell), findsOneWidget);
+    });
+  });
 
   testWidgets('Review confirms a restart and shows the monitor immediately on a cold launch', (tester) async {
     final strip = MacChrome.stripEnabled;

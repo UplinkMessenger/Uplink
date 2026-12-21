@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,7 @@ import 'package:ghost_messaging/voice/mention_alerts.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import 'support/list_harness.dart' show settle;
 import 'support/space_call_harness.dart';
 
 /// Mentions in a space's chat on the screen: "@" in the composer offers the space's people, the one picked goes in as
@@ -104,6 +106,20 @@ void main() {
     }
     await _type(tester, '/');
     expect(find.byKey(const ValueKey('circle-commands')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    await enter();
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, '/check ');
+    await _type(tester, '/');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await enter();
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, '/demote ');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('circle-commands')), findsNothing);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, isEmpty);
+    await _type(tester, '/');
     await enter();
     expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, '/promote ');
     await _type(tester, '/unknown');
@@ -143,7 +159,7 @@ void main() {
   });
 
   for (final circle in [true, false]) {
-    testWidgets('"@" offers the people who wrote, the one picked goes in as @Name and is sent with who it means (${circle ? 'a circle\'s channel' : 'bubbles'})', (tester) async {
+    testWidgets('"@" offers the people who wrote, the one picked goes in as @Name and is sent with who it means (${circle ? 'a circle\'s channel' : 'a standalone space'})', (tester) async {
       final h = await SpaceHarness.load(tester);
       final (:room, :route) = _room(circle: circle);
       await room.open();
@@ -228,6 +244,16 @@ void main() {
     final mention = spans.whereType<TextSpan>().firstWhere((s) => s.text == '@Maya Chen');
     expect(mention.semanticsLabel, 'Mention: Maya Chen');
     expect(mention.style?.fontWeight, FontWeight.w600);
+    final paragraph = tester.renderObject<RenderParagraph>(find.descendant(of: _drawn('Ask @Maya Chen too'), matching: find.byType(RichText)));
+    final hit = paragraph.getBoxesForSelection(const TextSelection(baseOffset: 4, extentOffset: 14)).first.toRect();
+    await tester.tapAt(paragraph.localToGlobal(hit.center));
+    await settle(tester);
+    final back = find.textContaining('Mention');
+    await tester.tap(back.last);
+    await settle(tester);
+    final reply = tester.widget<EditableText>(find.byType(EditableText)).controller as MentionController;
+    expect(reply.text, '@Maya Chen ');
+    expect(reply.mentions.single.id, _maya);
     await tester.pump(const Duration(seconds: 1));
   });
 

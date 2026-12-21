@@ -4,15 +4,20 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/voice_changer.dart';
-import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/voice.dart';
 import 'package:ghost_messaging/ui/voice_changer_ui.dart';
+import 'package:ghost_messaging/voice/live_changer.dart';
 import 'package:ghost_messaging/voice/voice_changer.dart';
+import 'package:glacier/glacier.dart' show GlacierSwitch;
 
+import 'live_changer_test.dart' show sound;
+import 'support/list_harness.dart' show pumpScreen, settle;
 import 'support/space_call_harness.dart';
 
 /// The Voice changer plugin: lib/voice/voice_changer.dart,
@@ -257,5 +262,161 @@ void main() {
     expect(find.textContaining('Sent in Rachel\'s voice'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  group('call voice controls', () {
+    late VoiceChanger c;
+    setUp(() {
+      c = VoiceChanger.instance
+        ..folder = '${dir.path}/calls'
+        ..base = eleven.base
+        ..isOn = () => true;
+    });
+    tearDown(() {
+      c
+        ..setLive(false)
+        ..setEffect(VoiceEffect.deeper)
+        ..setWay(CallVoiceWay.device)
+        ..forget()
+        ..folder = null
+        ..base = Uri.parse('https://api.elevenlabs.io')
+        ..isOn = VoiceChangerPlugin.isOn;
+    });
+
+    Future<void> show(WidgetTester tester) async {
+      final h = await SpaceHarness.load(tester);
+      await pumpScreen(
+        tester,
+        h.sheet,
+        GhostPage(
+          title: 'Voice changer',
+          body: SettingsPaneScope(
+            finder: SettingsFinder(),
+            child: ListView(
+              children: const [
+                PaneSection(
+                  children: [
+                    VoiceChangerKeyRow(),
+                    VoiceChangerVoiceRow(),
+                    VoiceChangerCallWayRow(),
+                    VoiceChangerEffectRow(),
+                    VoiceChangerLiveRow(),
+                    VoiceChangerForgetRow(),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        AppState(),
+        size: const Size(650, 1060),
+      );
+    }
+
+    Future<void> press(WidgetTester tester, Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await settle(tester);
+    }
+
+    testWidgets('a local effect never needs a key, online changing does', (tester) async {
+      await show(tester);
+      await press(tester, find.text('Voice in calls'));
+      await press(tester, find.text('Robot'));
+      expect(c.effect, VoiceEffect.robot);
+      expect(find.text('One flat, mechanical pitch'), findsOneWidget);
+      final toggle = find.byType(GlacierSwitch);
+      await press(tester, toggle);
+      expect(c.liveActive, isTrue);
+      await press(tester, find.text('How calls are changed'));
+      await press(tester, find.text('By ElevenLabs'));
+      expect(c.way, CallVoiceWay.elevenlabs);
+      expect(c.liveActive, isFalse);
+      expect(tester.widget<GlacierSwitch>(toggle).disabled, isTrue);
+      expect(find.text('Once there is an ElevenLabs key and a voice.'), findsOneWidget);
+      await press(tester, find.text('How calls are changed'));
+      await press(tester, find.text('On this device'));
+      expect(c.liveActive, isTrue);
+      expect(c.effect, VoiceEffect.robot);
+      expect(eleven.asked, isEmpty);
+    });
+
+    testWidgets('refreshing voices, replacing a key and forgetting the account', (tester) async {
+      HttpOverrides.global = null;
+      await tester.runAsync(() async {
+        expect(await c.setKey('sk_good_key_1234'), isNull);
+      });
+      c.choose(c.voices.first);
+      await show(tester);
+      await press(tester, find.byKey(const ValueKey('changer-voice')));
+      expect(find.text('Rachel'), findsOneWidget);
+      eleven.voices.removeAt(1);
+      Future<void> request(Future<void> Function() send) async {
+        final count = eleven.asked.length;
+        await tester.runAsync(() async {
+          await send();
+          for (int i = 0; i < 200 && (eleven.asked.length == count || c.busy); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        });
+        await settle(tester);
+        expect(eleven.asked.length, count + 1);
+        expect(c.busy, isFalse);
+      }
+
+      await request(() => tester.tap(find.bySemanticsLabel('Read my voices again')));
+      expect(find.text('Adam'), findsNothing);
+      expect(c.voices.single.name, 'Rachel');
+      Navigator.of(tester.element(find.byType(VoiceChangerVoicesScreen))).pop();
+      await settle(tester);
+      await press(tester, find.byKey(const ValueKey('changer-key')));
+      await tester.enterText(find.byType(EditableText), 'sk_good_key_1234');
+      await tester.pump();
+      await request(() => tester.testTextInput.receiveAction(TextInputAction.done));
+      expect(c.voice!.name, 'Rachel');
+      expect(find.byType(VoiceChangerKeyScreen), findsNothing);
+      await tester.pump(const Duration(seconds: 7));
+      await settle(tester);
+      await press(tester, find.text('Forget the key'));
+      expect(c.ready, isTrue);
+      await press(tester, find.text('Forget it'));
+      expect(c.hasKey, isFalse);
+      expect(c.voice, isNull);
+      expect(c.voices, isEmpty);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('the call banner names a local effect, reports a service refusal and restores the microphone', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      c
+        ..setLive(true)
+        ..setEffect(VoiceEffect.robot);
+      final audio = <Uint8List>[];
+      final live = LiveChanger(
+        shouldRun: () => c.live,
+        setEffect: (_) async => true,
+        setLive: (_) async => true,
+        take: ({int most = 32000}) async => audio.isEmpty ? Uint8List(0) : audio.removeAt(0),
+        muted: () => false,
+        convert: (_) async => throw const VoiceChangerProblem('Out of minutes'),
+      );
+      addTearDown(live.dispose);
+      await live.follow();
+      await pumpScreen(tester, h.sheet, Center(child: LiveChangerLine(controller: live)), AppState());
+      expect(find.text('Everyone hears your voice as robot'), findsOneWidget);
+      c.setWay(CallVoiceWay.elevenlabs);
+      await live.follow();
+      await tester.pump();
+      expect(find.text('You sound like another voice'), findsOneWidget);
+      audio.addAll([sound(1200), sound(700, level: 0)]);
+      await live.readOnce();
+      await live.readOnce();
+      await settle(tester);
+      expect(find.textContaining('Out of minutes'), findsOneWidget);
+      await press(tester, find.text('My own voice'));
+      expect(c.live, isFalse);
+      expect(live.on, isFalse);
+      expect(find.byKey(const ValueKey('live-changer')), findsNothing);
+    });
   });
 }

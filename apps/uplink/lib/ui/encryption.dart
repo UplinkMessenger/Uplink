@@ -18,13 +18,17 @@ void showEncryptionChoices(BuildContext context, Person person, E2eState state, 
     } catch (e) {
       if (context.mounted) toast(context, 'Couldn\'t send the key: $e', tone: GlacierToastTone.danger);
     }
-    onChanged();
+    if (context.mounted) onChanged();
   }
 
   Future<void> off() async {
-    await Sms.instance.e2eOff(person.address);
-    if (context.mounted) toast(context, 'Encryption is off with $name');
-    onChanged();
+    try {
+      await Sms.instance.e2eOff(person.address);
+      if (context.mounted) toast(context, 'Encryption is off with $name');
+    } catch (e) {
+      if (context.mounted) toast(context, 'Couldn\'t turn it off: $e', tone: GlacierToastTone.danger);
+    }
+    if (context.mounted) onChanged();
   }
 
   switch (state.state) {
@@ -66,8 +70,12 @@ void showSafetyNumber(BuildContext context, Person person, E2eState state, VoidC
     header: _SafetyNumber(digits: state.safety ?? ''),
     choices: [
       Choice(state.verified ? 'Mark as not verified' : 'They match: mark as verified', state.verified ? Lucide.x : Lucide.shieldCheck, () async {
-        await Sms.instance.e2eVerify(person.address, !state.verified);
-        onChanged();
+        try {
+          await Sms.instance.e2eVerify(person.address, !state.verified);
+        } catch (e) {
+          if (context.mounted) toast(context, 'Couldn\'t update verification: $e', tone: GlacierToastTone.danger);
+        }
+        if (context.mounted) onChanged();
       }),
     ],
   );

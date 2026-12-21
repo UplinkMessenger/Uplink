@@ -130,11 +130,18 @@ class MacChrome {
   static void listenFrame() {
     if (_listening || !stripEnabled || !windowsButtons) return;
     _listening = true;
+    // Maximize or focus can change while the initial snapshot is in flight.
+    var receivedFrame = false;
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'frame') frame.value = WindowFrame.of(call.arguments);
+      if (call.method == 'frame') {
+        receivedFrame = true;
+        frame.value = WindowFrame.of(call.arguments);
+      }
       return null;
     });
-    _channel.invokeMethod<Object?>('frame').then((v) => frame.value = WindowFrame.of(v), onError: (_) {});
+    _channel.invokeMethod<Object?>('frame').then((v) {
+      if (!receivedFrame) frame.value = WindowFrame.of(v);
+    }, onError: (_) {});
   }
 }
 

@@ -78,11 +78,15 @@ class StreetClient extends http.BaseClient {
         ).hasMatch(request.url.toString())) {
       throw http.ClientException('Map closed');
     }
-    http.StreamedResponse png(List<int> data) => http.StreamedResponse(
-      Stream.value(data),
-      200,
-      headers: {'content-type': 'image/png'},
-    );
+    http.StreamedResponse png(List<int> data) {
+      // Both disk and network reads may finish after the map was closed.
+      if (_closed || !allowed()) throw http.ClientException('Map closed');
+      return http.StreamedResponse(
+        Stream.value(data),
+        200,
+        headers: {'content-type': 'image/png'},
+      );
+    }
     final dir = await _cache();
     final file = File(
       '${dir.path}/${sha256.convert(utf8.encode(request.url.toString()))}',

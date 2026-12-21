@@ -40,7 +40,7 @@ class _PoofState extends State<Poof> with SingleTickerProviderStateMixin {
       if (_vanish) return;
       _vanish = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _done) return;
+        if (!mounted || _done || !widget.gone) return;
         _done = true;
         widget.onDone?.call();
       });
@@ -70,7 +70,16 @@ class _PoofState extends State<Poof> with SingleTickerProviderStateMixin {
   @override
   void didUpdateWidget(Poof old) {
     super.didUpdateWidget(old);
-    if (widget.gone && !old.gone) _go(restart: true);
+    if (widget.gone == old.gone) return;
+    if (widget.gone) {
+      _go(restart: true);
+    } else {
+      // A refused deletion leaves the original child in place. Restore
+      // both its layout and its ability to run a later deletion.
+      _done = false;
+      _vanish = false;
+      _c.reset();
+    }
   }
 
   @override

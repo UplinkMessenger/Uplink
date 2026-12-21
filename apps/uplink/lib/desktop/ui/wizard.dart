@@ -43,6 +43,7 @@ class _PairWizardState extends State<PairWizard> {
 
   /// True for two seconds after the code is copied, while the button says so.
   bool _copied = false;
+  bool _saving = false;
 
   PhoneLink get _link => DeskScope.of(context).link;
 
@@ -84,11 +85,24 @@ class _PairWizardState extends State<PairWizard> {
   /// Keeps the choice and starts a pairing attempt, which puts the code on the screen. With no relay address the
   /// attempt is local only, whatever was chosen.
   Future<void> _show() async {
+    if (_saving) return;
     final scope = DeskScope.of(context);
     final relay = _relay.text.trim();
-    final prefs = await scope.store.prefs();
-    await scope.store.savePrefs({...prefs, 'relay': relay, 'mode': _mode});
-    scope.link.beginPairing(mode: relay.isEmpty ? 'local' : _mode, relay: relay);
+    final mode = _mode;
+    setState(() => _saving = true);
+    try {
+      final prefs = await scope.store.prefs();
+      if (!mounted) return;
+      await scope.store.savePrefs({...prefs, 'relay': relay, 'mode': mode});
+    } catch (_) {
+      if (mounted) toast(context, "Couldn't save pairing settings. Try again.", tone: GlacierToastTone.danger);
+      return;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    // A slow write can finish after the page was closed or the address changed.
+    if (!mounted || mode != _mode || relay != _relay.text.trim()) return;
+    scope.link.beginPairing(mode: relay.isEmpty ? 'local' : mode, relay: relay);
   }
 
   @override
@@ -186,7 +200,7 @@ class _PairWizardState extends State<PairWizard> {
           ),
         ),
       ]),
-      PairButton(label: 'Show the pairing code', icon: LucideMore.qrCode, onPressed: _show),
+      PairButton(label: 'Show the pairing code', icon: LucideMore.qrCode, onPressed: _saving ? null : _show),
       if (widget.onSkip != null) PairButton(label: widget.skipLabel ?? 'Not now', icon: Lucide.arrowRight, quiet: true, onPressed: widget.onSkip),
     ];
   }
@@ -236,7 +250,7 @@ class _PairWizardState extends State<PairWizard> {
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             const GhostSpinner(size: 16),
             SizedBox(width: t.space(2)),
-            Text('Now press "They match" on the phone', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
+            Flexible(child: Text('Now press "They match" on the phone', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
           ]),
         PairButton(label: 'They don\'t match', icon: Lucide.x, quiet: true, onPressed: () => _link.cancelPairing()),
       ];

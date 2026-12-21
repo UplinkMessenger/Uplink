@@ -57,7 +57,10 @@ import '../ui/settings_panes.dart' show appVersion;
 /// One tab at a time ([Browser.holdTab]): two tabs of one browser are the same device to the hub, and each would
 /// take the other's place there for ever, and both would write the one store. A browser without the lock between tabs
 /// that makes sure of it is told so, and nothing is started ([Browser.unfit]).
-Future<void> webMain({Browser? browser}) async {
+///
+/// [startServices] lets an offline browser test exercise the real profile and
+/// first frame without starting network routes, file transfers or polling.
+Future<void> webMain({Browser? browser, void Function(AppState, Browser) startServices = _startServices}) async {
   Analytics.launchedAt = DateTime.now();
   WidgetsFlutterBinding.ensureInitialized();
   RightClick.watch();
@@ -75,11 +78,11 @@ Future<void> webMain({Browser? browser}) async {
       action: 'Use it here',
       onAction: () async {
         await b.takeTab(onAsked: letGo, onTaken: _taken);
-        await _start(b);
+        await _start(b, startServices);
       },
     ));
   }
-  await _start(b);
+  await _start(b, startServices);
 }
 
 /// Another tab is taking over. The routes first, so nothing more comes in or goes out here once the other is to have
@@ -150,7 +153,7 @@ Future<void> _lost(Browser b, BrowserStore kept) async {
 
 /// Starts the app in the page: opens what the browser keeps, sets up the app's parts as a browser has them, and
 /// shows the first screen; a notice in their place where this browser won't serve.
-Future<void> _start(Browser b) async {
+Future<void> _start(Browser b, void Function(AppState, Browser) startServices) async {
   // Why the page was loaded again with nothing (signed out, removed, a store lost), said on the welcome.
   final note = b.takeNote();
   final BrowserStore kept;
@@ -231,11 +234,7 @@ Future<void> _start(Browser b) async {
   Keys.instance.start(state);
   // Settings › About, the page's own (settings.dart): a phone's and a computer's are theirs.
   SettingsSources.add(browserSettings);
-  startPeople(state);
-  // Files spaces, where the build has them: the store follows the relay as it comes, as a computer's does.
-  if (webFiles) unawaited(FilesStore.instance.start());
-  SpaceGroups.instance.start(state);
-  watchForRemoval(b);
+  startServices(state, b);
   // A new device asking to sign in to this account with its password: Approve or Refuse.
   SignInAsks.attach(_webNavigator);
   // Usage events to PostHog under a pseudonym (lib/analytics), as the app's own start does (lib/main.dart).
@@ -245,6 +244,14 @@ Future<void> _start(Browser b) async {
   if (invite != null && addLinkReferral(invite) != null) await PendingAddLink.hold(invite);
   runApp(WebApp(state: state, accents: accents));
   Analytics.instance.measureFirstFrame();
+}
+
+void _startServices(AppState state, Browser b) {
+  startPeople(state);
+  // Files spaces, where the build has them: the store follows the relay as it comes, as a computer's does.
+  if (webFiles) unawaited(FilesStore.instance.start());
+  SpaceGroups.instance.start(state);
+  watchForRemoval(b);
 }
 
 /// How often a page left open asks whether its browser is still on the account's list.

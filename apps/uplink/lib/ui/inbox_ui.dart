@@ -288,14 +288,17 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     _unreadAtOpen = (_n.chatById(widget.chatId) ?? widget.fallback)?.unread ?? 0;
     // Read as it opens where the app is in front of the person; opened behind another window (the app brought back
     // to a chat by the system, not by a press), it is read on coming back ([didChangeAppLifecycleState]).
-    _n.load(widget.chatId).then((_) async {
-      if (!AppSeen.inFront) return;
-      _seen = _n.messagesOf(widget.chatId).length;
-      await _n.markRead(widget.chatId);
+    _n.load(widget.chatId).then((_) {
+      if (mounted && AppSeen.inFront) _markRead(_n.messagesOf(widget.chatId).length);
+    }).catchError((Object e) {
+      if (mounted) toast(context, 'Couldn\'t load messages: $e', tone: GlacierToastTone.danger);
     }).whenComplete(() {
-      if (mounted) setState(() => _asked = true);
-      if (mounted && widget.showMessage!=null) {
-        WidgetsBinding.instance.addPostFrameCallback((_)=>_jump(widget.showMessage!,root:widget.showRoot,response:widget.response));
+      if (!mounted) return;
+      setState(() => _asked = true);
+      if (widget.showMessage != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _jump(widget.showMessage!, root: widget.showRoot, response: widget.response);
+        });
       }
       final source = widget.source;
       if (source != null) {
@@ -368,28 +371,47 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// Messages going in a puff, each with whether it goes for everyone; deleted once it has gone off.
   final Map<String, bool> _poofing = {};
 
-  int _seen = 0;
+  Future<void> _deleteMessage(String id) async {
+    final forEveryone = _poofing[id];
+    if (forEveryone == null) return;
+    await deleteInboxMessage(context, _n, widget.chatId, id, forEveryone: forEveryone);
+    // The provider can report failure by retaining the message and publishing
+    // an error. A retained row must be visible and deletable again.
+    if (mounted) setState(() => _poofing.remove(id));
+  }
+
+  int _seen = -1;
+  Future<void> _markRead(int count) async {
+    _seen = count;
+    try {
+      await _n.markRead(widget.chatId);
+    } catch (e) {
+      if (!mounted || _seen != count) return;
+      _seen = -1;
+      toast(context, 'Couldn\'t mark as read: $e', tone: GlacierToastTone.danger);
+    }
+  }
   void _changed() {
     // Read as it arrives, while the chat is open.
     final count = _n.messagesOf(widget.chatId).length;
     // Only in front of the person (lib/app_seen.dart): what comes with the app behind another is read on coming back.
-    if (count != _seen && AppSeen.inFront) {
-      _seen = count;
-      _n.markRead(widget.chatId);
-    }
+    if (_asked && count != _seen && AppSeen.inFront) _markRead(count);
   }
 
   /// Scrolled to within 400 px of the oldest message held: asks the network for older ones, where it has any.
-  void _nearTop() {
+  Future<void> _nearTop() async {
     if (_loadingOlder || !_scroll.hasClients) return;
     if (_scroll.position.pixels < _scroll.position.maxScrollExtent - 400) return;
     final more = switch (_n) { Bluesky b => b.hasOlder(widget.chatId), Telegram t => t.hasOlder(widget.chatId), AccountHelper h => h.hasOlder(widget.chatId), _ => false };
     if (!more) return;
     setState(() => _loadingOlder = true);
-    _n.load(widget.chatId, older: true).whenComplete(() {
-      _loadingOlder = false;
-      if (mounted) setState(() {});
-    });
+    try {
+      await _n.load(widget.chatId, older: true);
+    } catch (e) {
+      if (mounted) toast(context, 'Couldn\'t load earlier messages: $e', tone: GlacierToastTone.danger);
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
+    }
   }
 
   @override
@@ -781,7 +803,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         key: ValueKey('poof-${m.id}'),
                         gone: _poofing.containsKey(m.id),
                         side: m.mine && !asLine ? AxisDirection.right : AxisDirection.left,
-                        onDone: () => _n.deleteMessage(widget.chatId, m.id, forEveryone: _poofing.remove(m.id) ?? false),
+                        onDone: () => _deleteMessage(m.id),
                         // Messages are immutable. Keep the expensive body and
                         // refresh the controls, thread and dividers separately.
                         child: _hover(m, DrawnFor(
@@ -875,7 +897,7 @@ extension on _InboxChatScreenState {
               key: ValueKey('poof-${m.id}'),
               gone: _poofing.containsKey(m.id),
               side: m.mine ? AxisDirection.right : AxisDirection.left,
-              onDone: () => _n.deleteMessage(widget.chatId, m.id, forEveryone: _poofing.remove(m.id) ?? false),
+              onDone: () => _deleteMessage(m.id),
               child: ShownWords(
                 key: ValueKey(m.id),
                 facts: inboxFacts(_n, widget.chatId, m),
@@ -925,6 +947,16 @@ void showInboxOriginal(BuildContext context, InboxNetwork network, InboxMessage 
     // Edited more than once: each wording on the way, oldest first.
     for (final (i, v) in m.versions.skip(1).indexed) Choice(v, Lucide.clock, () => copy(v), hint: 'Edit ${i + 1} · press to copy'),
   ]);
+}
+
+/// Remove a message from the conversation or one of its threads. Some
+/// adapters publish their own error, others reject the operation directly.
+Future<void> deleteInboxMessage(BuildContext context, InboxNetwork network, String chatId, String id, {required bool forEveryone}) async {
+  try {
+    await network.deleteMessage(chatId, id, forEveryone: forEveryone);
+  } catch (e) {
+    if (context.mounted) toast(context, 'Couldn\'t delete the message: $e', tone: GlacierToastTone.danger);
+  }
 }
 
 /// Puts [emoji] on [m], or takes it off where it is this account's already; says why where the network refuses.
@@ -2398,6 +2430,7 @@ class InboxComposer extends StatefulWidget {
 
 class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserver {
   bool _checkingDraft = false;
+  bool _savingEdit = false;
   final _undo = UndoHistoryController();
   final _text = MentionController();
   Timer? _debounce;
@@ -2592,6 +2625,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
+    if (_recording != null) Sms.instance.cancelVoice().catchError((_) {});
     _text.removeListener(_typed);
     _undo.dispose();
     _shortcodes.dispose();
@@ -2674,22 +2708,37 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
 
   /// Files picked with +: each copied into the app's cache, ten waiting at most.
   Future<void> _attach() async {
-    final picked = await Sms.instance.pickFiles();
-    for (final p in picked.take(10 - _files.length)) {
+    final List<String> picked;
+    try {
+      picked = await Sms.instance.pickFiles();
+    } catch (e) {
+      if (mounted) toast(context, "Couldn't pick files: $e", tone: GlacierToastTone.danger);
+      return;
+    }
+    for (final p in picked) {
+      if (!mounted || _files.length >= 10) return;
       try {
         final path = await Sms.instance.cacheCopy(p);
-        if (mounted) setState(() => _files.add(path));
+        if (mounted && _files.length < 10) setState(() => _files.add(path));
       } catch (e) {
         if (mounted) toast(context, 'Couldn\'t add that file: $e', tone: GlacierToastTone.danger);
       }
     }
   }
 
-  /// Starts a voice message; [_recording] then holds the most seconds it may run.
+  bool _startingVoice = false;
+
+  /// A permission prompt can outlive this chat. Release a newly opened
+  /// microphone even if the recorder widget never got a chance to mount.
   Future<void> _record() async {
+    if (_startingVoice || _recording != null) return;
+    _startingVoice = true;
     try {
       final limit = await Sms.instance.startVoice(file: true);
-      if (!mounted) return;
+      if (!mounted) {
+        if (limit != null) Sms.instance.cancelVoice().catchError((_) {});
+        return;
+      }
       if (limit == null) {
         toast(context, micRefusedWords(), tone: GlacierToastTone.danger);
         return;
@@ -2698,6 +2747,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       setState(() => _recording = limit);
     } catch (e) {
       if (mounted) toast(context, voiceProblem(e), tone: GlacierToastTone.danger);
+    } finally {
+      _startingVoice = false;
     }
   }
 
@@ -2822,14 +2873,20 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   /// Sends what is waiting: the files with the words as their caption, else the words, as a reply where one is being
   /// written.
   Future<void> _send() async {
-    if (_sendingFiles || _checkingDraft) return;
+    if (_sendingFiles || _checkingDraft || _savingEdit) return;
     _shortcodes.finishFaces();
     final text = _text.text;
     if (widget.validateDraft case final check?) {
-      if (_checkingDraft) return;
       _checkingDraft = true;
-      final valid = await check();
-      _checkingDraft = false;
+      final bool valid;
+      try {
+        valid = await check();
+      } catch (_) {
+        if (mounted) toast(context, 'Couldn\'t check this update. Try again.', tone: GlacierToastTone.danger);
+        return;
+      } finally {
+        _checkingDraft = false;
+      }
       if (!mounted || text != _text.text) return;
       if (!valid) {
         toast(context, 'This update is out of date. Review the topic again.');
@@ -2884,6 +2941,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         _finishEdit();
         return;
       }
+      _savingEdit = true;
       try {
         if (_helper case final h?) {
           await h.editMessage(widget.chatId, editing.id, text.trim(), entities: entities);
@@ -2899,6 +2957,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
             tone: GlacierToastTone.danger,
           );
         }
+      } finally {
+        _savingEdit = false;
       }
       return;
     }
@@ -3036,8 +3096,15 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       await _submit(() => _n.send(widget.chatId, text));
     } catch (_) {
       if (!mounted) return;
-      if (_text.text.isEmpty) _text.text = text;
-      toast(context, 'Couldn\'t send the message.', tone: GlacierToastTone.danger);
+      // A second draft, edit or reply can start while the network decides.
+      final restore = _text.text.isEmpty && _editing == null && _replying == null && _files.isEmpty;
+      if (restore) _text.text = text;
+      toast(context, 'Couldn\'t send the message.', tone: GlacierToastTone.danger,
+        action: restore ? null : GlacierToastAction(
+          label: 'Copy unsent text',
+          onPress: () => Clipboard.setData(ClipboardData(text: text)),
+        ),
+      );
     }
   }
 

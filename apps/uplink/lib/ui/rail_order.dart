@@ -225,7 +225,9 @@ class RailOrder extends ChangeNotifier {
   /// [key] dropped onto [onto]: a new folder holding both, in [onto]'s place; or, where [onto] is in a folder already,
   /// [key] into that folder after it. Gives back the folder's id.
   String? combine(List<String> present, String key, String onto) {
-    if (key == onto) return null;
+    // A drop can finish after a workspace was signed out or a circle left.
+    // Validate both ends before taking anything out of its current folder.
+    if (key == onto || !present.contains(key) || !present.contains(onto)) return null;
     _adopt(present);
     final there = folderOf(onto);
     if (there != null) {
@@ -234,11 +236,6 @@ class RailOrder extends ChangeNotifier {
     }
     if (_take(key) == null) return null;
     final i = _at(onto);
-    if (i < 0) {
-      _entries.add(key);
-      _save();
-      return null;
-    }
     final f = RailFolder(id: 'f${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}', items: [onto, key]);
     _entries[i] = f;
     _tidy();

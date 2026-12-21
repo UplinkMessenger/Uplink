@@ -327,11 +327,14 @@ class VoiceChangerVoicesScreen extends StatelessWidget {
 /// Over the call while one's voice is changed live in it (lib/voice/live_changer.dart): whose voice, how far behind,
 /// and a way back to one's own; where ElevenLabs refused, why, and that nothing of one's voice is going out.
 class LiveChangerLine extends StatelessWidget {
-  const LiveChangerLine({super.key});
+  const LiveChangerLine({super.key, this.controller});
+
+  /// Defaults to the voice changer following the current space call.
+  final LiveChanger? controller;
 
   @override
   Widget build(BuildContext context) {
-    final live = LiveChanger.instance;
+    final live = controller ?? LiveChanger.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([live, VoiceChanger.instance]),
       builder: (context, _) {

@@ -104,6 +104,17 @@ void main() {
 
   Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 200));
 
+  testWidgets('a disposed watcher no longer asks other devices about the call', (tester) async {
+    final port = _Port(_Hub(), 'desk', 'Desk');
+    final watcher = RemoteCall(port: port, here: _Here());
+    watcher.watch();
+    await tester.pump(const Duration(seconds: 3));
+    expect(port.sent.where((message) => message['t'] == 'rcq'), hasLength(1));
+    watcher.dispose();
+    await tester.pump(const Duration(seconds: 10));
+    expect(port.sent.where((message) => message['t'] == 'rcq'), hasLength(1));
+  });
+
   test('a call on the Mac shows on the phone, with how it stands, and goes when the Mac leaves', () async {
     expect(onPhone.shown, isNull);
     mac.channel = hang;

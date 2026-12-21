@@ -1,32 +1,102 @@
 
+import 'dart:async';
+import 'dart:ui' show PointerDeviceKind, SemanticsAction;
+
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
+import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo, MediaStream;
+import 'package:ghost_messaging/analytics/analytics.dart' show UsagePage;
 import 'package:ghost_messaging/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
+import 'package:ghost_messaging/art/app_icon.dart' show Lucide;
+import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/desktop/mini_window.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/inbox/account_helper.dart';
+import 'package:ghost_messaging/inbox/discord_voice.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
-import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
+import 'package:ghost_messaging/plugins/plugin.dart' show GhostPlugin, PluginAction, SlotFill, Slots;
+import 'package:ghost_messaging/plugins/record_call.dart' show RecordCallPlugin;
+import 'package:ghost_messaging/plugins/registry.dart' show PluginRegistry;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/call_float.dart';
 import 'package:ghost_messaging/ui/call_layouts.dart';
+import 'package:ghost_messaging/ui/call_mini.dart';
 import 'package:ghost_messaging/ui/call_pip.dart';
+import 'package:ghost_messaging/ui/circles/blend_ui.dart';
+import 'package:ghost_messaging/ui/common.dart' show Avatar;
+import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/screen_share.dart' show CallPin;
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/space_designs/call_plugins.dart' show CallPlugins;
 import 'package:ghost_messaging/ui/space_designs/space_design.dart' show SpaceCallPage;
 import 'package:ghost_messaging/ui/tile_grid.dart' show VideoShapes;
 import 'package:ghost_messaging/ui/voice_screen.dart';
-import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/channels.dart' show Voice, VoiceRing;
+import 'package:ghost_messaging/voice/hangout.dart' show HangoutPerson;
+import 'package:ghost_messaging/voice/leveler.dart' show AutoLeveler;
+import 'package:ghost_messaging/voice/roles.dart' show Roster;
 import 'package:ghost_messaging/voice/rtc.dart' show RtcMedia;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
-import 'support/list_harness.dart' show ListPhone;
+import 'support/list_harness.dart' show ListPhone, pumpScreen;
 import 'support/space_call_harness.dart' show SpaceHarness;
 
 /// The call's picture floating over the app (GMFB-64, Kevin, Android 0.12.29: "Streaming or video calling would be nice
 /// if there were a pop out option"),
 /// and the Dart half of Android's picture in picture. Run with --update-goldens, the pictures go to build/popout/.
+
+class _CallTools extends GhostPlugin {
+  @override
+  String get id => 'calltools';
+  @override
+  String get name => 'Call tools';
+  @override
+  String get description => 'Copy the room name and display the participant count.';
+  @override
+  bool get onByDefault => true;
+  @override
+  List<SlotFill> get slots => [
+    Slots.spaceHeader.fill(
+      (place, prefs) => [
+        if (place.inCall)
+          PluginAction(
+            label: 'Copy name',
+            icon: Lucide.copy,
+            run: (host) {
+              host.prefs.set('room', place.spaceName);
+              host.copy(place.spaceName, say: 'Name copied');
+            },
+          ),
+      ],
+    ),
+    Slots.callControls.fill(
+      (place, prefs) => [
+        PluginAction(
+          label: 'Attendance',
+          icon: Lucide.users,
+          run: (host) async {
+            // A plugin can also offer thread actions, but a call host has no
+            // conversation. None of them should navigate or edit a message here.
+            host.open(1);
+            await host.markRead(1);
+            host.move(1, 'later');
+            host.write('draft');
+            await host.deleteThread(1);
+            await host.reload();
+            host.present((_) => Center(child: Text('${host.prefs.get('room')}: ${place.people.length} people')));
+          },
+        ),
+      ],
+    ),
+  ];
+}
 
 class _Stream implements MediaStream {
   _Stream(this.id);
@@ -45,6 +115,9 @@ class _Renderers {
   final live = <int, String>{};
   final overlaps = <String>[];
   final made = <int>[];
+  final disposed = <int>[];
+  Completer<void>? firstCreation;
+  bool unavailable = false;
   final log = <String>[];
 
   void install() {
@@ -54,14 +127,18 @@ class _Renderers {
       log.add('${call.method} $args');
       switch (call.method) {
         case 'createVideoRenderer':
-          made.add(next);
-          return {'textureId': next++};
+          final id = next++;
+          made.add(id);
+          if (id == 1 && firstCreation != null) await firstCreation!.future;
+          if (unavailable) throw PlatformException(code: 'no-renderer');
+          return {'textureId': id};
         case 'videoRendererSetSrcObject':
           final id = args['streamId'] as String;
           final tex = args['textureId'] as int;
           if (id.isNotEmpty && live.entries.any((e) => e.key != tex && e.value == id)) overlaps.add('$id on $tex beside ${live.entries.where((e) => e.value == id).map((e) => e.key)}');
           live[tex] = id;
         case 'videoRendererDispose':
+          disposed.add(args['textureId'] as int);
           live.remove(args['textureId'] as int);
       }
       return null;
@@ -115,6 +192,21 @@ class _NoMedia implements VoiceMedia {
   void setPeerVolume(String id, double volume) {}
   @override
   void setPeerMuted(String id, bool muted) {}
+}
+
+class _NoPort extends Fake implements BuddiesPort {}
+
+class _CallFriends extends Buddies {
+  _CallFriends() : super(_NoPort());
+
+  final requested = <String>[];
+
+  @override
+  Future<Buddy> add(String username, {String? keyPrefix, String? pay}) async {
+    requested.add(username);
+    if (requested.length == 1) throw StateError('Directory unavailable');
+    return Buddy(username: username, id: 'c', key: '', state: 'asked');
+  }
 }
 
 class _Computer implements SmsCalls {
@@ -690,5 +782,668 @@ void main() {
       expect(renderers.overlaps, isEmpty);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('the call behind the floating picture', () {
+    testWidgets('a pinned camera takes the wide pane from the screen share, then returns it', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final s = _call(film, people: const {'a', 'b'}, screens: const {'b'}, mine: true);
+      addTearDown(CallPin.clear);
+      expect(CallVideos.any(s), isTrue);
+      await pumpScreen(tester, h.sheet, CallVideos(session: s), AppState(), size: SpaceHarness.computer);
+      Finder stream(String id) => find.byWidgetPredicate((w) => w is StreamView && w.stream.id == 's-$id');
+      double height(String id) => tester.getSize(stream(id)).height;
+      expect(height('b'), greaterThan(height('a')));
+      expect(tester.widget<StreamView>(stream('me')).mirror, isTrue);
+      expect(tester.widget<StreamView>(stream('b')).contain, isTrue);
+      for (final pinned in [true, false]) {
+        await tester.tap(stream('a'));
+        await _settle(tester);
+        await tester.tap(find.text(pinned ? 'Pin' : 'Unpin'));
+        await _settle(tester);
+        expect(CallPin.inCall(s), pinned ? 'a' : isNull);
+        expect(height('a') > height('b'), pinned);
+        expect(find.byType(StreamView), findsNWidgets(3));
+      }
+      _gone('b');
+      await _settle(tester);
+      expect(height('a'), height('me'));
+      _gone('a');
+      Voice.instance.media!.localVideo.value = null;
+      await _settle(tester);
+      expect(CallVideos.any(s), isFalse);
+      expect(find.byType(StreamView), findsNothing);
+      expect(renderers.live, isEmpty);
+    });
+
+    testWidgets('a claimed view replaces a stream and releases the old renderer', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final camera = ValueNotifier(_Stream('front'));
+      addTearDown(camera.dispose);
+      await pumpScreen(
+        tester,
+        h.sheet,
+        ValueListenableBuilder<_Stream>(
+          valueListenable: camera,
+          builder: (_, stream, _) => StreamView(stream: stream, claim: true),
+        ),
+        AppState(),
+      );
+      final first = renderers.live.keys.single;
+      expect(renderers.live[first], 'front');
+      camera.value = _Stream('front');
+      await _settle(tester);
+      expect(renderers.live, {first: 'front'});
+      camera.value = _Stream('rear');
+      await _settle(tester);
+      expect(renderers.live.keys, isNot(contains(first)));
+      expect(renderers.live.values, ['rear']);
+      expect(renderers.overlaps, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await _settle(tester);
+      expect(renderers.live, isEmpty);
+    });
+
+    testWidgets('the person menu manages a raised hand, copies their handle and retries a failed request', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final room = h.room();
+      addTearDown(room.close);
+      final v = Voice.instance;
+      v.putHangout(room);
+      addTearDown(v.clearHangouts);
+      final friends = _CallFriends();
+      final previous = Buddies.instance;
+      Buddies.instance = friends;
+      addTearDown(() => Buddies.instance = previous);
+      final s = _call(room.channel, people: const {'c'}, video: const {});
+      addTearDown(() => v.putLook(room.channel.room, const []));
+      s.members['c'] = const VoiceMember('c', name: 'Riley', guest: true, username: 'riley', hand: true);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+        return null;
+      });
+      await room.setStage(true);
+      expect(room.listens('c'), isTrue);
+      await pumpScreen(tester, h.sheet, CallPanel(session: s), AppState(), size: const Size(810, 1080));
+      await tester.longPress(find.textContaining('guest', findRichText: true).first);
+      await _settle(tester);
+      Future<void> press(String label) async {
+        final action = find.text(label);
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        await _settle(tester);
+      }
+
+      await press('Bring up to speak (hand raised)');
+      expect(room.listens('c'), isFalse);
+      await press('Copy name');
+      expect(copied, '@riley');
+      await press('Add @riley as a friend');
+      expect(find.textContaining('Directory unavailable'), findsOneWidget);
+      await press('Add @riley as a friend');
+      expect(friends.requested, ['riley', 'riley']);
+      expect(find.text('Asked @riley'), findsOneWidget);
+      await press('Whisper');
+      expect(find.text('Copy name'), findsNothing);
+      expect(s.whispers.target, isNull, reason: 'There is no private route to this guest.');
+    });
+
+    testWidgets('mute and deafen only control the local participant, remote volume has accessible 10% steps', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final room = h.room();
+      addTearDown(room.close);
+      final v = Voice.instance;
+      v.putHangout(room);
+      addTearDown(v.clearHangouts);
+      final s = _call(room.channel, video: const {});
+      addTearDown(() => v.putLook(room.channel.room, const []));
+      v.setSilenced('a', true);
+      addTearDown(() => v.setSilenced('a', false));
+      addTearDown(() => v.setVolume('a', 1));
+      final leveler = AutoLeveler.instance;
+      final original = leveler.isOn;
+      leveler.isOn = () => true;
+      leveler.attachForTest(h.levels);
+      addTearDown(() {
+        leveler.attachForTest(null);
+        leveler.isOn = original;
+      });
+      await pumpScreen(tester, h.sheet, CallPanel(session: s), AppState(), size: const Size(810, 960));
+      await tester.tap(find.text('You', findRichText: true).first);
+      await _settle(tester);
+      expect(find.text('Your role'), findsOneWidget);
+      await _press(tester, 'Mute');
+      expect(s.muted, isTrue);
+      await _press(tester, 'Deafen');
+      expect(s.deafened, isTrue);
+      await tester.tapAt(const Offset(3, 3));
+      await _settle(tester);
+      await tester.tap(find.textContaining('muted for you', findRichText: true).first, buttons: kSecondaryButton);
+      await _settle(tester);
+      expect(find.textContaining('Auto leveler:'), findsOneWidget);
+      final slider = find.byType(VolumeSlider);
+      Future<void> adjust(SemanticsAction action) async {
+        final node = tester.getSemantics(slider);
+        node.owner!.performAction(node.id, action);
+        await _settle(tester);
+      }
+
+      await adjust(SemanticsAction.decrease);
+      expect(v.volumeOf('a'), closeTo(.9, .001));
+      await adjust(SemanticsAction.increase);
+      expect(v.volumeOf('a'), 1);
+      final track = find.descendant(of: slider, matching: find.byType(MouseRegion));
+      Focus.of(tester.element(track.first)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await _settle(tester);
+      expect(v.volumeOf('a'), closeTo(1.1, .001));
+      expect(s.deafened, isTrue);
+    });
+  });
+
+  group('video renderer lifecycle', () {
+    testWidgets('a replacement stream takes over even if the old texture is still being allocated', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final creating = renderers.firstCreation = Completer<void>();
+      final camera = ValueNotifier(_Stream('old'));
+      addTearDown(camera.dispose);
+      await pumpScreen(
+        tester,
+        h.sheet,
+        ValueListenableBuilder<_Stream>(
+          valueListenable: camera,
+          builder: (_, stream, _) => StreamView(stream: stream),
+        ),
+        AppState(),
+      );
+      expect(renderers.made, [1]);
+      camera.value = _Stream('replacement');
+      await _settle(tester);
+      creating.complete();
+      await _settle(tester);
+      expect(renderers.live.values, ['replacement']);
+      expect(renderers.disposed, [1]);
+      expect(StreamClaims.heldOf('old'), 0);
+      expect(renderers.overlaps, isEmpty);
+    });
+
+    testWidgets('leaving before texture allocation completes returns the native texture once', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final creating = renderers.firstCreation = Completer<void>();
+      await pumpScreen(tester, h.sheet, StreamView(stream: _Stream('closing'), claim: true), AppState());
+      expect(renderers.made, [1]);
+      await tester.pumpWidget(const SizedBox());
+      creating.complete();
+      await _settle(tester);
+      expect(renderers.live, isEmpty);
+      expect(renderers.disposed, [1]);
+      expect(StreamClaims.heldOf('closing'), 0);
+    });
+
+    testWidgets('a view can take and release an exclusive claim on the same stream', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final stream = _Stream('shared');
+      final claim = ValueNotifier(false);
+      addTearDown(claim.dispose);
+      await pumpScreen(
+        tester,
+        h.sheet,
+        ValueListenableBuilder<bool>(
+          valueListenable: claim,
+          builder: (_, exclusive, _) => StreamView(stream: stream, claim: exclusive),
+        ),
+        AppState(),
+      );
+      claim.value = true;
+      await _settle(tester);
+      expect(StreamClaims.takerOf(stream.id), isNotNull);
+      expect(renderers.drawing(stream.id), 1);
+      claim.value = false;
+      await _settle(tester);
+      expect(StreamClaims.takerOf(stream.id), isNull);
+      expect(renderers.drawing(stream.id), 1);
+      expect(renderers.overlaps, isEmpty);
+    });
+
+    testWidgets('renderer initialization failure displays no video and releases the claim on exit', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      renderers.unavailable = true;
+      await pumpScreen(tester, h.sheet, StreamView(stream: _Stream('missing'), claim: true), AppState());
+      expect(find.byType(Texture), findsNothing);
+      expect(renderers.live, isEmpty);
+      expect(StreamClaims.heldOf('missing'), 0);
+      await tester.pumpWidget(const SizedBox());
+      expect(StreamClaims.takerOf('missing'), isNull);
+    });
+  });
+
+  group('call surfaces', () {
+    test('a portrait call picture respects the maximum height in a short window', () {
+      final size = CallFloatLayer.sizeFor(window: const Size(900, 400), shape: .5, large: true, computer: true);
+      expect(size, const Size(80, 160));
+    });
+
+    testWidgets('a beveled picture exposes mute, resize, device choices and leave while floating', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final sheet = TokenSheet.kept([...h.sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]);
+      final original = Sms.calls;
+      Sms.calls = _Computer();
+      addTearDown(() => Sms.calls = original);
+      RtcMedia.enumerate = () async => [MediaDeviceInfo(kind: 'audioinput', deviceId: 'desk', label: 'Desk microphone')];
+      addTearDown(() => RtcMedia.enumerate = null);
+      final app = AppState();
+      final s = _call(film);
+      var opened = false;
+      await pumpScreen(
+        tester,
+        sheet,
+        CallFloatLayer(onOpen: () => opened = true),
+        app,
+        size: SpaceHarness.computer,
+        platform: 'desktop',
+      );
+      expect(_tile, findsOneWidget);
+      expect(CallFloat.instance.onCallPage, isFalse);
+      expect(CallFloat.instance.picture.toString(), 'CallPicture(camera:a)');
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(_tile));
+      await _settle(tester);
+      final small = tester.getSize(_tile);
+      await _press(tester, FloatWords.larger);
+      expect(tester.getSize(_tile).width, greaterThan(small.width));
+      await _press(tester, 'Mute');
+      expect(s.muted, isTrue);
+      await tester.tap(find.bySemanticsLabel('Unmute').last, buttons: kSecondaryButton);
+      await _settle(tester);
+      expect(find.text('Desk microphone'), findsOneWidget);
+      await tester.tap(find.text('Desk microphone'));
+      await _settle(tester);
+      await mouse.moveTo(Offset.zero);
+      await mouse.removePointer();
+      await _press(tester, FloatWords.back);
+      expect(opened, isTrue);
+      await _press(tester, FloatWords.leave);
+      expect(Voice.instance.session, isNull);
+      expect(_tile, findsNothing);
+    });
+
+    testWidgets('the bar brings the closed picture back and can end the call', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final s = _call(film);
+      await pumpScreen(
+        tester,
+        h.sheet,
+        Stack(
+          children: [
+            CallFloatLayer(onOpen: () {}),
+            Align(
+              alignment: Alignment.topCenter,
+              child: CallBanner(onOpen: () {}),
+            ),
+          ],
+        ),
+        AppState(),
+        size: SpaceHarness.computer,
+      );
+      CallFloat.instance.close();
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('call-banner-pop-out')));
+      await _settle(tester);
+      expect(_tile, findsOneWidget);
+      expect(Voice.instance.session, s);
+      CallFloat.instance.close();
+      await _settle(tester);
+      await _press(tester, FloatWords.leave);
+      expect(Voice.instance.session, isNull);
+      expect(_tile, findsNothing);
+    });
+
+    testWidgets('standalone pop out returns to the list and reports when the platform rejects a mini window', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final s = _call(film);
+      CallMini.offeredForTest = true;
+      addTearDown(() => CallMini.offeredForTest = null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/window'), (call) async => false);
+      await pumpScreen(
+        tester,
+        h.sheet,
+        Center(
+          child: Builder(
+            builder: (context) => VoiceRow(
+              channel: film,
+              onPress: () {
+                Navigator.of(context).push(
+                  PageRouteBuilder<void>(
+                    pageBuilder: (_, _, _) => CallPageMark(
+                      child: Center(child: CallDock(session: s)),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        AppState(),
+        size: SpaceHarness.computer,
+      );
+      expect(find.textContaining("You're in"), findsOneWidget);
+      await tester.tap(find.text(film.name));
+      await _settle(tester);
+      expect(CallFloat.instance.onCallPage, isTrue);
+      await _press(tester, MiniWords.enter);
+      expect(find.text(MiniWords.cant), findsOneWidget);
+      await _press(tester, FloatWords.popOut);
+      expect(find.byType(VoiceRow), findsOneWidget);
+      expect(CallFloat.instance.onCallPage, isFalse);
+      expect(Voice.instance.session, s);
+    });
+
+    testWidgets('the device pill and participant sheet both change cameras without leaving the call', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final app = AppState();
+      final v = Voice.instance;
+      v.testApp = app;
+      addTearDown(() => v.testApp = null);
+      RtcMedia.platformForTest = 'macos';
+      RtcMedia.enumerate = () async => [
+        MediaDeviceInfo(kind: 'videoinput', deviceId: 'desk', label: 'Desk camera'),
+        MediaDeviceInfo(kind: 'videoinput', deviceId: 'studio', label: 'Studio camera'),
+      ];
+      addTearDown(() {
+        RtcMedia.platformForTest = null;
+        RtcMedia.enumerate = null;
+      });
+      final s = _call(film, video: const {});
+      await pumpScreen(
+        tester,
+        h.sheet,
+        Column(
+          children: [
+            CallPanel(session: s),
+            CallDock(session: s),
+          ],
+        ),
+        app,
+        size: SpaceHarness.computer,
+      );
+      await _press(tester, 'Choose a camera');
+      await tester.tap(find.text('Desk camera'));
+      await _settle(tester);
+      expect(v.settings.camera, 'desk');
+      await _press(tester, 'Turn video on');
+      await tester.tap(find.text('You', findRichText: true).first);
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('sheet-camera')));
+      await _settle(tester);
+      await tester.tap(find.text('Studio camera'));
+      await _settle(tester);
+      expect(v.settings.camera, 'studio');
+      expect(v.settings.cameraName, 'Studio camera');
+      expect(s.video, isTrue);
+      await _press(tester, 'Choose a camera');
+      await tester.tap(find.text('Voice settings…'));
+      await _settle(tester);
+      expect(find.text('Voice settings…'), findsNothing);
+      expect(v.session, s);
+    });
+  });
+
+  group('call navigation and accessibility', () {
+    final v = Voice.instance;
+    tearDown(() {
+      v.ringing = null;
+      v.clearHangouts();
+      v.viewing = null;
+      v.own = [];
+    });
+    for (final voice in [false, true]) {
+      testWidgets('the shell opens a new ${voice ? 'voice' : 'text'} space after saving', (tester) async {
+        _sheet = (await SpaceHarness.load(tester)).sheet;
+        await _pump(tester, size: const Size(660, 1120));
+        AppShellState.live!.show(const NewChannelScreen(), showing: 'new');
+        await _settle(tester);
+        expect(tester.widget<NewChannelScreen>(find.byType(NewChannelScreen)).usagePage, 'new/space');
+        await tester.enterText(find.descendant(of: find.byType(NewChannelScreen), matching: find.byType(EditableText)), 'Trip');
+        if (!voice) await tester.tap(find.text('Text'));
+        await _settle(tester);
+        final save = find.byKey(const ValueKey('new-space-make'));
+        await tester.ensureVisible(save);
+        await _settle(tester);
+        await tester.tap(save);
+        await _settle(tester);
+        expect(v.own.single.name, 'Trip');
+        expect(v.own.single.hasVoice, voice);
+        expect(find.byType(VoiceScreen), findsOneWidget);
+        expect(v.viewing, voice ? isNull : v.own.single);
+      });
+    }
+
+    for (final shell in [false, true]) {
+      testWidgets('answering a call already connected opens it ${shell ? 'in the shell' : 'from a standalone page'}', (tester) async {
+        _sheet = (await SpaceHarness.load(tester)).sheet;
+        final session = _call(film, video: const {});
+        v.ringing = VoiceRing(film, 'Maya', DateTime.now(), call: 'abc');
+        if (shell) {
+          await _pump(tester);
+        } else {
+          await pumpScreen(tester, _sheet, const RingCard(), AppState());
+        }
+        await tester.tap(find.byKey(const ValueKey('ring-answer')));
+        await _settle(tester);
+        expect(v.session, session);
+        expect(find.byType(VoiceScreen), findsOneWidget);
+      });
+    }
+
+    testWidgets('focus keeps floating controls available when the tap reveal times out', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      _call(film);
+      await pumpScreen(tester, h.sheet, Stack(children: [CallFloatLayer(onOpen: () {})]), AppState());
+      await _buttons(tester);
+      final controls = find.descendant(of: _tile, matching: find.byType(GlacierFocusRing));
+      final button = Focus.of(tester.element(controls.first));
+      button.requestFocus();
+      await tester.pump();
+      expect(button.hasFocus, isTrue);
+      await tester.pump(const Duration(seconds: 6));
+      await _settle(tester);
+      final opacity = find.descendant(of: _tile, matching: find.byType(AnimatedOpacity));
+      expect(tester.widget<AnimatedOpacity>(opacity.first).opacity, 1);
+      button.unfocus();
+      await _settle(tester);
+      expect(tester.widget<AnimatedOpacity>(opacity.first).opacity, 0);
+    });
+
+    testWidgets('a Discord participant shows the avatar from the connected account', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final c = discordCallChannel(guild: '100', channel: '300', name: 'Hall');
+      final account = AccountHelper(discordService, link: () async => null);
+      final route = DiscordVoiceRoute(link: account, channel: c, guild: '100', channelId: '300', myUserId: '9');
+      v.session = VoiceSession(channel: c, route: route, media: _NoMedia(), name: 'Me');
+      await pumpScreen(
+        tester,
+        h.sheet,
+        Center(
+          child: Builder(builder: (context) => callFace(context, c, 'discord:11', name: 'Maya', size: 34)),
+        ),
+        AppState(),
+      );
+      final avatar = tester.widget<Avatar>(find.byType(Avatar));
+      expect(avatar.people.single.name, 'Maya');
+      expect(avatar.people.single.address, 'discord:11');
+      expect(avatar.presence, isFalse);
+      expect(avatar.size, 34);
+    });
+
+    testWidgets('a regular member sees a moderator mute without permission to reverse it', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final room = h.room();
+      addTearDown(room.close);
+      final other = h.room();
+      addTearDown(other.close);
+      room.roster = Roster.first(other.channel.owner).next(muted: {'a'});
+      v.putHangout(room);
+      final s = _call(room.channel, video: const {});
+      addTearDown(() => v.putLook(room.channel.room, const []));
+      await pumpScreen(tester, h.sheet, CallPanel(session: s), AppState(), size: const Size(790, 1120));
+      await tester.tap(find.textContaining('Maya Chen', findRichText: true).first);
+      await _settle(tester);
+      final page = find.byWidgetPredicate((w) => w is UsagePage && (w as UsagePage).usagePage == 'drawer/call-person');
+      expect(page, findsOneWidget);
+      await tester.tap(find.text('Maya Chen').last);
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('muted-for-everyone')), findsOneWidget);
+      expect(room.canMuteForAll('a'), isFalse);
+    });
+
+    testWidgets('the call device menu can open voice settings in the shell', (tester) async {
+      _sheet = (await SpaceHarness.load(tester)).sheet;
+      await _pump(tester);
+      _call(film, video: const {});
+      final shell = AppShellState.live!;
+      shell.go('voice');
+      await _settle(tester);
+      await _press(tester, 'Choose a camera');
+      await tester.tap(find.text('Voice settings…'));
+      await _settle(tester);
+      expect(shell.settingsOpen, isTrue);
+      expect(v.session!.channel, film);
+    });
+  });
+
+  group('chat alongside the call', () {
+    final v = Voice.instance;
+    for (final open in [false, true]) {
+      testWidgets('a ${open ? 'floor' : 'regular'} call shows the shared screen above its chat', (tester) async {
+        final h = await SpaceHarness.load(tester);
+        final room = h.room();
+        if (open) room.channel = room.channel.copyWith(kind: SpaceKind.open);
+        final c = room.channel;
+        addTearDown(room.close);
+        v.putHangout(room);
+        addTearDown(v.clearHangouts);
+        final session = _call(c, screens: const {'a'});
+        addTearDown(() => v.putLook(c.room, const []));
+        await pumpScreen(tester, h.sheet, HangoutStage(channel: c), AppState(), size: const Size(980, 1190));
+        expect(find.byType(HangoutChat), findsOneWidget);
+        expect(find.byType(CallVideos), findsOneWidget);
+        expect(find.byType(CallDock), open ? findsOneWidget : findsNothing);
+        expect(tester.getBottomLeft(find.byType(CallVideos)).dy, lessThan(tester.getTopLeft(find.byType(HangoutChat)).dy));
+        _gone('a');
+        await _settle(tester);
+        expect(find.byType(CallVideos), findsNothing);
+        expect(find.byType(HangoutChat), findsOneWidget);
+        expect(v.session, session);
+        await _press(tester, 'Space settings');
+        expect(find.byType(RolesScreen), findsOneWidget);
+      });
+    }
+
+    testWidgets('a live call in a shared space labels callers with their home circles', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final cs = Circles.instance;
+      cs.signerOverride = KeysSigner(NetKeys.generate());
+      addTearDown(() async {
+        cs.signerOverride = null;
+        await cs.clear();
+        BlendKeys.app.clear();
+      });
+      late Circle host, guest;
+      final space = CircleSpace.make('Movie night');
+      await tester.runAsync(() async {
+        // Start with an empty queue so signing and blend synchronization run in the same zone.
+        await cs.clear();
+        host = (await cs.make(name: 'Owls', spaces: [space]))!;
+        guest = (await cs.make(name: 'Comets'))!;
+        expect(await cs.blends.enable(host, space.seed), isTrue);
+        expect(await cs.blends.bringIn(cs.bySeed(host.seed)!, space.seed, guest), isTrue);
+      });
+      host = cs.bySeed(host.seed)!;
+      guest = cs.bySeed(guest.seed)!;
+      final c = host.channelOf(host.space(space.seed)!);
+      cs.blends.speakFrom(host, space.seed);
+      final room = h.room()
+        ..channel = c
+        ..blendTag = () => cs.blends.tagFor(c);
+      addTearDown(room.close);
+      v.putHangout(room);
+      addTearDown(v.clearHangouts);
+      final guestTag = cs.blends.tagFor(guest.channelOf(guest.space(space.seed)!))!;
+      room.blendTags['a'] = guestTag;
+      room.present['a'] = const HangoutPerson('a', name: 'Maya', inVoice: true);
+      final s = _call(c, video: const {});
+      addTearDown(() => v.putLook(c.room, const []));
+      await pumpScreen(tester, h.sheet, CallPanel(session: s), AppState(), size: const Size(810, 1010));
+      expect(find.text('Owls'), findsOneWidget);
+      expect(find.text('Comets'), findsOneWidget);
+      expect(blendHereByCircle(room), {blendHostId: 1, guestTag.id: 1});
+      await pumpScreen(tester, h.sheet, HangoutStage(channel: c), AppState(), size: const Size(810, 1010));
+      expect(find.bySemanticsLabel('Space settings'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('space-members')));
+      await _settle(tester);
+      expect(find.byType(BlendCircleHeading), findsWidgets);
+      expect(find.text('Comets'), findsWidgets);
+    });
+  });
+
+  testWidgets('call plugins get the active space and people without access to chat actions', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final phone = ListPhone(const [])..install();
+    final oldRegistry = PluginRegistry.instance;
+    final app = AppState();
+    final voice = Voice.instance;
+    final previous = voice.app;
+    PluginRegistry.instance = PluginRegistry([_CallTools()]);
+    voice.testApp = app;
+    addTearDown(() {
+      PluginRegistry.instance = oldRegistry;
+      voice.testApp = previous;
+    });
+    final key = GlobalKey();
+    await pumpScreen(tester, h.sheet, Center(key: key, child: const Text('In a call')), app);
+    expect(CallPlugins.header(film), isEmpty);
+    expect(CallPlugins.extras(), isEmpty);
+    _call(film, video: const {});
+    expect(CallPlugins.recordingEnabled(film), const RecordCallPlugin().onByDefault);
+    expect(CallPlugins.header(VoiceChannel.make('Elsewhere')), isEmpty);
+    final copy = CallPlugins.header(film).single;
+    expect(copy.label, 'Copy name');
+    copy.run(key.currentContext!);
+    await _settle(tester);
+    expect(phone.copied, ['Film night']);
+    expect(find.text('Name copied'), findsOneWidget);
+    final attendance = CallPlugins.extras().single;
+    expect(attendance.label, 'Attendance');
+    attendance.run(key.currentContext!);
+    await _settle(tester);
+    expect(find.text('Film night: 2 people'), findsOneWidget);
+    expect(find.byType(EditableText), findsNothing);
+    await tester.pump(const Duration(seconds: 7));
+  });
+
+  testWidgets('the waiting room drops its invitation and then its subtitle in a shallow pane', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final call = h.call(people: 0, withChat: false);
+    for (final height in [80.0, 36.0, 12.0]) {
+      await pumpScreen(
+        tester,
+        h.sheet,
+        Center(
+          child: SizedBox(
+            width: 550,
+            height: height,
+            child: CallPeople(call: call, layout: CallLayout.grid, padding: EdgeInsets.zero),
+          ),
+        ),
+        AppState(),
+      );
+      expect(find.byKey(const ValueKey('call-alone')), findsOneWidget);
+      expect(find.textContaining('Invite people, and'), height >= 80 ? findsOneWidget : findsNothing);
+      expect(find.byKey(const ValueKey('call-waiting')), height >= 36 ? findsOneWidget : findsNothing);
+      expect(tester.takeException(), isNull);
+    }
   });
 }

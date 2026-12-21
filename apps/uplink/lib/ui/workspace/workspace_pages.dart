@@ -1587,7 +1587,8 @@ class WorkspaceButton extends StatelessWidget {
             style: pageText(t, small ? t.fontSize('xs') : t.fontSize('sm'), weight: 'semibold', color: onPressed == null && !filled ? t.color('app-ink-3') : ink),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               if (leading != null) ...[leading!, SizedBox(width: t.space(2))],
-              child,
+              // Some directory rows already provide their own flex constraints.
+              child is Flexible ? child : Flexible(child: child),
             ]),
           ),
         ),

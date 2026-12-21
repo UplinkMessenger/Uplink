@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
+import 'package:ghost_messaging/inbox/discord_voice.dart' show discordCallChannel;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
@@ -112,6 +113,44 @@ void main() {
     }
     semantics.dispose();
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the local participant can start video on a phone and flip it from their own controls', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    RtcMedia.platformForTest = 'android';
+    addTearDown(() => RtcMedia.platformForTest = null);
+    final media = _PhoneMedia();
+    final session = VoiceSession(channel: VoiceChannel.ofGroup('film', 'Film'), route: _NoRoute(), media: media, name: 'Me');
+    await h.shoot(tester, Column(children: [CallPanel(session: session), CallDock(session: session)]), 'camera-sheet');
+    await tester.tap(find.bySemanticsLabel('Turn video on'));
+    await tester.pump();
+    expect(session.video, isTrue);
+    await tester.tap(find.text('You', findRichText: true).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sheet-flip')));
+    await tester.pump();
+    expect(media.flips, 1);
+    expect(session.backCamera, isTrue);
+  });
+
+  testWidgets('a Discord room that blocks video and locks mute explains both controls', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    final c = discordCallChannel(guild: '1', channel: '2', name: 'Stage');
+    final session = VoiceSession(channel: c, route: _NoRoute(), media: _NoMedia(), name: 'Me')
+      ..videoLocked = true
+      ..locked = true
+      ..muted = true;
+    await h.shoot(tester, Center(child: CallDock(session: session)), 'locked-stage');
+    await tester.tap(find.bySemanticsLabel('Video unavailable'));
+    await tester.pumpAndSettle();
+    expect(find.text('Video is unavailable in this Discord channel.'), findsOneWidget);
+    expect(session.video, isFalse);
+    await tester.tap(find.bySemanticsLabel('Unmute'));
+    await tester.pumpAndSettle();
+    expect(find.text("You can't unmute in this space."), findsOneWidget);
+    expect(session.muted, isTrue);
   });
 
   testWidgets('the dock has Flip camera only while there is a camera to flip', (tester) async {

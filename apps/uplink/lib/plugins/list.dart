@@ -18,6 +18,7 @@ import 'codes.dart' show signInCode;
 import 'pack/format.dart' show packMayHoldCode;
 import 'plugin.dart';
 import 'registry.dart';
+import 'spam.dart' show SpamPlugin;
 import 'tag_store.dart';
 import 'ui.dart';
 
@@ -192,7 +193,10 @@ class ListPlugins {
   /// Sorts [all] into sections, and [chats] (Signal's and Telegram's, each its key, what it says of itself, whether it
   /// is unread) with them. Worked out again only when the list, the chats, some conversation's
   /// tags or a plugin's choices have changed.
-  Sorted sort(List<Conversation>? all, {List<({String key, MessageFacts facts})> chats = const []}) {
+  Sorted sort(List<Conversation>? all, {
+    List<({String key, MessageFacts facts})> chats = const [],
+    Map<String, bool> networkSpam = const {},
+  }) {
     final store = _store;
     if (store == null || all == null) {
       _chatAt = const {};
@@ -201,7 +205,7 @@ class ListPlugins {
     final sections = registry.sections(store);
     final chatsSeen = Object.hashAll([
       for (final s in sections) if (s.section.filter) shown(s),
-      for (final c in chats) Object.hash(c.key, c.facts.text, c.facts.unread, c.facts.contact, c.facts.outgoing)
+      for (final c in chats) Object.hash(c.key, c.facts.text, c.facts.unread, c.facts.contact, c.facts.outgoing, networkSpam[c.key])
     ]);
     if (identical(all, _sortedOf) && _sortedTags == tags.version && _sortedStamp == store.stamp && _sortedChats == chatsSeen && _sortedCodes == _codeVersion) return _sorted;
     _sortedOf = all;
@@ -246,6 +250,7 @@ class ListPlugins {
     var others = all.where((c) => !c.archived && at[c.id] == null).length;
     // The other networks' chats, by what their newest message says, as a text is by its.
     final chatAt = <String, PluginSection?>{};
+    final spam = networkSpam.isEmpty ? null : sections.where((s) => s.id == SpamPlugin.section).firstOrNull;
     // What a chat was tagged holds while its words and the plugins' choices do.
     final switches = registry.switches(store);
     _chatFacts.clear();
@@ -255,7 +260,17 @@ class ListPlugins {
       final had = _chatTags[c.key];
       final tagged = had != null && had.$1 == seen ? had.$2 : registry.classify(c.facts, store);
       _chatTags[c.key] = (seen, tagged);
-      final s = registry.sectionOf(c.facts, tagged, store, among: sections);
+      // Provider warnings and a user's Not spam choice affect the filter,
+      // its unread count and navigation together, even without any SMS.
+      var s = registry.sectionOf(c.facts, tagged, store, among: sections);
+      final flagged = networkSpam[c.key];
+      if (spam != null && flagged != null) {
+        if (flagged) {
+          s = spam;
+        } else if (s?.id == spam.id) {
+          s = null;
+        }
+      }
       chatAt[c.key] = s;
       if (s == null) {
         others++;

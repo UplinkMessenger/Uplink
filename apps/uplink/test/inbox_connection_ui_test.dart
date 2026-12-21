@@ -136,6 +136,33 @@ void main() {
     await settle(tester);
   }
 
+  for (final teams in [true, false]) {
+    testWidgets(
+      'an approved ${teams ? 'Teams' : 'Google Chat'} sign-in returns to Settings without cancelling',
+      (tester) async {
+        final _Office network = teams ? _Teams() : _Google();
+        await show(
+          tester,
+          network,
+          const Center(child: Text('Account settings')),
+        );
+        openInboxSignIn(tester.element(find.text('Account settings')), network);
+        await settle(tester);
+        await press(
+          tester,
+          teams ? 'Sign in with Microsoft' : 'Sign in with Google',
+        );
+        expect(network.state, InboxState.signingIn);
+        network.setState(InboxState.ready);
+        await settle(tester);
+        expect(find.text('Account settings'), findsOneWidget);
+        expect(network.cancellations, 0);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
+  }
+
   testWidgets(
     'Teams replaces the old code, copies the current one and cancels a pending sign-in on close',
     (tester) async {

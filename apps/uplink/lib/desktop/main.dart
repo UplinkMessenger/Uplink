@@ -100,6 +100,17 @@ import '../voice/space_history.dart';
 /// and looks at once.
 Duration? deskResizeSettle = const Duration(milliseconds: 120);
 
+/// The profile and window are ready when the desktop services start. Their
+/// return value starts the optional work deferred until after the first frame.
+typedef DesktopLaunch = ({
+  DesktopApp desktop,
+  bool alone,
+  DeskOwnCalls? own,
+  Directory ownDir,
+  ValueNotifier<SplashStep> step,
+  double inset,
+});
+
 /// Uplink on a computer (docs/desktop.md). The phone's screens,
 /// with the link to the phone where the phone has Android: paired by a QR code, sealed between the two, over the
 /// local network first and a relay when that fails.
@@ -111,16 +122,30 @@ Duration? deskResizeSettle = const Duration(milliseconds: 120);
 /// [peers], [folder] and [bonjour] are the same three, for a test that starts the app itself
 /// (integration_test/desk_live_test.dart). The app looks for a newer version of itself (updates.dart) unless
 /// `GHOST_DESK_UPDATES=off` or [updates] is false, as it is for a test.
-Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool updates = true}) async {
+/// [startServices] can supply offline services while testing real profile loading
+/// and the handoff from the splash to the main window.
+Future<void> desktopMain({
+  List<Peer>? peers,
+  String? folder,
+  bool? bonjour,
+  bool updates = true,
+  Future<VoidCallback> Function(DesktopLaunch) startServices = _startServices,
+}) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
-    await _startDesktop(peers: peers, folder: folder, bonjour: bonjour, updates: updates);
+    await _startDesktop(peers: peers, folder: folder, bonjour: bonjour, updates: updates, startServices: startServices);
   } on KeychainUnavailable {
     runApp(StoreUnreadableNotice(device: PlatformInfo.isMacOS ? 'Mac' : 'computer', keychain: true));
   }
 }
 
-Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, required bool updates}) async {
+Future<void> _startDesktop({
+  List<Peer>? peers,
+  String? folder,
+  bool? bonjour,
+  required bool updates,
+  required Future<VoidCallback> Function(DesktopLaunch) startServices,
+}) async {
   // A right click remembered, so the menu it asks for opens beside the pointer (GMFB-140).
   RightClick.watch();
   // Every connection the app makes asks the tunnel first (lib/net/tunnel/tunnel.dart): through Tor or another relay
@@ -243,6 +268,29 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
     await checkAtLaunch(macUpdates, step);
   }
   step.value = (words: 'Starting Uplink', progress: null);
+  final desktop = DesktopApp(review: alone ? review : null, sheet: sheet, state: state, link: link, calls: calls, store: store, envPeers: envPeers, updates: macUpdates, accents: accents);
+  final afterLaunch = await startServices((desktop: desktop, alone: alone, own: own, ownDir: ownDir, step: step, inset: inset));
+  // Loaded: the window its own size again, and the app in it; on its own with no username yet, the small window for
+  // signing up or in (lib/desktop/window_size.dart).
+  // As soon as it is loaded, however little of the logo's film has played, but for the Mac's scene, which is seen for a
+  // moment and always clears off the app in full (LaunchHandoff).
+  final welcome = alone && state.choice('me_username', '').isEmpty;
+  DeskWindow.orbitWelcome.value = DeskWindow.supportsOrbit && welcome;
+  final expand = !welcome && inset > 0 && state.motion != 'off' && await DeskWindow.expandSplash();
+  if (!expand) await leaveSplashWindow(compact: welcome);
+  usernamePromptLive = true;
+  // The title strip bare from the first frame where the app opens on signing up, or on linking a phone again (DeskHome
+  // says so for itself after each frame).
+  DeskTitleBar.setup.value = alone ? welcome : link.phone == null;
+  runApp(expand ? LaunchHandoff(splash: splash, app: desktop, onRevealed: leaveSplashWindow) : desktop);
+  Analytics.instance.measureFirstFrame();
+  WidgetsBinding.instance.addPostFrameCallback((_) => afterLaunch());
+}
+
+Future<VoidCallback> _startServices(DesktopLaunch launch) async {
+  final (:desktop, :alone, :own, :ownDir, :step, :inset) = launch;
+  final store = desktop.store, calls = desktop.calls, state = desktop.state, link = desktop.link;
+  final macUpdates = desktop.updates;
   // Google Messages on this computer (gm_web.dart): its helper started where this copy carries it, and what changes
   // there told to the screens as the phone's changes are.
   GmWeb.instance.changed.stream.listen(Sms.instance.changes.add);
@@ -287,7 +335,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
       // Until the phone hands over its identity: the phone's friends, listed and added through it (buddies.dart).
       local.add(Buddies.instance.start());
     }
-    _handover(link, calls, own, ownDir, store.keychain, state);
+    watchDeskHandover(link, calls, own, ownDir, store.keychain, state);
   }
   final peopleUp = Future.wait<void>(local).then<void>((_) {}, onError: (Object error) {
     debugPrint('Desktop conversation startup failed: $error');
@@ -342,36 +390,22 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
     if (link.online && !linkUp) unawaited(CurlSync.instance.pull());
     linkUp = link.online;
   });
-  // Loaded: the window its own size again, and the app in it; on its own with no username yet, the small window for
-  // signing up or in (lib/desktop/window_size.dart).
-  // As soon as it is loaded, however little of the logo's film has played, but for the Mac's scene, which is seen for a
-  // moment and always clears off the app in full (LaunchHandoff).
   if (firstSync) {
     await waitForDesktopSync(state, step, local: Future.wait<void>([peopleUp, inboxUp]), account: Me.instance.firstSync);
   }
-  final welcome = alone && state.choice('me_username', '').isEmpty;
-  DeskWindow.orbitWelcome.value = DeskWindow.supportsOrbit && welcome;
-  final expand = !welcome && inset > 0 && state.motion != 'off' && await DeskWindow.expandSplash();
-  if (!expand) await leaveSplashWindow(compact: welcome);
-  usernamePromptLive = true;
-  // The title strip bare from the first frame where the app opens on signing up, or on linking a phone again (DeskHome
-  // says so for itself after each frame).
-  DeskTitleBar.setup.value = alone ? welcome : link.phone == null;
-  final desktop = DesktopApp(review: alone ? review : null, sheet: sheet, state: state, link: link, calls: calls, store: store, envPeers: envPeers, updates: macUpdates, accents: accents);
-  runApp(expand ? LaunchHandoff(splash: splash, app: desktop, onRevealed: leaveSplashWindow) : desktop);
-  Analytics.instance.measureFirstFrame();
   // Keep optional disk scans and process enumeration out of the first frame.
-  WidgetsBinding.instance.addPostFrameCallback((_) {
+  return () {
     Timer(Duration(seconds: pace ? 6 : 1), () => GamePresence.instance.start(state));
     Timer(const Duration(seconds: 3), () => FolderSync.instance.start());
     Timer(const Duration(seconds: 5), () => unawaited(ResourcePacks.instance.start(state)));
-  });
+  };
 }
 
 /// While linked: the phone's identity asked for once (then the app opens again on it, with friends of its own), and
 /// after that each side's friends by username taken in by the other each time the two connect (lib/friends/
 /// handover.dart). A phone from before handovers is left as it is: the computer asks it for friends as before.
-void _handover(PhoneLink link, LinkCalls calls, DeskOwnCalls? own, Directory ownDir, bool keychain, AppState state) {
+/// Returns a callback to stop monitoring this phone.
+VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? own, Directory ownDir, bool keychain, AppState state, {Future<void> Function()? relaunch}) {
   var busy = false;
   // When friends were last exchanged: not again within five minutes, unless the person asks.
   DateTime? synced;
@@ -405,7 +439,7 @@ void _handover(PhoneLink link, LinkCalls calls, DeskOwnCalls? own, Directory own
         say('done');
         // Written before the app closes: they were lost with it, and this computer came back with no username.
         await Sms.instance.prefsWritten();
-        await restartApp();
+        await restartApp(relaunch: relaunch);
         return;
       }
       // What this computer stood at before: the friends it knew, and whether it held the account's key for copies.
@@ -459,9 +493,28 @@ void _handover(PhoneLink link, LinkCalls calls, DeskOwnCalls? own, Directory own
   }
 
   if (own != null) say('done');
-  DeskHandover.retry = () => unawaited(go(asked: true));
-  link.addListener(() => unawaited(go()));
-  Timer.periodic(const Duration(minutes: 1), (_) => unawaited(go()));
+  void retry() => unawaited(go(asked: true));
+  var supported = calls.caps.contains('handover');
+  void changed() {
+    supported = calls.caps.contains('handover');
+    unawaited(go());
+  }
+
+  DeskHandover.retry = retry;
+  link.addListener(changed);
+  // The link may be up before this watcher starts. Capabilities also arrive
+  // after connection and LinkCalls announces them with a full refresh.
+  final capabilities = Sms.instance.changes.stream.listen((thread) {
+    if (thread == -1 && supported != calls.caps.contains('handover')) changed();
+  });
+  if (link.online) changed();
+  final timer = Timer.periodic(const Duration(minutes: 1), (_) => changed());
+  return () {
+    timer.cancel();
+    unawaited(capabilities.cancel());
+    link.removeListener(changed);
+    if (DeskHandover.retry == retry) DeskHandover.retry = null;
+  };
 }
 
 /// The installs named in a list of friends by username, as it is kept ([DeskOwnCalls.buddyJson]).
@@ -733,12 +786,6 @@ class DeskHome extends StatefulWidget {
 }
 
 class _DeskHomeState extends State<DeskHome> {
-  /// Whether linking a phone has been offered and passed by; null until the choices are read.
-  bool? _offered;
-
-  /// The wizard, asked for from the offer.
-  bool _linking = false;
-
   /// The app is about to open again: asked for once, however often the page is built meanwhile.
   bool _restarting = false;
 
@@ -753,20 +800,6 @@ class _DeskHomeState extends State<DeskHome> {
         if (mounted) setState(() => _accountOffered = p['account_offered'] == '1');
       });
     }
-    if (_offered != null || !Sms.standalone) return;
-    DeskScope.of(context).store.prefs().then((p) {
-      if (mounted) setState(() => _offered = p['phone_offered'] == '1');
-    });
-  }
-
-  /// Linking passed by: the app at once, and the choice kept so it is not offered again (Settings › Your phone has it).
-  void _passBy() {
-    final store = DeskScope.of(context).store;
-    setState(() {
-      _offered = true;
-      _linking = false;
-    });
-    unawaited(store.prefs().then((p) => store.savePrefs({...p, 'phone_offered': '1'})));
   }
 
   /// Signing in passed by, or taken up: not offered again (Settings › Me has it).
@@ -820,7 +853,10 @@ class _DeskHomeState extends State<DeskHome> {
         if (!Sms.standalone) {
           if (linked) {
             // Become the same you as the phone a moment ago, and in no account: signing in offered once.
-            if (Sms.ownNetwork && _accountOffered == false && !Account.instance.signedIn) {
+            // Keep conversations and their startup actions behind the account
+            // offer until the saved choice has been read.
+            if (Sms.paired && Sms.ownNetwork && !Account.instance.signedIn && _accountOffered != true) {
+              if (_accountOffered == null) return const SizedBox.shrink();
               final calls = Sms.calls;
               return _sized(true, Stack(children: [
                 Positioned.fill(
@@ -857,15 +893,6 @@ class _DeskHomeState extends State<DeskHome> {
           _restart();
           WidgetsBinding.instance.addPostFrameCallback((_) => DeskTitleBar.setup.value = true);
           return LinkRestarting(phone: link.phone!.name);
-        }
-        if (_linking) {
-          return _sized(false, _wizard(
-            skipLabel: 'Not now',
-            onSkip: () {
-              unawaited(link.cancelPairing());
-              _passBy();
-            },
-          ));
         }
         // The username is how anyone reaches someone here (lib/standalone/welcome.dart).
         if (Me.instance.username == null) {

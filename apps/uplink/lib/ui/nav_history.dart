@@ -13,7 +13,7 @@ class NavPlace {
 
   final String? title;
 
-  /// The list's place: 'messages', 'archive', 'settings', or a circle as `circle:<seed>`.
+  /// The list's place, including a circle as `circle:<seed>` or workspace as `workspace:<network>:<id>`.
   final String side;
 
   /// The pane's page as it was opened, and what the frame was told of it (AppShellState.show); null: nothing open.
@@ -26,6 +26,10 @@ class NavPlace {
   final String? space;
 
   static const circlePrefix = 'circle:';
+  static const workspacePrefix = 'workspace:';
+
+  /// The workspace key in the list's place, or null.
+  String? get workspace => side.startsWith(workspacePrefix) ? side.substring(workspacePrefix.length) : null;
 
   /// The seed of the circle in the list's place, or null.
   String? get circle => side.startsWith(circlePrefix) ? side.substring(circlePrefix.length) : null;

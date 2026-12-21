@@ -95,7 +95,7 @@ class SpaceThreadView extends StatefulWidget {
 
 class _SpaceThreadViewState extends State<SpaceThreadView> {
   /// The box the thread is replied in, the space's own.
-  final _composer = GlobalKey<SpaceComposerState>();
+  var _composer = GlobalKey<SpaceComposerState>();
   final _scroll = ScrollController();
 
   /// How many replies were here at the last look, those still on their way among them: one more, and the list follows
@@ -113,6 +113,21 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
     _had = widget.room.threadOf(widget.root.id).length + _going.length;
     // Its newest reply first: drawn from its foot up (ThreadList), a thread opens at what was said last.
     widget.room.addListener(_roomChanged);
+  }
+
+  @override
+  void didUpdateWidget(SpaceThreadView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.room != widget.room) {
+      oldWidget.room.removeListener(_roomChanged);
+      widget.room.addListener(_roomChanged);
+    }
+    if (oldWidget.root.id != widget.root.id ||
+        oldWidget.room.channel.chatRoom != widget.room.channel.chatRoom ||
+        oldWidget.room.me != widget.room.me) {
+      _composer = GlobalKey<SpaceComposerState>();
+      _had = widget.room.threadOf(widget.root.id).length + _going.length;
+    }
   }
 
   @override

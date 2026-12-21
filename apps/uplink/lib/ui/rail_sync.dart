@@ -184,8 +184,9 @@ class RailSync {
 
 /// The app's: kept with the app's choices, and sent to the account's own devices.
 class AppRailSyncPort implements RailSyncPort {
-  AppRailSyncPort(this.app);
+  AppRailSyncPort(this.app, {Net? network}) : _network = network ?? Net.instance;
   final AppState app;
+  final Net _network;
 
   static const _key = 'rail_order_sync';
 
@@ -199,7 +200,7 @@ class AppRailSyncPort implements RailSyncPort {
   int now() => DateTime.now().millisecondsSinceEpoch;
 
   @override
-  String get account => Net.instance.id ?? '';
+  String get account => _network.id ?? '';
 
   /// Only where this install runs the account's own network: a computer that follows its phone has none.
   @override
@@ -207,7 +208,7 @@ class AppRailSyncPort implements RailSyncPort {
     if (!Sms.ownNetwork) return false;
     try {
       // Not kept, by the account's own room alone: the relay would hold it for a phone that is closed, and wake it.
-      return (await Net.instance.sendMine(Envelope(kind: RailSync.kind, body: body, ack: keep), room: keep ? 'kept' : 'live', relay: keep)).sent;
+      return (await _network.sendMine(Envelope(kind: RailSync.kind, body: body, ack: keep), room: keep ? 'kept' : 'live', relay: keep)).sent;
     } catch (_) {
       return false;
     }
@@ -215,7 +216,7 @@ class AppRailSyncPort implements RailSyncPort {
 
   /// What the account's other devices say of their rail, and their saying they are here.
   void listen(RailSync sync) {
-    Net.instance.listen((r) {
+    _network.listen((r) {
       if (!r.sealed || !Sms.ownNetwork) return;
       final me = Buddies.instance.me?.id;
       if (me == null || r.peer.id != me) return;

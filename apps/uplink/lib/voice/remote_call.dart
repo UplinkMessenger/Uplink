@@ -197,6 +197,7 @@ class RemoteCall extends ChangeNotifier {
   final Set<String> _hidden = {};
 
   Timer? _beat, _send, _sweep;
+  final List<Timer> _probes = [];
   String? _said;
   bool _watching = false;
 
@@ -223,15 +224,20 @@ class RemoteCall extends ChangeNotifier {
     _changed();
     // Asked once the hub is likely up, and once more in case it wasn't yet (an ask that can't go is dropped).
     for (final after in const [Duration(seconds: 3), Duration(seconds: 12)]) {
-      Timer(after, () {
+      _probes.add(Timer(after, () {
         if (_watching) unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'rcq', 'd': _port.device})).catchError((_) {}));
-      });
+      }));
     }
   }
 
   @override
   void dispose() {
     if (_watching) _here.changes.removeListener(_changed);
+    _watching = false;
+    for (final probe in _probes) {
+      probe.cancel();
+    }
+    _probes.clear();
     _beat?.cancel();
     _send?.cancel();
     _sweep?.cancel();
@@ -353,9 +359,12 @@ class RemoteCall extends ChangeNotifier {
 
   /// Moves [s]'s call to this device: joins it here, and the device in it is moved out by the call.
   Future<void> switchHere(RemoteCallState s) async {
+    // Keep the controls and their error feedback alive until the join succeeds.
+    // The other device may have left or started a different call in the meantime.
+    await _here.join(s.channel);
+    if (_elsewhere[s.device]?.channel.room != s.channel.room) return;
     _elsewhere.remove(s.device);
     notifyListeners();
-    await _here.join(s.channel);
   }
 
   /// Puts [s] away from this device's screen until that device's next call.

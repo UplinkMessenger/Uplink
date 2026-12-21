@@ -1,0 +1,182 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart';
+import 'package:ghost_messaging/ai/qwen.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/desktop/main.dart';
+import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
+import 'package:ghost_messaging/desktop/updates.dart';
+import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/standalone/standalone.dart';
+import 'package:ghost_messaging/standalone/unreadable.dart';
+import 'package:ghost_messaging/standalone/welcome.dart';
+import 'package:ghost_messaging/voice/recorder.dart';
+import 'package:ghost_messaging/voice/space_history.dart';
+
+import 'support/list_harness.dart';
+
+class _InProgress extends MacUpdates {
+  _InProgress()
+    : super.standing(
+        phase: MacUpdatePhase.downloading,
+        installed: const InstalledMac(version: '1.0.0', build: 1, dir: 'unused'),
+      );
+  final finish = Completer<void>();
+  bool get watching => hasListeners;
+  @override
+  Future<void> startChecking() {
+    notifyListeners();
+    return finish.future;
+  }
+}
+
+void main() {
+  for (final activity in [true, false]) {
+    testWidgets(
+      'desktop preserves a damaged ${activity ? "activity snapshot" : "split conversation store"} and explains the failed launch',
+      (tester) async {
+        final dir = Directory.systemTemp.createTempSync('uplink-launch-');
+        final appFolder = AppAccountProfiles.appFolder;
+        final modelFolder = Qwen.folder;
+        final recorder = CallRecorder.folderForTest;
+        final node = Net.p2pNode;
+        final http = HttpOverrides.current;
+        CallRecorder.folderForTest = Directory('${dir.path}/recordings');
+        addTearDown(() {
+          HttpOverrides.global = http;
+          Net.p2pNode = node;
+          AppAccountProfiles.appFolder = appFolder;
+          CallRecorder.folderForTest = recorder;
+          Qwen.folder = modelFolder;
+          dir.deleteSync(recursive: true);
+        });
+
+        // Keep a split store with no history in both fixtures so neither could
+        // proceed to service startup, even if the activity file were ignored.
+        final existing = File('${dir.path}/standalone/standalone.json')..createSync(recursive: true);
+        existing.writeAsStringSync('{"history":1,"prefs":{"me_username":"local"}}');
+        final snapshot = File('${dir.path}/prefs.activity.json');
+        if (activity) {
+          File('${dir.path}/prefs.json').writeAsStringSync('{"__uplink_activity_base_v1":"v1"}');
+          snapshot.writeAsStringSync('{"base":false}');
+        }
+        await tester.runAsync(() => desktopMain(folder: dir.path, peers: const [], bonjour: false, updates: false));
+        await settle(tester);
+        expect(find.byType(StoreUnreadableNotice), findsOneWidget);
+        expect(find.textContaining('Nothing was changed'), findsOneWidget);
+        expect(existing.readAsStringSync(), '{"history":1,"prefs":{"me_username":"local"}}');
+        if (activity) expect(snapshot.readAsStringSync(), '{"base":false}');
+        expect(File('${dir.path}/standalone/identity.key').existsSync(), isFalse);
+      },
+    );
+  }
+
+  testWidgets('desktop reads the standalone profile before the splash hands off to the welcome screen', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('uplink-offline-desktop-');
+    final appFolder = AppAccountProfiles.appFolder;
+    final modelFolder = Qwen.folder;
+    final recorder = CallRecorder.folderForTest;
+    final node = Net.p2pNode;
+    final http = HttpOverrides.current;
+    final previous = Sms.calls;
+    final standalone = Sms.standalone;
+    final texts = Sms.phoneTexts;
+    final starts = <DesktopLaunch>[];
+    var frames = 0;
+    CallRecorder.folderForTest = Directory('${dir.path}/recordings');
+    SpaceHistory.instance.dirForTest = null;
+    addTearDown(() {
+      for (final start in starts) {
+        start.desktop.calls.dispose();
+        start.desktop.link.dispose();
+      }
+      Sms.calls = previous;
+      Sms.standalone = standalone;
+      Sms.phoneTexts = texts;
+      HttpOverrides.global = http;
+      Net.p2pNode = node;
+      AppAccountProfiles.appFolder = appFolder;
+      CallRecorder.folderForTest = recorder;
+      Qwen.folder = modelFolder;
+      dir.deleteSync(recursive: true);
+    });
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() async {
+      final local = StandaloneCalls(Directory('${dir.path}/standalone'), keychain: false);
+      await local.load();
+      await local.invokeMethod('setPref', {'key': 'theme', 'value': 'light'});
+      await local.flushed();
+      local.close();
+      await desktopMain(
+        folder: dir.path,
+        updates: false,
+        peers: const [],
+        bonjour: false,
+        startServices: (launch) async {
+          starts.add(launch);
+          return () => frames++;
+        },
+      );
+    });
+    expect(starts, hasLength(1));
+    final launch = starts.single;
+    expect(launch.alone, isTrue);
+    expect(launch.own, isNull);
+    expect(launch.step.value.words, 'Starting Uplink');
+    expect(launch.desktop.state.choice('theme', ''), 'light');
+    expect(launch.desktop.store.dir.path, dir.path);
+    expect(launch.desktop.updates, isNull);
+    expect(launch.desktop.link.phone, isNull);
+    expect(Sms.standalone, isTrue);
+    await settle(tester);
+    expect(frames, 1);
+    expect(find.byType(DesktopApp), findsOneWidget);
+    expect(find.byType(StandaloneWelcome), findsOneWidget);
+    expect(find.byType(LaunchSplash), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('a download outlives the quick update check and closes its splash when finished', (tester) async {
+    final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
+    final update = _InProgress();
+    var done = false;
+    final check = checkAtLaunch(
+      update,
+      step,
+      lookFor: const Duration(milliseconds: 50),
+      downloadFor: const Duration(seconds: 20),
+    ).then((_) => done = true);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(step.value.words, 'Downloading the update');
+    expect(done, isFalse);
+    expect(update.watching, isTrue);
+    update.finish.complete();
+    await tester.pump();
+    await check;
+    expect(done, isTrue);
+    expect(update.watching, isFalse);
+    await leaveSplashWindow(compact: true);
+  });
+
+  testWidgets('the desktop startup scene follows progress with and without the native title inset', (tester) async {
+    final sheet = await loadSheet(tester);
+    final app = AppState();
+    final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
+    for (final inset in [0.0, 28.0]) {
+      step.value = (words: 'Starting Uplink', progress: null);
+      await tester.pumpWidget(DesktopSplashApp(sheet: sheet, state: app, step: step, inset: inset, exit: kAlwaysDismissedAnimation));
+      await settle(tester);
+      expect(find.text('Starting Uplink'), findsOneWidget);
+      step.value = (words: 'Downloading 2.1', progress: 0.4);
+      await settle(tester);
+      expect(find.text('Downloading 2.1'), findsOneWidget);
+      expect(tester.widget<LaunchSplash>(find.byType(LaunchSplash)).inset, inset);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+}

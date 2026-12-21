@@ -148,6 +148,12 @@ Future<void> main() async {
   HttpOverrides.global = TunnelHttpOverrides();
   // On a computer this is the companion to the phone's app (lib/desktop): the same screens, asking the phone.
   if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) return desktopMain();
+  return phoneMain();
+}
+
+/// Starts the phone UI and its local services. An offline launch can supply
+/// the same service boundary as [GhostMessagingApp] once permissions are ready.
+Future<void> phoneMain({void Function(AppState)? startServices}) async {
   WidgetsFlutterBinding.ensureInitialized();
   // Started with no screen (android MainActivity.startScreenless): a closed phone found something held for it at the
   // relay, and the app runs to take it and say who wrote and what. Known before anything below counts an opening.
@@ -270,7 +276,7 @@ Future<void> main() async {
   // do, from its scene (ios/Runner/SceneDelegate.swift) on "ghost_desktop/links": held until the frame is up where
   // they come before it (lib/desktop/links.dart). Android's come with what the app was opened to show (OpenRequest).
   if (PlatformInfo.isIOS) unawaited(DeskLinks.start());
-  launch.open(GhostMessagingApp(sheet: sheet, state: state, accents: accents));
+  launch.open(GhostMessagingApp(sheet: sheet, state: state, accents: accents, startServices: startServices));
   Analytics.instance.measureFirstFrame(splashGone: launch.left);
   // With no screen Android has the app detached, and nothing is drawn while it is (the scheduler asks for no frame):
   // the app put under the splash would never be built, and it is the app's first page that starts its network and
@@ -352,13 +358,17 @@ GlacierTypography _typography(String emoji) {
 /// The phone's app: the choices over everything ([AppScope]), then the theme made from them (stylesheet, look,
 /// emoji set), then [_Home]. Built again whenever a choice changes.
 class GhostMessagingApp extends StatelessWidget {
-  const GhostMessagingApp({super.key, required this.sheet, required this.state, this.accents, this.home});
+  const GhostMessagingApp({super.key, required this.sheet, required this.state, this.accents, this.home, this.startServices});
   final TokenSheet sheet;
   final AppState state;
 
   /// What the app shows: the username where it is due, then the conversations ([_Home]), where not given. A conversation's bubble
   /// gives its one conversation (lib/bubble.dart), in the same look and choices.
   final Widget? home;
+
+  /// Defaults to starting the phone's services. Widget tests can run the real
+  /// permission and notification flows without connecting to a relay.
+  final void Function(AppState)? startServices;
 
   /// The stylesheets with the bubble colour chosen everywhere as the accent (lib/appearance/accent.dart); [sheet] alone where
   /// not given.
@@ -396,7 +406,7 @@ class GhostMessagingApp extends StatelessWidget {
               child: AppTextScale(child: InkOverrides(child: _SystemBars(child: RequiredVersionGate(child: AppLockGate(child: GlacierToastProvider(child: PerformanceUnder(navigator: _navigator, statusBar: true, child: CallMovedNote(child: RemoteCallNote(navigator: _navigator, child: CallPipFrame(child: WhisperLayer(child: ComposerEffects(child: child!)))))))))))),
             ),
           )),
-          home: home ?? const _Home(),
+          home: home ?? _Home(startServices: startServices),
         ),
       ),
     ));
@@ -406,7 +416,8 @@ class GhostMessagingApp extends StatelessWidget {
 /// Setup until Uplink is the default SMS app, then the conversations. A notification or another app's "text this
 /// number" opens what it asks for over them.
 class _Home extends StatefulWidget {
-  const _Home();
+  const _Home({this.startServices});
+  final void Function(AppState)? startServices;
 
   @override
   State<_Home> createState() => _HomeState();
@@ -426,6 +437,9 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
 
   /// The default SMS app, or beside Google Messages (SmsStatus.usable); null until asked.
   bool? _isDefault;
+  bool _started = false;
+  int _checkVersion = 0;
+  int _openVersion = 0;
   StreamSubscription<OpenRequest>? _opens;
 
   @override
@@ -492,16 +506,17 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   }
 
   /// Asks whether the app can run (the texting app, beside Google Messages, or texts passed by), as it opens and
-  /// each time it comes back to the screen. With [first], and where it can, everything that runs behind the screens
+  /// each time it comes back to the screen. As soon as the app can open, everything that runs behind the screens
   /// is started, once: sounds, keys, the app's network and friends, files, the inbox, alerts, a paired computer's
   /// answers; and what the app was opened to show is opened.
   Future<void> _check({bool first = false}) async {
+    final version = ++_checkVersion;
     final s = await Sms.instance.status();
+    if (!mounted || version != _checkVersion) return;
     Analytics.instance.permissions(s.notifications, s.contacts, first ? 'startup' : 'foreground', requested: false);
     // Whether the phone's contacts can be read, before the list is drawn: without them plugins from other developers
     // see nothing, since a contact can't be told from a stranger (lib/plugins/pack/format.dart packSees).
     SmsFacts.heardStatus(s);
-    if (!mounted) return;
     // Texts may be passed by: the app opens without them, and asks Android for none (Sms.textsOff).
     final app = AppState.of(context);
     // The page that asked to be the phone's texting app is no longer shown as the app starts, and there is no
@@ -510,101 +525,14 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     final allowed = appOpens(app, usable: s.usable);
     Sms.textsOff = !s.usable;
     setState(() => _isDefault = allowed);
-    if (first && allowed) {
+    // Android can restore the default SMS app while the RCS page is open.
+    // A resume can be our first usable status, or race the page's own check.
+    if (allowed && !_started) {
+      _started = true;
       // The app's own updates: a look at most twice a day, as it opens. Never in the App Store build, nor as the app
       // is started with no screen, which is nobody opening it ([_screenCame] looks once someone does).
       if (!StoreBuild.on && !Sms.noScreen) Sms.instance.updateBackground();
-      // The app's routes to other phones with it (lib/net/net.dart): set up once, as the app opens.
-      // And friends, who are reached by them (lib/friends/friends.dart).
-      final app = AppState.of(context);
-      // The interface sounds (lib/sounds.dart) read the person's choices from here.
-      Sounds.instance.start(app);
-      if (PlatformInfo.isIOS) DeskNotices.start(app);
-      // The keyboard's commands and push to talk (lib/keys.dart).
-      Keys.instance.start(app);
-      // With no screen (Sms.noScreen) the app is put away from its first word to the relay: friends watching see
-      // nobody come back, only their message arrive. And an app Android held back, still running, is told when the
-      // phone's look finds something held for it: its connection to the relay, long dead, is made again at once.
-      if (Sms.noScreen) Net.instance.setAway(true);
-      _wakes ??= Sms.instance.wakes.stream.listen((_) => Net.instance.resume(const Duration(hours: 1)));
-      // The app's own network, friends, groups, voice and circles, and friends by username (lib/people.dart).
-      startPeople(app);
-      // Files spaces' files (lib/files/files_store.dart): what was going up when the app closed goes on, and files
-      // shared in from other apps are offered to a Files space (lib/ui/files_space/share_in.dart).
-      unawaited(FilesStore.instance.start());
-      FilesShareIn.attach(_navigator);
-      // A new device asking to sign in to this account with its password: Approve or Refuse (lib/ui/sign_in_asks.dart).
-      SignInAsks.attach(_navigator);
-      // Spaces' groups (lib/voice/space_groups.dart).
-      SpaceGroups.instance.start(app);
-      // Telegram's and Bluesky's chats (lib/inbox), each started where it was signed in before, and their Settings.
-      addInboxSettings();
-      // Settings › Claude, while the Claude plugin is on (lib/ui/claude_settings.dart).
-      addClaudeSettings();
-      // Once the networks are up, the account's sign-ins brought into step at once (lib/inbox/curl_sync.dart): at the
-      // relay's hello the helpers were still starting, and what this phone holds would wait for the timer.
-      unawaited(Inbox.instance.start(app).then((_) => CurlSync.instance.pull()));
-      // Their new messages notified, and the phone kept connected to them while Uplink is out of sight
-      // (lib/inbox/alerts.dart).
-      // Why Android keeps the app running after its screen is closed: networks signed in, and a friend's call to ring
-      // where the person chose that (lib/keep_running.dart, GMFB-28).
-      final running = KeepRunning.instance ??= (KeepRunning(keep: (names, {required calls}) => unawaited(Sms.instance.keepNetworks(names, calls: calls)))..follow(app));
-      if (PlatformInfo.isIOS) DeskNotices.instance?.watchInbox();
-      InboxAlerts.instance ??= InboxAlerts(
-        quiet: (network, chat) => spaceQuiet(app, network, chat),
-        notify: (a) => Sms.instance.notifyInbox(a.key, network: a.network, title: a.title, body: a.body, group: a.group, count: a.count),
-        cancel: Sms.instance.cancelInbox,
-        keepAlive: running.networks,
-        inFront: () => WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
-      )..watch(Inbox.instance);
-      // First messages from someone new on the networks the Human check guards, held until they answer its question
-      // (lib/inbox/human_check.dart; GMFB-23, Matt, Mac 0.12.6: "have new messages from that platform stay hidden from
-      // notificatoins and my messages until they solve a small challenge").
-      startHumanCheck(app);
-      // Mentions of this device in spaces' chats, notified (lib/voice/mention_alerts.dart).
-      MentionAlerts.instance ??= MentionAlerts(
-        notify: (a) => Sms.instance.notifyInbox(a.key, network: a.where, title: a.title, body: a.body, group: true),
-        cancel: Sms.instance.cancelInbox,
-        inFront: () => WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
-        on: () => app.flag('notif_mentions'),
-      );
-      // Someone new in one of this phone's circles, notified while Uplink is in the background (in front, the list says
-      // it: lib/ui/shell.dart).
-      _circleJoins ??= Circles.instance.joined.listen((j) {
-        if (!app.flag('notif_joins') || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) return;
-        final firstChat = j.circle.channels.where((c) => c.kind != SpaceKind.files).firstOrNull;
-        unawaited(Sms.instance.notifyInbox(
-          'circle:${j.circle.seed}',
-          network: j.circle.name,
-          title: j.line,
-          body: firstChat != null ? 'Say hello in #${firstChat.name}' : 'Say hello',
-          group: true,
-        ));
-      });
-      // Summaries of unread conversations by the phone's own model (lib/summaries.dart): where it stands, and asked
-      // for where it can be had.
-      Summaries.instance.start(app);
-      ChatMapWarmup.instance.start(app);
-      // SMS spaces this phone texts for (lib/circles/sms_space.dart): their messages out by text, and the replies in.
-      SmsSpaces.instance.start(app);
-      // And the number's verification, done here for a paired computer that asks (Sms.me on the computer).
-      Sms.answer('me', Me.instance.forComputer);
-      // And friends by username, added and answered from a paired computer (lib/friends/buddies.dart).
-      Sms.answer('buddies', Buddies.instance.forComputer);
-      // And what a paired computer is handed to have friends and circles of its own (lib/friends/handover.dart).
-      Sms.answer('handover', answerHandover);
-      // A paired computer's voice channels are the phone's (lib/voice/channels.dart).
-      Sms.answer('voice', Voice.instance.answerDesk);
-      // And how RCS stands here, for a paired computer to say so (lib/gm/rcs_share.dart, GMFB-11).
-      Sms.answer('rcs', (_) => RcsShare.answer(app));
-      // And the networks' sign-ins, for a paired computer that can't read the account's itself (lib/inbox/curl_sync.dart).
-      Sms.answer('signins', CurlSync.instance.forComputer);
-      // And its Telegram approves a paired computer's sign-in (lib/inbox/telegram.dart).
-      Sms.answer('telegram', (args) async {
-        final tg = Inbox.instance.named('telegram');
-        if (tg is! Telegram) throw StateError('Telegram isn\'t in this build of the app.');
-        return tg.answerComputer(args);
-      });
+      (widget.startServices ?? _startServices)(app);
       // Android's questions need a screen to be asked on: owed until there is one.
       if (!s.contacts || !s.notifications) {
         if (Sms.noScreen) {
@@ -614,8 +542,102 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
         }
       }
       final req = await Sms.instance.openRequest();
-      if (req != null) _open(req);
+      // A notification tapped while permissions were being requested takes precedence.
+      if (mounted && req != null && _openVersion == 0) _open(req);
     }
+  }
+
+  void _startServices(AppState app) {
+    // The app's routes to other phones with it (lib/net/net.dart): set up once, as the app opens.
+    // And friends, who are reached by them (lib/friends/friends.dart).
+    // The interface sounds (lib/sounds.dart) read the person's choices from here.
+    Sounds.instance.start(app);
+    if (PlatformInfo.isIOS) DeskNotices.start(app);
+    // The keyboard's commands and push to talk (lib/keys.dart).
+    Keys.instance.start(app);
+    // With no screen (Sms.noScreen) the app is put away from its first word to the relay: friends watching see
+    // nobody come back, only their message arrive. And an app Android held back, still running, is told when the
+    // phone's look finds something held for it: its connection to the relay, long dead, is made again at once.
+    if (Sms.noScreen) Net.instance.setAway(true);
+    _wakes ??= Sms.instance.wakes.stream.listen((_) => Net.instance.resume(const Duration(hours: 1)));
+    // The app's own network, friends, groups, voice and circles, and friends by username (lib/people.dart).
+    startPeople(app);
+    // Files spaces' files (lib/files/files_store.dart): what was going up when the app closed goes on, and files
+    // shared in from other apps are offered to a Files space (lib/ui/files_space/share_in.dart).
+    unawaited(FilesStore.instance.start());
+    FilesShareIn.attach(_navigator);
+    // A new device asking to sign in to this account with its password: Approve or Refuse (lib/ui/sign_in_asks.dart).
+    SignInAsks.attach(_navigator);
+    // Spaces' groups (lib/voice/space_groups.dart).
+    SpaceGroups.instance.start(app);
+    // Telegram's and Bluesky's chats (lib/inbox), each started where it was signed in before, and their Settings.
+    addInboxSettings();
+    // Settings › Claude, while the Claude plugin is on (lib/ui/claude_settings.dart).
+    addClaudeSettings();
+    // Once the networks are up, the account's sign-ins brought into step at once (lib/inbox/curl_sync.dart): at the
+    // relay's hello the helpers were still starting, and what this phone holds would wait for the timer.
+    unawaited(Inbox.instance.start(app).then((_) => CurlSync.instance.pull()));
+    // Their new messages notified, and the phone kept connected to them while Uplink is out of sight
+    // (lib/inbox/alerts.dart).
+    // Why Android keeps the app running after its screen is closed: networks signed in, and a friend's call to ring
+    // where the person chose that (lib/keep_running.dart, GMFB-28).
+    final running = KeepRunning.instance ??= (KeepRunning(keep: (names, {required calls}) => unawaited(Sms.instance.keepNetworks(names, calls: calls)))..follow(app));
+    if (PlatformInfo.isIOS) DeskNotices.instance?.watchInbox();
+    InboxAlerts.instance ??= InboxAlerts(
+      quiet: (network, chat) => spaceQuiet(app, network, chat),
+      notify: (a) => Sms.instance.notifyInbox(a.key, network: a.network, title: a.title, body: a.body, group: a.group, count: a.count),
+      cancel: Sms.instance.cancelInbox,
+      keepAlive: running.networks,
+      inFront: () => WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    )..watch(Inbox.instance);
+    // First messages from someone new on the networks the Human check guards, held until they answer its question
+    // (lib/inbox/human_check.dart; GMFB-23, Matt, Mac 0.12.6: "have new messages from that platform stay hidden from
+    // notificatoins and my messages until they solve a small challenge").
+    startHumanCheck(app);
+    // Mentions of this device in spaces' chats, notified (lib/voice/mention_alerts.dart).
+    MentionAlerts.instance ??= MentionAlerts(
+      notify: (a) => Sms.instance.notifyInbox(a.key, network: a.where, title: a.title, body: a.body, group: true),
+      cancel: Sms.instance.cancelInbox,
+      inFront: () => WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+      on: () => app.flag('notif_mentions'),
+    );
+    // Someone new in one of this phone's circles, notified while Uplink is in the background (in front, the list says
+    // it: lib/ui/shell.dart).
+    _circleJoins ??= Circles.instance.joined.listen((j) {
+      if (!app.flag('notif_joins') || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) return;
+      final firstChat = j.circle.channels.where((c) => c.kind != SpaceKind.files).firstOrNull;
+      unawaited(Sms.instance.notifyInbox(
+        'circle:${j.circle.seed}',
+        network: j.circle.name,
+        title: j.line,
+        body: firstChat != null ? 'Say hello in #${firstChat.name}' : 'Say hello',
+        group: true,
+      ));
+    });
+    // Summaries of unread conversations by the phone's own model (lib/summaries.dart): where it stands, and asked
+    // for where it can be had.
+    Summaries.instance.start(app);
+    ChatMapWarmup.instance.start(app);
+    // SMS spaces this phone texts for (lib/circles/sms_space.dart): their messages out by text, and the replies in.
+    SmsSpaces.instance.start(app);
+    // And the number's verification, done here for a paired computer that asks (Sms.me on the computer).
+    Sms.answer('me', Me.instance.forComputer);
+    // And friends by username, added and answered from a paired computer (lib/friends/buddies.dart).
+    Sms.answer('buddies', Buddies.instance.forComputer);
+    // And what a paired computer is handed to have friends and circles of its own (lib/friends/handover.dart).
+    Sms.answer('handover', answerHandover);
+    // A paired computer's voice channels are the phone's (lib/voice/channels.dart).
+    Sms.answer('voice', Voice.instance.answerDesk);
+    // And how RCS stands here, for a paired computer to say so (lib/gm/rcs_share.dart, GMFB-11).
+    Sms.answer('rcs', (_) => RcsShare.answer(app));
+    // And the networks' sign-ins, for a paired computer that can't read the account's itself (lib/inbox/curl_sync.dart).
+    Sms.answer('signins', CurlSync.instance.forComputer);
+    // And its Telegram approves a paired computer's sign-in (lib/inbox/telegram.dart).
+    Sms.answer('telegram', (args) async {
+      final tg = Inbox.instance.named('telegram');
+      if (tg is! Telegram) throw StateError('Telegram isn\'t in this build of the app.');
+      return tg.answerComputer(args);
+    });
   }
 
   /// Opens what was asked for from outside the app, in the frame: a circle, a space, a network's chat, a pairing,
@@ -635,12 +657,14 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     }
     final nav = _navigator.currentState;
     if (nav == null || _isDefault != true) return;
+    // Resolving a phone number or a thread can outlive a newer request.
+    final version = ++_openVersion;
     nav.popUntil((r) => r.isFirst);
     // What is asked for opens in the frame's pane (lib/ui/shell.dart): over the list on a narrow screen, beside it
     // on a wide one. The frame is on the screen a frame after the app is found to be the default.
     if (_shell.currentState == null) await WidgetsBinding.instance.endOfFrame;
     final shell = _shell.currentState;
-    if (shell == null) return;
+    if (shell == null || version != _openVersion) return;
     shell.home();
     if (req.inbox != null && req.inbox!.startsWith('circle:')) {
       // Someone joined a circle (above): the circle.
@@ -655,9 +679,8 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       if (chat.startsWith('text:')) {
         final thread = int.tryParse(chat.substring('text:'.length));
         if (thread != null) {
-          unawaited(Sms.instance.people(thread).then((people) {
-            if (shell.mounted) shell.openThread(thread, people);
-          }));
+          final people = await Sms.instance.people(thread);
+          if (shell.mounted && version == _openVersion) shell.openThread(thread, people);
         }
       } else if (chat.startsWith('space:')) {
         final room = chat.substring('space:'.length);
@@ -700,11 +723,12 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       shell.settings('computers');
     } else if (req.thread != null) {
       final people = await Sms.instance.people(req.thread!);
-      shell.openThread(req.thread!, people);
+      if (shell.mounted && version == _openVersion) shell.openThread(req.thread!, people);
     } else if (req.addresses.isNotEmpty) {
       final thread = await Sms.instance.threadFor(req.addresses);
+      if (!shell.mounted || version != _openVersion) return;
       final people = <Person>[for (final a in req.addresses) await Sms.instance.contact(a)];
-      shell.openThread(thread, people, draft: req.body);
+      if (shell.mounted && version == _openVersion) shell.openThread(thread, people, draft: req.body);
     } else {
       shell.compose(body: req.body);
     }

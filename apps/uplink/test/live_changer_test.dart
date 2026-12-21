@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -160,6 +161,44 @@ void main() {
       run = false;
       await live.follow();
       expect(liveSaid, [true, false], reason: 'off: the microphone goes into the call again');
+      live.dispose();
+    });
+
+    test('a phrase returned after the user left a call cannot play in the next one', () async {
+      final converted = Completer<Uint8List>();
+      final live = LiveChanger(
+        shouldRun: () => run,
+        muted: () => false,
+        way: () => CallVoiceWay.elevenlabs,
+        setLive: (_) async => true,
+        setEffect: (_) async => true,
+        take: ({int most = 32000}) async => toTake.isEmpty ? Uint8List(0) : toTake.removeAt(0),
+        convert: (_) => converted.future,
+        feed: (phrase, rate) async {
+          fed.add((phrase.length, rate));
+          return 0;
+        },
+      );
+      await live.follow();
+      toTake = [sound(1200), sound(700, level: 0)];
+      await live.readOnce();
+      await live.readOnce();
+      expect(live.changing, isTrue);
+      run = false;
+      await live.follow();
+      run = true;
+      await live.follow();
+      converted.complete(Uint8List(4800));
+      await settle();
+      expect(fed, isEmpty);
+      expect(live.behind, Duration.zero);
+      toTake = [sound(1200), sound(700, level: 0)];
+      await live.readOnce();
+      await live.readOnce();
+      await settle();
+      expect(fed.single, (4800, VoiceChanger.liveRate));
+      run = false;
+      await live.follow();
       live.dispose();
     });
 

@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/bubble.dart';
+import 'package:ghost_messaging/main.dart' show bubbleMain;
+import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/sms.dart' show SmsStatus;
 import 'package:ghost_messaging/ui/settings_panes.dart' show bubbleSettingHint, bubbleSettingWords, bubblesKey;
 
@@ -93,6 +95,21 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await settle(tester);
     semantics.dispose();
+  });
+
+  testWidgets('the Android bubble entry point loads only the requested thread', (tester) async {
+    final asked = _phone();
+    SpaceHistory.instance.dirForTest = null;
+    // Warm-up frames use the binding's most recent frame timestamp.
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => bubbleMain(['4']));
+    await settle(tester);
+    expect(tester.widget<BubbleConversation>(find.byType(BubbleConversation)).thread, 4);
+    expect(find.text('Bubbles would be nice'), findsOneWidget);
+    expect(asked.where((call) => call.method == 'requestPermissions'), isEmpty);
+    expect(asked.where((call) => call.method == 'openRequest'), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester);
   });
 
   testWidgets('a bubble with no conversation says so', (tester) async {

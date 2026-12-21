@@ -4,6 +4,12 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/net/carrier.dart';
+import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/net/own_room.dart';
+import 'package:ghost_messaging/net/packet.dart';
+import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/ui/rail_order.dart';
 import 'package:ghost_messaging/ui/rail_sync.dart';
 
@@ -28,6 +34,28 @@ class _Port implements RailSyncPort {
     if (!up) return false;
     sent.add((body: jsonDecode(jsonEncode(body)) as Map<String, Object?>, keep: keep));
     return true;
+  }
+}
+
+class _Account extends Fake implements Buddies {
+  @override
+  ({String id, String key})? me;
+}
+
+class _Routes extends Fake implements Net {
+  @override
+  String? id = 'mine';
+
+  late void Function(Received) deliver;
+  final sent = <({Envelope envelope, String? room, bool relay})>[];
+
+  @override
+  void listen(void Function(Received) onReceived) => deliver = onReceived;
+
+  @override
+  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) async {
+    sent.add((envelope: envelope, room: room, relay: relay));
+    return const Delivery('delivered', via: 'test');
   }
 }
 
@@ -73,6 +101,78 @@ void _settle(FakeAsync async, List<_Device> devices) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
+
+  test('equal timestamps and folder counts are resolved consistently across devices', () {
+    final first = _Device('["c:book","c:owls"]');
+    final other = _Device('["c:owls","c:book"]');
+    final one = first.rail.shared, two = other.rail.shared;
+    first.sync.heard({'at': 1, 'order': two});
+    other.sync.heard({'at': 1, 'order': one});
+    expect(first.rail.shared, two);
+    expect(other.rail.shared, two);
+    final longer = jsonEncode(_all);
+    first.sync.heard({'at': 1, 'order': longer});
+    first.sync.heard({'at': 1, 'order': two});
+    expect(first.rail.shared, longer);
+  });
+
+  test('the app accepts only sealed rail updates from this account and answers its other devices', () async {
+    final previous = Buddies.instance;
+    final account = _Account();
+    Buddies.instance = account;
+    addTearDown(() => Buddies.instance = previous);
+    final app = AppState();
+    final routes = _Routes();
+    final port = AppRailSyncPort(app, network: routes);
+    final order = RailOrder(app);
+    final sync = RailSync(order, port);
+    addTearDown(sync.dispose);
+    port.listen(sync);
+    final update = Envelope(kind: RailSync.kind, body: {'at': 10, 'order': '["c:book","c:owls"]'});
+    final mine = Peer(id: 'mine');
+    routes.deliver(Received(mine, update, 'test'));
+    expect(order.shared, '[]', reason: 'no account has loaded');
+    account.me = (id: 'mine', key: 'local');
+    routes.deliver(Received(mine, update, 'test', sealed: false));
+    routes.deliver(Received(Peer(id: 'other'), update, 'test'));
+    expect(order.shared, '[]');
+    routes.deliver(Received(mine, update, 'test'));
+    expect(order.shared, update.body['order']);
+    final hello = Envelope(kind: OwnRoom.helloKind, body: {'d': 'desktop'});
+    routes.deliver(Received(Peer(id: 'other'), hello, 'test'));
+    expect(routes.sent, isEmpty);
+    routes.deliver(Received(mine, hello, 'test'));
+    await Future<void>.delayed(Duration.zero);
+    expect(routes.sent.single.room, 'live');
+    expect(routes.sent.single.relay, isFalse);
+    expect(routes.sent.single.envelope.body['order'], order.shared);
+    order.move(['c:book', 'c:owls'], 'c:book', 1);
+    await sync.say();
+    expect(routes.sent.last.room, 'kept');
+    expect(routes.sent.last.relay, isTrue);
+    expect(routes.sent.last.envelope.body['order'], '["c:owls","c:book"]');
+  });
+
+  test('an offline device keeps its unsent order until an account is available', () async {
+    final app = AppState();
+    final port = AppRailSyncPort(app);
+    expect(port.account, isEmpty);
+    expect(await port.send({'order': '[]'}, keep: false), isFalse);
+    fakeAsync((async) {
+      RailSync.startApp(app);
+      async.flushMicrotasks();
+      final rail = RailOrder.of(app);
+      final before = port.now();
+      rail.combine(_all, 'c:book', 'c:owls');
+      final saved = jsonDecode(port.read()) as Map;
+      expect(saved['at'], greaterThanOrEqualTo(before));
+      expect(saved['told'], 0);
+      async.elapse(RailSync.sendAfter + RailSync.retry * (RailSync.tries + 1));
+      expect(jsonDecode(port.read()), saved);
+      expect(rail.folders.single.items, containsAll(['c:book', 'c:owls']));
+      expect(async.nonPeriodicTimerCount, 0);
+    });
+  });
 
   test('a folder made, named, coloured and filled on one device is on the other; open or closed is each one\'s own', () {
     fakeAsync((async) {

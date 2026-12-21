@@ -12,7 +12,8 @@ import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/chat_rail.dart';
 import 'package:ghost_messaging/ui/chat_rows.dart';
-import 'package:ghost_messaging/ui/common.dart' show Avatar;
+import 'package:ghost_messaging/art/app_icon.dart' show AppIcon, Lucide;
+import 'package:ghost_messaging/ui/common.dart' show Avatar, Choice, IconTap;
 import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:glacier/glacier.dart';
 
@@ -124,7 +125,7 @@ void main() {
     /// A chat's list with its map, 700 by 600 with rows 48 tall unless [tall] says, or [row] makes them. [marks] can
     /// be given again, as when older messages are loaded or a new one comes. Every row built is noted in [built]. A
     /// row is keyed by its message's place from the oldest (`row-1` the oldest), which no newer message changes.
-    Future<ScrollController> openOn(WidgetTester tester, ValueNotifier<List<RailMark>> marks, {bool expandMap = true, double Function(int i)? tall, Widget Function(int fromOldest)? row, ScrollPhysics? physics, List<int>? built, Size size = const Size(700, 600), AppState? app, String theme = 'light', String chat = 'test'}) async {
+    Future<ScrollController> openOn(WidgetTester tester, ValueNotifier<List<RailMark>> marks, {bool expandMap = true, double Function(int i)? tall, Widget Function(int fromOldest)? row, ScrollPhysics? physics, List<int>? built, Size size = const Size(700, 600), AppState? app, String theme = 'light', String chat = 'test', Choice? Function(String)? follow}) async {
       final sheet = await loadSheet(tester);
       final c = ScrollController();
       addTearDown(c.dispose);
@@ -137,6 +138,7 @@ void main() {
             controller: c,
             marks: m,
             chat: chat,
+            follow: follow,
             child: ChatListView.builder(
               controller: c,
               reverse: true,
@@ -556,6 +558,67 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a new message under an active map drag preserves the grabbed row until release', (tester) async {
+      final marks = ValueNotifier(long(300));
+      await openOn(tester, marks);
+      final box = tester.getRect(rail);
+      final p = painter(tester);
+      final mark = _nearest(p, box.height * 0.45);
+      final at = Offset(box.center.dx, box.top + p.yOf(mark));
+      final mouse = await tester.startGesture(at, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      final selected = find.byKey(ValueKey('row-${300 - mark}'));
+      final before = tester.getRect(selected);
+      marks.value = [RailMark(at: _now + _minute, who: 'maya', mine: false, name: 'Maya', text: 'line 301'), ...marks.value];
+      await tester.pump();
+      expect(tester.getRect(selected), before);
+      await mouse.moveTo(at - const Offset(80, 0));
+      await mouse.up();
+      await settle(tester);
+      expect(tester.getRect(selected).center.dy, closeTo(before.center.dy, 1));
+      expect(find.byKey(const ValueKey('chat-rail-preview')), findsNothing);
+    });
+
+    testWidgets('a replacement list controller drives the map and pointer cancellation releases it', (tester) async {
+      final first = ScrollController(), next = ScrollController();
+      addTearDown(first.dispose);
+      addTearDown(next.dispose);
+      final current = ValueNotifier(first);
+      final marks = _chat();
+      await pumpScreen(
+        tester, await loadSheet(tester),
+        ValueListenableBuilder<ScrollController>(
+          valueListenable: current,
+          builder: (context, controller, _) => ChatRail(
+            controller: controller, marks: marks, chat: 'test',
+            child: ChatListView.builder(
+              controller: controller, reverse: true, itemCount: marks.length,
+              idOf: (i) => marks.length - i,
+              itemBuilder: (_, i) => SizedBox(height: 42, child: Text(marks[i].text)),
+            ),
+          ),
+        ),
+        AppState(), size: const Size(700, 600), platform: 'desktop',
+      );
+      final toggle = find.byKey(const ValueKey('chat-map-toggle'));
+      if (toggle.evaluate().isNotEmpty) await tester.tap(toggle);
+      await settle(tester);
+      current.value = next;
+      await settle(tester);
+      expect(first.hasClients, isFalse);
+      expect(next.hasClients, isTrue);
+      final at = tester.getCenter(rail);
+      await tester.sendEventToBinding(PointerScrollEvent(position: at, kind: PointerDeviceKind.mouse, scrollDelta: const Offset(0, -200)));
+      await tester.sendEventToBinding(PointerScrollInertiaCancelEvent(position: at, kind: PointerDeviceKind.mouse));
+      await settle(tester);
+      expect(next.offset, 200);
+      final finger = await tester.startGesture(at);
+      await finger.cancel();
+      await settle(tester);
+      expect(next.offset, 200);
+      expect(find.byKey(const ValueKey('chat-rail-preview')), findsNothing);
+    });
+
     testWidgets('a wheel turned over the map scrolls the chat', (tester) async {
       final c = await open(tester, _week());
       expect(c.offset, 0);
@@ -762,6 +825,93 @@ void main() {
       final outline = find.byKey(const ValueKey('chat-rail-topics'));
       Finder toggle(String id) => find.byKey(ValueKey('chat-topic-toggle-$id'));
       Finder folded(String id) => find.byKey(ValueKey('chat-fold-$id'));
+
+      testWidgets('secondary menu jumps, bookmarks and folds using the selected section opening', (tester) async {
+        final app = AppState();
+        final followed = <String>[];
+        final c = await openOn(tester, ValueNotifier(_chat(each: 12)), app: app,
+          follow: (id) => Choice('Follow', Lucide.clock, () => followed.add(id)));
+        Future<void> choose(String action) async {
+          final box = tester.getRect(rail);
+          final at = Offset(box.center.dx, box.top + painter(tester).yOf(15));
+          await tester.tapAt(at, kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+          await settle(tester);
+          expect(find.text('Jump to section'), findsOneWidget);
+          await tester.tap(find.text(action));
+          await settle(tester);
+        }
+
+        await choose('Follow');
+        expect(followed, ['1-11']);
+        await choose('Bookmark');
+        expect(app.choice('map_bookmarks_test', ''), '["1-11"]');
+        await tester.tap(outline);
+        await settle(tester);
+        expect(find.byWidgetPredicate((w) => w is AppIcon && w.semanticLabel == 'Bookmarked'), findsOneWidget);
+        await tester.tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Close'));
+        await settle(tester);
+        await choose('Remove bookmark');
+        expect(app.choice('map_bookmarks_test', ''), isNot(contains('1-11')));
+        await choose('Collapse topic');
+        expect(painter(tester).collapsed, {23});
+        await choose('Expand topic');
+        expect(painter(tester).collapsed, isEmpty);
+        await choose('Jump to section');
+        expect(c.offset, greaterThan(0));
+        expect(find.byKey(const ValueKey('row-13')), findsOneWidget);
+      });
+
+      testWidgets('with motion off, the map previews a topic and jumps to its folded row', (tester) async {
+        final marks = ValueNotifier(_chat(each: 12));
+        await openOn(tester, marks, app: AppState()..setMotion('off'));
+        final mouse = await hover(tester, mark: 15);
+        expect(card, findsOneWidget);
+        await tester.tap(fold);
+        await settle(tester);
+        expect(painter(tester).collapsed, {23});
+        await mouse.moveTo(const Offset(10, 10));
+        await settle(tester);
+        expect(card, findsNothing);
+        final box = tester.getRect(rail);
+        await tester.tapAt(Offset(box.center.dx, box.top + painter(tester).yOf(15)));
+        await settle(tester);
+        expect(folded('1-11'), findsOneWidget);
+        expect(painter(tester).collapsed, {23});
+      });
+
+      testWidgets('a long press on the preview offers actions for its own topic', (tester) async {
+        final followed = <String>[];
+        await openOn(tester, ValueNotifier(_chat(each: 12)),
+          follow: (id) => Choice('Follow', Lucide.clock, () => followed.add(id)));
+        final mouse = await hover(tester, mark: 15);
+        await mouse.moveTo(tester.getCenter(card));
+        await settle(tester);
+        await tester.longPress(card);
+        await settle(tester);
+        expect(find.text('Jump to section'), findsOneWidget);
+        expect(find.text('Collapse topic'), findsOneWidget);
+        expect(find.text('Bookmark'), findsWidgets);
+        await tester.tap(find.text('Follow'));
+        await settle(tester);
+        expect(followed, ['1-11']);
+      });
+
+      testWidgets('outline can close without a jump or jump straight to a topic', (tester) async {
+        final (controller, _) = await openNamed(tester);
+        await tester.tap(outline);
+        await settle(tester);
+        expect(find.text('Chat topics'), findsOneWidget);
+        await tester.tap(find.byWidgetPredicate((widget) => widget is IconTap && widget.label == 'Close'));
+        await settle(tester);
+        expect(find.text('Chat topics'), findsNothing);
+        expect(controller.offset, 0);
+        await tester.tap(outline);
+        await settle(tester);
+        await tester.tap(find.text("Maya's dog").last);
+        await settle(tester);
+        expect(find.text('Chat topics'), findsNothing);
+        expect(controller.offset, greaterThan(0));
+      });
 
       testWidgets('a rejected recap leaves attributed quotes in the fold and outline', (tester) async {
         LocalAi.debugCalls = (method, args) async => 'Meet at 8:00.';

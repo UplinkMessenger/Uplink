@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -9,16 +10,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/recording_float.dart';
-import 'package:ghost_messaging/ui/recording_ui.dart' show RecordingBanner, RecordingStudio;
+import 'package:ghost_messaging/ui/recording_ui.dart' show RecordingBanner, RecordingStudio, RecordingsScreen, TranscriptScreen;
 import 'package:ghost_messaging/ui/space_designs/space_design.dart' show CallBanners;
+import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/voice/channels.dart';
-import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/recording_playback.dart';
+import 'package:ghost_messaging/voice/scribe.dart' show SaidLine, Transcript;
+import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
-import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 
 /// The recording over the app (lib/ui/recording_float.dart). Pictures in build/themes/recording.
 void main() {
@@ -582,6 +584,139 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('call-banners-folded')), findsNothing, reason: 'stopped while folded: the chip goes too');
     expect(tester.takeException(), isNull);
+  });
+
+  group('recording controls', () {
+    final voice = Voice.instance;
+    final recorder = CallRecorder.instance;
+    late Directory clips;
+
+    setUp(() {
+      clips = Directory.systemTemp.createTempSync('space-recording-');
+      CallRecorder.folderForTest = clips;
+      voice.session = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: _NoMedia(), name: 'Maya');
+    });
+
+    tearDown(() {
+      for (final r in recorder.kept.where((r) => r.path.startsWith(clips.path)).toList()) {
+        recorder.delete(r);
+      }
+      voice.session = null;
+      CallRecorder.folderForTest = null;
+      clips.deleteSync(recursive: true);
+    });
+
+    Future<void> tap(WidgetTester tester, String label) async {
+      final target = find.text(label).last;
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await settle(tester);
+    }
+
+    testWidgets('an ended preview offers a new recording while the chat stays accessible', (tester) async {
+      final rec = CallRecorder.standing(names: {'me': 'Maya'}, since: DateTime.now())..endForTest();
+      var started = 0;
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        RecordingStudio(
+          preview: rec,
+          onPreviewStart: () => started++,
+          chat: const Text('Messages here'),
+          child: const Center(child: Text('Call here')),
+        ),
+        AppState(),
+        size: const Size(950, 840),
+      );
+      await tap(tester, 'Start demo recording');
+      expect(started, 1);
+      await tap(tester, 'Chat');
+      expect(find.text('Messages here'), findsOneWidget);
+      expect(find.text('Call here'), findsOneWidget);
+    });
+
+    testWidgets('a recording that could not be finalized never reports success', (tester) async {
+      final session = voice.session!;
+      expect(RecordingBanner.shows(session), isFalse);
+      session.recording = 'lost';
+      expect(RecordingBanner.shows(session), isTrue);
+      await pumpScreen(tester, await loadSheet(tester), const RecordingBanner(side: true, enabled: true), AppState());
+      expect(find.text('Recording Studio'), findsOneWidget);
+      expect(find.text('Recording voice only'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Add marker'));
+      await settle(tester);
+      expect(recorder.markers, isEmpty);
+      await tap(tester, 'Stop');
+      expect(find.text("The recording couldn't be saved"), findsOneWidget);
+      expect(find.text('Recording saved'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('the studio names the destination and opens an empty recordings library', (tester) async {
+      await pumpScreen(tester, await loadSheet(tester), const RecordingBanner(side: true, enabled: true), AppState());
+      expect(find.text('Record audio'), findsOneWidget);
+      expect(find.text('Saved on this device'), findsOneWidget);
+      await tap(tester, 'Saved recordings');
+      expect(tester.widget<RecordingsScreen>(find.byType(RecordingsScreen)).usagePage, 'recordings');
+      expect(find.text('No recordings yet'), findsOneWidget);
+    });
+
+    testWidgets('a saved recording offers its transcript and deletes both files after confirmation', (tester) async {
+      final clip = File('${clips.path}/meeting.mp4')..writeAsBytesSync([1, 2, 3]);
+      final text = File('${clips.path}/meeting.transcript.json');
+      const transcript = Transcript(
+        summary: 'Plans for Friday',
+        lines: [SaidLine(who: 'Maya', start: Duration(seconds: 2), end: Duration(seconds: 3), text: 'See you there')],
+      );
+      text.writeAsStringSync(jsonEncode(transcript.toJson()));
+      final r = Recording(
+        id: 'meeting',
+        path: clip.path,
+        space: 'Planning',
+        at: DateTime(2026, 10, 22, 13, 14),
+        seconds: 80,
+        people: const ['Maya'],
+        markers: const [45.1],
+      );
+      recorder.keep(r);
+      final phone = ListPhone(const [])..install();
+      await pumpScreen(tester, await loadSheet(tester), const RecordingBanner(enabled: true), AppState());
+      await tester.tap(find.bySemanticsLabel('Saved recordings'));
+      await settle(tester);
+      final row = find.byKey(const ValueKey('recording-meeting'));
+      await tester.tap(row);
+      await settle(tester);
+      expect(find.text('Open in the mixer'), findsOneWidget);
+      await tap(tester, 'Read the words');
+      expect(tester.widget<TranscriptScreen>(find.byType(TranscriptScreen)).usagePage, 'recordings/transcript');
+      expect(find.text('Plans for Friday'), findsOneWidget);
+      expect(find.text('Maya · 0:02'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Copy the words'));
+      await settle(tester);
+      expect(phone.copied.single, transcript.text);
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      Navigator.of(tester.element(find.byType(TranscriptScreen))).pop();
+      await settle(tester);
+      await tester.tap(row);
+      await settle(tester);
+      await tap(tester, 'Delete');
+      expect(clip.existsSync(), isTrue);
+      await tap(tester, 'Delete recording');
+      expect(clip.existsSync(), isFalse);
+      expect(text.existsSync(), isFalse);
+      expect(find.text('No recordings yet'), findsOneWidget);
+    });
+
+    testWidgets('absent and empty transcripts have different messages', (tester) async {
+      final sheet = await loadSheet(tester);
+      final r = Recording(id: 'empty', path: '${clips.path}/empty.mp4', space: 'Notes', at: DateTime(2026), seconds: 1, people: const []);
+      await pumpScreen(tester, sheet, TranscriptScreen(recording: r), AppState());
+      expect(find.text('No words written out yet.'), findsOneWidget);
+      File('${clips.path}/empty.transcript.json').writeAsStringSync(jsonEncode(const Transcript(lines: []).toJson()));
+      await pumpScreen(tester, sheet, TranscriptScreen(recording: r), AppState());
+      expect(find.text("Nobody's words could be made out."), findsOneWidget);
+    });
   });
 }
 

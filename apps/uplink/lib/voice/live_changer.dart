@@ -69,6 +69,16 @@ class LiveChanger extends ChangeNotifier {
   final PhraseCutter _cutter = PhraseCutter();
   final List<Uint8List> _waiting = [];
   Timer? _tick;
+  // Every switch starts a new audio stream. A read or conversion from the previous
+  // one must never reach a later call, even when both use the same voice.
+  int _generation = 0;
+
+  @override
+  void dispose() {
+    _generation++;
+    _tick?.cancel();
+    super.dispose();
+  }
   bool _on = false, _sending = false;
 
   /// Running in the call now.
@@ -100,6 +110,9 @@ class LiveChanger extends ChangeNotifier {
     final way = _way();
     final effect = _effectNow();
     if (want == _on && (!want || (way == _running && (way != CallVoiceWay.device || effect == _effect)))) return;
+    final generation = ++_generation;
+    _tick?.cancel();
+    _sending = false;
     _on = want;
     _running = way;
     _effect = want && way == CallVoiceWay.device ? effect : null;
@@ -109,8 +122,9 @@ class LiveChanger extends ChangeNotifier {
     _behind = Duration.zero;
     final phrases = want && way == CallVoiceWay.elevenlabs;
     await setEffect(_effect?.name ?? 'none');
+    if (generation != _generation) return;
     await setLive(phrases);
-    _tick?.cancel();
+    if (generation != _generation) return;
     // ElevenLabs reads what was said ten times a second; an effect only looks each second that it should still be
     // on (the plugin removed, the call left).
     _tick = !want
@@ -134,8 +148,9 @@ class LiveChanger extends ChangeNotifier {
       await follow();
       return;
     }
+    final generation = _generation;
     final pcm = await take();
-    if (pcm.isEmpty) return;
+    if (generation != _generation || pcm.isEmpty) return;
     // Said while muted: let go, never sent.
     if (_muted()) {
       _cutter.reset();
@@ -155,28 +170,35 @@ class LiveChanger extends ChangeNotifier {
   /// phrase that could not be changed is dropped and [problem] says why.
   Future<void> _send() async {
     if (_sending || _waiting.isEmpty) return;
+    final generation = _generation;
     _sending = true;
     notifyListeners();
     try {
-      while (_waiting.isNotEmpty && _on) {
+      while (generation == _generation && _waiting.isNotEmpty && _on) {
         final phrase = _waiting.removeAt(0);
         final began = DateTime.now();
         try {
           final changed = await _convert(wav(phrase, PhraseCutter.rate));
-          if (!_on) break;
+          if (generation != _generation) return;
+          if (_muted()) continue;
           await feed(changed, VoiceChanger.liveRate);
+          if (generation != _generation) return;
           _behind = DateTime.now().difference(began) + Duration(milliseconds: phrase.length ~/ 2 * 1000 ~/ PhraseCutter.rate);
           if (_problem != null) _problem = null;
         } on VoiceChangerProblem catch (e) {
+          if (generation != _generation) return;
           _problem = e.words;
         } catch (e) {
+          if (generation != _generation) return;
           _problem = '$e';
         }
         notifyListeners();
       }
     } finally {
-      _sending = false;
-      notifyListeners();
+      if (generation == _generation) {
+        _sending = false;
+        notifyListeners();
+      }
     }
   }
 

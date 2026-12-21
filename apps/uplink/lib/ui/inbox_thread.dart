@@ -258,7 +258,7 @@ class _InboxThreadViewState extends State<InboxThreadView> {
     m,
     onEdit: m.mine && _n.canEdit(widget.chatId, m) && workspaceCanWrite(_n, widget.chatId) ? () => _composer.currentState?.edit(m) : null,
     // In the thread a reply is what its box sends: no line for it here.
-    onDelete: (forEveryone) => _n.deleteMessage(widget.chatId, m.id, forEveryone: forEveryone),
+    onDelete: (forEveryone) => deleteInboxMessage(context, _n, widget.chatId, m.id, forEveryone: forEveryone),
   );
 
   @override

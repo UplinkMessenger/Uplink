@@ -1,0 +1,1329 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat/notes_to_self.dart';
+import 'package:ghost_messaging/chat/scheduled.dart';
+import 'package:ghost_messaging/chat/snooze.dart';
+import 'package:ghost_messaging/chat/typing.dart';
+import 'package:ghost_messaging/files/files_model.dart';
+import 'package:ghost_messaging/friends/file_card.dart';
+import 'package:ghost_messaging/friends/friends.dart';
+import 'package:ghost_messaging/platform_info.dart';
+import 'package:ghost_messaging/sms.dart' show Person, Sms, SmsCalls, VoicePlayback;
+import 'package:ghost_messaging/stickers.dart';
+import 'package:ghost_messaging/ui/chat_settings.dart';
+import 'package:ghost_messaging/ui/common.dart' show IconTap, RightClick;
+import 'package:ghost_messaging/ui/emoji_picker.dart' show EmojiSheet;
+import 'package:ghost_messaging/ui/message_line.dart';
+import 'package:ghost_messaging/ui/report_sheet.dart' show ReportForm;
+import 'package:ghost_messaging/ui/space_chat_files.dart';
+import 'package:ghost_messaging/ui/sticker_picker.dart';
+import 'package:ghost_messaging/ui/synced_draft.dart';
+import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/ui/voice.dart';
+import 'package:ghost_messaging/vault/vault_screen.dart' show VaultScreen;
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:glacier/glacier.dart' show TokenSheet, GlacierPressable;
+
+import 'support/chat_group.dart';
+import 'support/chat_vault.dart';
+import 'support/list_harness.dart';
+
+const _maya = Person(address: _mayaAddress, name: 'Maya Chen');
+
+Map<String, Object?> _line(
+  String body, {
+  int id = 6,
+  bool mine = true,
+  String state = 'sent',
+  String kind = 'sms',
+  String? original,
+  String address = _mayaAddress,
+  List<String> reactions = const [],
+}) => {
+  'thread': 9,
+  'id': id,
+  'date': DateTime(2026, 7, 2, 8, id).millisecondsSinceEpoch,
+  'kind': kind,
+  'body': body,
+  'outgoing': mine,
+  'read': true,
+  'state': state,
+  'address': address,
+  'edited': original != null,
+  'original': original,
+  'reactions': reactions,
+};
+const _mayaAddress = '+15550100199';
+
+class _Paired implements SmsCalls {
+  _Paired(this.phone);
+  final SmsCalls phone;
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) => phone.invokeMethod<T>(method, arguments);
+}
+
+class _Offline extends Fake implements FriendsPort {}
+
+class _Friends extends Friends {
+  _Friends() : super(_Offline());
+  bool reachable = false;
+  bool connected = false;
+  bool refuseChange = false;
+  Future<void> change(String kind, String address) async {
+    interactions.add('$kind $address');
+    if (refuseChange) throw StateError('Friendship unavailable');
+  }
+
+  @override
+  Future<void> remove(String address) => change('remove', address);
+  final typing = <(String, bool)>[];
+  @override
+  bool isFriend(String address) => connected && address == _mayaAddress;
+  @override
+  Future<void> sendTyping(String address, bool on) async => typing.add((address, on));
+  final interactions = <String>[];
+  @override
+  bool get available => reachable;
+  @override
+  Future<void> look() async {}
+  @override
+  Future<void> accept(String address) => change('accept', address);
+  @override
+  Future<void> decline(String address) async => interactions.add('decline $address');
+  @override
+  Future<void> add(String address) => change('add', address);
+}
+
+class _Phone {
+  final privacy = <String, Object?>{};
+  final carrier = <String, Object?>{};
+  final copied = <String>[];
+  final calls = <MethodCall>[];
+  final errors = <String>{};
+  final messages = <Map<String, Object?>>[];
+  final picks = <String>[];
+  String? kept;
+  Completer<bool>? microphone;
+  Completer<void>? sending;
+  Iterable<Map> args(String method) =>
+      calls.where((c) => c.method == method).map((c) => (c.arguments as Map?) ?? const {});
+  void install() {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      if (c.method == 'Clipboard.setData') copied.add((c.arguments as Map)['text'] as String);
+      return null;
+    });
+    messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      final a = (call.arguments as Map?) ?? const {};
+      calls.add(call);
+      if (call.method == 'send') await sending?.future;
+      if (errors.contains(call.method)) throw PlatformException(code: 'failed', message: '${call.method} refused');
+      switch (call.method) {
+        case 'status':
+          return const {'isDefault': true, 'contacts': true, 'notifications': true, 'phone': true};
+        case 'messages':
+          return messages;
+        case 'draft':
+          return kept;
+        case 'send':
+        case 'sendSticker':
+        case 'sendPictures':
+          return 9;
+        case 'editMessage':
+          final m = messages.singleWhere((m) => m['id'] == a['id']);
+          m['edited'] = true;
+          m['original'] ??= m['body'];
+          m['body'] = a['body'];
+          return null;
+        case 'deleteMessage':
+          messages.removeWhere((m) => m['id'] == a['id']);
+          return null;
+        case 'mmsStatus':
+          return carrier;
+        case 'e2eOff':
+          privacy.clear();
+          return null;
+        case 'e2eVerify':
+          privacy['verified'] = a['verified'];
+          return null;
+        case 'e2ePlainSeen':
+          privacy['plain'] = 0;
+          return null;
+        case 'e2eOffer':
+          privacy['state'] = privacy['state'] == 'pending' ? 'on' : 'offered';
+          return {'address': a['address'], ...privacy};
+        case 'e2e':
+          return {'address': a['address'], 'state': 'none', 'verified': false, 'changed': false, ...privacy};
+        case 'prefs':
+          return <String, String>{};
+        case 'ghostPeers':
+        case 'netSmsAvailable':
+          return false;
+        case 'voiceStart':
+          return {'ok': await microphone?.future ?? true, 'seconds': 30};
+        case 'voiceSend':
+          return {'thread': 9};
+        case 'pickImages':
+          return picks;
+      }
+      return null;
+    });
+  }
+}
+
+Finder _key(String name) => find.byKey(ValueKey('composer-$name'));
+Finder _icon(String label) => find.byWidgetPredicate((w) => w is IconTap && w.label == label, description: label);
+
+Finder _press(String label) =>
+    find.byWidgetPredicate((w) => w is GlacierPressable && w.semanticLabel == label, description: label);
+
+void main() {
+  late _Phone phone;
+  late _Friends friends;
+  setUp(() {
+    friends = _Friends();
+    Friends.instance = friends;
+    addTearDown(() => Friends.instance = null);
+  });
+  Future<void> open(
+    WidgetTester t, {
+    List<Map<String, Object?>> lines = const [],
+    String? draft,
+    String? kept,
+    Person person = _maya,
+    AppState? app,
+    Future<bool> Function()? validate,
+    bool transcript = false,
+    Map<String, Object?> privacy = const {},
+    Map<String, Object?> carrier = const {},
+  }) async {
+    phone = _Phone()
+      ..kept = kept
+      ..messages.addAll(lines)
+      ..privacy.addAll(privacy)
+      ..carrier.addAll(carrier)
+      ..install();
+    final sheet = await loadSheet(t);
+    final tokens = transcript
+        ? TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules])
+        : sheet;
+    await pumpScreen(
+      t,
+      tokens,
+      ThreadScreen(thread: 9, people: [person], draft: draft, validateDraft: validate),
+      app ?? AppState(),
+      size: const Size(460, 992),
+    );
+  }
+
+  Future<void> tap(WidgetTester t, Finder item) async {
+    await t.ensureVisible(item);
+    await t.tap(item);
+    await settle(t);
+  }
+
+  Future<void> choose(WidgetTester t, String body, String action, {bool pointer = false}) async {
+    if (pointer) {
+      await t.tap(find.text(body).first, buttons: kSecondaryButton);
+    } else {
+      await t.longPress(find.text(body).first);
+    }
+    await settle(t);
+    await tap(t, find.text(action).last);
+  }
+
+  Future<void> close(WidgetTester t) async {
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  }
+
+  String words(WidgetTester t) => t.widget<EditableText>(find.byType(EditableText)).controller.text;
+  testWidgets('a group attributes typing by member, restores a refused message, and never falls back to SMS', (
+    t,
+  ) async {
+    final groups = ChatGroup(9)..connected = false;
+    final group = groups.group;
+    await open(t);
+    final typing = Typing.instance;
+    addTearDown(typing.clear);
+    typing.heard(Typing.groupChat(group.id), 'demo-maya', on: true);
+    await settle(t);
+    expect(find.text('Maya is typing…'), findsOneWidget);
+    typing.clear();
+    await t.enterText(find.byType(EditableText), 'Meet outside');
+    await settle(t);
+    await tap(t, _key('send'));
+    expect(words(t), 'Meet outside');
+    expect(find.textContaining('group of friends needs'), findsOneWidget);
+    expect(groups.typing.first, (group.id, true));
+    groups.connected = true;
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    await tap(t, _key('send'));
+    expect(words(t), isEmpty);
+    expect(groups.sent, [(group.id, 'Meet outside'), (group.id, 'Meet outside')]);
+    expect(groups.typing.last, (group.id, false));
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  for (final action in ['Members', 'Join voice', 'Call the group']) {
+    testWidgets('the group title offers $action without leaving a call behind when offline', (t) async {
+      final group = ChatGroup(9).group;
+      expect(Voice.instance.route, isNull);
+      await open(
+        t,
+        app: AppState()
+          ..set('look', 'orbit')
+          ..set('theme', 'dark'),
+      );
+      await tap(t, find.text(group.name).first);
+      await tap(t, find.text(action).last);
+      if (action == 'Members') {
+        expect(t.widget<ChatSettingsScreen>(find.byType(ChatSettingsScreen)).thread, group.thread);
+      } else {
+        expect(find.textContaining("relay server isn't connected"), findsOneWidget);
+        expect(Voice.instance.session, isNull);
+      }
+      expect(phone.args('send'), isEmpty);
+      await close(t);
+    });
+  }
+
+  testWidgets('a separate group share uses the group channel while a draft stays in place', (t) async {
+    final groups = ChatGroup(9);
+    await open(t, app: chatWithVault(), draft: 'Still writing');
+    await tap(t, _key('vault'));
+    final page = find.byType(VaultScreen);
+    final chat = t.widget<VaultScreen>(page).chat!;
+    expect(chat.unencrypted, isFalse);
+    expect(chat.destination, contains('group:'));
+    await chat.send('Example text');
+    Navigator.of(t.element(page)).pop();
+    await settle(t);
+    expect(groups.sent, [(groups.group.id, 'Example text')]);
+    expect(phone.args('send'), isEmpty);
+    expect(words(t), 'Still writing');
+    await close(t);
+  });
+
+  testWidgets('restoring a local or synced draft stays private until the first actual edit', (t) async {
+    friends.connected = true;
+    await open(t, kept: 'Local draft', privacy: {'state': 'on'});
+    expect(words(t), 'Local draft');
+    expect(friends.typing, isEmpty);
+    final synced = t.widget<SyncedDraft>(find.byType(SyncedDraft));
+    expect(synced.chat, Typing.friendChat(_maya.address));
+    synced.restore('Remote draft');
+    await settle(t);
+    expect(words(t), 'Remote draft');
+    expect(friends.typing, isEmpty);
+    expect(synced.controller.selection.baseOffset, 'Remote draft'.length);
+    await t.enterText(find.byType(EditableText), 'Remote draft edited');
+    await settle(t);
+    expect(friends.typing, [(_maya.address, true)]);
+    await t.enterText(find.byType(EditableText), '');
+    await settle(t);
+    expect(friends.typing, [(_maya.address, true), (_maya.address, false)]);
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('typing is attributed to this friend only and disappears when writing stops', (t) async {
+    friends.connected = true;
+    final typing = Typing.instance;
+    addTearDown(typing.clear);
+    await open(t, privacy: {'state': 'on'});
+    typing.heard(Typing.friendChat('+15550100100'), 'elsewhere', on: true);
+    await settle(t);
+    expect(find.textContaining('is typing'), findsNothing);
+    typing.heard(Typing.friendChat(_maya.address), 'here', on: true);
+    await settle(t);
+    expect(find.text('Maya Chen is typing…'), findsOneWidget);
+    typing.heard(Typing.friendChat(_maya.address), 'here', on: false);
+    typing.clear();
+    await settle(t);
+    expect(find.textContaining('is typing'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('only one microphone request is pending and closing before approval discards the late recording', (
+    t,
+  ) async {
+    await open(t);
+    final pending = phone.microphone = Completer<bool>();
+    await tap(t, _key('mic'));
+    await tap(t, _key('mic'));
+    await close(t);
+    pending.complete(true);
+    await settle(t);
+    expect(phone.args('voiceStart'), hasLength(1));
+    expect(phone.args('voiceCancel'), hasLength(1));
+  });
+
+  testWidgets('a microphone refusal can be followed by a fresh recording, discard, and a system interruption', (
+    t,
+  ) async {
+    await open(t);
+    phone.microphone = Completer<bool>()..complete(false);
+    await tap(t, _key('mic'));
+    expect(find.byType(VoiceRecorder), findsNothing);
+    phone.microphone = null;
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    await tap(t, _key('mic'));
+    await tap(t, _icon('Discard the recording'));
+    expect(phone.args('voiceCancel'), hasLength(1));
+    await tap(t, _key('mic'));
+    Sms.instance.voiceStopped.add(null);
+    await settle(t);
+    expect(find.byType(VoiceRecorder), findsNothing);
+    expect(find.textContaining('thrown away'), findsOneWidget);
+    expect(phone.args('voiceSend'), isEmpty);
+    await close(t);
+  });
+
+  for (final refused in [false, true]) {
+    testWidgets('voice send goes to the current recipient and restores the controls (refused $refused)', (t) async {
+      await open(t);
+      if (refused) phone.errors.add('voiceSend');
+      await tap(t, _key('mic'));
+      await tap(t, _icon('Send voice message'));
+      expect(phone.args('voiceSend').single['addresses'], [_maya.address]);
+      expect(find.textContaining('send the voice message'), refused ? findsOneWidget : findsNothing);
+      expect(_key('mic'), findsOneWidget);
+      await close(t);
+    });
+  }
+
+  for (final correction in [false, true]) {
+    testWidgets('saving an edit preserves the draft, keeps the original and sends only with consent ($correction)', (
+      t,
+    ) async {
+      await open(t, lines: [_line('Half past six')], draft: 'my draft');
+      await choose(t, 'Half past six', 'Edit');
+      expect(words(t), 'Half past six');
+      await t.enterText(find.byType(EditableText), '  Half past five  ');
+      await tap(t, _key('send'));
+      await tap(t, find.text(correction ? 'Send correction' : 'Change on this phone only'));
+      expect(words(t), 'my draft');
+      expect(phone.args('editMessage').single, {'id': 6, 'kind': 'sms', 'body': 'Half past five'});
+      expect(phone.args('send'), hasLength(correction ? 1 : 0));
+      if (correction) expect(phone.args('send').single['body'], contains('Half past five'));
+      await choose(t, 'Half past five', 'Show original', pointer: true);
+      await tap(t, find.text('Copy original'));
+      expect(phone.copied, ['Half past six']);
+      await close(t);
+    });
+  }
+  testWidgets('cancelling or saving unchanged text never edits the phone copy', (t) async {
+    await open(t, lines: [_line('Dinner')], draft: 'Another thought');
+    for (final action in [_icon('Stop editing'), _key('send')]) {
+      await choose(t, 'Dinner', 'Edit');
+      await tap(t, action);
+      expect(words(t), 'Another thought');
+    }
+    expect(phone.args('editMessage'), isEmpty);
+    await close(t);
+  });
+  testWidgets('a failed edit is shown and does not send a misleading correction', (t) async {
+    await open(t, lines: [_line('Dinner')], draft: 'Another thought');
+    phone.errors.add('editMessage');
+    await choose(t, 'Dinner', 'Edit');
+    await t.enterText(find.byType(EditableText), 'Breakfast');
+    await tap(t, _key('send'));
+    await tap(t, find.text('Send correction'));
+    expect(find.textContaining('editMessage refused'), findsOneWidget);
+    expect(phone.args('send'), isEmpty);
+    expect(words(t), 'Another thought');
+    await close(t);
+  });
+
+  for (final kind in ['sms', 'mms']) {
+    for (final edit in [false, true]) {
+      testWidgets('retrying $kind keeps its transport and original attachments (edit $edit)', (t) async {
+        await open(
+          t,
+          lines: [_line('Try again', kind: kind, state: 'failed')],
+        );
+        await choose(t, 'Try again', edit ? 'Edit and send again' : 'Send again');
+        if (edit) {
+          await t.enterText(find.byType(EditableText), 'Changed before retry');
+          await tap(t, _key('send'));
+        }
+        if (kind == 'mms') {
+          expect(phone.args('resendMms').single, {'id': 6, 'body': edit ? 'Changed before retry' : null});
+          expect(phone.args('deleteMessage'), isEmpty);
+          expect(phone.args('send'), isEmpty);
+        } else {
+          expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+          expect(phone.args('send').single['body'], edit ? 'Changed before retry' : 'Try again');
+        }
+        await close(t);
+      });
+    }
+  }
+
+  testWidgets('a failed image picker leaves the draft intact and the next pick is still accepted', (t) async {
+    await open(t, draft: 'Caption');
+    phone.errors.add('pickImages');
+    await tap(t, _key('plus'));
+    expect(t.takeException(), isNull);
+    expect(words(t), 'Caption');
+    phone.errors.clear();
+    phone.picks.addAll([for (int i = 1; i <= 7; i++) 'doc-$i.txt']);
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    await tap(t, _key('plus'));
+    await tap(t, _key('send'));
+    expect(phone.args('send').single['attachments'], phone.picks.take(5));
+    await close(t);
+  });
+
+  testWidgets('a delayed refusal preserves a newer draft and offers the unsent text to copy', (t) async {
+    await open(t, draft: 'Unsent');
+    final pending = phone.sending = Completer<void>();
+    phone.errors.add('send');
+    await tap(t, _key('send'));
+    await t.enterText(find.byType(EditableText), 'Next thought');
+    pending.complete();
+    await settle(t);
+    expect(words(t), 'Next thought');
+    await tap(t, find.text('Copy unsent text'));
+    expect(phone.copied, ['Unsent']);
+    await close(t);
+  });
+
+  testWidgets('a failed reply restores the quoted message and draft for retry', (t) async {
+    await open(t, lines: [_line('Ready?', mine: false)]);
+    await choose(t, 'Ready?', 'Reply');
+    await t.enterText(find.byType(EditableText), 'Yes indeed');
+    await settle(t);
+    phone.errors.add('send');
+    await tap(t, _key('send'));
+    expect(words(t), 'Yes indeed');
+    expect(find.text('Replying to Maya Chen'), findsOneWidget);
+    phone.errors.clear();
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    await tap(t, _key('send'));
+    final attempts = phone.args('send').map((a) => a['body']);
+    expect(attempts, hasLength(2));
+    expect(attempts.last, attempts.first);
+    expect(attempts.first, contains('Ready?'));
+    expect(attempts.first, contains('Yes indeed'));
+    expect(find.text('Replying to Maya Chen'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('changing the proposal during validation unlocks send without requiring another keystroke', (t) async {
+    final validation = Completer<bool>();
+    await open(t, draft: 'First draft', validate: () => validation.future);
+    await tap(t, _key('send'));
+    await t.enterText(find.byType(EditableText), 'A better idea');
+    await settle(t);
+    validation.complete(true);
+    await settle(t);
+    expect(phone.args('send'), isEmpty);
+    expect(words(t), 'A better idea');
+    expect(_key('send').hitTestable(), findsOneWidget);
+    await tap(t, _key('send'));
+    expect(phone.args('send').single['body'], 'A better idea');
+    await close(t);
+  });
+
+  testWidgets('draft validation recovers from failure, rejects stale content and permits a later retry', (t) async {
+    int checked = 0;
+    await open(
+      t,
+      draft: 'Proposal',
+      validate: () async {
+        if (++checked == 1) throw StateError('Topic unavailable');
+        return checked > 2;
+      },
+    );
+    for (final text in ['check this update', 'out of date']) {
+      await tap(t, _key('send'));
+      expect(t.takeException(), isNull);
+      expect(find.textContaining(text), findsOneWidget);
+      expect(phone.args('send'), isEmpty);
+      expect(words(t), 'Proposal');
+      await t.pump(const Duration(seconds: 6));
+      await settle(t);
+    }
+    await tap(t, _key('send'));
+    expect(phone.args('send').single['body'], 'Proposal');
+    await close(t);
+  });
+
+  testWidgets('reporting a username message selects the right author and keeps the surrounding context in order', (
+    t,
+  ) async {
+    const friend = Person(address: '@maya', name: 'Maya');
+    await open(
+      t,
+      person: friend,
+      lines: [
+        _line('After', id: 3, address: friend.address),
+        _line('Report this', id: 2, address: friend.address, mine: false),
+        _line('Before', id: 1, address: friend.address),
+      ],
+    );
+    await choose(t, 'Report this', 'Report');
+    final target = t.widget<ReportForm>(find.byType(ReportForm)).target;
+    expect(target.username, 'maya');
+    expect(target.messages.map((m) => m.text), ['Before', 'Report this', 'After']);
+    expect(target.messages.singleWhere((m) => m.reported).text, 'Report this');
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('the reaction picker sends the phone text and removes only our own reaction', (t) async {
+    await open(t, lines: [_line('Good news', mine: false, id: 1)]);
+    await t.longPress(find.text('Good news'));
+    await settle(t);
+    await tap(t, _press('React 👍'));
+    expect(phone.args('send').single['body'], 'Liked “Good news”');
+
+    phone.messages.insertAll(0, [_line('Loved “Good news”', mine: false, id: 3), _line('Liked “Good news”', id: 2)]);
+    Sms.instance.changes.add(9);
+    await settle(t);
+    expect(find.text('Liked “Good news”'), findsNothing);
+    await tap(t, find.text('❤️').first);
+    expect(find.text('👍   You'), findsOneWidget);
+    expect(find.text('❤️   Maya Chen'), findsOneWidget);
+    await tap(t, find.text('👍   You'));
+    await t.longPress(find.text('Good news'));
+    await settle(t);
+    await tap(t, _press('Remove 👍'));
+    expect(phone.args('send').last['body'], 'Removed a like from “Good news”');
+    await close(t);
+  });
+
+  testWidgets('a rejected reaction surfaces the phone error without changing the message', (t) async {
+    await open(t, lines: [_line('Good news', mine: false)]);
+    phone.errors.add('send');
+    await t.tap(find.text('Good news'), buttons: kSecondaryButton);
+    await settle(t);
+    await tap(t, _press('React 👍'));
+    expect(find.textContaining('send the reaction'), findsOneWidget);
+    expect(find.text('Good news'), findsOneWidget);
+    expect(phone.args('send').single['body'], 'Liked “Good news”');
+    await close(t);
+  });
+
+  for (final refused in [false, true]) {
+    testWidgets('the sticker selected from the grid is sent with its actual bytes (refused $refused)', (t) async {
+      final first = (await t.runAsync(stickerPacks))!.first;
+      final asset = first.stickers.first;
+      final data = (await t.runAsync(() => rootBundle.load(asset)))!;
+      await open(t);
+      if (refused) phone.errors.add('sendSticker');
+      await tap(t, _key('stickers'));
+      expect(find.byType(StickerSheet), findsOneWidget);
+      await t.runAsync(stickerPacks);
+      await settle(t);
+      expect(find.byKey(ValueKey(first.id)), findsOneWidget);
+      await tap(t, _press('${first.name} sticker 1'));
+      for (int i = 0; i < 30 && phone.args('sendSticker').isEmpty; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+        await t.pump();
+      }
+      await settle(t);
+      final sent = phone.args('sendSticker').single;
+      expect(sent['name'], stickerName(asset));
+      expect(sent['picture'], data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      expect(sent['addresses'], [_maya.address]);
+      expect(find.textContaining('send the sticker'), refused ? findsOneWidget : findsNothing);
+      expect(find.byType(StickerSheet), findsNothing);
+      await close(t);
+    });
+  }
+
+  for (final transcript in [false, true]) {
+    testWidgets('an unavailable MMS offers a real download retry and explains the failure (transcript $transcript)', (
+      t,
+    ) async {
+      await open(
+        t,
+        transcript: transcript,
+        lines: [
+          _line('Photos', mine: false, kind: 'mms', state: 'pending_download'),
+          {..._line('Missed call', mine: false, id: 5), 'notice': 'call'},
+          {
+            ..._line('Previous words', id: 4, original: 'My words'),
+            'parts': [
+              {'id': 31, 'type': 'application/pdf', 'name': 'extra.pdf'},
+            ],
+          },
+        ],
+      );
+      expect(find.textContaining('Missed call', findRichText: true), findsWidgets);
+      expect(find.textContaining('extra.pdf'), findsWidgets);
+      if (transcript) {
+        final rows = t.widgetList<MessageLine>(find.byType(MessageLine));
+        expect(rows.map((m) => m.body), containsAll(['Photos', 'Previous words']));
+      }
+      phone.errors.add('retryDownload');
+      await tap(t, find.text('Try again'));
+      expect(phone.args('retryDownload').single, {'id': 6});
+      expect(find.textContaining('retryDownload refused'), findsOneWidget);
+      await close(t);
+    });
+  }
+
+  testWidgets('a transcript presents incoming and sent media in order, with the phone reaction attribution', (t) async {
+    await open(
+      t,
+      transcript: true,
+      lines: [
+        {
+          ..._line('Audio and clip', mine: false, kind: 'mms', reactions: ['😮']),
+          'parts': [
+            {'id': 20, 'type': 'audio/aac', 'name': 'audio.aac'},
+            {'id': 21, 'type': 'video/mp4', 'name': 'test.mp4'},
+          ],
+        },
+        {
+          ..._line('Stickers', id: 5, kind: 'mms'),
+          'parts': [
+            {'id': 18, 'type': 'image/png', 'name': 'ghost-sticker-1.png'},
+            {'id': 19, 'type': 'image/png', 'name': 'photograph.png'},
+          ],
+        },
+      ],
+    );
+    final rows = t.widgetList<MessageLine>(find.byType(MessageLine)).toList();
+    expect(rows.firstWhere((r) => r.body == 'Audio and clip').media, hasLength(2));
+    expect(rows.firstWhere((r) => r.body == 'Stickers').media, hasLength(2));
+    expect(find.byType(VoiceBubble), findsOneWidget);
+    await tap(t, find.text('😮'));
+    expect(find.text('😮   Someone'), findsOneWidget);
+    await close(t);
+  });
+
+  test('microphone permission guidance refers to the recording device', () {
+    for (final os in {
+      'macos': 'System Settings',
+      'windows': 'Windows Settings',
+      'ios': 'iPhone',
+      'android': 'Android',
+      'linux': 'microphone input',
+      'web': 'browser',
+    }.entries) {
+      expect(micRefusedWords(operatingSystem: os.key), contains(os.value));
+    }
+    expect(micRefusedWords(), micRefusedWords(operatingSystem: PlatformInfo.operatingSystem));
+  });
+
+  testWidgets('a voice attachment menu copies only its filename, plays the right part and reports missing data', (
+    t,
+  ) async {
+    await open(
+      t,
+      transcript: true,
+      lines: [
+        {
+          ..._line('Meeting notes', mine: false, kind: 'mms'),
+          'parts': [
+            {'id': 1609038, 'type': 'audio/aac', 'name': 'mobile/meeting.aac'},
+          ],
+        },
+      ],
+    );
+    Future<void> menu(String label) async {
+      await t.tap(find.byType(VoiceBubble), buttons: kSecondaryButton);
+      await settle(t);
+      await tap(t, find.text(label));
+    }
+
+    await menu('Copy file name');
+    expect(phone.copied, ['meeting.aac']);
+    await menu('Play');
+    expect(phone.args('voicePlay').single['part'], 1609038);
+    await t.pump(const Duration(seconds: 6));
+    await menu('Save file');
+    for (int i = 0; i < 20 && phone.args('part').isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await settle(t);
+    }
+    expect(find.text('File unavailable'), findsOneWidget);
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('a paired computer inserts an emoji at the current selection and restores the field focus', (t) async {
+    final channel = Sms.calls;
+    Sms.calls = _Paired(channel);
+    addTearDown(() => Sms.calls = channel);
+    await open(t, draft: 'Hello there');
+    final field = find.byType(EditableText);
+    final box = t.widget<EditableText>(field);
+    box.controller.selection = const TextSelection(baseOffset: 6, extentOffset: 11);
+    await tap(t, _key('emoji'));
+    final picker = find.byType(EmojiSheet);
+    t.widget<EmojiSheet>(picker).onPick('🌻');
+    Navigator.of(t.element(picker)).pop();
+    await settle(t);
+    expect(words(t), 'Hello 🌻');
+    expect(box.focusNode.hasFocus, isTrue);
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  for (final denied in [false, true]) {
+    testWidgets(
+      'a verification choice updates the correct conversation only after the phone accepts (denied $denied)',
+      (t) async {
+        await open(t, privacy: {'state': 'on', 'plain': 1, 'safety': '00000 11111 22222 33333 44444 55555'});
+        if (denied) phone.errors.add('e2eVerify');
+        await tap(t, find.textContaining('last text came without encryption'));
+        await tap(t, find.text('Verify safety number'));
+        expect(find.textContaining('Safety number with Maya Chen'), findsOneWidget);
+        await tap(t, find.text('They match: mark as verified'));
+        expect(t.takeException(), isNull);
+        expect(phone.args('e2eVerify').single, {'address': _maya.address, 'verified': true});
+        expect(phone.privacy['verified'] == true, !denied);
+        if (denied) {
+          expect(find.textContaining('update verification'), findsOneWidget);
+        } else {
+          await tap(t, find.textContaining('last text came without encryption'));
+          expect(find.text('Safety number (verified)'), findsOneWidget);
+        }
+        await close(t);
+      },
+    );
+  }
+
+  for (final pending in [false, true]) {
+    testWidgets('opening the privacy banner gives the right action without sending anything (pending $pending)', (
+      t,
+    ) async {
+      await open(t, privacy: {'state': pending ? 'pending' : 'none', 'hasGhost': true});
+      await tap(t, find.textContaining(pending ? 'wants to encrypt' : 'Encrypt this conversation'));
+      expect(find.text(pending ? 'Accept and turn on' : 'Send my key'), findsOneWidget);
+      expect(phone.args('e2eOffer'), isEmpty);
+      await close(t);
+    });
+  }
+
+  testWidgets('a failed privacy menu action leaves protection on and refreshes the message warning', (t) async {
+    await open(t, privacy: {'state': 'on', 'plain': 1});
+    phone.errors.add('e2eOff');
+    await tap(t, find.textContaining('last text came without encryption'));
+    await tap(t, find.text('Turn off encryption'));
+    expect(t.takeException(), isNull);
+    expect(phone.args('e2eOff').single['address'], _maya.address);
+    expect(find.textContaining("Couldn't turn it off"), findsOneWidget);
+    expect(find.text('Encrypted message'), findsOneWidget);
+    expect(find.textContaining('last text came without encryption'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets(
+    'a narrow voice bubble switches parts, follows playback and disables controls when playback is unavailable',
+    (t) async {
+      phone = _Phone()..install();
+      final state = AppState();
+      final sheet = await loadSheet(t);
+      Future<void> show(int part, {bool playable = true, double width = 134}) => pumpScreen(
+        t,
+        sheet,
+        Center(
+          child: SizedBox(
+            width: width,
+            child: VoiceBubble(
+              part: part,
+              playable: playable,
+              ground: const Color(0xFF003089),
+              ink: const Color(0xFFFFFFFF),
+              radius: BorderRadius.zero,
+            ),
+          ),
+        ),
+        state,
+      );
+      Future<void> play(int part, {int seconds = 2}) async {
+        Sms.instance.voice.add(
+          VoicePlayback(
+            part: part,
+            position: Duration(seconds: seconds),
+            length: const Duration(seconds: 12),
+            playing: true,
+          ),
+        );
+        await settle(t);
+      }
+
+      await show(731);
+      expect(find.text('Voice message'), findsOneWidget);
+      await tap(t, _press('Play voice message'));
+      expect(phone.args('voicePlay').single['part'], 731);
+      await play(731);
+      expect(find.text('0:02'), findsOneWidget);
+      await t.tap(find.byType(VoiceBubble), buttons: kSecondaryButton);
+      await settle(t);
+      await tap(t, find.text('Pause'));
+      expect(phone.args('voicePause'), hasLength(1));
+      await play(732);
+      expect(find.text('0:12'), findsOneWidget);
+      await show(732);
+      expect(find.text('0:12'), findsNothing);
+      await show(732, playable: false);
+      await play(732);
+      expect(_press('Pause voice message'), findsNothing);
+      expect(find.text('Voice message'), findsOneWidget);
+      // A transcript can grow while playing. Its progress bar must follow the
+      // active part even after the view switches from compact to full size.
+      await show(732, width: 256);
+      await play(732);
+      await play(732, seconds: 9);
+      expect(find.text('0:09'), findsOneWidget);
+      expect(_press('Pause voice message'), findsOneWidget);
+      await show(733);
+      phone.errors.add('voicePlay');
+      await tap(t, _press('Play voice message'));
+      expect(find.textContaining('play it'), findsOneWidget);
+      await close(t);
+    },
+  );
+
+  for (final mode in ['none', 'pending']) {
+    for (final refuse in [false, true]) {
+      testWidgets('the privacy banner requests consent from the phone for $mode and reflects refusal ($refuse)', (
+        t,
+      ) async {
+        await open(t, privacy: {'state': mode, 'hasGhost': true});
+        if (refuse) phone.errors.add('e2eOffer');
+        expect(find.text('Turn on'), findsOneWidget);
+        await tap(t, find.text('Turn on'));
+        expect(phone.args('e2eOffer').single['address'], _maya.address);
+        if (refuse) {
+          expect(find.textContaining('send the key'), findsOneWidget);
+          expect(find.text('Turn on'), findsOneWidget);
+        } else {
+          expect(find.textContaining(mode == 'pending' ? 'Encryption is on with' : 'Key sent.'), findsOneWidget);
+          expect(find.text('Turn on'), findsNothing);
+        }
+        await close(t);
+      });
+    }
+  }
+
+  for (final dismiss in [false, true]) {
+    testWidgets('the plain text warning distinguishes dismissal from turning protection off ($dismiss)', (t) async {
+      await open(t, privacy: {'state': 'on', 'plain': 2});
+      expect(find.textContaining('last 2 texts'), findsOneWidget);
+      await tap(t, dismiss ? _icon('Not now') : find.text('Turn off'));
+      expect(phone.args(dismiss ? 'e2ePlainSeen' : 'e2eOff').single['address'], _maya.address);
+      expect(phone.args(dismiss ? 'e2eOff' : 'e2ePlainSeen'), isEmpty);
+      expect(find.textContaining('last 2 texts'), findsNothing);
+      expect(find.text('Encrypted message'), dismiss ? findsOneWidget : findsNothing);
+      await close(t);
+    });
+  }
+
+  for (final answer in ['accept', 'decline', 'add']) {
+    testWidgets('the $answer friend action targets just the person in this thread', (t) async {
+      friends.reachable = true;
+      await open(t, privacy: {'state': 'on', 'friend': answer == 'add' ? '' : 'invited'});
+      if (answer == 'accept') {
+        await tap(t, find.textContaining('wants to add you'));
+        expect(friends.interactions, isEmpty);
+      }
+      await tap(t, switch (answer) {
+        'decline' => _icon('Not now'),
+        'accept' => find.text('Accept'),
+        _ => find.text('Add friend'),
+      });
+      expect(friends.interactions, ['$answer ${_maya.address}']);
+      expect(phone.args('send'), isEmpty);
+      await close(t);
+    });
+  }
+
+  for (final encrypted in [false, true]) {
+    testWidgets(
+      'the locked vault targets the current text recipient and keeps the draft separate (encrypted $encrypted)',
+      (t) async {
+        await open(t, app: chatWithVault(), draft: 'Held draft', privacy: {'state': encrypted ? 'on' : 'none'});
+        await tap(t, _key('vault'));
+        final page = find.byType(VaultScreen);
+        final chat = t.widget<VaultScreen>(page).chat!;
+        expect(chat.destination, _maya.address);
+        expect(chat.unencrypted, !encrypted);
+        expect(phone.args('send'), isEmpty);
+        await chat.send('Example text');
+        Navigator.of(t.element(page)).pop();
+        await settle(t);
+        expect(words(t), 'Held draft');
+        expect(phone.args('send').single, {
+          'addresses': [_maya.address],
+          'body': 'Example text',
+          'attachments': [],
+        });
+        await close(t);
+        await expectLater(chat.send('No longer here'), throwsStateError);
+        expect(phone.args('send'), hasLength(1));
+      },
+    );
+  }
+
+  for (final encrypted in [false, true]) {
+    testWidgets(
+      'the multipart count updates for long drafts and submitting the keyboard action sends once (encrypted $encrypted)',
+      (t) async {
+        final app = AppState()..setFlag('enter_sends', true);
+        await open(t, app: app, privacy: {'state': encrypted ? 'on' : 'none'});
+        await t.enterText(find.byType(EditableText), 'a' * 161);
+        await settle(t);
+        expect(find.text(encrypted ? '2 texts once encrypted' : '161 · 2 texts'), findsOneWidget);
+        await t.testTextInput.receiveAction(TextInputAction.send);
+        await settle(t);
+        expect(phone.args('send').single['body'], 'a' * 161);
+        expect(find.textContaining('2 texts'), findsNothing);
+        await close(t);
+      },
+    );
+  }
+
+  testWidgets('dismissing a suggested friend only clears the prompt in this thread', (t) async {
+    final app = AppState();
+    friends.reachable = true;
+    await open(t, app: app, privacy: {'state': 'on'});
+    await tap(t, find.textContaining('has Uplink too'));
+    expect(friends.interactions, isEmpty);
+    await tap(t, _icon('Not now'));
+    expect(app.flag('friend_banner_9'), isFalse);
+    expect(app.flag('friend_banner_10'), isTrue);
+    expect(find.text('Add friend'), findsNothing);
+    expect(friends.interactions, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('choosing Not now suppresses only the offer for this conversation', (t) async {
+    final app = AppState();
+    await open(t, app: app, privacy: {'state': 'none', 'hasGhost': true});
+    await tap(t, _icon('Not now'));
+    expect(app.flag('e2e_banner_9'), isFalse);
+    expect(app.flag('e2e_banner_10'), isTrue);
+    expect(find.text('Turn on'), findsNothing);
+    expect(phone.args('e2eOffer'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('waiting for friend approval is distinguished from a request that can be accepted', (t) async {
+    await open(t, privacy: {'state': 'offered', 'friend': 'asked'});
+    await tap(t, find.textContaining('Waiting for Maya Chen to accept.'));
+    expect(friends.interactions, isEmpty);
+    expect(find.textContaining('Waiting for Maya Chen to accept.'), findsOneWidget);
+    expect(find.text('Accept'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('picture attachment exposes both a carrier obstacle and privacy warning before send', (t) async {
+    await open(t, privacy: {'state': 'on'}, carrier: {'dataOn': false});
+    phone.picks.add('notes.txt');
+    await tap(t, _key('plus'));
+    expect(find.textContaining('Mobile data is off'), findsOneWidget);
+    expect(find.textContaining('ordinary picture message'), findsOneWidget);
+    expect(phone.args('send'), isEmpty);
+    await tap(t, _press('Remove picture'));
+    expect(find.textContaining('Mobile data is off'), findsNothing);
+    expect(find.textContaining('ordinary picture message'), findsNothing);
+    await close(t);
+  });
+
+  for (final reaction in ['👍', '🎈', '🦄']) {
+    testWidgets('a desktop reaction ($reaction) affects only the message under the pointer', (t) async {
+      final app = AppState()..setEffects(true);
+      await open(t, app: app, lines: [_line('First', id: 2, mine: false), _line('Another', id: 1, mine: false)]);
+      RightClick.watch();
+      await t.tapAt(t.getCenter(find.text('First')), kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
+      await settle(t);
+      if (reaction == '🎈') {
+        await tap(t, find.text('Effects').last);
+        await tap(t, find.text('Balloons').last);
+      } else if (reaction == '🦄') {
+        await tap(t, _press('More reactions'));
+        final picker = find.byType(EmojiSheet);
+        t.widget<EmojiSheet>(picker).onPick(reaction);
+        await settle(t);
+        expect(picker, findsNothing);
+      } else {
+        await tap(t, _press('React 👍'));
+      }
+      expect(phone.args('send').single['body'], reaction == '👍' ? 'Liked “First”' : 'Reacted $reaction to “First”');
+      await close(t);
+    });
+  }
+
+  for (final (status, button, operation, confirm) in [
+    ('', 'Add friend', 'add', ''),
+    ('invited', 'Accept friend request', 'accept', ''),
+    ('asked', 'Friend request sent', 'remove', 'Take back'),
+    ('yes', 'Friends', 'remove', 'Remove friend'),
+  ]) {
+    for (final refused in [false, true]) {
+      testWidgets('chat settings sends only the confirmed $button action and handles refusal ($refused)', (t) async {
+        friends.reachable = true;
+        friends.refuseChange = refused;
+        await open(t, privacy: {'state': 'on', 'friend': status});
+        await tap(t, find.text('Maya Chen').first);
+        expect(find.byType(ChatSettingsScreen), findsOneWidget);
+        final before = phone.args('e2e').length;
+        await t.dragFrom(const Offset(236, 810), const Offset(0, -523));
+        await settle(t);
+        await tap(t, find.text(button).first);
+        if (confirm.isNotEmpty) {
+          expect(friends.interactions, isEmpty);
+          await tap(t, find.text(confirm).last);
+        }
+        expect(t.takeException(), isNull);
+        expect(friends.interactions, ['$operation ${_maya.address}']);
+        expect(phone.args('e2e').length, greaterThan(before));
+        expect(find.textContaining('Friendship unavailable'), refused ? findsOneWidget : findsNothing);
+        if (refused) expect(find.textContaining('are friends'), findsNothing);
+        await close(t);
+      });
+    }
+  }
+
+  for (final (mode, prompt, action, expected) in [
+    ('none', 'Encrypt this conversation', 'Send my key', 'e2eOffer'),
+    ('pending', 'wants to encrypt', 'Accept and turn on', 'e2eOffer'),
+    ('pending', 'wants to encrypt', 'Decline', 'e2eOff'),
+    ('changed', 'sent a NEW encryption key', 'Accept the new key', 'e2eOffer'),
+    ('offered', 'to accept encryption', 'Cancel', 'e2eOff'),
+    ('offered', 'to accept encryption', 'Send the key again', 'e2eOffer'),
+  ]) {
+    testWidgets('the privacy menu asks the phone to $action for only this recipient', (t) async {
+      await open(
+        t,
+        privacy: {'state': mode == 'changed' ? 'pending' : mode, 'changed': mode == 'changed', 'hasGhost': true},
+      );
+      if (mode == 'none') phone.errors.add('e2eOffer');
+      await tap(t, find.textContaining(prompt).first);
+      expect(phone.args(expected), isEmpty);
+      await tap(t, find.text(action).last);
+      expect(phone.args(expected).single['address'], _maya.address);
+      expect(phone.args(expected == 'e2eOffer' ? 'e2eOff' : 'e2eOffer'), isEmpty);
+      if (mode == 'none') expect(find.textContaining("Couldn't send the key"), findsOneWidget);
+      await close(t);
+    });
+  }
+
+  testWidgets('the title context menu opens settings for the same person and refreshes on return', (t) async {
+    await open(t, lines: [_line('Recent note')]);
+    RightClick.watch();
+    await t.tapAt(t.getCenter(find.text('Maya Chen').first), kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
+    await settle(t);
+    await tap(t, find.text('Chat settings'));
+    final screen = find.byType(ChatSettingsScreen);
+    expect(t.widget<ChatSettingsScreen>(screen).thread, 9);
+    final before = phone.args('e2e').length;
+    Navigator.of(t.element(screen)).pop();
+    await settle(t);
+    expect(phone.args('e2e').length, greaterThan(before));
+    await close(t);
+  });
+
+  testWidgets('send later schedules the current words and recipient without sending a text now', (t) async {
+    final app = AppState();
+    Scheduled.instance.start(app);
+    addTearDown(Scheduled.instance.reset);
+    await open(t, draft: '  Later please  ', app: app);
+    await t.longPress(_key('send'));
+    await settle(t);
+    expect(find.text('Send later'), findsOneWidget);
+    await tap(t, find.text('In 1 hour'));
+    final item = Scheduled.instance.all.single;
+    expect(item.target, _maya.address);
+    expect(item.text, 'Later please');
+    expect(words(t), isEmpty);
+    expect(phone.args('send'), isEmpty);
+    expect(phone.args('setDraft').last['text'], '');
+    await close(t);
+    Scheduled.instance.reset();
+  });
+
+  testWidgets('a reminder for a missing message targets the active chat only', (t) async {
+    Snoozed.instance.reset();
+    addTearDown(Snoozed.instance.reset);
+    await open(t, lines: [_line('Most recent')]);
+    Snoozed.instance.showOnOpen(Snoozed.text(11), 'sms:44');
+    await settle(t);
+    expect(find.textContaining('here any more'), findsNothing);
+    Snoozed.instance.showOnOpen(Snoozed.text(9), 'sms:44');
+    await settle(t);
+    expect(find.textContaining('here any more'), findsOneWidget);
+    await close(t);
+  });
+
+  for (final transcript in [false, true]) {
+    testWidgets('a file sent by username renders its attachment without exposing card data (transcript $transcript)', (
+      t,
+    ) async {
+      const person = Person(address: '@maya', name: 'Maya');
+      final file = SpaceFile(
+        id: 'ab' * 16,
+        name: 'Grocery list.pdf',
+        size: 322,
+        mime: 'application/pdf',
+        sha: 'cd' * 32,
+        key: Uint8List(32),
+        prefix: Uint8List(8),
+        by: 'me',
+        byName: 'Demo',
+        at: 1795000000000,
+      );
+      final card = FileCard(seed: 'e1' * 32, files: [file]);
+      await open(
+        t,
+        transcript: transcript,
+        person: person,
+        lines: [_line(card.words, address: person.address)],
+      );
+      expect(find.byType(SpaceChatFiles), findsOneWidget);
+      expect(find.textContaining('Grocery list.pdf'), findsWidgets);
+      expect(find.textContaining('e1' * 32), findsNothing);
+      await t.longPress(find.byType(SpaceChatFiles));
+      await settle(t);
+      await tap(t, find.text('Copy text'));
+      expect(phone.copied, [card.line]);
+      await close(t);
+    });
+  }
+
+  for (final transcript in [true, false]) {
+    testWidgets('tap to reveal uncovers only the selected message (transcript $transcript)', (t) async {
+      await open(
+        t,
+        transcript: transcript,
+        lines: [
+          _line('Surprise (sent with Invisible Ink)', id: 2, mine: false),
+          _line('Older words (sent with Invisible Ink)', id: 1, mine: false),
+        ],
+      );
+      final reveal = find.textContaining('Tap to reveal', findRichText: true);
+      expect(reveal, findsNWidgets(2));
+      await tap(t, reveal.first);
+      expect(reveal, findsOneWidget);
+      await tap(t, reveal);
+      expect(reveal, findsNothing);
+      expect(find.textContaining('Surprise', findRichText: true), findsOneWidget);
+      expect(find.textContaining('Older words', findRichText: true), findsOneWidget);
+      await close(t);
+    });
+  }
+
+  testWidgets('a transcript with a missing attachment never loses the sender or the surrounding lines', (t) async {
+    await open(
+      t,
+      transcript: true,
+      lines: [
+        _line('', mine: false, kind: 'mms'),
+        _line('Recent note', id: 5),
+      ],
+    );
+    expect(drawsLines(t.element(find.byType(MessageLine).first)), isTrue);
+    expect(find.textContaining('Maya Chen:', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Recent note', findRichText: true), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('a pending text only offers copying and never sends commands for a temporary id', (t) async {
+    await open(t, draft: 'Queued words');
+    final sending = phone.sending = Completer<void>();
+    await tap(t, _key('send'));
+    await t.longPress(find.text('Queued words'));
+    await settle(t);
+    expect(find.text('Edit'), findsNothing);
+    expect(find.text('Delete message'), findsNothing);
+    await tap(t, find.text('Copy text'));
+    expect(phone.copied, ['Queued words']);
+    sending.complete();
+    await settle(t);
+    expect(phone.args('deleteMessage'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('a reaction that arrives while reading is folded once and attributed correctly', (t) async {
+    await open(t, lines: [_line('Reading', id: 1)]);
+    phone.messages.insert(0, {
+      ..._line('Reacted ⚡ to “Reading”', mine: false, id: 2),
+      'date': DateTime.now().millisecondsSinceEpoch,
+    });
+    for (int i = 0; i < 2; i++) {
+      Sms.instance.changes.add(9);
+      await settle(t);
+      expect(find.text('Reacted ⚡ to “Reading”'), findsNothing);
+      expect(find.text('⚡'), findsOneWidget);
+    }
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    await tap(t, find.text('⚡'));
+    expect(find.text('⚡   Maya Chen'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('a retry failure leaves the rejected MMS available for another attempt', (t) async {
+    await open(
+      t,
+      lines: [_line('Keep its parts', kind: 'mms', state: 'failed')],
+    );
+    phone.errors.add('resendMms');
+    await choose(t, 'Keep its parts', 'Send again');
+    expect(find.textContaining('resendMms refused'), findsOneWidget);
+    expect(find.text('Keep its parts'), findsOneWidget);
+    expect(phone.args('deleteMessage'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('the file chooser caps Notes attachments even when a desktop picker returns more than five', (t) async {
+    const self = Person(address: notesAddress, name: 'Notes');
+    await open(t, person: self);
+    final paths = [for (int i = 1; i <= 8; i++) 'note-$i.txt'];
+    final desktop = PlatformInfo.isMacOS || PlatformInfo.isWindows;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ghost_desktop/system'),
+      (c) async => c.method == 'pickFiles' ? paths : null,
+    );
+    phone.picks.addAll(paths);
+    await tap(t, _key('plus'));
+    await tap(t, find.text(desktop ? 'Files' : 'Photos'));
+    expect(_press('Remove picture'), findsWidgets);
+    if (desktop) expect(find.textContaining('Up to 5 files'), findsOneWidget);
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  for (final (denied, transcript) in [(false, false), (true, false), (true, true)]) {
+    testWidgets(
+      'delete waits for the animation and a refusal restores the message (denied $denied, transcript $transcript)',
+      (t) async {
+        await open(
+          t,
+          transcript: transcript,
+          lines: [_line('Keep me?', mine: denied)],
+        );
+        if (denied) phone.errors.add('deleteMessage');
+        final message = transcript ? find.byType(MessageLine) : find.text('Keep me?');
+        await t.longPress(message);
+        await settle(t);
+        await tap(t, find.text('Delete message'));
+        await settle(t);
+        await settle(t);
+        expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+        expect(message.hitTestable(), denied ? findsOneWidget : findsNothing);
+        if (denied) expect(find.textContaining('deleteMessage refused'), findsOneWidget);
+        await close(t);
+      },
+    );
+  }
+}

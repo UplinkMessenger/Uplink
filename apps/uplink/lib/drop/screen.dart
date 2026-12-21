@@ -29,8 +29,9 @@ import 'wire.dart';
 
 bool _pulling = false;
 
-bool receiveDrop(BuildContext context) {
-  final host = Transfers.live;
+bool receiveDrop(BuildContext context) => _requestDrop(context, Transfers.live);
+
+bool _requestDrop(BuildContext context, Transfers? host) {
   final permit = host?.grant(false);
   if (host == null || permit == null || !permit()) return false;
   if (_pulling) return true;
@@ -50,7 +51,12 @@ Future<void> _receive(
   Parcel? latest() => host.inbox(false).where((i) => i.peer == me).firstOrNull;
   if (latest() == null) {
     toast(context, 'Requesting text from your other devices…');
-    await host.offer(me, null, permit);
+    try {
+      await host.offer(me, null, permit);
+    } catch (_) {
+      if (context.mounted && permit()) toast(context, 'Could not reach your other devices.');
+      return;
+    }
   }
   if (!context.mounted || !permit()) return;
   final item = latest();
@@ -198,6 +204,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
 
   void _disarm() {
     armTimer?.cancel();
+    armTimer = null;
     if (host.armed == _answer) host.armed = null;
     armedUntil = 0;
     _refresh();
@@ -209,6 +216,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
       return;
     }
     if (!visible) return;
+    armTimer?.cancel();
     armedUntil = clock() + 120000;
     host.armed = _answer;
     armTimer = Timer(const Duration(minutes: 2), _disarm);
@@ -216,7 +224,12 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
   }
 
   Future<String?> _answer() async {
+    // A clipboard reply belongs to the permission that started the read.
+    // A later grant must neither authorize this reply nor be consumed by it.
+    final grant = armTimer;
     bool safe() =>
+        grant != null &&
+        identical(grant, armTimer) &&
         visible &&
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
         clock() < armedUntil;
@@ -225,7 +238,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
       return safe() ? data?.text : null;
     } finally {
-      _disarm();
+      if (identical(grant, armTimer)) _disarm();
     }
   }
 
@@ -974,7 +987,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
                                 value: binding == null ? null : Text(binding),
                                 onPress: busy
                                     ? null
-                                    : () => receiveDrop(context),
+                                    : () => _requestDrop(context, host),
                               ),
                             ],
                           ),

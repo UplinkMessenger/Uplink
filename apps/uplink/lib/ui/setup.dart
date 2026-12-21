@@ -36,6 +36,7 @@ class TextsStep extends StatefulWidget {
 class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
   bool _asking = false;
   bool _declined = false;
+  bool _completed = false;
   Arriving _arriving = const Arriving();
 
   /// Beside Google Messages (android GmBridge.kt): what has been allowed so far.
@@ -61,7 +62,15 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _look();
   }
 
-  /// Asks the phone how texts arrive now and what has been allowed; done at the start and at every return to the app.
+  // Android can answer a request and resume both this page and RcsSteps.
+  // Tell Settings once, while the requesting page is still present.
+  void _finish() {
+    if (!mounted || _completed) return;
+    _completed = true;
+    widget.onDone();
+  }
+
+  /// Asks how texts arrive now and what has been allowed, at startup and on each return to the app.
   Future<void> _look() async {
     // How texts arrive is told on its own: the rest doesn't wait for it.
     unawaited(Sms.instance.arriving().then((a) {
@@ -75,7 +84,7 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
         _checking = false;
       });
       // Both allowed (back from Android's notification access page): the app opens beside Google Messages.
-      if (s.beside) widget.onDone();
+      if (s.beside) _finish();
     } catch (_) {
       if (mounted) setState(() => _checking = false);
     }
@@ -93,19 +102,19 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
       return; // Back here when Android's page is left (_look).
     }
     await Sms.instance.requestPermissions(from: 'setup');
-    await _look();
-    widget.onDone();
+    if (mounted) await _look();
   }
 
   /// Asks Android to make Uplink the default texting app; a no is remembered so the page can say what to do next.
   Future<void> _go() async {
     setState(() => _asking = true);
     final ok = await Sms.instance.requestDefault();
+    if (!mounted) return;
     if (ok) {
       await _look();
       if (mounted) setState(() => _asking = false);
-      widget.onDone();
-    } else if (mounted) {
+      _finish();
+    } else {
       setState(() { _asking = false; _declined = true; });
     }
   }
@@ -129,7 +138,7 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         Text('Finish setting up RCS', style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
         SizedBox(height: t.space(3)),
-        RcsSteps(onDone: widget.onDone),
+        RcsSteps(onDone: _finish),
       ]);
     }
     return bonedWhile(_checking, label: 'Loading…', Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [

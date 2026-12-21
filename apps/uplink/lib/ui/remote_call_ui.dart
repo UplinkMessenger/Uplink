@@ -260,10 +260,9 @@ class _Controls extends StatelessWidget {
             label: 'Switch to this device'.t,
             primary: true,
             onPressed: () async {
-              final nav = Navigator.of(context);
               try {
+                // RemoteCallPanel dismisses itself when that call is gone.
                 await remote.switchHere(s);
-                if (nav.mounted) nav.maybePop();
               } catch (e) {
                 if (context.mounted) toast(context, 'Couldn\'t join: $e', tone: GlacierToastTone.danger);
               }

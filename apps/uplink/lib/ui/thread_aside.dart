@@ -116,14 +116,14 @@ class ThreadLine extends StatelessWidget {
                         SizedBox(width: t.space(1)),
                         Text(replies, key: const ValueKey('thread-count'), style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-accent'))),
                         SizedBox(width: t.space(2)),
-                        Text(ago(at), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                        Flexible(child: Text(ago(at), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
                       ]),
                       if (who.isNotEmpty) ...[
                         SizedBox(height: t.space(1)),
                         Row(mainAxisSize: MainAxisSize.min, children: [
                           face?.call(faceSize) ?? _Initial(name: who, size: faceSize),
                           SizedBox(width: t.space(2)),
-                          Text(who, key: const ValueKey('thread-who'), maxLines: 1, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
+                          Flexible(child: Text(who, key: const ValueKey('thread-who'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink')))),
                           if (line.isNotEmpty) ...[
                             SizedBox(width: t.space(2)),
                             Flexible(child: Text(line, key: const ValueKey('thread-words'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),

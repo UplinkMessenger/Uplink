@@ -935,8 +935,13 @@ class _WordsPageState extends State<_WordsPage> {
   void _done() {
     // Empty is an answer only where it means something ("no heading").
     if (_words.text.trim().isEmpty && widget.hint == null) return;
-    widget.then(_words.text.trim());
-    Navigator.of(context).maybePop();
+    // The callback can open another route immediately (a blend invitation).
+    // Dismiss this form first, and ignore another submission during its exit.
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final words = _words.text.trim();
+    final then = widget.then;
+    Navigator.of(context).pop();
+    then(words);
   }
 
   @override

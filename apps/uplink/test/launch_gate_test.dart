@@ -127,6 +127,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('loading before the first frame still fades the splash and completes the launch', (tester) async {
+    phone(tester);
+    final (gate, launch) = LaunchGate.forTest();
+    var finished = false;
+    launch.left.then((_) => finished = true);
+    launch.open(const _App());
+    // A delayed first frame can arrive after both the settle and fade durations.
+    await tester.pump(LaunchGate.settle + LaunchGate.fade);
+    expect(launch.leaving, isFalse);
+    await tester.pumpWidget(gate);
+    expect(app, findsOneWidget);
+    expect(solid(tester), 1);
+    await tester.pump(LaunchGate.settle + const Duration(milliseconds: 10));
+    expect(launch.leaving, isTrue);
+    await tester.pump(LaunchGate.fade);
+    await tester.pump(LaunchGate.fade);
+    expect(splash, findsNothing);
+    expect(finished, isTrue);
+    expect(_App.made, 1);
+  });
+
   testWidgets('it stays only while there is nothing under it to show', (tester) async {
     phone(tester);
     final launch = await up(tester);
