@@ -89,7 +89,7 @@ class BandPlace extends InheritedWidget {
 /// [hint] is one line in plain words on what the row does. It is always said to a screen reader after the word,
 /// and on a desktop it comes up over the row while the pointer rests there ([BandTip]). With [hintShown] it is
 /// also drawn under the word, which makes the row taller and wider than the page's measured band: simple mode's
-/// Style page draws it (Matt, 2026-10-18: "work on making formatting and stuff easier to understand"); advanced
+/// Style page draws it; advanced
 /// keeps the band as the page drew it.
 class BandItemBox extends StatefulWidget {
   const BandItemBox({

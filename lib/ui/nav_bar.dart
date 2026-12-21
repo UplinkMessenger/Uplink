@@ -20,9 +20,7 @@ class NavItem {
   /// Whether this destination is visible but unavailable in the rail flyout.
   final bool disabled;
 
-  /// [icon] is a logo (Home, Uplink's mark): drawn bare, as wide as the ring's room, with no ring round it, shown or not
-  /// (Matt, 2026-12-08: "the logo is too small cut out just the logo and make it fit the width of the allotted space and
-  /// dont show it inside a circle").
+  /// [icon] is a logo (Home, Uplink's mark): drawn bare, as wide as the ring's room, with no ring round it, shown or not.
   final bool logo;
 
   /// The rows of a menu of its own, asked for as it opens: a press with the other button on the ring, or a long
@@ -46,10 +44,8 @@ class NavItem {
 }
 
 /// The navigation pill that floats at the foot of the list of conversations: a new chat, the messages, the
-/// contacts, the archive, Settings. It was made for the Mac's sidebar (Matt, 2026-11-14: "at the bottom of the
-/// desktop sidebar, add a navigation bar floating", then "use the same navigation pill that we use in ghost markdown
-/// but horizontal instead of vertical") and is the phone's too since the two share a frame (lib/ui/shell.dart;
-/// Matt, the same day: "the mobile app should gain the nav from desktop").
+/// contacts, the archive, Settings. It was made for the Mac's sidebar and is the phone's too since the two share a
+/// frame (lib/ui/shell.dart; Matt, the same day: "the mobile app should gain the nav from desktop").
 ///
 /// It is Ghost.md's dock (lib/shell/page_dock.dart at the repository's root: `PageDock`, `DockRing`, `DockTip`),
 /// laid along where that one stands up, and as wide as the sidebar with its rings evenly along it: a pill of glass, a step of space round its rings and between them, a
@@ -60,8 +56,7 @@ class NavItem {
 ///
 /// On a wide phone (a folding phone opened out, a tablet) it stands up instead, as Ghost.md's does: its rings close
 /// under one another in a pill no wider than a ring, at the foot of a strip of its own down the window's right
-/// ([upright]; Matt, 2026-11-14: "on wider phones like my fold 8 make the navbar render vertically condensed on the
-/// right of the screen like we do in ghost markdown"). The frame gives it that strip (lib/ui/shell.dart), so it
+/// ([upright]). The frame gives it that strip (lib/ui/shell.dart), so it
 /// stands over nothing: not the Send button, not the newest messages.
 class NavPill extends StatelessWidget {
   const NavPill({super.key, required this.items, required this.active, required this.onSelect, this.upright = false, this.head, this.hue});
@@ -109,12 +104,8 @@ class NavPill extends StatelessWidget {
     if (isBevelChrome(t)) return _taskbar(context, t);
     final gap = t.space(2);
     final radius = BorderRadius.circular(t.radius('full'));
-    // The pill runs the sidebar's width and its rings stand evenly along it, the first and the last at its ends
-    // (Matt, 2026-11-14: "Evenly space the icons across the bottom of the sidebar instead of condensing them to the
-    // center").
-    // In from the sidebar's sides by what it stands up from its foot, so the room round it is the same on all three
-    // (Matt, 2026-11-16: "make the navbar width fit the full sidebar and justify the space between evenly and make
-    // the space on the left and right even to the space on the bottom").
+    // The pill runs the sidebar's width and its rings stand evenly along it, the first and the last at its ends.
+    // In from the sidebar's sides by what it stands up from its foot, so the room round it is the same on all three.
     final rings = [
       if (head != null) SizedBox.square(key: const ValueKey('nav-head'), dimension: t.len('app-ring'), child: Center(child: head)),
       for (final item in items)
@@ -131,7 +122,7 @@ class NavPill extends StatelessWidget {
           child: ClipRRect(
             borderRadius: radius,
             // A nearly solid ground, not a blur of the list behind it: the blur was drawn again on every frame of every
-            // scroll, under a ground that already hid most of it (Matt, 2026-11-17: "get the app functioning at max speed").
+            // scroll, under a ground that already hid most of it.
             child: RepaintBoundary(
               child: Container(
                 padding: EdgeInsets.all(gap + t.len('glacier-hairline')),
@@ -153,7 +144,7 @@ class NavPill extends StatelessWidget {
 extension on NavPill {
   Widget _hued(Widget child) => hue == null ? child : GlacierScope(attrs: {'hue': hue!}, child: child);
 
-  /// Dial-Up's way round (Matt, 2026-11-16: "base one of them heavily on the old AOL chatrooms"): the era's taskbar, a
+  /// Dial-Up's way round: the era's taskbar, a
   /// silver strip the window's width along its foot with a line of light on top, holding one raised button per place,
   /// its picture over its name, the place shown now held in. No start button and no logo: the design keeps the
   /// strip and leaves the rest of that era's desktop alone. It stands under the list, not over it (lib/ui/shell.dart),
@@ -197,10 +188,7 @@ class NavRing extends StatelessWidget {
   final VoidCallback onPressed;
 
   /// Settings at the end of the profile panel over the rail's and the list's foot (lib/ui/profile_bubble.dart's
-  /// ProfilePanel): round with its soft ring as the rail's are (Matt, 2026-12-10: "make the settings button a circle";
-  /// it was a square with no line), lit under the pointer a step darker than the panel, whose tone is the rail's light;
-  /// a step smaller than the rail's, so it has room round it inside the panel (Matt, 2026-12-10: "add a tiny bit of
-  /// padding on the profile card at the bottom so the settings button has some space around it").
+  /// ProfilePanel): round with its soft ring as the rail's are.
   final bool onPanel;
 
   /// The rail's rings are a little smaller than the pill's (`--app-rail-ring`), their marks with them.
@@ -261,8 +249,7 @@ class _RingState extends State<_Ring> {
     // A small list by the ring it came from, its right edge on the ring's, no wider than its longest row needs and
     // no taller than the window has room for: more rows than that scroll inside it. It hangs from the ring as
     // though the ring were as tall as the pill round it, so it stands clear of the pill, a gap between the two:
-    // hung from the ring itself its foot lay on the pill's top edge, and it read as going behind the bar (Matt,
-    // 2026-11-14: "the context menu is rendering behind the navbar").
+    // hung from the ring itself its foot lay on the pill's top edge, and it read as going behind the bar.
     return GlacierMenu(
       open: _open,
       onOpenChange: (open) {
@@ -389,14 +376,13 @@ class _RingState extends State<_Ring> {
                 child: ExcludeSemantics(
                   child: Container(
                     // Large enough to read at a glance, and red: a count is the one thing on the pill that is not
-                    // the page's own ink (Matt, 2026-11-14: "the badge is too small and it doesn't look like it's
-                    // the right color make it red"). It was fourteen across in the page's ink, which on the ring
+                    // the page's own ink. It was fourteen across in the page's ink, which on the ring
                     // that is shown (itself ink) read as a hole in it. A line of the page's ground round it keeps
                     // it off the ring in either case.
-                    // A size larger again (Matt, 2026-11-15: "make the notification count badges a bit bigger").
-                    // And larger once more (Matt, 2026-11-18: "The notification badges are too small"), which at
-                    // 26 across with 14-point words went past it (Matt, 2026-11-22: "the pill for unread count is too
-                    // big"): 20 across and 12-point, as a circle's count in the rail is near enough.
+                    // A size larger again.
+                    // And larger once more, which at
+                    // 26 across with 14-point words went past it: 20 across and 12-point, as a circle's count in the
+                    // rail is near enough.
                     constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
                     padding: const EdgeInsets.symmetric(horizontal: 5),
                     alignment: Alignment.center,

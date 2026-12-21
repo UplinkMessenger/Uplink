@@ -35,15 +35,13 @@ enum PlateSig {
   /// A dark disc in a blazing corona, a point of light on its rim.
   eclipse,
 
-  /// The showcase, Uplink's own (Matt, 2026-12-02: "one really high quality one ... for now just use placeholder
-  /// parts", then "make the one that's like overwatch distinctly ours ... it's too literal of a clone"): Uplink's mark
+  /// The showcase, Uplink's own: Uplink's mark
   /// in a chrome hexagon, signal arcs broadcasting from it, rails clamping the plate with a signal meter lit on the top
   /// one, and a recording's waveform running behind the name in Uplink's indigo to pink. The mark stands in for art of
   /// its own once the style is settled.
   herald,
 
-  /// Wings (Matt, 2026-12-02: "make some that are detailed cyber angel wings ... a few different iterations with
-  /// different wings and things like solar panels"), fanned up and down from a glowing hub at the plate's left end:
+  /// Wings, fanned up and down from a glowing hub at the plate's left end:
   /// chrome feathers with lit leading edges, circuit traces and see-through tips; solar arrays of cells in gold frames;
   /// a mech's blades, vented; wings of light, hex-patterned.
   angel,
@@ -51,12 +49,12 @@ enum PlateSig {
   blades,
   holo,
 
-  /// Fairy wings (Matt, 2026-12-02: "I really like the one with the fairy wings"): rounded lobes of iridescent light,
+  /// Fairy wings: rounded lobes of iridescent light,
   /// veined, with dust about them; and a dragonfly's, long and slim, netted, a dark spot near each tip.
   fairy,
   dragonfly,
 
-  /// Left-hand artifacts (Matt, 2026-12-02: "Generate 40 more uniquely different high detail left hand objects"), each
+  /// Left-hand artifacts, each
   /// a thing of its own at the plate's left (name_tag_artifacts.dart). Fantasy: a sigil, a seer's orb, a dragon's eye,
   /// ram's horns, a skull, a rose, an hourglass, a lantern, a grail, a phoenix quill, an oni mask, a lotus, a crescent.
   rune,
@@ -109,16 +107,15 @@ enum PlateSig {
   trophy,
 }
 
-/// How much of a signature plate's frame is drawn (Matt, 2026-12-02: "make some of the actual plates not contain full
-/// borders and be more angular"): all round it; rails along its top and foot only, its ends open; one bright line
-/// along its top and a bar under its end; a frame broken into segments, as a display's; none.
+/// How much of a signature plate's frame is drawn: all round it; rails along its top and foot only, its ends open;
+/// one bright line along its top and a bar under its end; a frame broken into segments, as a display's; none.
 ///
 /// The later ones (2026-12-02, round the Moonfae, Glasswing and Prismatic pieces), drawn by name_tag_frames.dart:
 /// brackets at its corners and round its right end; a fine line inset inside a hairline edge; scrollwork along its top
 /// and foot curling at its end; a glass slab, the panel see-through, a lit rim and its thickness under it; a gauge's
 /// ticks along its top and its end framed; an edge in a spectrum's colours; no frame, a sweeping stroke under it; a
-/// frame along its top and round its end only. And the Uplink frame (Matt, 2026-12-02: "the frame decorations from the
-/// original uplink frame"), the showcase's (Uplink Signal) round any piece: a line along the plate's top and a bar
+/// frame along its top and round its end only. And the Uplink frame, the showcase's (Uplink Signal) round any piece:
+/// a line along the plate's top and a bar
 /// under its end in a nebula's deep violet and magenta, see-through and fading in parts, and silver rails clamping the
 /// plate from the piece.
 enum PlateTrim { full, rails, line, segments, bare, corners, inset, filigree, glass, ticks, spectrum, swoosh, half, uplink }

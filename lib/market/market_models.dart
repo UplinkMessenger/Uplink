@@ -1,6 +1,5 @@
-/// What the Marketplace on the relay (relay/lib/market.dart) says and is sent, as Dart (Matt, 2026-11-20: "I would like
-/// users to be able to develop and submit their own plugins to our plugin marketplace and I'd like to be able to verify
-/// them for the store through a review process"). Each `fromJson` takes what it knows and leaves the rest, so a newer
+/// What the Marketplace on the relay (relay/lib/market.dart) says and is sent, as Dart. Each `fromJson` takes what it
+/// knows and leaves the rest, so a newer
 /// relay's extra fields never break an older app; each `toJson` is what is sent.
 ///
 /// Nothing the catalog says is ever drawn: a listing's name, icon and permissions come from its package once the app
@@ -391,8 +390,7 @@ extension RevokedRecords on RevokedList {
   }
 }
 
-// --- the review (routes 14 to 21; Matt, 2026-11-20: "I'd like to be able to verify them for the store through a review
-// process") -------------------------------------------------------------------------------------------------------------
+// --- the review (routes 14 to 21)
 
 /// A submission as the reviewer sees it: everything its developer sees, and who sent it (their id, never their number),
 /// whether the plugin is listed already, what this version may do that the listed one may not, and whether it was

@@ -4,8 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-/// Emoji in square pixels, for a look that is drawn in them (`--app-emoji: pixel`, Runestone; Matt, 2026-11-27: "also
-/// add a shader to pixelate emoji").
+/// Emoji in square pixels, for a look that is drawn in them (`--app-emoji: pixel`, Runestone).
 ///
 /// An emoji is a smooth picture from the emoji set the person chose, among letters that are sixteen pixels to the
 /// em. It is drawn once, small, onto the same grid (sixteen of its pixels to the em), and that small picture is then

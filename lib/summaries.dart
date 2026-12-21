@@ -16,9 +16,9 @@ import 'local_ai.dart';
 import 'perf/profile.dart';
 import 'sms.dart';
 
-/// Summaries of unread conversations, made by the phone's own model (Matt, 2026-11-14: "Use a local AI to summarize
-/// unread message conversations like apple does"; android/.../Summaries.kt says which model, and that nothing leaves
-/// the phone). A conversation with several unread texts in a row, or one long one, is summed up in a line, which the
+/// Summaries of unread conversations, made by the phone's own model (android/.../Summaries.kt says which model, and
+/// that nothing leaves the phone). A conversation with several unread texts in a row, or one long one, is summed up
+/// in a line, which the
 /// list shows in place of its last words, marked as a summary; reading the conversation puts the words back.
 ///
 /// Asked for as a row is drawn, one conversation at a time, the newest first, and kept against the conversation's
@@ -61,8 +61,8 @@ class Summaries extends ChangeNotifier {
   static const fewest = 2;
   static const long = 180;
 
-  /// The most messages of a chat a summary reads, its newest (Matt, 2026-12-10: "don't summarize messages older than 20
-  /// messages in each chat"): older ones are never sent to be summed up, here, on TL;DR or by Summarize.
+  /// The most messages of a chat a summary reads, its newest: older ones are never sent to be summed up, here, on
+  /// TL;DR or by Summarize.
   static const most = 20;
 
   /// The person's choice, on unless they turned it off.

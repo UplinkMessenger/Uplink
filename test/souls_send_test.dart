@@ -20,7 +20,7 @@ import 'package:ghost_messaging/ui/thread.dart';
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 
-/// Souls sent to a friend from a chat (GMFB-39, "Payments between friends"; Matt, 2026-11-23: "Tip souls in a chat"):
+/// Souls sent to a friend from a chat (GMFB-39, "Payments between friends"):
 /// the card as words an older build can read, the sending against a stand-in relay (it goes, there aren't enough, the
 /// relay is one from before this), and when a card may say souls were sent.
 ///

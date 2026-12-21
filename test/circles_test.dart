@@ -22,9 +22,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart';
 
-/// Circles (lib/circles, lib/ui/circles). Matt, 2026-11-17: "Let's do a circle for now, remove all of the code related
-/// to the server UIs and make a new design for [circles]. We want it to be simpler and easier to digest with it's own
-/// sidebar full of spaces each space should be able to act as a chat and a voice chat, or just a texting space".
+/// Circles (lib/circles, lib/ui/circles).
 ///
 /// The hub is stood in for, as in hangout_test (rooms: join, leave, a packet to everyone else, who came and went), and
 /// each install has a real key, so manifests are really signed and checked.
@@ -293,7 +291,6 @@ void main() {
     });
   });
 
-  // Matt, 2026-11-18: "Build custom roles".
   group('roles', () {
     test('what each may do: the owner everything, an admin with no role everything, everyone the circle\'s default, a role its own', () async {
       final owner = NetKeys.generate(), admin = NetKeys.generate(), mod = NetKeys.generate(), member = NetKeys.generate();
@@ -352,8 +349,6 @@ void main() {
     });
   });
 
-  // Matt, 2026-11-18: "The roles and settings in circles can be cleaned up a lot to be closer to discord server settings
-  // please overhaul them and make it easier to use with tri toggles for permissions and permission hierarchy".
   group('hierarchy and overrides', () {
     test('roles in their order: who stands where, who may manage which, and a name in its highest coloured role\'s colour', () async {
       final owner = NetKeys.generate(), lead = NetKeys.generate(), mod = NetKeys.generate(), member = NetKeys.generate(), admin = NetKeys.generate();
@@ -592,8 +587,7 @@ void main() {
     expect(hers.allows(general, CirclePerm.write), isTrue, reason: 'her role gives it back');
   });
 
-  // Matt, 2026-11-18: "I also want full support for uploading attachements gifs stickers etc like we support in other
-  // chats". Whoever may write in a circle's chat space may send a sticker; files need the circle's Share files too.
+  // Whoever may write in a circle's chat space may send a sticker; files need the circle's Share files too.
   test('in a circle\'s chat space, files need Share files and stickers only writing; neither without writing', () async {
     final hub = _Hub();
     final owner = NetKeys.generate(), maya = NetKeys.generate();
@@ -714,8 +708,7 @@ void main() {
       return Circle(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), owner: NetCrypto.hex(keys.public), manifest: m);
     }
 
-    // Under the rail the Messages toggle has no Circles tab: the rail lists the circles (Matt, 2026-11-20: "remove the
-    // circles icon from the segmented toggle on the messages view since circles are now shown in the sidebar").
+    // Under the rail the Messages toggle has no Circles tab: the rail lists the circles.
     testWidgets('the rail lists a circle, which takes the list\'s place with its spaces; back is the conversations', (tester) async {
       final c = (await tester.runAsync(aCircle))!;
       Circles.instance.join(c);

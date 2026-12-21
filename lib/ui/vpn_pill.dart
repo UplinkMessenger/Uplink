@@ -1,6 +1,4 @@
-/// The VPN on the title strip (Matt, 2026-12-08: "the VPN toggle available as a VPN icon in the titlebar like the
-/// shield, it should let the user choose their location and show it on the map when they connect and offer all the
-/// locations we have with country flags"): a globe beside the relay's shield, in the online colour while the VPN is on
+/// The VPN on the title strip: a globe beside the relay's shield, in the online colour while the VPN is on
 /// and with the flag of where this computer appears; pressed, a popunder like the shield's with the VPN's switch, the
 /// map of every place it can leave through (the one chosen ringed, and while on, marked as where sites see you), each
 /// place with its flag, city and ping to choose, this month's data, and a way to Settings › VPN.

@@ -1,5 +1,4 @@
-/// A recording kept on this device opened again in the timeline and the mixer (Matt, 2026-11-21: "I'd like to be able
-/// to open recordings saved from calls in the multi track view with the mixer").
+/// A recording kept on this device opened again in the timeline and the mixer.
 ///
 /// The MP4 has everyone mixed as its first track and each person as a track of their own (lib/voice/recorder.dart).
 /// Opening it decodes each person's track to 48 kHz mono samples on the device (ghost/scribe 'decode': android

@@ -1,6 +1,5 @@
-// Uplink's relays work as one network (Matt, 2026-12-06: "circles and everything like files and whatnot should all work
-// as if it's one network"): files, circle pictures and souls go to the box from any of them, links name no relay for
-// any of them, and sign-in says nothing about which of them is in use.
+// Uplink's relays work as one network: files, circle pictures and souls go to the box from any of them, links name no
+// relay for any of them, and sign-in says nothing about which of them is in use.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -69,7 +68,7 @@ void main() {
 
   // A doc link names what its file can see: [sharedHubFor] in a file that imports sharedHubHere alone links nothing,
   // and said the box where a page in a browser asks its own relay (lib/stardust/stardust_bridge_api.dart, found with the
-  // live suite, 2026-12-11; Matt: "start on … anything else you found").
+  // live suite, 2026-12-11).
   test('a file\'s docs link the shared relay it uses, by a name it imports', () {
     final import = RegExp(r"import '[^']*net/official_relays\.dart'(?:\s+show\s+([\w\s,]+))?;|import 'official_relays\.dart'(?:\s+show\s+([\w\s,]+))?;");
     var linked = 0;

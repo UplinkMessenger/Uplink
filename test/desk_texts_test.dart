@@ -37,9 +37,8 @@ class _Phone implements SmsCalls, CapableCalls {
   }
 }
 
-/// A computer of its own with a phone linked for its texts (Matt, 2026-12-11: "Rework the app so that desktop stands on
-/// it's own by default linking a phone should be a secondary optional step that you can do just to sync things over the
-/// network and sync SMS"): everything is the computer's, and only the texts are the phone's.
+/// A computer of its own with a phone linked for its texts: everything is the computer's, and only the texts are the
+/// phone's.
 void main() {
   late Directory dir;
   late StandaloneCalls own;

@@ -1,4 +1,4 @@
-/// Codes: sign-in codes in a section of their own (Matt, 2026-11-14: "separating OTPs into their own section").
+/// Codes: sign-in codes in a section of their own.
 ///
 /// A text is a code where the notification's "Copy 482913" button would say it is: [signInCode] is that finder
 /// (android/.../Notifier.kt, `otp`) written again here with the same two rules, so the list, the notification and
@@ -57,10 +57,8 @@ class CodesPlugin extends UplinkPlugin {
   @override
   LucideIcon get icon => Lucide.keyRound;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
-  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
-  // "plugin tags").
+  // Its card and page on the Plugins page.
+  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers.
   @override
   List<String> get labels => const ['codes'];
 
@@ -97,9 +95,9 @@ class CodesPlugin extends UplinkPlugin {
           id: section,
           label: 'Codes',
           icon: Lucide.keyRound,
-          // There from the start, before any code has come, while something here can bring one (Matt, 2026-11-19:
-          // "only show codes if sms messages or other sources for codes are enabled"): texts (a phone, or a computer
-          // paired with one), or a linked network whose service chats send sign-in codes (Telegram and the rest).
+          // There from the start, before any code has come, while something here can bring one: texts (a phone, or a
+          // computer paired with one), or a linked network whose service chats send sign-in codes (Telegram and the
+          // rest).
           always: true,
           alwaysWhen: codeSourcesOn,
           // One number, not a contact: a friend's "the door code is 4417" is a conversation, not a code.
@@ -109,9 +107,8 @@ class CodesPlugin extends UplinkPlugin {
             // Filed here by hand, and its last words are not a code: drawn as the main list draws it.
             if (code == null) return null;
             final copy = _copy(code, facts.thread);
-            // Who it is from is in its words, not its number (companies.dart; Matt: "have the codes section try
-            // to parse the company that's sending the code and show their company logo as the code profile
-            // picture"): a company the app knows gets its name and its own face (its mark from an open pack of
+            // Who it is from is in its words, not its number (companies.dart): a company the app knows gets its name
+            // and its own face (its mark from an open pack of
             // brand icons where the pack has one, tool/company_marks.py; else its letter), and any other the name
             // its text gives itself.
             final company = prefs.flag('company') ? companyIn(facts.text) : null;

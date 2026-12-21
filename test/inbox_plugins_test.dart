@@ -11,9 +11,7 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 
 /// Every network is a plugin, off until switched on (lib/inbox/inbox.dart). Telegram and Signal were official, built
-/// in and always started (Matt, 2026-11-20: "only keep telegram and signal as the official services ... Setup all
-/// these other services as plugins"), until 2026-12-11 (Matt: "I'd like to move telegram and signal to bridge plugins
-/// as well instead of baking them in by default"). The mechanism of an official network stays, and is tested here with
+/// in and always started, until 2026-12-11. The mechanism of an official network stays, and is tested here with
 /// stand-ins.
 class _Net extends InboxNetwork {
   _Net(this.id, {this.officialOverride = false, this.linkedOnStart = false, this.held, this.helper, this.kept = false});
@@ -123,7 +121,6 @@ void main() {
   test('every network that is a plugin is a plugin in the Marketplace, on its own shelf, off until added', () {
     final ids = [for (final p in shippedPlugins.whereType<NetworkPlugin>()) p.network];
     expect(ids, ['telegram', 'signal', 'whatsapp', 'matrix', 'teams', 'googlechat', 'messenger', 'instagram', 'discord', 'twitter', 'slack']);
-    // Matt, 2026-11-21: "linked in keeps automatically signing our sessions out remove the plugin".
     expect(Inbox.instance.named('linkedin'), isNull);
     // Each names a network the app has, that is a plugin there and is offered.
     for (final p in networkPlugins) {
@@ -225,8 +222,7 @@ void main() {
     expect(app.choice('inbox_on_whatsapp', ''), 'off');
   });
 
-  // Matt, 2026-11-21: "I keep getting recently added plugins dissapearing on my phone, I'll add instagram and linkedin
-  // and then it will disapear after some time". Networks started one after another, and one had no choices to read
+  // Networks started one after another, and one had no choices to read
   // its switch from until its turn came: behind a network slow to start, the last ones showed as off.
   test('a network slow to start holds up no other, and a switch pressed meanwhile is kept', () async {
     final slow = Completer<void>();
@@ -252,8 +248,6 @@ void main() {
     expect(registry.isOn(messenger, AppStore(app)), isTrue);
   });
 
-  // Matt, 2026-12-11: "I'd like to move telegram and signal to bridge plugins as well instead of baking them in by
-  // default".
   test('no network is official: Telegram and Signal are plugins like the rest', () {
     expect(Inbox.instance.official, isEmpty);
     expect(Inbox.instance.named('telegram')!.official, isFalse);

@@ -7,8 +7,7 @@ import 'office_runtime.dart';
 
 export 'inbox_models.dart' show TeamsCode;
 
-/// Microsoft Teams chats, read and answered from here (Matt, 2026-11-17: "Let's add support for matrix, microsoft teams
-/// and google chat").
+/// Microsoft Teams chats, read and answered from here.
 ///
 /// Teams through Microsoft Graph (v1.0), on this device alone: nothing goes through Uplink's servers. Signing in is
 /// Microsoft's device code flow with a public client (no secret): Uplink asks for a short code, the person types it on

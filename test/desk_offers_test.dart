@@ -5,7 +5,7 @@ import 'package:ghost_messaging/desktop/ui/link_offer.dart';
 import 'support/space_call_harness.dart';
 
 /// What a computer offers once as it is set up (lib/desktop/ui/link_offer.dart): signing in to the phone's Uplink
-/// account (Matt, 2026-11-18: "there doesn't seem to be a way to login on desktop"), and texts from an Android phone,
+/// account, and texts from an Android phone,
 /// each optional, "Not now" as plain as the offer and each button doing only its own thing; and the moment before the
 /// app opens again once a phone is linked.
 void main() {

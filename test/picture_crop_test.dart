@@ -7,8 +7,8 @@ import 'package:ghost_messaging/ui/picture_crop.dart';
 
 import 'support/list_harness.dart';
 
-/// Choosing which part of a picture is your profile picture (lib/ui/picture_crop.dart; Matt, 2026-11-25: "show a
-/// profile picture cropping feature"): the square the window shows, as shares of the picture.
+/// Choosing which part of a picture is your profile picture (lib/ui/picture_crop.dart): the square the window shows,
+/// as shares of the picture.
 Finder _key(String k) => find.byKey(ValueKey(k));
 
 /// One clear pixel: the card is asked about its window, not about what is drawn in it.

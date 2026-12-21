@@ -1,6 +1,4 @@
-/// A circle's invite link held until the app is set up (Matt, 2026-11-19: "make a route to allow people to click a link
-/// on their phone or desktop to join a circle, have it prompt them to download the app if it's not downloaded already
-/// and then have it redirect to the circle after they sign up for their account").
+/// A circle's invite link held until the app is set up.
 ///
 /// Two ways one comes to be held:
 /// - opened while the app is still being set up (the welcome, on a phone or a computer), when there is

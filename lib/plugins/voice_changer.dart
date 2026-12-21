@@ -1,4 +1,4 @@
-/// Voice changer: a voice message sent in another voice, by ElevenLabs (Matt, 2026-11-20: "build it as a plugin"), and
+/// Voice changer: a voice message sent in another voice, by ElevenLabs, and
 /// since 2026-11-21 a call's voice changed as it is said, on this device or by ElevenLabs
 /// (lib/voice/live_changer.dart). The work is lib/voice/voice_changer.dart's; its pages are
 /// lib/ui/voice_changer_ui.dart. This is the switch, the rows of its own section in Settings, and the line over a call.

@@ -15,9 +15,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'support/list_harness.dart';
 import 'support/open_space_fakes.dart';
 
-/// An open space's chat as bubbles over its floor (lib/ui/open_space_chat.dart; Matt, 2026-11-23: "make the chat show
-/// up in bubbles hovering over the side that stack and fade away after a few messages if they're said within a circle
-/// make them stack above the circle and make them fade away the further you are away from them").
+/// An open space's chat as bubbles over its floor (lib/ui/open_space_chat.dart).
 
 /// Someone in the space: in its call with a place on the floor, and in its chat.
 class _Person {

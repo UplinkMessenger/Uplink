@@ -22,10 +22,8 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-// The down arrow back to the newest message, and each chat opening where it was left (lib/ui/jump_to_latest.dart; Matt,
-// 2026-11-17: "add a down arrow that pops up when we enter a chat and we're not scrolled to the bottom or after we
-// scroll up a certain amount, remember the scroll position when switching between chats"), in all three chats: a
-// Telegram chat, a conversation of texts, and a space's chat whose page stays as the room changes.
+// The down arrow back to the newest message, and each chat opening where it was left (lib/ui/jump_to_latest.dart), in
+// all three chats: a Telegram chat, a conversation of texts, and a space's chat whose page stays as the room changes.
 
 const _label = 'Jump to the newest message';
 
@@ -561,7 +559,6 @@ void main() {
   });
 }
 
-/// Matt, 2026-11-18: "when typing in a space the chat and chatbar don't slide up above the keyboard".
 void keyboardTests() {
   testWidgets('with the keyboard up, a space\'s composer and newest message are above it', (tester) async {
     final sheet = await loadSheet(tester);

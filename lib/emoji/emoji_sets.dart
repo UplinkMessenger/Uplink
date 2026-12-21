@@ -1,8 +1,8 @@
 import '../platform_info.dart';
 
-/// The emoji sets the person chooses between in Settings › Look (Matt, 2026-11-13: "give the user a suite of emoji
-/// libraries to choose from"). Each but the phone's own is a font the app carries (assets/emoji/, with its licence in
-/// LICENSES.md), put first among the fallbacks of the page's faces: Inter has no emoji, so the set chosen draws
+/// The emoji sets the person chooses between in Settings › Look. Each but the phone's own is a font the app carries
+/// (assets/emoji/, with its licence in LICENSES.md), put first among the fallbacks of the page's faces: Inter has no
+/// emoji, so the set chosen draws
 /// every one, in messages, the composer, reactions and notifications' previews in the app alike.
 class EmojiSet {
   const EmojiSet(this.id, this.name, this.family, this.about);

@@ -365,7 +365,7 @@ void main() {
     });
   });
 
-  // Matt, 2026-10-29: "Clicking links still opens the link for editing instead of opening the link". A plain tap
+  // A plain tap
   // on a phone and a plain click on a Mac's window open every kind of link, and the link is edited by getting the
   // caret into it some other way first.
   for (final (name, size, kind, platform) in <(String, Size, PointerDeviceKind, TargetPlatform)>[

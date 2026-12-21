@@ -13,8 +13,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// The filters' settings (Matt, 2026-11-16: "Fix the filtering a bit more this message got through also include
-/// detailed settings for the filtering with strictness settings and tweak options for everything"): the new signs,
+/// The filters' settings: the new signs,
 /// how strict each filter is, each sign and kind switched on or off, the person's own words and senders, and their
 /// pages in Settings.
 MessageFacts _facts(String text, {String from = '+15550001111', bool group = false, int thread = 7}) => MessageFacts(thread: thread, senders: [from], text: text, contact: false, group: group);

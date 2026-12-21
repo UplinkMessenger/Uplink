@@ -248,8 +248,6 @@ void main() {
       await tester.pump(const Duration(minutes: 1));
     });
 
-    // Matt, 2026-12-08: "Add a popup for users to walk them through the referral program ... and a second tab to setup a
-    // wallet to recieve stardust".
     testWidgets('the Stardust guide: the invite steps with your code, then the wallet tab links the Uplink wallet', (tester) async {
       final m = _Monad();
       final w = await built(tester, m);

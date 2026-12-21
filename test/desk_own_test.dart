@@ -11,9 +11,8 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
 
-/// A computer paired with a phone, with friends and circles of its own (Matt, 2026-11-18: "I want desktop to be able to
-/// run standalone for internal friends and circles please fix that even if the desktop is linked";
-/// lib/desktop/own_calls.dart): the phone's identity taken on here, friends by username kept and written to here, texts
+/// A computer paired with a phone, with friends and circles of its own (lib/desktop/own_calls.dart): the phone's
+/// identity taken on here, friends by username kept and written to here, texts
 /// still the phone's.
 class _Store implements LinkStore {
   @override
@@ -97,7 +96,7 @@ void main() {
     expect(phone.asked, contains('send'));
   });
 
-  // Matt, 2026-12-07: "I'd like to have better notifications in the app". A paired computer keeps its friends'
+  // A paired computer keeps its friends'
   // conversations itself, so their notifications are its own to say (lib/desktop/notices.dart), never the phone's:
   // `notifyChat` was asked of the link to the phone, which refuses it, and nothing was shown anywhere.
   test('a friend\'s message is said by this computer\'s own notifications, a text\'s read by the phone\'s', () async {

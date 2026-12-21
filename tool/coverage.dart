@@ -1,5 +1,5 @@
-// Which lines of lib/ the unit tests run, for CI (tool/ci/messaging-tests.yml; Matt, 2026-12-11: "code quality reports,
-// unit tests, e2e tests, and more"): the lcov file each share of the suite wrote (tool/test_status.dart --coverage)
+// Which lines of lib/ the unit tests run, for CI (tool/ci/messaging-tests.yml): the lcov file each share of the suite
+// wrote (tool/test_status.dart --coverage)
 // read as one, and what it came to written as a small JSON file and as the run's summary.
 //
 //     dart run tool/coverage.dart report a.info b.info --out coverage.json    the shares' files as one report

@@ -6,7 +6,7 @@ import 'package:ghost_messaging/ai/qwen.dart' show fetchFileInto;
 import 'package:ghost_messaging/inbox/helper_start.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 
-/// The helpers a computer fetches (lib/inbox/helper_store.dart; Matt, 2026-12-11: "make them download into the app"):
+/// The helpers a computer fetches (lib/inbox/helper_store.dart):
 /// what came is run only where it is the file this build pins, wherever it came from.
 void main() {
   late Directory root;
@@ -46,7 +46,6 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  // Matt, 2026-12-18: "I just want them to download inside the app not a external APK".
   test('an Android phone fetches the helpers its release names, and runs them through the linker', () async {
     final sha = sha256.convert(helper).toString();
     final pins = androidPins('signal:libsignalsidecar.so:0123456789ab:$sha:${helper.length},tdjson:libtdjson.so:0123456789ab:short:5,../x:libx.so:0123456789ab:$sha:5');

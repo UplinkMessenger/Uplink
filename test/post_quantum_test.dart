@@ -8,9 +8,8 @@ import 'package:ghost_messaging/ui/post_quantum.dart';
 import 'support/direct_world.dart' show PlainCarrier;
 import 'support/list_harness.dart';
 
-/// Settings › Encryption method (lib/ui/post_quantum.dart, docs/POST_QUANTUM.md; Matt, 2026-12-05: "Design it and
-/// offer it in settings as an encryption method explain the extra cost"). How sealing changes with the choice is in
-/// test/forward_secrecy_test.dart's "post-quantum" group.
+/// Settings › Encryption method (lib/ui/post_quantum.dart, docs/POST_QUANTUM.md). How sealing changes with the choice
+/// is in test/forward_secrecy_test.dart's "post-quantum" group.
 void main() {
   // Matt, 2026-12-05: "Yes make it the default" (0.13.18).
   test('post-quantum until Standard is chosen; the choice is kept on the device and reaches forward secrecy', () async {

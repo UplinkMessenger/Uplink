@@ -1,11 +1,8 @@
-/// A circle's own pictures: the one in its icon's place (Matt, 2026-11-17: "use iconography and color where possible")
-/// and the banner behind the top of its sidebar (Matt, 2026-11-19: "make circles have a background image for the header
-/// like discord does").
+/// A circle's own pictures: the one in its icon's place
+/// and the banner behind the top of its sidebar.
 ///
 /// Each is chosen from the phone's or computer's pictures, positioned under a window (lib/ui/picture_crop.dart: drag,
-/// and pinch or scroll to make it larger), and kept as two things (Matt, 2026-11-27: "uploading the pictures for
-/// banners and the circle profile picture should use a cropping / zooming tool and upload at full resolution, right
-/// now they're super low resolution"):
+/// and pinch or scroll to make it larger), and kept as two things:
 /// - a stand-in, small enough to ride in the circle's manifest, which goes round in one packet on the hub
 ///   ([circlePictureMax], [circleBannerMax]): a JPEG, [circleFaceSide] or [circleBannerSide] pixels across at its
 ///   largest. It was a PNG, and a PNG of a photo that small is 72 pixels across;
@@ -18,8 +15,8 @@
 /// and a computer's is not: set from a Mac, the upload moved the person's own picture out of its folder into the
 /// app's cache.
 ///
-/// **A picture that can't be used says why** (Matt, 2026-11-27: "uploading the banner from my desktop to AlphaTesters
-/// circle says 'cannot use image'"): each step that can fail has its own words, with what the device or the relay
+/// **A picture that can't be used says why**: each step that can fail has its own words, with what the device or the
+/// relay
 /// said, where every one used to end in "Couldn't use that picture."
 library;
 
@@ -265,9 +262,9 @@ Future<bool> chooseCirclePicture(BuildContext context, Circle c, {Future<List<St
   return sendCirclePicture(context, c, pick, up: up, change: change);
 }
 
-/// Asks for a picture and sets it as [c]'s banner (Matt, 2026-11-19: "when uploading a banner from camera roll it's not
-/// uploading the full resolution image"): the band chosen, cut at the picture's own resolution, goes up sealed to the
-/// relay under the circle's own seed, and the circle names it beside its stand-in ([circleBannerOf]), which shows at
+/// Asks for a picture and sets it as [c]'s banner: the band chosen, cut at the picture's own resolution, goes up
+/// sealed to the relay under the circle's own seed, and the circle names it beside its stand-in ([circleBannerOf]),
+/// which shows at
 /// once and wherever the full one hasn't come yet. False where none was chosen or it couldn't be set (said, with why).
 Future<bool> chooseCircleBanner(BuildContext context, Circle c, {Future<List<String>> Function()? choose, CircleFileUp? up, CircleChange? change}) async {
   final pick = await _pick(context, shape: circleBannerShape, small: (bytes, crop, most) => circleBannerOf(bytes, crop: crop, most: most), most: circleBannerMax, mostAcross: circleBannerMost, choose: choose);

@@ -54,10 +54,9 @@ class NetEvent {
   final DateTime at;
 }
 
-/// The app's routes as the app holds them (Matt, 2026-11-14: "implement a full relay system for the app that's
-/// replacable and swappable", "multiple sources to feed data to eachother from wifi locally, p2p, internet, sms,
-/// etc"): the switchboard (switchboard.dart), the routes this phone has (the relay server's hub and SMS data texts
-/// now; the local network and a peer-to-peer one are made room for), and the people they reach.
+/// The app's routes as the app holds them: the switchboard (switchboard.dart), the routes this phone has (the relay
+/// server's hub and SMS data texts now; the local network and a peer-to-peer one are made room for), and the people
+/// they reach.
 ///
 /// The people are the ones encryption is on with: exchanging keys by text is what introduces two phones, and the
 /// phone's own key pair is who it is (android/.../Net.kt). Nothing dials out until there is someone to reach and
@@ -167,8 +166,7 @@ class Net extends ChangeNotifier implements PeerBook {
   HubCarrier? get hub => _hub;
 
   /// The account's own room on the relay (own_room.dart): where this account's devices reach each other though each
-  /// is on the relay nearest to it (Matt, 2026-12-07: "often times when i chat on mobile and then switch to desktop a
-  /// bunch of the messages are missing and the sidebar of chats don't match up 1 to 1"). Null where no Uplink account
+  /// is on the relay nearest to it. Null where no Uplink account
   /// is signed in to here, and where the routes are not set up or are a test's own.
   OwnRoom? get own => _own;
   OwnRoom? _own;
@@ -621,7 +619,7 @@ class Net extends ChangeNotifier implements PeerBook {
     final hub = HubCarrier(url: url, signer: signer)..push = _push;
     hub.pass = () => _passFor(hub.url);
     // When each room was last joined, kept across a restart: the next join is handed only what came since. Kept by where
-    // the rooms are, not by this relay (Matt, 2026-12-06: "messages are still getting lost on circles"): each of Uplink's
+    // the rooms are, not by this relay: each of Uplink's
     // relays keeps its rooms on the box, so a time from New Jersey's own copy of a room, kept from before, made the box
     // hand over only what came after it and what the others had said meanwhile was never fetched. The relay says where
     // (HubCarrier.roomsAt); one that says nothing is taken as the box for Uplink's relays, as they all are.
@@ -672,8 +670,7 @@ class Net extends ChangeNotifier implements PeerBook {
     _lan?.setMode(mode);
   }
 
-  /// This app put away or in use (main.dart, as it goes to the background and comes back): friends see it (Matt,
-  /// 2026-11-17: "presense sensing ... for users who have signed up for a username and are part of our own system").
+  /// This app put away or in use (main.dart, as it goes to the background and comes back): friends see it.
   ///
   /// [hostAway]: whether the app is put away for a phone's relay, where that is not [away] ([hostAwayIn]: `inactive`
   /// is away for presence but not for the relay).
@@ -866,8 +863,7 @@ class Net extends ChangeNotifier implements PeerBook {
       id = me.id;
       // The account's key, read before any route is up: until it was, nothing the account's other devices sent to its
       // own name could be opened ([byId]), and it was read only once this device sent a copy itself. So a device just
-      // opened dropped every copy the relay had kept for it (Matt, 2026-11-23: "messages are not in sync across mobile
-      // and desktop").
+      // opened dropped every copy the relay had kept for it.
       await mine();
       // The local network route's ground, before the people are read: with the route on, who is a friend is asked.
       _lanGround = lanGround();
@@ -1195,7 +1191,7 @@ class Net extends ChangeNotifier implements PeerBook {
   static const postQuantumName = 'fs_pq';
 
   /// Whether what is kept under [postQuantumName] means post-quantum: anything but 'off', so nothing chosen is
-  /// post-quantum, the default since 0.13.18 (Matt, 2026-12-05: "Yes make it the default"). A device set to Standard
+  /// post-quantum, the default since 0.13.18. A device set to Standard
   /// before, in 0.13.17, kept 'off' and stays standard; one that never chose moves to post-quantum.
   static bool postQuantumIn(String kept) => kept != 'off';
 
@@ -1493,8 +1489,7 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// Says whether [who] needs the relay server connected. While anything does, the hub is dialled even with nobody
   /// to reach: it was dialled only for people encryption is on with, so a phone with none never reached the relay
-  /// and Settings › Me said it wasn't connected (Matt, 2026-11-14: "it's not conecting to the relay it seems it
-  /// says I can't verify my number until it connects to the relay which should be live").
+  /// and Settings › Me said it wasn't connected.
   Future<void> want(String who, bool yes) async {
     final changed = yes ? _wanting.add(who) : _wanting.remove(who);
     if (changed) await _apply();
@@ -1597,10 +1592,9 @@ class Net extends ChangeNotifier implements PeerBook {
     unawaited(AndroidUsbMeshLink.boards().then((b) => b.isEmpty ? null : loraPlugged()));
   }
 
-  /// A LoRa board was plugged into this phone (Matt, 2026-12-01: "when i plugin a LoRa32 device into the phone with
-  /// uplink open it detects this and automatically enables the plugin and looks for friends who are also connected to
-  /// the lora network"). The LoRa route is switched on and takes the board, unless the person named another board
-  /// for it (an address on the network); once it is up, friends are looked for on the mesh ([_watchLora]).
+  /// A LoRa board was plugged into this phone. The LoRa route is switched on and takes the board, unless the person
+  /// named another board for it (an address on the network); once it is up, friends are looked for on the mesh
+  /// ([_watchLora]).
   Future<void> loraPlugged() async {
     final board = _board;
     if (board == null) return;
@@ -1663,7 +1657,7 @@ class Net extends ChangeNotifier implements PeerBook {
     // The person's choice is kept whatever happens to be running; then the routes are started or stopped to suit.
     // It was handed straight to the route as "on only if there is someone to reach", and with nobody encrypted that
     // was "off", which the switchboard writes down as switched off: the switch flipped back and could never be
-    // turned on again (Matt, 2026-11-14: "I also can't toggle the relay server back on or SMS").
+    // turned on again.
     if (value) {
       board.off.remove(id);
     } else {

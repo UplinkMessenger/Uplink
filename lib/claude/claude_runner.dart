@@ -11,9 +11,7 @@
 /// two tasks in one repository never write over each other; at most [ClaudeDeskSetup.most] run at a time, and the rest
 /// wait their turn in the chat.
 ///
-/// **Pictures and files** (Matt, 2026-12-10: "Add the ability for the Claude plugin to view and send images in chat for
-/// more robust prompting in addition to being able to run headless browsers for taking screenshots (dont roll out a
-/// custom feature for the last just use claudes existing functionality through anthropics API)"). What the person sends
+/// **Pictures and files**. What the person sends
 /// with their words is brought to this computer, kept in the task's folder ([ClaudeTaskLog.filesOf]) and handed to
 /// Claude with them, a picture or PDF as one it sees. Claude sends files to the thread with its send_files tool, and
 /// browses with Anthropic's own browser use tool, run here in a headless Chrome of the task's own
@@ -834,8 +832,7 @@ class ClaudeRunner extends ChangeNotifier {
 
   /// Whether a turn ended asking the person something: its last line is marked as a question ([questionMark]), as
   /// Claude is told to mark one. A reply whose summary only ends in "?" ("Want me to release it?") is not a question:
-  /// every finished task read as "Waiting for your answer" (Matt, 2026-12-10: "when claude responds it always says he
-  /// has a question even if some are just status updates").
+  /// every finished task read as "Waiting for your answer".
   static bool asks(String words) {
     final lines = words.trim().split('\n').where((l) => l.trim().isNotEmpty).toList();
     if (lines.isEmpty) return false;

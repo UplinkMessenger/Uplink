@@ -1,5 +1,4 @@
-/// The reminder to back up an account (Matt, 2026-12-12: "hid the seed phrase step too it's confusing users we can just
-/// ask them to back it up every 15 days or set a password"). Sign-up no longer shows the recovery words
+/// The reminder to back up an account. Sign-up no longer shows the recovery words
 /// (lib/standalone/welcome.dart); instead the conversations list reminds (lib/ui/conversations.dart, `secure-notice`)
 /// until the account is secured one of two ways:
 ///

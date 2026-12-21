@@ -1,5 +1,4 @@
-/// Trying a pack without real texts (Matt, 2026-11-20: "a developer setting for users to be able to manually upload
-/// plugins for development testing"): a text and who it's from, run through the pack as the app would run it, and what
+/// Trying a pack without real texts: a text and who it's from, run through the pack as the app would run it, and what
 /// came of it (its tags, the tab it went to, its row, the buttons offered where, what it would do as the text came, and
 /// any built-in that would take the text first); and the sample texts every pack is tried on, a line each. On a dev
 /// pack's own page, the submission form and the reviewer's page, so changing, reloading and trying happen in one place.

@@ -9,8 +9,7 @@ import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/ui/custom_css_editor.dart';
 import 'package:glacier/glacier.dart';
 
-/// CSS of one's own over the look (GMFB-41; Matt, 2026-11-25: "it doesn't seem like the custom css i there", "where
-/// can I find the css custom styles if I search css or styles i don't see anything in settings").
+/// CSS of one's own over the look (GMFB-41).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

@@ -14,14 +14,12 @@ import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:glacier/glacier.dart';
 
-/// Usage events to PostHog (lib/analytics; Matt, 2026-11-29: "implement posthog analytics for all actions in the app
-/// and track usernames to actions"): what a batch carries, the switch that stops it, and how a press and a page are
-/// named, never by what they show.
+/// Usage events to PostHog (lib/analytics): what a batch carries, the switch that stops it, and how a press and a
+/// page are named, never by what they show.
 ///
-/// And what the rework of 2026-12-02 is held to (Matt: "revamp the posthog analytics to be more detailed and
-/// reliable right now it's hard to tell which page people are going to and it seems flakey with it picking up new
-/// users"): nothing lost with an app closed or offline, a new install said once, a username tied to its install
-/// even where the first try was lost, a page named by itself, and a sheet that is not a page.
+/// And what the rework of 2026-12-02 is held to: nothing lost with an app closed or offline, a new install said once,
+/// a username tied to its install even where the first try was lost, a page named by itself, and a sheet that is not
+/// a page.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -31,8 +29,7 @@ void main() {
     sent.clear();
     refuse = null;
     Analytics.instance.sendWith = (url, body) async {
-      // Through the relay in use, never to PostHog straight (relay/lib/usage_pass.dart; Matt, 2026-12-04: "Close the
-      // three leaks").
+      // Through the relay in use, never to PostHog straight (relay/lib/usage_pass.dart).
       expect(url.toString(), 'https://deepspaceshipping.co/usage');
       if (refuse != null) throw refuse!;
       sent.add((jsonDecode(body) as Map).cast<String, Object?>());
@@ -97,8 +94,6 @@ void main() {
     expect(sent.single['sent_at'], isNotNull, reason: 'so PostHog can right a device whose clock is wrong');
   });
 
-  // Matt, 2026-12-11: "revamp our dashboards to be more detailed … give things like geolocation and more … see where
-  // data is falling off".
   group('where people are and where they fall off', () {
     test('every event says the device\'s country by its region and its offset from UTC, never an address', () async {
       final app = AppState();

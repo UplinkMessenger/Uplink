@@ -1,5 +1,4 @@
-// The first circle chosen for a relay on another device (Matt, 2026-12-06: "when i try to offer the server to alpha
-// testers nothing happens"): kept, where adding it to the empty choice used to throw.
+// The first circle chosen for a relay on another device: kept, where adding it to the empty choice used to throw.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/relay_host/remote_relay.dart';
@@ -20,7 +19,6 @@ void main() {
   });
 
   test('the drives a relay on another device lists are offered, an 8 TB one plugged into it too', () async {
-    // Matt, 2026-12-07: "it's only letting me set up to 100gb".
     final relay = RemoteRelay(const PairedRelay(relay: '969fa76a9b0401793a7cae03452d3408', label: 'Relay 969fa7'), link: null, read: (_) => '', write: (_, _) {});
     addTearDown(relay.dispose);
     const tb = 1000 * 1000 * 1000 * 1000;

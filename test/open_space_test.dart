@@ -6,9 +6,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/open_space_fakes.dart';
 
-/// An open space's floor (lib/voice/open_space.dart; Matt, 2026-11-23: "a new kind of space called a "open space" ...
-/// lets you move around in the space so we can hear people louder or quieter depending on where in the space we are,
-/// allow creating groups in the space that display as a targeted circle that expands as more people enter it"): where
+/// An open space's floor (lib/voice/open_space.dart): where
 /// people stand reaches everyone, how loud each is played goes by how far off they are and by the groups, and the
 /// groups are the same on every device and still there for whoever comes back.
 

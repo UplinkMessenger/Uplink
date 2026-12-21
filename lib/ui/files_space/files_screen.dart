@@ -1,11 +1,10 @@
-/// A Files space (Matt, 2026-11-17: "add full functionality for filesharing in a space when the space is designated a
-/// Files Space ... use iconography and color where possible"): its files, sealed end to end and kept on the relay
+/// A Files space: its files, sealed end to end and kept on the relay
 /// (lib/files/files_store.dart), with the space's chat a press away.
 ///
 /// Column, Grid and Activity share navigation, search, transfers and file and folder actions.
 /// Files picked or dropped here go into the current folder, even when the view includes files from deeper folders.
 ///
-/// Folders nest (Matt, 2026-11-18: "allow root level folders in the file sharing tab and nested folders"): up to
+/// Folders nest: up to
 /// eight deep, empty ones kept, each a path from the top (SpaceFile.cleanFolder). Back goes up a folder before it leaves
 /// the space, and a search looks through the folder shown and every folder in it.
 library;

@@ -100,8 +100,7 @@ class IconTap extends StatelessWidget implements UsageLabeled {
       builder: (context, state) {
         final off = onPressed == null;
         // A filled disc (Send) wears the app's accent: the bubble colour chosen everywhere (lib/accent.dart).
-        // Off, it is grey with a grey icon, no colour at all until there is something to send (Matt, 2026-11-15: "on the
-        // send button it should be gray with no colored icon until the message has text").
+        // Off, it is grey with a grey icon, no colour at all until there is something to send.
         final ink = filled ? (off ? t.color('app-ink-3') : t.color('app-on-accent')) : (color ?? t.color(state.pressed ? 'app-ink-3' : 'app-ink'));
         final Color? ground;
         if (filled) {

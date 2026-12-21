@@ -1,5 +1,5 @@
 // A recording's picture, on Windows (GMFB-42: "capture the webcams and screenshares in the call, not just the audio
-// tracks"; Matt, 2026-11-23: "One composed video", 2026-11-26: "Build Windows too"): the call's cameras and shared
+// tracks"): the call's cameras and shared
 // screens drawn into one video, 1280 by 720 at fifteen frames a second, encoded as it goes into an MP4 of its own
 // beside the voices' files. The app puts that file's track into the recording after the voices
 // (lib/voice/mp4_merge.dart). As the Mac's (macos/Runner/CallVideo.swift).

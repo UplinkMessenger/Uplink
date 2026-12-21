@@ -1,6 +1,3 @@
-// Matt, 2026-12-02: "Please rework the sidebar with recent messages and how messages are marked as read and sorted in
-// the sidebar, on some devices read messages that were sent days ago remain on the top among other issues, do deep
-// testing on this and get it enterprise ready".
 //
 // What is open is read only while the app is in front of the person (lib/app_seen.dart, AppSeen.inFront). A
 // conversation left open in a window behind others, or on a phone in a pocket, marked everything that came into it
@@ -346,8 +343,7 @@ void main() {
       expect(told, 2);
     });
 
-    // Matt, 2026-12-04: "One of the pings from the threads I can't mark as read it's always showing as unread on all
-    // devices". A space was read up to its chat's newest message, which leaves its threads' replies out (GMFB-102),
+    // A space was read up to its chat's newest message, which leaves its threads' replies out (GMFB-102),
     // while its unread count counts them: a reply newer than the chat's own newest message was unread for good, and
     // the mark the other devices were told stopped short of it too.
     test('a reply in one of its threads, newer than its chat\'s newest message, is read with it here and on the account\'s other devices', () {

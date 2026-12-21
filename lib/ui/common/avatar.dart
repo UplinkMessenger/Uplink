@@ -57,39 +57,34 @@ class Avatar extends StatelessWidget {
 
   /// The mark of the network a conversation is on (inboxMark), at the face's bottom corner. Where the face also wears
   /// how someone is, the mark sits behind that dot, a sliver showing, and slides out beside it while the pointer is on
-  /// the face (Matt, 2026-12-04: "stack the logo behind the indicator if it shows and slide them out when hovering").
+  /// the face.
   final Widget? badge;
 
   /// The colour round [badge], the ground it sits on (the row's fill); the page's where null.
   final Color? badgeRing;
 
   /// A dot on its corner while the one person it shows is online on a network that says so (Telegram's), wherever
-  /// the face is drawn (Matt, 2026-11-17: "to be able to tell if a friend is online on a given plaform anywhere the
-  /// users avatar is shown"). Off for a face that is not someone's (a group's picture).
+  /// the face is drawn. Off for a face that is not someone's (a group's picture).
   final bool presence;
 
   /// How wide the mark of how someone is (online, away, busy) is on a face [face] across: a third smaller than the
-  /// 0.45 of it, from 12 to 24, it was (Matt, 2026-12-04: "make the activity indicators twice as big", "go somewhere in
-  /// between", then "too large for status ... decrease the size by 33%"), so 0.3 of it, then a quarter. Both were too
-  /// small (Matt, 2026-12-06: "The status dots are too small ... make sure their size is relative to the avatar and
-  /// scales on all", then "the dots in that screeshot are two times too small", choosing from pictures of both "B:
-  /// everywhere"), so 0.58 of it, with no least or most: the mark grows and shrinks with every face. Your own face at
+  /// 0.45 of it, from 12 to 24, it was, so 0.3 of it, then a quarter. Both were too
+  /// small, so 0.58 of it, with no least or most: the mark grows and shrinks with every face. Your own face at
   /// the rail's foot and on your profile card wear it at the same share (lib/ui/profile_bubble.dart); a circle's
   /// members list a little less ([dotInListOn]).
   static double dotOn(double face) => face * 0.58;
 
-  /// The mark in a circle's members list, a little smaller than [dotOn] (Matt, 2026-12-06: "make them a bit smaller
-  /// than standard in the member list"), where a long column of them would otherwise speckle.
+  /// The mark in a circle's members list, a little smaller than [dotOn], where a long column of them would otherwise
+  /// speckle.
   static double dotInListOn(double face) => face * 0.36;
 
-  /// The mark on a face in the list of conversations, smaller than [dotOn] (Matt, 2026-12-06: "the status dots look
-  /// great in the member list now but in the sidebar they're just a bit large"): its faces are bigger than the members
+  /// The mark on a face in the list of conversations, smaller than [dotOn]: its faces are bigger than the members
   /// list's, so the same share read large there.
   static double dotInSidebarOn(double face) => face * 0.44;
 
-  /// The mark on your own face at the rail's foot (lib/ui/profile_bubble.dart), well under [dotOn] (Matt, 2026-12-06:
-  /// "the activity indicator is humungous on profiles and in the navigation rail"): alone at the foot of a narrow
-  /// column, the share a list's faces wear read as a second face. Near its own 14 of old on the rail's face.
+  /// The mark on your own face at the rail's foot (lib/ui/profile_bubble.dart), well under [dotOn]: alone at the foot
+  /// of a narrow column, the share a list's faces wear read as a second face. Near its own 14 of old on the rail's
+  /// face.
   static double dotInRailOn(double face) => face * 0.36;
 
   /// The mark on the big face of a profile card (yours, from the rail's foot), a third of it at most (the same day,
@@ -236,8 +231,7 @@ class _Face extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The Claude chat's face, and Claude's in it (lib/claude/claude_network.dart): its own mark, not a "C" (Matt,
-    // 2026-12-10: "Claude does not show it's correct logo for the avatar image").
+    // The Claude chat's face, and Claude's in it (lib/claude/claude_network.dart): its own mark, not a "C".
     if (person.address == 'local:local') return ClaudeFace(size: size, square: square, assistant: Assistant.local);
     if (person.address == 'codex:codex') return ClaudeFace(size: size, square: square, assistant: Assistant.codex);
     if (person.address == ClaudeNetwork.address) return ClaudeFace(size: size, square: square);

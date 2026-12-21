@@ -46,9 +46,8 @@ const jo = '15550100@s.whatsapp.net';
 const sam = '15550111@s.whatsapp.net';
 const crew = '120363000000000001@g.us';
 
-/// WhatsApp through whatsmeow (lib/inbox/whatsapp.dart; Matt, 2026-11-17: "enable whatsapp but warn the user that it's
-/// unsupported by whatsapp"): linked by the QR code, its history kept as chats, messages in and out, replies,
-/// reactions, read, deletes, and unlinking.
+/// WhatsApp through whatsmeow (lib/inbox/whatsapp.dart): linked by the QR code, its history kept as chats, messages
+/// in and out, replies, reactions, read, deletes, and unlinking.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {

@@ -152,7 +152,7 @@ class IonNameText extends StatefulWidget {
   static double plumeOf(TextStyle style, TextScaler scaler) => scaler.scale(style.fontSize ?? 14) * 3.3;
 
   /// How much of that room the name keeps for it: less than it reaches, so its tail runs a little over what follows (a
-  /// message's time), as a flame would (Matt, 2026-11-30: "make the flame overlap the content to the right just a bit").
+  /// message's time), as a flame would.
   static double roomOf(TextStyle style, TextScaler scaler) => scaler.scale(style.fontSize ?? 14) * 1.4;
 
   @override
@@ -205,9 +205,8 @@ class _IonNameTextState extends State<IonNameText> {
     final t = context.tokens;
     final style = widget.style;
     final room = IonNameText.roomOf(style, MediaQuery.textScalerOf(context));
-    // White, turning to the flame's blue: never a role's colour, which the flame's light would fight (Matt, 2026-11-30:
-    // "The ion thruster should make the name white and ignore the role color"). On a light look, the page's ink in its
-    // place, since white would not show.
+    // White, turning to the flame's blue: never a role's colour, which the flame's light would fight. On a light
+    // look, the page's ink in its place, since white would not show.
     final ink = t.isDark ? const Color(0xFFFFFFFF) : t.color('app-ink');
     final lit = t.isDark ? const Color(0xFF8CCFFF) : const Color(0xFF1F6FD6);
     return Stack(children: [

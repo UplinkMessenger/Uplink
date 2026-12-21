@@ -1,8 +1,5 @@
-/// Wallet: coins sent to a friend from a chat with them, from a wallet of the person's own (Matt, 2026-11-28: "Is it
-/// possible to make a plugin to enable a crypto wallet in app through wallet connect or metamask or something with the
-/// ability to send crypto between friends within the app?"; then "Support Monad and Ethereum sends, go ahead with this
-/// and call the plugin whatever wallet provider we use or just Wallet"); on Monad alone since 2026-12-10 ("just support
-/// Monad, USDC monad and Stardust"). The connection is lib/wallet/wallet.dart's,
+/// Wallet: coins sent to a friend from a chat with them, from a wallet of the person's own; on Monad alone since
+/// 2026-12-10 ("just support Monad, USDC monad and Stardust"). The connection is lib/wallet/wallet.dart's,
 /// over WalletConnect; the pages and the cards are lib/ui/wallet/; docs/wallet.md says how it all fits.
 ///
 /// A plugin of the app's own and not a pack from the Marketplace: a pack is data, with no network and no screens

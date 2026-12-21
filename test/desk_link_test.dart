@@ -264,7 +264,6 @@ void main() {
     await bridge.init();
     Sms.calls = bridge;
     await until(() => bridge.caps.contains('me'), what: 'the phone was never asked what it does');
-    // Matt, 2026-11-14: "on desktop the phone number reads as unknown and is not proxying the verification process".
     expect(await Sms.instance.ownNumber(), '+14436537451');
 
     var linked = <String, String>{};
@@ -437,7 +436,7 @@ void main() {
   test('a conversation the first lot has newer words for is not put back by a later lot\'s older copy of it', () async {
     // A phone on a build before every lot was whole (android Store.conversationsPage): its first lot carries the
     // conversation as Google Messages' bridge has it, the newest RCS message, and a later lot carries it again as
-    // Android has it, its last SMS. The list said the SMS (Matt, 2026-11-26: "they don't always show the last message").
+    // Android has it, its last SMS. The list said the SMS.
     final link = mac(MemoryStore());
     await pair(link, 'local');
     phone.conversations = [
@@ -459,8 +458,7 @@ void main() {
     expect([page.items.first.id, page.items.first.snippet], [1280, 'The RCS message, just now']);
   });
 
-  // --- what was read is kept (lib/desktop/cache.dart; Matt, 2026-11-14: "cache messages on the desktop app so that
-  // we don't need to fetch them all from the phone every time, just fetching updates in the background") ------------
+  // --- what was read is kept (lib/desktop/cache.dart)
 
   /// A conversation of [count] texts on the phone, the newest first.
   void fill(int thread, int count) {
@@ -642,7 +640,7 @@ void main() {
     second.dispose();
   });
 
-  // Matt, 2026-11-23: "messages are being un marked from read when relaunching the app". The phone tells a computer
+  // The phone tells a computer
   // nothing back about what the computer itself did (android Bus.changedOnPhone), so the list on the disk was never
   // written again after a conversation was read here, and the app opened with it unread.
   test('a conversation read on the computer is still read when the app opens again with the phone away', () async {

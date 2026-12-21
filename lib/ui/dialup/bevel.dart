@@ -5,7 +5,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../packs/pack_paint.dart';
 
-/// The look Dial-Up's pieces (lib/looks.dart; Matt, 2026-11-16: "base one of them heavily on the old AOL chatrooms"):
+/// The look Dial-Up's pieces (lib/looks.dart):
 /// silver windows with bevelled edges, white wells, square buttons and navy title bars, all drawn from its tokens in
 /// assets/css/app.css. Square corners and no shadows: the era's depth was two rings of light and dark, never a blur.
 

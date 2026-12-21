@@ -32,7 +32,7 @@ void main() {
     expect(find.text('Sam Rivera'), findsOneWidget);
   });
 
-  // Matt, 2026-11-17: "include a back arrow when clicking blocked to go back to the main contacts page". Opened from
+  // Opened from
   // Contacts it takes Contacts' place in the pane, where a page has no back arrow of its own: given where back goes,
   // it has one, beside the list too.
   testWidgets('Blocked opened in Contacts\' place has a back arrow to Contacts', (tester) async {

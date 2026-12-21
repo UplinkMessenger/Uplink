@@ -17,8 +17,8 @@ import 'support/hub_pair.dart';
 import 'support/relay_app.dart';
 import 'support/relay_net.dart';
 
-/// Two people whose apps use different relays, friends (docs/OPEN_NETWORK.md, section 4; Matt, 2026-11-22: "I'd like
-/// the relays to be able to talk to each other"). Each install here is the app's own code from the hub's route up:
+/// Two people whose apps use different relays, friends (docs/OPEN_NETWORK.md, section 4). Each install here is the
+/// app's own code from the hub's route up:
 /// a HubCarrier signed in to its relay, the switchboard that seals and opens, the home keeping (lib/net/homes.dart)
 /// and friends by username (lib/friends/buddies.dart). The relays are real hubs with real federation, in memory
 /// (test/support/relay_net.dart). Only the phone's own side is stood in for: the list it keeps and the keys it makes.
@@ -258,7 +258,7 @@ void main() {
   // record there (relay/lib/federation.dart, `_knows`). The record naming the new relay went to the relay being left,
   // and on to friends, before the app had signed in there: what a friend wrote in the moments between was refused twice,
   // and their app said "their relay would not take it" until it sent it again (found with the live suite on Uplink's
-  // relays, 2026-12-11; Matt: "start on … anything else you found"). Homes.moveTo signs in at the new relay first.
+  // relays, 2026-12-11). Homes.moveTo signs in at the new relay first.
   test('moving: what friends write before the app has signed in at the new relay is kept there for it, not refused', () async {
     final (alex, maya) = await friends();
     // Bea is on the relay Maya leaves, Alex on a third.

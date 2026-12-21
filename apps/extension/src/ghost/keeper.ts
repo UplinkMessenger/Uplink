@@ -6,8 +6,8 @@
 // - On: kept across restarts in chrome.storage.local, on disk, **sealed under a PIN** the person chooses (Argon2id,
 //   the account's own settings, then AES-256-GCM). The browser asks for the PIN once each time it starts; opened, the
 //   session is held in chrome.storage.session like the other way. A copy of the browser's profile is then not the
-//   account: the PIN has to be guessed too, at one Argon2id run a guess (audit of 2026-12-11, M3; Matt: "PIN at
-//   browser start"). A short PIN can still be guessed by someone with the copy and patience: six digits is a million
+//   account: the PIN has to be guessed too, at one Argon2id run a guess (audit of 2026-12-11, M3). A short PIN can
+// still be guessed by someone with the copy and patience: six digits is a million
 //   runs. Up to 0.2.3 this copy lay there in plain; [Keeper.load] takes such a one off the disk as it meets it.
 //
 // What is kept is the account id (the EIP-55 address), the username, the P-256 identity private key (hex) the hub

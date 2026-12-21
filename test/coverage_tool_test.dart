@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/coverage.dart' as tool;
 
-/// tool/coverage.dart, which reads the lcov files of CI's shares of the unit suite as one (tool/ci/messaging-tests.yml;
-/// Matt, 2026-12-11: "code quality reports, unit tests, e2e tests, and more"): small files of the kind flutter writes,
+/// tool/coverage.dart, which reads the lcov files of CI's shares of the unit suite as one
+/// (tool/ci/messaging-tests.yml): small files of the kind flutter writes,
 /// and what is said of them.
 void main() {
   String lcov(Map<String, Map<int, int>> files) => [

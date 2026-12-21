@@ -32,10 +32,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart' show loadSheet, pumpScreen, settle;
 
-// Adding people to a space or circle (lib/ui/invite_people.dart, lib/invites/; Matt, 2026-11-17: "when adding people
-// to the space we should have a suggested list of our contacts to add if they're not on ghost yet it should send them
-// a text saying they've been invited to join a space in ghost with a link that eventually follows through after they
-// setup their account sort the list by friends on ghost first").
+// Adding people to a space or circle (lib/ui/invite_people.dart, lib/invites/).
 //
 // Pictures, with THEME_SHOTS=1: build/invite_people/<look>-<brightness>-<width>-<state>.png.
 

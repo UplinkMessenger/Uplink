@@ -14,8 +14,8 @@ import 'package:ghost_messaging/voice/space_seals.dart';
 import 'package:ghost_relay/p256.dart' as relay;
 import 'package:pointycastle/export.dart' show ECDSASigner, ECPublicKey, ECSignature, PublicKeyParameter;
 
-/// The signatures on what is said in a space's chat (lib/voice/space_seals.dart; Matt, 2026-12-11: "start on the
-/// per-message author signatures"): the bytes each signs, held to test/space_seals_vectors.json (written with
+/// The signatures on what is said in a space's chat (lib/voice/space_seals.dart): the bytes each signs, held to
+/// test/space_seals_vectors.json (written with
 /// UPDATE_SPACE_SEAL_VECTORS=1, or where it is missing), so that a change to them is seen, and anything else that signs
 /// or checks them has them to hand; the canonical JSON a message's frame is hashed in; and the P-256 check the app
 /// does them with, held to pointycastle's (NetCrypto.verify).

@@ -10,8 +10,8 @@
 /// - [highlightSegments] slices as JavaScript's `slice` does, clamping to the string, because Dart's `substring`
 ///   throws where a lower-cased haystack is longer than its label (a dotted capital I) and JavaScript shrugs.
 /// - [CommandDescriptor.band] and [CommandDescriptor.detail] are this port's own, for an app that offers more than
-///   its commands in one list (Ghost.md's Settings and plugins after its notes and commands; Matt, 2026-10-29: "Add
-///   the ability to search settings and plugins from the command search"). Left at their defaults, every row is in
+///   its commands in one list (Ghost.md's Settings and plugins after its notes and commands). Left at their defaults,
+/// every row is in
 ///   band 0 with no detail, and the list is the TypeScript's.
 library;
 

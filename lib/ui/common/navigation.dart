@@ -57,9 +57,7 @@ void toast(BuildContext context, String message, {GlacierToastTone tone = Glacie
   GlacierToast.of(context).toast(message: Text(message), tone: tone, action: action);
 }
 
-/// Opens satellite.im's docs at [page] ("pairing", "discord"; the docs' home where empty) in the browser (Matt, 2026-11-19:
-/// "Spend time creating a /docs/ page on ghost messaging", linked "In the app": Settings › About and a "?" on screens
-/// that need it).
+/// Open the documentation in the browser. An empty [page] opens the index.
 void openDocs([String page = '']) => Sms.instance.openLink('$siteUrl/docs/${page.isEmpty ? '' : '$page/'}');
 
 /// The "?" in a screen's header that opens its page in the docs ([openDocs]).

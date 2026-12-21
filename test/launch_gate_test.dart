@@ -9,10 +9,9 @@ import 'package:ghost_messaging/ui/launch_gate.dart';
 
 import 'support/drawn_ink.dart';
 
-/// A phone's loading splash (lib/ui/launch_gate.dart; Matt, 2026-11-27: "also on the phone add a loading splash
-/// screen using the same logo"): the logo turning from the app's first frame, the app put under it once what it
-/// starts with has been read (lib/main.dart), and the splash faded away over it as soon as the app has drawn there
-/// (Matt, 2026-12-12: "let's only show the loading screen as long as it's needed"). Pictures in build/themes/launch-splash (phone-light, phone-dark).
+/// A phone's loading splash (lib/ui/launch_gate.dart): the logo turning from the app's first frame, the app put under
+/// it once what it starts with has been read (lib/main.dart), and the splash faded away over it as soon as the app
+/// has drawn there. Pictures in build/themes/launch-splash (phone-light, phone-dark).
 void main() {
   void phone(WidgetTester tester, {Size size = const Size(412, 892), bool dark = false}) {
     tester.view.physicalSize = size * 2.0;

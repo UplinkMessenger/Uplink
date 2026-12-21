@@ -6,9 +6,8 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
 
-/// The relay server is dialled for Settings › Me even with nobody encryption is on with (Matt, 2026-11-14: "it's not
-/// conecting to the relay it seems it says I can't verify my number until it connects to the relay which should be
-/// live"). Until then the routes started only for people to reach, and a phone with none never reached the relay.
+/// The relay server is dialled for Settings › Me even with nobody encryption is on with. Until then the routes
+/// started only for people to reach, and a phone with none never reached the relay.
 class _Counted implements Carrier {
   _Counted(this.id);
   @override
@@ -91,7 +90,6 @@ void main() {
   });
 
   test('a route switched off can be switched on again, with nobody to reach', () async {
-    // Matt, 2026-11-14: "I also can't toggle the relay server back on or SMS".
     final hub = _Counted('hub'), sms = _Counted('sms');
     final app = AppState();
     await Net.instance.start(app, carriers: [hub, sms]);

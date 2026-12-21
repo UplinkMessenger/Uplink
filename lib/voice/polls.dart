@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 /// link or address. Older clients can still read the question and vote.
 typedef Gathering = ({int needed, int until});
 
-/// Polls in a space's chat (Matt, 2026-11-19: "add Polls as a default feature"): a question with two to ten answers,
+/// Polls in a space's chat: a question with two to ten answers,
 /// asked as a message ([PollSpec], the message's words the question), and answered by everyone who may write there.
 ///
 /// **On the wire** a poll is a message with `pl`: `{o: [answers], m: 1 where more than one may be chosen}`; a build

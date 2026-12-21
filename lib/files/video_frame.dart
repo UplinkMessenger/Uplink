@@ -1,5 +1,4 @@
-/// A frame of a video, for its preview in a Files space (Matt, 2026-11-18: "Please make the files have previews in the
-/// files page in the app like gifs images and videos having a frame from the first minute of the video"): a tenth of
+/// A frame of a video, for its preview in a Files space: a tenth of
 /// the way in, at least a second (past a black opening), never past the first minute.
 ///
 /// Each platform's own reader where it has one: Android's MediaMetadataRetriever (the sms channel), AVFoundation on a

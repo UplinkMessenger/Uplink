@@ -1,4 +1,4 @@
-/// Which game is running on this computer (Matt, 2026-11-20: "what about game presence sensing like discord has?").
+/// Which game is running on this computer.
 ///
 /// A Mac and Windows only: the list of running programs is read (`ps` on a Mac, PowerShell's process list on
 /// Windows), and a program is a game where:

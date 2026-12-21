@@ -11,8 +11,7 @@ import 'package:ghost_messaging/net/packet.dart';
 
 import 'support/vouch_world.dart';
 
-/// Matt, 2026-11-25: "Photos are still not syncing for profile and banner pictures between mobile and desktop on my mac
-/// i updated my profile picture and the banner but it didn't sync to my phone". The profile was put in place once, as a
+/// The profile was put in place once, as a
 /// device signed in; a change on one device was told to friends and never to the account's others. Now each part
 /// changed is told to them (Buddies.profileKind) and taken where it is newer (Me.takeOwn).
 void main() {

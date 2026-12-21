@@ -232,15 +232,14 @@ class SettingsModel extends ChangeNotifier {
 /// What a section's summary says while what it is told from is still being read: its row draws a bar there.
 const settingsWaiting = '\uE000';
 
-/// Which kind of device a section is for. The phone and a computer share Settings and its pages (Matt, 2026-11-14:
-/// "desktop and mobile should also share the same settings pages"); the few that are about one of them alone say
-/// so, and are left out on the other.
+/// Which kind of device a section is for. The phone and a computer share Settings and its pages; the few that are
+/// about one of them alone say so, and are left out on the other.
 enum SettingsWhere { everywhere, phone, computer }
 
 /// Sections that come from outside the list in settings_panes.dart: a plugin's own page (lib/plugins/settings.dart),
-/// a computer's own sections (lib/desktop/ui/desk_settings.dart), and whatever else has something to set (Matt,
-/// 2026-11-14: "the plugins and all being able to make their own setting sections"). A source is asked each time
-/// Settings is drawn, so what it gives can come and go (a plugin switched off takes its page with it).
+/// a computer's own sections (lib/desktop/ui/desk_settings.dart), and whatever else has something to set. A source is
+/// asked each time Settings is drawn, so what it gives can come and go (a plugin switched off takes its page with
+/// it).
 abstract final class SettingsSources {
   static final List<List<SettingsSection> Function()> _first = [];
   static final List<List<SettingsSection> Function()> _after = [];
@@ -268,8 +267,8 @@ abstract final class SettingsSources {
   static List<SettingsSection> around(List<SettingsSection> own, {SettingsWhere? here}) {
     here ??= Sms.remote ? SettingsWhere.computer : SettingsWhere.phone;
     final all = [for (final source in _first) ...source(), ...own, for (final source in _after) ...source()];
-    // Plugins at the very top of the list, above even a computer's own sections (Matt, 2026-11-17: "move plugins to the
-    // very top of settings list"): the way to the Plugins page. The plugins' own pages are last of all, by name, from
+    // Plugins at the very top of the list, above even a computer's own sections: the way to the Plugins page. The
+    // plugins' own pages are last of all, by name, from
     // whichever source (GMFB-174): there are as many as the person has plugins on, and above the app's own they pushed
     // Me and the rest off the list's first screen.
     bool plugin(SettingsSection s) => s.group == 'plugins';
@@ -333,8 +332,7 @@ class SettingsSection {
   final bool listed;
 
   /// What stands in Settings' list in place of its row, on a card of its own: the Plugins page's way in, a band in
-  /// colour with the plugins' tiles on it (Matt, 2026-11-17: "redo how the plugins look with their own dedicated
-  /// plugins page with a marketplace like look how ghostmd has"). [open] opens it; [selected] is that its page is the
+  /// colour with the plugins' tiles on it. [open] opens it; [selected] is that its page is the
   /// one beside the list. A search's hit for it is a plain row, as every other section's.
   final Widget Function(BuildContext context, SettingsModel model, VoidCallback open, bool selected)? entry;
 }
@@ -522,9 +520,7 @@ class EffectsHost extends InheritedWidget {
 ///
 /// In the app's frame (lib/ui/shell.dart) it stands in the list's place, and a section's page opens in the pane:
 /// over it on a phone, beside it in a window with room, where the first section is open from the start and the
-/// row of the one open is marked. That is Ghost.md's Settings in a window (Matt, 2026-11-14: "a full features
-/// settings page like the ghost markdown app ... instead of the one small settings panel we have now"; "when the
-/// settings is open on desktop replace the normal sidebar so it's only a two pane layout not a three pane").
+/// row of the one open is marked. That is Ghost.md's Settings in a window.
 /// With no frame round it (a test of the one screen) a section's page opens over it.
 class SettingsScreen extends StatefulWidget implements UsagePage {
   const SettingsScreen({super.key});

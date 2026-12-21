@@ -150,7 +150,7 @@ BlendTag? shownTag(String seed, BlendTag? said) {
 
 /// Inviting from inside a blend (its header, its call, its members): people come in with a circle, so the choices are
 /// to add people to the circle this device is in it from, and, for whoever manages the host circle's spaces, to invite
-/// another circle (Matt, 2026-11-29). The space's own link, which Invite people gives out elsewhere, opens nothing
+/// another circle. The space's own link, which Invite people gives out elsewhere, opens nothing
 /// here: everything in a blend is sealed under the blend's key, which the link doesn't hold.
 void showBlendAdd(BuildContext context, VoiceChannel channel, {Circles? circles}) {
   final cs = circles ?? Circles.instance;
@@ -249,7 +249,7 @@ class BlendCircleHeading extends StatelessWidget {
 
 /// Who shares a blend, in a strip under its chat's header that is always there: the blend's mark and each circle's tag.
 /// The header's own line gives way to the space's description or who is in voice, and people need to see that other
-/// circles read here (Matt, 2026-11-29: "find ways to make it more intuitive to use"). A press opens the blend's drawer
+/// circles read here. A press opens the blend's drawer
 /// ([showBlendDrawer]).
 ///
 /// A space opened to blend with no other circle in it yet shows nothing to most, and to whoever may invite one, that and

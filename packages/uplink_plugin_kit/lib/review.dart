@@ -1,6 +1,6 @@
-/// The review's signatures (Matt, 2026-11-20: "I'd like to be able to verify them for the store through a review
-/// process"): an approval binds a plugin's id, its version and its package's SHA-256 under the reviewer's hub key; a
-/// revocation withdraws one package, with its reason signed too; a retirement is a review key saying, by its own
+/// The review's signatures: an approval binds a plugin's id, its version and its package's SHA-256 under the
+/// reviewer's hub key; a revocation withdraws one package, with its reason signed too; a retirement is a review key
+/// saying, by its own
 /// signature, that it is no longer to be trusted. The app checks an approval against the keys it pins
 /// (review_keys.dart) when it installs a pack and every time it loads one.
 ///

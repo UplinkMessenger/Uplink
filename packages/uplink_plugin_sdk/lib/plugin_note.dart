@@ -1,8 +1,7 @@
 import 'package:flutter/foundation.dart';
 
-/// What a plugin says in a space's chat, for it to draw as a card of its own (Matt, 2026-11-19: "allow plugins to
-/// render messages like these as cards with iconography and details"): Record call's "started recording" and "stopped
-/// recording" (lib/plugins/record_call.dart), and whatever a plugin says next.
+/// What a plugin says in a space's chat, for it to draw as a card of its own: Record call's "started recording" and
+/// "stopped recording" (lib/plugins/record_call.dart), and whatever a plugin says next.
 ///
 /// It rides with the message's words (`pn` on the wire, HangoutMessage), which stay a sentence a build from before, a
 /// browser's page or a list's preview shows as it is. A build that has the plugin draws the card its [kind] and

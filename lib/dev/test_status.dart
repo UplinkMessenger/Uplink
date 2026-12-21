@@ -1,12 +1,11 @@
-/// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/test_status_pane.dart; Matt,
-/// 2026-12-11: "as you're writing them I want to maintain a section in the app when developer is enabled that says "E2E &
-/// Unit Tests" and it shows the status of every test in segmented progress bars"). A phone or a Mac can't run the tests,
-/// so what is shown is the last run of each suite: the unit tests (test/) and the live end-to-end suite (test/live, on
+/// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/test_status_pane.dart). A phone
+/// or a Mac can't run the tests, so what is shown is the last run of each suite: the unit tests (test/) and the live
+/// end-to-end suite (test/live, on
 /// Uplink's own relays and Monad's testnet), as tool/test_status.dart wrote them.
 ///
 /// Two places have them: the file the build bundled (assets/dev/test_status.json), and CI's newest, which it publishes
-/// on a branch of the glyph repository after each release and each day (tool/ci/messaging-tests.yml and messaging-e2e.yml; Matt, 2026-12-11:
-/// "wire this to a CI so it keeps itself current and deploy when done"). Each suite is shown from whichever ran it last,
+/// on a branch of the glyph repository after each release and each day (tool/ci/messaging-tests.yml and
+/// messaging-e2e.yml). Each suite is shown from whichever ran it last,
 /// and says which.
 ///
 /// What CI's file holds is read as anyone's: no bigger than [TestStatusStore.maxBytes], plain text, every field of the

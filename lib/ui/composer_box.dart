@@ -26,8 +26,7 @@ import '../platform_info.dart';
 import 'text_select_gestures.dart';
 
 /// The box a message is written in, everywhere one is: a conversation of texts (lib/ui/thread.dart) and a chat on
-/// Telegram or Bluesky (lib/ui/inbox_ui.dart), so the two read and work the same (Matt, 2026-11-15: "Also use the
-/// same composer for telegram").
+/// Telegram or Bluesky (lib/ui/inbox_ui.dart), so the two read and work the same.
 ///
 /// [plus] sits at its start and the buttons at its end, on the words' line: [ends] while it is empty, [below] once
 /// there are words ([typing]), the one set fading into the other where they stand. The box doesn't grow as typing
@@ -282,8 +281,7 @@ class ComposerField extends StatefulWidget {
 }
 
 /// The keyboard is asked for on a press, and again on coming back to the app with the cursor in the field: Android hides
-/// it on leaving while the field keeps its focus, and asking for focus it has does nothing (Matt, 2026-11-16: "Tabbing
-/// out and into thr app doesnt clear the focus on the signal convo so the keyboard can't be toggled open").
+/// it on leaving while the field keeps its focus, and asking for focus it has does nothing.
 class _ComposerFieldState extends State<ComposerField> with WidgetsBindingObserver {
   final _field = GlobalKey<EditableTextState>();
   final _undo = UndoHistoryController();
@@ -458,14 +456,12 @@ class ComposerNewLine extends StatelessWidget {
 }
 
 /// The room round every conversation's composer, the same for texts, Telegram, Signal and a space's chat, so the box
-/// does not move when you go from one to another (Matt, 2026-11-17: "unify the compose layout between sms / rcs chats,
-/// telegram and signal chats as well as spaces chats, they should all have the same layout so there is no shift when
-/// switching between them"). [bottom] is what the page leaves under it (the screen's foot, where the page does not).
+/// does not move when you go from one to another. [bottom] is what the page leaves under it (the screen's foot, where
+/// the page does not).
 ///
 /// Under the box, the room the dock keeps under itself (NavPill.inset; at its resting size on a computer, where it
-/// rests smaller), so the composer stands as high above the screen's foot as the dock over the list does (Matt,
-/// 2026-11-17: "the space below the navbar and the space below the composer input should be the same increase the
-/// space below the composer bar just a bit"). On a phone in the ghost look that took it from 25 to 34 points, the
+/// rests smaller), so the composer stands as high above the screen's foot as the dock over the list does. On a phone
+/// in the ghost look that took it from 25 to 34 points, the
 /// dock's own. It was a small step, the same as its sides, and still is under Dial-Up, whose taskbar stands on the
 /// screen's foot with no room under it at all. A whole number of points, so the box lands on the same pixel in every
 /// conversation whatever sums the pages above it make.

@@ -1,5 +1,4 @@
-/// A workspace's channels arranged as the person likes them (Matt, 2026-12-14: "i'd like to be able to move around
-/// channels and groups of channels inside a integrated discord and slack community"; asked where the order goes, he
+/// A workspace's channels arranged as the person likes them (asked where the order goes, he
 /// chose "Uplink only" for Discord and Uplink's own sections for Slack). Nothing is written to the service: Discord's
 /// order stays the server's (changing it there needs Manage Channels and changes it for everyone), and Slack's own
 /// sidebar sections are not read or written.

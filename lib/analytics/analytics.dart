@@ -30,8 +30,7 @@ import '../web/http.dart' show pageHttp;
 /// writes, a file, a contact, a number or anyone else's username. PostHog is told not to look the address up for a
 /// place (`$geoip_disable`).
 ///
-/// **Reworked 2026-12-02** (Matt: "revamp the posthog analytics to be more detailed and reliable right now it's hard
-/// to tell which page people are going to and it seems flakey with it picking up new users"). What the audit found,
+/// **Reworked 2026-12-02**. What the audit found,
 /// and what answers each:
 /// - Unsent events wait in a local queue across launches. Older versions could include account names,
 ///   so only pseudonymous events from the current schema can be restored.
@@ -55,7 +54,7 @@ class Analytics {
 
   /// The relay whose `/usage` the events go through: the one in use, by its hub's address. A test sets its own.
   ///
-  /// **Through the relay, never to PostHog straight** (Matt, 2026-12-04: "Close the three leaks"): sent by the device
+  /// **Through the relay, never to PostHog straight**: sent by the device
   /// itself, each batch told PostHog this device's network address. The relay passes a batch on
   /// as it came, with nothing of the device's (relay/lib/usage_pass.dart), so PostHog sees the relay's address. A relay
   /// that passes none on (one from before, one whose keeper switched it off, one hosted in an app) gets the events
@@ -102,8 +101,7 @@ class Analytics {
   int _generation = 0;
 
   /// How often an app in use says it still is ([beat]): under five minutes, so a count of who was seen in the last
-  /// five finds everyone sitting in a call or reading (Matt, 2026-12-09: "three of us are online in a voice chat but
-  /// the posthog is only reporting 1 user online"; branch posthog-online's design, carried here 2026-12-11).
+  /// five finds everyone sitting in a call or reading (branch posthog-online's design, carried here 2026-12-11).
   static const activeEvery = Duration(minutes: 4);
   Timer? _activeTimer;
 
@@ -305,8 +303,8 @@ class Analytics {
       };
 
   /// The country the device is set to (its region, as in "en-US"): where people are, without an address. App events
-  /// reach PostHog through the relay, so PostHog's own lookup by address could only ever see the relay's
-  /// (Matt, 2026-12-11: "give things like geolocation"). Null where the device names no region.
+  /// reach PostHog through the relay, so PostHog's own lookup by address could only ever see the relay's. Null where
+  /// the device names no region.
   static String? get country {
     try {
       for (final l in PlatformDispatcher.instance.locales) {
@@ -1293,8 +1291,7 @@ abstract final class UsageEvent {
   static const updateRestarted = 'update_restarted';
   static const devicePaired = 'device_paired';
 
-  // Added 2026-12-11 (0.13.60), where data fell off (Matt: "audit our current posthog implemetation in app and see if
-  // we can capture better metrics and see where data is falling off").
+  // Added 2026-12-11 (0.13.60), where data fell off.
   /// The app still in use, every [Analytics.activeEvery]: in front, or in a call ([Analytics.beat]). What tells who
   /// is online, with `in_call` for who is in a call.
   static const appActive = 'app_active';

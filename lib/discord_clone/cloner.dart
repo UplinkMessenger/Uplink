@@ -1,7 +1,6 @@
-/// The Discord cloner's run (Matt, 2026-12-13: "add a 'discord cloner' plugin as well that allows us to quickly clone
-/// a discord into uplink and port over all messages within a selected time range, setup the same roles and
-/// permissions etc"): a server the person is in, read through the Discord helper (sidecar/discord, clone.go), made a
-/// circle they own (mapping.dart), and its messages in the range chosen kept as the circle's archive (archive.dart).
+/// The Discord cloner's run: a server the person is in, read through the Discord helper (sidecar/discord, clone.go),
+/// made a circle they own (mapping.dart), and its messages in the range chosen kept as the circle's archive
+/// (archive.dart).
 ///
 /// One channel at a time, a page of a hundred messages at a time, oldest of the range last: each channel says how far
 /// it has got, and that Discord asked it to wait where it did. One channel failing is said and the next goes on;

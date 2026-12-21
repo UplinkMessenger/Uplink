@@ -168,8 +168,7 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
       SizedBox(height: t.space(3)),
       _Point(icon: Lucide.rotateCcw, text: 'Change your mind any time in Android\'s Settings › Apps › Default apps. Nothing is deleted either way.'),
       SizedBox(height: t.space(3)),
-      // Or keep Google Messages, and its RCS (Matt, 2026-11-15: "I'd like to have a way that people can reliably
-      // get text in and out of ghost without needing to switch the default messaging app").
+      // Or keep Google Messages, and its RCS.
       if (_status?.gmInstalled == true) ...[
         _Card(
           icon: Lucide.link,

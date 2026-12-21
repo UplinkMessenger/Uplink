@@ -72,9 +72,8 @@ Map<String, Object?> msg(String room, String id, {String from = '@jo:matrix.org'
       'reply_to': ?replyTo, 'thread': ?thread, if (undecryptable) 'undecryptable': true,
     };
 
-/// Matrix through mautrix-go (lib/inbox/matrix.dart; Matt, 2026-11-17: "Let's add support for matrix, microsoft teams
-/// and google chat"): signed in, its direct chats and group rooms listed, messages in and out, replies, read, reactions,
-/// deletes, signed out.
+/// Matrix through mautrix-go (lib/inbox/matrix.dart): signed in, its direct chats and group rooms listed, messages in
+/// and out, replies, read, reactions, deletes, signed out.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
@@ -187,7 +186,7 @@ void main() {
     m.dispose();
   });
 
-  // Matt, 2026-12-02: "support threads from other app integrations like slack". Matrix has threads beside its replies.
+  // Matrix has threads beside its replies.
   test('a thread: its replies kept off the room, a reply sent into it with its newest message for other clients, a reply still a reply', () async {
     final helper = FakeHelper()..status = signedIn;
     var sent = 0;

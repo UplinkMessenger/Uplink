@@ -180,7 +180,7 @@ void main() {
       expect(find('quantum'), containsAll(['Security › Post-quantum encryption', 'Encryption method › Post-quantum']));
       expect(find('encrypted texts').first, 'Encrypted texts');
       // Every switch on Security's page, and what the pages they open hold, found too: Tor was nowhere while its rows
-      // were a widget of their own (Matt, 2026-12-05: "Searching for Tor in the settings yields nothing").
+      // were a widget of their own.
       expect(find('tor'), containsAll(['Security › Route through Tor', 'Mask my IP address › Through Tor']));
       expect(find('another relay'), containsAll(['Security › Route through another relay', 'Mask my IP address › Through another relay']));
       expect(find('mask'), containsAll(['Mask my IP address', 'Security › Mask my IP address']));
@@ -221,14 +221,14 @@ void main() {
         return (s.id, at);
       }
 
-      // Security (Matt, 2026-12-05: "add a security section in the app to configure all this in settings"): its page
+      // Security: its page
       // is the switches, and each switch's own page, and Encrypted texts, are pages of their own off it ("rework the
       // security page to be smaller ... like a vpn app").
       expect(opened('security-switches'), ('security', null));
       expect(opened('encryption'), ('encryption', null));
       expect(opened('encryption', 'New key for this phone'), ('encryption', 'New key for this phone'));
       expect([opened('encryption-method'), opened('ip-mask'), opened('app-lock')], [('encryption-method', null), ('ip-mask', null), ('app-lock', null)]);
-      // Routes, the same way (Matt, 2026-12-05: "clean up the routes settings page ... like the security tab"): its page
+      // Routes, the same way: its page
       // is the switches, and each row's page is one of its own.
       expect(opened('routes-switches'), ('network', null));
       for (final id in routesPageIds) {
@@ -288,13 +288,13 @@ void main() {
       final ids = [for (final s in settingsSections) s.id];
       expect(ids.toSet().length, ids.length);
       expect(ids, containsAll(['appearance', 'emoji', 'effects', 'messages', 'receipts', 'notifications', 'encryption', 'blocked', 'archived', 'android', 'keyboard', 'updates', 'about']));
-      // No "Your number": the phone's number is Me › Number's (Matt, 2026-11-19: "remove the duplicate \"your number\" setting").
+      // No "Your number": the phone's number is Me › Number's.
       expect(ids, isNot(contains('number')));
     });
   });
 
   group('sections from outside, and a section for one kind of device', () {
-    // Matt, 2026-11-14: "desktop and mobile should also share the same settings pages": one list, with the few
+    // One list, with the few
     // sections that are about a phone or a computer alone left out on the other.
     SettingsSection made(String id, {SettingsWhere where = SettingsWhere.everywhere}) =>
         SettingsSection(id: id, label: id, icon: const SizedBox.shrink(), hue: 'blue', group: 'made', where: where, page: (context, m) => const []);
@@ -310,8 +310,7 @@ void main() {
       SettingsSources.add(before, first: true);
       SettingsSources.add(after);
       final ids = [for (final s in settingsSections) s.id];
-      // Plugins first of all, even before a source's own (Matt, 2026-11-17: "move plugins to the very top of settings
-      // list"), then the source's, the app's own and the source's after.
+      // Plugins first of all, even before a source's own, then the source's, the app's own and the source's after.
       expect(ids.take(2), ['plugins', 'before']);
       // The plugins' own pages last of all (GMFB-174), after a source's own.
       final plugins = [for (final s in settingsSections) if (s.group == pluginPagesGroup) s.id];
@@ -335,8 +334,8 @@ void main() {
       SettingsSources.add(after);
       final ids = [for (final s in settingsSectionsOn(SettingsWhere.computer)) s.id];
       expect(ids, containsAll(['before', 'mac', 'after', 'me', 'appearance', 'background', 'emoji', 'effects', 'messages', 'plugins', 'encryption', 'blocked', 'archived']));
-      // Developer is on both, shown once developer mode is on (twelve taps on Version; Matt, 2026-11-20), and E2E & Unit
-      // Tests beside it (Matt, 2026-12-11).
+      // Developer is on both, shown once developer mode is on (twelve taps on Version), and E2E & Unit
+      // Tests beside it.
       expect(ids, containsAll(['developer', 'tests']));
       for (final id in ['developer', 'tests']) {
         final section = settingsSectionsOn(SettingsWhere.computer).firstWhere((s) => s.id == id);
@@ -346,8 +345,8 @@ void main() {
         expect(ids, isNot(contains(id)), reason: '$id is the phone\'s alone');
         if (id != 'handset') expect(phone, contains(id));
       }
-      // Routes go wherever the app's own network runs, a computer of its own among them (Matt, 2026-12-01: "routes
-      // doesn't show up on desktop"): listed on both, and shown where Sms.ownNetwork says so.
+      // Routes go wherever the app's own network runs, a computer of its own among them: listed on both, and shown
+      // where Sms.ownNetwork says so.
       expect(ids, contains('network'));
       final routes = settingsSectionsOn(SettingsWhere.computer).firstWhere((s) => s.id == 'network');
       final model = SettingsModel(AppState());

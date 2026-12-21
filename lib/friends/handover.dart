@@ -12,9 +12,8 @@ import '../sms.dart';
 import '../standalone/overlay.dart';
 import 'buddies.dart';
 
-/// On the phone: what a paired computer is handed to have friends and circles of its own (Matt, 2026-11-18: "I want
-/// desktop to be able to run standalone for internal friends and circles please fix that even if the desktop is
-/// linked"; lib/desktop/own_calls.dart). Asked across the pairing's own link, which only that computer and this phone
+/// On the phone: what a paired computer is handed to have friends and circles of its own
+/// (lib/desktop/own_calls.dart). Asked across the pairing's own link, which only that computer and this phone
 /// can read (it was confirmed by the six digits both showed): the identity's key, the friends by username, the
 /// conversations with them, and who this is (username, name, line).
 ///
@@ -34,12 +33,11 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
   final list = jsonEncode([for (final x in b.all) x.toJson()]);
   // The Uplink account this phone is signed in to, by its address and username only (never its words or password):
   // the computer asks to be signed in to the same one, and warns before another, which would make the two different
-  // people (Matt, 2026-11-18: "i would like to be able to link a session to a new account").
+  // people.
   final account = {'a': Account.instance.address ?? '', 'u': Account.instance.address == null ? '' : (Me.instance.username ?? '')};
   // And the key the account's devices seal copies of their conversations to each other with (made from the words; it
   // opens none of the account's other keys): without it the computer could neither send its own messages on to the
-  // phone nor open the phone's, so what was sent on the phone never showed there (Matt, 2026-12-04: "a lot of messages
-  // we send on phone are lost on desktop we only see the messages others send us syncing").
+  // phone nor open the phone's, so what was sent on the phone never showed there.
   if (Account.instance.address != null) {
     final mine = await Me.instance.mineKey();
     if (mine != null) account['m'] = NetCrypto.hex(mine);
@@ -61,8 +59,7 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
 
 /// On a paired computer: where taking on the phone's identity stands (lib/desktop/main.dart's handover), for Settings
 /// › Me to say, with a way to ask again. Until it is done the computer's friends, profile and account are the phone's,
-/// asked across the link, and nothing here can be signed in (Matt, 2026-11-18: "it seems i'm not logged in on desktop,
-/// there doesn't seem to be a way to login on desktop").
+/// asked across the link, and nothing here can be signed in.
 ///
 /// [phase] is `waiting` (the phone is not connected), `old` (the phone's Uplink is from before handovers),
 /// `asking`, `failed` (with the phone's [problem]: most often that the app is not open on it, since the phone answers

@@ -6,9 +6,9 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/voice/mention_alerts.dart';
 
-/// A Mac's own notifications (lib/desktop/notices.dart; Matt, 2026-12-07: "I don't see stuff like "new message from
-/// tintin" with a message preview or anything"): who wrote over what they wrote, one per conversation, the words kept
-/// back where previews are off or the app is locked, taken away once read, and its conversation opened when pressed.
+/// A Mac's own notifications (lib/desktop/notices.dart): who wrote over what they wrote, one per conversation, the
+/// words kept back where previews are off or the app is locked, taken away once read, and its conversation opened
+/// when pressed.
 void main() {
   late List<(String key, String title, String body)> shown;
   late List<String> cleared;

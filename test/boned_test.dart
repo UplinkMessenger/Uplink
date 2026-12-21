@@ -13,7 +13,7 @@ import 'package:ghost_messaging/ui/thread.dart';
 
 import 'support/list_harness.dart';
 
-// Matt, 2026-12-12: "make sure they maintain the same exact shape as the real thing". Each skeleton is the real widget
+// Each skeleton is the real widget
 // with stand-in words (lib/ui/boned.dart), so here each is measured against the real one. With --update-goldens the
 // pictures are build/bones/*.png, bones over the real thing.
 

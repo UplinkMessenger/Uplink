@@ -1,4 +1,4 @@
-/// Mentions in a space's chat (Matt, 2026-11-19: "Add mentions support to spaces and circles with the @user prefix").
+/// Mentions in a space's chat.
 ///
 /// Writing "@" in a space's chat offers the space's people; the one picked goes into the words as "@Name", and the
 /// message says beside its words who was meant ([Mention]: where in the words the name is, and that person's id). So

@@ -1,6 +1,5 @@
-// The popup: a thin view over the worker, drawn with the Glacier kit so it looks like the app (Matt, 2026-11-21:
-// "Rebuild the chrome extension UI ... to use glacier UI kit so it matches the app and remove the bottom recovery seed
-// area only allow logging in with the standard method"). It sends typed messages and renders the status the worker
+// The popup: a thin view over the worker, drawn with the Glacier kit so it looks like the app. It sends typed
+// messages and renders the status the worker
 // returns; the worker holds the account and does the crypto and syncing.
 import { Button, Callout, Card, Checkbox, Field, Heading, Input, List, ListItem, Pill, Row, Stack, Text } from '@glacier/react';
 import { StrictMode, useEffect, useState, type FormEvent } from 'react';

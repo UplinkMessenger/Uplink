@@ -1,5 +1,5 @@
-/// A file of a Files space opened: brought down (with its progress) and shown as its kind is (Matt, 2026-11-17: "add
-/// full functionality for filesharing in a space"). A picture to zoom, sound to play, words to read (the first 256 KB,
+/// A file of a Files space opened: brought down (with its progress) and shown as its kind is. A picture to zoom,
+/// sound to play, words to read (the first 256 KB,
 /// in the page's monospace for code); a video plays in the app's own player (lib/ui/video_screen.dart). Anything else,
 /// a PDF among them, shows its mark, name and size with Open, Save and Share: the app the device reads it with does
 /// the rest.
@@ -39,7 +39,7 @@ import 'files_screen.dart' show fileAction, fileWho, showFileMenu;
 import '../skeleton.dart' show SkeletonPicture;
 
 /// Whether this device plays video in the app's own player (lib/ui/video_engine.dart): every one, Windows too since
-/// libmpv came in (Matt, 2026-11-18: "add support for playing mkv video files and mp4's within the app").
+/// libmpv came in.
 bool get playsVideo => true;
 
 /// Whether a page in a browser brings [f] into the tab to show it when it is opened (FilesStore.browser holds what
@@ -111,9 +111,8 @@ class _InspectorPictureState extends State<InspectorPicture> {
   }
 }
 
-/// Opens [f]: a video straight into the player, played as it comes down (lib/files/file_stream.dart; Matt, 2026-11-18:
-/// "do we need to download the whole file to play? would it be possible to setup streaming and buffering of the
-/// file?"), or from the disk where it is here already; anything else in its preview.
+/// Opens [f]: a video straight into the player, played as it comes down (lib/files/file_stream.dart), or from the
+/// disk where it is here already; anything else in its preview.
 ///
 /// A call's recording opens in the mixer, each voice a track with its meter, fader, mute and solo (Matt, 2026-11-23:
 /// "i want to see the mixer when viewing sounds recordings but it just loads the media player view": to this it was a
@@ -223,7 +222,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
       _tooBig = true;
       return;
     }
-    // Sound plays as it comes down, as a video does, rather than after the whole of it (Matt, 2026-11-18). Not in a
+    // Sound plays as it comes down, as a video does, rather than after the whole of it. Not in a
     // browser, which has no server to play from.
     if (widget.file.kind == FileKind.audio && playsVideo && !_store.browser) {
       _streamed = true;

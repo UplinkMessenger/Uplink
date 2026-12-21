@@ -1,10 +1,8 @@
-/// A plugin on the Plugins page's shelves (Matt, 2026-11-17: "redo how the plugins look with their own dedicated
-/// plugins page with a marketplace like look how ghostmd has"), after Ghost.md's Market cards: a row card on a phone,
+/// A plugin on the Plugins page's shelves, after Ghost.md's Market cards: a row card on a phone,
 /// a card with a coloured head standing in a grid with room, and a featured card that is all colour. Each says Add,
 /// or that it is added, and opens the plugin's page when pressed.
 ///
-/// A plugin from another developer (Matt, 2026-11-20: "I would like users to be able to develop and submit their own
-/// plugins to our plugin marketplace") says so on its card: who made it, and that it was reviewed, or that it is in
+/// A plugin from another developer says so on its card: who made it, and that it was reviewed, or that it is in
 /// development and wasn't, or that it was withdrawn or doesn't run; and its first two tags.
 library;
 

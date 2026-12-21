@@ -2,8 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 
-/// Signal's @mentions (Matt, 2026-11-19: "when clicking on a @mention anywhere including signal and telegram chats show
-/// this profile popup"): each U+FFFC the helper's words hold, named, with its place in the words now shown.
+/// Signal's @mentions: each U+FFFC the helper's words hold, named, with its place in the words now shown.
 void main() {
   const a = '5c6c3c8e-3b0f-4b5a-9a0e-1f2a3b4c5d6e';
   const b = '8a1c2b3d-0000-4000-8000-000000000001';

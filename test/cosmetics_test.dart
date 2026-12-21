@@ -23,8 +23,7 @@ import 'package:ghost_messaging/net/net.dart';
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 
-/// Profile cosmetics (GMFB-34; Matt, 2026-11-22: "get ready for supporting profile decorations, profile picture
-/// borders, custom name effects and more like discord supports"): what is sent, what a friend's card wears, and the
+/// Profile cosmetics (GMFB-34): what is sent, what a friend's card wears, and the
 /// picker that puts a piece on.
 // Maya as the harness's space has her ('a'), and as a friend by the same id.
 const _maya = 'a';
@@ -66,9 +65,9 @@ void main() {
       const c = Cosmetics(banner: 'aurora', name: 'flame');
       expect(c.toJson(), {'bn': 'aurora', 'ne': 'flame'});
       expect(Cosmetics.fromJson(c.toJson()), c);
-      // The border is not worn any more (Matt, 2026-11-25: "remove the profile decoration, the profile border and the
-      // profile effect"): not sent, and not read from a build that sends it. The decoration is worn again since the
-      // Space Station set (2026-11-30), with its frame round the card, and the profile effect since the shader ones
+      // The border is not worn any more: not sent, and not read from a build that sends it. The decoration is worn
+      // again since the Space Station set (2026-11-30), with its frame round the card, and the profile effect since
+      // the shader ones
       // (2026-12-01); an old effect this build no longer has is passed on and drawn as nothing.
       expect(const Cosmetics(decoration: 'space-station', border: 'neon-tube', effect: 'aurora', banner: 'aurora').toJson(), {'d': 'space-station', 'bn': 'aurora', 'pe': 'aurora'});
       expect(Cosmetics.fromJson({'d': 'space-station', 'r': 'neon-tube', 'pe': 'embers', 'ne': 'flame'}), const Cosmetics(decoration: 'space-station', name: 'flame', effect: 'embers'));
@@ -256,8 +255,6 @@ void main() {
       });
     }
 
-    // Matt, 2026-12-02: "update the profile page editing to include an aside to change things like the frames and
-    // nameplates and other profile decorations without having to go to the store".
     testWidgets('in a wide window the profile opens in a window of its own with Your look beside it: every kind with the pieces you have, worn with a press', (tester) async {
       final h = await SpaceHarness.load(tester);
       final store = MemoryMeStore()..set('me_username', 'matt')..set('me_display', 'Matt');
@@ -352,7 +349,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
-    // Matt, 2026-12-02: the Galaxy plate's wings and frame chosen by whoever wears it, its parts coming level by level.
+    // The Galaxy plate's wings and frame chosen by whoever wears it, its parts coming level by level.
     testWidgets('the Galaxy plate worn: its level, Level up, and its wings (from level 3) and frame chosen and worn at once', (tester) async {
       final h = await SpaceHarness.load(tester);
       final store = MemoryMeStore()..set('me_username', 'me')..set('me_display', 'Matt');

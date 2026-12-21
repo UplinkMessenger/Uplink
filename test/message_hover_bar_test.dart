@@ -54,8 +54,6 @@ void main() {
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: tester.getCenter(find.byKey(const ValueKey('message'))));
     await tester.pump();
-    // Matt, 2026-12-05: "make it so you have to hover a message for a half second before the reaction and actions bar
-    // shows up".
     await tester.pump(const Duration(milliseconds: 450));
     expect(find.byKey(const ValueKey('message-hover-bar')), findsNothing, reason: 'not before the mouse has rested half a second');
     await tester.pump(const Duration(milliseconds: 50));
@@ -164,8 +162,7 @@ void main() {
     });
   }
 
-  // Matt, 2026-12-05: "make it so you have to hover a message for a half second before the reaction and actions bar
-  // shows up": a mouse passing over messages on its way elsewhere brings none up.
+  // A mouse passing over messages on its way elsewhere brings none up.
   testWidgets('a mouse passing over brings up nothing', (tester) async {
     final accents = (await tester.runAsync(AccentSheets.load))!;
     final app = AppState()..setLook(Look.values.first);
@@ -246,8 +243,6 @@ void main() {
     await mouse.removePointer();
   });
 
-  // Matt, 2026-12-10: "hovering messages can sometimes show the mesasge edit / react etc popup over top the top of the
-  // chat window overlapping the chat name avatar etc, even over top the android titlebar sometimes".
   testWidgets('the bar stays inside the list, off the chat\'s header, at the top and as the list scrolls', (tester) async {
     final accents = (await tester.runAsync(AccentSheets.load))!;
     final app = AppState()..setLook(Look.values.first);
@@ -318,8 +313,6 @@ void main() {
     await mouse.removePointer();
   });
 
-  // Matt, 2026-12-04: "hovering over a left aligned message shows the message reaction on the right of the screen it
-  // should hover on the top right of messages recieved and top left of messages sent".
   for (final (mine, bubbleWidth, says) in [(false, 120.0, 'received'), (true, 120.0, 'sent'), (false, 560.0, 'received, the row too narrow beside it')]) {
     testWidgets('the bar goes by the bubble: $says', (tester) async {
       final accents = (await tester.runAsync(AccentSheets.load))!;

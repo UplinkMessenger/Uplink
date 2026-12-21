@@ -7,8 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'reactions.dart' show isEmojiRun;
 
-/// The effects a message can set off over the conversation (Matt, 2026-11-13: "special effects on keywords and key
-/// emoji's", then "make sure we support all the same ones as imessage, samsung messenger, google messenger").
+/// The effects a message can set off over the conversation.
 ///
 /// The set is the union of the iPhone's screen effects (echo, spotlight, balloons, confetti, love, lasers, fireworks,
 /// celebration), the ones Google Messages plays on a phrase (snow, hearts, kisses, wow, thanks, good night, good
@@ -84,8 +83,7 @@ const _emoji = <ScreenEffect, List<String>>{
   ScreenEffect.party: ['🪩', '🕺', '💃'],
 };
 
-/// The emoji that is a screen effect when it is a REACTION to a message (Matt, 2026-11-13: "I'd like to be able to
-/// react with full screen effects by pressing and holding on a message as well"). It goes as any reaction does,
+/// The emoji that is a screen effect when it is a REACTION to a message. It goes as any reaction does,
 /// `Reacted 🎈 to “See you at 7”`, which every phone can read and Google's and Samsung's apps show as a reaction;
 /// this app hangs it on the message as a chip and plays the effect over the conversation, here and on the other
 /// phone. None of them is among the reactions offered on a long press (lib/reactions.dart), so a plain heart or
@@ -244,8 +242,7 @@ const _durations = <ScreenEffect, int>{
 /// How long [effect] runs.
 Duration effectDuration(ScreenEffect effect) => Duration(milliseconds: _durations[effect]!);
 
-/// An effect's own pictures (Matt, 2026-11-13: "the ghost messages assets are on the desktop, please wire them all
-/// and slice them up"): the ghost characters and the small props cut from its sheet by tool/effect_sprites.py into
+/// An effect's own pictures: the ghost characters and the small props cut from its sheet by tool/effect_sprites.py into
 /// `assets/effects/<effect>-h1.webp…` and `<effect>-p1.webp…`. Where an effect has them, the app moves them in place
 /// of the emoji and plain shapes it drew; the light and the message's own words (fireworks, lasers, the spotlight,
 /// echo) are still drawn, under them.
@@ -316,7 +313,7 @@ class EffectSprites {
 }
 
 /// One picture of an effect: a prop or a character as a still, or a character drawn [frames] times side by side in
-/// one picture (Matt, 2026-11-13: "6 frame animations for each asset in a sprite sheet"), played in turn as it flies.
+/// one picture, played in turn as it flies.
 class EffectSprite {
   const EffectSprite(this.image, [this.frames = 1]);
   final ui.Image image;

@@ -1,4 +1,4 @@
-/// A call's captions (Matt, 2026-11-19: "Live captions"): each device writes out its own voice as it is said, on the
+/// A call's captions: each device writes out its own voice as it is said, on the
 /// device (android LiveCaptions.kt, macos/ios LiveCaptions.swift, windows/runner/speech.cpp), and says the words in the call's room; whoever wants
 /// captions sees everyone's, named, translated into their own language where Translate is on.
 ///

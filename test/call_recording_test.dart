@@ -18,9 +18,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// Recording a call (lib/voice/recorder.dart, lib/voice/mp4_names.dart, lib/plugins/record_call.dart; Matt,
-/// 2026-11-19: "a "record call" plugin where it records the call to an MP4 with multiple named audio tracks", and
-/// "Some plugins should be serverside / cirlce side as well").
+/// Recording a call (lib/voice/recorder.dart, lib/voice/mp4_names.dart, lib/plugins/record_call.dart).
 
 Uint8List _box(String type, List<Uint8List> body) {
   final size = 8 + body.fold<int>(0, (n, b) => n + b.length);
@@ -140,8 +138,7 @@ void main() {
       expect(f.readAsStringSync(), 'not a movie at all, just words');
     });
 
-    // Matt, 2026-11-23: "i want to see the mixer when viewing sounds recordings but it just loads the media player
-    // view": a recording opened from a Files space or a chat is a file like any other there, so it is known for a
+    // A recording opened from a Files space or a chat is a file like any other there, so it is known for a
     // recording by the names the recorder wrote in it.
     test('the names are read back from the file, and a call\'s recording is known by them', () async {
       CallRecorder.folderForTest = dir;
@@ -287,9 +284,6 @@ void main() {
     });
   });
 
-  // Matt, 2026-11-19: "add icons in the compose window or header depending on what makes sense for plugins like the
-  // recording plugin and allow for changing settings like save location (expect saving to have at least one file space in
-  // a circle we'll save to a folder in a given space within the circle)".
   group('where a circle\'s recordings go', () {
     Circle circle(List<CircleSpace> spaces, {Map<String, Object?> extra = const {}}) =>
         Circle(seed: '5' * 64, owner: '', manifest: CircleManifest(owner: '', name: 'Band', spaces: spaces, extra: extra));

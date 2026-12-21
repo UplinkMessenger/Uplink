@@ -696,9 +696,7 @@ func unsendEncrypted(ctx context.Context, c *conn, b *book, t thread, target str
 func readEncrypted(ctx context.Context, c *conn, b *book, t thread, upto string) error {
 	// Messenger's own list first, whatever is known of the chat's messages: the list is what says a chat is unread
 	// when the app next starts, and it was told only where the chat had a row there under another number, and only
-	// once a message of the chat's had been found. Every other encrypted chat came back unread at each start (Matt,
-	// 2026-11-25: "all of my facebook messages are coming through as unread I suspect \"mark as read\" is only
-	// marking them as read locally and restarting the app is clearing that out").
+	// once a message of the chat's had been found. Every other encrypted chat came back unread at each start.
 	now := time.Now()
 	row := t.Key
 	if t.FBKey != 0 {

@@ -5,9 +5,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/dev/test_status.dart';
 
-/// CI's newest results for Settings › E2E & Unit Tests (lib/dev/test_status.dart; Matt, 2026-12-11: "wire this to a CI
-/// so it keeps itself current and deploy when done"): each suite from whichever of CI and this build ran it last; this
-/// build's where CI can't be reached; CI's file read as anyone's, so that anything off in it (too big, not plain text,
+/// CI's newest results for Settings › E2E & Unit Tests (lib/dev/test_status.dart): each suite from whichever of CI
+/// and this build ran it last; this build's where CI can't be reached; CI's file read as anyone's, so that anything
+/// off in it (too big, not plain text,
 /// not the tool's shape, words that turn text round) means none of it is shown; and the fetch itself against a server
 /// on this machine's loopback. No test here reaches the network.
 void main() {

@@ -56,8 +56,8 @@ void say(String line) {
 
 void main() {
   // A test's own way is to draw a frame only when it asks for one. Asked for every 150 ms, as this first did, the
-  // window jerked along at seven frames a second (Matt, 2026-11-13: "the loading indicator is at a few fps instead
-  // of smooth"; integration_test/desk_frames_test.dart counts them). Live, the app draws as it does for a person.
+  // window jerked along at seven frames a second (integration_test/desk_frames_test.dart counts them). Live, the app
+  // draws as it does for a person.
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final live = _frames == 'live';
   if (live) binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;

@@ -137,9 +137,9 @@ String shareSoundFailedWords({required bool mac}) => mac
 /// Asks which screen or window to share, from [sources]: each with a picture of it. The chosen one's id; null if
 /// none was chosen.
 ///
-/// The sheet opens at once and looks for the screens itself (Matt, 2026-11-23: "screen sharing on mac and pc doesn't
-/// show anything to select"). It used to ask [sources] first and open afterwards, and by then the menu the press
-/// came from (the call page closes its menu as it runs a row) had gone, its context with it, so
+/// The sheet opens at once and looks for the screens itself. It used to ask [sources] first and open afterwards, and
+/// by then the menu the press came from (the call page closes its menu as it runs a row) had gone, its context with
+/// it, so
 /// nothing opened and nothing was said. [mac] is for the tests: the words for an empty list on a Mac.
 ///
 /// [sound] is whether the computer's sound is to go with it, switched in the sheet where [canSound] says this device

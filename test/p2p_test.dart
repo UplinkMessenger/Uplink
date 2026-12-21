@@ -19,8 +19,7 @@ import 'support/direct_world.dart';
 import 'support/fake_p2p.dart';
 import 'support/hub_pair.dart';
 
-/// The direct route (lib/net/p2p; docs/OPEN_NETWORK.md, section 2; Matt, 2026-11-22: "p2p delivery with the relay as
-/// a primary source but have p2p as a secondary back up"): installs wired as the app wires them (support/
+/// The direct route (lib/net/p2p; docs/OPEN_NETWORK.md, section 2): installs wired as the app wires them (support/
 /// direct_world.dart), over a real hub in memory and a stand-in for the direct network's core, on a clock the tests
 /// move by hand. Nothing here waits on the machine.
 

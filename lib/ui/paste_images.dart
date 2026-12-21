@@ -7,8 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../desktop/platform.dart';
 
-/// A picture pasted into a message field on a computer (Matt, 2026-11-16: "add the ability to paste images into the
-/// chatbar on desktop"; 2026-11-20: "pasting a screenshot into the compose bar isn't adding attachements"): a screenshot,
+/// A picture pasted into a message field on a computer: a screenshot,
 /// a picture copied from a page, an image file copied in the Finder. It goes to [onImage] as a file, as one chosen with
 /// the picker would; words on the clipboard are pasted as ever.
 ///

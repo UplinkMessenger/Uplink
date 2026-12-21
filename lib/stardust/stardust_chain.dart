@@ -82,8 +82,7 @@ class StardustChain {
     return null;
   }
 
-  /// The chain's block explorer, where anyone can look at a transaction, an address or a contract (Matt, 2026-12-09:
-  /// "add buttons to view transactions on chain and view the contract and such in app"), and what it is called.
+  /// The chain's block explorer, where anyone can look at a transaction, an address or a contract, and what it is called.
   final String explorer, explorerName;
 
   /// A transaction's page on [explorer].

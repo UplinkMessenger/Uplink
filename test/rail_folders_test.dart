@@ -27,10 +27,7 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceRoute;
 
 import 'support/list_harness.dart';
 
-/// The rail in the person's own order, with folders (Matt, 2026-12-10: "Sort circles, slack servers and discord
-/// folders. I'd like to be able to tap hold and drag (or click and drag) servers and circles to re organize them in the
-/// navigation rail, additionally I'd like to be able to create folders to place them in and out of like discord
-/// does").
+/// The rail in the person's own order, with folders.
 Circle _circle(String n, String name, String hue) => Circle(
   seed: n * 64,
   owner: '',

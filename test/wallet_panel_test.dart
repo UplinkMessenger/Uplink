@@ -16,8 +16,7 @@ import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 import 'support/wallet_harness.dart';
 
-/// The wallet in a chat's message bar (Matt, 2026-11-28: "I'd like to have a physical wallet icon in the chatbar that
-/// shows stats like balances send request etc"): its panel, and asking a friend for an amount.
+/// The wallet in a chat's message bar: its panel, and asking a friend for an amount.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

@@ -63,8 +63,7 @@ class GhostPage extends StatelessWidget implements UsagePage {
   final double? headerStart;
 
   /// No top bar at all, only a step under the status bar: for a page whose bar would be empty (the conversations with
-  /// nothing to mark read and no plugin's button; Matt, 2026-11-19: "if there is no mark as read or cleaner icons
-  /// rendered at the top remove the extra space above the searchbar too").
+  /// nothing to mark read and no plugin's button).
   final bool noBar;
 
   /// With [noBar], whether the step under the status bar is kept: not on the wallet's page, whose sidebar of its own
@@ -104,14 +103,10 @@ class GhostPage extends StatelessWidget implements UsagePage {
         child: Row(
           children: [
             // Over a background (a circle's banner) the back arrow's round hover and press mark stays inside the picture's
-            // rounded edge, as far in as the rest of the header (Matt, 2026-11-19: "when hovering the back arrow the
-            // hover state goes over the left edge of the banner").
-            // Over a background, almost flush with its left edge: two points in from the picture's left when hovered
-            // (Matt, 2026-11-19: "remove the extra padding on the left of the back arrow ... so it sits almost flush when
-            // hovered with the border of the background image").
+            // rounded edge, as far in as the rest of the header.
+            // Over a background, almost flush with its left edge: two points in from the picture's left when hovered.
             SizedBox(width: lights + (back ? (headerBackground == null ? t.space(1) : 2) : headerStart ?? t.space(4))),
-            // Centred on the row it starts, level with the circle's face and name beside it (Matt, 2026-11-20: "the back
-            // arrow should be horizontally centered with the header text on the sidebar"); it was at the top corner.
+            // Centred on the row it starts, level with the circle's face and name beside it; it was at the top corner.
             if (back && headerBackground != null)
               IconTap(key: const ValueKey('page-back'), icon: Lucide.arrowLeft, label: 'Back', size: 22, color: headerInk, onPressed: onBack ?? () => Navigator.of(context).maybePop())
             else if (back)
@@ -138,16 +133,14 @@ class GhostPage extends StatelessWidget implements UsagePage {
         children: [
           if (headerBackground == null) ...[SizedBox(height: pad.top), ?top, if (noBar) SizedBox(height: noBarStep ? t.space(3) : 0) else row] else ...[
             // The header inside its background, the background under the phone's status bar (its clock and battery)
-            // rather than behind it (Matt, 2026-11-19: "add a safe area above in the app to give room for the top bar
-            // on the phone like the settings batteries and clock"); the row where it always is.
+            // rather than behind it; the row where it always is.
             // The row a step down, inside a background set in from its edges (CircleBanner's margin).
-            // Inside it with a margin of its own on every side, as the picture's rounded edge has (Matt, 2026-11-19: "the
-            // header doesn't line up with the header background image correctly"): the row stood on the picture's top
-            // edge and out to the page's sides, so the circle's face touched or crossed the rounded top.
+            // Inside it with a margin of its own on every side, as the picture's rounded edge has: the row stood on
+            // the picture's top edge and out to the page's sides, so the circle's face touched or crossed the rounded
+            // top.
             SizedBox(height: pad.top),
             // Two points into the picture rather than a whole step: the row is taller than the face in it, which leaves
-            // room enough above (Matt, 2026-11-20: "remove some of the extra space above the header text and profile
-            // picture").
+            // room enough above.
             SizedBox(
               height: t.space(2) + 2 + bar + headerExtra,
               child: Stack(fit: StackFit.expand, children: [
@@ -166,7 +159,7 @@ class GhostPage extends StatelessWidget implements UsagePage {
     );
   }
 
-  /// Dial-Up's page (Matt, 2026-11-16: "base one of them heavily on the old AOL chatrooms"): a window opened full
+  /// Dial-Up's page: a window opened full
   /// screen, as the era's maximised windows were, edge to edge with no frame of its own. Its title bar has the
   /// page's name, its own header where it has one, its buttons, and one X as the way back (the system's back gesture
   /// still works: the X is only another way to it). The status bar's strip is the window's silver, and the foot that

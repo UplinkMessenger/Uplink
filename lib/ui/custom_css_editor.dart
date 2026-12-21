@@ -1,5 +1,4 @@
-/// Settings › Appearance › Custom CSS (GMFB-41; Matt, 2026-11-25: "where can I find the css custom styles if I
-/// search css or styles i don't see anything in settings"): a box to write CSS of one's own in, laid over the look in
+/// Settings › Appearance › Custom CSS (GMFB-41): a box to write CSS of one's own in, laid over the look in
 /// use. What it can change and what keeps it from breaking the app are in lib/custom_css.dart.
 library;
 

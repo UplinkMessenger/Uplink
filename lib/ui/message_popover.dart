@@ -12,10 +12,9 @@ import '../l10n/words.dart';
 import 'common.dart';
 import '../kit/semantic_colors.dart';
 
-/// What a long press on a message brings up, beside the message itself (Matt, 2026-11-13: "I want the message
-/// reactions to pop up under the message like imessage does", and "I'd like to be able to react with full screen
-/// effects by pressing and holding on a message as well"): the reactions in a row under the bubble, what else can be
-/// done with the message under those, the screen effects behind that menu's "Effects". The page dims round the
+/// What a long press on a message brings up, beside the message itself: the reactions in a row under the bubble, what
+/// else can be done with the message under those, the screen effects behind that menu's "Effects". The page dims
+/// round the
 /// message, which stays lit. With no room under the bubble, it all sits above it.
 Future<void> showMessagePopover(
   BuildContext context, {
@@ -140,9 +139,7 @@ class _Popover extends StatelessWidget implements UsagePage {
                 ),
               ),
           ]),
-        // What can be done with the message; the screen effects are one item of it, which opens them in its place
-        // (Matt, 2026-11-14: "Message effects should be under a literal effects item on thr message context that
-        // opens a sub context to the effects not a row of effect icons").
+        // What can be done with the message; the screen effects are one item of it, which opens them in its place.
         if (choices.isNotEmpty || (effects.isNotEmpty && onEffect != null)) ...[
           SizedBox(height: t.space(2)),
           Flexible(child: _Menu(choices: choices, effects: onEffect == null ? const [] : effects, mine: mine, onEffect: onEffect, close: close, surface: surface)),

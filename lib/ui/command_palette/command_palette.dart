@@ -1,6 +1,6 @@
 /// The command palette: one field, on Cmd+K (KeyCommand.quickSwitch, whose keys Settings changes), that goes anywhere
-/// in the app and runs what the app can do (Matt, 2026-12-11: "I think adding the command pallete is good either
-/// way"). It grew from the quick switcher (GMFB-41), which listed the newest conversations and the app's places.
+/// in the app and runs what the app can do. It grew from the quick switcher (GMFB-41), which listed the newest
+/// conversations and the app's places.
 ///
 /// The preview supports quick filters, saved searches and local automation.
 /// The classic palette opens it with the Quick filters command. Classic groups:

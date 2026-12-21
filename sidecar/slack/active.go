@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// Online in Slack while online in the app (Matt, 2026-12-09: "make sure that when I'm online in Uplink it shows me
-// as online in slack"). The app says `active` with `on` as the person comes and goes (the app in use, and their
-// status Online or Busy). While on, every workspace is told the person's presence is Slack's own (users.setPresence
+// Online in Slack while online in the app. The app says `active` with `on` as the person comes and goes (the app in
+// use, and their status Online or Busy). While on, every workspace is told the person's presence is Slack's own
+// (users.setPresence
 // auto, which undoes an Away set by hand), and that they are active (users.setActive) now and every [activeEvery], as
 // Slack's own clients do while used: Slack shows someone active while a client says so. Off, nothing more is said and
 // Slack lets them go away as it does when its own app is put down; nothing is set by hand that would outlast the app.

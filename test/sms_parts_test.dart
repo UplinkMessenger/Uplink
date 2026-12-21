@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sms.dart';
 
-/// A picture asked for before the phone has it (Matt, 2026-11-16: "the preview of the image I sent never loads"):
+/// A picture asked for before the phone has it:
 /// asked again later, it comes; and one held while sending is had at once.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

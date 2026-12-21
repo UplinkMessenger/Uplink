@@ -1,4 +1,4 @@
-/// What a file somebody sent may do on this device (Matt, 2026-12-12: "Fix now, release 0.13.63"): whether opening it
+/// What a file somebody sent may do on this device: whether opening it
 /// would run something ([programEnding]), and the mark that says it came from the internet ([markFromInternet]). Used
 /// by everything that opens or brings down a received file: a Files space, a circle's chat, a network's, a text's.
 library;

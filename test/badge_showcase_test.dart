@@ -15,8 +15,7 @@ import 'package:uplink_icons/svg_path.dart';
 
 import 'support/space_call_harness.dart';
 
-/// One badge beside a name, the one its holder chose (Matt, 2026-11-20: "allow the user to choose one badge to showcase
-/// next to their names don't show them all, also the badges sit a little too high").
+/// One badge beside a name, the one its holder chose.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
 class _Route implements VoiceRoute {

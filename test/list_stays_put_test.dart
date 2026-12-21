@@ -10,8 +10,7 @@ import 'package:glacier/glacier.dart' show GlacierSearchField;
 
 import 'support/list_harness.dart';
 
-/// The list on the screen (Matt, 2026-11-26: "clicking a message to read it shoots it down the list if it's old which
-/// is un desirable"): an old unread conversation stands near the top; read, it stays where it is for as long as the
+/// The list on the screen: an old unread conversation stands near the top; read, it stays where it is for as long as the
 /// list is looked at, and goes to where its date puts it once the app is left (lib/ui/list_order.dart).
 
 List<Map<String, Object?>> _phone() => [
@@ -102,7 +101,7 @@ void main() {
     expect(_drawn(tester), ['Priya Natarajan', 'Maya Chen', 'Dad', 'Parcel Desk', 'Jo Park']);
   });
 
-  // Matt, 2026-12-02: "on some devices read messages that were sent days ago remain on the top". A conversation read
+  // A conversation read
   // on the phone was held at the top of the computer's list for as long as its window was in front, and a Mac left in
   // front with its screen locked is in front for days.
   testWidgets('read on another device with the list in front, a conversation goes straight to its place', (tester) async {

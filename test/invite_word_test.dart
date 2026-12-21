@@ -5,8 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 
-/// A circle's invite word (lib/circles/invite_word.dart; Matt, 2026-11-19: "add the custom invite code word as a default
-/// feature"). With WORD_FIXTURE=1 it also writes build/word-check/, which the site's /c/ page is checked against.
+/// A circle's invite word (lib/circles/invite_word.dart). With WORD_FIXTURE=1 it also writes build/word-check/, which
+/// the site's /c/ page is checked against.
 void main() {
   final link = 'https://gogho.st/join/#c.${'7' * 64}.${base64Url.encode(utf8.encode('Book Club')).replaceAll('=', '')}';
 

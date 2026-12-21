@@ -22,8 +22,8 @@ import 'support/fake_p2p.dart';
 import 'support/host_support.dart';
 import 'support/hub_pair.dart';
 
-/// A relay hosted from the app (lib/relay_host; docs/OPEN_NETWORK.md, section 5; Matt, 2026-11-22: "i'd like everyone to
-/// be able to host a relay from their client"): the same hub satellite.im runs, in the app, with a folder and a key of its
+/// A relay hosted from the app (lib/relay_host; docs/OPEN_NETWORK.md, section 5): the same hub satellite.im runs, in
+/// the app, with a folder and a key of its
 /// own and small limits; this app on it in memory, a device anywhere on it over Direct, a pass phrase where it is set;
 /// up while the app runs and stopped cleanly. The local network in two processes and the link to a public relay are
 /// test/relay_host_lan_test.dart's; the screens test/relay_host_settings_test.dart's.

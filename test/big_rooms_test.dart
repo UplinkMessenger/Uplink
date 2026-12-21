@@ -10,8 +10,7 @@ import 'package:ghost_relay/hub.dart';
 
 import 'support/hub_pair.dart';
 
-/// Rooms of hundreds (Matt, 2026-12-09: "Can we set the max connections in one room to a much higher number safely? Some
-/// servers can easily have 500+ users online at once"): who is here is told to a newcomer by each of them to the
+/// Rooms of hundreds: who is here is told to a newcomer by each of them to the
 /// newcomer alone (relay/lib/hub.dart toRoomOne), not to the whole room by each, which cost the room's size squared in
 /// packets every time someone came in and kept rooms to 64.
 

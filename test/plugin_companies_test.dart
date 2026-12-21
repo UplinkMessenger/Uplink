@@ -5,9 +5,7 @@ import 'package:ghost_messaging/plugins/company_marks.g.dart';
 import 'package:ghost_messaging/plugins/ui.dart' show BrandFace;
 import 'package:uplink_icons/svg_path.dart';
 
-// Who a sign-in code is from (lib/plugins/companies.dart; Matt, 2026-11-14: "have the codes section try to parse the
-// company that's sending the code and show their company logo as the code profile picture like coinbase discover
-// etc"). The texts are written as such texts are; none is a real one.
+// Who a sign-in code is from (lib/plugins/companies.dart). The texts are written as such texts are; none is a real one.
 
 void main() {
   test('a known company is found by its name, as texts about codes write it', () {

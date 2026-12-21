@@ -506,8 +506,7 @@ void main() {
       await expectLater(b.homes.whois(name, '127.0.0.1'), throwsA(isA<HomeError>()));
     }, skip: unlessLive, timeout: long);
 
-    // Uplink's relays are one directory (Matt, 2026-12-06: "usernames are not suffixed and all users can be on
-    // different relays and still part of the same overall network"), and the box goes by several names: its own
+    // Uplink's relays are one directory, and the box goes by several names: its own
     // (deepspaceshipping.co, sea.deepspaceshipping.co), the site's (satellite.im) and the ones from before (gogho.st).
     // On the box every one of them is "here" (Homes.isHere, by _ownRelayByAlias), so `maya@satellite.im` is @maya. Found
     // 2026-12-11: on the nineteen others only deepspaceshipping.co and the relays' own names worked: `maya@satellite.im`

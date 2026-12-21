@@ -23,10 +23,9 @@ import 'package:glacier/glacier.dart';
 import '../tool/l10n.dart' as l10n;
 import 'support/list_harness.dart' show settle;
 
-/// A circle's settings as Discord's server settings (Matt, 2026-11-18: "The roles and settings in circles can be cleaned
-/// up a lot to be closer to discord server settings please overhaul them and make it easier to use with tri toggles for
-/// permissions and permission hierarchy"): the tri toggle a space's overrides are set with, the roles' order dragged
-/// and moved, and the role editor's permissions a member may not grant. Pictures of each, light and dark, on a phone
+/// A circle's settings as Discord's server settings: the tri toggle a space's overrides are set with, the roles'
+/// order dragged and moved, and the role editor's permissions a member may not grant. Pictures of each, light and
+/// dark, on a phone
 /// and a wide window: run with --update-goldens and they are written to test/shots/circle-settings-*.png.
 
 Future<void> _fonts() async {
@@ -322,7 +321,6 @@ void main() {
   });
 
   testWidgets('an invite word: chosen by whoever may change the circle, shown to everyone, refused where taken', (tester) async {
-    // Matt, 2026-11-19: "add the custom invite code word as a default feature".
     final cast = _Cast();
     final c = await join(tester, cast);
     await pump(tester, CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.invite), size: const Size(1180, 1000));
@@ -372,7 +370,7 @@ void main() {
   });
 
   // The pictures: light and dark, a phone and a wide window.
-  // B6 (Matt, 2026-12-06): "Renew this circle's key", on the Overview for the owner and admins only.
+  // B6: "Renew this circle's key", on the Overview for the owner and admins only.
   group('renew this circle\'s key', () {
     setUp(() => Circles.instance.keys = CircleKeys.fresh());
     tearDown(() => Circles.instance.keys = null);

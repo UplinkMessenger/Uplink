@@ -14,9 +14,8 @@ import 'inbox_ui.dart' show inboxMark;
 import 'person_reach.dart';
 import '../l10n/words.dart';
 
-/// Blocking, said and done the same way for texts, Telegram and Signal (Matt, 2026-11-17: "add the signal helper and
-/// do your recommendation. Make sure the UIs are unified across SMS Telegram and Signal, Also add a block list to our
-/// address book pages"): one word in every menu (Block, Unblock), one question before it, one toast after, and one list
+/// Blocking, said and done the same way for texts, Telegram and Signal: one word in every menu (Block, Unblock), one
+/// question before it, one toast after, and one list
 /// of everyone blocked, in Settings and in Contacts.
 ///
 /// Each is blocked where it lives: a number in the phone's own list (Android stops their texts and calls before any
@@ -248,8 +247,7 @@ class _BlockedListState extends State<BlockedList> {
 class BlockedScreen extends StatelessWidget implements UsagePage {
   const BlockedScreen({super.key, this.onBack});
 
-  /// Where its back arrow goes, where it took Contacts' place in the pane (Matt, 2026-11-17: "include a back arrow when
-  /// clicking blocked to go back to the main contacts page").
+  /// Where its back arrow goes, where it took Contacts' place in the pane.
   final VoidCallback? onBack;
 
   /// What usage events call this page (lib/analytics).
@@ -283,8 +281,7 @@ Future<void> showPersonBlock(BuildContext context, BlockTarget who) async {
       blocked = (await Sms.instance.blockedNumbers()).any((p) => digits(p.address) == digits(who.id));
     } catch (_) {}
   }
-  // A new chat with them the other ways they can be reached, above Block (Matt, 2026-11-18: "add a way to start a new
-  // chat with a contact from the contact menu right now it just says "block contact"").
+  // A new chat with them the other ways they can be reached, above Block.
   var reaches = const <Reach>[];
   try {
     reaches = await otherReaches(who);

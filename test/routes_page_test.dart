@@ -14,8 +14,7 @@ import 'package:glacier/glacier.dart';
 import 'support/direct_world.dart';
 import 'support/space_call_harness.dart';
 
-/// Settings › Routes as one short page (Matt, 2026-12-05: "clean up the routes settings page with better iconography
-/// and make it cleaner like the security tab it's a lot to scroll through as is"): a summary with the routes' own
+/// Settings › Routes as one short page: a summary with the routes' own
 /// switch, a row with a switch for each route, and rows to the rest, each opening its own page.
 void main() {
   final me = NetKeys.generate(), sam = NetKeys.generate();

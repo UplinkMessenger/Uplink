@@ -16,8 +16,8 @@ import 'photo_stack.dart';
 import 'translated_card.dart' show ShownView, translationMark;
 import 'thread.dart' show LinkedText;
 
-/// Messages as a chat room's transcript, for Dial-Up (lib/looks.dart; Matt, 2026-11-16: "base one of them heavily on
-/// the old AOL chatrooms"): no bubbles and no faces, each message one run of words, a bold coloured "Name:" and then
+/// Messages as a chat room's transcript, for Dial-Up (lib/looks.dart): no bubbles and no faces, each message one run
+/// of words, a bold coloured "Name:" and then
 /// what they said, wrapping back to the left edge under the name, all inside one white well sunk into the window.
 ///
 /// The three conversations that draw bubbles (texts and Uplink in lib/ui/thread.dart, Telegram and Signal in

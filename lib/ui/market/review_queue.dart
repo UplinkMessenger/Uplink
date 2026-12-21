@@ -1,4 +1,4 @@
-/// The review queue (Matt, 2026-11-20: "I'd like to be able to verify them for the store through a review process"): what
+/// The review queue: what
 /// waits for review, what is being reviewed, what waits on its developer's changes and what was decided lately, each
 /// with who sent it and what to look at first (a new plugin or an update, sent again after a note, what it can now do
 /// that its listed version can't, an unverified or blocked developer), and the reports.

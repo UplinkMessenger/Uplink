@@ -184,8 +184,7 @@ class ActionsPlugin extends UplinkPlugin {
   @override
   LucideIcon get icon => Lucide.sparkles;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
+  // Its card and page on the Plugins page.
   @override
   String get tagline => 'A button under a message for a date, an address or a number in it.';
 

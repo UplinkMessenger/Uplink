@@ -1,4 +1,4 @@
-// The app's own lock on Windows (lib/app_lock/app_lock.dart AppLockPlatform, GMFB-46; Matt, 2026-12-16): Windows Hello
+// The app's own lock on Windows (lib/app_lock/app_lock.dart AppLockPlatform, GMFB-46): Windows Hello
 // (a fingerprint, a face or Hello's own PIN) in the app PIN's place, where the person switched that on. As on the Mac
 // (DeskChannels.swift), it is only ever yes or no: the app's PIN is checked in Dart and always works too.
 //

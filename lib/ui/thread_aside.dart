@@ -1,5 +1,4 @@
-/// A thread beside its chat (Matt, 2026-12-02: "make threads have an aside when clicking on them to view them, and
-/// support threads from other app integrations like slack"): what a space's threads (lib/ui/space_thread.dart) and
+/// A thread beside its chat: what a space's threads (lib/ui/space_thread.dart) and
 /// another network's (lib/ui/inbox_thread.dart) share.
 ///
 /// - [ThreadLine]: "3 replies · Sam, 2m" under the message a thread hangs from, pressed to open it.
@@ -212,9 +211,9 @@ class ThreadCount extends StatelessWidget {
 
 /// What a thread shows, read top to bottom ([children]: the message it hangs from, its count, its replies oldest
 /// first), drawn from its foot up as every chat's list is (lib/ui/jump_to_latest.dart): offset 0 is its newest reply,
-/// so a thread opens at what was said last (Matt, 2026-12-04: "threads are showing the first message in a thread
-/// first not the latest"). It was drawn from the top and jumped to its end after the first frame, but a list lays out
-/// only the rows near what it shows and guesses the rest from them, so the jump fell short of the newest replies
+/// so a thread opens at what was said last. It was drawn from the top and jumped to its end after the first frame,
+/// but a list lays out only the rows near what it shows and guesses the rest from them, so the jump fell short of the
+/// newest replies
 /// wherever they were taller than the guess. A thread too short to fill the list stands at its top, as it did.
 class ThreadList extends StatelessWidget {
   const ThreadList({super.key, required this.controller, required this.padding, required this.children,
@@ -278,9 +277,7 @@ class ThreadAside extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
             // Clear of what is cut into the screen's top, where it reaches it (the aside is as tall as the window); as
-            // tall as the chat's own header beside it, so the rules under the two line up (Matt, 2026-12-10: "make the
-            // thread aside top header the same height as the header on the main chat so they line up when on desktop
-            // view").
+            // tall as the chat's own header beside it, so the rules under the two line up.
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), MediaQuery.paddingOf(context).top, t.space(1), 0),
             child: SizedBox(height: GhostPage.barOf(t), child: Row(children: [
               AppIcon(Lucide.messageSquare, size: 16, color: t.color('app-ink-3')),

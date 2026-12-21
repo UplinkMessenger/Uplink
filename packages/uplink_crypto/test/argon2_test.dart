@@ -7,7 +7,7 @@ import 'package:uplink_crypto/account_crypto.dart';
 import 'package:uplink_crypto/argon2_browser.dart';
 import 'package:uplink_crypto/crypto.dart';
 
-/// The password's stretching (Argon2id) as both halves must give it (Matt: "the full web client"): Dart's here, held
+/// The password's stretching (Argon2id) as both halves must give it: Dart's here, held
 /// to test/vectors/argon2id.json; the browser's own (web/argon2id.js) is held to the same file by
 /// tool/web/build-argon2.mjs as it is built, and by tool/web/e2e.mjs in the page itself. An account made on a phone
 /// is signed in to in a browser only if the two give the same key.

@@ -9,8 +9,7 @@ import 'seal_check.dart';
 
 export 'seal_check.dart' show SealJob;
 
-/// Each author's signature on what they say in a space's chat: a message, an edit, a deletion, a vote, a reaction
-/// (Matt, 2026-12-11: "start on the per-message author signatures").
+/// Each author's signature on what they say in a space's chat: a message, an edit, a deletion, a vote, a reaction.
 ///
 /// **Why.** What is said live comes stamped by the relay with who sent it; what a device hands a newcomer in a history
 /// answer (`hist`, `votes`, `reacts`) carries only that device's word. A member's changed app could put words in the

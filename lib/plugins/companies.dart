@@ -1,5 +1,4 @@
-/// Who a sign-in code is from (Matt, 2026-11-14: "have the codes section try to parse the company that's sending
-/// the code and show their company logo as the code profile picture like coinbase discover etc").
+/// Who a sign-in code is from.
 ///
 /// A code comes from a short number that says nothing ("28849"); the company is in its words. Two ways of finding
 /// it, both on the phone and both from the text alone:
@@ -12,8 +11,7 @@
 ///   it, and nothing is ever looked up for a name read out of a text, which anyone can send.
 library;
 
-/// The app's own address: the company whose face is the app's ghost (Matt, 2026-11-14: "it's not using the ghost
-/// logo for the icon in codes").
+/// The app's own address: the company whose face is the app's ghost.
 const ghostDomain = 'satellite.im';
 
 /// One company that sends sign-in codes: what a code's row is named and drawn by.

@@ -2,9 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
-/// The worn pieces drawn once a moment and stamped wherever they are shown (Matt, 2026-12-04: "any chat where my profile
-/// nameplate is rendered is laggy same with the profile border we need to significantly improve the performance of
-/// them").
+/// The worn pieces drawn once a moment and stamped wherever they are shown.
 ///
 /// A nameplate or a frame is drawn from code: blurs, layers, the plate shader. The phone's renderer keeps nothing
 /// between frames, so a chat scrolling past twenty of one person's messages drew all of that twenty times a frame. Here

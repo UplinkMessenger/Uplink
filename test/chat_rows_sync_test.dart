@@ -1,5 +1,3 @@
-// Matt, 2026-12-07: "often times when i chat on mobile and then switch to desktop a bunch of the messages are missing
-// and the sidebar of chats don't match up 1 to 1".
 //
 // The store's part of it (lib/standalone/chats.dart). A row had no name and nothing said when this device kept it. So
 // what another device of the account handed over could be told from what was here only by "the same words, the same
@@ -216,7 +214,7 @@ void main() {
       final first = c.textOut('@ben', 'ok', at: 100000);
       expect(c.textOut('@ben', 'ok', at: 108000, mid: 'e1'), isNot(first), reason: 'eight seconds on: said again');
       // "yes", and "yes" again five minutes on: two messages. Taken for one, the second was kept by no device that had
-      // the first (Matt, 2026-12-07: "a bunch of the messages are missing").
+      // the first.
       c.textIn('@amy', 'yes', 1000);
       expect(c.textIn('@amy', 'yes', 1000 + 5 * minute, mid: 'f1').added, isTrue);
       expect(c.textIn('@amy', 'yes', 1000 + 4000, fresh: false, mid: 'f0').added, isFalse, reason: 'four seconds: the one message');

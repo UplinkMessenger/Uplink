@@ -6,8 +6,7 @@ import '../mentions.dart';
 
 /// The composer's words drawn as they will be when sent, as they are typed (GMFB-35, lib/message_format.dart): the
 /// "**" of **bold** and the "> " of a quote fainter than the words, and the words between markers bold, italic,
-/// struck through or code (Matt, 2026-11-25: "the text should be bold and italic inside the symbols and the code
-/// block should show the code block too"). The words are the words: nothing is put in or taken out, the markers stay
+/// struck through or code. The words are the words: nothing is put in or taken out, the markers stay
 /// in sight, and they go as written. A list's "- " and "1. " are drawn as typed: they are already what they will be.
 ///
 /// MentionController (lib/ui/mention_field.dart) is one, with its mentions drawn in theirs.

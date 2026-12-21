@@ -20,9 +20,7 @@ import '../l10n/words.dart';
 ///
 /// Where the message has a bubble, the screen wraps it in a [MessageHoverAnchor] and the bar goes by the bubble rather
 /// than the row's far corner: at the top right of a message received and the top left of one sent, out beside the
-/// bubble where the row has room for it, over the bubble's corner where it has not (Matt, 2026-12-04: "hovering over a
-/// left aligned message shows the message reaction on the right of the screen it should hover on the top right of
-/// messages received and top left of messages sent").
+/// bubble where the row has room for it, over the bubble's corner where it has not.
 class MessageHoverBar extends StatefulWidget {
   const MessageHoverBar({super.key, required this.child, required this.onMore, this.quick = const [], this.onReact, this.onMoreReactions, this.onReply, this.onThread, this.onEdit, this.enabled = true});
 
@@ -48,8 +46,7 @@ class MessageHoverBar extends StatefulWidget {
   /// Off, the message is drawn alone (a message being written, one not sent yet).
   final bool enabled;
 
-  /// How long the mouse rests on a message before its bar comes up (Matt, 2026-12-05: "make it so you have to hover a
-  /// message for a half second before the reaction and actions bar shows up"), so a mouse passing over the chat on its
+  /// How long the mouse rests on a message before its bar comes up, so a mouse passing over the chat on its
   /// way elsewhere brings up nothing. Once up, the bar stays while the mouse is on the message or on it.
   static const showAfter = Duration(milliseconds: 500);
 
@@ -70,7 +67,7 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
 
   /// Whether the bar is up. The two links' leaders composite only then: a leader is a layer of its own, so one round
   /// every message cut the chat's drawing into a picture per bubble on every frame, a phone's included, where no mouse
-  /// ever brings the bar up (Matt, 2026-12-04: "Scrolling on the general chat ... is incredibly laggy").
+  /// ever brings the bar up.
   final _shown = ValueNotifier(false);
 
   void _show() {
@@ -290,10 +287,9 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
   }
 }
 
-/// The bar kept within [area] up and down (Matt, 2026-12-10: "hovering messages can sometimes show the mesasge edit /
-/// react etc popup over top the top of the chat window overlapping the chat name avatar etc, even over top the android
-/// titlebar sometimes"). It stands over its message's top edge, half above it; for a message at the list's top, or
-/// scrolled partly up under the header, that half stood over the header, or past the window's top. Where it would, it
+/// The bar kept within [area] up and down. It stands over its message's top edge, half above it; for a message at the
+/// list's top, or scrolled partly up under the header, that half stood over the header, or past the window's top.
+/// Where it would, it
 /// is moved down to stand just inside the list, over the message.
 ///
 /// Worked out as it is painted, when the list's layout is done, and painted again as the list scrolls: the follower

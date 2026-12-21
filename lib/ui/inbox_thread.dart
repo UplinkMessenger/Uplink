@@ -1,5 +1,5 @@
-/// A thread of a chat on another network (Matt, 2026-12-02: "support threads from other app integrations like
-/// slack"): the replies Slack or Google Chat keeps under one message, off the chat here as they are there
+/// A thread of a chat on another network: the replies Slack or Google Chat keeps under one message, off the chat here
+/// as they are there
 /// (lib/inbox/threads.dart), shown where a space's thread is (lib/ui/thread_aside.dart): in the aside at the window's
 /// end in a wide window, a page of its own on a phone. Each message is the line the chat draws (InboxLine), with its
 /// files, reactions and edits; what is written in its box goes into the thread on the network itself.
@@ -110,8 +110,7 @@ class InboxThreadPanel extends StatelessWidget {
 }
 
 /// What a network's thread shows: the message it hangs from, its replies, and the chat's own composer to reply in
-/// ([InboxComposer]; Matt, 2026-12-02: "the threads compose should use the same one as the main chat not this custom
-/// one").
+/// ([InboxComposer]).
 class InboxThreadView extends StatefulWidget {
   const InboxThreadView({
     super.key,

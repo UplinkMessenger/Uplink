@@ -19,8 +19,7 @@ import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'support/list_harness.dart';
 import 'support/market_fakes.dart';
 
-/// Settings › Developer › Plugins in development (lib/ui/market/dev_plugins.dart; Matt, 2026-11-20: "please add a
-/// developer setting for users to be able to manually upload plugins for development testing"): there in developer
+/// Settings › Developer › Plugins in development (lib/ui/market/dev_plugins.dart): there in developer
 /// mode and never in an App Store build; pasting a plugin adds its row, and its first switch-on asks first; words that
 /// aren't a plugin say what is wrong and add nothing; a pack's own screen reloads, lists what it was refused, tries a
 /// text and removes it; the list says while one is on; and a shared .uplinkplugin loads. Every pack is loaded, checked,

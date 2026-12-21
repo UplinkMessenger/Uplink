@@ -22,8 +22,8 @@
 /// the editor's state on every draw, as the Style page's rows are, and the bar is drawn again whenever the view
 /// has something new (a move of the caret into a heading lights Heading).
 ///
-/// After the six, a tail (GHST-105; Matt: "build out a clean simple UI", the Format bar "gets a picture and a mic
-/// at its end"): a divider, then a picture ([FormatBar.onPicture], the press-and-hold band's Add image), the +
+/// After the six, a tail (GHST-105): a divider, then a picture ([FormatBar.onPicture], the press-and-hold band's Add
+/// image), the +
 /// ([FormatBar.onAdd], the +'s list for the caret's line, which the dock carried in advanced mode) and a mic
 /// ([FormatBar.onSpeak], Talk into this note). Where Claude's Talk is on the page's dock, that ring stands in the
 /// mic's place instead ([FormatBar.talk]): one microphone only (GHST-104). Each of the three is drawn only where it

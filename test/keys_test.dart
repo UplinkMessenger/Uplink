@@ -8,8 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/keys.dart';
 import 'package:ghost_messaging/ui/markdown_field.dart';
 
-/// The keyboard's commands (lib/keys.dart; Matt, 2026-11-20: "add push to talk and full keyboard commands with a
-/// keyboard shortcuts setting in settings").
+/// The keyboard's commands (lib/keys.dart).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
@@ -80,8 +79,8 @@ void main() {
     expect((Keys.forTest()..start(app)).pushToTalk, isTrue);
   });
 
-  // The command was the Marketplace's until 2026-12-04 (Matt: "remove shop and rename it to plugins and place it under
-  // settings"): the keys someone chose for it, or took it off, were kept under that name, and are Plugins' now.
+  // The command was the Marketplace's until 2026-12-04: the keys someone chose for it, or took it off, were kept
+  // under that name, and are Plugins' now.
   testWidgets('keys kept for the Marketplace\'s command are Plugins\'; Cmd+5 given to another stays with it', (tester) async {
     await tester.pumpWidget(const SizedBox());
     const five = KeyBinding(LogicalKeyboardKey.digit5, primary: true);

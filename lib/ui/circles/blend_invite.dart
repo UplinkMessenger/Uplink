@@ -1,5 +1,4 @@
-/// Getting another circle into a blend, and taking an invite up (Matt, 2026-11-29: "find ways to make it more intuitive
-/// to use and ways to send blend invites cleanly"; lib/circles/blends.dart).
+/// Getting another circle into a blend, and taking an invite up (lib/circles/blends.dart).
 ///
 /// - [showInviteCircle] is the host's drawer, built as the Invite people drawer is: another circle of one's own brought
 ///   in at a press (no code), a friend in the app sent an invite of their own, and for anyone else a link, its QR code

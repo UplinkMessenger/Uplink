@@ -3,8 +3,7 @@ import 'dart:typed_data';
 import '../net/crypto.dart';
 
 /// ECDSA on P-256 with SHA-256, checked only: what NetCrypto.verify answers, several times quicker, for the signatures
-/// on a circle's messages (lib/voice/space_seals.dart), where a device coming in may be handed a thousand at once (Matt,
-/// 2026-12-11: "start on the per-message author signatures").
+/// on a circle's messages (lib/voice/space_seals.dart), where a device coming in may be handed a thousand at once.
 ///
 /// NetCrypto.verify (pointycastle) adds points in affine coordinates, a modular inverse of a big integer at every step,
 /// and took 25 to 30 ms a signature in a release build on a Mac, 100 ms or more in a browser: a newcomer's history of a

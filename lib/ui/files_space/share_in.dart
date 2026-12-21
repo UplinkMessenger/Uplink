@@ -1,8 +1,7 @@
 /// Files brought in from outside a Files space: shared in from another app on a phone (Android's share sheet), or
 /// dropped on a Mac's window while no Files space is showing. Either way an "Add … to" sheet names the files, with
 /// each one's kind, size and their total, and lists the Files spaces this device can add to, its own and every
-/// circle's; nothing is copied until one is chosen (Matt, 2026-11-17: "add full functionality for filesharing in a
-/// space when the space is designated a Files Space", then "Finish the missing pieces that went unfinished").
+/// circle's; nothing is copied until one is chosen.
 library;
 
 import 'dart:async';
@@ -260,8 +259,7 @@ class FilesShareIn {
     }
     final context = _navigator?.currentContext;
     if (files.isEmpty || context == null || !context.mounted) return;
-    // A plugin being made, shared from a computer or a file manager (Matt, 2026-11-20: "a developer setting for users
-    // to be able to manually upload plugins for development testing"): loaded in development, not put in a Files space.
+    // A plugin being made, shared from a computer or a file manager: loaded in development, not put in a Files space.
     if (PlatformInfo.isAndroid) files = await takePlugins(context, files);
     if (files.isEmpty || !context.mounted) return;
     await offer(context, files, keep: FilePlatform.keep, owned: true);
@@ -397,8 +395,7 @@ class FilesShareIn {
     }
     final send = upload ?? (c, paths, owned) => FilesStore.instance.upload(c, paths, owned: owned);
     // The sheet's page gone while the copies were made (many shared at once take a while): they still go up, which
-    // needs no page, rather than staying in the app's folder with nothing to send or delete them (Matt, 2026-11-17:
-    // "Finish the missing pieces that went unfinished").
+    // needs no page, rather than staying in the app's folder with nothing to send or delete them.
     if (!context.mounted) {
       if (paths.isNotEmpty) send(c, paths, owned);
       return;

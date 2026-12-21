@@ -2,8 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-/// The shape of a person's video tile on a wide screen, width over height (Matt, 2026-11-23: "please make the video
-/// chats more square right now they're too wide and narrow make them like 4:3"). A camera's picture is cropped to fill
+/// The shape of a person's video tile on a wide screen, width over height. A camera's picture is cropped to fill
 /// it; a shared screen keeps its own shape inside. A phone's tiles take each picture's own shape ([VideoShapes]).
 const double tileAspect = 4 / 3;
 

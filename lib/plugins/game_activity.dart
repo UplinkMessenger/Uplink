@@ -1,5 +1,4 @@
-/// Game activity: what you are playing, beside your name, for friends and the spaces you are in (Matt, 2026-11-20:
-/// "what about game presence sensing like discord has?", then "THat sounds good, let's build").
+/// Game activity: what you are playing, beside your name, for friends and the spaces you are in.
 ///
 /// Off until added. On, a Mac or Windows computer looks for a game among its running programs and says its name and
 /// when it began (lib/games/game_activity.dart, lib/games/game_sense.dart); a phone and an iPhone say nothing of their

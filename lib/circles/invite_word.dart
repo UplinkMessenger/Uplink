@@ -1,4 +1,4 @@
-/// A circle's invite word (Matt, 2026-11-19: "add the custom invite code word as a default feature"): satellite.im/c/bookclub
+/// A circle's invite word: satellite.im/c/bookclub
 /// in place of the circle's long link, as a Discord server's vanity invite is, for every circle and for nothing.
 ///
 /// The relay keeps it (relay/lib/invite_words.dart) by [inviteWordHash], never the word, with the circle's link sealed

@@ -14,7 +14,7 @@ import 'package:glacier/glacier.dart';
 import 'support/fake_friends.dart';
 
 /// Friends on Uplink in Contacts (lib/ui/contacts.dart, lib/inbox/people.dart): a Friends filter of their own,
-/// and first in All. Matt, 2026-11-17: "add the ability to sort contacts by friends in ghost".
+/// and first in All.
 void main() {
   group('the list (people.dart)', () {
     final people = gather(
@@ -52,8 +52,7 @@ void main() {
       expect(find.text('Friends'), findsOneWidget, reason: 'the chip');
       expect(_names(tester), ['Sam Rivera', 'Theo Park', 'Maya Chen', 'Mom']);
       expect(find.text('On Uplink'), findsOneWidget);
-      // Blocked is a round button beside Add, under every filter (Matt, 2026-11-19: "move blocked to the right of the
-      // add friend button instead of making it it's whole own rown"), not a row of the list.
+      // Blocked is a round button beside Add, under every filter, not a row of the list.
       expect(find.byKey(const ValueKey('contacts-blocked')), findsOneWidget);
       expect(find.text('Blocked'), findsNothing);
 

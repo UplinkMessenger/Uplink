@@ -12,7 +12,7 @@ import 'common.dart';
 import 'circles/live_chat_card.dart';
 import '../l10n/words.dart';
 
-// Polls in a space's chat (Matt, 2026-11-19: "add Polls as a default feature"; lib/voice/polls.dart): the card a poll
+// Polls in a space's chat (lib/voice/polls.dart): the card a poll
 // is shown as, and the page one is asked from.
 
 /// A poll in the chat: its question, each answer with how many chose it on a bar of its share, a mark on what you

@@ -43,9 +43,9 @@ class MacPlatform {
   @visibleForTesting
   static bool? useSystemVaultForTest;
 
-  /// Opens a web address in this device's own browser, and says whether it could (Matt, 2026-11-20: "when clicking sign
-  /// up with discord it says "no browser could be opened""): `open` on a Mac, `explorer` on Windows, the iPhone's own
-  /// browser through iOS (DeskChannels.swift). Only http and https addresses with a host, handed over alone.
+  /// Opens a web address in this device's own browser, and says whether it could: `open` on a Mac, `explorer` on
+  /// Windows, the iPhone's own browser through iOS (DeskChannels.swift). Only http and https addresses with a host,
+  /// handed over alone.
   static Future<bool> openLink(String url) async {
     // Exactly as given: an address with a space before it is refused rather than tidied (test/desk_link_test.dart).
     final uri = Uri.tryParse(url);
@@ -401,8 +401,8 @@ class MacPlatform {
     });
   }
 
-  /// An iPhone asks once whether it may show notifications, then for Apple's token for this install (Matt,
-  /// 2026-11-16: "Yes, wake-ups"; ios/Runner/DeskChannels.swift `pushRegister`). The token comes later, to
+  /// An iPhone asks once whether it may show notifications, then for Apple's token for this install
+  /// (ios/Runner/DeskChannels.swift `pushRegister`). The token comes later, to
   /// [onToken], whenever iOS gives it (each start, and when it changes); null when Apple would not give one.
   static Future<bool> pushRegister(void Function(String? token, bool sandbox) onToken) async {
     _pushToken = onToken;

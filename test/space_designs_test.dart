@@ -15,9 +15,8 @@ import 'support/space_call_harness.dart';
 /// A space's call page (lib/ui/space_designs) draws without fault on a phone and on a computer, in a full call, in a
 /// call alone (this device's own level still moving its face), and in a group's channel with no chat; and what the
 /// call shares of a screen: the choice of screen or window, and someone's screen drawn large. The page's own test
-/// (space_design_telegram_test.dart) looks closer. It was one of seven ways a space's call could look (Matt,
-/// 2026-11-16: "give me 6 alternate designs for the calling chat and video screens for spaces"); the others are gone
-/// (Matt, 2026-11-24: "remove the other video call layouts from the codebase we only use the default one now").
+/// (space_design_telegram_test.dart) looks closer. It was one of seven ways a space's call could look; the others are
+/// gone.
 void main() {
   testWidgets('a space\'s call draws on a phone and a computer, full, alone, and without a chat', (tester) async {
     final h = await SpaceHarness.load(tester);
@@ -69,7 +68,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  // Matt, 2026-11-23: "screen sharing on mac and pc doesn't show anything to select". The default design (Voice
+  // The default design (Voice
   // chat) and Meeting share from a menu that closes as the row is pressed; the picker asked for the screens before
   // opening, and by the time they came the menu's context was gone, so nothing opened.
   const shareable = [
@@ -204,7 +203,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  // GMFB-63 (Matt, 2026-11-25): "Screen shares should include audio controls but there are none and users can't hear
+  // GMFB-63: "Screen shares should include audio controls but there are none and users can't hear
   // any audio from the share".
   testWidgets('the computer\'s sound with its screen: a switch where the device can send it, left as it is set, and none where it can\'t', (tester) async {
     final h = await SpaceHarness.load(tester);

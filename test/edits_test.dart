@@ -16,8 +16,7 @@ Future<void> settle() async {
   }
 }
 
-/// Edited messages on Telegram and Signal: marked edited, and what they said before kept, the original first (Matt,
-/// 2026-11-17: "Add support for edited messages on telegram and signal and the ability to see the original message").
+/// Edited messages on Telegram and Signal: marked edited, and what they said before kept, the original first.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {

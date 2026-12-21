@@ -6,9 +6,8 @@ import 'package:ghost_messaging/dev/test_status.dart';
 
 import '../tool/test_status.dart' as tool;
 
-/// tool/test_status.dart, which writes the tests' last results for Settings › E2E & Unit Tests (Matt, 2026-12-11: "as
-/// you're writing them I want to maintain a section in the app when developer is enabled that says "E2E & Unit Tests"
-/// and it shows the status of every test in segmented progress bars"): a small saved `flutter test --machine` log
+/// tool/test_status.dart, which writes the tests' last results for Settings › E2E & Unit Tests: a small saved
+/// `flutter test --machine` log
 /// (test/support/test_status_machine.jsonl, its paths under a made-up /work/uplink) read as the tool reads a run, and
 /// the file it writes read back as the app reads it.
 void main() {

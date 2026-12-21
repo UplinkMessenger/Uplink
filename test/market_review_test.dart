@@ -25,9 +25,9 @@ import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'support/list_harness.dart';
 import 'support/market_fakes.dart';
 
-/// The review (lib/ui/market/review_queue.dart, review_item.dart, reports_page.dart, admin_sign_in.dart; Matt,
-/// 2026-11-20: "I'd like to be able to verify them for the store through a review process"): the queue with this
-/// device's key and its retirement, signing in where it stands; a submission's checks, what to look at closely, You asked and what changed, Try it and the samples, the file;
+/// The review (lib/ui/market/review_queue.dart, review_item.dart, reports_page.dart, admin_sign_in.dart): the queue
+/// with this device's key and its retirement, signing in where it stands; a submission's checks, what to look at
+/// closely, You asked and what changed, Try it and the samples, the file;
 /// Approve only where this build trusts the key and the package checks out, its approval and a withdrawal of the
 /// version before signed by the request's own key; a decision kept across a sign-in; notes for changes and rejection;
 /// listing, unlisting and withdrawing; the screenshots drawn in Dart; and the reports.

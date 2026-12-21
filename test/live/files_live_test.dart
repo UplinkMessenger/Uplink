@@ -419,7 +419,7 @@ void main() {
       expect(await a.delete(space, a.of(space).files[blob] ?? mine), isTrue);
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
-    // A chat space's attachment (Matt, 2026-11-18: "full support for uploading attachements gifs stickers etc"): sealed
+    // A chat space's attachment: sealed
     // into the Files room its seed makes, in no list; the message carries it. Here under this space's own seed, so the
     // relay is asked for no other space.
     test('a chat message\'s file goes up under its space\'s seed, in no list, and comes down whole from the message alone', () async {

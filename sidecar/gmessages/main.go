@@ -733,7 +733,7 @@ func message(m *gmproto.Message) map[string]any {
 	}
 	status := m.GetMessageStatus().GetStatus().String()
 	// Google Messages' own lines about the conversation ("Texting with Jade (SMS/MMS)", a switch to RCS) are tombstones,
-	// not texts (Matt, 2026-11-17): marked so every client can leave them out.
+	// not texts: marked so every client can leave them out.
 	if strings.Contains(strings.ToLower(status), "tombstone") {
 		status = "tombstone"
 	}

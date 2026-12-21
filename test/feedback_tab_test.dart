@@ -8,8 +8,7 @@ import 'package:ghost_messaging/ui/feedback_tab.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Share feedback over the compose box (lib/ui/feedback_tab.dart; Matt, 2026-12-03: "add a dismissable share feedback
-/// banner that shows up after using the app for a few messages above the chatbar / compose bar"): nothing until a few
+/// Share feedback over the compose box (lib/ui/feedback_tab.dart): nothing until a few
 /// messages have been sent, then Help us improve Uplink, Share feedback and a cross, and once put away never again.
 void main() {
   Future<SpaceHarness> load(WidgetTester tester) async {

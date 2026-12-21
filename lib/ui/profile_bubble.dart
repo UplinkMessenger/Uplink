@@ -94,9 +94,7 @@ class _ProfileBubbleState extends State<ProfileBubble> {
     // The rail's own ring in the bevelled chrome's panel too (ProfilePanel.faceOf), the only panel this face is still
     // in: under every other look the island draws its own, larger (lib/ui/profile_island.dart).
     final ring = widget.panel ? ProfilePanel.faceOf(t) : t.len('app-rail-ring');
-    // How you are shown, at the rail's own share of your face (Avatar.dotInRailOn), well under anyone's face in a list
-    // (Matt, 2026-12-04: "The online offline etc indicator is too large on the navigation rail"; then, at 0.58 of it,
-    // 2026-12-06: "the activity indicator is humungous on profiles and in the navigation rail").
+    // How you are shown, at the rail's own share of your face (Avatar.dotInRailOn), well under anyone's face in a list.
     final mark = Avatar.dotInRailOn(ring);
     const markAt = 5.0;
     final lit = _open || widget.shown || profileEditorOpen.value;
@@ -109,7 +107,7 @@ class _ProfileBubbleState extends State<ProfileBubble> {
           offset: 3,
           color: t.color('app-ink'),
           child: AnimatedScale(
-            // No growing under the pointer in the panel (Matt, 2026-12-10: "remove the hover effects profile").
+            // No growing under the pointer in the panel.
             scale: t.graphite ? 1 : state.pressed ? 0.94 : (state.hovered && !lit && !widget.panel ? 1.05 : 1),
             duration: t.duration('glacier-duration-fast'),
             curve: t.curve('glacier-ease-out'),
@@ -132,12 +130,11 @@ class _ProfileBubbleState extends State<ProfileBubble> {
   }
 
   /// The panel's part to press: the face, then your name on the nameplate you wear, just after the face, and its
-  /// badges. No word for how you are shown: the mark on the face says it (Matt, 2026-12-10: "don't show the \"online\"
-  /// text instead show the name inside the nametag frame and adjust the frame to be more to the left").
+  /// badges. No word for how you are shown: the mark on the face says it.
   Widget _panel(Tokens t, PressState state, Me me, String mode) {
     final name = me.shownName;
     final ink = t.color('app-ink');
-    // No tint under the pointer (Matt, 2026-12-10: "remove the hover effects profile"): the card hung above says it
+    // No tint under the pointer: the card hung above says it
     // is open.
     return Padding(
       padding: EdgeInsetsDirectional.only(end: t.space(2)),
@@ -234,17 +231,16 @@ class _ProfileBubbleState extends State<ProfileBubble> {
   }
 }
 
-/// Your profile as a panel laid over the foot of the rail and the list together, as Discord's is (Matt, 2026-12-10:
-/// "make the profile render over the bottom of the sidebar like discord does in this screenshot but replace the
-/// notification bell with the settings button"): rounded, your face standing out past its start, top and foot with how
+/// Your profile as a panel laid over the foot of the rail and the list together, as Discord's is: rounded, your face
+/// standing out past its start, top and foot with how
 /// you are shown on it, your name on the nameplate you wear (plain where you wear none) and its badges, and Settings, a
 /// round button at its end. A press on the face or the name hangs your card above it, as the rail's face did; Settings is
 /// the rail's Settings ring as it was, its count and its menu with it. lib/ui/shell.dart lays it there, and the rail
 /// and the lists leave its room at their foot ([roomOf]).
 ///
-/// Since 2026-12-11 that panel is the bevelled chrome's alone. Under every other look it is an island (Matt: "I like
-/// the "from your face" version with the settings cog included to the right"): one capsule, your face and Settings at
-/// rest, that grows across the foot for a call, a message that came, or your status under a press, and draws back
+/// Since 2026-12-11 that panel is the bevelled chrome's alone. Under every other look it is an island: one capsule,
+/// your face and Settings at rest, that grows across the foot for a call, a message that came, or your status under a
+/// press, and draws back
 /// (lib/ui/profile_island.dart's [_Island]). It keeps the panel's room, so nothing round it moves.
 class ProfilePanel extends StatelessWidget {
   const ProfilePanel({super.key, required this.onOpenProfile, required this.settings, required this.settingsShown, required this.onSettings, this.call});
@@ -259,20 +255,18 @@ class ProfilePanel extends StatelessWidget {
   final bool settingsShown;
   final VoidCallback onSettings;
 
-  /// How tall the panel's frame is: slim, the face standing out past it (Matt, 2026-12-10: "also make the frame part a
-  /// bit smaller", then, with the face 30% smaller, "decrease the size of the rest to fit"). Under the bevelled chrome,
+  /// How tall the panel's frame is: slim, the face standing out past it. Under the bevelled chrome,
   /// the rail's face and a step round it, the face inside.
-  /// A little room inside it round Settings too (Matt, 2026-12-10: "add just a bit of padding inside the bar"). Not
+  /// A little room inside it round Settings too. Not
   /// taller for more room round Settings and the nameplate: the face must still stand out past it, so those are drawn
   /// a step smaller inside it instead ([NavRing.onPanel]).
   ///
   /// The island is as tall as the face that stood out of that frame was, so the room it takes is the frame's.
   static double heightOf(Tokens t) => isBevelChrome(t) ? t.len('app-rail-ring') + t.space(2) * 2 : t.lenOf('3.325rem');
 
-  /// How large the face is: larger than the frame, as Discord's is (Matt, 2026-12-10: "I want the circle for the avatar
-  /// to be a bit larger than the rest of the frame"), then 30% smaller than it first was ("The profile picture bubble is
-  /// a little too large now I want it to be 30% smaller"); the rail's own under the bevelled chrome.
-  /// In the island, inside it with a step round it.
+  /// How large the face is: larger than the frame, as Discord's is, then 30% smaller than it first was ("The profile
+  /// picture bubble is a little too large now I want it to be 30% smaller"); the rail's own under the bevelled
+  /// chrome. In the island, inside it with a step round it.
   static double faceOf(Tokens t) => isBevelChrome(t) ? t.len('app-rail-ring') : t.lenOf('2.875rem');
 
   /// How far the face stands out above and below the frame.
@@ -312,7 +306,7 @@ class ProfilePanel extends StatelessWidget {
                 child: Row(children: [
                   Expanded(child: ProfileBubble(key: const ValueKey('rail-profile'), onOpenProfile: onOpenProfile, panel: true)),
                   Padding(
-                    // A step in from the panel's end (Matt, 2026-12-10: "add just a bit of padding inside the bar");
+                    // A step in from the panel's end;
                     // round, as the rail's rings are ("make the settings button a circle"); a step clear of the name
                     // before it ("so the settings button has some space around it").
                     padding: EdgeInsetsDirectional.symmetric(horizontal: t.space(2)),
@@ -353,12 +347,10 @@ class _PeekState extends State<_Peek> {
   /// The four ways of being shown, opened out under the one chosen.
   bool _modes = false;
 
-  /// The banners to choose from, opened out under the card's head (Matt, 2026-11-25: "I need a setting to change my
-  /// banner").
+  /// The banners to choose from, opened out under the card's head.
   bool _banners = false;
 
-  /// The badges to choose the one shown beside your name from, hung from the one shown (Matt, 2026-11-25: "add the
-  /// ability to pick your badge (show it next to your name) and show a popover when picking the badge").
+  /// The badges to choose the one shown beside your name from, hung from the one shown.
   bool _badges = false;
 
   void _setBadges(bool open) {
@@ -503,8 +495,7 @@ class _PeekState extends State<_Peek> {
                     child: DressedFace(size: face, cosmetics: dress, face: ProfileFace(name: name, picture: me.pictureOwn, size: face)),
                   ),
                   // At a profile's share of the face (Avatar.dotOnProfile), at anyone's corner (dotAt), so it scales
-                  // with the face (Matt, 2026-12-06: "make sure their size is relative to the avatar and scales on
-                  // all"); it was a fixed 33, then anyone's 0.58, "humungous" (the same day).
+                  // with the face; it was a fixed 33, then anyone's 0.58, "humungous" (the same day).
                   PositionedDirectional(
                     end: ringW + Avatar.dotAt(face, Avatar.dotOnProfile(face)),
                     bottom: ringW + Avatar.dotAt(face, Avatar.dotOnProfile(face)),

@@ -173,9 +173,8 @@ object GmWeb {
         val conv = c.getString("id")
         val ps = c.optJSONArray("people") ?: JSONArray()
         val addresses = ArrayList<String>()
-        // You are among a conversation's people, not always marked as you (Matt, 2026-11-15: "i see two chats for
-        // message DMs one in the nromal layout that just shows the person I'm texting then one that is the person and
-        // me in a group"): known also as the one the conversation sends from, and by this phone's own numbers.
+        // You are among a conversation's people, not always marked as you: known also as the one the conversation
+        // sends from, and by this phone's own numbers.
         val outgoing = c.optString("outgoing")
         val store = Store(app)
         val own = try { store.ownNumbers() } catch (_: Exception) { emptySet() }
@@ -235,8 +234,7 @@ object GmWeb {
         // 2026-11-17: a thread full of "Texting with Jade (SMS/MMS)" with a time and an empty line each).
         val status = m.optString("status")
         if (status.contains("tombstone", ignoreCase = true)) return
-        // A picture message still being brought down is not one yet (Matt, 2026-11-18: "when i get messages in an RCS
-        // group chat it still shows me the "attachement" and "Sms message from jade""): Google Messages tells of it
+        // A picture message still being brought down is not one yet: Google Messages tells of it
         // with a stand-in, then again under the same id once it is had. Kept, and told of, only then, as
         // mautrix-gmessages does.
         if (GmBridge.downloading(status)) return
@@ -257,8 +255,7 @@ object GmWeb {
         if (media != null) for (i in 0 until media.length()) {
             val p = media.getJSONObject(i)
             // Your own picture is first told of before it is uploaded, with no id yet, and is told of again with one;
-            // but not always, and the message then stood as nothing but its "Delivered" (Matt, 2026-11-19: "when I'm
-            // sending pictures and voice messages sometimes I don't see my outbound messages just the delivered tag").
+            // but not always, and the message then stood as nothing but its "Delivered".
             // Yours with no id is the file sent from here, under a stand-in named by the message, until an id comes.
             val stand = "sent:${m.optString("id")}:$i"
             if (p.optString("id").isBlank()) {
@@ -396,8 +393,7 @@ object GmWeb {
                 val entry = File(path) to System.currentTimeMillis()
                 synchronized(queue) { queue.add(entry) }
                 val r = ask("send_media", mapOf("conv" to conv, "path" to path, "mime" to mime, "name" to name, "text" to if (i == files.lastIndex) text else ""), seconds = 180)
-                // Your own picture or video, as its preview: this phone's copy kept where the download would have put it
-                // (Matt, 2026-11-15: "Outbound picture and video messages are not loading the preview").
+                // Your own picture or video, as its preview: this phone's copy kept where the download would have put it.
                 r.optString("media").ifBlank { null }?.let { keepSent(it, r.optString("mime").ifBlank { mime }, File(path)) }
             }
         }

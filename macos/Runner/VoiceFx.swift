@@ -8,9 +8,8 @@ import VoiceFxC
 import WebRTC
 import flutter_webrtc
 
-/// What is done to the microphone before Opus, on the Mac (lib/voice/voice_fx.dart; Matt, 2026-11-15: "build in like
-/// krisp noise supression or other fancy noise suppression tools, add a volume slider for input ... with
-/// overboosting"): RNNoise, DeepFilterNet where its model is in the app, and the gain, from native/voicefx, run in
+/// What is done to the microphone before Opus, on the Mac (lib/voice/voice_fx.dart): RNNoise, DeepFilterNet where its
+/// model is in the app, and the gain, from native/voicefx, run in
 /// flutter_webrtc's capture post-processing hook on WebRTC's audio thread.
 final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
   static let shared = VoiceFx()
@@ -108,7 +107,7 @@ final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
         result(Double(min(1, p)))
       // Closing a connection waits for WebRTC to stop its sound, and the system takes seconds over that (the audio
       // engine and its voice processing taken down). flutter_webrtc closes on the main thread, so the window froze as a
-      // call ended (Matt, 2026-11-24: "it lagged on the call end"; sampled on his MacBook Air: the main thread 2.6 s
+      // call ended (sampled on his MacBook Air: the main thread 2.6 s
       // in PeerConnection::Close). Closed here first, on another thread; the plugin's own close, asked for right after
       // (lib/voice/rtc.dart, RtcMedia.closeConnection), finds it closed and comes straight back.
       case "closeConnection":
@@ -134,9 +133,9 @@ final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
     }
     self.channel = channel
 
-    // Whether other apps are turned down in a call (lib/voice/ducking.dart; Matt, 2026-11-25: "when i'm playing the audio
-    // on spotify while in a call it makes spotify quieter"). Apple's voice processing does it, as WebRTC's sound device
-    // asks: left to itself it lowers everything else, and again whenever someone speaks. Told aside: the sound device
+    // Whether other apps are turned down in a call (lib/voice/ducking.dart). Apple's voice processing does it, as
+    // WebRTC's sound device asks: left to itself it lowers everything else, and again whenever someone speaks. Told
+    // aside: the sound device
     // answers on its own thread, and the window is not kept waiting for it. Nothing to tell before the first call.
     let ducking = FlutterMethodChannel(name: "ghost/ducking", binaryMessenger: messenger)
     ducking.setMethodCallHandler { call, result in

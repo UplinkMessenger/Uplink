@@ -3,7 +3,7 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/replies.dart';
 
-/// Replies (lib/plugins/replies.dart; Matt, 2026-11-14: "Smart replies", "Follow-up nudges").
+/// Replies (lib/plugins/replies.dart).
 void main() {
   final now = DateTime(2026, 11, 14, 10);
 

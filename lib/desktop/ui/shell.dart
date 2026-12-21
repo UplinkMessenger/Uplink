@@ -11,15 +11,13 @@ import 'desk_settings.dart';
 import 'wizard.dart';
 
 /// The Mac's frame, with a phone paired or on its own: the app's one frame (lib/ui/shell.dart), as the phone has it, with what is the
-/// Mac's own handed to it. Matt, 2026-11-14: "Unify the UI experience to match on desktop and mac as well the
-/// desktop app should get all featues its missing from mobile and thr mobile app should gain the nav from desktop".
+/// Mac's own handed to it.
 ///
 /// The list, the pane beside it, the navigation pill at the list's foot and every page are the phone's own screens;
 /// what they ask is answered through the link to the phone (lib/desktop/remote.dart). This used to be a list of the
 /// Mac's own, which read the conversations a second way and had fallen behind the phone's (no swiping, no choosing
 /// several, no deleting). The Mac's own are three: how the phone is connected, kept with the list; what the pane
-/// says with nothing open; and its sections of Settings (desk_settings.dart), which is otherwise the phone's too
-/// (Matt, 2026-11-14: "desktop and mobile should also share the same settings pages").
+/// says with nothing open; and its sections of Settings (desk_settings.dart), which is otherwise the phone's too.
 class DeskShell extends StatefulWidget {
   const DeskShell({super.key});
 
@@ -57,9 +55,8 @@ class _DeskShellState extends State<DeskShell> {
 
   @override
   Widget build(BuildContext context) {
-    // How the phone is connected is said in Settings › Your phone, not under the list's search (Matt, 2026-11-14:
-    // "move the "connected to the relay" into the settings only"): the line is there only while the phone can't be
-    // reached, which needs saying where you are.
+    // How the phone is connected is said in Settings › Your phone, not under the list's search: the line is there
+    // only while the phone can't be reached, which needs saying where you are.
     final scope = DeskScope.of(context);
     return ListenableBuilder(
       listenable: scope.link,

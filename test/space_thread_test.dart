@@ -234,9 +234,8 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
     expect(find.descendant(of: panel, matching: find.byKey(const ValueKey('reactions-t1'))), findsOneWidget);
     expect(room.reactionsOn(t1).single.mine, isTrue);
-    // The thread is written in the space's own composer (Matt, 2026-12-02: "the threads compose should use the same
-    // one as the main chat not this custom one"): the chat's buttons in their places, each doing there what it may in
-    // the chat.
+    // The thread is written in the space's own composer: the chat's buttons in their places, each doing there what it
+    // may in the chat.
     final composer = find.descendant(of: panel, matching: find.byType(SpaceComposer));
     expect(find.byType(SpaceComposer), findsNWidgets(2), reason: 'the chat\'s, and the thread\'s');
     expect(tester.widget<SpaceComposer>(composer).thread, '1');
@@ -288,7 +287,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  // Matt, 2026-12-04: "threads are showing the first message in a thread first not the latest". A thread was drawn from
+  // A thread was drawn from
   // its top and jumped to its end once drawn, but the list had laid out only the rows near its top and guessed the
   // rest's height from them: the jump fell short, and the newest replies were below what was shown.
   for (final wide in [true, false]) {

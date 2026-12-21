@@ -277,8 +277,7 @@ void main() {
   // Since 2026-12-05 the box links with the other official relays and says its own name, wss://deepspaceshipping.co/hub,
   // in its hello. An app that took Uplink's other names as this relay only where it said none (0.13.20 and before) took
   // every friend whose record named satellite.im or gogho.st for one on another relay: they were relabelled
-  // @matt@satellite.im and their messages started a chat of their own (Matt, 2026-12-06: "for some reason my friends
-  // are getting messages from @matt@satellite.im now and it's a fresh chat").
+  // @matt@satellite.im and their messages started a chat of their own.
   test('Uplink\'s own relay is one relay under all its names where it names itself as one of them too', () async {
     for (final dialled in ['wss://satellite.im/hub', 'wss://deepspaceshipping.co/hub', 'wss://gogho.st/hub']) {
       final signer = KeysSigner(NetKeys.generate());

@@ -1,5 +1,5 @@
-// A call's voices, each to a file of its own, and each made an AAC file, on Windows (lib/voice/recorder.dart; Matt,
-// 2026-11-21: "my friend is not able to see plugins added for recording calls on his pc"). As the Mac's
+// A call's voices, each to a file of its own, and each made an AAC file, on Windows (lib/voice/recorder.dart). As the
+// Mac's
 // (macos/Runner/CallRecorder.swift) and Android's: 48 kHz mono 16-bit, each held to the clock, silence where a voice
 // came late or stopped.
 //

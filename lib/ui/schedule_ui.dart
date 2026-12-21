@@ -1,5 +1,4 @@
-/// Scheduling a message from Send (lib/scheduled.dart; Matt, 2026-11-20: "Add support for scheduling messages by
-/// pressing and holding or right clicking on the send button"): Send's menu, the times offered and a time of one's
+/// Scheduling a message from Send (lib/scheduled.dart): Send's menu, the times offered and a time of one's
 /// own, and the strip over a conversation's composer that shows what is waiting there, with Send now and Cancel.
 library;
 

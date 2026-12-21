@@ -2,8 +2,7 @@
 /// how many files), which is open, and what to do when one is pressed or something is asked for. The circle's screen
 /// (circle_screen.dart) builds it from Circles and Voice; a test or a picture can build one by hand.
 ///
-/// A circle was once drawn in any of ten layouts; it now always shows its list (Matt, 2026-11-17: "Lets remove the
-/// other views and focus on the list view / layout it's the most practical of them all so far").
+/// A circle was once drawn in any of ten layouts; it now always shows its list.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -57,9 +56,8 @@ class CircleSpaceView {
   /// The names of who is in its call now (a voice space's), this device among them as "You" while it is in it.
   final List<String> inVoice;
 
-  /// The same people one by one, each with who they are, for the faces and names listed under the space (Matt,
-  /// 2026-11-24: "show a list of connected users in the sidebar under the voice space with profile pictures and names
-  /// like discord does"). Empty where only the names are known.
+  /// The same people one by one, each with who they are, for the faces and names listed under the space. Empty where
+  /// only the names are known.
   final List<CircleVoicePerson> people;
 
   /// This device is in its call.
@@ -85,7 +83,7 @@ class CircleSpaceView {
   bool get live => inVoice.isNotEmpty;
 
   /// A blend: shared with at least one other circle (lib/circles/blend.dart), marked with three circles of light. A
-  /// space only opened to blend, with no other circle in it yet, is drawn as its kind (Matt, 2026-11-29).
+  /// space only opened to blend, with no other circle in it yet, is drawn as its kind.
   bool get blend => space.isBlended;
 
   /// A blend this circle was taken out of, or that ended: its row says so, since nothing reaches it any more.
@@ -95,8 +93,7 @@ class CircleSpaceView {
   final List<SpaceThreadEntry> threads;
 
   /// The few of [threads] drawn under it in the circle's list: the [circleThreadsListed] most lately replied to,
-  /// newest first (Matt, 2026-12-10: "threads show way too many threads on circles, instead make it just show the top
-  /// 3 most recently interacted with threads in the sidebar on circles spaces"). The rest stay in the space's chat.
+  /// newest first. The rest stay in the space's chat.
   List<SpaceThreadEntry> get listedThreads => (threads.toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt))).take(circleThreadsListed).toList();
 
   /// All of it that comes of what is written in it and of its being read.

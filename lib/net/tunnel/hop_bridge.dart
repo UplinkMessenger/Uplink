@@ -1,8 +1,7 @@
 /// The app's end of a hop (relay/lib/hop.dart): a SOCKS5 proxy on this device's loopback that carries each connection
 /// the app makes to its relay on through another relay, the hop, as a WebSocket to the hop's `/hop?to=<relay>`. The
 /// app's TLS to its relay goes inside, so the hop sees only that this device reached that relay, and the relay sees
-/// the hop's address in place of this device's (Matt, 2026-12-04: "also enable both the relay hop AND an option for
-/// Tor").
+/// the hop's address in place of this device's.
 ///
 /// A SOCKS5 proxy, though nothing but this app speaks to it, so that a hop and Tor are one way out for the app
 /// (tunnel.dart, socks.dart): HttpClient wants a socket it can speak TLS on, and a WebSocket isn't one.

@@ -1,5 +1,4 @@
-// A Files space end to end (Matt, 2026-11-17: "add full functionality for filesharing in a space when the space is
-// designated a Files Space"): the app's files store against the relay's own files service, on this machine.
+// A Files space end to end: the app's files store against the relay's own files service, on this machine.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -158,7 +157,6 @@ void main() {
       expect(after.folders, isEmpty);
     });
 
-    // Matt, 2026-11-18: "allow root level folders in the file sharing tab and nested folders".
     test('a folder path is cleaned name by name, no deeper than eight, and a one-level folder is still one', () {
       expect(SpaceFile.cleanFolder('Photos'), 'Photos');
       expect(SpaceFile.cleanFolder('Trip/Day 2'), 'Trip/Day 2');
@@ -340,8 +338,7 @@ void main() {
       expect(again.cached(f), path);
     });
 
-    // Matt, 2026-11-18: "I also want full support for uploading attachements gifs stickers etc like we support in other
-    // chats". A chat space's files go up sealed under its own seed, as a Files space's do, and in no list.
+    // A chat space's files go up sealed under its own seed, as a Files space's do, and in no list.
     test('a file for a chat space\'s message goes up sealed under its own seed, in no list, and comes down whole on the other device', () async {
       final said = <String>[];
       final chat = VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: 'Lounge', kind: SpaceKind.text, owner: NetCrypto.hex(maya.publicKey));
@@ -470,8 +467,6 @@ void main() {
       expect(sams.keptWaiting, isFalse, reason: 'a reading that ended after the store was let go');
     });
 
-    // Matt, 2026-11-21: "I need a way to see partially uploaded files, the oddysey uploaded partially but then
-    // disconnected when I restarted the app it stopped uploading but kept the space reserved".
     test('an upload left part way that no device can pick up is listed with how far it got, and removing it frees its room', () async {
       final data = bytesOf(3 * 1000 * 1000, 4);
       final sams = FilesStore.forTest(base: base, signer: sam, data: Directory('${dir.path}/Sam'), piece: 1);
@@ -547,7 +542,6 @@ void main() {
       expect(b.of(space).info!.used, inInclusiveRange(FileSeal.sealedSize(10), FileSeal.sealedSize(10) + 8192), reason: 'the file left and the list');
     });
 
-    // Matt, 2026-11-18: "allow root level folders in the file sharing tab and nested folders".
     test('nested folders are made empty, renamed, moved and deleted, and the other device sees each', () async {
       final a = device(maya, 'Maya'), b = device(sam, 'Sam');
       await b.open(space);

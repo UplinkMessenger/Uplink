@@ -10,10 +10,8 @@ import 'kit/settings_css.dart';
 import 'looks.dart';
 import 'packs/resource_pack.dart';
 
-/// The app's accent: the colour of your bubbles everywhere, worn by what is pressed and chosen across the app too
-/// (Matt, 2026-11-14: "make the bubble color the accent color for the app so the send button, segmented toggles,
-/// etc all get the same color as the bubbles if set globally and only settings inside a chat soley change the
-/// bubble color"). Send, a chosen tab of a toggle, a switch that is on, the ring of the page shown in the
+/// The app's accent: the colour of your bubbles everywhere, worn by what is pressed and chosen across the app too.
+/// Send, a chosen tab of a toggle, a switch that is on, the ring of the page shown in the
 /// navigation pill and the ring round what has the keyboard draw it, through two tokens of the app's own,
 /// `--app-accent` and `--app-on-accent` (the words on it), which are the page's ink and paper unless a bubble
 /// colour says otherwise. A conversation's own colour (`bubble_<thread>`) is its bubbles' alone.
@@ -109,8 +107,7 @@ class AccentSheets {
     if (css != _css) {
       _css = css;
       // With Settings' own rules added, as the app adds them to [base] as it starts (each section's colour, its
-      // chip's wash): a sheet made without them drew every section grey (Matt, 2026-11-14: "all the colors went
-      // missing for the settings section when we updated the accent color in the latest version").
+      // chip's wash): a sheet made without them drew every section grey.
       _sheet = TokenSheet.parseAll([..._sources, css]);
       installSettingsStyles(_sheet!);
     }

@@ -7,8 +7,7 @@ import 'package:ghost_messaging/net/official_relays.dart';
 
 import 'support/relay_net.dart';
 
-// Matt, 2026-12-06: "messages are still getting lost on circles, I sent a hello to two users the joined in alpha testers
-// from my phone and I don't see the messages on my desktop". The phone was on New Jersey and the desktop on Seattle.
+// The phone was on New Jersey and the desktop on Seattle.
 // When each room was last joined was kept by the relay's address, so a time from New Jersey's own copy of the circle's
 // chat, from before its rooms moved to Seattle, made Seattle hand over only what came after it: what the others had said
 // meanwhile never reached the phone. It is kept by where the rooms are, as the relay says as it signs in.

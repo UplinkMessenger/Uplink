@@ -8,17 +8,12 @@
 ///
 /// The map has one size and one spacing: a line a message, [ChatRail.pitch] apart, whatever the chat's length. Where
 /// the chat has more lines than the map has room for, the map shows a part of it and is itself scrolled, kept on the
-/// part of the chat that is on the screen, as a frame on it (Matt, 2026-11-25: "dont change the main size of the
-/// chatmap scroll it up and down as we go back through history"; 2026-11-26: "have it scroll up and down like there is a
-/// frame of chat history we're viewing").
+/// part of the chat that is on the screen, as a frame on it.
 ///
-/// It swells where a finger is on it or a mouse is over it, as the Mac's Dock does (Matt, 2026-11-26: "Bring back the
-/// magnifying effect when scrolling through the chat map"), the swell following the pointer with a little lag.
+/// It swells where a finger is on it or a mouse is over it, as the Mac's Dock does, the swell following the pointer
+/// with a little lag.
 ///
-/// What it does, since its second making (Matt, 2026-11-26: "when clicking something far up it doesn't go all the way
-/// to the message because it's still loading i assume and it's overall still kind of glitchy and i can't click and drag
-/// through it, please keep the same looks but do a revamp to make it far more performant and smooth"; and of the held
-/// drag: "it scrolls in reverse when touching holding and scrolling"):
+/// What it does, since its second making:
 ///
 ///  * A press on a line goes to that message: the chat is put near it at once and run in the last of the way, and
 ///    within a quarter of a second the message is in the middle of the screen, exactly (at once, with motion
@@ -183,16 +178,13 @@ class ChatRail extends StatefulWidget {
   /// Fewer messages than this have no map: there is nothing to find one's way in.
   static const fewest = 12;
 
-  /// How wide the map's lines are drawn: twice what they were, as everything of the map's is (Matt, 2026-11-25: "make the
-  /// chat map twice as big").
+  /// How wide the map's lines are drawn: twice what they were, as everything of the map's is.
   static const double width = 24;
 
-  /// The room either side of the map, so it is not flush against the window's edge or the bubbles (Matt, 2026-11-25:
-  /// "add a little padding on the left and right of the chat map so it's not flush against the edge").
+  /// The room either side of the map, so it is not flush against the window's edge or the bubbles.
   static const double edge = 14;
 
-  /// The gutter a chat's list keeps at its right for the map: its list's right padding (Matt, 2026-11-25: "add a
-  /// little bit of space for a gutter on the right hand side of the chats in order to render this").
+  /// The gutter a chat's list keeps at its right for the map: its list's right padding.
   static const double gutter = width + edge * 2;
 
   // At rest the map icon shares the column used by the fold controls.
@@ -203,9 +195,7 @@ class ChatRail extends StatefulWidget {
       ? EdgeInsets.fromLTRB(t.space(3), t.space(2), gutter, t.space(2))
       : EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), gutterFor(count), t.space(2));
 
-  /// The space from one line to the next, always (Matt, 2026-11-25: "dont change the main size of the chatmap"; and
-  /// 2026-11-26, after they were drawn larger for a day: "i don't want the actual chat map to be physically larger
-  /// from what it was before the actual size was good").
+  /// The space from one line to the next, always.
   static const double pitch = 6;
 
   /// How thick a line is.
@@ -255,8 +245,7 @@ class ChatRail extends StatefulWidget {
   static const int busiest = 8;
 
   /// How long a finger is held still on the map before it takes hold of the chat. A mouse's button takes hold at once:
-  /// a mouse does not scroll by dragging, so there is nothing for it to be told apart from (Matt, 2026-11-26: "i can't
-  /// click and drag through it").
+  /// a mouse does not scroll by dragging, so there is nothing for it to be told apart from.
   static const holdFor = Duration(milliseconds: 300);
 
   /// A pointer holding the map this near its top or its foot (or past it) rolls the map on, so a hold goes through
@@ -874,8 +863,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   double _tall = 0;
 
   /// The least and most the map can be scrolled, [tall] high: at rest at either end of the chat, and a chat whose
-  /// lines don't fill it has them in its middle, not at its foot (Matt, 2026-11-26: "center the chat map on right
-  /// side").
+  /// lines don't fill it has them in its middle, not at its foot.
   (double, double) _ends(double tall) {
     final whole = widget.marks.length * ChatRail.pitch;
     final double least = whole < tall ? -(tall - whole) / 2 : 0.0;
@@ -1032,7 +1020,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   }
 
   /// Two fingers on a trackpad or a finger drawn over the map: the chat's own drag, with its glide after, and a
-  /// finger put down stops a glide as it does on the chat (Matt, 2026-11-25: "just allow scrolling normally"). Not a
+  /// finger put down stops a glide as it does on the chat. Not a
   /// mouse, which does not drag the chat either.
   Drag? _pan;
   ScrollHoldController? _hold;
@@ -1112,9 +1100,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
 
   /// While a pointer holds the map (a mouse's button down on it, a finger held on it): how far the map was scrolled
   /// when it took hold, where the pointer was, and which message's line it took hold of. The chat is then at the
-  /// message whose line is under the pointer, wherever along the map it is drawn (Matt, 2026-11-26: "i'd like to be
-  /// able to tap and hold to initate the scrolling mechanic and click and hold as well"; "i can't click and drag
-  /// through it"). Up the map is older, as the map is drawn: it went the other way once, the lines following the
+  /// message whose line is under the pointer, wherever along the map it is drawn. Up the map is older, as the map is
+  /// drawn: it went the other way once, the lines following the
   /// finger (Matt, the same day: "it scrolls in reverse when touching holding and scrolling").
   ({double at, double y, double line})? _grip;
 

@@ -7,23 +7,19 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// The Mac window's top bar is the app's own (Matt, 2026-11-17: "move the toolbar top bar into our own topbar
-/// component so it can match themes on mac make it fold the traffic lights down and shift over the chat list on the
-/// sidebar and make the top bars draggable areas"): the window draws edge to edge with no title strip of the Mac's
+/// The Mac window's top bar is the app's own: the window draws edge to edge with no title strip of the Mac's
 /// (macos/Runner/MainFlutterWindow.swift), each page's header ([GhostPage]) is drawn in the theme's colours where the
 /// strip was, the three buttons sit centred in the header of the page at the window's left, that page's header starts
 /// after them ([TopBarLights]), and every header moves the window when dragged and zooms it on a double click
 /// ([WindowDragArea]).
 class MacChrome {
   /// Something is drawn over the whole window (a video at full screen, lib/ui/video_screen.dart): the title strip,
-  /// which stands above the app's pages and so above anything they draw over themselves, is not drawn meanwhile
-  /// (Matt, 2026-11-25: "fullscreen videos still incorrectly show the titlebar of the app").
+  /// which stands above the app's pages and so above anything they draw over themselves, is not drawn meanwhile.
   static final ValueNotifier<bool> covered = ValueNotifier<bool>(false);
 
   /// How many pages of signing up are open over the app (the recovery words just after the username, lib/ui/
   /// account_screens.dart): the app is there under them, but the title strip holds none of its buttons until they
-  /// close, as over the rest of signing up (lib/desktop/ui/desk_title_bar.dart, DeskTitleBar.setup; Matt, 2026-12-10:
-  /// "Don't show titlebar stardust and share feedback button on the onboarding flow").
+  /// close, as over the rest of signing up (lib/desktop/ui/desk_title_bar.dart, DeskTitleBar.setup).
   /// The app's own popups after signing up (What's new, the Stardust guide, a pack given: lib/ui/shell.dart) wait for
   /// them too (Matt, 2026-12-10, of the Stardust guide opening over the words: "yes", hold it until they close).
   static final ValueNotifier<int> onboarding = ValueNotifier<int>(0);
@@ -46,24 +42,21 @@ class MacChrome {
 
   static const _channel = MethodChannel('ghost_desktop/window');
 
-  /// The Mac's own title bar is back for now, the three buttons in it where the Mac puts them (Matt, 2026-11-17: "let's
-  /// bring back the native top bar and remove the thing where we have the traffic lights pushed down until I work on the
-  /// UI a bit more"). Set true to bring the app's own top bar back (and [MainFlutterWindow.ownTopBar] in Swift with it).
+  /// The Mac's own title bar is back for now, the three buttons in it where the Mac puts them. Set true to bring the
+  /// app's own top bar back (and [MainFlutterWindow.ownTopBar] in Swift with it).
   static const bool own = false;
 
   /// Only in the Mac app with its own top bar, and not under `flutter test` (which runs on a Mac but draws no window).
   static bool enabled = own && PlatformInfo.isMacOS && !PlatformInfo.environment.containsKey('FLUTTER_TEST');
 
-  /// The window's own title strip instead (Matt, 2026-11-19: "I want the top bar where we drag like the window titlebar
-  /// to house these buttons we can roll a custom titlebar if we need to that's a bit thicker to fit the content"): one
+  /// The window's own title strip instead: one
   /// strip across the top of the whole window, above every page, the three buttons centred at its left, the app's
   /// buttons at its right (lib/desktop/ui/desk_title_bar.dart), the window dragged by it. Pages under it keep their own
   /// headers as they are. Not with [own], which folds the buttons into each page's header instead.
   static const bool strip = true;
 
   /// Only in the Mac app and the Windows app, and not under `flutter test`. On Windows the strip is where Windows' own
-  /// title bar was, the window's three buttons drawn at its right (Matt, 2026-12-06: "Bring the titlebar Mac has over
-  /// to the windows app where it shows the pills for stardust, ip masking, the relay etc"; windows/runner/title_strip.cpp,
+  /// title bar was, the window's three buttons drawn at its right (windows/runner/title_strip.cpp,
   /// lib/desktop/ui/windows_caption.dart).
   static bool stripEnabled = strip && !own && (PlatformInfo.isMacOS || PlatformInfo.isWindows) && !PlatformInfo.environment.containsKey('FLUTTER_TEST');
 
@@ -255,9 +248,7 @@ class TopBarLights extends InheritedWidget {
 }
 
 /// Said over the pages under the computer's own title strip (lib/desktop/ui/desk_title_bar.dart): the app's body
-/// there is a card set into the rail's tone, its top corner beside the rail rounded, as Discord's and Slack's are
-/// (Matt, 2026-12-12: "make the top titlebar on mac the same color as the navigation rail and make the top corner of
-/// the app rounded so the main body of the app feels like it flows into a card like discord and slack do").
+/// there is a card set into the rail's tone, its top corner beside the rail rounded, as Discord's and Slack's are.
 class UnderStrip extends InheritedWidget {
   const UnderStrip({super.key, required super.child});
 

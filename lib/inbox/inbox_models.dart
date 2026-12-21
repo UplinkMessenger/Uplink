@@ -95,8 +95,8 @@ class InboxChat {
   );
 }
 
-/// A picture, video, sound or file in an [InboxMessage] (Matt, 2026-11-15: "Is it possible to send and receive
-/// attachments through telegram too?"). [path] is the file on this device once the network has brought it down
+/// A picture, video, sound or file in an [InboxMessage]. [path] is the file on this device once the network has
+/// brought it down
 /// ([InboxNetwork.fileOf]); [thumbPath] a small picture of a video, where it has one.
 @immutable
 class InboxMedia {
@@ -113,9 +113,7 @@ class InboxMedia {
     this.thumbPath,
   });
 
-  /// "photo", "sticker", "video", "audio" or "file". A sticker is a picture drawn on its own, with no bubble round it
-  /// (Matt, 2026-11-20: "stickers in telegram chat and others render inside chat bubbles instead of transparent
-  /// backgrounds when sent and when recieved").
+  /// "photo", "sticker", "video", "audio" or "file". A sticker is a picture drawn on its own, with no bubble round it.
   final String kind;
 
   /// The kind a file of [mime] is shown as; [sticker] where the network said it is one.
@@ -163,9 +161,8 @@ class InboxReaction {
   final bool mine;
 }
 
-/// One "@…" in a message's words that names a person on the network (Matt, 2026-11-19: "when clicking on a @mention
-/// anywhere including signal and telegram chats show this profile popup with actions available for the user in context
-/// of where it's placed"). [start] and [length] are UTF-16 offsets into [InboxMessage.text], as Dart's string indices
+/// One "@…" in a message's words that names a person on the network. [start] and [length] are UTF-16 offsets into
+/// [InboxMessage.text], as Dart's string indices
 /// are; [user] is the network's own id for the person ('' where only a username is known), [username] their username
 /// without the '@' ('' where only an id is known).
 @immutable
@@ -187,8 +184,7 @@ class InboxMention {
   String toString() => 'InboxMention($start+$length, user: $user, username: $username)';
 }
 
-/// What a network's API says of a person, for the profile card a tapped @mention opens (Matt, 2026-11-19: "when using
-/// telegram and other outside apps we should proxy through any profile information their APIs make available").
+/// What a network's API says of a person, for the profile card a tapped @mention opens.
 @immutable
 class InboxProfile {
   const InboxProfile({
@@ -266,8 +262,7 @@ class InboxMessage {
   final String? via;
 
   /// What an app lays out beside its words (Slack's attachments and blocks: an alert's colour, title, fields and
-  /// links), drawn under them as cards (lib/ui/inbox_cards.dart; Matt, 2026-12-09: "get bot messages to show the
-  /// detail cards under messages like updates I get from staging alerts"). [cardsOnly] where [text] is only the
+  /// links), drawn under them as cards (lib/ui/inbox_cards.dart). [cardsOnly] where [text] is only the
   /// cards' own summary, for a list's preview: the cards are shown and not the words again.
   final List<InboxCard> cards;
   final bool cardsOnly;
@@ -276,7 +271,7 @@ class InboxMessage {
   String get shownText => cardsOnly && cards.isNotEmpty ? '' : text;
 
   /// The message whose thread this is in, by its [id], where the network keeps a thread's replies apart from the chat
-  /// (Slack, Google Chat; Matt, 2026-12-02: "support threads from other app integrations like slack"); null for one in
+  /// (Slack, Google Chat); null for one in
   /// the chat itself, the message a thread hangs from among them. Shown in that thread, with a line under the message
   /// it hangs from saying how many (lib/inbox/threads.dart).
   final String? thread;
@@ -292,8 +287,7 @@ class InboxMessage {
   /// Who wrote it, as the network's own id for them (Telegram's user id, Signal's ACI), where known; '' else.
   final String senderId;
 
-  /// Changed by whoever wrote it since it was sent (Matt, 2026-11-17: "Add support for edited messages on telegram and
-  /// signal and the ability to see the original message"), and what it said before, the first first: [original] is
+  /// Changed by whoever wrote it since it was sent, and what it said before, the first first: [original] is
   /// what was sent. Empty where it was edited before this device saw it: the network keeps no earlier words.
   final bool edited;
   final List<String> versions;
@@ -303,8 +297,7 @@ class InboxMessage {
   /// name): drawn as a small line across the middle, not a bubble, as the network's own app does.
   final bool event;
 
-  /// Its reactions, a kind each (Matt, 2026-11-17: "Id like to be able to reply to messages as well as react to
-  /// telegram and signal messages").
+  /// Its reactions, a kind each.
   final List<InboxReaction> reactions;
 
   /// The message it answers, by [id], and what that one said and who said it, where the network tells.
@@ -415,9 +408,8 @@ class InboxCardField {
   final bool short;
 }
 
-/// Someone in a network's own contacts (Matt, 2026-11-16: "Show telegram and signal contacts when linked with icons to
-/// show which each is and filters, where contacts can be messages on multiple platforms as which you like to use when
-/// stating a conversation"). lib/inbox/people.dart puts them together with the phone's contacts, by number or name.
+/// Someone in a network's own contacts. lib/inbox/people.dart puts them together with the phone's contacts, by number
+/// or name.
 @immutable
 class InboxContact {
   const InboxContact({

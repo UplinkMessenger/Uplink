@@ -8,7 +8,7 @@ import 'package:ghost_messaging/aside_web.dart' as web;
 /// Changed by the work in the tests below: an isolate changes its own copy, work done in place changes this one.
 var _touched = 0;
 
-/// Heavy work done aside (lib/aside.dart; Matt: "the full web client"): on an isolate of its own wherever there are
+/// Heavy work done aside (lib/aside.dart): on an isolate of its own wherever there are
 /// isolates, in place in a browser, and asked for the same way in both.
 void main() {
   setUp(() => _touched = 0);

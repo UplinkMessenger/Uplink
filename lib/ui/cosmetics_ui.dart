@@ -391,7 +391,7 @@ class _MotesPainter extends CustomPainter {
   bool shouldRepaint(_MotesPainter old) => old.v != v || old.piece != piece;
 }
 
-/// A frame round a profile card ([child]) (Matt, 2026-11-30: "the profile popup decoration"): the art
+/// A frame round a profile card ([child]): the art
 /// (`assets/cosmetics/frames/<id>.png` or an animated WebP) drawn over the card's edges and out past them, its rails along the card's
 /// edges. The art keeps its width's scale and its header, footer and fittings (a dish, a solar panel, frayed ends) are
 /// drawn as they are: only the runs of bare rail between them grow or shrink to the card's height. Draws nothing over a card where

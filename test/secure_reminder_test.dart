@@ -10,8 +10,7 @@ import 'package:ghost_messaging/ui/shell.dart';
 
 import 'support/list_harness.dart';
 
-/// No recovery words at sign-up (Matt, 2026-12-12: "hid the seed phrase step too it's confusing users we can just ask
-/// them to back it up every 15 days or set a password"): the conversations list reminds an account with neither,
+/// No recovery words at sign-up: the conversations list reminds an account with neither,
 /// 15 days after it is made and then at most every 15 days, until one is done.
 Future<void> _fonts() async {
   final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));

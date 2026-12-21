@@ -6,8 +6,7 @@ import 'package:ghost_messaging/standalone/welcome.dart';
 
 import 'support/list_harness.dart';
 
-/// A friend's invite code at sign-up (lib/standalone/welcome.dart; Matt, 2026-12-09: "on the signup flow there is
-/// nowhere to enter a referral code").
+/// A friend's invite code at sign-up (lib/standalone/welcome.dart).
 void main() {
   test('nothing typed, nothing sent', () async {
     var asked = 0;

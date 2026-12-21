@@ -41,8 +41,7 @@ class HomeError implements Exception {
   String toString() => message;
 }
 
-/// This account's home record and what the relay is told of where people live (docs/OPEN_NETWORK.md, section 4;
-/// Matt, 2026-11-22: "I'd like the relays to be able to talk to each other").
+/// This account's home record and what the relay is told of where people live (docs/OPEN_NETWORK.md, section 4).
 ///
 /// - **This account's own record** ([mine]): says it lives on the relay this app uses, as that relay names itself in
 ///   its hub's hello (the address the app dialled where it names none). Made the first time the relay is reached,
@@ -252,9 +251,7 @@ class Homes extends ChangeNotifier {
   }
 
   /// Whether this app uses one of Uplink's official relays (lib/net/official_relays.dart): the box under any of its
-  /// names, or one of the others. All of them are one network (Matt, 2026-12-06: "All official relays should work
-  /// together in a mesh so usernames are not suffixed and all users can be on different relays and still part of the
-  /// same overall network").
+  /// names, or one of the others. All of them are one network.
   bool get onOfficial {
     final hub = _hub;
     return hub != null && officialRelayAt(hub.url) != null;
@@ -435,8 +432,8 @@ class Homes extends ChangeNotifier {
   /// only where they have signed in there or given it their own record there (relay/lib/federation.dart, `_knows`): a
   /// record given by another relay doesn't count. Given out first, the record sent friends' packets to the new relay
   /// in the moments before the app signed in there, which refused them twice, and the friend's app said "their relay
-  /// would not take it" until it sent them again (found with the live suite on Uplink's relays, 2026-12-11; Matt: "start
-  /// on … anything else you found"). Signed in there first, they are kept there for the account, as for anyone away.
+  /// would not take it" until it sent them again (found with the live suite on Uplink's relays, 2026-12-11). Signed
+  /// in there first, they are kept there for the account, as for anyone away.
   ///
   /// A connection of its own, invisible to anyone watching, let go of as soon as the relay has answered and handed over
   /// what it was keeping for the account (or after [arriveWithin], longer through Tor or the VPN: [dialGiven]); and at

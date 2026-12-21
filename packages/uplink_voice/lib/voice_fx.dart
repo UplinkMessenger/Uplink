@@ -4,9 +4,8 @@ import 'package:flutter/services.dart';
 import 'ducking.dart';
 import 'voice_settings.dart';
 
-/// The microphone's own processing, done natively inside WebRTC's capture path (Matt, 2026-11-15: "build in like krisp
-/// noise supression or other fancy noise suppression tools, add a volume slider for input ... with overboosting";
-/// RNNoise + DeepFilterNet chosen): the sound sent is boosted or lowered and, where chosen, cleaned by RNNoise or
+/// The microphone's own processing, done natively inside WebRTC's capture path (RNNoise + DeepFilterNet chosen): the
+/// sound sent is boosted or lowered and, where chosen, cleaned by RNNoise or
 /// DeepFilterNet before Opus.
 ///
 /// The native halves (channel `ghost/voicefx`) sit in flutter_webrtc's capture post-processing hook: android

@@ -183,8 +183,7 @@ class InboxChatRow extends StatelessWidget {
 /// come from 777000): it goes to the Codes tab with texted codes (lib/plugins/codes.dart's rules).
 String? inboxCode(InboxChat chat) => chat.service && !chat.lastFromMe ? signInCode(chat.snippet) : null;
 
-/// A chat slid all the way: deleted on its network once asked (Matt, 2026-11-15: "if possible proxy the archive and
-/// delete messages too"). A group is left as it goes.
+/// A chat slid all the way: deleted on its network once asked. A group is left as it goes.
 void confirmInboxDelete(BuildContext context, InboxNetwork network, InboxChat chat, {bool slid = false}) {
   final app = AppState.of(context);
   void delete() => network.deleteChat(chat.id);
@@ -203,9 +202,8 @@ void confirmInboxDelete(BuildContext context, InboxNetwork network, InboxChat ch
   ]);
 }
 
-/// Whether a conversation slid all the way is deleted without asking (Matt, 2026-11-16: "Add a "don't ask again" on
-/// the confirmation for sliding to delete message groups"): chosen once on the question, undone in Settings › Writing.
-/// A delete from a conversation's menu still asks.
+/// Whether a conversation slid all the way is deleted without asking: chosen once on the question, undone in Settings
+/// › Writing. A delete from a conversation's menu still asks.
 bool deleteAskOff(AppState app) => !app.flag('delete_ask', fallback: true);
 
 /// The question's second choice: deletes, and from then on a slide deletes at once.
@@ -255,8 +253,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// thread's replies are written in too.
   final _composer = GlobalKey<InboxComposerState>();
 
-  /// The chat's list, starting where the chat was left (lib/ui/jump_to_latest.dart; Matt, 2026-11-17: "remember the
-  /// scroll position when switching between chats").
+  /// The chat's list, starting where the chat was left (lib/ui/jump_to_latest.dart).
   String get _spot => ChatMapData.inboxKey(widget.network.id, widget.chatId);
   late final ScrollController _scroll = ScrollMemory.controllerFor(() => _spot);
   bool _loadingOlder = false;
@@ -335,9 +332,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   void _showOriginal(InboxMessage m) => showInboxOriginal(context, _n, m);
 
   /// A message pressed and held: react, reply, copy, see what it said before, translate, or delete it, for this
-  /// account or, where the network allows, for everyone (Matt, 2026-11-15: "if possible proxy the archive and delete
-  /// messages too"). Deleted at once, nothing asked, with a puff (Matt, 2026-11-15: "Don't ask for confirmation when
-  /// deleting a message and show a poof animation when one is deleted").
+  /// account or, where the network allows, for everyone. Deleted at once, nothing asked, with a puff.
   void _messageMenu(InboxMessage m) => showInboxMessageMenu(
         context,
         _n,
@@ -411,7 +406,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// Puts [emoji] on [m], or takes it off where it is mine already.
   Future<void> _react(InboxMessage m, String emoji) => inboxReact(context, _n, widget.chatId, m, emoji);
 
-  // --- threads (lib/inbox/threads.dart; Matt, 2026-12-02: "support threads from other app integrations like slack") ---
+  // --- threads (lib/inbox/threads.dart)
 
   /// The thread open in a panel beside the chat where there is no shell to hold it in its aside, by the message it
   /// hangs from; and whether it was opened to reply in.
@@ -637,10 +632,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               IconTap(key: const ValueKey('combine-chat'), icon: Lucide.link, label: 'Same person as…', onPressed: () => showCombinePicker(context, chatAddressOf(_n, chat), chat.title)),
           ],
           // Laid out as a conversation of texts' header is (lib/ui/thread.dart): the face, the name, a line under it;
-          // the network's logo on the face's corner is the one difference (Matt, 2026-11-15: "Use the same header
-          // layout for telegram chats that we use for normal messages only difference should be the telegram icon").
-          // A group's drawer from a long press on its name (Matt, 2026-11-16: "Add them to a drawer when pressing and
-          // holding on the group name"): its details, people and rules, changed on the network itself.
+          // the network's logo on the face's corner is the one difference.
+          // A group's drawer from a long press on its name: its details, people and rules, changed on the network itself.
           titleWidget: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onLongPress: titleMenu,
@@ -686,8 +679,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   padding: EdgeInsets.only(bottom: t.space(2)),
                   child: Text(_n.error!, style: pageText(t, t.fontSize('xs'), color: t.danger)),
                 ),
-              // The same box as a conversation of texts (lib/ui/composer_box.dart; Matt, 2026-11-15: "Also use the same
-              // composer for telegram"), and a thread's too ([InboxComposer]).
+              // The same box as a conversation of texts (lib/ui/composer_box.dart), and a thread's too ([InboxComposer]).
               // Join where this account is not in the channel, who is typing, plugins' lines.
               WorkspaceChatBar(network: _n, chatId: widget.chatId, top: false),
               if (_n case final AccountHelper h)
@@ -718,8 +710,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               : list.isEmpty
               ? MenuTarget(open: chatMenu, child: Center(child: Text(_n.state != InboxState.ready ? 'Not signed in to ${_n.name}' : _n.filtersIn(widget.chatId).isNotEmpty && _n.filterIn(widget.chatId) != 'all' ? 'Nothing here'.t : 'No messages yet', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))))
               // Dial-Up writes the chat as a chat room's transcript (lib/ui/message_line.dart), as it does texts.
-              // The down arrow over the list's foot, back to the newest message (Matt, 2026-11-17: "add a down arrow that
-              // pops up when we enter a chat and we're not scrolled to the bottom or after we scroll up a certain amount").
+              // The down arrow over the list's foot, back to the newest message.
               : JumpToLatest(
                   controller: _scroll,
                   chat: _spot,
@@ -778,7 +769,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         ),
                       if (m.id == newAt) const NewMessagesDivider(key: ValueKey('new-messages')),
                       // Something that happened, not something said: a small line across the middle, as Telegram draws
-                      // its own (Matt, 2026-11-17: "A bunch of telegram messages are just showing as \"Message\"").
+                      // its own.
                       if (m.event)
                         Padding(
                           key: ValueKey('event-${m.id}'),
@@ -1013,9 +1004,8 @@ List<Widget> _linkCards(BuildContext context, InboxMessage message) => linkCards
   skip: (url) => message.cards.any((card) => card.source == url || card.link == url || card.images.any((image) => image.url == url)),
 );
 
-/// The facts a plugin that shows a message's words otherwise is asked by (the Translate plugin, lib/plugins/translate.dart;
-/// Matt, 2026-11-17: "add a translate plugin which can automatically translate texts when detected from another
-/// language"): none for the person's own, or one still going.
+/// The facts a plugin that shows a message's words otherwise is asked by (the Translate plugin,
+/// lib/plugins/translate.dart): none for the person's own, or one still going.
 MessageFacts? inboxFacts(InboxNetwork network, String chatId, InboxMessage m) {
   if (m.mine || m.event || m.state == 'sending' || m.state == 'failed' || m.shownText.trim().isEmpty) return null;
   return MessageFacts(thread: -1, senders: [m.sender], text: m.text, contact: false, outgoing: false, date: m.date, id: '${network.id}:$chatId:${m.id}', network: network.id);
@@ -1081,8 +1071,7 @@ class _InboxWords extends StatelessWidget {
         style: style,
         after: after,
         // Who an "@" means, as the network said (or the "@username" written, where it said nothing or the words shown are a
-        // translation), pressed for their profile (Matt, 2026-11-19: "when clicking on a @mention anywhere including signal
-        // and telegram chats show this profile popup").
+        // translation), pressed for their profile.
         mentions: _mentionsIn(message, text,network),
         mentionStyle: mentionStyle(context.tokens, on: mentionOn),
         onMention: (x) => _openMention(context,network,chatId,x,text.substring(x.start,x.end)),
@@ -1302,8 +1291,7 @@ class _InboxBubble extends StatelessWidget {
                 // The message it answers, quoted at its head.
                 if (m.replyTo != null) GestureDetector(onTap:()=>_quoteJump(context,network,chatId,m.replyTo!),child:InboxQuote(sender: m.replySender, text: m.replyText, ink: m.mine ? mineInk : t.color('app-ink'))),
                 for (final item in media) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : t.space(2)), child: item),
-                // Links underlined and opened by a press, as in a conversation of texts (Matt, 2026-11-16: "links are
-                // not expanding or clickable on telegram and signal chats").
+                // Links underlined and opened by a press, as in a conversation of texts.
                 if (text.isNotEmpty)
                   _InboxWords(
                     chatId:chatId,network: network,
@@ -1655,8 +1643,8 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
   InboxStep _shown = InboxStep.none;
   bool _busy = false;
 
-  // On a computer paired with a phone signed in to Telegram, the phone signs it in (Matt, 2026-11-16: "Build the Telegram
-  // phone sign-in approval"): the phone's own session approves this computer's login link (lib/inbox/telegram.dart).
+  // On a computer paired with a phone signed in to Telegram, the phone signs it in: the phone's own session approves
+  // this computer's login link (lib/inbox/telegram.dart).
   bool? _phoneReady;
   String? _phoneAccount;
   String? _phoneError;
@@ -1821,9 +1809,7 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
 
 // --- Settings --------------------------------------------------------------------------------------------------------
 
-/// Settings › Connections, and each network's own page under it (Matt, 2026-11-17: "move the connections to it's own sub
-/// setting, label it as such and put connecting to telegram etc all under that page so as to not crowd the main
-/// settings page there shuld be a sub section to pick and modify each one"): one row in Settings' list, a page of the
+/// Settings › Connections, and each network's own page under it: one row in Settings' list, a page of the
 /// networks, connected ones first, and each network's page (who is signed in, signing in or out) opened from its row.
 /// The networks' pages are no longer rows of Settings' list; they are still opened by their ids and found by search.
 List<SettingsSection> inboxSettingsSections() => [
@@ -1853,8 +1839,7 @@ List<SettingsSection> inboxSettingsSections() => [
     ];
 
 /// The Connections page: Telegram and Signal (the official networks) first, then plugins — the other networks, off
-/// until switched on (Matt, 2026-11-20: "only keep telegram and signal as the official services ... Setup all these
-/// other services as plugins"). Each row shows where it stands and opens its own page.
+/// until switched on. Each row shows where it stands and opens its own page.
 List<Widget> _connections(BuildContext context) => [
       ListenableBuilder(
         listenable: Listenable.merge([Inbox.instance.switches, HelperStore.instance, ...Inbox.instance.networks]),
@@ -1975,7 +1960,7 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
       description: description == null ? null : Text(description),
       footer: n.error == null || (n.state == InboxState.ready && !n.troubled) ? null : Text(n.error!),
       children: [
-        // WhatsApp allows no other apps (Matt, 2026-11-17: "warn the user that it's unsupported by whatsapp").
+        // WhatsApp allows no other apps.
         if (n is WhatsApp) SettingsCallout(child: Text(whatsAppWarning)),
         // Nor do Messenger, Instagram or LinkedIn (lib/inbox/account_helper.dart): the same is said of each.
         if (n is AccountHelper) SettingsCallout(child: Text(n.service.warning)),
@@ -2008,8 +1993,7 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
     );
 }
 
-/// Which of a network's workspaces are in Uplink, each with its switch (Matt, 2026-12-10: "allow picking and choosing
-/// which discord servers to sync in uplink from the plugin settings page"): on its plugin's page and its own page in
+/// Which of a network's workspaces are in Uplink, each with its switch: on its plugin's page and its own page in
 /// Settings › Connections, for a network that offers it ([WorkspaceFeature.chooseSynced], Discord's servers) once it
 /// is signed in. One switched off is off the rail at once and nothing of it is loaded, counted or notified; switched on
 /// it is back. A server joined later is on. One hidden from the rail by its own menu (showWorkspaceMenu) says so, with
@@ -2144,8 +2128,7 @@ class InboxMediaView extends StatelessWidget {
   final Color ink;
 
   Future<void> _open(BuildContext context) async {
-    // A video or a sound opens at once and waits for its file there, with a spinner (Matt, 2026-11-17: "The app has
-    // gotten pretty laggy, especially when opening videos and exiting them").
+    // A video or a sound opens at once and waits for its file there, with a spinner.
     if (media.kind == 'video' || media.kind == 'audio') {
       final known = media.path;
       await Navigator.of(context, rootNavigator: true).push(videoRoute(VideoScreen.coming(file: known != null ? Future.value(known) : network.fileOf(media.fileId), title: media.name ?? network.name, received: !mine)));
@@ -2238,8 +2221,7 @@ class InboxMediaView extends StatelessWidget {
 /// [m] is a sticker and nothing else: drawn with no bubble round it.
 bool isStickerAlone(InboxMessage m) => m.media.length == 1 && m.media.single.kind == 'sticker' && m.text.trim().isEmpty && m.replyTo == null;
 
-/// A sticker in a chat (Matt, 2026-11-20: "stickers in telegram chat and others render inside chat bubbles instead of
-/// transparent backgrounds when sent and when recieved"): at most 9rem a side in its own shape, contained, nothing
+/// A sticker in a chat: at most 9rem a side in its own shape, contained, nothing
 /// behind it; a soft square while it comes down.
 class InboxSticker extends StatelessWidget {
   const InboxSticker({super.key, required this.network, required this.media});
@@ -2389,9 +2371,9 @@ class InboxReplyBar extends StatelessWidget {
 
 /// A network chat's composer: the box it is written in, with every conversation's buttons in their places
 /// (lib/ui/composer_box.dart), each greyed out where the network can't do it: files, stickers, emoji, a voice message,
-/// the message being answered. A thread's replies are written in the same one ([thread]; lib/ui/inbox_thread.dart;
-/// Matt, 2026-12-02: "the threads compose should use the same one as the main chat not this custom one"): its words
-/// go into the thread on the network, and what a network sends only to the chat itself (files, a sticker, a voice
+/// the message being answered. A thread's replies are written in the same one ([thread]; lib/ui/inbox_thread.dart):
+/// its words go into the thread on the network, and what a network sends only to the chat itself (files, a sticker, a
+/// voice
 /// message, a message for later) is greyed out or left off there.
 class InboxComposer extends StatefulWidget {
   const InboxComposer({super.key, required this.network, required this.chatId, required this.title, this.thread, this.jump, this.write = false, this.draft, this.validateDraft});
@@ -2620,8 +2602,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
 
   /// Back in the app with the cursor still in the field: the keys come back with it, as a conversation of texts does
   /// (lib/ui/thread.dart). Android hides the keyboard on leaving but the field keeps its focus, and asking for focus it
-  /// already has does nothing (Matt, 2026-11-16: "Tabbing out and into thr app doesnt clear the focus on the signal
-  /// convo so the keyboard can't be toggled open").
+  /// already has does nothing.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _focus.hasFocus) WidgetsBinding.instance.addPostFrameCallback((_) => _field.currentState?.requestKeyboard());
@@ -2657,14 +2638,14 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   }
   bool _wasTyping = false;
 
-  /// Files to go with the next message, by their paths on this device (Matt, 2026-11-15: "Is it possible to send and
-  /// receive attachments through telegram too?"), and the voice message being recorded: its most seconds.
+  /// Files to go with the next message, by their paths on this device, and the voice message being recorded: its most
+  /// seconds.
   final List<String> _files = [];
   int? _recording;
   bool _sendingFiles = false;
 
-  /// A sticker, sent as the picture it is (Matt, 2026-11-17: "Make sure we support the same functionality for each of
-  /// them as well"): the app's own sticker, copied out and sent as a file, as Telegram and Signal take any picture.
+  /// A sticker, sent as the picture it is: the app's own sticker, copied out and sent as a file, as Telegram and
+  /// Signal take any picture.
   Future<void> _sticker() async {
     final asset = await pickSticker(context);
     if (asset == null || !mounted) return;
@@ -2746,8 +2727,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     if (typing != _wasTyping && mounted) setState(() => _wasTyping = typing);
   }
 
-  /// The message being answered, while a reply is being written (Matt, 2026-11-17: "Id like to be able to reply to
-  /// messages as well as react to telegram and signal messages").
+  /// The message being answered, while a reply is being written.
   InboxMessage? _replying;
   (InboxNetwork, String, String)? _source(String target) {
     final n = _n;
@@ -3073,9 +3053,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         final line = composerLine(context);
         final strut = composerStrutStyle(style);
         final enterSends = app.enterSends;
-        // Laid out as a conversation of texts is (Matt, 2026-11-15: "The compose window should also use the exact same
-        // layout as messages"): + at its start, the microphone while it is empty, Send once there is something.
-        // Into a thread a network takes words alone here (InboxNetwork.replyInThread), and files where it says so
+        // Laid out as a conversation of texts is: + at its start, the microphone while it is empty, Send once there
+        // is something. Into a thread a network takes words alone here (InboxNetwork.replyInThread), and files where
+        // it says so
         // (InboxNetwork.canSendFilesInThreads, the Claude chat's): what it can't send is greyed out there, as it is
         // wherever a network can't send it. Stickers and voice messages go to the chat itself alone.
         final route = _replying == null ? _n : _bound?.$1;
@@ -3107,8 +3087,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           emoji: Sms.remote && _n.canSendEmoji,
           stickers: _n.canSendEmoji || _n.canSendStickers,
           voice: _n.canSendEmoji || _n.canSendVoice,
-          // Stop in Send's place while a task works and nothing is written (Matt, 2026-12-10: "the stop button should
-          // be on the chat in the thread"); Send again once there is something to say to it.
+          // Stop in Send's place while a task works and nothing is written; Send again once there is something to say
+          // to it.
           send: !canSend && _n.canStopIn(widget.chatId, thread: widget.thread)
               ? IconTap(
                   key: const ValueKey('composer-stop'),
@@ -3210,8 +3190,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                           ? (_n as ClaudeNetwork).assistant.isLocal ? 'Ask a local model'.t : (_n as ClaudeNetwork).assistant.isCodex ? 'Give Codex a task'.t : 'Give Claude a task'.t
                           : 'Message on ${_n.name}', style: style.copyWith(color: composerTokens(t).color('app-ink-3')), strutStyle: strut, textHeightBehavior: composerLeading)),
                     // A picture pasted on a computer goes with the message, as one added with + does
-                    // (lib/ui/paste_images.dart; Matt, 2026-11-20: "pasting a screenshot into the compose bar
-                    // isn't adding attachements").
+                    // (lib/ui/paste_images.dart).
                     PasteImages(
                       focusNode: _focus,
                       enabled: files && _files.length < 10,
@@ -3255,8 +3234,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
 }
 
 /// Over a chat's box, or a thread's ([thread]): who is at work on an answer there, as its network says
-/// ([InboxNetwork.busyIn]; Matt, 2026-12-10: "Have a typing indicator / thinking indicator in threads when claude is
-/// working on a reply to a thread so we can track it"). Looked at again every little while as well as when the
+/// ([InboxNetwork.busyIn]). Looked at again every little while as well as when the
 /// network changes, since what it says can run out with nothing said (a computer gone quiet).
 class InboxBusyLine extends StatefulWidget {
   const InboxBusyLine({super.key, required this.network, required this.chatId, this.thread});

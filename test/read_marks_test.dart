@@ -1,6 +1,3 @@
-// Matt, 2026-12-02: "Please rework the sidebar with recent messages and how messages are marked as read and sorted in
-// the sidebar, on some devices read messages that were sent days ago remain on the top among other issues, do deep
-// testing on this and get it enterprise ready".
 //
 // Read was each device's own. A friend's message came to the phone and the computer; read (and answered) on the
 // phone, it stayed unread on the computer and stood at the top of its list. Now a conversation has a read mark that
@@ -281,7 +278,7 @@ void main() {
     });
   });
 
-  // Matt, 2026-12-07: "all is marked as read but i still see two notifications": two archived conversations with
+  // Two archived conversations with
   // something new in them that nothing had brought back to the list. On a phone a text brings its conversation back
   // (Store.setArchived in Messaging.kt, Store.backFromArchive beside Google Messages); here nothing did.
   group('news brings an archived conversation back', () {

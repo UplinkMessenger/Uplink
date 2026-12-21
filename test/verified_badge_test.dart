@@ -15,7 +15,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// The verified-number badge (Matt, 2026-11-19: "add the verfied by number badge as a default feature"): asked of the
+/// The verified-number badge: asked of the
 /// relay in batches, kept a while, and drawn by the names of those who verified a number.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const _kevin = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';

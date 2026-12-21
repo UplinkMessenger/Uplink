@@ -332,7 +332,7 @@ void showCircleMenu(BuildContext context, Circle c, {Offset? anchor, List<Choice
     // Every space in it read at once, its unread mark gone from the list and the rail.
     Choice('Mark as read', Lucide.checkCheck, () => circles.markRead(c)),
     ?dashboardChoice(context, TldrScope.circle(c)),
-    // In the shell's aside (Matt, 2026-11-29); where there is no shell to hold one, the drawer.
+    // In the shell's aside; where there is no shell to hold one, the drawer.
     Choice('Members', Lucide.users, () {
       final live = AppShellState.live;
       final shell = AppShell.maybeOf(context) ?? (live != null && live.mounted ? live : null);
@@ -341,9 +341,8 @@ void showCircleMenu(BuildContext context, Circle c, {Offset? anchor, List<Choice
     if (circles.can(c, CirclePerm.invite)) Choice('Invite people', Lucide.userPlus, () => showCircleInvite(context, c)),
     if (canEdit) Choice('New space', Lucide.plus, () => openCircleNewSpace(context, c)),
     if (canEdit) Choice('Arrange spaces', Lucide.listTree, () => push<void>(context, (_) => ArrangeCircleSpacesScreen(seed: c.seed)), hint: 'Move, rename or delete them'),
-    // Where a circle's settings are, the dock's cog being the app's (Matt, 2026-11-18: "to manage settings in a given
-    // circle we shoould click the circle name and chevron in the top of the sidebar and replace "about this circle" with
-    // "Circle Settings""). Someone who may change nothing still sees them, read only (circle_settings.dart).
+    // Where a circle's settings are, the dock's cog being the app's. Someone who may change nothing still sees them,
+    // read only (circle_settings.dart).
     ...folders,
     if (anchor == null) Choice('Circle settings', Lucide.settings, () => openCircleSettings(context, c)),
     Choice('Leave circle', Lucide.logOut, () => confirmLeaveCircle(context, c), danger: true),
@@ -392,17 +391,15 @@ void showCircleSpaceMenu(BuildContext context, Circle c, CircleSpaceView s) {
     Choice('Open', spaceKindIcon(s.kind), () => openCircleSpace(context, s.channel)),
     // This space alone read, where the circle's menu reads them all (GMFB-140).
     Choice('Mark as read', Lucide.checkCheck, () => Voice.instance.markRead(s.channel)),
-    // Its own settings page (Matt, 2026-12-01: "add a small settings page available for each kind of space make it
-    // accessable via the press and hold / right click menu"): Admins only, to make a call private, is there.
+    // Its own settings page: Admins only, to make a call private, is there.
     if (canEdit && (!s.space.isBlend || host != null))
       Choice('Settings', Lucide.settings, () => push<void>(context, (_) => SpaceSettingsPage(seed: c.seed, spaceSeed: s.seed)), hint: s.kind.hasVoice ? 'Make the call private, and more' : null),
     // A space this circle has opened to blend: one more circle invited (lib/ui/circles/blend_invite.dart), by a press
     // on one of this device's other circles, to a friend, or as a link.
     if (canEdit && host != null && host.roomForMore)
       Choice('Invite a circle', Lucide.plus, () => showInviteCircle(context, circles.bySeed(c.seed) ?? c, s.seed), mark: const BlendMark(size: 18), hint: 'Into this blend'),
-    // Any space of this circle's own opened to other circles (Matt, 2026-11-29: "add to the drawerer for a circle space a
-    // "Open to blend" option"): what Open to blend in its settings does, and straight on to who to invite. No invite is
-    // made until one is sent.
+    // Any space of this circle's own opened to other circles: what Open to blend in its settings does, and straight
+    // on to who to invite. No invite is made until one is sent.
     if (canEdit && !s.space.isBlend)
       Choice('Open to blend', Lucide.plus, () async {
         final ok = await circles.blends.enable(circles.bySeed(c.seed) ?? c, s.seed);

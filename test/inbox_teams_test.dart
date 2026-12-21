@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/office_runtime.dart';
 import 'package:ghost_messaging/inbox/teams.dart';
 
-/// Microsoft Teams chats (lib/inbox/teams.dart; Matt, 2026-11-17: "Let's add support for matrix, microsoft teams and
-/// google chat") against a stand-in for Microsoft's sign-in and Graph on this computer: the device code asked for,
+/// Microsoft Teams chats (lib/inbox/teams.dart) against a stand-in for Microsoft's sign-in and Graph on this
+/// computer: the device code asked for,
 /// waited on (pending, slow down) and turned into a token; a run-out token renewed with the refresh token; the chats
 /// listed newest first, a one-on-one and a group; a chat's messages read with their HTML made plain; a message sent,
 /// a reply quoting another, a reaction; the chat marked read; a 429 waited out.

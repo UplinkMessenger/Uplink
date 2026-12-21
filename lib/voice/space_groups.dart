@@ -5,9 +5,9 @@ import 'package:flutter/foundation.dart';
 import '../app_state.dart';
 import '../net/crypto.dart';
 
-/// Groups of spaces in the Spaces tab, named by the person (Matt, 2026-11-16: "add grouping options to spaces so we
-/// can group all of a servers spaces under one group"): each a heading the spaces under it can be folded away beneath.
-/// Spaces in no group stand at the top, as before. A linked Discord server is a group of its own (lib/voice/discord.dart),
+/// Groups of spaces in the Spaces tab, named by the person: each a heading the spaces under it can be folded away
+/// beneath. Spaces in no group stand at the top, as before. A linked Discord server is a group of its own
+/// (lib/voice/discord.dart),
 /// not one of these.
 ///
 /// Kept with the device's choices (`space_groups`): the groups in order, which space is in which (by its seed), and which

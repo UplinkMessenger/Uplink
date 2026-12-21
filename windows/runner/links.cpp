@@ -1,6 +1,6 @@
-// Circles' invite links opened into the app on Windows (Matt, 2026-11-19: "make a route to allow people to click a
-// link on their phone or desktop to join a circle"). The invite page (apps/website/public/join) opens ghostmsg://join/#c.…, which
-// Windows runs this app with. A copy already running is handed the link (WM_COPYDATA) and the new one goes; else this
+// Circles' invite links opened into the app on Windows. The invite page (apps/website/public/join) opens
+// ghostmsg://join/#c.…, which Windows runs this app with. A copy already running is handed the link (WM_COPYDATA) and
+// the new one goes; else this
 // copy keeps it until the app asks ("take"); later ones are handed over as they come ("open").
 #include "links.h"
 

@@ -3,9 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sms.dart';
 
-/// A picture you send is written as a part first and its bytes after; read in between, it comes back empty. Matt,
-/// 2026-11-19: "when I'm sending pictures and voice messages sometimes I don't see my outbound messages just the
-/// delivered tag". Empty bytes were kept for as long as the app was open, and the picture drew as nothing.
+/// A picture you send is written as a part first and its bytes after; read in between, it comes back empty. Empty
+/// bytes were kept for as long as the app was open, and the picture drew as nothing.
 class _Phone implements SmsCalls {
   final answers = <Uint8List?>[];
   var asked = 0;

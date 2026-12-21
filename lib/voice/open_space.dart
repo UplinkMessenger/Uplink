@@ -9,10 +9,7 @@ import '../net/crypto.dart';
 import 'channels.dart';
 import 'voice.dart';
 
-/// An open space: a call you walk around in (Matt, 2026-11-23: "a new kind of space called a "open space" which has a
-/// top down view and lets you move around in the space so we can hear people louder or quieter depending on where in
-/// the space we are, allow creating groups in the space that display as a targeted circle that expands as more people
-/// enter it so you could have different spaces for games like valorant group casual chat group movie watching").
+/// An open space: a call you walk around in.
 ///
 /// It is an ordinary call ([VoiceSession]) with three things on top, all held here and none of them the relay's:
 /// - **Places.** Everyone stands somewhere on one floor ([OpenWorld]) and says where as they move (`os`: x, y, which way
@@ -30,8 +27,7 @@ import 'voice.dart';
 /// **The figure.** Today each person is drawn as their profile picture with the call's ripple round it
 /// (lib/ui/open_space_view.dart). What is said about a place already carries which way they face and whether they are
 /// walking, and the view draws people through one builder ([OpenFigure] is what it is handed), so a character in the
-/// picture's place (Matt: "plan for a actual character to be used in the near future like a ghost we can customize with
-/// cosmetics") is a new builder and, for its cosmetics, one more field (`f`) beside these: nothing here changes.
+/// picture's place is a new builder and, for its cosmetics, one more field (`f`) beside these: nothing here changes.
 class OpenWorld {
   OpenWorld._();
 
@@ -560,7 +556,7 @@ class OpenSpaces extends ChangeNotifier {
 
   /// Whether [s] is an open space's call. Every surface that draws a call asks this, not whether a floor is followed
   /// yet ([of]): the floor is drawn in place of the call's people, and neither the call's page (lib/ui/space_designs) nor a list of
-  /// people is drawn in its place (Matt, 2026-11-23: "the open space is just showing up as a normal call for me").
+  /// people is drawn in its place.
   static bool isCall(VoiceSession? s) => s != null && s.channel.kind == SpaceKind.open;
 
   /// The floor of [session], where it is the one followed.

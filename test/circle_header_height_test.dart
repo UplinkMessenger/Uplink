@@ -15,8 +15,7 @@ import 'circle_sample.dart';
 import 'support/list_harness.dart';
 
 /// A circle with no banner has a header as tall as one with a banner, the face, name and back arrow where they are on
-/// a banner, over a plain panel of the page's tinted surface rather than a hole (Matt, 2026-12-09: "make spaces without
-/// header banners still have the header banner take up the same space vertically as the ones with banners set").
+/// a banner, over a plain panel of the page's tinted surface rather than a hole.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

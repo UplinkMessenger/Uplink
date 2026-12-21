@@ -17,7 +17,7 @@ import 'package:ghost_messaging/ui/conversations.dart';
 
 import 'support/list_harness.dart';
 
-/// Codes (lib/plugins/codes.dart; Matt, 2026-11-14: "separating OTPs into their own section"): what reads as a
+/// Codes (lib/plugins/codes.dart): what reads as a
 /// sign-in code, which conversations the section takes, and the section in the list.
 MessageFacts _facts(String text, {bool contact = false, bool group = false, int thread = 4}) => MessageFacts(thread: thread, senders: const ['28849'], text: text, contact: contact, group: group);
 
@@ -135,7 +135,7 @@ void main() {
       // The app's own plugins, as it ships: Codes is on. The two codes from numbers have left the main list; Dad's
       // has not.
       expect(_chip('Codes'), findsOneWidget);
-      // Both read: no count on the tab (Matt, 2026-11-14: "remove ... the badge count for codes that are already read").
+      // Both read: no count on the tab.
       expect(_chip('2'), findsNothing);
       expect(find.byType(ConversationRow), findsNWidgets(3));
       expect(find.textContaining('482913'), findsNothing);
@@ -169,7 +169,6 @@ void main() {
     });
 
     testWidgets('with no code yet its tab is there all the same, and says what it is for', (tester) async {
-      // Matt, 2026-11-19: "always show the codes tab even if we don't have any codes yet".
       ListPhone([
         ListPhone.conversation(1, '+15551230001', 'Sounds good, see you at 7', name: 'Maya Chen', minutes: 4),
         ListPhone.conversation(5, '+15551230007', 'Your package was delivered', minutes: 300),
@@ -186,8 +185,7 @@ void main() {
     });
 
     testWidgets('the toggle is the same from the first frame: Messages, Codes and Circles, none coming in later', (tester) async {
-      // Matt, 2026-11-19: "when I load the app on my phone for a split second the circles don't show up in the segmented
-      // toggle". Codes came a moment after the first frame, between Messages and Circles, and moved Circles along.
+      // Codes came a moment after the first frame, between Messages and Circles, and moved Circles along.
       ListPhone(phone()).install();
       final sheet = await loadSheet(tester);
       final state = classicListState();

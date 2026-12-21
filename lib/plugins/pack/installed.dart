@@ -1,6 +1,4 @@
-/// The packs on this device (Matt, 2026-11-20: "I would like users to be able to develop and submit their own plugins
-/// to our plugin marketplace", and "a developer setting for users to be able to manually upload plugins for
-/// development testing"): those installed from the Marketplace, each checked again against its approval at every
+/// The packs on this device: those installed from the Marketplace, each checked again against its approval at every
 /// load, and those loaded in Settings › Developer, unreviewed and on only while developer mode is. The disk is what is
 /// installed; the app's choices hold only small indexes of it.
 library;

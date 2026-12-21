@@ -1,5 +1,4 @@
-/// The Wallet plugin's own page: connecting a wallet, what is connected, and letting go of it (Matt, 2026-11-28: "a
-/// plugin to enable a crypto wallet in app through wallet connect or metamask or something"). What a connection is and
+/// The Wallet plugin's own page: connecting a wallet, what is connected, and letting go of it. What a connection is and
 /// where it is kept is lib/wallet/wallet.dart; here it is drawn.
 ///
 /// Connecting shows the pairing's address three ways: as a QR code (a wallet on another device scans it: how a
@@ -7,14 +6,13 @@
 /// phone, by the name of a wallet that opens such a link itself. The page waits; the wallet's approval turns it into
 /// the connected page by itself.
 ///
-/// With an account on this device, the page is first the built-in wallet's (lib/wallet/own_wallet.dart; Matt,
-/// 2026-12-08: "we need a way to generate a wallet from our account so we don't have to use an external account"): its
+/// With an account on this device, the page is first the built-in wallet's (lib/wallet/own_wallet.dart): its
 /// address on its chain (OwnChain: Monad's testnet for now), as text and as a QR code, what it holds of MON and Stardust, how to put MON in it, and connecting
 /// another wallet instead.
 ///
-/// Stardust is shown with a way to the chain's explorer (Matt, 2026-12-10: "Show stardust in wallet setting page with
-/// link to block explorer"): the Uplink wallet's Stardust row opens its Stardust there, and with another wallet
-/// connected the page still shows the Stardust of the wallet linked to the account, with the explorer's rows
+/// Stardust is shown with a way to the chain's explorer: the Uplink wallet's Stardust row opens its Stardust there,
+/// and with another wallet connected the page still shows the Stardust of the wallet linked to the account, with the
+/// explorer's rows
 /// (lib/ui/wallet/stardust_links.dart). Off an iPhone, as the explorer's rows always were.
 library;
 
@@ -91,7 +89,7 @@ mixin WalletAttending<T extends StatefulWidget> on State<T> implements WidgetsBi
 class WalletScreen extends StatefulWidget implements UsagePage {
   const WalletScreen({super.key, this.wallet, this.pane = false, this.open});
 
-  /// Drawn inside Settings › Wallet's pane (Matt, 2026-12-08: "also add a wallet settings page to connect wallets"):
+  /// Drawn inside Settings › Wallet's pane:
   /// the same rows, with no page of its own around them.
   final bool pane;
 
@@ -183,8 +181,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     // Stardust v2's, as the relay says this wallet holds it; the explorer only where this is the wallet linked.
     final v2Here = v2?.linkedTo(address) ?? false, v2Page = v2Here ? explorer : null;
     // Another wallet linked to the account (a WalletConnect one): the account's Stardust is that wallet's, shown on its
-    // page and the Stardust page, and none of it on this one (Matt, 2026-12-10: "once that wallet is linked the built
-    // in wallet shouldn't show balances").
+    // page and the Stardust page, and none of it on this one.
     final linkedElsewhere = v2?.wallet != null && !v2Here;
     final v2Held = Text(v2Here ? '${v2!.balance} SDUST' : '—', key: const ValueKey('wallet-own-held-stardust-v2'), style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2')));
     return [
@@ -345,7 +342,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     return c == null ? null : wallet.addressOn(c);
   }
 
-  /// How to receive (Matt, 2026-11-28: "clear distinctions about how to deposit each so we dont get confused"): what
+  /// How to receive: what
   /// the address receives and what an exchange calls the network, and under it that only Monad's coins arrive.
   List<Widget> _receiving(Tokens t) {
     final chains = wallet.chains;

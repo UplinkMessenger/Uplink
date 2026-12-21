@@ -1,7 +1,5 @@
-// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/test_status_pane.dart; Matt,
-// 2026-12-11: "as you're writing them I want to maintain a section in the app when developer is enabled that says "E2E &
-// Unit Tests" and it shows the status of every test in segmented progress bars"). A phone or a Mac can't run them, so
-// the app shows what this wrote last, bundled with the build:
+// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/test_status_pane.dart). A phone
+// or a Mac can't run them, so the app shows what this wrote last, bundled with the build:
 //
 //     dart run tool/test_status.dart unit                 the unit tests: every *_test.dart in test/ but the live ones
 //     dart run tool/test_status.dart e2e                  the live suite: UPLINK_LIVE=1 flutter test test/live test/live_relays_test.dart -j 1
@@ -295,8 +293,8 @@ Map<String, Object> suiteJson(RunResult run, {required DateTime at, required Str
     };
 
 /// [last] (a suite as the file kept it) with [again]'s files in place of its own of the same path, and any new ones
-/// added: a few files run again (`-- paths`) without the rest of the suite (Matt, 2026-12-11: "as you're writing them I
-/// want to maintain a section"). When, the commit, the version and how long stay the last whole run's; the counts are
+/// added: a few files run again (`-- paths`) without the rest of the suite. When, the commit, the version and how
+/// long stay the last whole run's; the counts are
 /// the files' as they now stand.
 Map<String, Object> mergeFiles(Map<String, Object?> last, Map<String, Object> again) {
   final byPath = <String, Object?>{

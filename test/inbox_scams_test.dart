@@ -2,8 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/scams.dart';
 
-/// Scams in chats on Telegram and the rest (lib/inbox/scams.dart; Matt, 2026-11-15: "i also want spam filters on them
-/// to work and cut out fake romance scams and other telegram scams").
+/// Scams in chats on Telegram and the rest (lib/inbox/scams.dart).
 void main() {
   final now = DateTime(2026, 11, 15);
   InboxChat chat(String text, {bool stranger = true, bool cold = true, bool group = false, String? flag, bool mine = false}) =>
@@ -25,8 +24,7 @@ void main() {
     expect(scamOf(chat('Hello dear, I am looking for a serious relationship')), contains('a romance opener'));
   });
 
-  // The three that got past Telegram's own filter (Matt, 2026-11-15: "These are the kind of spam messages that make it
-  // through telegram usually chats with only one message romantic or sexual in nature with emojis included").
+  // The three that got past Telegram's own filter.
   test('the come-ons that get past Telegram, and accounts calling themselves Telegram', () {
     expect(scamOf(chat('I want to see your face. Are you free? I have a surprise.')), contains('a come-on from a stranger'));
     expect(scamOf(chat('Hiya! ✨ What a pleasant 😍 surprise!')), allOf(contains('a come-on'), contains('a flirty emoji')));
@@ -34,8 +32,7 @@ void main() {
     expect(scamOf(InboxChat(network: 'telegram', id: '2', title: 'Telegram', date: now, snippet: 'hello', stranger: false)), 'Pretends to be Telegram');
     expect(scamOf(InboxChat(network: 'telegram', id: '777000', title: 'Telegram', date: now, snippet: 'Login code: 12345', service: true)), isNull, reason: 'Telegram\'s own account');
     expect(scamOf(chat('see you at 7 😍', stranger: false)), isNull, reason: 'a contact\'s');
-    // From anyone not a contact these are scams too, answered or not (Matt, 2026-11-15: "Those two messages you tested
-    // against were not friends but instead also scammer").
+    // From anyone not a contact these are scams too, answered or not.
     expect(scamOf(chat('haha so cute 😍', cold: false)), isNotNull);
     expect(scamOf(chat('Free tonight for the game? 🏀')), isNotNull);
     expect(scamOf(chat('daily profit with USDT', cold: false)), isNotNull, reason: 'an investment pitch counts from any stranger');

@@ -63,7 +63,7 @@ void main() {
 
     test('sets an AI\'s typed words moving at once and briefly, only its last few, at no slower a pace', () {
       // Claude's words are already let out a word at a time (lib/claude/typing_pacer.dart): none waits a turn, and
-      // each is legible within typedArrivalMs (Matt: "we need the wisp on entry to be near instant").
+      // each is legible within typedArrivalMs.
       final next = heard(state(), const ChangeSpec(from: 0, insert: 'pack the bags'), WispKind.typed);
       expect(texts(next), ['pack', 'the', 'bags']);
       for (final m in moving(next)) {

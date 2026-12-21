@@ -2,13 +2,10 @@
 /// `shaders/effects/<id>.frag`; Matt, 2026-12-01, chosen from the "Decorations and Profile Effects" preview page and sold in
 /// the shop).
 ///
-/// A profile effect plays when a profile is looked at, then winds down, rests, and comes back (Matt: "the effects should
-/// play and then fade out when looking at a profile picture then after some time fade back in and animate again, make
-/// the fade dynamic to the animations instead of making them simply opacity filters in and out"). The wind-down is the
+/// A profile effect plays when a profile is looked at, then winds down, rests, and comes back. The wind-down is the
 /// effect's own, in its shader: the aurora lifts off the top, meteors stop setting out while those already falling
 /// finish. The widget only says how far into its [ShaderCycle] it is (`uC`). A decoration round a picture plays on for
-/// as long as it shows, never winding down (Matt, 2026-12-01: "the profile picture effect should remain indefinitely,
-/// also show it on chats"): it is drawn at its fullest, its shader's own wind-down left unused.
+/// as long as it shows, never winding down: it is drawn at its fullest, its shader's own wind-down left unused.
 ///
 /// Made to be cheap, as the name effects are (lib/ui/shader_name.dart): one shader per piece, loaded once and kept;
 /// every one on the Ion Thruster's one clock ([IonClock], 30 frames a second, only while one shows), each in its own

@@ -1,6 +1,6 @@
 import 'inbox.dart';
 
-/// A chat's messages told apart (Matt, 2026-12-02: "support threads from other app integrations like slack"): the
+/// A chat's messages told apart: the
 /// chat's own, and each thread's replies under the message it hangs from ([InboxMessage.thread]). Slack and Google
 /// Chat keep a thread's replies off the channel; here they are off the chat too, in the thread's aside
 /// (lib/ui/inbox_thread.dart), with a line under the message saying how many and who wrote last.

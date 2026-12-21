@@ -5,8 +5,7 @@ import 'dart:typed_data';
 import 'crypto.dart';
 import 'fast_gcm.dart';
 
-/// A Files space's files sealed end to end (Matt, 2026-11-17: "add full functionality for filesharing in a space when
-/// the space is designated a Files Space"). The relay keeps them (relay/lib/files.dart) and never has a key to them.
+/// A Files space's files sealed end to end. The relay keeps them (relay/lib/files.dart) and never has a key to them.
 ///
 /// - Each file has a key of its own (32 random bytes) and is sealed in chunks of [chunk] bytes, each with AES-256-GCM.
 ///   Chunks let a file go up and come down a piece at a time, without being read into memory whole, pick up where a

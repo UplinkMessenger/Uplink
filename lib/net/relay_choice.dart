@@ -87,8 +87,7 @@ String? tidyRelayAddress(String typed) {
 }
 
 /// Where a relay says it is (relay/lib/place.dart: its keeper's `GHOST_PLACE` and `GHOST_PLACE_AT`, said in its hello as
-/// `"place"`), for the relay map to draw a relay added by hand (Matt, 2026-12-07: "Add our custom relays to the relay
-/// map but show them up as a different icon than a dot").
+/// `"place"`), for the relay map to draw a relay added by hand.
 @immutable
 class RelayPlace {
   const RelayPlace({required this.city, required this.lat, required this.lon});
@@ -148,7 +147,7 @@ Duration checkRelayWithin = const Duration(seconds: 8);
 ///
 /// [timeout], where none is given: [checkRelayWithin], or through Tor or the VPN as much longer as that way is given
 /// ([dialGiven]). A relay's onion reached cold through Tor takes 17 to 85 s, and was given up on at eight (found with
-/// the live suite, 2026-12-11; Matt: "start on … anything else you found").
+/// the live suite, 2026-12-11).
 Future<RelayCheck> checkRelay(String url, {Duration? timeout, HubDial? connect}) async {
   final started = DateTime.now();
   final within = timeout ?? dialGiven(url, checkRelayWithin);

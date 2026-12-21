@@ -1,5 +1,5 @@
 // The sound of the Spotify app on this PC, and of nothing else, as a track of flutter_webrtc's own, while a call is
-// played its music (lib/voice/spotify_app.dart WindowsMusic; Matt, 2026-11-25: "also make sure this works on windows").
+// played its music (lib/voice/spotify_app.dart WindowsMusic).
 #ifndef RUNNER_SPOTIFY_SOUND_H_
 #define RUNNER_SPOTIFY_SOUND_H_
 

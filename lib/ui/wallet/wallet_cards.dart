@@ -1,6 +1,5 @@
 /// The Wallet plugin's three messages, drawn as cards in a conversation with a friend, and what the conversation's +
-/// offers for them (lib/wallet/pay_card.dart is how each is carried as words; Matt, 2026-11-28: "the ability to send
-/// crypto between friends within the app").
+/// offers for them (lib/wallet/pay_card.dart is how each is carried as words).
 ///
 /// - **A payment** says coins were sent only once the chain shows that transfer ([Payments]). Until then it says where
 ///   it stands, and it never takes the message's word for it: who wrote the message and what the chain holds are the

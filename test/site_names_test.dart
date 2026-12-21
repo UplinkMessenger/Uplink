@@ -16,8 +16,7 @@ import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/site.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// Uplink's name moved from gogho.st to satellite.im (Matt, 2026-12-04: "we should migrate everything through our
-/// satellite.im domain and depricate all gogho.st ones"): every link and address the app makes is satellite.im's, and
+/// Uplink's name moved from gogho.st to satellite.im: every link and address the app makes is satellite.im's, and
 /// what was made under gogho.st before still opens, since builds from before keep making such links and the box keeps
 /// answering for them (tool/deploy-site.mjs).
 void main() {

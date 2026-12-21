@@ -18,7 +18,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// docs/performance-audit.md, findings 1 and 5 (Matt, 2026-11-20: "it's quite laggy on linux"; "Yes, fix both"):
+/// docs/performance-audit.md, findings 1 and 5:
 /// a choice written must not rebuild the whole app, and the call banner must not keep the window drawing when there
 /// is no call.
 void main() {

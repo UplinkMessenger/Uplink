@@ -69,7 +69,7 @@ String? circleLinkElsewhere(String link, {bool space = false}) {
 /// Circles tab shown where its card is. False where [text] holds no circle's link.
 bool openCircleLink(AppShellState shell, String text) {
   // A blend's invite (satellite.im/join/#b.…): which of this device's circles to bring in is asked, wherever the link was
-  // opened from (Matt, 2026-11-29; lib/ui/circles/blend_invite.dart). It was taken for a circle's link that isn't
+  // opened from (lib/ui/circles/blend_invite.dart). It was taken for a circle's link that isn't
   // complete, and on a phone it went on to a browser, where the page said it wasn't a space.
   if (BlendInvite.isIn(text)) return openBlendInvite(shell.context, text);
   final link = Circles.linkIn(text);

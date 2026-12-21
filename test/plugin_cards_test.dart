@@ -17,8 +17,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Plugins' notes in a space's chat drawn as cards (Matt, 2026-11-19: "use icons for starting and stopping recording and
-/// allow plugins to render messages like these as cards with iconography and details").
+/// Plugins' notes in a space's chat drawn as cards.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
 class _Route implements VoiceRoute {

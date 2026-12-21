@@ -3,8 +3,7 @@ import FlutterMacOS
 import Foundation
 import WebRTC
 
-/// Spotify in a circle's calls, the Mac's half (lib/voice/spotify_app.dart; Matt, 2026-11-25: "add a spotify plugin for
-/// circles that allows a user to add songs to a queue and play them from spotify"): the `ghost/spotify` channel.
+/// Spotify in a circle's calls, the Mac's half (lib/voice/spotify_app.dart): the `ghost/spotify` channel.
 ///
 /// - Spotify's own buttons, pressed by AppleScript: play a song, pause, go on, seek, and what it is playing. Nothing of
 ///   Spotify's is decoded or signed in to here, and it is never opened: where it is not running, that is what is said.

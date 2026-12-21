@@ -9,8 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 
-/// Loading a plugin being made from the app's API (lib/api/methods.dart; Matt, 2026-11-20: "please add a developer
-/// setting for users to be able to manually upload plugins for development testing"): plugins.devInstall with the
+/// Loading a plugin being made from the app's API (lib/api/methods.dart): plugins.devInstall with the
 /// file's JSON or its words, a dry run, what it says where the phone hasn't agreed yet, developer mode, a broken file,
 /// plugins.devRemove, and the plugin list and the filters as they see plugins from other developers.
 void main() {

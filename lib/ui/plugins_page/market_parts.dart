@@ -1,5 +1,4 @@
-/// The Plugins page's own parts, after Ghost.md's Market (its lib/market/market_cards.dart; Matt, 2026-11-17: "redo how
-/// the plugins look with their own dedicated plugins page with a marketplace like look how ghostmd has"): a shelf's
+/// The Plugins page's own parts, after Ghost.md's Market (its lib/market/market_cards.dart): a shelf's
 /// heading, the grid its cards stand in and the row they scroll in on a phone, a card's frame, the capsule buttons,
 /// a shelf's chip and a small tag. Each reads the page's tokens alone, and under Dial-Up's bevelled chrome draws as
 /// the era's windows and buttons do (lib/ui/dialup/).

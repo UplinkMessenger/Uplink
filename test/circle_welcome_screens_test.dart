@@ -19,9 +19,8 @@ import 'package:glacier/glacier.dart';
 import 'support/list_harness.dart' show settle;
 import 'support/space_call_harness.dart';
 
-/// Welcome messages, the welcome space and read-only spaces on the screen (Matt, 2026-11-20: "add - Welcome messages
-/// for new members and allow setting a "welcome" channel as well as read only channels for system messages and admin /
-/// moderation announcements"): the welcome card atop the welcome space, a member's read-only space (no box), an admin's
+/// Welcome messages, the welcome space and read-only spaces on the screen: the welcome card atop the welcome space, a
+/// member's read-only space (no box), an admin's
 /// (the box, and a line saying everyone else reads), the system space's lines, and Circle settings › Welcome and a
 /// space's Read-only switch. Pictures on a phone and a computer, light and dark: run with --update-goldens and they are
 /// written to test/shots/circle-welcome-*.png.

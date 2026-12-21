@@ -12,8 +12,7 @@ import '../desktop/store.dart' show DeskStore;
 import '../platform_info.dart';
 import '../store_build.dart';
 
-/// Resource packs for the look Runestone (lib/looks.dart; Matt, 2026-11-27: "see how we can get the dark vanilla
-/// texture pack", then "let's try the duckscape theme instead and bring in the pixelated looks").
+/// Resource packs for the look Runestone (lib/looks.dart).
 ///
 /// The game the look is modelled on has a hub of packs its players draw for its interface: each a folder of small
 /// pictures under fixed names (`chatbox/button.png`, `dialog/background.png`), one branch a pack of

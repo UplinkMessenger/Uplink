@@ -20,8 +20,7 @@ class MentionAlert {
   final String body;
 }
 
-/// A notification when someone mentions you in a space (Matt, 2026-11-19: "Add mentions support to spaces and circles
-/// with the @user prefix"), until then the only thing a space's chat notified of.
+/// A notification when someone mentions you in a space, until then the only thing a space's chat notified of.
 ///
 /// Told of each message a space's chat takes in (HangoutRoom.onFresh, set by Voice): one from someone else that
 /// mentions this device, newer than it last read that space, is notified, unless the space is the one on the screen

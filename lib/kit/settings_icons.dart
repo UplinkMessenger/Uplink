@@ -29,10 +29,10 @@ enum SettingsGlyph {
   sunMoon,
   terminal,
   userGroup,
-  // Meetings' row: the people in a meeting (Matt, 2026-10-24: "use a different icon for meetings"), where it was the
+  // Meetings' row: the people in a meeting, where it was the
   // ghost (GHST-110).
   users,
-  // Sounds' row (Matt, 2026-10-27: "build ... the sounds settings"): a speaker.
+  // Sounds' row: a speaker.
   volume,
   x,
 }

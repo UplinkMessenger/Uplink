@@ -61,7 +61,6 @@ void main() {
     for (final s in UiSound.values) {
       expect((await rootBundle.load('assets/sounds/${s.file}.wav')).lengthInBytes, greaterThan(1000), reason: s.file);
     }
-    // Matt, 2026-11-30: "remove sounds that we don't have listed if they exist in the app".
     final files = {for (final f in Directory('assets/sounds').listSync()) f.uri.pathSegments.last};
     expect(files, {for (final s in UiSound.values) '${s.file}.wav'});
     expect(UiSound.values.length, 17);

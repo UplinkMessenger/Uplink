@@ -131,7 +131,6 @@ void main() {
     expect(await annsPhone.sendText(ben, 'still there?'), isFalse, reason: 'it goes as a text again');
   });
 
-  // Matt, 2026-11-30: "Add typing indicators next for all chats that show above the compose bar".
   test('a friend\'s typing reaches them only while they are using the app, asks no answer, and shows in their chat', () async {
     Typing.instance.clear();
     final was = Friends.hereNow;
@@ -260,7 +259,7 @@ void main() {
     await second.shutdown();
   });
 
-  // Matt, 2026-11-16: "Yes, fix delivery". A message the relay server handed to a connection that had just died was
+  // A message the relay server handed to a connection that had just died was
   // lost, with nothing to say so: now what has had no answer goes again until it has one.
   test('handed on and never answered: sent again with the same id when a route comes up, and kept once', () async {
     await two(annIs: 'yes', benIs: 'yes');

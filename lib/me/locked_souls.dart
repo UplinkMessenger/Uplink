@@ -1,6 +1,4 @@
-/// Stardust shown but not usable yet (relay/lib/stardust_locks.dart; Matt, 2026-12-08: "Make new accounts have the funds
-/// locked but in the account so they can't interact with them but can see what they WILL get when their accounts have
-/// the right age and phone number so it's still enticing for new users").
+/// Stardust shown but not usable yet (relay/lib/stardust_locks.dart).
 ///
 /// The relay says it with the count (`{"dir":"souls", "locked": {...}}`): how much, each part with why and what it
 /// waits for, and the days the account and its number were first held, for the days left.

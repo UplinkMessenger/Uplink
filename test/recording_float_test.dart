@@ -20,9 +20,7 @@ import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 
-/// The recording over the app (lib/ui/recording_float.dart; Matt, 2026-11-20: "show the different audio tracks being
-/// recorded and the sound waves from each audio track, collapse it to a button that can be moved around the app when
-/// expanded the tracks and stuff should appear similar to adobe premiere"). Pictures in build/themes/recording.
+/// The recording over the app (lib/ui/recording_float.dart). Pictures in build/themes/recording.
 void main() {
   test('the meter reads each voice\'s file a tenth of a second at a time, the loudest sample of each', () {
     final dir = Directory.systemTemp.createTempSync('ghost-meter');
@@ -251,8 +249,7 @@ void main() {
     }
   }
 
-  // The pictures on gogho.st/docs/record-call (Matt, 2026-11-22: "include screenshots of the mixer and timeline from the
-  // record call with many participants as an example"): a call of eight on a computer, in both themes, kept in
+  // The pictures on gogho.st/docs/record-call: a call of eight on a computer, in both themes, kept in
   // build/themes/recording/docs-*.png, made into apps/website/public/shots/record-*.webp. The drawer is drawn dark in either theme.
   for (final dark in [true]) {
     testWidgets('the docs\' pictures: the timeline and the mixer of a call of eight (${dark ? 'dark' : 'light'})', (tester) async {
@@ -355,7 +352,6 @@ void main() {
 
   for (final (size, at) in [('phone', const Size(412, 892)), ('wide', const Size(1100, 760))]) {
     testWidgets('a saved recording opens in the timeline and the mixer, to play and mix again ($size)', (tester) async {
-      // Matt, 2026-11-21: "I'd like to be able to open recordings saved from calls in the multi track view with the mixer".
       final r = Recording(id: 'rec-saved', path: '/none.mp4', space: 'general', at: DateTime(2026, 11, 21, 14, 5), seconds: 47, people: const ['Matt', 'Maya Chen', 'Theo'], markers: const [21.5]);
       final p = RecordingPlayback.standing(r, levels: {
         'v1': _speech(470, seed: 1),
@@ -547,7 +543,7 @@ void main() {
     expect(tester.getTopLeft(line).dy, closeTo(before + 300, 30));
     expect(tester.takeException(), isNull);
   });
-  // Matt, 2026-11-22: "the recording pill gets stuck on the screen even when not recording". A plugin's line (the
+  // A plugin's line (the
   // soundboard's, the voice changer's) is listed while the plugin is on and draws nothing until it has something to
   // say; the grip and the folded chip stayed over the call after the recording had stopped.
   testWidgets('with nothing drawn in the lines over a call, neither the grip nor the chip shows', (tester) async {

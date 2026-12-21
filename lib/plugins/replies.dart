@@ -1,7 +1,6 @@
 /// Replies: replies to choose from over the composer, and reminders to follow up (Matt, 2026-11-14, of the ideas to
 /// streamline someone's day: "Smart replies", "Follow-up nudges", and "let's add all of the additional ones to a
-/// plugins, some can be grouped into the same plugin"). Its Needs a reply tab was taken out (Matt, 2026-11-16:
-/// "Remove the "needs a reply" section and functionality").
+/// plugins, some can be grouped into the same plugin"). Its Needs a reply tab was taken out.
 ///
 /// - Replies to choose from: over an empty composer, under a text that waits for an answer, three short replies that
 ///   fit it (a thank-you, a yes-or-no question, a plan, "where are you"); a press writes one in, to send or change.
@@ -9,8 +8,7 @@
 ///   of yours that promises something ("I'll send the photos tonight") the composer offers a reminder for when it
 ///   said. The reminder is a notification that opens the conversation.
 ///
-/// - Smarter replies (Matt, 2026-11-26: "add more intelligent auto replies using a very lightweight local AI that
-///   summarizes text and whatnot"): where the device has a small model of its own (lib/local_ai.dart: Smart Reply on
+/// - Smarter replies: where the device has a small model of its own (lib/local_ai.dart: Smart Reply on
 ///   an Android phone, Apple Intelligence's on a Mac or an iPhone), it reads the conversation's last dozen texts and
 ///   its three replies take the place of the ones worked out from the words, which show first and stay where it has
 ///   none. And where a lot came in at once (four texts or more since the person wrote, or one long one), Summarize
@@ -67,7 +65,7 @@ List<String> repliesFor(String text) {
 /// What a lot that came in at once says, for the model to sum up: the texts since the person last wrote, where there
 /// are [catchUpFewest] or more of them, or the one text where it is [catchUpLong] characters or longer, as the model
 /// reads them (`<name>: <words>` a line, or the message alone); null where there is little enough to read. Only the
-/// newest [Summaries.most] are read (Matt, 2026-12-10: "don't summarize messages older than 20 messages in each chat").
+/// newest [Summaries.most] are read.
 ({String text, bool message, int count})? catchUpOf(List<AiLine> recent) {
   final run = <AiLine>[];
   for (final l in recent.reversed.take(Summaries.most)) {
@@ -131,10 +129,8 @@ class RepliesPlugin extends UplinkPlugin {
   @override
   LucideIcon get icon => LucideMore.reply;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
-  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
-  // "plugin tags").
+  // Its card and page on the Plugins page.
+  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers.
   @override
   List<String> get labels => const ['replies'];
 

@@ -1,19 +1,16 @@
-/// The rail (NavStyle.rail; Matt, 2026-11-19: "a navigation rail version of the app. It should include the circles
-/// icons like discord and slack does for the different spaces"): a column down the window's left on every page.
+/// The rail (NavStyle.rail): a column down the window's left on every page.
 /// Home at its head (the conversations), scrolled with the rest, then each circle as its face, as Discord's servers
 /// and Slack's workspaces are, with counts for unread messages and a way to start or join
-/// one; the app's own places at its foot, the pill's rings with their counts and their menus, all but Archive (Matt,
-/// 2026-12-04: "remove archived from the navigation rail"), which is a row at the foot of Messages. lib/ui/shell.dart
+/// one; the app's own places at its foot, the pill's rings with their counts and their menus, all but Archive, which
+/// is a row at the foot of Messages. lib/ui/shell.dart
 /// puts it at the window's left and answers it.
 ///
-/// The circles and workspaces are in the order the person put them, some in folders, as Discord's servers are (Matt,
-/// 2026-12-10; lib/ui/rail_order.dart, and lib/ui/rail_folders.dart for the moving and the folders).
+/// The circles and workspaces are in the order the person put them, some in folders, as Discord's servers are
+/// (lib/ui/rail_order.dart, and lib/ui/rail_folders.dart for the moving and the folders).
 ///
 /// More (Contacts, My files, Wallet, Plugins and Shop) and New are under them, scrolling with them, and your face and Settings are a panel
-/// laid over the foot of the rail and the list together, as Discord's are (Matt, 2026-12-10: "also justify the +,
-/// friends buttons under the circles in the same sliding part of the navigation rail, make the profile render over the
-/// bottom of the sidebar like discord does ... but replace the notification bell with the settings button";
-/// lib/ui/profile_bubble.dart's ProfilePanel, laid there by lib/ui/shell.dart). Where the panel is not there (the list put away), the face and
+/// laid over the foot of the rail and the list together, as Discord's are (lib/ui/profile_bubble.dart's ProfilePanel,
+/// laid there by lib/ui/shell.dart). Where the panel is not there (the list put away), the face and
 /// Settings stand at the rail's foot as they did.
 library;
 
@@ -80,11 +77,8 @@ class NavRail extends StatelessWidget {
   /// under it, and the last of them, and the places under them, scroll clear of it.
   final double footRoom;
 
-  /// The places that scroll with the circles, under them: Contacts, My files and New (Matt, 2026-12-10: "justify the +,
-  /// friends buttons under the circles in the same sliding part of the navigation rail"; then "Move the \"your files\"
-  /// to a file folder under the friends icon in the navigation rail instead of in the sidebar, also move the + button to
-  /// the very bottom of the list of items in the navigation rail"), and the wallet under them (Matt, 2026-12-10: "add a
-  /// wallet icon in the sidebar to open the wallet"; lib/ui/wallet/wallet_home.dart).
+  /// The places that scroll with the circles, under them: Contacts, My files and New, and the wallet under them
+  /// (lib/ui/wallet/wallet_home.dart).
   static const scrolled = {'new', 'contacts', 'files', 'wallet', 'shop', 'plugins'};
 
   /// The order the person put the circles and workspaces in, and their folders (lib/ui/rail_order.dart): each is taken
@@ -92,9 +86,8 @@ class NavRail extends StatelessWidget {
   /// the circles and then the workspaces, as they come.
   final RailOrder? order;
 
-  /// The networks' workspaces (Slack's; lib/inbox/workspaces.dart), each a face after the circles (Matt, 2026-12-08:
-  /// "make it so slack workspaces show on the navigation rail"), with how many of its chats are unread and how many
-  /// of those name this account.
+  /// The networks' workspaces (Slack's; lib/inbox/workspaces.dart), each a face after the circles, with how many of
+  /// its chats are unread and how many of those name this account.
   final List<RailWorkspace> workspaces;
 
   /// The key of the workspace open ("slack:T0123"), or null.
@@ -126,12 +119,11 @@ class NavRail extends StatelessWidget {
   /// (GMFB-157; lib/ui/rail_folders.dart's _folderChoices).
   final void Function(Circle c, List<Choice> folders) onCircleMenu;
 
-  /// Share feedback, as a ring just above Settings (Matt, 2026-11-20: "on mobile move the share feedback button just
-  /// above the settings cog in the navigation rail"); none where it is somewhere else (the Mac's title strip).
+  /// Share feedback, as a ring just above Settings; none where it is somewhere else (the Mac's title strip).
   final VoidCallback? onFeedback;
 
-  /// Opens the whole profile, from the card of the profile bubble just above Settings (lib/ui/profile_bubble.dart; Matt,
-  /// 2026-11-25); no bubble where there is no profile to show (a computer that only follows its phone).
+  /// Opens the whole profile, from the card of the profile bubble just above Settings (lib/ui/profile_bubble.dart);
+  /// no bubble where there is no profile to show (a computer that only follows its phone).
   final VoidCallback? onProfile;
 
   /// How wide it is: a ring and room round it.
@@ -355,16 +347,14 @@ class NavRail extends StatelessWidget {
     final t = context.tokens;
     final pad = MediaQuery.paddingOf(context);
     final gap = t.space(2);
-    // No word under a ring (Matt, 2026-12-04: "remove the labels under navigation rail items, instead show tooltips when
-    // hovered"; they had been there since GMFB-131): each ring's name is its tip, beside it (NavRing's HoverTip, as a
-    // circle's face and the profile bubble have theirs).
+    // No word under a ring (they had been there since GMFB-131): each ring's name is its tip, beside it (NavRing's
+    // HoverTip, as a circle's face and the profile bubble have theirs).
     // What stands at the foot: the rest of the places, unless the profile panel over the foot holds them ([foot]).
     final footed = [for (final item in items) if (foot && !scrolled.contains(item.id)) item];
     final rule = Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: gap), color: t.color('app-rule'));
     // Keep the gap above Home inside the viewport so the badge can paint above the logo.
     final listPadding = EdgeInsets.only(top: t.space(3), bottom: footRoom);
-    // Home and the rule under it scroll with the circles, at the list's head (Matt, 2026-12-10: "Scroll the uplink home
-    // button in the navigation rail with the rest of the items in the navigation rail"), where they had stood still
+    // Home and the rule under it scroll with the circles, at the list's head, where they had stood still
     // above it.
     final head = [
       Center(child: NavRing(key: const ValueKey('rail-home'), item: home, shown: active == home.id, onPressed: () => onSelect(home.id))),
@@ -483,8 +473,7 @@ class _CircleRing extends StatelessWidget {
     final mentions = circles.mentions(circle);
     final fast = t.graphite ? Duration.zero : t.duration('glacier-duration-fast');
     final ease = t.curve('glacier-ease-out');
-    // Under the bevelled chrome (Dial-Up, Runestone; Matt, 2026-11-27: "make sure all parts of the app are themed
-    // including the circles in the navigation rail"): a square push button with the circle's face on it, as the
+    // Under the bevelled chrome (Dial-Up, Runestone): a square push button with the circle's face on it, as the
     // rail's own rings are there (lib/ui/nav_bar.dart), held in while it is the one open, its count a small square.
     if (isBevelChrome(t)) {
       final c = DialupColors.of(t);
@@ -631,7 +620,7 @@ class _WorkspaceRing extends StatelessWidget {
     final ease = t.curve('glacier-ease-out');
     const gap = _CircleRing.gap, halo = _CircleRing.halo;
     // Muted as a whole in the service (a Discord server muted there): its face stands back, as a muted channel's name
-    // does in it (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
+    // does in it.
     final quiet = ws.mutedNow;
     final label = '${ws.name}, ${rail.network.name}${quiet ? ', muted' : ''}${unread > 0 ? ', $unread unread' : ''}${open ? ', open' : ''}';
     if (isBevelChrome(t)) {

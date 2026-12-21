@@ -3,8 +3,7 @@ import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// A circle's banner at full size (Matt, 2026-11-19: "when uploading a banner from camera roll it's not uploading the
-/// full resolution image"): the circle names the full picture, kept on the relay, beside its small stand-in.
+/// A circle's banner at full size: the circle names the full picture, kept on the relay, beside its small stand-in.
 void main() {
   test('the circle names the full picture as a file, beside its stand-in, and an older build passes both on', () {
     final full = SpaceFile.fromJson({'id': 'ab' * 16, 'n': 'banner.jpg', 'z': 4200000, 'm': 'image/jpeg', 'k': 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', 'p': 'AAAAAAAAAAA=', 'u': 'Book Club', 'at': 1}, by: 'x')!;

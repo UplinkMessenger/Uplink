@@ -11,7 +11,7 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// Joins told of in circles (Matt, 2026-11-19: "add join notifications for memebers in circles"), and a circle's link
+/// Joins told of in circles, and a circle's link
 /// carried through getting the app and setting it up ("have it prompt them to download the app if it's not downloaded
 /// already and then have it redirect to the circle after they sign up for their account").
 Future<Circle> _circle({String name = 'Night Owls'}) async {

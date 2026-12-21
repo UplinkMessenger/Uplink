@@ -1,6 +1,5 @@
 // Speech written out on the device, on Windows, by Windows' own speech recogniser (SAPI 5, the desktop dictation
-// engine Windows installs with each speech language), for the two plugins that need it (Matt, 2026-11-21: "look for
-// all the plugins which don't yet have windows support and add windows support"):
+// engine Windows installs with each speech language), for the two plugins that need it:
 //
 // - Live captions (lib/voice/captions.dart, "ghost/captions"): this device's own voice from the default microphone,
 //   written out as it is said; words still being said come as "heard" with done false, a finished phrase with done

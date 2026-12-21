@@ -185,8 +185,7 @@ class TldrCard {
   /// The circle a circle's card is of.
   final Circle? circle;
 
-  /// Unread: missed (nothing muted has a card). The dashboard puts these first, each lit (Matt, 2026-12-08: "anything
-  /// missed in circles dms and chats highlighted first").
+  /// Unread: missed (nothing muted has a card). The dashboard puts these first, each lit.
   bool get missed => unread > 0;
 
   /// Who else wrote in it, the newest first, each once.
@@ -199,8 +198,7 @@ class TldrCard {
   }
 
   /// Its lines as the device's model reads a conversation (lib/local_ai.dart): `<name>: <words>`, a line each, the
-  /// oldest first, the newest [most] of them; never more than [Summaries.most] (Matt, 2026-12-10: "don't summarize
-  /// messages older than 20 messages in each chat").
+  /// oldest first, the newest [most] of them; never more than [Summaries.most].
   String transcript({int most = Summaries.most}) {
     if (most > Summaries.most) most = Summaries.most;
     final shown = lines.length > most ? lines.sublist(lines.length - most) : lines;
@@ -222,8 +220,7 @@ class TldrCard {
     });
 }
 
-/// The last day of messages, read into the TL;DR dashboard's cards (Matt, 2026-12-08: "create a dashboard with cards
-/// that summarize the last 24 hours of messages with anything missed in circles dms and chats highlighted first").
+/// The last day of messages, read into the TL;DR dashboard's cards.
 ///
 /// - Texts and friends' conversations are read from the list's own store ([Sms]): those whose newest message is in
 ///   the day, and the unread ones the list's first lot brings however old they are (android Store.conversationsPage's
@@ -351,8 +348,7 @@ class TldrDay extends ChangeNotifier {
   }
 
   /// How far the device's model has got through the cards it sums up, while it is making one's sentence; null at any
-  /// other time: no model, nothing to sum up, only replies being made, all done or failed (Matt, 2026-12-10: "Only
-  /// show the summarizing bar when the messages are actually being summarized"). TL;DR's card draws it.
+  /// other time: no model, nothing to sum up, only replies being made, all done or failed. TL;DR's card draws it.
   ({int done, int of})? get thinking {
     if (_making == null || _model != true) return null;
     var work = 0, done = 0;

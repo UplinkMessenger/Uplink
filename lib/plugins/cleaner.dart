@@ -1,6 +1,5 @@
 /// Cleaner: deletes whole conversations by what the list sorted them as, in bulk, showing how far it has got as it
-/// goes (Matt, 2026-11-14: "add a "Cleaner" plugin that allows us to bulk delete messages by category and shows
-/// deletion progress in real time").
+/// goes.
 ///
 /// A button in the list's header opens a sheet of the list's groups: Codes, Spam, each kind of text, and Personal &
 /// other, each with how many conversations it has. Nothing is ticked to begin with. Ticked ones are deleted after a
@@ -36,10 +35,8 @@ class CleanerPlugin extends UplinkPlugin {
   @override
   LucideIcon get icon => LucideMore.brushCleaning;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
-  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
-  // "plugin tags").
+  // Its card and page on the Plugins page.
+  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers.
   @override
   List<String> get labels => const ['sorting'];
 
@@ -62,7 +59,6 @@ class CleanerPlugin extends UplinkPlugin {
             PluginAction(
               label: 'Clean up',
               icon: LucideMore.brushCleaning,
-              // Matt, 2026-11-14: "I wan the cleanup brush to be more subdued".
               quiet: true,
               run: (host) => host.present((context) => CleanerSheet(groups: place.groups, delete: host.deleteThread, reload: host.reload)),
             ),

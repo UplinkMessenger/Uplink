@@ -5,7 +5,7 @@ import 'package:glacier/glacier.dart';
 
 import 'dialup/dialup.dart';
 
-/// A message's bubble going in a puff (Matt, 2026-11-15: "show a poof animation when one is deleted"): once [gone],
+/// A message's bubble going in a puff: once [gone],
 /// it shrinks and fades while a ring of small puffs bursts out of where it was and fades, then its room closes up
 /// and [onDone] is called, which takes the message away for good.
 class Poof extends StatefulWidget {

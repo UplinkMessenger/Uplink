@@ -57,8 +57,7 @@ class UsernameChats {
 
   /// When a row is kept here, by this device's clock (ms): what a device of the account catching up is answered by
   /// ([history]). When a message was written says nothing of when it reached this device, and one that came late (a
-  /// friend with no signal for two hours) was handed to no device that had caught up meanwhile (Matt, 2026-12-07:
-  /// "often times when i chat on mobile and then switch to desktop a bunch of the messages are missing").
+  /// friend with no signal for two hours) was handed to no device that had caught up meanwhile.
   ///
   /// Never the same twice in one store, and never back: a moment past the last one given where the clock has not moved
   /// on (many rows kept at once) or has gone back. So "everything kept since" and "everything kept before" each cut
@@ -471,8 +470,8 @@ class UsernameChats {
   ///
   /// [mid]: the message's own name (its envelope's id), the same on every device of the account. One that is here
   /// already ([_held]) is kept once: the row it has is the answer and nothing is added, so its copy coming again, or
-  /// after a catching up has handed it over, keeps nothing twice (Matt, 2026-12-07: "the sidebar of chats don't match
-  /// up 1 to 1"). With no name (said by a build from before), kept as it always was.
+  /// after a catching up has handed it over, keeps nothing twice. With no name (said by a build from before), kept as
+  /// it always was.
   ///
   /// [state]: where a row newly kept starts, in place of on its way: 'sent' for a copy of what another device of the
   /// account sent, which is not this device's to send (Friends._mine). One kept already stays as it stands: a copy
@@ -633,8 +632,7 @@ class UsernameChats {
   ///
   /// [keptSince] and [keptBefore], for a device catching up (Friends.sinceAsk): only what this device kept at or after
   /// the one and before the other, whenever it was written. Answered by when a message was written, a device was
-  /// never handed one that had reached this device late (Matt, 2026-12-07: "often times when i chat on mobile and then
-  /// switch to desktop a bunch of the messages are missing"). The [most] are counted after that: the newest written
+  /// never handed one that had reached this device late. The [most] are counted after that: the newest written
   /// of what was kept in that time, so what came late is not crowded out by a conversation's newest messages kept
   /// long before.
   ///
@@ -740,8 +738,7 @@ class UsernameChats {
   /// message it is cut from is here ([_cutOf]).
   ///
   /// By words and times alone, as it was, a message two devices held more than five seconds apart was kept twice,
-  /// and "ok" said twice in five seconds was kept once (Matt, 2026-12-07: "a bunch of the messages are missing and the
-  /// sidebar of chats don't match up 1 to 1").
+  /// and "ok" said twice in five seconds was kept once.
   ///
   /// [readAt], where the device that hands them over says it (a build with read marks): what it has read the
   /// conversation up to, 0 where it never has. The mark here moves forward to it, and what is new here from the

@@ -1,8 +1,6 @@
 package main
 
-// The Discord cloner's side of the helper (Matt, 2026-12-13: "add a 'discord cloner' plugin as well that allows us to
-// quickly clone a discord into uplink and port over all messages within a selected time range, setup the same roles
-// and permissions etc"). Two ops, both read-only, both of a server the person is in:
+// The Discord cloner's side of the helper. Two ops, both read-only, both of a server the person is in:
 //
 //   - clone_layout: the server as it is laid out: its name and picture, its roles with their colours, places and
 //     permission bits, and its categories, channels and open threads with their kinds, places, topics and

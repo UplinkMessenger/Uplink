@@ -1,6 +1,4 @@
-/// The wallet's own page, the whole window's (Matt, 2026-12-10: "add a wallet icon in the sidebar to open the wallet, it
-/// should use the same kinda wallet as the popup wallet in DMs make it have tons of iconography and clear numbers and
-/// places to withdraw and deposit etc make it a full screen experience with a sidebar and main content area"). The
+/// The wallet's own page, the whole window's. The
 /// rail's wallet ring opens it in the pane (lib/ui/shell.dart), with the list put away beside it while it is open, so
 /// the window is the wallet's: a sidebar of its places at the start, and the place chosen in the main area. Narrower
 /// than [WalletHome.sidebarAt] (a phone), the places are a row of chips over it.
@@ -640,9 +638,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final bottom = MediaQuery.paddingOf(context).bottom;
     return GhostPage(
       title: 'Wallet',
-      // No top bar, no back arrow and no refresh: the page is left by the rail, as the rail's other places are (Matt,
-      // 2026-12-10: "remove the refresh and back arrow header top bar from the wallet page, we can just leave the page
-      // via the navigation rail").
+      // No top bar, no back arrow and no refresh: the page is left by the rail, as the rail's other places are.
       noBar: true,
       noBarStep: false,
       back: false,

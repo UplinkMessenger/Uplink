@@ -3,8 +3,7 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/names.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 
-/// Names with no "@" in front (lib/names.dart; Matt, 2026-11-19: "Some users have @ prefixes and others don't find out
-/// what's causing this and normalize things so we don't have the @ prefix before names on the platform"): someone
+/// Names with no "@" in front (lib/names.dart): someone
 /// with no display name went by "@username".
 void main() {
   test('a name loses any "@" in front of it, and nothing else', () {

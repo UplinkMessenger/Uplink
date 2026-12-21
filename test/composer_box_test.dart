@@ -127,7 +127,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  // Matt, 2026-12-18: "chatbar icons are not aligned properly there is too much top padding on the bar". The words' line
+  // The words' line
   // had stayed 36 high when the buttons became 32, so they stood at its foot with all the room to spare above them.
   for (final (name, look, platform, percent, direction) in [
     ('on a computer', Look.orbit, 'desktop', 100, TextDirection.ltr),

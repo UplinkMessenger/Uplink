@@ -2,9 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'inbox.dart';
 
-/// People, put together from the phone's contacts and the networks' (Matt, 2026-11-16: "Show telegram and signal
-/// contacts when linked with icons to show which each is and filters, where contacts can be messages on multiple
-/// platforms as which you like to use when stating a conversation").
+/// People, put together from the phone's contacts and the networks'.
 ///
 /// One person is one row: their phone contact, their Telegram contact and their Signal contact are found to be the
 /// same by their phone number (its last ten digits, so +1 555… and 555… agree), or, where one of them has no number,
@@ -184,7 +182,7 @@ class _Building {
 }
 
 /// What the list is narrowed to: everyone, the phone's contacts, friends on Uplink, or one network's.
-/// Friends are a filter of their own (Matt, 2026-11-17: "add the ability to sort contacts by friends in ghost").
+/// Friends are a filter of their own.
 List<Someone> narrowed(List<Someone> people, String filter) => switch (filter) {
       'all' => people,
       'phone' => [for (final s in people) if (s.inPhone && s.number?.startsWith('@') != true) s],

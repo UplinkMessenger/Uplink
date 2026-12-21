@@ -2,8 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-/// A card in a space's message, put there by an app built on Uplink with the SDK (Matt, 2026-12-10: "custom embeds
-/// users click to open a trade in the trading app"): a trade, an order, a match, a listing. A title, a few words, facts
+/// A card in a space's message, put there by an app built on Uplink with the SDK: a trade, an order, a match, a
+/// listing. A title, a few words, facts
 /// in a row, the link it opens and up to three buttons, and the app's own data, which only that app reads.
 ///
 /// It rides in the message's `em` (HangoutMessage.cards), with the words in `w` and a line for each card in `x`, which

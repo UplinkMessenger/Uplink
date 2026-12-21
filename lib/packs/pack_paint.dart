@@ -6,8 +6,8 @@ import 'package:glacier/glacier.dart';
 
 import 'resource_pack.dart';
 
-/// Drawing with a resource pack's pictures (lib/packs/resource_pack.dart; Matt, 2026-11-27: "bring in the pixelated
-/// looks"): each a small picture of the game's, drawn large with its pixels kept square (no smoothing), stretched as
+/// Drawing with a resource pack's pictures (lib/packs/resource_pack.dart): each a small picture of the game's, drawn
+/// large with its pixels kept square (no smoothing), stretched as
 /// a nine-patch where it is a frame or a button, and laid side by side where it is a ground.
 
 /// The pack the chrome draws with under [t], or null: only a look whose rules ask for one (`--app-chrome-sprites:

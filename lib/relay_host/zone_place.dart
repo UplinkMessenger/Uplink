@@ -1,6 +1,6 @@
-/// Where a relay hosted on this device says it is on relay maps (Matt, 2026-12-08: "I don't see my relay on the relay
-/// map, figure out how to show that"): the city its time zone is named for, at that city's place in the system's own
-/// table of zones (`zone1970.tab`, `zone.tab`), so a relay hosted at home stands near home and never at the home itself.
+/// Where a relay hosted on this device says it is on relay maps: the city its time zone is named for, at that city's
+/// place in the system's own table of zones (`zone1970.tab`, `zone.tab`), so a relay hosted at home stands near home
+/// and never at the home itself.
 /// Nothing is looked up anywhere and no location is asked for: a device whose zone isn't one of the table's (UTC), or
 /// that has no table (Windows, Android), says no place, and its relay is listed under the map as before.
 ///

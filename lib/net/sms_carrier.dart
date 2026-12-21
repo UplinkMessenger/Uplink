@@ -15,9 +15,7 @@ abstract class SmsBridge {
   Stream<({String address, Uint8List bytes})> get incoming;
 }
 
-/// The route through the phone network itself: packets as data texts, which no texting app shows (Matt,
-/// 2026-11-14: "At its core id also like to be able to send almost all chat data and negotiate calls when both
-/// parties have sms enabled").
+/// The route through the phone network itself: packets as data texts, which no texting app shows.
 ///
 /// It needs no internet and reaches a phone whose app is closed, which no other route does. It is also the only
 /// one that can cost the person money, is slow, and holds 133 bytes a text: so it carries only what is allowed to

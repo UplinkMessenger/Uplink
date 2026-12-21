@@ -20,7 +20,7 @@ export '../inbox/whatsapp.dart' show whatsAppWarning;
 
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 
-/// Linking WhatsApp (Matt, 2026-11-17: "enable whatsapp but warn the user that it's unsupported by whatsapp"). First
+/// Linking WhatsApp. First
 /// the warning ([whatsAppWarning]), which has to be agreed to with "I understand, link WhatsApp" before anything is
 /// asked of WhatsApp; then the QR code WhatsApp on the person's phone scans (Settings › Linked devices › Link a device),
 /// or an eight-letter code to type there instead ("Link with phone number instead"). Looks as SignalLinkScreen does.

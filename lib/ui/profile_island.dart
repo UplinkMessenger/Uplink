@@ -234,7 +234,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   ///
   /// It stands still unless [moving], which is the pointer over your face and name, or the keyboard on them: it is on
   /// every screen, and a nameplate that moves redraws itself and the window thirty times a second for as long as it
-  /// is shown (lib/ui/ion_name.dart; Matt, 2026-12-11: "Still until you point at it"). A phone has no pointer, so
+  /// is shown (lib/ui/ion_name.dart). A phone has no pointer, so
   /// there it is still at the foot; on your card, your profile and in chats it moves as before.
   Widget _name(Tokens t, Me me, double room, double gap, {required bool moving}) {
     final name = me.shownName.isEmpty ? 'You'.t : me.shownName;

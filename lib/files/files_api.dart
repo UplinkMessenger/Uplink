@@ -77,8 +77,8 @@ class FilesApi {
         ..['x-ghost-key'] = base64Encode(signer.publicKey)
         ..['x-ghost-time'] = '$time'
         ..['x-ghost-sig'] = base64Encode(sig);
-      // A blob's piece says its hash and length up front, so the relay checks the signature before it reads the body
-      // (Matt, 2026-11-17: "Finish the missing pieces that went unfinished"). The words signed are the same as ever, so
+      // A blob's piece says its hash and length up front, so the relay checks the signature before it reads the body.
+      // The words signed are the same as ever, so
       // a relay from before this reads the headers as nothing and checks the signature at the end, as it did.
       if (sayHash) {
         headers

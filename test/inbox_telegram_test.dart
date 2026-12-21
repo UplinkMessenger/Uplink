@@ -183,7 +183,6 @@ void main() {
     tg.dispose();
   });
 
-  // Matt, 2026-11-15: "import telegram chats sorted by most recent with the profile pictures and all".
   test('every chat is loaded, the newest first, each with its picture once brought down', () async {
     final td = FakeTd();
     var loads = 0;
@@ -234,7 +233,6 @@ void main() {
     tg.dispose();
   });
 
-  // Matt, 2026-11-15: "if possible proxy the archive and delete messages too".
   test('archiving and deleting go to Telegram itself', () async {
     final td = FakeTd();
     td.answer = (r) => r['@type'] == 'getMe' ? {'@type': 'user', 'id': 1, 'first_name': 'Matt'} : (r['@type'] == 'loadChats' ? {'@type': 'error', 'code': 404, 'message': 'Not Found'} : {'@type': 'ok'});
@@ -291,8 +289,7 @@ void main() {
     expect(dm['revoke'], true);
     expect(tg.messagesOf('10'), isEmpty);
 
-    // Things that happened rather than things said, and kinds Uplink doesn't draw: words for each, not "Message" (Matt,
-    // 2026-11-17: "A bunch of telegram messages are just showing as \"Message\"").
+    // Things that happened rather than things said, and kinds Uplink doesn't draw: words for each, not "Message".
     td.say({'@type': 'updateUser', 'user': {'id': 41, 'first_name': 'Esther'}});
     td.say({'@type': 'updateUser', 'user': {'id': 42, 'first_name': 'Robin'}});
     var n = 100;
@@ -324,7 +321,6 @@ void main() {
     tg.dispose();
   });
 
-  // Matt, 2026-11-15: "Is it possible to send and receive attachments through telegram too?"
   test('pictures, videos and files come in and are brought down; files go out as what they are', () async {
     final td = FakeTd();
     var sentId = 500;
@@ -390,8 +386,7 @@ void main() {
     final voice = td.sent.lastWhere((r) => r['@type'] == 'sendMessage')['input_message_content'] as Map;
     expect((voice['@type'], voice['title']), ('inputMessageAudio', 'Voice message'));
 
-    // A sticker is a sticker both ways, drawn with no bubble (Matt, 2026-11-20: "stickers in telegram chat and others
-    // render inside chat bubbles instead of transparent backgrounds when sent and when recieved").
+    // A sticker is a sticker both ways, drawn with no bubble.
     td.say({
       '@type': 'updateNewMessage',
       'message': {
@@ -410,7 +405,6 @@ void main() {
     tg.dispose();
   });
 
-  // Matt, 2026-11-15: "i also want spam filters on them to work and cut out fake romance scams and other telegram scams".
   test('a stranger who wrote first, and an account Telegram marks a scam, are told to the list; mark read needs no open chat', () async {
     final td = FakeTd();
     td.answer = (r) => r['@type'] == 'getMe' ? {'@type': 'user', 'id': 1, 'first_name': 'Matt'} : (r['@type'] == 'loadChats' ? {'@type': 'error', 'code': 404, 'message': 'Not Found'} : {'@type': 'ok'});
@@ -601,7 +595,6 @@ void main() {
     expect(tg.contacts, isEmpty);
   });
 
-  // Matt, 2026-11-16: "Show telegram and signal contacts when linked".
   test('Telegram\'s contacts once signed in, kept in step, and a private chat made with one', () async {
     final td = FakeTd();
     td.answer = (r) => switch (r['@type']) {
@@ -634,7 +627,6 @@ void main() {
     expect(td.sent.lastWhere((r) => r['@type'] == 'createPrivateChat')['user_id'], 12);
   });
 
-  // Matt, 2026-11-16: "Build the Telegram phone sign-in approval".
   test('a computer asks for a login link; a phone signed in approves it, and refuses anything else', () async {
     // The computer: signing in, it asks Telegram for a link to be approved elsewhere.
     final td = FakeTd();

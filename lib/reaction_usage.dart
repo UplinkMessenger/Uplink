@@ -1,8 +1,7 @@
 import 'app_state.dart';
 
 /// The reactions offered first are the ones this person gives most (GMFB-175, kevin, Mac 0.13.63: "it would be cool to
-/// set preferred reactions to be under messages rather than just the preset"; Matt, 2026-12-15: "it should follow what
-/// they use most with a + button to open the emoji picker").
+/// set preferred reactions to be under messages rather than just the preset").
 ///
 /// Each reaction given here is counted, kept in the app's choices ([key]) with when it was last given. A row of
 /// reactions is the row it always was ([ordered]'s `base`, as many as it had), with the most given put first: the

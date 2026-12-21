@@ -18,9 +18,8 @@ import 'package:ghost_messaging/plugins/codes.dart';
 
 import 'support/market_fakes.dart';
 
-/// The Marketplace as the device knows it (lib/market/market_state.dart; Matt, 2026-11-20: "I would like users to be
-/// able to develop and submit their own plugins to our plugin marketplace and I'd like to be able to verify them for
-/// the store through a review process"): what the relay sends is bounded, every listed package is fetched and checked
+/// The Marketplace as the device knows it (lib/market/market_state.dart): what the relay sends is bounded, every
+/// listed package is fetched and checked
 /// before it is a listing, the withdrawals are read from Uplink's own relay too, signatures that verified are
 /// not checked again, and the catalog's three problems. The packs, their approvals and the installer are the
 /// runtime's own (lib/plugins/pack); only the relay is made up (test/support/market_fakes.dart).

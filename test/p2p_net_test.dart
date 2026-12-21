@@ -750,7 +750,6 @@ void main() {
     expect(node.config!.helpers, ['https://link.one.example']);
   });
 
-  // Matt, 2026-12-01: "ship direct on computers so more people use iroh".
   test('on a computer Direct is on where the person has chosen nothing, and stays off where they switched it off', () async {
     Net.debugDirectByDefault = true;
     addTearDown(() => Net.debugDirectByDefault = false);

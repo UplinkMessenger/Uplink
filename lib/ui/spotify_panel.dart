@@ -1,5 +1,4 @@
-/// Spotify in a circle's call, on the screen (lib/voice/spotify.dart; Matt, 2026-11-25: "add a spotify plugin for circles
-/// that allows a user to add songs to a queue and play them from spotify"): the queue's page ([SpotifyScreen]), the line
+/// Spotify in a circle's call, on the screen (lib/voice/spotify.dart): the queue's page ([SpotifyScreen]), the line
 /// over the call saying what plays ([MusicLine]) and a song's cover ([SongCover]).
 library;
 

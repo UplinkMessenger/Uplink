@@ -285,8 +285,7 @@ void main() {
       final statsBody = (await ask(ManageOp.stats))['body'] as Map;
       final stats = RelayStats.fromJson(statsBody['stats']);
       expect(stats.given, eightTb, reason: 'the dashboard\'s stats, from the relay\'s own counts');
-      // The drives it may keep its files on, for the device to choose from (Matt, 2026-12-07: "it's only letting me set
-      // up to 100gb"): its own folder's first.
+      // The drives it may keep its files on, for the device to choose from: its own folder's first.
       final drives = statsBody['drives'] as List;
       expect(drives, isNotEmpty);
       expect((drives.first as Map)['own'], isTrue);

@@ -8,8 +8,8 @@ import '../games/game_activity.dart';
 import '../kit/settings_type.dart' show pageText;
 import 'spotify_panel.dart' show songClock;
 
-/// What someone is doing, on their profile card: the game they're playing and for how long (Matt, 2026-11-20: "game
-/// presence sensing like discord has"), or the song they're listening to, its artist, and where it is in it, the time
+/// What someone is doing, on their profile card: the game they're playing and for how long, or the song they're
+/// listening to, its artist, and where it is in it, the time
 /// gone and its length either side of a bar (GMFB-124, tintin: "display playing, song name, artist, 00:00 -------
 /// 02:46 (time and progress bar)"). The bar moves on by itself, a second at a time, from when the song was said to begin.
 class ActivityCard extends StatefulWidget {

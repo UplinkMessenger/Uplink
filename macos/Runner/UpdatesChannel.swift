@@ -4,8 +4,7 @@ import FlutterMacOS
 import Security
 
 /// The Mac app's own updates (lib/desktop/updates.dart), so a copy that is installed is never installed again by
-/// hand (Matt, 2026-11-13: "install the app on my mac and make sure it has OTA updates so we don't need to reinstall
-/// again"). This is Ghost.md's Mac updater (macos/Runner/UpdatesChannel.swift at the repository's root, proven there
+/// hand. This is Ghost.md's Mac updater (macos/Runner/UpdatesChannel.swift at the repository's root, proven there
 /// since 2026-10-24) with this app's names and places; the steps are the same.
 ///
 /// WHAT IT IS HANDED is the zip `https://satellite.im/mac.json` describes (tool/release-mac.mjs), which Dart

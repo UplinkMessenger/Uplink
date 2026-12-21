@@ -1,6 +1,6 @@
-/// The fastest of Uplink's relays, used by itself (Matt, 2026-12-06: "Add the functionality to auto connect to the fastest
-/// relay nearby"). Every official relay is asked how far it is (OfficialRelays, the same pings the title bar's pill and
-/// the map show), and where one is clearly nearer than the relay in use, the app moves there: a little after it starts,
+/// The fastest of Uplink's relays, used by itself. Every official relay is asked how far it is (OfficialRelays, the
+/// same pings the title bar's pill and the map show), and where one is clearly nearer than the relay in use, the app
+/// moves there: a little after it starts,
 /// and every [AutoRelay.every] after.
 ///
 /// What it never does: move someone who chose a relay themselves (pressing one on the map, typing an address, a relay

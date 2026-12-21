@@ -1,5 +1,5 @@
-/// The links in a message's words: where each is, and the address it opens (Matt, 2026-11-14: "I can't click to open
-/// links in the desktop app"). Until then a link was underlined and nothing more, on the phone as on a computer.
+/// The links in a message's words: where each is, and the address it opens. Until then a link was underlined and
+/// nothing more, on the phone as on a computer.
 ///
 /// A link is `http://…`, `https://…` or `www.…` up to the next space. What usually follows a link in a sentence and
 /// is not part of it is left off its end: a full stop, a comma, a closing bracket with no opening one inside, a

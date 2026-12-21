@@ -3,8 +3,7 @@ import AVFoundation
 import Flutter
 import UIKit
 
-/// Voice messages on the iPhone, as the Mac's are (Matt, 2026-11-14: "Add an emoji picker, file upload, voice memo and
-/// sticker selector to the desktop app as well"): recording one with the microphone, and playing one. What is
+/// Voice messages on the iPhone, as the Mac's are: recording one with the microphone, and playing one. What is
 /// recorded here is what Android's half records (android/.../Voice.kt): AAC in an `.m4a`, speech at 24 kbit/s.
 ///
 /// The microphone is open only between `start` and `stop` or `cancel`. iOS asks for it the first time

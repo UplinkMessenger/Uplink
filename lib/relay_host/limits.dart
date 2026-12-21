@@ -89,8 +89,7 @@ class HostLimits {
   static Map<String, int> sharesOf(Object? j) => j is Map ? {for (final e in j.entries) if (e.key is String && e.value is num && (e.value as num).isFinite && (e.value as num) >= 0) e.key as String: (e.value as num).toInt()} : const {};
 
   /// Its split of [disk]: history 20% and held DMs 10%, at most [historyMost] and [heldMost], and Files the rest, as
-  /// the relay splits it (relay/lib/host_limits.dart; Matt, 2026-12-07: "the full 8tb drive available on the Uplink
-  /// Alpha Testers").
+  /// the relay splits it (relay/lib/host_limits.dart).
   int get historyBytes => math.min(disk * 20 ~/ 100, historyMost);
   int get heldBytes => math.min(disk * 10 ~/ 100, heldMost);
   int get filesBytes => disk - historyBytes - heldBytes;

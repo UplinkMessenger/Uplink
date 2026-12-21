@@ -6,9 +6,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/voice/voice_fx.dart';
 import 'package:ghost_messaging/voice/voice_settings.dart';
 
-/// Settings › Voice and video's choices and what they make of a call (Matt, 2026-11-15: "can we support 4k? and flac
-/// audio? also build in like krisp noise supression or other fancy noise suppression tools, add a volume slider for
-/// input and output volume with overboosting"), and the native half they are handed to (lib/voice/voice_fx.dart).
+/// Settings › Voice and video's choices and what they make of a call, and the native half they are handed to
+/// (lib/voice/voice_fx.dart).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // AppState keeps each choice on the phone too: no phone here.
@@ -112,7 +111,6 @@ void main() {
     });
   });
 
-  // Matt, 2026-11-15: "on desktop use DeepFilter as default and on mobile use the RNN as default".
   test('until one is chosen, a computer uses DeepFilterNet and a phone RNNoise; DeepFilterNet unable to run gives RNNoise', () {
     for (final (platform, want) in [
       (TargetPlatform.macOS, NoiseMode.deepfilter),

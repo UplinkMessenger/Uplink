@@ -1,7 +1,4 @@
-/// The built-in wallet: one made from the person's Uplink account, so nobody needs a wallet app of their own (Matt,
-/// 2026-12-08: "we need a way to generate a wallet from our account so we don't have to use an external account"; the
-/// key "From the account"; "Only stardust and monad so we can fund transactions skip ETH and USDC if we don't need
-/// them").
+/// The built-in wallet: one made from the person's Uplink account, so nobody needs a wallet app of their own.
 ///
 /// **The key.** BIP-32 from the account's seed down m/44'/60'/0'/0/1 ([path]): the account's own key is index 0
 /// (AccountCrypto.ethPath), so this is its sibling, and a signature by either can never stand for the other's. The

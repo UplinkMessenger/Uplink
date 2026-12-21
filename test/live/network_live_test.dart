@@ -282,7 +282,7 @@ void main() {
   // London keeps what another relay passes it only for someone who has signed in there or given it their own record
   // there (the test before last). Homes.moveTo gave the record naming London to the relay being left first, and friends
   // heard it from there: what they wrote before the app had signed in at London was refused twice, and the app said
-  // "their relay would not take it" (found with this suite, 2026-12-11; Matt: "start on … anything else you found"). It
+  // "their relay would not take it" (found with this suite, 2026-12-11). It
   // signs in at the new relay and gives it the record there first.
   test('an account that moves as the app moves it: a friend\'s packet before it has signed in at the new relay for good is kept there, not refused (syd → lhr, from fra)', () async {
     final old = relay('syd'), next = relay('lhr'), third = relay('fra');

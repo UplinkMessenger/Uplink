@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../art/loading_logo.dart';
 import 'app_scale.dart';
 
-/// A phone's loading splash (Matt, 2026-11-27: "also on the phone add a loading splash screen using the same logo"):
+/// A phone's loading splash:
 /// the logo turning (lib/art/loading_logo.dart) on the page from the app's first frame, the app put under it as soon
 /// as what it starts with has been read (the stylesheets, the person's choices, the language, the plugins, the lock:
 /// lib/main.dart), and the splash faded away over it once the logo has been seen for a moment. A computer has had one
@@ -17,8 +17,7 @@ import 'app_scale.dart';
 /// chosen: it is black on white or white on black by the phone's own setting, which is also what Android shows
 /// before the app draws at all (the launch theme's window), so the two meet without a flash.
 ///
-/// **Only as long as it's needed** (Matt, 2026-12-12: "right now we play the whole intro animation before loading the
-/// app, let's not do that let's only show the loading screen as long as it's needed so we can speed things up"). The
+/// **Only as long as it's needed**. The
 /// splash goes as soon as the app is under it and has drawn its first frames, however little of the logo's film has
 /// played. It no longer waits for the film to go round once or for the logo to have been seen for a moment.
 ///

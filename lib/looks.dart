@@ -2,8 +2,7 @@ import 'art/app_icon.dart';
 import 'app_state.dart';
 import 'custom_theme.dart';
 
-/// Looks for the whole app, chosen in Settings › Appearance (Matt, 2026-11-16: "spend some time making a few themes
-/// for ghost, base one of them heavily on the old AOL chatrooms").
+/// Looks for the whole app, chosen in Settings › Appearance.
 ///
 /// A look is a block of rules at the end of assets/css/app.css, keyed on `data-theme-preset`: its own twelve greys
 /// (which ink.css copies onto the page's paper and ink), its accent and the colour of your own bubbles. The page is
@@ -92,8 +91,8 @@ enum Look {
   /// The choice a look's pack is kept under while another look is in use: the pack's name, empty for the look's own.
   static String packPref(Look family) => 'look_pack_${family.name}';
 
-  /// Looks that were in the app and are not: Phosphor (Matt, 2026-11-27: "remove the phosphor entirely"), and Dial-Up
-  /// and Runestone (Matt, 2026-12-03: "Remove dial up and runestone"). Whoever had one is drawn in Uplink's own.
+  /// Looks that were in the app and are not: Phosphor, and Dial-Up
+  /// and Runestone. Whoever had one is drawn in Uplink's own.
   static const retired = {'phosphor', 'dialup', 'runestone'};
 
   /// A saved look takes precedence over the platform default.

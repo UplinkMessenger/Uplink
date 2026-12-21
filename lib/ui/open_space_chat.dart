@@ -24,9 +24,7 @@ class FloorBubble {
   final String? group;
 }
 
-/// An open space's chat as bubbles over its floor (Matt, 2026-11-23: "make the chat show up in bubbles hovering over the
-/// side that stack and fade away after a few messages if they're said within a circle make them stack above the circle
-/// and make them fade away the further you are away from them").
+/// An open space's chat as bubbles over its floor.
 ///
 /// Each message written after the floor was opened comes up as a bubble: over the group its writer stands in, or at the
 /// side of the view for someone in no group. A stack holds the newest [most]; a bubble stays [life] and fades over the

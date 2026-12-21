@@ -23,9 +23,7 @@ import 'account_flow_test.dart' show Device, FakeTexts;
 import 'themes_test.dart' show ThemeScreen, shootLook;
 
 /// An Uplink account on a computer paired with a phone, whose friends and circles run under the phone's identity taken
-/// on here (lib/desktop/own_calls.dart). Matt, 2026-11-18: "On my fold vs on my desktop, both with the same number
-/// linked but it seems i'm not logged in on desktop, there doesn't seem to be a way to login on desktop just to claim a
-/// username, i would like to be able to link a session to a new account".
+/// on here (lib/desktop/own_calls.dart).
 ///
 /// What matters most: an account's calls (a new identity, the words kept, a restart) are this computer's, and never
 /// reach the phone across the link, where a sign-in would have changed the phone's identity.
@@ -109,7 +107,7 @@ void main() {
     expect(AppAccountProfiles().fresh, isFalse);
   });
 
-  // Matt, 2026-12-04: "a lot of messages we send on phone are lost on desktop": a computer handed the account by its
+  // A computer handed the account by its
   // phone had no words, so no key to open (or send) the copies the account's devices pass each other.
   test('the copies\' key the phone hands over is kept on the computer and read as the account\'s', () async {
     await adopted(NetKeys.generate());

@@ -147,8 +147,7 @@ void main() {
     expect(b.chats.single.unread, 0);
     expect(seen, contains('POST /xrpc/chat.bsky.convo.updateRead did:web:api.bsky.chat#bsky_chat'));
 
-    // Deleted for this account, and left, on Bluesky itself (Matt, 2026-11-15: "if possible proxy the archive and
-    // delete messages too").
+    // Deleted for this account, and left, on Bluesky itself.
     await b.deleteMessage('c1', 'm3');
     expect(sent.last, {'convoId': 'c1', 'messageId': 'm3'});
     expect(b.messagesOf('c1').map((m) => m.id), isNot(contains('m3')));

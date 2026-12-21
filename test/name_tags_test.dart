@@ -99,7 +99,6 @@ void main() {
     },
   );
 
-  // Matt, 2026-12-02: "we should only have the bracket squiggle and this new nameplate not 60 of them".
   test('Crystal Valley joins Galaxy, Orbit, Brackets and Squiggle and previous purchases stay wearable', () {
     expect([for (final c in CosmeticCatalog.forSale) if (c.kind == CosmeticKind.nameplate) c.id], ['galaxy', 'orbit', 'crystal-valley', 'brackets', 'squiggle']);
     expect([for (final c in CosmeticCatalog.listed(CosmeticKind.nameplate, const [])) c.id], ['galaxy', 'orbit', 'crystal-valley', 'brackets', 'squiggle'], reason: 'nothing retired is listed to someone without it');
@@ -148,7 +147,7 @@ void main() {
     }
   });
 
-  // Matt, 2026-12-03: the Lotus frame "for both wing types ... with the same pricing as the nametag".
+  // The Lotus frame "for both wing types ... with the same pricing as the nametag".
   test('the Lotus frame: a decoration priced and levelled as the Galaxy plate, its wings chosen from level 3, worn as lotus-<level>-<wings>', () {
     final lotus = CosmeticCatalog.find(CosmeticKind.decoration, 'lotus')!;
     final galaxy = CosmeticCatalog.find(CosmeticKind.nameplate, 'galaxy')!;
@@ -167,7 +166,6 @@ void main() {
     expect(lotusFrameOf('lotus').id, 'lotus-5-prismatic', reason: 'shown whole before it is bought');
   });
 
-  // Matt, 2026-12-03: "Let's go with version 54 and add it to the profile frames", "for the same prices as the others".
   test('the Star Spine profile frame: priced and levelled as the Galaxy plate, worn as star-spine-<level>-<wings>', () {
     final s = CosmeticCatalog.find(CosmeticKind.frame, 'star-spine')!;
     expect((s.price, s.style, s.coded), (5000, NameStyle.frame, true));
@@ -179,8 +177,6 @@ void main() {
     expect(starSpineOf('star-spine').id, 'star-spine-5-prismatic');
   });
 
-  // Matt, 2026-12-03: "make the profile border frame for the wing variants spine end hidden behind the hexagon shape at
-  // the top of the spine".
   test('the Star Spine\'s spine starts square at the core\'s middle where there is a core, slanted above the card where not', () {
     const card = Rect.fromLTWH(100, 100, 300, 500);
     final slanted = starSpineShape(card, 100);
@@ -194,7 +190,7 @@ void main() {
     expect(hidden.body.getBounds().right, lessThan(middle + hub));
   });
 
-  // Matt, 2026-12-03: the Orbit set "at half the price of the current galaxy / wing frames", then "list the orbit set
+  // The Orbit set "at half the price of the current galaxy / wing frames", then "list the orbit set
   // in the next update".
   test('the Orbit frame and the Orbit plate: half the Galaxy price, levelled apart, each worn as orbit-<level>-<wings>', () {
     for (final kind in [CosmeticKind.decoration, CosmeticKind.nameplate]) {

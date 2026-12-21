@@ -9,8 +9,7 @@ import 'package:ghost_messaging/ui/name_tags/name_tags.dart' show NameTag;
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 
-/// The name over a channel's line wears its sender's name effect (Matt, 2026-11-25: "the "you" should say my username
-/// and show my selected text effect").
+/// The name over a channel's line wears its sender's name effect.
 void main() {
   Widget line(String effect, {String name = 'matt', String plate = '', String says = 'And we need you to QA'}) => FlatLine(
         name: name,
@@ -34,7 +33,6 @@ void main() {
     expect(find.byKey(const ValueKey('name-spectral-glow')), findsNothing);
   });
 
-  // Matt, 2026-12-02: "The plate should also show in spaces chats".
   testWidgets('a nameplate is drawn behind the name in place of its name effect; one this build hasn\'t got leaves the name effect', (tester) async {
     final h = await SpaceHarness.load(tester);
     for (final dark in [false, true]) {

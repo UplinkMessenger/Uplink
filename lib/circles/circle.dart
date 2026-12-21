@@ -1,8 +1,4 @@
-/// A circle: a group of people with a sidebar of their own spaces (Matt, 2026-11-17: "I think for now the full server
-/// implementation is a bit much and the UI doesn't look like our own ... Let's do a circle for now, remove all of the
-/// code related to the server UIs and make a new design for [circles]. We want it to be simpler and easier to digest
-/// with it's own sidebar full of spaces each space should be able to act as a chat and a voice chat, or just a texting
-/// space").
+/// A circle: a group of people with a sidebar of their own spaces.
 ///
 /// **Its identity is one seed**, 32 random bytes, as a space's is (lib/voice/voice.dart): the circle's room on the hub,
 /// the token to join it and the key what is said in it is sealed with all come from it, so holding the seed is being
@@ -48,12 +44,11 @@ String hueOfSeed(String seed) {
 /// (64 KB) and one invite.
 const circlePictureMax = 24000;
 
-/// The largest banner a manifest carries, as base64: a wide picture behind the top of the circle's sidebar (Matt,
-/// 2026-11-19: "make circles have a background image for the header like discord does"), small enough that it and a
-/// picture still go round in one packet.
+/// The largest banner a manifest carries, as base64: a wide picture behind the top of the circle's sidebar, small
+/// enough that it and a picture still go round in one packet.
 const circleBannerMax = 26000;
 
-/// What a circle's roles can give (Matt, 2026-11-18: "Build custom roles"): changing the circle itself, its spaces and
+/// What a circle's roles can give: changing the circle itself, its spaces and
 /// its roles, inviting, and writing, talking and sharing files in its spaces. Kept by a letter each in the manifest.
 enum CirclePerm {
   circle('c', 'Change the circle', 'Its name, picture, colour and icon'),
@@ -86,8 +81,7 @@ enum CirclePerm {
   /// What everyone in a circle may do where its owner has said nothing else.
   static const everyoneDefault = {invite, write, voice, files, claude, codex};
 
-  /// How the role editor groups them, as Discord's role page does (Matt, 2026-11-18: "closer to discord server
-  /// settings"): the circle's own, then each kind of space's.
+  /// How the role editor groups them, as Discord's role page does: the circle's own, then each kind of space's.
   static const groups = [
     ('General', [circle, spaces, roles, invite]),
     ('Text', [write, claude, codex]),
@@ -95,8 +89,8 @@ enum CirclePerm {
     ('Files', [files]),
   ];
 
-  /// What a space of [kind] can be told otherwise than the circle says, per role ([CircleOverride]; Matt, 2026-11-18:
-  /// "tri toggles for permissions"): writing in a chat space, talking in a voice space, adding files in a files space, and
+  /// What a space of [kind] can be told otherwise than the circle says, per role ([CircleOverride]): writing in a
+  /// chat space, talking in a voice space, adding files in a files space, and
   /// inviting in every one; and writing in the chat a voice or files space has beside it, and adding a file to a chat
   /// space's messages (lib/ui/space_chat_files.dart asks for both).
   /// Never one that [signs]: whoever may change the circle can sign a manifest without the override anyway.
@@ -248,14 +242,12 @@ class CircleSpace {
         extra: extra ?? this.extra,
       );
 
-  /// Only the circle's admins may come into its call (`extra['adm']`; Matt, 2026-12-01: "a voice channel in the public
-  /// server that only admins can get in, it should show up for everyone but show a locked badge next to the name").
+  /// Only the circle's admins may come into its call (`extra['adm']`).
   /// Everyone still sees it listed, with a lock by its name ([CircleManifest.permsIn] keeps the rest out of the call).
   /// A build from before passes over the key, and lets anyone in.
   bool get adminsOnly => extra['adm'] == true && kind.hasVoice;
 
-  /// This space's chat and websites (`extra['web']`; Matt, 2026-12-12: "a real space linked to the alpha testers circle
-  /// through the SDK ... users should be able to pick a username and chat from the website"). Above 0 (when it was opened,
+  /// This space's chat and websites (`extra['web']`). Above 0 (when it was opened,
   /// ms): anyone holding its link can read and write its chat, on a page with the SDK's chat (lib/voice/hangout.dart). 0:
   /// it was open once and is the circle's alone again. Null: never open. It is opened with a seed of its own, new each
   /// time (Circles.setWeb), so the link gives nothing said before.
@@ -480,7 +472,7 @@ class CircleManifest {
   /// Whether [id] may sign a manifest: the owner, or an admin they granted.
   bool canSign(String id) => id.isNotEmpty && (id == ownerId || granted(id));
 
-  // --- roles (Matt, 2026-11-18: "Build custom roles") -----------------------------------------------------------------
+  // --- roles -----------------------------------------------------------------
   // Kept in fields of the manifest's own ('ro' the roles, 'ra' who has which, 're' what everyone may do), signed with
   // the rest. A version from before roles keeps and passes them on but does not read them: there whoever may sign the
   // manifest (the owner and admins) may change everything, as before.
@@ -534,15 +526,13 @@ class CircleManifest {
   /// reads none.
   String? get inviteWord => extra['iw'] is String && (extra['iw'] as String).length <= 32 ? extra['iw'] as String : null;
 
-  /// Its banner at full size (`bf`; Matt, 2026-11-19: "when uploading a banner from camera roll it's not uploading
-  /// the full resolution image"): the part of the picture chosen, cut at the picture's own resolution (the whole
+  /// Its banner at full size (`bf`): the part of the picture chosen, cut at the picture's own resolution (the whole
   /// picture, from a build before 0.12.52), sealed on the relay under the circle's own seed as a chat's file is
   /// (Circle.bannerChannel), named here with its key. [banner] is its small stand-in, shown until it is here. The
   /// entry is as a Files space's carries a file (SpaceFile.toJson), so lib/files reads it; null for none.
   Map<String, Object?>? get bannerFile => extra['bf'] is Map ? (extra['bf'] as Map).cast<String, Object?>() : null;
 
-  /// Its picture at full size (`pf`; Matt, 2026-11-27: "uploading the pictures for banners and the circle profile
-  /// picture should use a cropping / zooming tool and upload at full resolution"): the part chosen, cut at the
+  /// Its picture at full size (`pf`): the part chosen, cut at the
   /// picture's own resolution and kept on the relay as the banner's is. [picture] is its stand-in, drawn wherever
   /// the face is no larger than the stand-in is sharp at, and until this is here.
   ///
@@ -557,9 +547,9 @@ class CircleManifest {
   /// What a full picture says of the stand-in it belongs to ([pictureFile]): a few bytes of its hash.
   static String pictureMark(String picture) => NetCrypto.hex(NetCrypto.sha256(utf8.encode(picture)).sublist(0, 6));
 
-  /// Who was put out of the circle by its owner or an admin (`rm`, ids; Matt, 2026-11-19: "add the ability to remove
-  /// members from a circle as an admin"). Every member's app leaves them out: not listed, not heard in its spaces or
-  /// calls, and their own app leaves the circle and keeps out of it. A build from before reads none, as it would any
+  /// Who was put out of the circle by its owner or an admin (`rm`, ids). Every member's app leaves them out: not
+  /// listed, not heard in its spaces or calls, and their own app leaves the circle and keeps out of it. A build from
+  /// before reads none, as it would any
   /// field it does not know. The owner is never among them.
   Set<String> get removed => {for (final x in (extra['rm'] is List ? extra['rm'] as List : const [])) if (x is String && x != ownerId) x};
 
@@ -606,8 +596,8 @@ class CircleManifest {
   int get keyEpoch => extra['ke'] is int && (extra['ke'] as int) > 0 ? extra['ke'] as int : 0;
 
   /// Who was kicked, and when (ms since the epoch, on the kicker's clock): their app leaves the circle if it joined before
-  /// then, and may come back by an invite or the link, unlike someone [removed] (banned), who is kept out (Matt,
-  /// 2026-11-20: "I can't seem to kick users or ban them from circles"). Kept in the manifest's own field 'kk'.
+  /// then, and may come back by an invite or the link, unlike someone [removed] (banned), who is kept out. Kept in
+  /// the manifest's own field 'kk'.
   Map<String, int> get kicked {
     final k = extra['kk'] is Map ? extra['kk'] as Map : const {};
     return {for (final e in k.entries) if (e.value is int && '${e.key}' != ownerId) '${e.key}': e.value as int};
@@ -670,7 +660,7 @@ class CircleManifest {
         if (everyone != null) 're': [for (final p in CirclePerm.values) if (everyone.contains(p)) p.wire],
       };
 
-  // --- plugins for the whole circle (Matt, 2026-11-19: "Some plugins should be serverside / cirlce side as well") ---
+  // --- plugins for the whole circle ---
   // Kept in a field of the manifest's own ('pl': each plugin's id, and its choices for the circle), signed with the rest,
   // so whoever may change the circle turns a plugin on for everyone in it. A build from before keeps and passes it on.
 
@@ -697,7 +687,7 @@ class CircleManifest {
     return {...extra, 'pl': sorted};
   }
 
-  // --- the roles' order (Matt, 2026-11-18: "permission hierarchy") ------------------------------------------------
+  // --- the roles' order ------------------------------------------------
   // The order is the roles list's own ('ro', the first the highest), as Discord's role list, with everyone ("@everyone")
   // always under the last. A build from before the order keeps the list as it came and adds a new role at its end
   // (the lowest), so nothing new is written for it: older builds just don't hold anyone to it.
@@ -747,7 +737,7 @@ class CircleManifest {
   /// admins' colour over it (circleNameInk, lib/ui/circles/new_circle.dart).
   String? nameHueOf(String id) => rolesOf(id).where((r) => r.hue != circleRoleNoHue && circleHues.contains(r.hue)).firstOrNull?.hue;
 
-  // --- each space's overrides (Matt, 2026-11-18: "tri toggles for permissions") --------------------------------------
+  // --- each space's overrides --------------------------------------
   // In a field of the manifest's own ('po'): for each space's seed, for each role's id (or [everyoneId]), what the space
   // gives and takes away there ([CircleOverride], `allow/deny` in letters). Signed with the rest. A build from before
   // them (0.9.2 to 0.9.18) keeps and passes the field on, but doesn't read it: there a space allows what the circle's

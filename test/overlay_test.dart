@@ -47,8 +47,7 @@ class _Phone implements SmsCalls {
   }
 }
 
-/// On the Android phone, friends by username kept in Dart beside its texts (lib/standalone/overlay.dart; Matt,
-/// 2026-11-15: "Yes, Android next").
+/// On the Android phone, friends by username kept in Dart beside its texts (lib/standalone/overlay.dart).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory root;
@@ -76,8 +75,7 @@ void main() {
     addTearDown(() => Sms.calls = before);
     expect(Sms.remote, isFalse);
     expect(Sms.paired, isFalse);
-    // Everything the phone can do is still offered: pictures, stickers, voice, deleting (Matt, 2026-11-15: "Im missing
-    // the button to send picture and videos to people").
+    // Everything the phone can do is still offered: pictures, stickers, voice, deleting.
     for (final what in ['sendPictures', 'sendSticker', 'sendVoice', 'deleteThreads', 'deleteMessage', 'editMessage', 'e2eOffer']) {
       expect(Sms.can(what), isTrue, reason: what);
     }
@@ -105,7 +103,6 @@ void main() {
     expect([for (final c in later['items'] as List) (c as Map)['id']], isNot(contains(bee.id)));
   });
 
-  // Matt, 2026-11-20: "rework the onboarding on mobile so that SMS is not required and you can 'skip this step'".
   test('with texts off, Android is asked for no conversations; friends\' chats go on; a number says why it can\'t', () async {
     Sms.textsOff = true;
     addTearDown(() => Sms.textsOff = false);

@@ -47,8 +47,8 @@ class AppIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = color ?? inkAt(context);
     final outline = icon.outline;
-    // A look that draws its icons in square pixels (`--app-icons: pixel`, Runestone; Matt, 2026-11-27: "find a
-    // pixelated icon pack to go with this theme"): the same icon from lib/art/pixel_icons.g.dart, filled on its 24
+    // A look that draws its icons in square pixels (`--app-icons: pixel`, Runestone): the same icon from
+    // lib/art/pixel_icons.g.dart, filled on its 24
     // grid with hard edges, no wash and no stroke.
     final pixel = GlacierTheme.maybeOf(context)?.raw('app-icons')?.trim() == 'pixel' ? pixelIcons[icon.name] : null;
     final painter = pixel != null

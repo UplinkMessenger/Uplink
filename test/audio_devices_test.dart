@@ -4,8 +4,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:ghost_messaging/voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice_settings.dart';
 
-/// Matt, 2026-11-23: "switching input and output devices doesn't work we have to switch them on the physical settings
-/// on the operating system for them to change, it seems to only use the default device". The microphone and the
+/// The microphone and the
 /// speaker chosen are told to WebRTC when a call starts and when changed in one, the new microphone's track takes the
 /// old one's place in every connection, a device that is not connected gives way to the system's own (and says so),
 /// and going back to the system's own is told to WebRTC too. The real devices on a Mac: integration_test/audio_devices_test.dart.

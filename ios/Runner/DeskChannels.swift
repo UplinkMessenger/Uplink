@@ -8,7 +8,7 @@ import UIKit
 import UserNotifications
 import UniformTypeIdentifiers
 
-/// The Mac's DeskChannels.swift (macos/Runner), for the iPhone (Matt, 2026-11-15: "port the app to work on iOS"): what
+/// The Mac's DeskChannels.swift (macos/Runner), for the iPhone: what
 /// the app asks of iOS itself (lib/desktop/platform.dart): the iPhone's name, the Keychain for the pairing's key, and
 /// Bonjour to find the Android phone on the local network. Everything else, the sealing and the connections, is
 /// Dart (lib/desktop/link), so it is the same code the tests run.
@@ -48,9 +48,8 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
       let args = call.arguments as? [String: Any] ?? [:]
       switch call.method {
       case "videoFrame":
-        // A frame of the video at `path` as a PNG, for its preview in a Files space (Matt, 2026-11-18: "videos having a
-        // frame from the first minute of the video"): a tenth of the way in, at least a second, never past the first
-        // minute; at most 480 across. Nil where AVFoundation can't read it.
+        // A frame of the video at `path` as a PNG, for its preview in a Files space: a tenth of the way in, at least
+        // a second, never past the first minute; at most 480 across. Nil where AVFoundation can't read it.
         guard let path = args["path"] as? String else { return result(nil) }
         DispatchQueue.global(qos: .userInitiated).async {
           let png = videoFramePNG(path)

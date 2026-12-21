@@ -5,8 +5,7 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 
-/// Where two panes meet, a handle to drag the line between them (Matt, 2026-11-17: "on desktop and unfolded mobile add
-/// a handle to resize the sidebar and the main chat page and any other split pane views like claude has"): invisible
+/// Where two panes meet, a handle to drag the line between them: invisible
 /// until the pointer is over it, then a short grip in the accent and the column-resize cursor (only the grip, not the
 /// whole line); on a touch screen the grip stays, so there is something to put a finger on. A double click or a double tap puts the
 /// width back as it was made. What it was dragged to is kept with the device's choices ([PaneWidth]).
@@ -96,9 +95,8 @@ class _SplitHandleState extends State<SplitHandle> {
           onVerticalDragEnd: !widget.vertical ? null : (_) => _end(),
           onVerticalDragCancel: !widget.vertical ? null : () => setState(() => _held = false),
           onDoubleTap: widget.onReset,
-          // Only the grip lights, never the whole length of the line (Matt, 2026-11-17: "only highlight the handle on
-          // the vertical resize handle on the side of the sidebar and other places don't show the whole horizontal
-          // line"): with a mouse it shows while the pointer is over the handle or it is held; on a touch screen it is
+          // Only the grip lights, never the whole length of the line: with a mouse it shows while the pointer is over
+          // the handle or it is held; on a touch screen it is
           // always there, so there is something to put a finger on.
           child: Center(
             child: AnimatedOpacity(

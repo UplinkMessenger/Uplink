@@ -1,6 +1,4 @@
-/// Referring a friend (Matt, 2026-12-08: "build a refferal system into the app so people can refer a friend and if that
-/// friend joins the app they get a small bit of stardust if they join and are active for 15 days they get more and if
-/// they save their phone number they get even more to prevent gaming the system").
+/// Referring a friend.
 ///
 /// The relay keeps it all (relay/lib/referrals.dart): each person with a verified number has a code; a friend enters
 /// it in their first week; the one who referred gets 50, then 200 at 15 active days, then 500 when the friend verifies
@@ -285,9 +283,8 @@ class _ReferralPageState extends State<ReferralPage> {
   }
 }
 
-/// The Friends page's card (Matt, 2026-12-08: "on the friends page show a card for your affiliate code and the invite
-/// link"): your invite code and invite link, each to copy, the way to share them, and Invite friends for the rest.
-/// Until a phone number is verified, the way to get a code.
+/// The Friends page's card: your invite code and invite link, each to copy, the way to share them, and Invite friends
+/// for the rest. Until a phone number is verified, the way to get a code.
 class InviteCodeCard extends StatefulWidget {
   const InviteCodeCard({super.key, this.standing, this.onOpenPass});
 

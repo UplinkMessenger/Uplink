@@ -1,6 +1,6 @@
-/// Falling back to a circle's relays when none of Uplink's can be reached (docs/CIRCLE_RELAYS.md, section 6; Matt,
-/// 2026-12-06: "if all the uplink relays go offline users a part of the circle can still share"). Beside the fastest
-/// relay picked by itself (lib/net/auto_relay.dart), which moves between Uplink's relays, this moves off them only when
+/// Falling back to a circle's relays when none of Uplink's can be reached (docs/CIRCLE_RELAYS.md, section 6). Beside
+/// the fastest relay picked by itself (lib/net/auto_relay.dart), which moves between Uplink's relays, this moves off
+/// them only when
 /// none answers for [CircleFallback.after], to a relay one of the person's circles has accepted, through another of that
 /// circle's relays as a hop so neither end sees the other's address, and back to Uplink's as soon as one answers.
 ///

@@ -1,5 +1,4 @@
-/// The banner that asks someone new to Uplink into the alpha testers' circle (Matt, 2026-11-29: "add a full width
-/// banner that pops up for new users inviting them to join the alpha circle").
+/// The banner that asks someone new to Uplink into the alpha testers' circle.
 ///
 /// - **Whom it is for** ([alphaInviteKey]): a phone marked as a new install at its first start
 ///   (lib/first_start.dart), or any other install that has never been told what's new (a computer's first run). An install that was here before is not new, and is never asked.

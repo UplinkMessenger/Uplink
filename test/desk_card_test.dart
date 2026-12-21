@@ -11,9 +11,8 @@ import 'support/drawn_ink.dart';
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 
-/// The computer's window as Discord's and Slack's are (Matt, 2026-12-12: "make the top titlebar on mac the same color
-/// as the navigation rail and make the top corner of the app rounded so the main body of the app feels like it flows
-/// into a card"): the title strip in the rail's tone, and the body beside the rail a card whose top corner is round.
+/// The computer's window as Discord's and Slack's are: the title strip in the rail's tone, and the body beside the
+/// rail a card whose top corner is round.
 /// Pictures in build/desk-card/.
 void main() {
   for (final (look, theme, direction) in [

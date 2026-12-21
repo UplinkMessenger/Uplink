@@ -15,9 +15,8 @@ import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show Workspa
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
 import 'support/space_call_harness.dart';
 
-/// Channels and their groups moved in an integrated Discord server and Slack workspace (lib/inbox/workspace_layout.dart;
-/// Matt, 2026-12-14: "i'd like to be able to move around channels and groups of channels inside a integrated discord and
-/// slack community"), kept in Uplink: nothing is asked of the helper.
+/// Channels and their groups moved in an integrated Discord server and Slack workspace
+/// (lib/inbox/workspace_layout.dart), kept in Uplink: nothing is asked of the helper.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;

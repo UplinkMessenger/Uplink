@@ -1,9 +1,6 @@
 part of 'name_tags.dart';
 
-// Left-hand artifacts (Matt, 2026-12-02: "Generate 40 more uniquely different high detail left hand objects dont put
-// too much effort into the actual plates yet as we will flesh that out when we pick the left hand artifacts"; before
-// that, "they dont all need to be wings some can be other fun fantasy items and space themed items ... also include
-// other game like styles like cybernetics and more"). Each is a [PlateSig] drawn in the room at the plate's left,
+// Left-hand artifacts. Each is a [PlateSig] drawn in the room at the plate's left,
 // about 1.4 plate heights wide and 1.25 high, round [_Art._o]: fantasy pieces (name_tag_art_fantasy.dart), cybernetic
 // ones (name_tag_art_cyber.dart), space (name_tag_art_space.dart) and a game's loot (name_tag_art_game.dart). They are
 // in the plate's accents, its metal ([NameplateStyle.rim]) and face, and its third shade where one is given.

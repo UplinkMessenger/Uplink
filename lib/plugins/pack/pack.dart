@@ -1,5 +1,4 @@
-/// Plugins from other developers (Matt, 2026-11-20: "I would like users to be able to develop and submit their own
-/// plugins to our plugin marketplace and I'd like to be able to verify them for the store through a review process"):
+/// Plugins from other developers:
 /// the one import the screens use for them.
 library;
 

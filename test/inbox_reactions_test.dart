@@ -13,8 +13,7 @@ import 'package:ghost_messaging/ui/reaction_stickers.dart';
 
 import 'support/list_harness.dart';
 
-/// Reacting to and replying to a Signal or Telegram message (Matt, 2026-11-17: "Id like to be able to reply to messages
-/// as well as react to telegram and signal messages if possible").
+/// Reacting to and replying to a Signal or Telegram message.
 class _Net extends InboxNetwork {
   _Net({this.any = true, this.group = false});
   final bool group;
@@ -154,7 +153,7 @@ void main() {
     expect(find.text('Replying to Jo'), findsNothing, reason: 'the bar goes once sent');
   });
 
-  // GMFB-175 (Matt, 2026-12-15: "it should follow what they use most with a + button to open the emoji picker").
+  // GMFB-175.
   testWidgets('the reactions given most come first, and the + opens the emoji picker for any other', (tester) async {
     final sheet = await loadSheet(tester);
     final net = _Net();
@@ -207,8 +206,6 @@ void main() {
     expect(find.byKey(const ValueKey('inbox-react-more')), findsNothing);
   });
 
-  // Matt, 2026-11-17: "Add support for edited messages on telegram and signal and the ability to see the original
-  // message".
   testWidgets('an edited message says Edited under it, and a press shows what it first said', (tester) async {
     final sheet = await loadSheet(tester);
     final net = _Net()
@@ -228,8 +225,6 @@ void main() {
     expect(find.text('see you at 8'), findsOneWidget, reason: 'the wording between, as Edit 1');
   });
 
-  // Matt, 2026-11-17: "Make reactions pin at randomish places slightly askue so multiple reactions look like stickers
-  // plastered on and around the message without overlapping text much".
   test('a sticker lands in the same place every time, askew, along the foot or a lower corner', () {
     final a = stickerPlace('sms:7', '❤️', 0, 1), b = stickerPlace('sms:7', '❤️', 0, 1);
     expect((a.x, a.y, a.turn, a.scale), (b.x, b.y, b.turn, b.scale), reason: 'the same message and emoji: the same place');

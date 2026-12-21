@@ -1,5 +1,4 @@
-// A Files-space file played as it comes down (lib/files/file_stream.dart; Matt, 2026-11-18: "do we need to download
-// the whole file to play? would it be possible to setup streaming and buffering of the file?", then "yes build it"):
+// A Files-space file played as it comes down (lib/files/file_stream.dart):
 // the loopback server's ranges against a relay of the test's own that keeps really sealed chunks.
 import 'dart:async';
 import 'dart:io';

@@ -1,7 +1,6 @@
-/// The Marketplace as this device knows it (Matt, 2026-11-20: "I would like users to be able to develop and submit their
-/// own plugins to our plugin marketplace and I'd like to be able to verify them for the store through a review
-/// process"): the catalog, each listed package fetched and checked before anything of it is shown, the updates waiting
-/// for the store packs on this device, the withdrawals read from Uplink's own relay, and a developer's own
+/// The Marketplace as this device knows it: the catalog, each listed package fetched and checked before anything of
+/// it is shown, the updates waiting for the store packs on this device, the withdrawals read from Uplink's own relay,
+/// and a developer's own
 /// submissions, heard of without opening their page.
 ///
 /// A listing is only ever what checked out: its package's SHA-256 is the catalog's, its approval verifies with a key

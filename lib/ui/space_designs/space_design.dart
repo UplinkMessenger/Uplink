@@ -45,10 +45,8 @@ import 'telegram.dart';
 /// it (HangoutScreen's SpaceSplit); pushed over a page that has no shell under it ([openSpaceCall]), Minimise puts it
 /// away to the call banner.
 ///
-/// It was one of seven ways a space's call could look, chosen in Settings › Developer (Matt, 2026-11-16: "give me 6
-/// alternate designs for the calling chat and video screens for spaces", and of this one "deploy this as the default
-/// version"). The others are gone (Matt, 2026-11-24: "remove the other video call layouts from the codebase we only
-/// use the default one now"): five modelled on other call apps, and the app's earlier layout for a space's call. What
+/// It was one of seven ways a space's call could look, chosen in Settings › Developer. The others are gone: five
+/// modelled on other call apps, and the app's earlier layout for a space's call. What
 /// that earlier layout drew is still what draws the calls that are not a space's (a group's, a friend's:
 /// lib/ui/voice_screen.dart) and the buttons on an open space's floor.
 
@@ -396,12 +394,12 @@ class SpaceCall {
   final List<SpaceExtra> extras;
 
   /// The space's chat is shown under the call by the page round it (SpaceSplit, a computer's pane): the call leaves
-  /// out its own Chat button and its chat panel (Matt, 2026-11-23: "the chat and compose bar at the bottom").
+  /// out its own Chat button and its chat panel.
   final bool chatBelow;
 
-  /// Under the call ([chatBelow]): whether that chat is shown now, and what puts it away and brings it back (Matt,
-  /// 2026-11-24: "add a button next to the leave button for hiding and showing the chat"). The call's own Chat button
-  /// does that there, in place of opening a panel of its own. Null: nothing to put away, and no button.
+  /// Under the call ([chatBelow]): whether that chat is shown now, and what puts it away and brings it back. The
+  /// call's own Chat button does that there, in place of opening a panel of its own. Null: nothing to put away, and
+  /// no button.
   final bool chatShown;
   final VoidCallback? onChatBelow;
 
@@ -600,8 +598,7 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
   /// Closes the page this call is drawn on, once: only while its own route is the one on top. Voice tells its
   /// listeners again and again as a call ends (the room let go, the relay saying who is left), and those came while
   /// this page was still sliding away; a Navigator's maybePop then reached the page under it, the shell, whose own
-  /// back put away the circle's space and then the circle itself (Matt, 2026-11-17: "leaving a space call takes us
-  /// out of the circle completely it should take us back to the circle not the whole main screen").
+  /// back put away the circle's space and then the circle itself.
   void _close() {
     final route = ModalRoute.of(context);
     if (route == null || !route.isCurrent) return;
@@ -687,7 +684,7 @@ bool openSpaceCall(BuildContext context) {
   if (s == null || !s.channel.hangout || OpenSpaces.isCall(s)) return false;
   // On a narrow phone the call's page is the page itself (inlineSpaceCall), so there is nothing to push over it; in a
   // wide window it is the top of the space's own page in the pane, its chat under it, the list beside it left as it
-  // is (SpaceSplit; Matt, 2026-11-23: "leaving the sidebar unchanged so you can still quickly navigate the circle").
+  // is (SpaceSplit).
   if (AppShell.maybeOf(context) != null) return false;
   Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
     settings: const RouteSettings(name: 'space-call'),
@@ -703,9 +700,8 @@ bool openSpaceCall(BuildContext context) {
 }
 
 /// A space's call drawn as the call page itself, where the window is narrow (a phone, a folded Fold): wherever the
-/// call page is reached from (joining, the call banner, the Spaces tab) it is this (Matt, 2026-11-16: "I don't see the
-/// new telegram like UI as the default in ghost calls ... i only see it when I open the phone to fullscreen not when
-/// it's closed and skinny"). Null where something else draws the call: a call that is not a space's, an open space's
+/// call page is reached from (joining, the call banner, the Spaces tab) it is this. Null where something else draws
+/// the call: a call that is not a space's, an open space's
 /// floor, and beside a list, where the space's own page holds it over its chat.
 Widget? inlineSpaceCall(BuildContext context, VoiceSession? s) {
   if (s == null || !s.channel.hangout || OpenSpaces.isCall(s) || AppShell.wideOf(context)) return null;
@@ -771,8 +767,7 @@ class CallBanners extends StatefulWidget {
 class _CallBannersState extends State<CallBanners> {
   /// Whether any of the lines draws anything. A plugin's line is listed while the plugin is on (the soundboard's, the
   /// voice changer's) and is empty until it has something to say, as the recording's is once it has stopped: with
-  /// nothing drawn, neither the grip nor the folded chip shows (Matt, 2026-11-22: "the recording pill gets stuck on
-  /// the screen even when not recording").
+  /// nothing drawn, neither the grip nor the folded chip shows.
   bool _drawn = false;
 
   /// The lines' height after a layout. [_drawn] follows it a frame later: this is called during layout, where

@@ -7,8 +7,7 @@ import 'package:ghost_messaging/desktop/main.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:integration_test/integration_test.dart';
 
-/// How many frames a second the Mac app draws while its loading arc turns (Matt, 2026-11-13: "the desktop app also
-/// seems laggy the loading indicator is at a few fps instead of smooth"). The real app, with no phone: the wizard
+/// How many frames a second the Mac app draws while its loading arc turns. The real app, with no phone: the wizard
 /// is taken to the code it shows, where the arc turns for as long as the phone is waited for, and the frames of
 /// five seconds are counted. `DESK_POLICY=test` draws as a test does by default, only when it asks for a frame, and
 /// asks every 150 ms: what the app looked like while desk_live_test.dart first drove it. `test16` asks every 16

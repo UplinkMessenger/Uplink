@@ -7,7 +7,7 @@ import 'package:ghost_messaging/voice/channels.dart' show AppHangoutStore;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/space_history.dart';
 
-// Matt, 2026-12-05: "cache messages for up to 30 days on the relay so circles and spaces don't loose messages". The relay
+// The relay
 // keeps a month of a space, and a device holds it too: in a file a space (lib/voice/space_history.dart), where it held its
 // newest 300 in the app's choices, all written again on every message.
 void main() {

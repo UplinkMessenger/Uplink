@@ -10,10 +10,9 @@ import 'package:ghost_messaging/ui/translated_card.dart';
 
 import '../support/list_harness.dart';
 
-/// The Translate plugin (lib/plugins/translate.dart; Matt, 2026-11-17: "add a translate plugin which can automatically
-/// translate texts when detected from another language and show the original text dimmed in a card with the translated
-/// text for the actual message bubble"): which texts are worth asking about, what the card and the bubble say for each
-/// thing the phone can answer, that the person's own are never asked about, that an answer is kept while the words
+/// The Translate plugin (lib/plugins/translate.dart): which texts are worth asking about, what the card and the
+/// bubble say for each thing the phone can answer, that the person's own are never asked about, that an answer is
+/// kept while the words
 /// and the choices stand, and the card drawn over a bubble. The phone's engine is a fake here.
 
 /// The phone's translation, made up: [answers] by the words, and every text it was asked about.

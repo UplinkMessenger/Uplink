@@ -43,9 +43,8 @@ Uint8List _soundTrak() => _box('trak', [
       ]),
     ]);
 
-/// The player's controls over whichever engine plays the video (lib/ui/video_screen.dart, lib/ui/video_engine.dart;
-/// Matt, 2026-11-18: "add support for playing mkv video files and mp4's within the app in a player themed by glacier
-/// UI"): play and pause, going back and on, the scrubber, the computer's keys, the volume, full screen, a file that
+/// The player's controls over whichever engine plays the video (lib/ui/video_screen.dart, lib/ui/video_engine.dart):
+/// play and pause, going back and on, the scrubber, the computer's keys, the volume, full screen, a file that
 /// can't be played; and an .mkv opened from a Files space on a computer playing in the app, not elsewhere.
 void main() {
   late FakeVideoEngine engine;
@@ -226,7 +225,6 @@ void main() {
     await close(tester);
   });
 
-  // Matt, 2026-11-21: "add the ability to full screen videos played from files".
   testWidgets('a phone has full screen too: the bars hidden, turned the way the picture is, and back leaves it first', (tester) async {
     final said = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -281,7 +279,7 @@ void main() {
     await close(tester);
   });
 
-  // Matt, 2026-11-18: an .mkv on a computer used to go to another app (Files) or a window of AVFoundation's, which
+  // An .mkv on a computer used to go to another app (Files) or a window of AVFoundation's, which
   // could not read it (a chat's video). Now both are the app's own player.
   testWidgets('an .mkv from a Files space opens in the app\'s own player', (tester) async {
     final dir = Directory.systemTemp.createTempSync('ghost-video-mkv');
@@ -308,8 +306,7 @@ void main() {
     await store.clear();
   });
 
-  // Matt, 2026-11-23: "i want to see the mixer when viewing sounds recordings but it just loads the media player
-  // view". A call's recording in a Files space (where a circle's are saved) or a space's chat opened as any MP4.
+  // A call's recording in a Files space (where a circle's are saved) or a space's chat opened as any MP4.
   group('a call\'s recording from a Files space', () {
     late Directory dir;
     late FilesStore store;

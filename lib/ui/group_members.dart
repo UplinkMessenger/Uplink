@@ -1,5 +1,5 @@
-/// Who is in a network's group chat (Telegram's), from the Members button in its header (Matt, 2026-12-09: "add the
-/// ability to view a members list on telegram group chats"). It is the circles' members drawer
+/// Who is in a network's group chat (Telegram's), from the Members button in its header. It is the circles' members
+/// drawer
 /// (lib/ui/circles/members_drawer.dart `showMembersDrawer`), raised from the foot: the group's people as the network
 /// gives them ([InboxNetwork.groupDetails]), the owner first, then the admins, then everyone else, each with their face,
 /// their name and their number where the network shares it. Where the network lists only some (a Telegram

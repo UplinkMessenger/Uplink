@@ -138,8 +138,7 @@ abstract class VoiceMedia {
   Future<void> setVideo(bool on);
 
   /// How loud [id] is played on this device, 0 to 2 (1 as they send it), and whether they are silenced for this
-  /// device alone (Matt, 2026-11-15: "press and hold on a user to habe options like muting changing volume levels for
-  /// that user").
+  /// device alone.
   void setPeerVolume(String id, double volume);
   void setPeerMuted(String id, bool muted);
   VoicePeer peer(String id, {required void Function(Map<String, dynamic> candidate) onCandidate});

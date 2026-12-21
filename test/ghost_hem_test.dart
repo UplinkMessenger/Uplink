@@ -5,8 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/common.dart';
 
-/// The New messages wave is measured from the tag (Matt, 2026-11-19: "the squiggle always ends in the middle of the
-/// "new" tag i suggest starting the squiggle from that end so it's always lined up"): whatever its width, it meets
+/// The New messages wave is measured from the tag: whatever its width, it meets
 /// its right end on the middle line, and nowhere else at that end.
 void main() {
   const red = Color(0xFFDD3A30);

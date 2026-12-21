@@ -17,7 +17,7 @@ import 'received_file.dart';
 /// once it is up.
 typedef PickedFile = ({String path, bool owned});
 
-/// What a Files space asks of the device itself (Matt, 2026-11-17: "add full functionality for filesharing in a space"):
+/// What a Files space asks of the device itself:
 /// choosing files, saving one where the person says, sharing one to another app, opening one, files dropped on the
 /// window, and files shared in from other apps.
 ///

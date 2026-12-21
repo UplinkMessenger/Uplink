@@ -9,8 +9,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Spaces' groups (lib/voice/space_groups.dart, lib/ui/space_groups_ui.dart). Matt, 2026-11-16: "add grouping options
-/// to spaces so we can group all of a servers spaces under one group". Discord servers linked by Uplink's bot were
+/// Spaces' groups (lib/voice/space_groups.dart, lib/ui/space_groups_ui.dart). Discord servers linked by Uplink's bot were
 /// taken out on 2026-12-10, in favour of the Discord plugin's workspaces in the rail.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

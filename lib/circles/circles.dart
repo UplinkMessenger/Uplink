@@ -453,8 +453,7 @@ class Circles extends ChangeNotifier {
   /// How many messages from others in [c]'s spaces came after this device last read each.
   int unread(Circle c) => c.channels.fold(0, (n, s) => n + Voice.instance.unreadIn(s));
 
-  /// Every space of [c] is read to its newest message (Matt, 2026-11-23: "add a \"mark as read\" to the context menu for
-  /// circles").
+  /// Every space of [c] is read to its newest message.
   void markRead(Circle c) {
     for (final s in c.channels) {
       Voice.instance.markRead(s);
@@ -512,8 +511,7 @@ class Circles extends ChangeNotifier {
   }
 
   /// Everyone this device has seen in each circle, by circle seed, then id, with the name they gave: who was here, wrote
-  /// in a space or added a file, kept so they are still among its members once they have gone (Matt, 2026-11-18: "I
-  /// still don't see memebers i added in the members list on mobile even though they are posting files").
+  /// in a space or added a file, kept so they are still among its members once they have gone.
   final Map<String, Map<String, String>> _seen = {};
 
   /// Who has been seen in [c], by id, with their name ('' where none was given).
@@ -710,7 +708,7 @@ class Circles extends ChangeNotifier {
   }
 
   /// Sets [seed]'s slow mode in [c] to [seconds] (one of [slowModeChoices]; 0 turns it off): each person may write
-  /// there once in that many seconds, save those who manage spaces (Matt, 2026-11-19: "add ... slow mode").
+  /// there once in that many seconds, save those who manage spaces.
   Future<bool> setSlowMode(Circle c, String seed, int seconds) {
     final space = c.space(seed);
     if (space == null || !slowModeChoices.contains(seconds)) return Future.value(false);
@@ -729,7 +727,7 @@ class Circles extends ChangeNotifier {
     return seconds == 0 || allows(space, CirclePerm.spaces) ? 0 : seconds;
   }
 
-  // --- the automod (lib/automod/; Matt, 2026-12-11: "building in an Automod into our circles") ----------------------
+  // --- the automod (lib/automod/)
 
   /// [c]'s automod rules, for every one of its spaces: as its signed list says (`am`), else the default's (on, at
   /// standard). A build from before keeps the key as it came.
@@ -758,7 +756,7 @@ class Circles extends ChangeNotifier {
     return id == m.ownerId || m.permsOf(id).contains(CirclePerm.circle);
   }
 
-  // --- welcome, read-only and system spaces (Matt, 2026-11-20; lib/circles/welcome.dart) -----------------------------
+  // --- welcome, read-only and system spaces (lib/circles/welcome.dart)
 
   /// Makes [seed] read-only in [c] ([on]), or open to everyone again: only the owner and admins write there. The system
   /// space stops being one when it is opened again.
@@ -893,9 +891,8 @@ class Circles extends ChangeNotifier {
   }
 
   /// The terms [space]'s posts are billed on, for [id], and the circle; null where [id]'s posts there cost nothing: a
-  /// circle that bills no posts, a blend, a read-only (announcement) space, where replies aren't billed either (Matt,
-  /// 2026-12-09: "for announcement based channels don't bill people for replies"), and its owner, admins and whoever
-  /// it lets in free.
+  /// circle that bills no posts, a blend, a read-only (announcement) space, where replies aren't billed either, and
+  /// its owner, admins and whoever it lets in free.
   CirclePay? billsIn(VoiceChannel space, String id) {
     final c = circleOf(space);
     final s = c?.space(space.seed);
@@ -1084,7 +1081,7 @@ class Circles extends ChangeNotifier {
     return ok;
   }
 
-  // --- roles (Matt, 2026-11-18: "Build custom roles") -----------------------------------------------------------------
+  // --- roles -----------------------------------------------------------------
   // A role that can change the circle, its spaces or its roles gives its holder the owner's admin grant too: every
   // version of the app checks a manifest by who signed it, so whoever may change the circle must be able to sign. Only
   // the owner can give that grant, so only the owner gives such a role; the finer permissions are this version's.
@@ -1160,7 +1157,7 @@ class Circles extends ChangeNotifier {
     return _publishRoles(have, [member], (m) => m.next(extra: m.withRoles(assignments: {...m.roleAssignments, member: [for (final r in giving) r.id]})));
   }
 
-  /// Puts [c]'s roles in the [order] given (their ids, highest first; Matt, 2026-11-18: "permission hierarchy"). Only
+  /// Puts [c]'s roles in the [order] given (their ids, highest first). Only
   /// the roles under this install's own highest may move, and only among themselves (CircleManifest.mayOrder).
   Future<bool> orderRoles(Circle c, List<String> order) {
     final have = bySeed(c.seed) ?? c;
@@ -1804,8 +1801,8 @@ class Circles extends ChangeNotifier {
   }
 
   /// [seed]'s invite answered elsewhere: the circle joined or left on the paired phone or computer (answerDesk,
-  /// fromPhone), so this device shows no card or banner for a circle it already holds or has left (Matt, 2026-11-17:
-  /// "Finish the missing pieces that went unfinished"). Before, only Join here cleared it, and the other device kept the
+  /// fromPhone), so this device shows no card or banner for a circle it already holds or has left. Before, only Join
+  /// here cleared it, and the other device kept the
   /// card, and the Circles tab's count, until its next launch.
   void _answered(String seed) {
     if (invites.any((i) => i.seed == seed)) _setInvites([for (final i in invites) if (i.seed != seed) i]);
@@ -1891,7 +1888,7 @@ class Circles extends ChangeNotifier {
   /// The name of the circle this device was last put out of, for the screens to say so; null after.
   final ValueNotifier<String?> removedFrom = ValueNotifier(null);
 
-  /// Puts [id] out of [c] (Matt, 2026-11-19: "add the ability to remove members from a circle as an admin"), or lets
+  /// Puts [id] out of [c], or lets
   /// them back ([back]): the owner or an admin, as [CircleManifest.mayRemove] says. An admin put out stops being one.
   Future<bool> removeMember(Circle c, String id, {bool back = false}) async {
     final s = signer;
@@ -2033,8 +2030,7 @@ class Circles extends ChangeNotifier {
   void askKeyAgain(Circle c) => _rooms[c.seed]?.askKeyNow();
 
   /// Whether [id] is out of [c] for its members list: banned, or kicked and not come back since, by a join heard after
-  /// the kick or by being in its room now (Matt, 2026-12-10: "I can't kick members out of the alpha tester circle they
-  /// say removed but are never removed"). A kick had left them listed, since everyone once seen stays, and someone who
+  /// the kick or by being in its room now. A kick had left them listed, since everyone once seen stays, and someone who
   /// isn't running to leave (the relay check's users) never went.
   bool isOut(Circle c, String id) {
     final m = (bySeed(c.seed) ?? c).manifest;
@@ -2265,7 +2261,7 @@ class Circles extends ChangeNotifier {
   }
 
   /// The circles another device of this account is in and this one is not, taken in from the account's kept copy
-  /// (lib/account/account.dart takeIn; Matt, 2026-11-25: "all my devices have different sidebars"). A device learned
+  /// (lib/account/account.dart takeIn). A device learned
   /// the account's circles once, as it signed in, so one joined on another device afterwards never came here. Held as
   /// a circle the phone told a computer of is ([answerDesk]): nothing is said in it of anyone joining. One left on this
   /// device stays left, and one held here takes the newer of the two pages. How many were taken in.
@@ -2365,7 +2361,7 @@ class Circles extends ChangeNotifier {
   /// old news, taken in quietly.
   static const joinNews = Duration(days: 3);
 
-  /// Someone new in one of this device's circles (Matt, 2026-11-19: "add join notifications for memebers in circles"):
+  /// Someone new in one of this device's circles:
   /// the notification on a phone, a toast in the app (lib/main.dart, lib/ui/shell.dart).
   final StreamController<CircleJoin> _joined = StreamController.broadcast();
   Stream<CircleJoin> get joined => _joined.stream;

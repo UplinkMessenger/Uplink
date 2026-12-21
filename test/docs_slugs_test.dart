@@ -3,10 +3,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The app's links into gogho.st/docs (lib/ui/common.dart's openDocs and docsButton) go to pages the docs have
-/// (apps/website/docs/pages.mjs; Matt, 2026-11-19: "Spend time creating a /docs/ page on ghost messaging"). The Marketplace's are
-/// part of the app's contract with the docs (Matt, 2026-11-20: "Please include documents on how users can develop
-/// plugins"): Marketplace › How to build a plugin, Settings › Developer's Plugins in development, the submission form's
-/// guidelines row, and the Marketplace's own help.
+/// (apps/website/docs/pages.mjs). The Marketplace's are
+/// part of the app's contract with the docs: Marketplace › How to build a plugin, Settings › Developer's Plugins in
+/// development, the submission form's guidelines row, and the Marketplace's own help.
 void main() {
   final pages = File('apps/website/docs/pages.mjs').readAsStringSync();
   final slugs = {for (final m in RegExp(r"slug: '([a-z0-9-]+)'").allMatches(pages)) m.group(1)!};

@@ -1,6 +1,5 @@
 /// WireGuard in the Rust core (native/p2p, src/vpn.rs), through `dart:ffi`: the VPN for Uplink's own connections
-/// alone (Matt, 2026-12-08: "is it possible to have the VPN only tunnel traffic in the app so that we don't use up
-/// bandwith super fast?"). No tunnel of the system's, no prompt and no administrator: the core speaks WireGuard to the
+/// alone. No tunnel of the system's, no prompt and no administrator: the core speaks WireGuard to the
 /// node over UDP itself, with its own TCP/IP inside, and offers a SOCKS5 proxy on loopback that only this app may use
 /// (the username it is started with). lib/net/tunnel/tunnel.dart sends every connection the app makes through it
 /// while it is up, as it does Tor's.

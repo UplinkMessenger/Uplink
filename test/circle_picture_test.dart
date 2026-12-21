@@ -19,10 +19,8 @@ import 'package:image/image.dart' as img;
 
 import 'support/list_harness.dart';
 
-/// A circle's picture and banner (lib/ui/circles/circle_picture.dart; Matt, 2026-11-27: "uploading the banner from my
-/// desktop to AlphaTesters circle says 'cannot use image'", then "uploading the pictures for banners and the circle
-/// profile picture should use a cropping / zooming tool and upload at full resolution, right now they're super low
-/// resolution"): positioned under a window, kept as a stand-in sharp enough to draw and as the part chosen cut at
+/// A circle's picture and banner (lib/ui/circles/circle_picture.dart): positioned under a window, kept as a stand-in
+/// sharp enough to draw and as the part chosen cut at
 /// the picture's own resolution, sent from a copy of the app's own, and said plainly where one can't be used.
 /// Every picture here is made in the test.
 
@@ -143,7 +141,7 @@ void main() {
     });
 
     test('a round logo with clear corners is as sharp as a photo: 256 across, where its PNG fitted at 128 or 72', () async {
-      // Matt, 2026-11-29: "the space logos are uploading at a low resolution". A face is round wherever it is drawn,
+      // A face is round wherever it is drawn,
       // so what is clear outside the round is never seen, and is no reason to keep the picture as a PNG.
       final face = (await circlePictureOf(badge(1024)))!;
       expect(isJpeg(base64.decode(face)), isTrue, reason: 'its corners are not seen: a photo, as far as a face goes');

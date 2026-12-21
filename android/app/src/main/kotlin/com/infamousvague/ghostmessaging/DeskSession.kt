@@ -306,8 +306,7 @@ interface DeskPhone {
     fun sent(key: String): Long?
     fun remember(key: String, thread: Long)
 
-    // What a computer may also do since the phone's screens became the computer's (Matt, 2026-11-14: "the desktop
-    // app should get all featues its missing from mobile"): what those screens do on the phone.
+    // What a computer may also do since the phone's screens became the computer's: what those screens do on the phone.
     fun deleteMessage(kind: String, id: Long)
     fun voice(what: Map<String, Any?>): Any?
     fun rcs(what: Map<String, Any?>): Any?

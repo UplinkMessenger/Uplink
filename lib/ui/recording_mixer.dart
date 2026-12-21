@@ -1,5 +1,4 @@
-/// The recording's meters and its mixer (Matt, 2026-11-20: "complete the rework of the recording plugin to show audio
-/// tracks being recorded in real time with meters and whatnot as well as voice level changing and more").
+/// The recording's meters and its mixer.
 ///
 /// - [LevelMeter] is a meter as a mixing desk has one: the average loudness as a solid bar and the peaks as a lighter
 ///   one over it, on a decibel scale; it rises at once and falls back slowly, the loudest peak of the last second and

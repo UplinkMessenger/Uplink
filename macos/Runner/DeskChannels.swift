@@ -45,9 +45,8 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
         }
         result(nil)
       case "videoFrame":
-        // A frame of the video at `path` as a PNG, for its preview in a Files space (Matt, 2026-11-18: "videos having a
-        // frame from the first minute of the video"): a tenth of the way in, at least a second, never past the first
-        // minute; at most 480 across. Nil where AVFoundation can't read it.
+        // A frame of the video at `path` as a PNG, for its preview in a Files space: a tenth of the way in, at least
+        // a second, never past the first minute; at most 480 across. Nil where AVFoundation can't read it.
         guard let path = args["path"] as? String else { return result(nil) }
         DispatchQueue.global(qos: .userInitiated).async {
           let png = videoFramePNG(path)
@@ -168,9 +167,9 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
 
   // MARK: Choosing pictures
 
-  /// A picture on the clipboard, for pasting into the message field (Matt, 2026-11-16: "add the ability to paste
-  /// images into the chatbar on desktop"): the path of an image file copied in the Finder, or a copied picture (a
-  /// screenshot, an image copied from a page) written as a PNG to this run's folder. Nil where there is none, and
+  /// A picture on the clipboard, for pasting into the message field: the path of an image file copied in the Finder,
+  /// or a copied picture (a screenshot, an image copied from a page) written as a PNG to this run's folder. Nil where
+  /// there is none, and
   /// the field pastes words as it always has.
   static func pasteImage() -> String? {
     let board = NSPasteboard.general
@@ -400,8 +399,7 @@ func videoFramePNG(_ path: String) -> Data? {
   return NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
 }
 
-/// The Mac's own notifications for the app (lib/desktop/notices.dart; Matt, 2026-12-07: "I don't see stuff like "new
-/// message from tintin" with a message preview or anything I'd like to have better notifications in the app"). The Mac
+/// The Mac's own notifications for the app (lib/desktop/notices.dart). The Mac
 /// app told of a new message with its sound and the number on its dock icon alone: nothing said who wrote or what,
 /// and with the window out of sight nothing was seen at all.
 ///

@@ -1,6 +1,4 @@
-/// Signing up from an account someone already has (Matt, 2026-11-19: "add a sign up with discord sign up with telegram
-/// or signal option where it pre populates your connection, loads your picture and username and status as well as
-/// other details during signup so users don't need to fill everything in manually").
+/// Signing up from an account someone already has.
 ///
 /// - **Discord**: signed in in the browser through the relay server (relay/lib/handles.dart, OAuth), which links the
 ///   account as Settings › Me does and hands back what Discord said of it: its username, name and picture.

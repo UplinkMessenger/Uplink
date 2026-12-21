@@ -76,8 +76,7 @@ void main() {
       expect(hold.settle(), isFalse, reason: 'nothing held, nothing to draw again');
     });
 
-    // Matt, 2026-12-07: "new messages from users in uplink are not getting sorted above old messages from other
-    // platforms". The conversation open beside the list takes a message and is read as it comes, so it was not brought
+    // The conversation open beside the list takes a message and is read as it comes, so it was not brought
     // up: a row held from an hour before stood over it for as long as the pointer stayed on the list.
     test('while a row is held, one that takes a message without being brought up goes above it', () {
       final hold = ListHold();
@@ -98,7 +97,7 @@ void main() {
       expect(ids(arranged(e, held: hold.follow(e, after(const Duration(seconds: 7))))), [2, 1, 3, 'a']);
     });
 
-    // Matt, 2026-12-02: "on some devices read messages that were sent days ago remain on the top". Every row that
+    // Every row that
     // went from unread to read was held, whoever read it, for as long as the app was in front.
     test('read on another device with this list in front, it goes straight to its place', () {
       final hold = ListHold();

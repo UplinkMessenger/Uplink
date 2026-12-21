@@ -8,7 +8,7 @@ import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/pushes.dart';
 import 'package:ghost_relay/relay.dart';
 
-/// An iPhone's push token reaches the relay server (Matt, 2026-11-16: "Yes, wake-ups"; lib/standalone/wake.dart):
+/// An iPhone's push token reaches the relay server (lib/standalone/wake.dart):
 /// said on the hub route when it comes, again on every sign-in, and forgotten when the app says so.
 Future<void> _until(bool Function() ok) async {
   for (var i = 0; i < 100 && !ok(); i++) {

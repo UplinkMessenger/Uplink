@@ -108,8 +108,8 @@ import 'stardust/stardust_v2.dart';
 import 'stardust/pay_to_dm.dart';
 import 'vpn/vpn.dart' show Vpn;
 
-/// What goes wrong on the screens' side goes in the app's own log (Settings › Developer; Matt, 2026-11-13: "a
-/// developer setting with copying errors and reporting"): what it was and where, never what a message said.
+/// What goes wrong on the screens' side goes in the app's own log (Settings › Developer): what it was and where,
+/// never what a message said.
 void _logErrors() {
   String where(StackTrace? stack) {
     final all = (stack?.toString() ?? '').split('\n').where((l) => l.trim().isNotEmpty).toList();
@@ -168,15 +168,14 @@ Future<void> main() async {
     });
   }
   // An iPhone has no texts for an app to read (Apple allows it only in the EU, to the default messaging app), so it is
-  // Uplink of its own: friends by username, groups and calls over the internet (lib/standalone; Matt,
-  // 2026-11-15: "roll a version of the app that works without sms"). One already paired with an Android phone as a
-  // computer is (lib/desktop) stays that phone's companion.
+  // Uplink of its own: friends by username, groups and calls over the internet (lib/standalone). One already paired
+  // with an Android phone as a computer is (lib/desktop) stays that phone's companion.
   // Never in the App Store build (lib/store_build.dart), which is Uplink of its own and pairs with no phone: App Review
   // turns down an app that needs another phone platform (2.3.10), and couldn't try it.
   if (PlatformInfo.isIOS && !StoreBuild.on && File('${DeskStore.defaultDir().path}/pairing.json').existsSync()) return desktopMain();
-  // The loading splash (lib/ui/launch_gate.dart; Matt, 2026-11-27: "on the phone add a loading splash screen using
-  // the same logo"): the logo turning, up as the first frame and before anything below is read; the app goes under
-  // it at the end of this, and the splash comes off as soon as the app has drawn under it.
+  // The loading splash (lib/ui/launch_gate.dart): the logo turning, up as the first frame and before anything below
+  // is read; the app goes under it at the end of this, and the splash comes off as soon as the app has drawn under
+  // it.
   final launch = LaunchGate.show();
   CallRecorder.reconcileWork();
   if (PlatformInfo.isIOS) {
@@ -193,7 +192,7 @@ Future<void> main() async {
     }
   } else {
     // The phone's friends by username are kept in Dart, beside its texts (lib/standalone/overlay.dart): an iPhone
-    // writes to them by username (Matt, 2026-11-15: "Yes, Android next").
+    // writes to them by username.
     await overlaySetup();
   }
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -245,8 +244,7 @@ Future<void> main() async {
   _logErrors();
   _watchFrames();
   Sms.instance.prefsChanged.stream.listen((_) => state.reload());
-  // Plugins from the Marketplace and in development (lib/plugins/pack; Matt, 2026-11-20: "I would like users to be able
-  // to develop and submit their own plugins to our plugin marketplace"): read from this phone's folder and each checked
+  // Plugins from the Marketplace and in development (lib/plugins/pack): read from this phone's folder and each checked
   // again before any screen or the API asks the registry. At most three seconds; a slower disk finishes after.
   await InstalledPlugins.instance.load(state, appVersion: appVersion);
   // Someone opened the app while it was still reading, started with no screen: an ordinary start from here.
@@ -261,8 +259,7 @@ Future<void> main() async {
   // 0.12.3: "If we dont have a specific kind of message enabled like political messages we shouldn't get notified via
   // sms for those messages"): written now, and again as the choices it comes from change.
   NotifyHush.start(state);
-  // The app's API (lib/api), each way in started where Settings › API has it on (Matt, 2026-11-17: "build an entire API
-  // that we can use to interact with every aspect of the app").
+  // The app's API (lib/api), each way in started where Settings › API has it on.
   Api.instance.registerAll(appMethods(state));
   unawaited(ApiServer.instance.apply(state));
   unawaited(ApiRemote.instance.apply(state));
@@ -485,8 +482,8 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     Net.instance.resume(_left == null ? Duration.zero : DateTime.now().difference(_left!));
     _left = null;
     _check();
-    // A sign-in the browser extension synced while the app was away (Matt, 2026-11-21: "i hit sync but im not signed
-    // into discord on my phone"): read on the relay's hello alone, a connection that stayed up never saw it.
+    // A sign-in the browser extension synced while the app was away: read on the relay's hello alone, a connection
+    // that stayed up never saw it.
     unawaited(CurlSync.instance.pull());
     // The wallpaper may have changed while the app was away: what is drawn from its palette is drawn again.
     PhonePalette.load().then((changed) {
@@ -505,12 +502,10 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     // see nothing, since a contact can't be told from a stranger (lib/plugins/pack/format.dart packSees).
     SmsFacts.heardStatus(s);
     if (!mounted) return;
-    // Texts may be passed by (Matt, 2026-11-20: "rework the onboarding on mobile so that SMS is not required and you
-    // can 'skip this step'"): the app opens without them, and asks Android for none (Sms.textsOff).
+    // Texts may be passed by: the app opens without them, and asks Android for none (Sms.textsOff).
     final app = AppState.of(context);
-    // The page that asked to be the phone's texting app is no longer shown as the app starts (Matt, 2026-11-29: "i
-    // don't want to show the text messaging section in the onboarding"), and there is no walkthrough since 2026-12-12
-    // (Matt: "ship it with no walkthrough we don't need a walkthrough at all"): a phone that can't send texts has
+    // The page that asked to be the phone's texting app is no longer shown as the app starts, and there is no
+    // walkthrough since 2026-12-12: a phone that can't send texts has
     // passed them by, and goes on to its username (lib/first_start.dart).
     final allowed = appOpens(app, usable: s.usable);
     Sms.textsOff = !s.usable;
@@ -574,7 +569,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
         on: () => app.flag('notif_mentions'),
       );
       // Someone new in one of this phone's circles, notified while Uplink is in the background (in front, the list says
-      // it: lib/ui/shell.dart). Matt, 2026-11-19: "add join notifications for memebers in circles".
+      // it: lib/ui/shell.dart).
       _circleJoins ??= Circles.instance.joined.listen((j) {
         if (!app.flag('notif_joins') || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) return;
         final firstChat = j.circle.channels.where((c) => c.kind != SpaceKind.files).firstOrNull;
@@ -689,8 +684,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       }
     } else if (req.circle != null) {
       // A circle's invite link opened from outside the app: the circle where it is held, else its invite to answer.
-      // A link cut short or bent says so, rather than opening a new message with the link in it (Matt, 2026-11-17:
-      // "Finish the missing pieces that went unfinished").
+      // A link cut short or bent says so, rather than opening a new message with the link in it.
       if (!openCircleLink(shell, req.circle!) && shell.mounted) toast(shell.context, 'That circle link isn\'t complete. Ask for it again.');
     } else if (req.add != null) {
       // Someone's add-me link (GMFB-34): asked first, then the friend request (lib/friends/add_link.dart).
@@ -740,8 +734,8 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     // default for texts.
     if (Sms.standalone && Account.instance.ended) return const RestartScreen();
     if (Sms.standalone && Me.instance.username == null) return StandaloneWelcome(onDone: () => setState(() {}));
-    // A new Android install (lib/first_start.dart startedFresh): the username next (Matt, 2026-11-20: "Yes, replace
-    // it"). Once _check has run, since the relay server is dialled only once the app has started.
+    // A new Android install (lib/first_start.dart startedFresh): the username next. Once _check has run, since the
+    // relay server is dialled only once the app has started.
     final app = AppState.of(context);
     if (usernameDue(app, named: Me.instance.username != null)) {
       return StandaloneWelcome(onDone: () {

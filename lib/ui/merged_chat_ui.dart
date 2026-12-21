@@ -18,10 +18,9 @@ import 'me.dart' show NetworkMark;
 import 'notes_screen.dart' show conversationPage;
 import 'shell.dart';
 
-/// The screens of one person's chats put together (lib/inbox/merged_chats.dart; Matt, 2026-12-09: "mark all of those as
-/// the same person, so they show as one DM in the chat list. That DM gets a dropdown (by the composer or in the header)
-/// for choosing which platform the next message goes out on"): linking a chat to another from either's menu, the
-/// dropdown over the composer, the mark of where each message came, and the merged chat's own menu.
+/// The screens of one person's chats put together (lib/inbox/merged_chats.dart): linking a chat to another from
+/// either's menu, the dropdown over the composer, the mark of where each message came, and the merged chat's own
+/// menu.
 
 /// Inline service badge. Keep the glyph opaque against the translucent disc.
 Widget viaMark(BuildContext context, String via, {double size = 18, double gap = 4, String? label}) {

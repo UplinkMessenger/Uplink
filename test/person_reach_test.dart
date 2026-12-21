@@ -5,8 +5,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/ui/blocking.dart';
 import 'package:ghost_messaging/ui/person_reach.dart';
 
-/// A new chat with someone from the menu on their name (Matt, 2026-11-18: "add a way to start a new chat with a contact
-/// from the contact menu right now it just says "block contact""): the other ways they can be reached.
+/// A new chat with someone from the menu on their name: the other ways they can be reached.
 class _Net extends InboxNetwork {
   _Net(this.id, this.name, this.people);
   @override

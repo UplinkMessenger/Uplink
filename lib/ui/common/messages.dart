@@ -6,8 +6,7 @@ import 'package:glacier/glacier.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 
-/// Where the messages not yet read begin, in a group chat (Matt, 2026-11-16: "Add a "new messages" divider like
-/// discord has for all group chats across telegram signal and RCS"): a thin red line across, and a small red "New"
+/// Where the messages not yet read begin, in a group chat: a thin red line across, and a small red "New"
 /// at its end. It marks where they began as the chat was opened, and stays there while it is open.
 class NewMessagesDivider extends StatelessWidget {
   const NewMessagesDivider({super.key});
@@ -21,11 +20,9 @@ class NewMessagesDivider extends StatelessWidget {
       label: 'New messages',
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: t.space(2)),
-        // Wavy like a ghost's hem, running on behind the tag (Matt, 2026-11-18: "Make the new chat marker wavy like a
-        // ghost"; "make the new message more wavy and make the wave dissaper behind the tag that says new"). The wave is
+        // Wavy like a ghost's hem, running on behind the tag. The wave is
         // measured from the tag, not from the far edge: it comes to the line's middle exactly at the tag's edge and
-        // runs level under it, whatever the width (Matt, 2026-11-19: "the squiggle always ends in the middle of the
-        // "new" tag i suggest starting the squiggle from that end so it's always lined up").
+        // runs level under it, whatever the width.
         child: Row(children: [
           Expanded(child: SizedBox(height: t.lenOf('1rem'), child: CustomPaint(painter: GhostHem(color: red, stroke: 2, tail: t.space(2))))),
           Container(
@@ -39,8 +36,8 @@ class NewMessagesDivider extends StatelessWidget {
   }
 }
 
-/// How many are unread, in a pill large enough to read at a glance (Matt, 2026-11-18: "The notification badges are too
-/// small"): at least 1.375rem round, the count in 13-point bold, 99+ past ninety-nine; where no count is known, a dot
+/// How many are unread, in a pill large enough to read at a glance: at least 1.375rem round, the count in 13-point
+/// bold, 99+ past ninety-nine; where no count is known, a dot
 /// half as large. In [color], its words in whichever of black and white reads on it, or [ink].
 class UnreadBadge extends StatelessWidget {
   const UnreadBadge({super.key, this.count, required this.color, this.ink, this.square = false, this.mentioned = false, this.compact = false});
@@ -52,8 +49,7 @@ class UnreadBadge extends StatelessWidget {
   /// Square corners, for Dial-Up's rows.
   final bool square;
 
-  /// Something unread mentions the person: an "@" before the count, as other chat apps mark it (Matt, 2026-11-19:
-  /// "Add mentions support to spaces and circles with the @user prefix").
+  /// Something unread mentions the person: an "@" before the count, as other chat apps mark it.
   final bool mentioned;
 
   @override

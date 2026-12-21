@@ -112,7 +112,7 @@ class _Port implements BuddiesPort {
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 5));
 
 void main() {
-  // Matt, 2026-11-24: "please see what you can do about the high CPU usage on the app". A paired computer asks for
+  // A paired computer asks for
   // the friends every twenty seconds, and was sent them all each time (lib/desk_stamp.dart).
   test('a computer that asks for the friends again is answered in a word while nothing has changed', () async {
     final world = _World();
@@ -178,8 +178,7 @@ void main() {
     expect(b.all, isEmpty);
   });
 
-  // Matt, 2026-12-10: "New friend requests don't update notification badge on the dock icon or on the contacts /
-  // friends page button". The number they wear (Buddies.waiting): requests asked of this person, as they come and go.
+  // The number they wear (Buddies.waiting): requests asked of this person, as they come and go.
   test('the requests waiting are those asked of this person, counted as they come, and gone when answered or withdrawn', () async {
     final world = _World();
     final maya = _Port(world, 'maya'), sam = _Port(world, 'sam');
@@ -313,8 +312,7 @@ void main() {
   });
 
   test('a request lost on its way, and then the yes, are asked again until both are friends', () async {
-    // Matt, 2026-11-19: "my friend request to morgan never went through i also sent one from her phone and it didn't go
-    // out". The hub drops what it holds when the relay restarts; nothing asked again.
+    // The hub drops what it holds when the relay restarts; nothing asked again.
     final world = _World();
     final maya = _Port(world, 'maya'), sam = _Port(world, 'sam');
     final a = Buddies(maya), b = Buddies(sam);
@@ -570,8 +568,6 @@ void main() {
   });
 
   group('on Contacts (UsernameFriends)', () {
-    // Matt, 2026-11-16: "We need a way to add friends on the network by username on the contacts page and see friend
-    // requests".
     Future<Me> me(String? username) async {
       final store = MemoryMeStore();
       if (username != null) store.set('me_username', username);
@@ -659,8 +655,6 @@ void main() {
       await settle(tester);
     }
 
-    // Matt, 2026-11-16: "move the Add button to the side of search and have it open a drawer to search and add users
-    // as well as setup username if hasn't been done already".
     testWidgets('the drawer looks a username up as it is typed, and Add asks them', (tester) async {
       final world = _World();
       final a = Buddies(_Port(world, 'maya')), b = Buddies(_Port(world, 'sam'));

@@ -385,9 +385,7 @@ Future<void> _open(BuildContext context, Cosmetic c) async {
   await pending;
 }
 
-/// A piece's levels, one under another (Matt, 2026-12-02: "have them start at level 1 where it's just the galaxy
-/// frame, then level 2 gets the top and bottom silver bits, level 3 gets the dot and level 4 gets the wings, level 5
-/// gets the additional star sparkles, have the badge cost additional stardust to level up"): each drawn with your name
+/// A piece's levels, one under another: each drawn with your name
 /// as it would be at that level, what it adds, and its price, or a tick where it's yours.
 class _Levels extends StatelessWidget {
   const _Levels({required this.piece});

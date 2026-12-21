@@ -1,5 +1,4 @@
-// Notes' row in Messages draws the note itself as Markdown, a few lines of it, as Ghost.md's note card does (Matt,
-// 2026-12-09: "show a markdown preview on the notes pill, it can be a bit larger like the ghost notes preview").
+// Notes' row in Messages draws the note itself as Markdown, a few lines of it, as Ghost.md's note card does.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

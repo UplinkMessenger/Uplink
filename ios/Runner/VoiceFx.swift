@@ -4,10 +4,9 @@ import VoiceFxC
 import WebRTC
 import flutter_webrtc
 
-/// What is done to the microphone before Opus, on the iPhone as on the Mac (macos/Runner/VoiceFx.swift) (lib/voice/voice_fx.dart; Matt, 2026-11-15: "build in like
-/// krisp noise supression or other fancy noise suppression tools, add a volume slider for input ... with
-/// overboosting"): RNNoise, DeepFilterNet where its model is in the app, and the gain, from native/voicefx, run in
-/// flutter_webrtc's capture post-processing hook on WebRTC's audio thread.
+/// What is done to the microphone before Opus, on the iPhone as on the Mac (macos/Runner/VoiceFx.swift)
+/// (lib/voice/voice_fx.dart): RNNoise, DeepFilterNet where its model is in the app, and the gain, from
+/// native/voicefx, run in flutter_webrtc's capture post-processing hook on WebRTC's audio thread.
 final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
   static let shared = VoiceFx()
   private let fx = voicefx_create()

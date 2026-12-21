@@ -1,5 +1,3 @@
-// Matt, 2026-12-07: "often times when i chat on mobile and then switch to desktop a bunch of the messages are missing
-// and the sidebar of chats don't match up 1 to 1".
 //
 // What an account sends its own name stays on the relay it was sent from (relay/lib/hub.dart: `to != from.id`), and
 // each device is on the relay nearest to it. A room is on one relay for all of Uplink's (the rooms' relay), kept for a

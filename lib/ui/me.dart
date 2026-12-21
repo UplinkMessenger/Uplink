@@ -1,6 +1,5 @@
-/// Settings › Me and Settings › Friends joining (Matt, 2026-11-14: "Add a 'me' section to settings and allow linking
-/// popular social like telegram, discord, x, etc to be notified when one of your friends or followers joins ghost
-/// messaging"). What they show is lib/me/me.dart's; docs/me.md says what the relay server keeps of it.
+/// Settings › Me and Settings › Friends joining. What they show is lib/me/me.dart's; docs/me.md says what the relay
+/// server keeps of it.
 library;
 
 import 'dart:async';
@@ -33,8 +32,7 @@ import '../store_build.dart';
 
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 
-/// A network's logo on the row's chip, in the chip's own colour (Matt, 2026-11-14: "use the real brandicons on the
-/// icons for discord telegram and X and bluesky and github etc"): Simple Icons' mark (lib/me/network_marks.g.dart),
+/// A network's logo on the row's chip, in the chip's own colour: Simple Icons' mark (lib/me/network_marks.g.dart),
 /// or its letter where the pack has none.
 class NetworkMark extends StatelessWidget {
   const NetworkMark(this.network, {super.key, this.size = 18, this.badge = false, this.tint});
@@ -44,8 +42,7 @@ class NetworkMark extends StatelessWidget {
   final Network network;
   final double size;
 
-  /// Drawn as a badge on a face's corner (Matt, 2026-11-15: "Use the real brand icon for telegram chat indicators make
-  /// it a bit larger and make the icon white"): the brand's disc with its mark in white. A mark that is a disc with
+  /// Drawn as a badge on a face's corner: the brand's disc with its mark in white. A mark that is a disc with
   /// the mark cut out of it (Telegram's) has white behind it; any other stands white on a disc of its colour.
   final bool badge;
 
@@ -185,8 +182,7 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
     onPress: () => push(context, (_) => const BuddiesScreen()),
   );
   final sections = <Widget>[
-    // A username and a profile, and friends by username (lib/ui/profile.dart; Matt, 2026-11-14: "create a profile
-    // and username under "me" to register a username and add friends on the platform").
+    // A username and a profile, and friends by username (lib/ui/profile.dart).
     if (!Sms.followsPhone && desktop) ...[
       SettingsProfilePreview(onEdit: () => unawaited(openProfileEditor(context))),
       SettingsActions([friends]),
@@ -205,10 +201,9 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
           friends,
         ],
       ),
-    // An Uplink account (Matt, 2026-11-17: "We need to have a way to login to existing accounts"): made, signed in to,
+    // An Uplink account: made, signed in to,
     // and looked after wherever friends and circles run under this install's identity, a computer paired with a phone
-    // that has taken on the phone's identity among them (Matt, 2026-11-18: "there doesn't seem to be a way to login on
-    // desktop just to claim a username, i would like to be able to link a session to a new account"). A paired
+    // that has taken on the phone's identity among them. A paired
     // computer that has not taken it on yet says where that stands, and asks again.
     if (Sms.ownNetwork) accountSection(context) else if (Sms.followsPhone) const _SameYou(),
     // This phone's number and encrypted texts' key: the App Store build has no texts, and no number of its own to verify
@@ -230,7 +225,7 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
 }
 
 /// This phone's number on the Me page: what the phone says it is, and whether a code texted to it has shown it to
-/// be (Matt, 2026-11-14: "send the text code to a number to verify so it can't be spoofed").
+/// be.
 class _NumberRow extends StatelessWidget implements PaneRow {
   const _NumberRow({required this.own});
 
@@ -1000,7 +995,7 @@ const Map<String, String> inboxOnlyMarks = {
 
 /// On a paired computer that has not yet taken on the phone's identity (lib/desktop/main.dart's handover): why not,
 /// and a way to ask again. Until then friends, the profile and the account are the phone's, and nothing can be signed
-/// in to here (Matt, 2026-11-18: "it seems i'm not logged in on desktop").
+/// in to here.
 class _SameYou extends StatelessWidget {
   const _SameYou();
 

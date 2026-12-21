@@ -1,5 +1,4 @@
-/// Scribe: a recorded call's words, written out with who said each line and when (Matt, 2026-11-19: "Start with the
-/// recording plugin, then scribe").
+/// Scribe: a recorded call's words, written out with who said each line and when.
 ///
 /// A recording's MP4 has a track for each voice (lib/voice/recorder.dart), so who said what needs no guessing: each
 /// track is heard on its own by the device's own speech recognition (android Scribe.kt, macos/ios Scribe.swift), cut

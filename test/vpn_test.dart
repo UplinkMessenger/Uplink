@@ -13,7 +13,7 @@ import 'package:ghost_messaging/wallet/wc/wc_client.dart';
 import 'support/vpn_harness.dart';
 import 'support/wallet_harness.dart';
 
-/// Uplink's VPN as the app runs it (lib/vpn/vpn.dart; Matt, 2026-12-08), against a stand-in authority and node that
+/// Uplink's VPN as the app runs it (lib/vpn/vpn.dart), against a stand-in authority and node that
 /// keep to relay/lib/vpn_authority.dart's and vpn_node.dart's routes and check the hub key's signatures, a stand-in
 /// wallet over WalletConnect (test/support/wallet_harness.dart), and a tunnel that only says what it was told.
 void main() {
@@ -146,7 +146,6 @@ void main() {
     expect(authority.asked.where((a) => a == 'POST /vpn/lease'), hasLength(1));
   });
 
-  // Matt, 2026-12-08: "update the VPN to not need to be signed for every connection".
   test('turning off ends the lease, and the next connection needs no signature: the wallet signed once', () async {
     final v = make(await connected());
     await v.turnOn();

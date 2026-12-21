@@ -1,6 +1,4 @@
-/// A walk through earning Stardust (Matt, 2026-12-08: "Add a popup for users to walk them through the referral program
-/// and give them directions on how to earn stardust by referring friends and a second tab to setup a wallet to recieve
-/// stardust").
+/// A walk through earning Stardust.
 ///
 /// Two tabs on one sheet: **Invite friends**, the referral steps with this person's own code where it has one
 /// (relay/lib/referrals.dart), and **Your wallet**, the Uplink wallet made from the account linked for withdrawing

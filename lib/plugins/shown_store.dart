@@ -1,7 +1,5 @@
 /// What the plugins' text rules said of the messages on the screen ([TextRule], [ShownText]), kept while the app is
-/// open so a bubble scrolled past and back is not asked about again (Matt, 2026-11-17: "add a translate plugin which
-/// can automatically translate texts when detected from another language and show the original text dimmed in a card
-/// with the translated text for the actual message bubble").
+/// open so a bubble scrolled past and back is not asked about again.
 ///
 /// A rule is a future (a translation takes the phone a moment), and a bubble is drawn now: [of] answers at once with
 /// what is held, starts asking where nothing is, and says ([notifyListeners]) when an answer lands. A message is held by

@@ -1,5 +1,4 @@
-/// Where the window has been, for the title strip's Back and Forward arrows (Matt, 2026-12-02: "add forward and back
-/// arrows to the titlebar section on the app and fully wire the navigation functionality"): each place the frame
+/// Where the window has been, for the title strip's Back and Forward arrows: each place the frame
 /// showed, in the order it showed them, as a browser keeps its pages. Going somewhere new from the middle of it
 /// forgets what was ahead. The frame (lib/ui/shell.dart) writes it and goes where it says; the arrows
 /// (lib/desktop/ui/desk_title_bar.dart), the keys (lib/keys.dart) and a mouse's side buttons step through it.
@@ -62,8 +61,8 @@ class NavHistory extends ChangeNotifier {
   final bool Function()? goBack;
   final bool Function()? goForward;
 
-  /// The frame's Show or hide the list (KeyCommand.toggleSidebar), for the title strip's toggle beside the arrows
-  /// (Matt, 2026-12-03: "add a sidebar toggle in the titlebar to the right of the arrows"); false where it could not.
+  /// The frame's Show or hide the list (KeyCommand.toggleSidebar), for the title strip's toggle beside the arrows;
+  /// false where it could not.
   final bool Function()? toggleSide;
 
   /// Whether the list is put away now, and whether it can be: only on a wide window with something open beside it.

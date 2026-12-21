@@ -12,9 +12,7 @@ import 'package:ghost_messaging/ui/ripple_avatar.dart';
 import 'package:glacier/glacier.dart';
 
 // A face in a call takes its look's shape, and its talking rings with it (lib/ui/ripple_avatar.dart, lib/ui/dialup/
-// parts.dart's VoiceFace; Matt, 2026-11-27: "in voice chat I should have the square icons with the talking wobbles
-// being square like they are in the sidebar and make the profile pictures a squircle with the same texture outline we
-// use for the user profile pictures"): round where faces are round, square in Dial-Up, and in Runestone with a
+// parts.dart's VoiceFace): round where faces are round, square in Dial-Up, and in Runestone with a
 // resource pack a squircle in the pack's own frame. It was a circle with round rings in every look.
 //
 void main() {

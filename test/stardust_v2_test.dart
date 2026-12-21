@@ -30,9 +30,9 @@ import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 import 'support/wallet_harness.dart';
 
-/// Stardust v2 in the app (lib/stardust/stardust_v2.dart; Matt, 2026-12-09: "yes make it the only ledger", gas "Relay
-/// pays", "Stardust off iPhone"): the souls message's `chain`, the Uplink wallet linking itself, spends and sends asked
-/// of a stand-in relay that answers as the stardust-v2 protocol note says, checked, signed and followed, and the pages.
+/// Stardust v2 in the app (lib/stardust/stardust_v2.dart): the souls message's `chain`, the Uplink wallet linking
+/// itself, spends and sends asked of a stand-in relay that answers as the stardust-v2 protocol note says, checked,
+/// signed and followed, and the pages.
 const _words = 'test test test test test test test test test test test junk';
 const _address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 // The token this build knows: no other is signed for (the contracts' audit, 2026-12-11, L7).
@@ -597,8 +597,7 @@ void main() {
         return true;
       })), size: const Size(412, 3000));
       expect(find.text('900 SDUST'), findsOneWidget);
-      // The row opens this wallet's Stardust on the explorer (Matt, 2026-12-10: "Show stardust in wallet setting page
-      // with link to block explorer").
+      // The row opens this wallet's Stardust on the explorer.
       await tester.tap(_key('wallet-own-stardust'));
       await tester.pump();
       expect(opened, ['https://testnet.monadscan.com/token/$_token?a=$_address']);
@@ -620,8 +619,7 @@ void main() {
       final w = newWallet();
       await tester.runAsync(w.load);
       StardustV2.instance = v2For(_Relay(), w);
-      // Linked to a WalletConnect wallet (MetaMask), not this one (Matt, 2026-12-10: "once that wallet is linked the
-      // built in wallet shouldn't show balances").
+      // Linked to a WalletConnect wallet (MetaMask), not this one.
       Me.instance.seedChain(_chain(wallet: '0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc', balance: 62122));
       await pump(tester, SingleChildScrollView(child: WalletScreen(wallet: w, pane: true, open: (url) async => true)), size: const Size(412, 3000));
       expect(_key('wallet-own-address'), findsOneWidget);

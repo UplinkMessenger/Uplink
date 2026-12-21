@@ -92,8 +92,7 @@ class RoomEvent {
 
 /// The route through a server's hub (relay/lib/hub.dart): this install dials out to it and is found there by its
 /// name. It is the one that works between any two networks today, and the one a peer-to-peer route is meant to
-/// take the place of (Matt, 2026-11-14: "for right now we can use our servers ... but in the future id like to be
-/// able to use a P2P decentralized relay").
+/// take the place of.
 ///
 /// A packet for someone who is not connected is kept by the hub and handed over when they next are. The hub sees
 /// names and sizes, never contents. It also keeps rooms ([join]), which a voice room and a group are made on.
@@ -215,8 +214,7 @@ class HubCarrier implements Carrier, QuietSender {
   bool takesQuiet = false;
 
   /// The relay hands a packet to one in a room alone (relay/lib/hub.dart `toRoomOne`), as its hello says (`one`): a
-  /// newcomer is greeted that way, and this app says it greets so, which lets it into rooms past 64 (Matt, 2026-12-09:
-  /// "Some servers can easily have 500+ users online at once").
+  /// newcomer is greeted that way, and this app says it greets so, which lets it into rooms past 64.
   bool takesRoomOne = false;
 
   /// Sends a packet to [to] alone of those in a room this install is in, handed to them as anything said in the room is.
@@ -326,7 +324,7 @@ class HubCarrier implements Carrier, QuietSender {
   bool _awayNow = false;
 
   /// This app put away (true) or in use (false), told to the hub so friends watching see it; said again after every
-  /// sign-in (Matt, 2026-11-17: "presense sensing ... for users who have signed up for a username").
+  /// sign-in.
   bool get awayNow => _awayNow;
   set awayNow(bool value) {
     if (value == _awayNow) return;
@@ -371,8 +369,7 @@ class HubCarrier implements Carrier, QuietSender {
 
   /// Connections this app let go of after they had signed in ([_drop]), each until it ends: its packets are still
   /// taken ([_said]). The relay had written them to this device and said so to whoever sent them, and holds them no
-  /// longer; dropped with the connection, they were lost for good (Matt, 2026-12-07: "often times when i chat on mobile
-  /// and then switch to desktop a bunch of the messages are missing"). No more than [mostLate], the oldest let go
+  /// longer; dropped with the connection, they were lost for good. No more than [mostLate], the oldest let go
   /// first; none once the route is stopped.
   final Set<HubLink> _late = {};
   static const mostLate = 4;
@@ -425,12 +422,11 @@ class HubCarrier implements Carrier, QuietSender {
     _connect();
   }
 
-  /// The app has come back to the screen (Matt, 2026-11-16: "fix delivery"): a connection that is down is tried now,
+  /// The app has come back to the screen: a connection that is down is tried now,
   /// not at the end of its wait, and one held while the app was away for [stale] or longer is asked whether it is
   /// there ([alive]), since the phone may have let it die without saying so (the relay server would hand it messages
   /// that go nowhere). One that does not answer in [nudgeWait] is made again; one that answers is kept. It was made
-  /// again whatever its state, and what the relay had written on it and the app had not read yet went with it (Matt,
-  /// 2026-12-07: "a bunch of the messages are missing").
+  /// again whatever its state, and what the relay had written on it and the app had not read yet went with it.
   void nudge({Duration away = Duration.zero, Duration stale = const Duration(seconds: 45)}) {
     if (!_wanted) return;
     // Refused for its pass phrase: waits for one to be given ([passAgain]), not for the app to come back.
@@ -1074,8 +1070,7 @@ class HubCarrier implements Carrier, QuietSender {
 
   /// The relay's time as this device last joined each room (the `at` its join was told), and where it is kept across a
   /// restart: said as `after` on the next join, so the relay hands over what its room kept since then and not the
-  /// month it keeps (relay/lib/hub.dart keptFor; Matt, 2026-12-05: "cache messages for up to 30 days on the relay so
-  /// circles and spaces don't loose messages"). A room never joined here asks from the start of what is kept.
+  /// month it keeps (relay/lib/hub.dart keptFor). A room never joined here asks from the start of what is kept.
   final Map<String, int> _joinedAt = {};
 
   /// Where this connection's rooms are, as the relay said as it signed in: a rooms' relay's hub address, this relay's

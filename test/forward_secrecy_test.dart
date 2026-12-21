@@ -990,8 +990,7 @@ void main() {
     });
   });
 
-  // ML-KEM-768 beside P-256 (docs/POST_QUANTUM.md; Matt, 2026-12-05: "Design it and offer it in settings as an
-  // encryption method explain the extra cost").
+  // ML-KEM-768 beside P-256 (docs/POST_QUANTUM.md).
   group('post-quantum', () {
     late Clock clock;
     late Bus bus;

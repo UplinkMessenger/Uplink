@@ -17,9 +17,7 @@ import '../sms.dart';
 import 'chat_links.dart';
 import 'inbox.dart';
 
-/// One person's chats on several networks as one chat (Matt, 2026-12-09: "he talks to Kevin on Discord, Telegram, Uplink
-/// DMs and Instagram. He wants to mark all of those as the same person, so they show as one DM in the chat list. That DM
-/// gets a dropdown ... for choosing which platform the next message goes out on").
+/// One person's chats on several networks as one chat.
 ///
 /// It is a network of its own to the screens ([id] 'linked', a chat for each person, by the person's id from
 /// [ChatLinks]), so the list draws its row and lib/ui/inbox_ui.dart its page with the composer every network's chat has.

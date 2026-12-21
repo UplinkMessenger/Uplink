@@ -1,6 +1,6 @@
-/// Hiding this device's network address from the relay too (Matt, 2026-12-04: "also enable both the relay hop AND an
-/// option for Tor through Arti"). "Mask my IP address" (lib/ui/ip_mask.dart) keeps it from friends; the relay still saw
-/// it, as any server a device talks to does. This goes one step on, two ways, the person's choice:
+/// Hiding this device's network address from the relay too. "Mask my IP address" (lib/ui/ip_mask.dart) keeps it from
+/// friends; the relay still saw it, as any server a device talks to does. This goes one step on, two ways, the
+/// person's choice:
 ///
 /// - **Through another relay** ([TunnelWay.hop]): the app's connections to its relay go through a second relay, the
 ///   hop (relay/lib/hop.dart, hop_bridge.dart here), TLS to the relay inside. The hop sees this device's address and
@@ -308,8 +308,8 @@ class Tunnel extends ChangeNotifier {
   /// server could not be reached" and a wait of 3, 6, 12 s before the next, 16 to 54 s in all.
   ///
   /// Through the VPN (it is up and Tor or a hop doesn't carry [host]: [connect]), as long as its proxy is given
-  /// ([vpnWithin]) and [direct] again. Cut at ten, as it was until 2026-12-11 (found with the live suite; Matt: "start
-  /// on … anything else you found"), a connection the proxy was still making was given up on with twenty of its thirty
+  /// ([vpnWithin]) and [direct] again. Cut at ten, as it was until 2026-12-11 (found with the live suite), a
+  /// connection the proxy was still making was given up on with twenty of its thirty
   /// seconds left.
   ///
   /// [direct] is a caller's own time for a way with nothing in between, kept as it is there: asking another relay a
@@ -333,8 +333,7 @@ class Tunnel extends ChangeNotifier {
   /// The port [uri] is dialled on: its own, or the scheme's. dart:io's WebSocket hands the connection factory a
   /// `wss://host/hub` as `https://host:0/hub` (a ws or wss address has no default port in Dart's Uri, and the 0 is
   /// kept), which HttpClient itself would dial on 443 but a factory must make 443 itself. Dialled as 0, it failed at
-  /// once on every phone and computer from 0.13.15 to 0.13.18 ("The relay server could not be reached"; Matt,
-  /// 2026-12-05: "no phones can connect either").
+  /// once on every phone and computer from 0.13.15 to 0.13.18 ("The relay server could not be reached").
   static int portOf(Uri uri) {
     if (uri.port != 0) return uri.port;
     return uri.scheme == 'https' || uri.scheme == 'wss' ? 443 : 80;

@@ -41,8 +41,8 @@ Future<void> settle() async {
   }
 }
 
-/// Signal through mautrix-signal (lib/inbox/signal.dart; Matt, 2026-11-15: "Lets wire it up for signal through the
-/// mautrix"): linked by the QR code the helper gives, its messages kept here as they come, sent, read, deleted.
+/// Signal through mautrix-signal (lib/inbox/signal.dart): linked by the QR code the helper gives, its messages kept
+/// here as they come, sent, read, deleted.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
@@ -50,7 +50,7 @@ void main() {
   });
 
   test('a picture sent is shown from a copy kept here after a restart, never fetched with a pointer that has no key', () async {
-    // Matt, 2026-11-16: a picture sent on Signal showed "Bad state: the attachment has no key".
+    // A picture sent on Signal showed "Bad state: the attachment has no key".
     final dir = Directory.systemTemp.createTempSync('signal');
     addTearDown(() => dir.deleteSync(recursive: true));
     final picked = File('${dir.path}/picked.jpg')..writeAsBytesSync([1, 2, 3]);
@@ -101,7 +101,7 @@ void main() {
     s3.dispose();
   });
 
-  // Matt, 2026-11-20: "some photos and videos are not coming through". A picture asked for its file each time it was
+  // A picture asked for its file each time it was
   // drawn, and the downloads ran at once into one path.
   test('a picture asked for again and again while it comes is downloaded once; one left half done is fetched again', () async {
     final dir = Directory.systemTemp.createTempSync('signal');
@@ -213,7 +213,6 @@ void main() {
     expect(none.state, InboxState.unavailable);
   });
 
-  // Matt, 2026-11-16: "Show telegram and signal contacts when linked".
   test('Signal\'s contacts once linked, without the person themself; a chat with one is named by their ACI', () async {
     final dir = Directory.systemTemp.createTempSync('signal-contacts');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -248,7 +247,6 @@ void main() {
     expect(s.contacts, isEmpty);
   });
 
-  // Matt, 2026-11-16: "Sending signal messages get stuck on sending... and the group titles are not coming through".
   test('a group is named when it is first heard from, and groups are asked for again when Signal is back', () async {
     final dir = Directory.systemTemp.createTempSync('signal-groups');
     addTearDown(() => dir.deleteSync(recursive: true));

@@ -1,5 +1,5 @@
-/// An SMS space's people by text (lib/circles/sms_space.dart; Matt, 2026-11-19: "a special space in the circle called a
-/// "SMS Space" to text members"): who is in it by text, and, on the phone that texts for it, adding and taking out.
+/// An SMS space's people by text (lib/circles/sms_space.dart): who is in it by text, and, on the phone that texts for
+/// it, adding and taking out.
 library;
 
 import 'package:flutter/services.dart' show TextCapitalization, TextInputType;
@@ -107,9 +107,7 @@ class _TextedPeopleScreenState extends State<TextedPeopleScreen> {
                       ? 'Your phone texts for ${widget.space.name}: what is written here goes to each person below by text, from your number and on your plan, and what they text back comes in here. Keep Uplink running for it to carry on.'
                       : '${Voice.instance.nameOf(texter)}\'s phone texts for ${widget.space.name}: people without the app are in it by text, and what they send comes in marked 📱. Only that phone knows their numbers.'),
             ),
-            // Everyone in the circle, you first, and how each gets the space's messages (Matt, 2026-11-19: "I created an
-            // SMS space but I don't see a list of members including myself I should at the very least be included on
-            // the text list since I have my phone number linked").
+            // Everyone in the circle, you first, and how each gets the space's messages.
             if (texter != null) ...[
               SizedBox(height: t.space(5)),
               PaneSection(title: 'Members', children: [

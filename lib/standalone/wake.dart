@@ -3,7 +3,7 @@ import '../platform_info.dart';
 import '../desktop/platform.dart';
 import '../net/net.dart';
 
-/// Waking an iPhone of its own while the app is closed (Matt, 2026-11-16: "Yes, wake-ups"). iOS stops an app's
+/// Waking an iPhone of its own while the app is closed. iOS stops an app's
 /// connections soon after it leaves the screen, so a friend's message waits on the relay server until the app is
 /// opened again. With Apple's push token, said to the relay server over the hub route (relay/lib/pushes.dart), the
 /// server asks Apple to show "New message" when something is held for this iPhone; opening it brings what was held.

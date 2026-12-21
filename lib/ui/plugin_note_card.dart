@@ -1,5 +1,4 @@
-/// A plugin's note in a space's chat drawn as its card (Matt, 2026-11-19: "use icons for starting and stopping recording
-/// and allow plugins to render messages like these as cards with iconography and details"): the plugin's icon on its
+/// A plugin's note in a space's chat drawn as its card: the plugin's icon on its
 /// colour (on red for something going on now), a title, a line under it, and facts in a row, each with its icon.
 ///
 /// The note is lib/voice/plugin_note.dart; what a plugin draws for it is GhostPlugin.card. A note no plugin here draws

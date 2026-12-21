@@ -6,7 +6,7 @@ import 'package:ghost_messaging/feedback/feedback_api.dart' show feedbackUrlFor;
 import 'package:ghost_messaging/files/files_api.dart' show FilesApi;
 import 'package:ghost_messaging/market/market_api.dart' show marketUrlFor;
 
-/// The app's build for a browser (lib/web/main.dart, web/; Matt: "the full web client"): what the page in web/ says,
+/// The app's build for a browser (lib/web/main.dart, web/): what the page in web/ says,
 /// what is copied into the build beside it, and what the app's address tells the browser at app.satellite.im
 /// (tool/deploy-site.mjs) and at a relay's /app/ (relay/lib/web_app.dart, its own test). `node tool/build-web.mjs`
 /// runs this before it builds, and stops where it fails; a phone's or a computer's release does not (its guards are
@@ -197,13 +197,11 @@ void main() {
     expect(script, contains(r'''if [ -n "$APP_IP" ] && [ "$APP_IP" = "$SITE_IP" ]; then WITH_APP=1;'''));
     expect(script, contains('[DOMAIN, FORMER, OLD, ...ALSO, APP_HOST].map(escaped)'));
     expect(domCore, '[DOMAIN, FORMER, OLD].map(escaped).join(\'|\')');
-    // The site's other names serve it themselves (Matt, 2026-11-27: "update the box so satellite.im and
-    // deepspaceshipping.co don't redirect simply serve the uplink page"): a block each, the site's folder at its root,
+    // The site's other names serve it themselves: a block each, the site's folder at its root,
     // the release's files, and nothing sent on but what is satellite.im's alone. Each only once its DNS points at the box,
     // and its old block taken out only then.
     // satellite.im has been the site's own name since 2026-12-04, so it is DOMAIN now, and not among these.
-    // uplinkmessenger.com joined them on 2026-12-08 (Matt: "wire up uplinkmessenger.com in gandi to point to satellite.im
-    // so we can use uplinkmessenger.com instead in the future").
+    // uplinkmessenger.com joined them on 2026-12-08.
     expect(script, contains("const ALSO = ['deepspaceshipping.co', 'uplinkmessenger.com'];"));
     // deepspaceshipping.co is where the apps reach the backend since 2026-12-05 (lib/site.dart backendHost), so its block
     // passes the relay's paths on as satellite.im's does (a WebSocket can't follow a redirect), with sea.<name> beside it
@@ -222,7 +220,7 @@ void main() {
     expect(script, contains(r'''for n in $ALSO_IN; do NAMES="$NAMES|$(printf '%s' "$n" | sed 's/[.]/[.]/g')"; done'''));
   });
 
-  // Matt: "the full web client". What the page says of itself, to whoever adds it to a home screen: nothing it can't do.
+  // What the page says of itself, to whoever adds it to a home screen: nothing it can't do.
   test('the page\'s words promise nothing a browser hasn\'t got', () {
     final manifest = jsonDecode(File('web/manifest.json').readAsStringSync()) as Map;
     final page = File('web/index.html').readAsStringSync();
@@ -233,7 +231,7 @@ void main() {
     }
   });
 
-  // The site's visits (apps/website/public/stats.js; Matt, 2026-12-03: "Set up PostHog analytics on Uplink's marketing website"):
+  // The site's visits (apps/website/public/stats.js):
   // every page of satellite.im reports, to the one PostHog address the app's own policy already lets it speak to (so
   // /app/ and the pages around it are held to one place), and from the site's own script, never a CDN's; nothing
   // typed, no #fragment (a deal room's or an invite's key), and nothing from a browser that asks not to be tracked.

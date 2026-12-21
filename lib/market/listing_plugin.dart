@@ -1,5 +1,4 @@
-/// Plugins the Marketplace draws that the registry never holds (Matt, 2026-11-20: "I would like users to be able to
-/// develop and submit their own plugins to our plugin marketplace"): a listing, an approved plugin not on this device
+/// Plugins the Marketplace draws that the registry never holds: a listing, an approved plugin not on this device
 /// whose package the app has fetched and checked, and a store pack on this device that doesn't run (withdrawn, or no
 /// longer checking out, or unreadable). Each is a [GhostPlugin] only so the shelves, the cards and a plugin's page draw
 /// it as they draw any other; neither is ever put in the registry, switched on or asked about texts.

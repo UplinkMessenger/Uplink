@@ -15,9 +15,7 @@ import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/ui/video_engine.dart';
 import 'package:flutter/widgets.dart' show Widget, SizedBox;
 
-/// Voice and video channels (lib/voice/voice.dart). Matt, 2026-11-14: "jump in audio chats like discord has always
-/// open voice channels that you can jump in and out at any time and you can see who's connected and also toggle video
-/// on and off ... please make sure we stream at lossless quality".
+/// Voice and video channels (lib/voice/voice.dart).
 ///
 /// A hub stood in for (rooms: join, leave, a packet to everyone else, who came and went) and WebRTC stood in for (each
 /// connection says what it was asked to make and take), so what goes between the members can be watched.
@@ -206,7 +204,6 @@ class _Engine extends VideoEngine {
 
 void main() {
   test('watching together: the file and where it is go to the call, and a player that is out of step is moved', () async {
-    // Matt, 2026-11-19: "watch together".
     final hub = _Hub();
     final c = VoiceChannel.make('Film night');
     final maya = VoiceSession(channel: c, route: _Route(hub, 'maya-id'), media: _Media(), name: 'Maya');
@@ -249,7 +246,6 @@ void main() {
   });
 
   test('captions: who wants them is said, and each line of words goes to everyone in the call', () async {
-    // Matt, 2026-11-19: "Live captions".
     final hub = _Hub();
     final c = VoiceChannel.make('Study hall');
     final maya = VoiceSession(channel: c, route: _Route(hub, 'maya-id'), media: _Media(), name: 'Maya');
@@ -518,7 +514,6 @@ void main() {
     await b.leave();
   });
 
-  // Matt, 2026-11-15: "make sure voice chats are kept actively in sync between mobile and desktop clients".
   test('the phone answers its computer: every channel with its group, a name to go by; and keeps one the computer made', () async {
     final v = Voice.instance;
     final mine = VoiceChannel.make('Friday hang');
@@ -559,7 +554,7 @@ void main() {
     expect(v.pairedHubUrl, Net.defaultHub);
   });
 
-  // Matt, 2026-11-24: "please see what you can do about the high CPU usage on the app". A paired computer asks for
+  // A paired computer asks for
   // this every eight seconds, and was sent every space and circle whole each time (lib/desk_stamp.dart).
   test('a computer that asks again is answered in a word while nothing has changed, and in full once something has', () async {
     final v = Voice.instance;
@@ -580,7 +575,6 @@ void main() {
     expect((await v.answerDesk({'op': 'list'}) as Map)['channels'], hasLength(2));
   });
 
-  // Matt, 2026-11-15: "Removing a hangout channel doesn't remove it for all devices".
   test('a channel removed on the phone stays removed: its computer is told, and cannot hand it back', () async {
     final v = Voice.instance;
     final hang = VoiceChannel.make('Friday hang');
@@ -605,8 +599,6 @@ void main() {
   });
 
   test('a call starts through the relay alone, and where that fails the side that offered starts over trying every path', () async {
-    // Matt, 2026-11-21: "Sometimes calls are not negotiating in voice chats and I can't connect to another person, if
-    // p2p fails please connect over voice through the relay", then "Try to negotiate over the relay first".
     final hub = _Hub();
     final c = VoiceChannel.make('Lounge');
     final mayaMedia = _Fallback(), samMedia = _Fallback();

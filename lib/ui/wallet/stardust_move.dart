@@ -1,5 +1,5 @@
-/// Moving Stardust between Uplink and the built-in wallet (Matt, 2026-12-08: "merge the deposit withdraw flow work as
-/// well"). Stardust is the app's first (docs/stardust_token.md): it crosses to the chain only when it is withdrawn, as
+/// Moving Stardust between Uplink and the built-in wallet. Stardust is the app's first (docs/stardust_token.md): it
+/// crosses to the chain only when it is withdrawn, as
 /// a voucher the relay signs and the wallet claims on the bridge, and comes back when the wallet sends tokens to the
 /// app with a one-time code. Both ends are here: the relay's (lib/stardust/stardust_bridge_api.dart) and the wallet's,
 /// whose every transaction is shown on the approval sheet first (lib/ui/wallet/own_approve.dart).

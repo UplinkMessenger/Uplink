@@ -1,5 +1,4 @@
-/// The app's own emoji picker (Matt, 2026-11-19: "roll an in house emoji picker we should be able to pull the code out
-/// from other apps we've built"): Ghost Keyboard's emoji panel (a tab for each group, recent first, a skin tone, a
+/// The app's own emoji picker: Ghost Keyboard's emoji panel (a tab for each group, recent first, a skin tone, a
 /// search by name, keyword or shortcode) as a sheet over the chat, the way the sticker sheet comes up
 /// (lib/ui/sticker_picker.dart). It stays up while emoji are picked, each going into the box where the cursor is; a
 /// press outside it, or Escape, puts it away. The data is lib/emoji/emoji_data.dart.

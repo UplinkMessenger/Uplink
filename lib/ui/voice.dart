@@ -16,7 +16,7 @@ import 'media_menu.dart';
 import 'text_attachment.dart' show textAttachmentFile, textFileName;
 import '../kit/semantic_colors.dart';
 
-/// Voice messages on the screen (Matt, 2026-11-13: "I also want to have the ability to send audio messages"): the
+/// Voice messages on the screen: the
 /// row the composer becomes while one is being recorded, and the player a message's sound is drawn as. The phone's
 /// half is android/.../Voice.kt.
 

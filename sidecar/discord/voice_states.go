@@ -1,7 +1,6 @@
 package main
 
-// Who is in a server's voice channels, as Discord says it to a person's own client (Matt, 2026-12-14: "the discord
-// integration isn't showing the people that are in a voice chat").
+// Who is in a server's voice channels, as Discord says it to a person's own client.
 //
 // The library keeps voice states from READY, GUILD_CREATE and VOICE_STATE_UPDATE. A person's client that identifies
 // with the website's capabilities (as this helper does, by the library's own) is told them elsewhere, so the library's

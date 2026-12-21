@@ -1,5 +1,4 @@
-/// The room a menu has on screen beside the button it hangs from (Matt, 2026-11-20: "the filter popover goes off
-/// screen it should make sure it renders on screen").
+/// The room a menu has on screen beside the button it hangs from.
 ///
 /// The kit (GlacierAnchored) puts a panel on the side it is asked for, turns it to the other side only when it fits
 /// there whole, and never makes it shorter: a long menu under a button low in the window ran off the window's foot.

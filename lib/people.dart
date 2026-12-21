@@ -34,8 +34,7 @@ import 'ui/rail_sync.dart';
 import 'voice/channels.dart';
 
 /// The app's own network, started where it runs here rather than on a paired phone: on the Android phone, on an
-/// iPhone of its own, and on a computer with no phone linked (Matt, 2026-11-18: "a user can use the app without linking
-/// the phone since some people may be joining just to enter circles or use telegram and signal but not SMS").
+/// iPhone of its own, and on a computer with no phone linked.
 ///
 /// The routes to other phones (lib/net/net.dart), friends reached by them, groups, voice and the circles that ride
 /// it, in that order; the accounts linked and the handles watched for (Settings › Me); and friends by username, heard
@@ -60,8 +59,7 @@ Future<void> startOwnFriends(AppState app) {
   // Onto a circle's relays where none of Uplink's answers for 30 s, and back as one does (lib/net/circle_fallback.dart).
   CircleFallback.instance.start(app, busy: () => Voice.instance.session != null);
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));
-  // An Uplink account of this computer's own, under the identity it took on (Matt, 2026-11-18: "there doesn't seem to be
-  // a way to login on desktop just to claim a username, i would like to be able to link a session to a new account").
+  // An Uplink account of this computer's own, under the identity it took on.
   Account.instance.start(AppMeStore(app));
   // A start over with new keys made here and not finished (lib/account/recovery.dart): gone on with.
   unawaited(Recovery.instance.start());
@@ -154,7 +152,7 @@ Future<void> startPeople(AppState app) {
   // The accounts linked and the handles watched for (Settings › Me): spoken of to the relay server only once one has
   // been.
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));
-  // An Uplink account (lib/account; Matt, 2026-11-17: "We need to have a way to login to existing accounts"): where this
+  // An Uplink account (lib/account): where this
   // device is signed in to one, the relay is asked whether it still is.
   Account.instance.start(AppMeStore(app));
   // A start over with new keys made here and not finished (lib/account/recovery.dart): gone on with.
@@ -164,8 +162,7 @@ Future<void> startPeople(AppState app) {
   // Conversations snoozed from Messages (lib/snooze.dart): back at the top as their times come, with a notification.
   startSnoozed(app);
   // Friends by username (lib/friends/buddies.dart): heard over the hub, so it is dialled while any are kept, and from
-  // the moment there is a username of your own, so a first friend request reaches you (Matt, 2026-11-16: "We need a
-  // way to add friends on the network by username on the contacts page and see friend requests").
+  // the moment there is a username of your own, so a first friend request reaches you.
   return Future.wait<void>([rooms, _hearBuddies()]);
 }
 

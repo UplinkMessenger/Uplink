@@ -1174,7 +1174,7 @@ void main() {
     }
   });
 
-  // Matt, 2026-12-18: "the selected message pill should extend to include the indicators too". The wash under a pointer
+  // The wash under a pointer
   // stopped short of the mark at the row's end; the selected one did not.
   for (final direction in TextDirection.values) {
     testWidgets('a row\'s wash, selected, hovered or pressed, holds the mark at its end ($direction)', (tester) async {
@@ -1255,8 +1255,7 @@ void main() {
     });
   }
 
-  // Matt, 2026-12-18: "the open thread button is missing padding on the left and right so the icon is right up against
-  // the edge". Its ground reaches past the card's content, so the icon at rest stays level with the line above it.
+  // Its ground reaches past the card's content, so the icon at rest stays level with the line above it.
   for (final direction in TextDirection.values) {
     testWidgets('the quiet buttons have equal room at both ends, the foot\'s level with the card\'s content ($direction)', (tester) async {
       _seedSpaces();
@@ -1672,7 +1671,7 @@ void main() {
     });
   }
 
-  // Matt, 2026-12-10: "Only show the summarizing bar when the messages are actually being summarized". The model's
+  // The model's
   // Download and its progress are in Settings › Messages; TL;DR's top says nothing of them.
   testWidgets('where the device can run Qwen and hasn\'t it, or while it comes, nothing is shown at the top', (tester) async {
     if (!Qwen.deviceRunsIt) return;
@@ -1987,7 +1986,6 @@ void main() {
     expect(c.writers, ['Sam', 'Jo'], reason: 'the newest first, each once, not the person');
     expect(c.transcript(), 'Sam: Who is driving?\nYou: I can\nJo: Saturday works\nSam: Booked');
     expect(c.transcript(most: 2), 'Jo: Saturday works\nSam: Booked');
-    // Matt, 2026-12-10: "don't summarize messages older than 20 messages in each chat".
     final long = TldrCard(
       key: 'l',
       kind: TldrKind.chat,

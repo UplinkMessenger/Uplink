@@ -4,7 +4,7 @@
 ///
 /// On a computer and an iPhone it is a folder and the Keychain (store_files.dart, exactly as before there was this).
 /// A browser has neither: there it is the page's own IndexedDB, every record sealed with a key the page can use and
-/// not read out (lib/web/store.dart; Matt: "the full web client").
+/// not read out (lib/web/store.dart).
 abstract class StandaloneStore {
   /// Made ready, before anything is read.
   Future<void> open();

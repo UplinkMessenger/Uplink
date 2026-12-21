@@ -819,7 +819,7 @@ List<ProfileFrame> _profileFrames() {
   ];
 }
 
-/// Spine mixed with Starfield (Matt, 2026-12-03: "mix spine with starfield"): the galaxy down the card's edge with the
+/// Spine mixed with Starfield: the galaxy down the card's edge with the
 /// wings rising from its top, and the galaxy band and the fifth level's stars round the card.
 List<ProfileFrame> _spineStars() {
   const holo = PlateSig.holo, fairy = PlateSig.fairy;
@@ -876,8 +876,7 @@ List<ProfileFrame> _spineStars() {
   ];
 }
 
-// The Star Spine profile frame (Matt, 2026-12-03: "Let's go with version 54 and add it to the profile frames", then
-// "commit and release it for the same prices as the others"): Spine · Starfield Prismatic round the profile card, sold
+// The Star Spine profile frame: Spine · Starfield Prismatic round the profile card, sold
 // as a frame like the Galaxy plate and the Lotus, 5,000 Stardust and then 1,000, 2,000, 3,000 and 5,000 a level
 // (lib/me/cosmetics.dart, the catalog's `star-spine`). It climbs as they do: the galaxy down the card's left edge,
 // then the galaxy band round the whole card, then the core at the spine's top (Prismatic's hub or Moonfae's orb, the
@@ -903,16 +902,14 @@ ProfileFrame starSpine(int level, {required bool moonfae}) {
     const w = 0.18;
     if (lv >= 2) k.galaxyBand(0.02, 0.08);
     // The spine: straight down the card's left edge from the band's top, its ends cut on a slant, stopping a third of
-    // the card short of its foot (Matt, 2026-12-03: "make the top and bottom of the spine angular instead of rounded
-    // and make it stop short of the bottom by 33%"); it was the band round the card's corners, ending at its foot.
+    // the card short of its foot; it was the band round the card's corners, ending at its foot.
     // Where the core sits (from level 3, the wings chosen there), the spine starts at its middle, its top end hidden
-    // behind the hexagon (Matt, 2026-12-03: "make the … spine end hidden behind the hexagon shape at the top of the
-    // spine"); without the core it rises to the band's top, cut on a slant.
+    // behind the hexagon; without the core it rises to the band's top, cut on a slant.
     final core = k.pt(0, 0.02) + Offset(-k.r * w * 0.6, 0);
     final spine = starSpineShape(k.card, k.r, w: w, topAt: lv >= 3 ? core.dy : null);
     k.panel(spine.body);
     k.silverLine(spine.edge, 0.02);
-    // The wings over the spine and under the core (Matt: "the wings should be behind the hexagon not the spine"); still
+    // The wings over the spine and under the core; still
     // behind the card itself.
     if (lv >= 4) k.outsideCard(() => k.wingsAt(moonfae ? PlateSig.fairy : PlateSig.holo, k.pt(0, 0.02), deg: 210, h: 0.5, tilt: 10, mirror: false, back: false));
     if (lv >= 3) k.coreAt(core, h: 0.32);
@@ -1042,9 +1039,7 @@ class _CardFramePainter extends CustomPainter {
   bool shouldRepaint(_CardFramePainter old) => old.frame != frame || old.behind != behind || old.shader != shader || old.moving != moving || NameTag.debugTime != null;
 }
 
-// The Orbit set (Matt, 2026-12-03: "In each of the versions we also have an orbit, i'd like you to pull those out into
-// a sheet and theorycraft a nameplate to match, i'd like to prepare them for listing at half the price of the current
-// galaxy / wing frames"): nameplates to go with the Orbit avatar frames, each the Galaxy plate with no wings, a fine
+// The Orbit set: nameplates to go with the Orbit avatar frames, each the Galaxy plate with no wings, a fine
 // silver orbit circling it and its core riding the orbit, and both pieces as five levels, for the tool page
 // tool/orbit_set. A plate here is drawn with [CardKit] round the plate's own rect in place of a card's.
 
@@ -1182,7 +1177,7 @@ void _orbitPlateAt(CardKit k, int lv) {
   if (lv >= 5) k.starsAbout(10, inner: 0.15, outer: 0.65, size: 0.06, salt: 3);
 }
 
-// The Orbit set in the shop (Matt, 2026-12-03: "list the orbit set in the next update"): the Orbit frame round the
+// The Orbit set in the shop: the Orbit frame round the
 // picture (a decoration, drawn by LotusDecoration as the Lotus is) and the Orbit plate behind the name (a nameplate,
 // [OrbitTag]), each 2,500 Stardust and then 500, 1,000, 1,500 and 2,500 a level, half the Galaxy plate's; the core's
 // wings chosen from level 3. Both are worn as 'orbit-<level>-<wings>', each in its own slot.

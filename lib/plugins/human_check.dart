@@ -151,8 +151,7 @@ String heldWords(HoldRecord r) => switch (r.state) {
     };
 
 /// How many chats are held now: the count on the line in Messages' filter menu (lib/ui/conversations.dart), which
-/// stands where a row over Messages was (Matt, 2026-12-10: "hide the \"n held for a human check\" banner move it as
-/// a filtered item"). None while the check is off or nothing is held.
+/// stands where a row over Messages was. None while the check is off or nothing is held.
 int heldCount(Inbox inbox) => HumanCheck.instance?.heldChats(inbox).length ?? 0;
 
 /// Opens the page of held chats, from the filter menu's line.

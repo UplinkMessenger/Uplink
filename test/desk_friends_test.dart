@@ -10,8 +10,8 @@ import 'package:ghost_messaging/ui/contacts.dart';
 
 import 'support/list_harness.dart';
 
-/// Friends by username on a computer paired with a phone (Matt, 2026-11-18: "I don't see the ability to add friends on
-/// desktop"): the button is there, and what is done is asked of the phone (Buddies.forComputer there), whose list is
+/// Friends by username on a computer paired with a phone: the button is there, and what is done is asked of the phone
+/// (Buddies.forComputer there), whose list is
 /// what the computer shows.
 class _Phone implements SmsCalls {
   final asked = <Map<String, Object?>>[];

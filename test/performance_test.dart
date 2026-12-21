@@ -30,8 +30,6 @@ class _Source implements CpuSource {
   int? memory() => held;
 }
 
-// Matt, 2026-11-24: "add a performance plugin that adds a small row to the top of the screen just below the titlebar
-// that shows app usage, spikes and a log we can copy".
 void main() {
   late _Source device;
   late DateTime clock;

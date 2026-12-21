@@ -15,8 +15,7 @@ import 'package:ghost_messaging/ui/shell.dart';
 
 import 'support/list_harness.dart';
 
-/// Matt, 2026-12-07: "For some reason I have two stuck notifications in uplink all is marked as read but i still see
-/// two notifications". The Mac's dock said 2: two archived texts nobody had read. Beside the rail, which has no
+/// The Mac's dock said 2: two archived texts nobody had read. Beside the rail, which has no
 /// Archive ring, nothing showed them but the Archived row under the last conversation of Messages, and Mark all read
 /// is Messages' own. The dock now adds up the numbers the navigation wears (AppShellState.dockCount): Messages' and
 /// each circle's, and the archive's only where an Archive ring wears it.
@@ -63,8 +62,7 @@ void main() {
   _unreadMain();
 }
 
-/// Matt, 2026-12-10: "New friend requests don't update notification badge on the dock icon or on the contacts /
-/// friends page button". The requests waiting for an answer are on the Contacts ring and on the dock, paired with a
+/// The requests waiting for an answer are on the Contacts ring and on the dock, paired with a
 /// phone as here or not, as they come and as they are answered; those this person sent are not.
 void _requestsMain() {
   TestWidgetsFlutterBinding.ensureInitialized();

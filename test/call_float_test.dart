@@ -25,7 +25,7 @@ import 'support/list_harness.dart' show ListPhone;
 import 'support/space_call_harness.dart' show SpaceHarness;
 
 /// The call's picture floating over the app (GMFB-64, Kevin, Android 0.12.29: "Streaming or video calling would be nice
-/// if there were a pop out option"; Matt, 2026-11-25: "Please go ahead take care of the pop out video player as well"),
+/// if there were a pop out option"),
 /// and the Dart half of Android's picture in picture. Run with --update-goldens, the pictures go to build/popout/.
 
 class _Stream implements MediaStream {

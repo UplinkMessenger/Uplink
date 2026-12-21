@@ -13,12 +13,10 @@ import 'package:glacier/glacier.dart';
 import 'support/list_harness.dart';
 
 /// Under Android's status bar the shell lays one solid strip across the whole window, at every width and in light and
-/// dark (Matt, 2026-12-09: "make android top bar one solid color across the app (the dark color we use for the
-/// navigation rail) right now it is divided into two sections for the sidebar area and the main chat window"), with the
+/// dark, with the
 /// bar's icons readable on it. Beside the rail it is the rail's tone, the two one ground round the card of the body, as
-/// on a computer (Matt, 2026-12-18; test/phone_card_test.dart). Without the rail it is the list's tone with the list's
-/// hairline along its foot (Matt, 2026-12-10: "add a hairine border below the android titlebar and make it the middle
-/// dark color not straight black (same color as the sidebar)"). (lib/ui/shell.dart)
+/// on a computer (test/phone_card_test.dart). Without the rail it is the list's tone with the list's
+/// hairline along its foot. (lib/ui/shell.dart)
 Future<void> _fonts() async {
   final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
   await loader.load();

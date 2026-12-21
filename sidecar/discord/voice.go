@@ -1,8 +1,6 @@
 package main
 
-// Voice channels, joined as the person themselves (Matt, 2026-12-13: "is there a more reliable way we can join voice
-// chats in discord from our app? the bot is kinda combersome it'd be better if we could just inspect how the web app
-// does it and proxy through a bridge"). PROTOCOL.md, Voice, says what the app asks and is told.
+// Voice channels, joined as the person themselves. PROTOCOL.md, Voice, says what the app asks and is told.
 //
 // How it goes, as Discord's own clients do it (Discord's voice documentation, discord-userdoccers, and disgo's and
 // discord.js's voice code, which this follows):

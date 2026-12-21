@@ -1,5 +1,5 @@
 /// Live captions: a call's words shown as they are said, each person's written out on their own device and named;
-/// translated into this device's language where Translate is added (Matt, 2026-11-19: "Live captions"). The work is
+/// translated into this device's language where Translate is added. The work is
 /// lib/voice/captions.dart's; this puts the switch in a call's menu and the captions over the call.
 ///
 /// A plugin a whole circle can hold: in a circle's spaces it is there when the circle has it on, for everyone.

@@ -1,6 +1,5 @@
-/// What the Marketplace's developer and review screens share (Matt, 2026-11-20: "I would like users to be able to develop
-/// and submit their own plugins to our plugin marketplace and I'd like to be able to verify them for the store through a
-/// review process"): a submission's status in words, its date, the blocks that say why a screen can't be used here (no
+/// What the Marketplace's developer and review screens share: a submission's status in words, its date, the blocks
+/// that say why a screen can't be used here (no
 /// identity of this device's own, another server), the line for a Marketplace that couldn't be reached, a box of
 /// several lines, and a submission's tile.
 library;

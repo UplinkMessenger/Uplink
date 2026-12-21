@@ -1,5 +1,4 @@
-/// Messages written now and sent later (Matt, 2026-11-20: "Add support for scheduling messages by pressing and holding
-/// or right clicking on the send button"). Pressed and held, or right-clicked, Send offers Schedule message; what is
+/// Messages written now and sent later. Pressed and held, or right-clicked, Send offers Schedule message; what is
 /// written is kept here with when it goes, and sent then by the same way the conversation's Send would have taken.
 ///
 /// Kept with the app's choices (AppState, so on a computer in its own folder), and sent by this app while it runs: a

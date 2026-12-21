@@ -511,7 +511,7 @@ open class MainActivity : FlutterActivity() {
                 "e2ePlainSeen" -> bg { E2e.plainSeen(applicationContext, call.argument<String>("address")!!); Bus.changed(-1); null }
                 "e2eVerify" -> bg { E2e.setVerified(applicationContext, call.argument<String>("address")!!, call.argument<Boolean>("verified") ?: true); null }
                 "e2eReset" -> bg { E2e.reset(applicationContext); Bus.changed(-1); null }
-                // An Uplink account (lib/account; Matt, 2026-11-17: "We need to have a way to login to existing accounts"):
+                // An Uplink account (lib/account):
                 // this phone's key to seal into its backup, a restored key put in its place, the account's words kept
                 // in the Keystore-sealed vault (AccountVault.kt), and a clean restart once a device has signed in.
                 "identityExport" -> bg { E2e.exportScalar(applicationContext) }
@@ -543,9 +543,9 @@ open class MainActivity : FlutterActivity() {
                     }
                 }
                 "blockedNumbers" -> bg { store.blockedNumbers() }
-                // A frame of the video at `path` as a PNG, for its preview in a Files space (Matt, 2026-11-18: "videos
-                // having a frame from the first minute of the video"): a tenth of the way in, at least a second, never
-                // past the first minute; at most 480 across. Null where Android can't read it.
+                // A frame of the video at `path` as a PNG, for its preview in a Files space: a tenth of the way in,
+                // at least a second, never past the first minute; at most 480 across. Null where Android can't read
+                // it.
                 "videoFrame" -> bg {
                     val path = call.argument<String>("path")
                     if (path == null) null else try {
@@ -660,8 +660,8 @@ open class MainActivity : FlutterActivity() {
                 "shareFile" -> bg { shareFile(File(call.argument<String>("path")!!), call.argument<String>("name"), call.argument<String>("mime")); null }
                 "copyPicture" -> bg { copyPicture(File(call.argument<String>("path")!!), call.argument<String>("name")) }
                 "sharedFiles" -> { result.success(pendingShared ?: emptyList<String>()); pendingShared = null }
-                // What files shared in are, read before any is copied, so the "Add … to" sheet can name them (Matt,
-                // 2026-11-17: "Finish the missing pieces that went unfinished"): copying waits for a space to be chosen.
+                // What files shared in are, read before any is copied, so the "Add … to" sheet can name them: copying
+                // waits for a space to be chosen.
                 "describeFiles" -> bg { describeFiles(call.argument<List<String>>("uris") ?: emptyList()) }
                 // A bubble's conversation is its own (Bubbles.showing, kept as it comes and goes from the screen): the
                 // app's open conversation and the keyboard's colour stay the app's.
@@ -935,9 +935,9 @@ open class MainActivity : FlutterActivity() {
         // before it does anything with a code that came from outside the app.
         intent.data?.let { link -> if (link.scheme.equals("ghostmsg", ignoreCase = true) && link.host == "pair") return mapOf("pair" to link.toString()) }
         // A circle's invite link (https://satellite.im/join/#c.…) opened here: the app raises the circle's invite, with Join
-        // and Not now (lib/ui/circles/circle_invite_card.dart). Matt, 2026-11-17: "Finish the missing pieces that went
-        // unfinished". A shared text holding one is still a text to send, as any shared text is.
-        // The invite page's Open in Uplink (apps/website/public/join): ghostmsg://join/#c.…, the https link's words.
+        // and Not now (lib/ui/circles/circle_invite_card.dart). A shared text holding one is still a text to send, as
+        // any shared text is. The invite page's Open in Uplink (apps/website/public/join): ghostmsg://join/#c.…, the
+        // https link's words.
         intent.data?.let { link ->
             if (link.scheme.equals("ghostmsg", ignoreCase = true) && link.host == "join") {
                 setIntent(Intent(intent).setData(null))
@@ -985,7 +985,7 @@ open class MainActivity : FlutterActivity() {
                 if ((link.fragment ?: "").startsWith("c.")) return mapOf("circle" to link.toString())
                 // A blend's invite (https://satellite.im/join/#b.…; lib/circles/blend.dart): the app's, which asks which of
                 // this phone's circles to bring in. It went on to a browser as a space's link, where the page said it
-                // was not a space (Matt, 2026-11-29: "ways to send blend invites cleanly").
+                // was not a space.
                 if ((link.fragment ?: "").startsWith("b.")) return mapOf("circle" to link.toString())
                 // Any other /join link is a space's. With the filter verified as an App Link (assetlinks.json; Matt,
                 // 2026-11-17: invites texted to contacts open the app straight away) Android no longer offers the

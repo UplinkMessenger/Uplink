@@ -9,11 +9,9 @@ import '../voice/voice.dart';
 import 'common.dart';
 import '../l10n/words.dart';
 
-/// The Spaces tab's groups (Matt, 2026-11-16: "add grouping options to spaces so we can group all of a servers spaces
-/// under one group and show members that are in a space proxied from discord"): spaces in no group first, then each
+/// The Spaces tab's groups: spaces in no group first, then each
 /// group the person made under its heading (lib/voice/space_groups.dart). Discord servers are in the rail as workspaces
-/// of their own, through the Discord plugin (Matt, 2026-12-10: "remove the discord server voice bot in favor of not
-/// having voice and just relying on the discord plugin for everything").
+/// of their own, through the Discord plugin.
 
 /// A group's heading in the Spaces tab: one the person made.
 @immutable

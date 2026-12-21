@@ -6,8 +6,7 @@ import 'package:ghost_messaging/ui/conversations.dart' show QuickRow;
 
 import 'support/space_call_harness.dart';
 
-/// Mark all read's count is a small circle, not a pill as tall as the row (Matt, 2026-11-20: "make the mark all read
-/// pill a small circle it's tall and ugly right now").
+/// Mark all read's count is a small circle, not a pill as tall as the row.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));

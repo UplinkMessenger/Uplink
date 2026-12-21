@@ -1,4 +1,4 @@
-/// The one way a file is given to libmpv (Matt, 2026-12-12): looked into first (lib/files/media_inside.dart), and by a
+/// The one way a file is given to libmpv: looked into first (lib/files/media_inside.dart), and by a
 /// player held to it. libmpv opens whatever a file leads to: a playlist's addresses, another file an MKV names, and the
 /// subtitles and the cover that lie beside it, each of which may be a playlist too. Every player of media_kit's is made
 /// and opened here, for a video, its preview, a voice message and a recording's voices alike

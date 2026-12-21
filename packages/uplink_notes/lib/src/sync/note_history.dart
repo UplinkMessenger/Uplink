@@ -1,5 +1,4 @@
-/// One note kept the same on every device of an account, merged line by line (Matt, 2026-12-08: "Merge by line": "edits
-/// to different lines made on two devices offline both survive, same-line clashes keep the newer one").
+/// One note kept the same on every device of an account, merged line by line.
 ///
 /// Each device keeps the note's versions: each is named, says the versions it came from (one, or two for a merge),
 /// how far down the line it is ([NoteVersion.depth]) and when it was made. A device that saves sends the new version

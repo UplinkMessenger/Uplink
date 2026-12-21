@@ -1,5 +1,5 @@
-// A security key (a YubiKey or any FIDO2 key) as the app lock's optional second step, on Windows (Matt, 2026-12-16:
-// "the yubikey is an optional 2FA just like authy"). The channel's shape is lib/app_lock/security_key.dart's, the same
+// A security key (a YubiKey or any FIDO2 key) as the app lock's optional second step, on Windows. The channel's shape
+// is lib/app_lock/security_key.dart's, the same
 // on every system; this is Windows' half, through Windows' own WebAuthn (webauthn.dll):
 //
 // - "lockKeyCan" → bool: whether webauthn.dll is here and has what is used below. Windows can't say whether a key is

@@ -1,6 +1,5 @@
-// What is done to the microphone before Opus, on Windows (lib/voice/voice_fx.dart; Matt, 2026-11-15: "build in like
-// krisp noise supression or other fancy noise suppression tools, add a volume slider for input ... with
-// overboosting"): RNNoise, DeepFilterNet where the build made it, and the gain, from native/voicefx, set as
+// What is done to the microphone before Opus, on Windows (lib/voice/voice_fx.dart): RNNoise, DeepFilterNet where the
+// build made it, and the gain, from native/voicefx, set as
 // the capture post-processing of flutter_webrtc's own WebRTC. flutter_webrtc's DLL hands out its instance
 // (FlutterWebRTCPluginSharedInstance), and its audio_processing() is libwebrtc's RTCAudioProcessing, whose
 // CustomProcessing gets each 10 ms block: floats on the 16-bit scale, as on Android and the Mac.

@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/open_space_chat.dart';
 import 'package:ghost_messaging/voice/open_space.dart';
 
-/// The open-space docs say what the app does (Matt, 2026-11-23: "please add docs with components from open spaces that
-/// explains how they work"): every number the user's page (apps/website/docs/pages/open-spaces.html) and the developers' flow
+/// The open-space docs say what the app does: every number the user's page (apps/website/docs/pages/open-spaces.html)
+/// and the developers' flow
 /// (apps/website/docs/pages/developer/flows.html#open-space) give is read here from the code that decides it, so changing one
 /// without the other fails. The page's drawings use the open-space mock tags, each listed in tool/build-docs.mjs's own
 /// words, and the built page is the one apps/website/docs makes (test/docs_slugs_test.dart, `node tool/build-docs.mjs --check`).

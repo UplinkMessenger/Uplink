@@ -17,9 +17,7 @@ import 'chats.dart';
 import 'store.dart';
 import 'store_files.dart';
 
-/// Uplink on an iPhone of its own (Matt, 2026-11-15: "investigate if we can within apples rules make a
-/// bridge for messaging through RCS like we're doing with mautrix on android and if not we'll want to roll a version
-/// of the app that works without sms"; "it's unlikely the user will ever have two phones").
+/// Uplink on an iPhone of its own.
 ///
 /// iOS lets no app read or send texts (outside the EU, where iOS 26 gives the default messaging app a framework for
 /// it), and the Google Messages bridge needs an Android phone running Google Messages. So here there are no texts:
@@ -314,7 +312,7 @@ class StandaloneCalls implements SmsCalls {
       case 'netPeers':
         return chats.peers(_keys!);
 
-      // An Uplink account (lib/account; Matt, 2026-11-17: "We need to have a way to login to existing accounts"): this
+      // An Uplink account (lib/account): this
       // install's key to seal into the account's backup, a restored key put in its place, the account's words kept
       // beside the key in the Keychain, and a clean start once a device has signed in.
       case 'identityExport':
@@ -494,8 +492,8 @@ class StandaloneCalls implements SmsCalls {
       case 'blockedNumbers':
         return const [];
 
-      // A link opened in this device's own browser: a link in a message, and signing up with Discord (Matt,
-      // 2026-11-20: "when clicking sign up with discord it says "no browser could be opened""), which had nothing here.
+      // A link opened in this device's own browser: a link in a message, and signing up with Discord, which had
+      // nothing here.
       case 'openLink':
         return openLink('${a['url'] ?? ''}');
 

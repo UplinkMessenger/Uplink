@@ -52,8 +52,7 @@ import '../kit/semantic_colors.dart';
 import '../backgrounds.dart' show strongFill;
 import '../l10n/words.dart';
 
-/// Voice channels (Matt, 2026-11-14: "always open voice channels that you can jump in and out at any time and you can
-/// see who's connected and also toggle video on and off"): each channel with who is in it, a press to hop in, and,
+/// Voice channels: each channel with who is in it, a press to hop in, and,
 /// while in one, everyone in it (their picture where their video is on) and the buttons for the microphone, the
 /// sound, the camera and leaving.
 class VoiceScreen extends StatelessWidget implements UsagePage {
@@ -78,8 +77,7 @@ class VoiceScreen extends StatelessWidget implements UsagePage {
 
   Widget _page(BuildContext context, Voice v, VoiceSession? s) {
     final t = context.tokens;
-    // In a call, the page is the call and nothing else: who is in it, and its buttons in the dock (Matt,
-    // 2026-11-15: "I want the call screen to be super simple too just a list of chatters and the call controls").
+    // In a call, the page is the call and nothing else: who is in it, and its buttons in the dock.
     // A hangout's call is its page: the people or the chat, its roles (lib/ui/hangout_screen.dart).
     // On a narrow phone a space's call is its own page (space_design.dart).
     final design = inlineSpaceCall(context, s);
@@ -94,8 +92,7 @@ class VoiceScreen extends StatelessWidget implements UsagePage {
     if (s != null) {
       // How its people are laid out (lib/ui/call_layouts.dart): a layout that fits a great many by itself (the one
       // that picks for itself, where nobody chose), or the list as it was. Its ground is black in every look, and
-      // what stands on it drawn in the look's dark half (Matt, 2026-12-04: "keep the call controls the same but make
-      // the background black on it"): the page, its bar and the dock, which is as it was.
+      // what stands on it drawn in the look's dark half: the page, its bar and the dock, which is as it was.
       final layout = CallLayout.at(context);
       final narrow = !AppShell.wideOf(context);
       return CallGround(
@@ -132,8 +129,8 @@ class VoiceScreen extends StatelessWidget implements UsagePage {
             actions: [
               // A hangout's, not a group's: a group's channel is its members' alone.
               if (s.channel.group == null) IconTap(icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, s.channel)),
-              // How the people are laid out: the views to choose between, as a space's call has in its header (Matt,
-              // 2026-12-04: "Add a view button"). Last, at the bar's far end, where its menu opens under it.
+              // How the people are laid out: the views to choose between, as a space's call has in its header. Last,
+              // at the bar's far end, where its menu opens under it.
               const CallViewButton(),
             ],
             // A screen someone shares, or whoever was pinned, large over the call, as in a space's call (GMFB-27): here it
@@ -219,8 +216,7 @@ void copyInvite(BuildContext context, VoiceChannel c) {
   toast(context, 'Invite link copied. Anyone with it can join ${c.name} from a browser.');
 }
 
-/// The channel you're in (Matt, 2026-11-15: "make the voice chats a list of participants don't show the squares
-/// unless someone turns on video"): a picture for each who has video on, then everyone as a list, each face rippling
+/// The channel you're in: a picture for each who has video on, then everyone as a list, each face rippling
 /// while they talk.
 class CallPanel extends StatelessWidget {
   const CallPanel({super.key, required this.session, this.videos = true});
@@ -239,7 +235,7 @@ class CallPanel extends StatelessWidget {
   static Size videoTile({required double width, required int count, required double gap, required double screenHeight}) {
     final across = count == 1 ? 1 : math.min(count, (width / 240).floor().clamp(2, 4));
     final w = (width - gap * (across - 1)) / across;
-    // Held to 70% of the window, it keeps 4:3 by narrowing (Matt, 2026-11-23: "make them like 4:3"), centred.
+    // Held to 70% of the window, it keeps 4:3 by narrowing, centred.
     final h = math.min(w / tileAspect, screenHeight * 0.7);
     return Size(h < w / tileAspect ? h * tileAspect : w, h);
   }
@@ -293,7 +289,7 @@ class CallPanel extends StatelessWidget {
             }),
             SizedBox(height: t.space(3)),
           ],
-          // The people as plain rows, not in a card (Matt, 2026-11-15: "Make the lists of people not in a card"), with
+          // The people as plain rows, not in a card, with
           // room above and below for the first and last face's rings.
           Padding(
               padding: EdgeInsets.symmetric(vertical: t.space(2)),
@@ -308,7 +304,7 @@ class CallPanel extends StatelessWidget {
                     child: Padding(
                     padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(2), t.space(2)),
                     child: Row(children: [
-                      // A little larger on a computer (Matt, 2026-11-15: "make the voice chat avatars a little larger on desktop").
+                      // A little larger on a computer.
                       Builder(builder: (_) {
                         final face = LinkBadge(
                           id: p.id,
@@ -328,7 +324,7 @@ class CallPanel extends StatelessWidget {
                           TextSpan(children: [
                             TextSpan(
                               text: p.name,
-                              // Their role's colour, as Discord draws names (Matt, 2026-11-17).
+                              // Their role's colour, as Discord draws names.
                               style: room == null ? null : TextStyle(color: spaceNameInk(t, room, p.me ? room.me : p.id)),
                             ),
                             if (p.guest) TextSpan(text: '  guest', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
@@ -373,8 +369,7 @@ class CallPanel extends StatelessWidget {
   }
 }
 
-/// The pictures of whoever in [session] has video on, in the space given (Matt, 2026-11-15: "when a video starts split
-/// the right side 50/50 showing the videos above the chat"): each 4:3 and as large as fits (Matt, 2026-11-23), the
+/// The pictures of whoever in [session] has video on, in the space given: each 4:3 and as large as fits, the
 /// grid centred. Nothing where nobody has video on ([any]).
 class CallVideos extends StatelessWidget {
   const CallVideos({super.key, required this.session});
@@ -446,8 +441,7 @@ class CallDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final red = t.danger;
-    // The size of the sidebar's dock (Matt, 2026-11-15: "the call controls are also too large they should match the
-    // size of the sidebar control dock"): its rings, its frosted pill and the step between them (NavPill), and on a
+    // The size of the sidebar's dock: its rings, its frosted pill and the step between them (NavPill), and on a
     // computer the size that dock rests at (pillScrolledScale).
     final ring = t.len('app-ring');
     final gap = t.space(2);
@@ -484,9 +478,7 @@ class CallDock extends StatelessWidget {
               foregroundDecoration: BoxDecoration(border: Border.all(color: t.color('glacier-border-subtle'), width: t.len('glacier-hairline')), borderRadius: radius),
               decoration: BoxDecoration(color: t.colorOf('color-mix(in srgb, var(--glacier-bg) 82%, transparent)'), borderRadius: radius),
               child: Row(mainAxisSize: MainAxisSize.min, spacing: gap, children: [
-                // Pills, each with a chevron that opens the devices to choose from (Matt, 2026-11-15: "on the microphone
-                // icon and the deafen icon make them pill shaped with a little chevron facing up that opens a popover to
-                // select input and output devices respectively").
+                // Pills, each with a chevron that opens the devices to choose from.
                 DevicePill(
                   icon: session.whispers.blocked ? Lucide.lock : micOff ? LucideMore.micOff : Lucide.mic,
                   label: micLabel,
@@ -1105,7 +1097,7 @@ class RingCard extends StatelessWidget {
   }
 }
 
-/// A voice channel among the conversations (Matt, 2026-11-15: "add voice chats to the list as well"): a card like a
+/// A voice channel among the conversations: a card like a
 /// conversation's, who is in it now (live, in green) or when it last had anyone, and a press to hop in.
 class VoiceRow extends StatelessWidget {
   const VoiceRow({super.key, required this.channel, required this.onPress});
@@ -1127,8 +1119,7 @@ class VoiceRow extends StatelessWidget {
         : live
             ? inIt.map(v.nameOf).join(', ')
             : 'Nobody here · hop in any time';
-    // Held, or pressed with the other button: a hangout's menu (Matt, 2026-11-15: "there also needs to be a context
-    // menu to open settings for hangouts and manage permissions and such as well as delete the hangouts").
+    // Held, or pressed with the other button: a hangout's menu.
     void menu() {
       if (channel.hangout) {
         showHangoutMenu(context, channel, onOpen: onPress);
@@ -1192,14 +1183,12 @@ class VoiceRow extends StatelessWidget {
   }
 }
 
-/// The call you're in, as a banner in the sidebar just above the dock (Matt, 2026-11-15: "switch the active call to
-/// be a banner again in the sidebar just above the navigation bar"): a beating green dot, the channel, how long and
+/// The call you're in, as a banner in the sidebar just above the dock: a beating green dot, the channel, how long and
 /// who is talking, their faces rippling, and mute and leave. Pressed, it opens the call.
 ///
 /// Beside the rail, where your profile is an island at the sidebar's foot (lib/ui/profile_island.dart), the island
-/// holds the call instead ([island]; Matt, 2026-12-11: "I like the "from your face" version with the settings cog
-/// included to the right"): the same words, Mute and Leave, with no ground of their own, the call's sound as a few
-/// bars where the dot was.
+/// holds the call instead ([island]): the same words, Mute and Leave, with no ground of their own, the call's sound
+/// as a few bars where the dot was.
 class CallBanner extends StatefulWidget {
   const CallBanner({super.key, required this.onOpen, this.island = false});
   final VoidCallback onOpen;
@@ -1527,8 +1516,7 @@ LucideIcon mutedMark({required bool all, required bool mine}) => all ? Lucide.lo
 void sayMicLocked(BuildContext context, VoiceSession session) =>
     toast(context, Voice.instance.hangoutFor(session.channel)?.micLockedWhy ?? 'You can\'t unmute in this space.');
 
-/// What can be done about someone in the call, from this device (Matt, 2026-11-15: "add the ability to press and hold
-/// on a user to habe options like muting changing volume levels for that user and more"): silence them here, how loud
+/// What can be done about someone in the call, from this device: silence them here, how loud
 /// they are here, add them as a friend where they have a username, copy their name. For yourself: mute and deafen.
 void showPerson(BuildContext context, VoiceSession session, String id, String name) {
   showPanel<void>(context, (_) => _PersonSheet(session: session, id: id, name: name), popover: true);
@@ -1882,7 +1870,7 @@ class _DevicePillState extends State<DevicePill> {
 }
 
 /// A group of friends' call while anyone is in it and this device isn't, floating at the top of its conversation: who
-/// is in it and Join (Matt, 2026-11-17: "each group should come with a space"; its chat is the group's texts, so the
+/// is in it and Join (its chat is the group's texts, so the
 /// call is joined from there). Nothing while the call is empty or this device is in it.
 class SpaceLiveBar extends StatelessWidget {
   const SpaceLiveBar({super.key, required this.channel, required this.onJoin});

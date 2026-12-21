@@ -1,6 +1,6 @@
-// The automod's screens (lib/automod/; Matt, 2026-12-11: "messages held in review should show up for circle owners and
-// in the SDK's admin panel"): its settings, for a circle (its signed list) or a space of no circle (the space's signed
-// rules); what it held, to let through or take away, with a local model's second look where the moderator chose one;
+// The automod's screens (lib/automod/): its settings, for a circle (its signed list) or a space of no circle (the
+// space's signed rules); what it held, to let through or take away, with a local model's second look where the
+// moderator chose one;
 // the line a moderator sees over a space's chat while something there waits; and why a message didn't go.
 //
 // [AutomodReview] is the one review list: in a circle's settings, a space's, and the admin app (apps/admin).

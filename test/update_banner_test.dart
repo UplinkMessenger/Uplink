@@ -31,8 +31,7 @@ class _Store implements LinkStore {
 }
 
 /// On a computer, a newer Uplink is told in one banner across the whole window, under the title strip, whichever page is
-/// open (lib/ui/update_banner.dart, UpdateUnder; Matt, 2026-12-18: "make the "update available" banner span the whole
-/// top of the app not just the sidebar"); on a phone, in the card at the top of the list, as before.
+/// open (lib/ui/update_banner.dart, UpdateUnder); on a phone, in the card at the top of the list, as before.
 void main() {
   const ready = UpdateState(phase: 'ready', available: '0.14.12');
   final banner = find.byKey(const ValueKey('update-banner'));
@@ -183,7 +182,6 @@ void main() {
     await tester.tap(act);
     expect(calls, contains('updateInstall'));
 
-    // Matt, 2026-12-01: "download the update automatically so the banner just says relaunch now".
     for (final phase in ['available', 'downloading', 'failed', 'idle']) {
       await say(tester, UpdateState(phase: phase, available: '0.14.12', auto: true, canInstall: true));
       expect(banner, findsNothing, reason: '$phase, fetched by itself');

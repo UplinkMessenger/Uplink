@@ -4,9 +4,8 @@ import AVKit
 import Flutter
 import UIKit
 
-/// A video in a message, on the iPhone (Matt, 2026-11-14: "mp4 files are not loading it just shows up as a string of
-/// text for the filename"): a picture of where it starts and how long it runs, for the conversation to draw, and
-/// iOS's own player with its controls, shown over the app, to play it.
+/// A video in a message, on the iPhone: a picture of where it starts and how long it runs, for the conversation to
+/// draw, and iOS's own player with its controls, shown over the app, to play it.
 ///
 /// The app hands the video's bytes here. AVFoundation reads a file, so the bytes are written to this app's own
 /// folder in the temporary directory for as long as they are needed and no longer: until the picture is made, or

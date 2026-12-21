@@ -125,8 +125,7 @@ class Telegram extends InboxNetwork {
   /// Where the code was sent ("your Telegram app", "a text to …"), once asked.
   String? get codeWhere => _codeWhere;
 
-  // --- signed in by the phone (Matt, 2026-11-16: "Build the Telegram phone sign-in approval"; before that, "It seems i
-  // have to setup signal and telegram on each device is it possible to proxy through thr phone") ---------------------
+  // --- signed in by the phone ---------------------
   // A computer asks Telegram for a login link (requestQrCodeAuthentication), the phone's own signed-in session approves
   // it (confirmQrCodeAuthentication), and the computer has a session of its own: no number, no code. The link goes
   // from the computer to the phone over their sealed link (Sms.telegram on the computer, [answerComputer] on the phone).
@@ -397,7 +396,7 @@ class Telegram extends InboxNetwork {
     unawaited(_loadContacts());
   }
 
-  // --- contacts (Matt, 2026-11-16: "Show telegram and signal contacts when linked") ---------------------------------
+  // --- contacts
 
   /// The users in this account's Telegram contacts.
   final Set<int> _contactIds = {};
@@ -528,8 +527,7 @@ class Telegram extends InboxNetwork {
     return r['@type'] == 'chat' ? '${r['id']}' : null;
   }
 
-  /// Every chat, not only the first hundred (Matt, 2026-11-15: "import telegram chats sorted by most recent with the
-  /// profile pictures and all"): TDLib is asked for more until it says there are none (a 404).
+  /// Every chat, not only the first hundred: TDLib is asked for more until it says there are none (a 404).
   Future<void> _loadAll() async {
     for (var i = 0; i < 50; i++) {
       final r = await _ask({'@type': 'loadChats', 'chat_list': {'@type': 'chatListMain'}, 'limit': 100});
@@ -986,8 +984,7 @@ class Telegram extends InboxNetwork {
         senderId: x.senderId,
       );
 
-  // --- edits (Matt, 2026-11-17: "Add support for edited messages on telegram and signal and the ability to see the
-  // original message") ----------------------------------------------------------------------------------------------
+  // --- edits ----------------------------------------------------------------------------------------------
   // Telegram says a message was edited (its edit_date) and gives its new words, never the old: what it said before is
   // kept here as each edit comes, the first first, in a file of its own beside TDLib's, so the original is still there
   // after a restart. A message edited before this device saw it is marked edited, with no earlier words to show.
@@ -1073,8 +1070,7 @@ class Telegram extends InboxNetwork {
     return user == null ? null : presenceOf('$user');
   }
 
-  // --- profiles, for the card a tapped @mention opens (Matt, 2026-11-19: "when using telegram and other outside apps we
-  // should proxy through any profile information their APIs make available") ----------------------------------------
+  // --- profiles, for the card a tapped @mention opens ----------------------------------------
   // Asked of TDLib as few times as can be: the user as updateUser last gave them (else getUser), their bio from
   // getUserFullInfo, their small picture; each answer kept five minutes, so a card opened again asks nothing.
 
@@ -1227,7 +1223,7 @@ class Telegram extends InboxNetwork {
     }
   }
 
-  // --- attachments (Matt, 2026-11-15: "Is it possible to send and receive attachments through telegram too?") --------
+  // --- attachments
 
   /// The chats each file is in, so a file brought down reaches the messages holding it.
   final Map<int, Set<String>> _fileUsers = {};
@@ -1352,7 +1348,7 @@ class Telegram extends InboxNetwork {
   bool get canSendFiles => true;
 
   /// A message's file asked for, to come down by itself (a picture as it is drawn). Asked again if it has not come
-  /// [_askAgain] later (Matt, 2026-11-20: "some photos and videos are not coming through"): it was asked once a run, so
+  /// [_askAgain] later: it was asked once a run, so
   /// one that failed (the network gone a moment) never came until the app was opened again.
   @override
   void wantFile(int fileId) {
@@ -1459,8 +1455,7 @@ class Telegram extends InboxNetwork {
       'messageExpiredVideoNote' || 'messageExpiredVoiceNote' => 'Message (no longer available)',
       'messagePaidMedia' => caption('Paid photo or video'),
       'messageChecklist' => 'Checklist',
-      // Something newer than this app knows (Matt, 2026-11-17: "A bunch of telegram messages are just showing as
-      // \"Message\""): said so, rather than a word that reads like what was written.
+      // Something newer than this app knows: said so, rather than a word that reads like what was written.
       _ => 'A kind of message Uplink can\'t show yet: open Telegram to see it',
     };
   }

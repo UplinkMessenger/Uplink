@@ -1,6 +1,5 @@
-/// An app's card in a space's message drawn (lib/voice/message_card.dart; Matt, 2026-12-10: "custom embeds users click
-/// to open a trade in the trading app"): the app's accent down its start edge, the host it opens, its title and words,
-/// its facts in a row, its buttons, and its footer.
+/// An app's card in a space's message drawn (lib/voice/message_card.dart): the app's accent down its start edge, the
+/// host it opens, its title and words, its facts in a row, its buttons, and its footer.
 ///
 /// A press on it opens its link, and a button opens the button's; the system hands an https link to the app that claims
 /// it (a universal link on an iPhone or a Mac, an App Link on Android), so a trading app's card opens the trade in that

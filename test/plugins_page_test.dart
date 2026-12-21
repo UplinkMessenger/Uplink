@@ -24,8 +24,7 @@ import 'package:ghost_messaging/ui/settings.dart';
 
 import 'support/list_harness.dart';
 
-/// The Plugins page (lib/ui/plugins_page/; Matt, 2026-11-17: "redo how the plugins look with their own dedicated
-/// plugins page with a marketplace like look how ghostmd has"): its shelves, its search and chips, Add on a card, a
+/// The Plugins page (lib/ui/plugins_page/): its shelves, its search and chips, Add on a card, a
 /// plugin's page with Remove, and that page beside the shelves with room. Four of the shipped plugins, Link previews
 /// and Quiet hours switched off, so there is something on both shelves.
 const _plugins = <GhostPlugin>[CodesPlugin(), SpamPlugin(), EmbedsPlugin(), QuietPlugin()];
@@ -64,7 +63,6 @@ void main() {
   });
 
   testWidgets('the networks are plugins on a Networks shelf, each with its mark and its connection once added', (tester) async {
-    // Matt, 2026-11-20: "i want all of them to be in the marketplace".
     registry = PluginRegistry([..._plugins, ...networkPlugins]);
     await page(tester, size: const Size(412, 3200));
     final cards = [for (final e in find.byType(PluginCard).evaluate()) (e.widget as PluginCard).plugin.id];
@@ -90,7 +88,6 @@ void main() {
   });
 
   testWidgets('plugins meant for circles are shown apart from those for this device alone, under their own chip', (tester) async {
-    // Matt, 2026-11-19: "Label plugins meant for circles in a separate section from the ones that are global".
     registry = PluginRegistry([..._plugins, const RecordCallPlugin(), const ScribePlugin()]);
     state.setFlag('plugin_recordcall', true);
     await page(tester, size: const Size(412, 2400));

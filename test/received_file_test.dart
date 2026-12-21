@@ -43,8 +43,8 @@ class _Net extends InboxNetwork {
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
-/// A file somebody sent never runs as it is opened, and is marked as come from the internet (lib/files/received_file.dart;
-/// Matt, 2026-12-12: "Fix now, release 0.13.63").
+/// A file somebody sent never runs as it is opened, and is marked as come from the internet
+/// (lib/files/received_file.dart).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;

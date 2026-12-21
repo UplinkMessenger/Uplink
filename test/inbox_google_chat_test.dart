@@ -6,9 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/google_chat.dart';
 import 'package:ghost_messaging/inbox/office_runtime.dart';
 
-/// Google Chat (lib/inbox/google_chat.dart; Matt, 2026-11-17: "Let's add support for matrix, microsoft teams and google
-/// chat") against a stand-in for Google's token endpoint, the Chat API and the People API on this computer: the
-/// browser's return to the loopback address played by the test, the code exchanged with its PKCE verifier, spaces
+/// Google Chat (lib/inbox/google_chat.dart) against a stand-in for Google's token endpoint, the Chat API and the
+/// People API on this computer: the browser's return to the loopback address played by the test, the code exchanged
+/// with its PKCE verifier, spaces
 /// listed, a thread read, sent to, replied into and marked read, a 429 waited out, the refresh token used and revoked.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

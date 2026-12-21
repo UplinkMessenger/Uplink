@@ -4,9 +4,9 @@ import 'dart:typed_data';
 import 'crypto.dart';
 import 'hub_carrier.dart' show NetSigner;
 
-/// A home record: where an account lives, signed by the account (docs/OPEN_NETWORK.md, section 1; Matt, 2026-11-22:
-/// "I'd like the relays to be able to talk to each other"). It is what lets two people whose apps use different
-/// relays be friends: each relay passes a packet on to the relay the other's record names, and believes nothing else
+/// A home record: where an account lives, signed by the account (docs/OPEN_NETWORK.md, section 1). It is what lets
+/// two people whose apps use different relays be friends: each relay passes a packet on to the relay the other's
+/// record names, and believes nothing else
 /// about where anyone lives. An account makes its own, gives it to its relay as it signs in, and tells its friends;
 /// moving to another relay is signing one with the next count.
 ///

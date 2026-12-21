@@ -32,9 +32,8 @@ void startedFresh(AppState app) {
   if (app.choice(changelogSeenKey, '').isEmpty) app.set(changelogSeenKey, appVersion);
 }
 
-/// Texts passed by without being asked about (Matt, 2026-11-29: "i don't want to show the text messaging section in
-/// the onboarding"): a phone that can't send texts has passed them by and goes straight on to its username; texts are
-/// off until they are turned on in Settings › Texts.
+/// Texts passed by without being asked about: a phone that can't send texts has passed them by and goes straight on
+/// to its username; texts are off until they are turned on in Settings › Texts.
 void passTextsBy(AppState app) {
   app.setFlag(textsSkippedKey, true);
   startedFresh(app);

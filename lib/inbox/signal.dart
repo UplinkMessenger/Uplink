@@ -22,8 +22,8 @@ abstract class SignalLink {
   Future<void> close();
 }
 
-/// Signal, linked to the person's account as another device, as Signal Desktop is (Matt, 2026-11-15: "Lets wire it
-/// up for signal through the mautrix"): the helper `signal-sidecar` (sidecar/signal, on mautrix-signal's signalmeow and
+/// Signal, linked to the person's account as another device, as Signal Desktop is: the helper `signal-sidecar`
+/// (sidecar/signal, on mautrix-signal's signalmeow and
 /// Signal's libsignal, GNU AGPL) runs as a child process and speaks sidecar/signal/PROTOCOL.md.
 ///
 /// Signing in is Signal's own linking: the helper gives a `sgnl://linkdevice` address, drawn as a QR code that Signal
@@ -386,7 +386,7 @@ class Signal extends InboxNetwork with HelperWatch {
     }
   }
 
-  // --- contacts (Matt, 2026-11-16: "Show telegram and signal contacts when linked") ---------------------------------
+  // --- contacts
 
   /// This account's own ACI: Signal's contact sync names the person themself too.
   String? _aci;
@@ -751,8 +751,7 @@ class Signal extends InboxNetwork with HelperWatch {
     );
   }
 
-  // --- @mentions and profiles (Matt, 2026-11-19: "when clicking on a @mention anywhere including signal and telegram
-  // chats show this profile popup with actions available for the user in context of where it's placed") ------------
+  // --- @mentions and profiles
 
   /// A mentioned person's name as this device knows it: "You" for this account, else their name, else their number.
   String? _mentionName(String aci) {
@@ -937,7 +936,7 @@ class Signal extends InboxNetwork with HelperWatch {
   /// the one download is waited for.
   final Map<int, Future<String?>> _fetching = {};
 
-  /// A file's path once it is here (Matt, 2026-11-20: "some photos and videos are not coming through"). Each picture
+  /// A file's path once it is here. Each picture
   /// asked for its file every time it was drawn, so several downloads of one file ran at once into one path, and a file
   /// half written already counted as here: the picture stayed broken. Now one download a file, into a file of its own
   /// that takes the file's name only once whole; and one smaller than Signal says it is (left by that) is fetched again.
@@ -1157,7 +1156,7 @@ class _ProcessLink implements SignalLink {
     // What was being written to it as it ended fails here, and is answered for by its end.
     unawaited(p.stdin.done.then((_) {}, onError: (_) {}));
     // The helper's log (sidecar/signal: also signal.log beside its store): what matters goes to the Developer log, so
-    // a send that stalls says where (Matt, 2026-11-16: "Sending signal messages get stuck on sending"). signalmeow logs
+    // a send that stalls says where. signalmeow logs
     // no message's words at this level, and the helper's own lines name an op, a chat and a time, never the text.
     p.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen(logLine);
   }
@@ -1276,8 +1275,7 @@ List<InboxReaction> signalReactions(Map? byWho, {String? me}) {
   return [for (final e in order) InboxReaction(emoji: e, count: count[e]!, mine: mine.contains(e))];
 }
 
-/// A Signal message's words as the app shows them, and its @mentions (Matt, 2026-11-19: "when clicking on a @mention
-/// anywhere including signal and telegram chats show this profile popup"). Signal sends each mention as the character
+/// A Signal message's words as the app shows them, and its @mentions. Signal sends each mention as the character
 /// U+FFFC with a range saying whose it is ([mentions]: `{"start", "length", "aci"}` from sidecar/signal, UTF-16 units of
 /// [text]); each is put back as "@Name" ([nameOf], by ACI; "@Someone" where it knows none), and every later place moved
 /// by what that adds. A range that is not over U+FFFC (a newer Signal, or words already named) is kept as it stands,

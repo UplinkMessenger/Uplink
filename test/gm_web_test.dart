@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/gm_web.dart';
 import 'package:ghost_messaging/sms.dart';
 
-/// Google Messages on the computer (lib/desktop/gm_web.dart; Matt, 2026-11-15: "Yes, mautrix sidecar"): its
+/// Google Messages on the computer (lib/desktop/gm_web.dart): its
 /// conversations folded into the desktop's, and what is asked of one answered by it. The sidecar itself is stood in
 /// for here; it is run for real by hand (sidecar/gmessages/README.md).
 void main() {
@@ -71,7 +71,6 @@ void main() {
   });
 
   test('you are not counted among a conversation\'s people when not marked as you, but are the one it sends from', () {
-    // Matt, 2026-11-15: "i see two chats for message DMs ... then one that is the person and me in a group".
     gm.conversations['c3'] = {
       ...conv('c3', [{'id': 'p9', 'name': 'Riley', 'number': '+15551112222'}], time: 9000),
       'people': [
@@ -130,7 +129,7 @@ void main() {
     final t = gm.threadOf('c1');
     final ms = await gm.messages(t);
     expect(ms.map((m) => m['body']), ['On my way', 'Dinner?'], reason: 'newest first');
-    // Reactions apart from the words, drawn once (Matt, 2026-11-17: "we see double reactions").
+    // Reactions apart from the words, drawn once.
     expect(ms[0]['reactions'], ['👍']);
     expect(ms[0]['outgoing'], isTrue);
     expect(ms[0]['state'], 'delivered');

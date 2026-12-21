@@ -559,7 +559,7 @@ void main() {
     });
 
     test('two keys under one epoch: the host\'s record settles it, and what was said under the other goes again', () async {
-      // Matt, 2026-12-06: his Fold's lines in Alpha Testers' General reached nobody. Two of the host's devices made
+      // His Fold's lines in Alpha Testers' General reached nobody. Two of the host's devices made
       // epoch 3 at once; the circle's record kept the Mac's, and the Fold sealed under its own for good.
       final hub = _Hub();
       final seed = NetCrypto.hex(NetCrypto.randomBytes(32));

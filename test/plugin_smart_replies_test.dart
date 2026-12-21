@@ -10,8 +10,7 @@ import 'package:ghost_messaging/plugins/replies.dart';
 import 'package:ghost_messaging/summaries.dart';
 import 'package:glacier/glacier.dart';
 
-/// Smarter replies and Summarize, by the device's own small model (lib/local_ai.dart, lib/plugins/replies.dart; Matt,
-/// 2026-11-26: "add more intelligent auto replies using a very lightweight local AI that summarizes text and whatnot").
+/// Smarter replies and Summarize, by the device's own small model (lib/local_ai.dart, lib/plugins/replies.dart).
 void main() {
   AiLine them(String text, [String who = 'Ana']) => (mine: false, who: who, text: text, at: 1);
   AiLine me(String text) => (mine: true, who: '', text: text, at: 1);
@@ -31,7 +30,6 @@ void main() {
     expect(long.message, isTrue);
     expect(long.text, 'x' * catchUpLong);
     expect(catchUpOf([them('a long one ${'y' * catchUpLong}'), me('ok')]), isNull, reason: 'the person has answered');
-    // Matt, 2026-12-10: "don't summarize messages older than 20 messages in each chat".
     final many = catchUpOf([for (var i = 1; i <= 30; i++) them('m$i')])!;
     expect(many.count, Summaries.most);
     expect(many.text.split('\n').first, 'Ana: m11');

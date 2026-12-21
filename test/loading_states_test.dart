@@ -23,8 +23,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-// Matt, 2026-11-24: "show better loading states with skeletal loaders and a connecting banner so it doesn't just seem
-// like the app is frozen". What a call is waiting for is worked out in lib/voice/call_wait.dart and drawn by
+// What a call is waiting for is worked out in lib/voice/call_wait.dart and drawn by
 // lib/ui/connecting_banner.dart; the pages in bones are lib/ui/skeleton.dart. Run with --update-goldens, the pictures
 // are build/loading/*.png.
 
@@ -222,7 +221,7 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost/voicefx'), (call) async => null);
     });
 
-    // Matt, 2026-11-24: "on the macbook air it lagged on the call end". Closing a call's connections and letting go
+    // Closing a call's connections and letting go
     // of the microphone takes seconds there, and the call stood on the screen until it was all done.
     test('is said to the screens at once, while its sound is still being let go of; the next call waits for that', () async {
       final media = _Media()..holdStop = Completer<void>();
@@ -498,8 +497,7 @@ void main() {
       await _shot('chat-phone');
     });
 
-    // Matt, 2026-11-24: "make sure all parts of the app have skeletal loaders where data may be loading includeing
-    // the sidebar chats". The pieces that stand inside a list of real rows, a picture's place, and a file's lines.
+    // The pieces that stand inside a list of real rows, a picture's place, and a file's lines.
     testWidgets('more rows at a list\'s foot, earlier messages at a chat\'s top, a picture: each as tall as it needs', (tester) async {
       await draw(
         tester,

@@ -1,7 +1,5 @@
 /// A cosmetic pack given (lib/me/cosmetics.dart, CosmeticPack): said once, as the app opens after an update or as the
-/// badge that gives it arrives, with the pack's picture and a press to put it on (Matt, 2026-11-30: "i want users to see
-/// a popup when they update if they're an alpha user that states that they've been gifted the alpha cosmetic pack and
-/// show this image with a "customize" button that takes them to where they can apply the pack").
+/// badge that gives it arrives, with the pack's picture and a press to put it on.
 library;
 
 import 'dart:async';

@@ -19,8 +19,7 @@ typedef SplashStep = ({String words, double? progress});
 /// Keep the original scene mounted while the Mac switches to the full
 /// transparent frame. Mount the real desktop once, behind the expanding sky.
 ///
-/// The scene always plays and clears (Matt, 2026-12-18: "the app doesn't wait for the animation to play and clear when
-/// loading it just all happens in a split second"). It stands for at least [hold], which a slow load uses up by
+/// The scene always plays and clears. It stands for at least [hold], which a slow load uses up by
 /// itself, and the way out moves at most [longestStep] a frame: the app's first frames are its heaviest, and a clock
 /// that ran on through them left the clouds gone by the next frame drawn.
 class LaunchHandoff extends StatefulWidget {
@@ -127,8 +126,7 @@ class _LaunchHandoffState extends State<LaunchHandoff> with TickerProviderStateM
   );
 }
 
-/// The launch splash (Matt, 2026-11-20: "add a checking for updates splash window that shows before the app launches
-/// and load the app on this screen too similar to how discord does on launch"): a small window with the logo turning, which
+/// The launch splash: a small window with the logo turning, which
 /// looks for a newer version first, brings it down and restarts into it where there is one, and otherwise loads the
 /// app, then gives the window its size back and opens the app in it (lib/desktop/main.dart). The window is made small
 /// by the Mac's and Windows' own halves (MainFlutterWindow.swift, splash.cpp) before anything is drawn.

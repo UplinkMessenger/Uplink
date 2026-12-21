@@ -1,4 +1,4 @@
-// Uplink's code quality report (Matt, 2026-12-11: "code quality reports, unit tests, e2e tests, and more"): reads what
+// Uplink's code quality report: reads what
 // each language's own tools said, adds what can be read straight from the source, and says how it all stands beside
 // the last run. Run by CI, tool/ci/messaging-quality.yml; docs/QUALITY.md says what each measure is and why.
 //

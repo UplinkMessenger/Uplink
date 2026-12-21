@@ -171,8 +171,7 @@ Future<String?> bannerPictureOf(Uint8List bytes, {ui.Rect? crop, int most = Prof
 
 // --- a circle's picture and banner (lib/ui/circles/circle_picture.dart) ----------------------------------------------
 //
-// Matt, 2026-11-27: "uploading the pictures for banners and the circle profile picture should use a cropping /
-// zooming tool and upload at full resolution, right now they're super low resolution". Both were made a PNG small
+// Both were made a PNG small
 // enough for the circle's manifest, and a PNG of anything with detail in it is large: a photo's banner came out 150
 // pixels across and its picture 72. Each is now two things: a stand-in for the manifest, a JPEG (several times the
 // pixels in the same room), and the part chosen cut at the picture's own resolution, which goes up as a file.
@@ -219,8 +218,8 @@ Future<ui.Image> _decodedFor(Uint8List bytes, ui.Rect? crop, double shape, doubl
 /// [round]: the picture, [width] by [height], is only ever drawn under a round window (a circle's face), so what is
 /// clear outside that round is never seen and is not counted. A round logo with clear corners is as good as a photo
 /// there, and counting its corners made its stand-in a PNG, which fits a circle's manifest at 128 pixels across, or 72
-/// where there is little room, against a JPEG's 256 (Matt, 2026-11-29: "the space logos are uploading at a low
-/// resolution"). The round is taken a little in from the square's edge, where a round logo's own soft rim is.
+/// where there is little room, against a JPEG's 256. The round is taken a little in from the square's edge, where a
+/// round logo's own soft rim is.
 bool _seeThrough(ByteData rgba, {int width = 0, int height = 0, bool round = false}) {
   if (!round || width <= 0 || height <= 0 || rgba.lengthInBytes < width * height * 4) {
     for (var i = 3; i < rgba.lengthInBytes; i += 4) {

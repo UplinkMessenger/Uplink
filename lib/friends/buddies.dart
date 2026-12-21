@@ -32,8 +32,7 @@ import '../analytics/analytics.dart';
 
 part 'introductions.dart';
 
-/// Someone added by their username on Uplink, with no phone number between the two (Matt, 2026-11-14:
-/// "create a profile and username under "me" to register a username and add friends on the platform").
+/// Someone added by their username on Uplink, with no phone number between the two.
 @immutable
 class Buddy {
   const Buddy({required this.username, required this.id, required this.key, this.name = '', this.bio = '', this.state = 'yes', this.at = 0, this.picture = '', this.status = '', this.links = const {}, this.cosmetics = Cosmetics.none, this.home, this.check = '', this.banner = '', this.own = const [], this.was = const [], this.wallet, this.pay = ''});
@@ -245,8 +244,8 @@ abstract class BuddiesAcross {
 /// The list is kept on the phone (`buddies`), and the phone works out the key each pair seals with from it, so the
 /// routes reach them as they reach anyone encryption is on with.
 ///
-/// **Friends on another relay** (docs/OPEN_NETWORK.md, section 4; Matt, 2026-11-22: "I'd like the relays to be able to
-/// talk to each other"). `maya@relay.example` is asked of that relay ([Homes.whois]) and kept with her home record,
+/// **Friends on another relay** (docs/OPEN_NETWORK.md, section 4). `maya@relay.example` is asked of that relay
+/// ([Homes.whois]) and kept with her home record,
 /// which this app's relay is given so it can pass packets on to hers; nothing else about sending changes. The ask
 /// carries the asker's own record (`h`), so the answer can find its way back, and friends tell each other their
 /// record with a sealed envelope of kind `home` (`{"rec": …}`): when two become friends, and whenever it changes (the
@@ -302,9 +301,9 @@ class Buddies extends ChangeNotifier {
   /// Those who said yes, or were said yes to.
   List<Buddy> get friends => [for (final b in all) if (b.state == 'yes') b];
 
-  /// [friends] as a list shows them: one each, by username (Matt, 2026-11-19: "my friends are duplicated I have two
-  /// copies of all my friends on the app"). The same person can be here twice, under two ids (an install of theirs
-  /// that came again with a new key, or a list put together from a phone's and a computer's); the newest stands for
+  /// [friends] as a list shows them: one each, by username. The same person can be here twice, under two ids (an
+  /// install of theirs that came again with a new key, or a list put together from a phone's and a computer's); the
+  /// newest stands for
   /// them. [friends] keeps every id, for what is sent to each.
   List<Buddy> get shownFriends => onePerUsername(friends);
 
@@ -331,9 +330,8 @@ class Buddies extends ChangeNotifier {
   List<Buddy> get requests => [for (final b in all) if (b.state == 'invited') b];
   List<Buddy> get asked => [for (final b in all) if (b.state == 'asked') b];
 
-  /// How many friend requests wait for this person's answer: the number the Contacts ring and the dock icon wear
-  /// (Matt, 2026-12-10: "New friend requests don't update notification badge on the dock icon or on the contacts /
-  /// friends page button"). Only those asked of this person ([requests]), never those this person sent ([asked]); one
+  /// How many friend requests wait for this person's answer: the number the Contacts ring and the dock icon wear.
+  /// Only those asked of this person ([requests]), never those this person sent ([asked]); one
   /// accepted, declined, withdrawn by its sender or blocked is no longer counted.
   int get waiting => requests.length + introductions.waiting;
 
@@ -538,7 +536,7 @@ class Buddies extends ChangeNotifier {
     return null;
   }
 
-  // --- on a computer paired with a phone (Matt, 2026-11-18: "I don't see the ability to add friends on desktop") ------
+  // --- on a computer paired with a phone
   //
   // Friends by username are the phone's: its routes reach them and its keys seal to them. A paired computer asks the
   // phone for each thing done (android DeskCalls "buddies", answered by the phone's [forComputer]) and holds the list
@@ -669,8 +667,8 @@ class Buddies extends ChangeNotifier {
       return;
     }
     // Invites texted to this phone's number before it had the app, waiting on the relay: taken once the number is
-    // verified in Settings › Me (lib/invites/pending_invites.dart; Matt, 2026-11-17: "a link that eventually follows
-    // through after they setup their account"). Started with the app's friends, on the phone or an iPhone of its own.
+    // verified in Settings › Me (lib/invites/pending_invites.dart). Started with the app's friends, on the phone or
+    // an iPhone of its own.
     if (identical(this, _instance) && _port is _AppBuddiesPort) PendingInvites.instance.start();
     try {
       all = [for (final j in jsonDecode(await _port.kept()) as List) ?Buddy.fromJson(j)];
@@ -700,8 +698,7 @@ class Buddies extends ChangeNotifier {
     }
     notifyListeners();
     // A request the hub was holding for someone away is lost when the relay restarts, and so is an answer, and nothing
-    // asked again (Matt, 2026-11-19: "my friend request to morgan never went through i also sent one from her phone and
-    // it didn't go out"; the relay restarted five times that evening, one deploy each). Each unanswered request is
+    // asked again (the relay restarted five times that evening, one deploy each). Each unanswered request is
     // asked again: a little after starting, once the hub is reached, and every few minutes, for two weeks. The other
     // side takes a request it holds already as the same one, and answers one it has said yes to again.
     Timer(startWait, () {
@@ -777,9 +774,8 @@ class Buddies extends ChangeNotifier {
   }
 
   /// Whether [b] is on this app's network: here, or on another of Uplink's official relays while this app is on one
-  /// (Homes.sameNetwork). Such a friend is named by their username alone, never `name@relay` (Matt, 2026-12-06: "All
-  /// official relays should work together in a mesh so usernames are not suffixed"); [elsewhere] still says which
-  /// relay they are on underneath, for what only goes within one relay.
+  /// (Homes.sameNetwork). Such a friend is named by their username alone, never `name@relay`; [elsewhere] still says
+  /// which relay they are on underneath, for what only goes within one relay.
   bool sameNetwork(Buddy b) {
     if (!elsewhere(b)) return true;
     final homes = _homes, h = b.home?['h'];
@@ -1178,8 +1174,7 @@ class Buddies extends ChangeNotifier {
   }
 
   /// Friends another device of this account has and this one does not, or has as less far along, taken in from the
-  /// account's kept copy (lib/account/account.dart takeIn; Matt, 2026-11-25: "messages are still not kept in sync
-  /// across all devices, all my devices have different sidebars"). A device learned the account's friends once, as it
+  /// account's kept copy (lib/account/account.dart takeIn). A device learned the account's friends once, as it
   /// signed in: a friend made on another device afterwards was never one here, so what they wrote was dropped here and
   /// their conversation never came with the others. Nobody here is taken out or changed otherwise: a friend ended on
   /// this device stays ended. How many were taken in.
@@ -1208,7 +1203,7 @@ class Buddies extends ChangeNotifier {
     ProfilePictures.instance.keep(b.id, b.picture);
   }
 
-  // --- wallets (lib/friends/wallet_word.dart; Matt, 2026-12-11) -------------------------------------------------------
+  // --- wallets (lib/friends/wallet_word.dart)
   //
   // Each account tells its friends, sealed, which wallet is its own, signed with its identity key: with its sealed
   // profile (`sw` in `buddy` `yes` and `me`), and in a small envelope of its own (`buddy` `sw`) to each friend not yet
@@ -1354,8 +1349,7 @@ class Buddies extends ChangeNotifier {
   /// what the others hold. Builds from before pass the kind over.
   static const ownKind = 'vouch-mine';
 
-  /// What this account's devices tell each other of its profile (Matt, 2026-11-25: "on my mac i updated my profile
-  /// picture and the banner but it didn't sync to my phone"): a part changed ([Me.ownParts]) as `{"m": part, "t":
+  /// What this account's devices tell each other of its profile: a part changed ([Me.ownParts]) as `{"m": part, "t":
   /// when, "i": piece, "of": pieces, ...}`, each piece within a packet ([Me.ownPieces]), taken in once all its pieces
   /// are here and newer than this device's ([Me.takeOwn]); or `{"q": {part: when}}`, asking for any part newer than
   /// those. Builds from before pass the kind over.

@@ -1,4 +1,4 @@
-/// Opening a file somebody sent in a network's chat (Matt, 2026-12-12: "Fix now, release 0.13.63"): in the app that
+/// Opening a file somebody sent in a network's chat: in the app that
 /// reads it, or, for one that would run something, its folder and a word on why.
 library;
 

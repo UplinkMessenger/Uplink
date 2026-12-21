@@ -1,8 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/gm/google_signin.dart';
 
-/// Reading a pasted sign-in into Google's cookies (lib/gm/google_signin.dart; Matt, 2026-11-15: "it seems they removed
-/// the ability to do it with the QR code").
+/// Reading a pasted sign-in into Google's cookies (lib/gm/google_signin.dart).
 void main() {
   const all = 'SID=s1; HSID=h1; SSID=ss1; OSID=o1; APISID=a1; SAPISID=sa1; __Secure-1PSIDTS=t1; NID=other';
 

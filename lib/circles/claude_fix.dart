@@ -1,5 +1,4 @@
-/// Fixing Uplink by asking Claude in a circle's chat (Matt, 2026-12-01: "investigate if we can get him to be able to fix
-/// bugs in uplink simply by talking to him in chat", then "Yes, build it").
+/// Fixing Uplink by asking Claude in a circle's chat.
 ///
 /// **Where.** On the computer that answers for the circle (lib/circles/claude.dart) and holds a copy of Uplink's code,
 /// where its admin has turned it on: Circle settings › Plugins › $_who › Fixes from chat, which names the code's folder,
@@ -15,9 +14,7 @@
 /// The message replied to, where the ask is a reply, goes with it, marked as the member's words. "@Claude stop"
 /// stops a fix under way. One at a time.
 ///
-/// **Landing and releasing** (Matt, 2026-12-02: "add the ability for claude to release the fixes he does from general
-/// chats he doesn't ever commit the code to main so also have a command for him to go through all the worktrees and
-/// commit them to main"). "@Claude land" goes through every `claude/fix-…` branch: what a fix left uncommitted in its
+/// **Landing and releasing**. "@Claude land" goes through every `claude/fix-…` branch: what a fix left uncommitted in its
 /// worktree is committed there, each branch's commits are put onto main (cherry-picked in a worktree of its own, so the
 /// shared checkout's uncommitted files are never touched; main moved with `merge --ff-only` where it is checked out),
 /// and the worktrees and branches that landed are removed. A branch that no longer applies to main is left as it is,
@@ -47,8 +44,7 @@ import '../claude/uplink_project.dart';
 class ClaudeFixSetup {
   const ClaudeFixSetup({this.on = true, this.repo = '', this.space = '', this.budget = 10, this.allowed = const [], this.asked = const {}});
 
-  /// Whether "@Claude fix …" is taken up at all: on until the owner turns it off (Matt, 2026-12-01: "if I tell it to fix
-  /// a bug in general chat it doesn't actually clone the repo and fix the bug and commit").
+  /// Whether "@Claude fix …" is taken up at all: on until the owner turns it off.
   final bool on;
 
   /// The folder of Uplink's code: a git checkout. Empty: found by itself, or fetched (ClaudeFixer.repoFor).
@@ -710,7 +706,7 @@ class ClaudeFixer extends ChangeNotifier {
       'Commit your work on this branch in the repository\'s commit style, with no Co-Authored-By or "Generated with" lines. '
       'Your final message goes into the chat as it is: keep it short.\n\n$project';
 
-  /// Uplink as a project, for Claude Code working in it (Matt: "it doesn't have an understanding of Uplink as a project").
+  /// Uplink as a project, for Claude Code working in it.
   // Circle fixes already have a worktree and cannot submit PRs.
   static const project = '$projectBase\n${UplinkProject.plugins}Never run anything in tool/ that releases or deploys (release, deploy, publish).';
 

@@ -1,7 +1,6 @@
-/// Notion, as a circle's chats show it (Matt, 2026-11-25: "add a notion integration to ghost messaging through a plugin
-/// that allows sharing notion boards and stuff with auto expansions in circles and only requires the circle to have
-/// the plugin configured"). A link to a Notion page or database written in a space of a circle that has Notion set up
-/// is drawn under its message as what it links to: a page's title, what it says first and what its database says of
+/// Notion, as a circle's chats show it. A link to a Notion page or database written in a space of a circle that has
+/// Notion set up is drawn under its message as what it links to: a page's title, what it says first and what its
+/// database says of
 /// it (status, who, when); a database as a board, its rows under the columns of its status.
 ///
 /// What is read is read from Notion's own API (api.notion.com) by each member's device, with the circle's integration

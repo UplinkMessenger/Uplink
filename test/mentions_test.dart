@@ -1,9 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/mentions.dart';
 
-/// Mentions as words and numbers (lib/mentions.dart; Matt, 2026-11-19: "Add mentions support to spaces and circles
-/// with the @user prefix"): what a message's mentions are believed for, the "@…" found at the cursor, who it finds,
-/// and what editing the words does to the mentions already in them.
+/// Mentions as words and numbers (lib/mentions.dart): what a message's mentions are believed for, the "@…" found at
+/// the cursor, who it finds, and what editing the words does to the mentions already in them.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const _dev = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 

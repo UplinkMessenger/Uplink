@@ -1,6 +1,6 @@
-/// The addresses a relay hosted from the app is reached by (docs/OPEN_NETWORK.md, sections 1 and 5; Matt, 2026-11-22:
-/// "i'd like everyone to be able to host a relay from their client"). Nothing here dials or runs anything: it is what
-/// the relay picker (Settings › Routes) and the host's own screen read and write, on every platform, a browser too.
+/// The addresses a relay hosted from the app is reached by (docs/OPEN_NETWORK.md, sections 1 and 5). Nothing here
+/// dials or runs anything: it is what the relay picker (Settings › Routes) and the host's own screen read and write,
+/// on every platform, a browser too.
 ///
 /// - **Its own address**, `ghost-relay://<relay name>?n=<node id>&via=<the public relay it stays linked to>`: the
 ///   relay's name is made from its key as an install's is (relay/lib/federation.dart); `n` is the device it runs on

@@ -11,8 +11,7 @@ import '../souls/souls_send.dart' show SoulsCard;
 import '../wallet/pay_card.dart' show walletPreview;
 import 'chats.dart';
 
-/// A friend's notification: what it says, and when it is said (Matt, 2026-12-07: "I don't see stuff like "new message
-/// from tintin" with a message preview or anything I'd like to have better notifications in the app").
+/// A friend's notification: what it says, and when it is said.
 ///
 /// Friends by username are kept in Dart ([UsernameChats]) wherever the app runs, so what their notification says is
 /// worked out here once and said by whatever the device has: an Android phone's own notification (android

@@ -1,4 +1,4 @@
-/// A deal room's links (Matt, 2026-12-03: "a private deal room"): files of a Files space shared as a link anyone can
+/// A deal room's links: files of a Files space shared as a link anyone can
 /// open in a browser (satellite.im/d/), which can run out or be turned off, with a list of who opened what.
 ///
 /// - **The link** is `https://satellite.im/d/#<id>.<key>` (with `@<host>` for a relay other than satellite.im's). `<key>`, 32

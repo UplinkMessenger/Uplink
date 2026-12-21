@@ -2,8 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 import 'package:flutter/widgets.dart' show Color;
 
-/// What dresses a profile, as Discord's do (GMFB-34; Matt, 2026-11-22: "get ready for supporting profile decorations,
-/// profile picture borders, custom name effects and more like discord supports"): a decoration around the picture, a
+/// What dresses a profile, as Discord's do (GMFB-34): a decoration around the picture, a
 /// border on it, a banner over the card, an effect on the name, and an effect drifting over the whole card.
 ///
 /// Each is an id from [CosmeticCatalog], sent to friends with the profile (`cx`, lib/friends/buddies.dart) and to
@@ -25,7 +24,7 @@ class Cosmetics {
   /// The frame round the profile card (Matt, 2026-11-30, the Space Station set).
   final String frame;
 
-  /// The nameplate behind the name (lib/ui/name_tags/name_tags.dart; Matt, 2026-12-02).
+  /// The nameplate behind the name (lib/ui/name_tags/name_tags.dart).
   final String nameplate;
 
   static const none = Cosmetics();
@@ -107,8 +106,8 @@ enum CosmeticKind {
 
   /// The kinds a profile wears now: the decoration round the picture (back on 2026-11-30 for the Space Station set,
   /// whose frame is one), a banner, a name effect, a frame round the card and the effect over it (back on 2026-12-01 as
-  /// GPU shaders sold in the shop) and a nameplate behind the name (2026-12-02). The border on the picture was taken away (Matt, 2026-11-25: "remove the profile
-  /// decoration, the profile border and the profile effect"): not offered, not sent, and not read from anyone, so none
+  /// GPU shaders sold in the shop) and a nameplate behind the name (2026-12-02). The border on the picture was taken
+  /// away: not offered, not sent, and not read from anyone, so none
   /// is drawn anywhere. Its name stays for the builds that still send it.
   static const worn = [decoration, frame, banner, name, effect, nameplate];
 
@@ -154,9 +153,8 @@ class Cosmetic {
   /// Handles.itemPrices hold the same prices and keep that order).
   final List<int> levels;
 
-  /// No longer sold (Matt, 2026-12-02: "we should only have the bracket squiggle and this new nameplate not 60 of
-  /// them"): kept for whoever bought it in an earlier build, worn and drawn as before, but out of the shop and not
-  /// listed to anyone who hasn't got it.
+  /// No longer sold: kept for whoever bought it in an earlier build, worn and drawn as before, but out of the shop
+  /// and not listed to anyone who hasn't got it.
   final bool retired;
 
   /// What its wearer chooses about it (the Galaxy plate's wings and frame), each with its options, the first the one
@@ -261,8 +259,7 @@ class CosmeticCatalog {
   static const _magenta = Color(0xFFFF3DCB), _sand = Color(0xFFE2C79A), _blue = Color(0xFF3D8BFF), _smoke = Color(0xFF8D96A3);
 
   static const all = <Cosmetic>[
-    // The Space Station set (Matt, 2026-11-30: "the space station looks great! let's get the rest of the static images
-    // generated ... and the profile frame"): grimy station panels, foil, docking stripes and cables, an
+    // The Space Station set: grimy station panels, foil, docking stripes and cables, an
     // alpha on a docking target. Made from ~/Desktop/space_station_cosmetics. The decorations from before it (the ghost
     // pack and the rest) never had art in the build and were not worn after 2026-11-25, so they are gone.
     // All three are the Alpha cosmetic pack, given to the alpha testers (their α is the badge's).
@@ -316,24 +313,19 @@ class CosmeticCatalog {
     Cosmetic(CosmeticKind.effect, 'solar-wind', 'Solar Wind', Color(0xFFFF4DB3), second: Color(0xFF4DB3FF), style: NameStyle.shader, price: 500),
     Cosmetic(CosmeticKind.effect, 'fireworks', 'Fireworks', Color(0xFFFF66CC), second: Color(0xFFFFD94D), style: NameStyle.shader, price: 500),
     Cosmetic(CosmeticKind.effect, 'love', 'Love', Color(0xFFFF4D80), second: Color(0xFFFFB3C8), style: NameStyle.shader, price: 500),
-    // The Galaxy nameplate (Matt, 2026-12-02: "add them into the app for 5,000 stardust", then "have them start at
-    // level 1 where it's just the galaxy frame, then level 2 gets the top and bottom silver bits, level 3 gets the dot
-    // and level 4 gets the wings, level 5 gets the additional star sparkles, have the badge cost additional stardust to
-    // level up"): 5,000 Stardust, then 1,000, 2,000, 3,000 and 5,000 a level; its wings and frame chosen by whoever
-    // wears it (lib/ui/name_tags/name_tag_galaxy.dart).
+    // The Galaxy nameplate: 5,000 Stardust, then 1,000, 2,000, 3,000 and 5,000 a level; its wings and frame chosen by
+    // whoever wears it (lib/ui/name_tags/name_tag_galaxy.dart).
     Cosmetic(CosmeticKind.nameplate, 'galaxy', 'Galaxy', Color(0xFF3A4A80), second: Color(0xFFB8C6FF), price: 5000, levels: [1000, 2000, 3000, 5000], choices: [
       PieceChoice('wings', 'Wings', [('prismatic', 'Prismatic'), ('moonfae', 'Moonfae')], from: 3),
       PieceChoice('frame', 'Frame', [('uplink', 'Uplink'), ('filigree', 'Filigree')]),
     ]),
-    // The Lotus frame (Matt, 2026-12-03: "finish the lotus animations for both wing types and deploy with the same
-    // pricing as the nametag"): the Galaxy plate's parts round the picture, its two pairs of wings opening from under
+    // The Lotus frame: the Galaxy plate's parts round the picture, its two pairs of wings opening from under
     // the chin; priced and levelled as the Galaxy plate, its wings chosen from its core, at level 3
     // (lib/ui/name_tags/name_tag_avatar_frames.dart).
     Cosmetic(CosmeticKind.decoration, 'lotus', 'Lotus', Color(0xFF3A4A80), second: Color(0xFFB8C6FF), style: NameStyle.frame, price: 5000, levels: [1000, 2000, 3000, 5000], choices: [
       PieceChoice('wings', 'Wings', [('prismatic', 'Prismatic'), ('moonfae', 'Moonfae')], from: 3),
     ]),
-    // The Orbit set (Matt, 2026-12-03: "prepare them for listing at half the price of the current galaxy / wing frames",
-    // then "list the orbit set in the next update"): the Orbit frame round the picture and the Orbit plate behind the
+    // The Orbit set: the Orbit frame round the picture and the Orbit plate behind the
     // name, sold apart, each 2,500 Stardust and then 500, 1,000, 1,500 and 2,500 a level; the core's wings chosen from
     // level 3 (lib/ui/name_tags/name_tag_profile_frames.dart).
     Cosmetic(CosmeticKind.decoration, 'orbit', 'Orbit', Color(0xFF3A4A80), second: Color(0xFFB8C6FF), style: NameStyle.frame, price: 2500, levels: [500, 1000, 1500, 2500], choices: [
@@ -342,8 +334,7 @@ class CosmeticCatalog {
     Cosmetic(CosmeticKind.nameplate, 'orbit', 'Orbit', Color(0xFF3A4A80), second: Color(0xFFB8C6FF), price: 2500, levels: [500, 1000, 1500, 2500], choices: [
       PieceChoice('wings', 'Wings', [('prismatic', 'Prismatic'), ('moonfae', 'Moonfae')], from: 3),
     ]),
-    // The Star Spine profile frame (Matt, 2026-12-03: "Let's go with version 54 and add it to the profile frames", then
-    // "commit and release it for the same prices as the others"): the galaxy down the card's edge, its band round the
+    // The Star Spine profile frame: the galaxy down the card's edge, its band round the
     // card, the core, the wings and the stars, levelled and priced as the Galaxy plate (lib/ui/name_tags/name_tag_profile_frames.dart).
     Cosmetic(CosmeticKind.frame, 'star-spine', 'Star Spine', Color(0xFF3A4A80), second: Color(0xFFB8C6FF), style: NameStyle.frame, price: 5000, levels: [1000, 2000, 3000, 5000], choices: [
       PieceChoice('wings', 'Wings', [('prismatic', 'Prismatic'), ('moonfae', 'Moonfae')], from: 3),
@@ -352,7 +343,7 @@ class CosmeticCatalog {
     Cosmetic(CosmeticKind.decoration, crystalValley, 'Crystal Valley', Color(0xFFC2A3FF), second: Color(0xFFFFB4DC), price: 1000),
     valleyPlate,
     Cosmetic(CosmeticKind.frame, crystalValley, 'Crystal Valley', Color(0xFFC2A3FF), second: Color(0xFF75F2FF), price: 1000),
-    // The nameplates (Matt, 2026-12-02: "create 20 name tags we can use ... make nameplates like these examples"): a
+    // The nameplates: a
     // sculpted plate behind the name, a medallion at its left, an effect round it, all drawn from code
     // (lib/ui/name_tags/name_tags.dart), sold in the shop for 500 Stardust in 0.13.0; retired the same week, when only Brackets,
     // Squiggle and Galaxy were to be sold, and kept for whoever bought one.
@@ -376,8 +367,7 @@ class CosmeticCatalog {
     Cosmetic(CosmeticKind.nameplate, 'coffee', 'Coffee Break', Color(0xFF8C5A2E), second: Color(0xFFF3E6CF), price: 500, retired: true),
     Cosmetic(CosmeticKind.nameplate, 'satellite', 'Ground Control', Color(0xFF34507E), second: Color(0xFFFF4D6D), price: 500, retired: true),
     Cosmetic(CosmeticKind.nameplate, 'terminal', 'Root Access', Color(0xFF0A1A10), second: Color(0xFF39FF88), price: 500, retired: true),
-    // Forty more (Matt, 2026-12-02: "make some that have slimmer emblems on the left and have some that are just shapes
-    // without emblems"): twenty with a slim piece at the left, twenty bare.
+    // Forty more: twenty with a slim piece at the left, twenty bare.
     Cosmetic(CosmeticKind.nameplate, 'rank-bronze', 'Bronze Rank', Color(0xFF9C5A2A), second: Color(0xFFFFC28A), price: 500, retired: true),
     Cosmetic(CosmeticKind.nameplate, 'rank-silver', 'Silver Rank', Color(0xFF8A93A6), second: Color(0xFFFFFFFF), price: 500, retired: true),
     Cosmetic(CosmeticKind.nameplate, 'rank-gold', 'Gold Rank', Color(0xFFD9952A), second: Color(0xFFFFF3C4), price: 500, retired: true),

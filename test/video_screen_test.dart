@@ -11,8 +11,7 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 import 'support/fake_video.dart';
 import 'support/list_harness.dart';
 
-/// The app's own video player (lib/ui/video_screen.dart; Matt, 2026-11-15: "id like a video player built with glacier
-/// UI right now it looks like a very old android core system player"): it plays as it opens, the dock plays and
+/// The app's own video player (lib/ui/video_screen.dart): it plays as it opens, the dock plays and
 /// pauses and mutes, and a double tap on the right goes on ten seconds.
 void main() {
   // These drive video_player's engine (the phone's) through its platform stand-in, whatever the machine running them.
@@ -44,7 +43,6 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
-  // Matt, 2026-11-17: "The app has gotten pretty laggy, especially when opening videos and exiting them".
   testWidgets('opened before its file is here: a spinner, then it plays; closed, the player goes once the screen has', (tester) async {
     final fake = FakeVideoPlayer();
     VideoPlayerPlatform.instance = fake;

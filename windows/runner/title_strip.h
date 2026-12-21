@@ -1,5 +1,4 @@
-// The window's top on Windows (lib/desktop/ui/desk_title_bar.dart; Matt, 2026-12-06: "Bring the titlebar Mac has over
-// to the windows app where it shows the pills for stardust, ip masking, the relay etc"): the app's own title strip
+// The window's top on Windows (lib/desktop/ui/desk_title_bar.dart): the app's own title strip
 // where Windows' title bar was, the window's three buttons drawn by the app at its right (title_strip.cpp).
 #ifndef RUNNER_TITLE_STRIP_H_
 #define RUNNER_TITLE_STRIP_H_

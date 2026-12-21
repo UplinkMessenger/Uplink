@@ -1,6 +1,4 @@
-/// Nameplates (Matt, 2026-12-02: "create 20 name tags we can use with some needing custom graphics where the left side is
-/// a graphic and the background is a scalable shape that can fit multiple usernames", then, with three of a game's
-/// signatures: "make nameplates like these examples"): a sculpted plate behind someone's name, with a medallion fused to
+/// Nameplates: a sculpted plate behind someone's name, with a medallion fused to
 /// its left end and an effect round it.
 ///
 /// Crystal Valley uses an animated, stretchable background. Other plates are drawn from code:
@@ -365,7 +363,7 @@ const nameplateStyles = <NameplateStyle>[
   NameplateStyle(id: 'coffee', body: PlateBody.capsule, cap: PlateCap.disc, panel: [Color(0xFF4A2A12), Color(0xFF8C5A2E), Color(0xFFC89060)], frame: _copper, rim: [Color(0xFFFFFFFF), Color(0xFFF3E6CF), Color(0xFF9C8462)], face: [Color(0xFF6B3E1F), Color(0xFF3A1E0C)], ink: Color(0xFFFFF0D9), accent: Color(0xFFFFFFFF), fx: [PlateFx.smoke], pattern: PanelPattern.none),
   NameplateStyle(id: 'satellite', body: PlateBody.notch, cap: PlateCap.hex, panel: [Color(0xFF1B2A44), Color(0xFF34507E), Color(0xFF5276B0)], face: [Color(0xFF0E1626), Color(0xFF060A12)], accent: Color(0xFFFF4D6D), accent2: Color(0xFF9EC2FF), fx: [PlateFx.signal], pattern: PanelPattern.scan),
   NameplateStyle(id: 'terminal', body: PlateBody.notch, cap: PlateCap.badge, panel: [Color(0xFF030806), Color(0xFF0A1A10), Color(0xFF0F2A18)], frame: _dark, rim: _dark, face: [Color(0xFF1A2026), Color(0xFF0A0E12)], ink: Color(0xFF39FF88), inkEdge: Color(0xFF000000), accent: Color(0xFF39FF88), accent2: Color(0xFFFF3DCB), fx: [PlateFx.glitch], pattern: PanelPattern.scan, mono: true),
-  // The slim ones (Matt, 2026-12-02: "make some that have slimmer emblems on the left"): a narrow piece holding a mark
+  // The slim ones: a narrow piece holding a mark
   // or a small emblem.
   NameplateStyle(id: 'rank-bronze', body: PlateBody.chevron, cap: PlateCap.pips, glyph: PlateGlyph.pips, pips: 1, panel: [Color(0xFF5A2E12), Color(0xFF9C5A2A), Color(0xFFC8783C)], frame: _copper, rim: _copper, face: [Color(0xFF3A1E0C), Color(0xFF1E0E04)], accent: Color(0xFFFFC28A)),
   NameplateStyle(id: 'rank-silver', body: PlateBody.chevron, cap: PlateCap.pips, glyph: PlateGlyph.pips, pips: 2, panel: [Color(0xFF4A5266), Color(0xFF8A93A6), Color(0xFFC9D2E3)], face: [Color(0xFF2A2E3A), Color(0xFF14161E)], ink: Color(0xFFFFFFFF), accent: Color(0xFFFFFFFF)),
@@ -387,7 +385,7 @@ const nameplateStyles = <NameplateStyle>[
   NameplateStyle(id: 'encore', emblem: 'note', body: PlateBody.blade, cap: PlateCap.tab, panel: [Color(0xFF3A0B5E), Color(0xFFB0156E), Color(0xFFFF5A8C)], face: [Color(0xFF14052A), Color(0xFF07020F)], accent: Color(0xFF2FE3FF), accent2: Color(0xFFFFE066), fx: [PlateFx.eq]),
   NameplateStyle(id: 'afterburner', emblem: 'rocket', body: PlateBody.chevron, cap: PlateCap.spike, panel: [Color(0xFF0B1030), Color(0xFF1E2E73), Color(0xFF3D5BD6)], face: [Color(0xFF0B1030), Color(0xFF05081A)], accent: Color(0xFFFF7A1A), accent2: Color(0xFFFFE066), fx: [PlateFx.streaks], pattern: PanelPattern.stars),
   NameplateStyle(id: 'mainframe', emblem: 'terminal', body: PlateBody.notch, cap: PlateCap.chip, panel: [Color(0xFF031A12), Color(0xFF07332A), Color(0xFF0E4A3A)], frame: _dark, rim: _dark, face: [Color(0xFF0A0E12), Color(0xFF000000)], ink: Color(0xFF7DFFD6), inkEdge: Color(0xFF000000), accent: Color(0xFF39FFD6), accent2: Color(0xFFFF3DCB), fx: [PlateFx.glitch], pattern: PanelPattern.circuit, mono: true),
-  // The bare ones (Matt, 2026-12-02: "some that are just shapes without emblems"): the plate alone, both ends shaped.
+  // The bare ones: the plate alone, both ends shaped.
   NameplateStyle(id: 'ink', body: PlateBody.capsule, cap: PlateCap.none, panel: [Color(0xFF0A0A0E), Color(0xFF2A2A33)], frame: _dark, accent: Color(0xFFFFFFFF), fx: [PlateFx.shine]),
   NameplateStyle(id: 'snowdrift', body: PlateBody.capsule, cap: PlateCap.none, panel: [Color(0xFFCFE6FF), Color(0xFFF4FAFF), Color(0xFFCFE6FF)], ink: Color(0xFF1E3A66), inkEdge: Color(0x99FFFFFF), accent: Color(0xFFFFFFFF), fx: [PlateFx.snow]),
   NameplateStyle(id: 'sunset-strip', body: PlateBody.blade, cap: PlateCap.none, panel: [Color(0xFFFF8A3D), Color(0xFFFF3D7A), Color(0xFF7A2AD6)], accent: Color(0xFFFF7A9C), fx: [PlateFx.glow], pattern: PanelPattern.streaks),
@@ -408,8 +406,8 @@ const nameplateStyles = <NameplateStyle>[
   NameplateStyle(id: 'blood-moon', body: PlateBody.chevron, cap: PlateCap.none, panel: [Color(0xFF1A0306), Color(0xFF5A0A12), Color(0xFFA81E2E)], frame: _dark, ink: Color(0xFFFFD6D6), accent: Color(0xFFFF2E4D), fx: [PlateFx.glow, PlateFx.stars]),
   NameplateStyle(id: 'hanami', body: PlateBody.banner, cap: PlateCap.none, panel: [Color(0xFFFFD6E5), Color(0xFFFFEEF4), Color(0xFFFFD6E5)], frame: [Color(0xFFFFFFFF), Color(0xFFFFB3CC), Color(0xFFB8486E)], ink: Color(0xFF9C2457), inkEdge: Color(0x99FFFFFF), accent: Color(0xFFFF8CB3), accent2: Color(0xFFFFFFFF), fx: [PlateFx.petals]),
   NameplateStyle(id: 'overclock', body: PlateBody.notch, cap: PlateCap.none, panel: [Color(0xFF031A1E), Color(0xFF07333A), Color(0xFF0E4A55)], frame: _dark, ink: Color(0xFF7DF7FF), inkEdge: Color(0xFF000000), accent: Color(0xFF2FE3FF), accent2: Color(0xFFFF3DCB), fx: [PlateFx.glitch], pattern: PanelPattern.circuit),
-  // Plates on the name's own line, picked from the candidates (tool/nameplates; Matt, 2026-12-02: "put squiggle and
-  // brackets in as is"): square brackets round the name in the app's ink, and a squiggle drawn under it.
+  // Plates on the name's own line, picked from the candidates (tool/nameplates): square brackets round the name in
+  // the app's ink, and a squiggle drawn under it.
   NameplateStyle.inline(id: 'brackets', look: PlateLook.brackets, neutral: true, borderWidth: 1.5),
   NameplateStyle.inline(id: 'squiggle', look: PlateLook.wave, accent: Color(0xFFFF4D9A), accent2: Color(0xFFFFB13D)),
 ];

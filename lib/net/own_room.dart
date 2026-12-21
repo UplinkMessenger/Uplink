@@ -11,9 +11,7 @@ import 'official_relays.dart' show roomsKeptAt;
 import 'packet.dart';
 import 'switchboard.dart';
 
-/// The account's own room on the relay: where its devices reach each other when they are not on the same relay (Matt,
-/// 2026-12-07: "often times when i chat on mobile and then switch to desktop a bunch of the messages are missing and
-/// the sidebar of chats don't match up 1 to 1").
+/// The account's own room on the relay: where its devices reach each other when they are not on the same relay.
 ///
 /// What an account sends its own name (the copy of each message, the read marks, the catching up) is handed to its
 /// devices connected to that relay, or kept there for the first of them to sign in; a relay never passes it to another
@@ -253,7 +251,7 @@ class OwnRoom {
   /// What a relay kept for the account it hands over as the account signs in, and the copy of each message for the
   /// account's other devices is sent in that same moment, before the relay has answered the join: with no wait, the
   /// copies of everything that came while this device was away would miss the room every time, and those are the ones
-  /// the other device lacks (Matt, 2026-12-07: "a bunch of the messages are missing").
+  /// the other device lacks.
   Future<bool> _whenIn() {
     if (_in || !_coming) return Future.value(_in);
     final done = Completer<bool>();
@@ -488,7 +486,7 @@ class _OwnRoute implements Carrier, QuietSender {
 /// By the relay as ever, which hands it to the devices connected to this relay and keeps it for those that are away
 /// from it; and straight to one that is linked, unless [hubOnly] (the direct route, the local network route). And where
 /// [room] says so and [own] is joined, by the account's own room as well, the same envelope, so a device on another
-/// relay has it too (Matt, 2026-12-07: "a bunch of the messages are missing"): `'kept'` keeps it there for the devices
+/// relay has it too: `'kept'` keeps it there for the devices
 /// that are away, `'live'` reaches those in the room now and keeps nothing. Sent in the moment after the relay was
 /// signed in to, it waits for the relay to answer this device's join ([OwnRoom.joinWait] at most).
 ///

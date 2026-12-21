@@ -16,8 +16,8 @@ import 'computers.dart' show PairButton;
 import 'update_banner.dart' show UpdateNotice;
 import 'window_chrome.dart';
 
-/// Over the whole app while this copy is older than the least version let on (lib/net/required_version.dart; Matt,
-/// 2026-12-07: "Is there a way to force update all users"): what is wrong, and the one way on, the update. On a
+/// Over the whole app while this copy is older than the least version let on (lib/net/required_version.dart): what is
+/// wrong, and the one way on, the update. On a
 /// computer [desk] is the app's own updater, which brings the update down and restarts into it by itself once it is
 /// in place; Relaunch now is for where that waits on a press. On an Android phone it is the phone's updater
 /// (android/.../Updater.kt), asked to fetch and install as the cover comes. Where neither can, Download opens

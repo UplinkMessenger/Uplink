@@ -1,6 +1,6 @@
-/// A tap on a to-do's box ticks it, and another clears it (Matt: "add ability to tap on todo list item to toggle the
-/// x on and off"). Only the box: the words beside it are for writing, and a tap there puts the caret in them as
-/// ever. The pure half of `src/app/editor/taskToggle.ts`, with `settleFences` of `src/app/editor/boards.ts`, which
+/// A tap on a to-do's box ticks it, and another clears it. Only the box: the words beside it are for writing, and a
+/// tap there puts the caret in them as ever. The pure half of `src/app/editor/taskToggle.ts`, with `settleFences` of
+/// `src/app/editor/boards.ts`, which
 /// its edit is made with.
 ///
 /// The change is an ordinary edit - one undo, saved like typing - so a linked to-do's task follows it the way it

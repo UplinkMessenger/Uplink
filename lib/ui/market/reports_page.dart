@@ -1,4 +1,4 @@
-/// Reports of plugins (Matt, 2026-11-20: "I'd like to be able to verify them for the store through a review process"):
+/// Reports of plugins:
 /// what people reported, why, in their words, who (where they chose to say), when, and marking each one dealt with.
 library;
 

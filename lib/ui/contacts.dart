@@ -147,9 +147,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
             ),
       ];
 
-  /// Someone's menu, from a finger held on their row or a mouse's other button (Matt, 2026-11-29: "add right click
-  /// and press and hold context menus everywhere it makes sense"): each way to write to them, their number to copy,
-  /// and Block or Unblock for a number the phone can block (lib/ui/blocking.dart).
+  /// Someone's menu, from a finger held on their row or a mouse's other button: each way to write to them, their
+  /// number to copy, and Block or Unblock for a number the phone can block (lib/ui/blocking.dart).
   void _menu(Someone s) {
     final number = s.number;
     // An Uplink friend (an `@username` here): blocked in one step, as from their card (App Review 1.2).

@@ -1,5 +1,4 @@
-/// A circle drawn as its list, the one way a circle is drawn (Matt, 2026-11-17: "Lets remove the other views and focus
-/// on the list view / layout it's the most practical of them all so far"): its face, name and who is on at the top,
+/// A circle drawn as its list, the one way a circle is drawn: its face, name and who is on at the top,
 /// then its spaces under their headings, each with its kind's mark in the kind's colour, a line of what is going on in
 /// it (who is talking, how many files, the newest message), its unread count, and New space at the foot.
 ///
@@ -81,8 +80,7 @@ class CirclePage extends StatefulWidget {
 
 class _CirclePageState extends State<CirclePage> {
   /// How far the list under the header is scrolled: the banner gives up that much of its height below the header,
-  /// as it goes (Matt, 2026-11-19: "When scrolling up in a sidebar collapse the header background image to only take
-  /// up the space where the header text and avatar is at the same time as we scroll").
+  /// as it goes.
   final _scrolled = ValueNotifier<double>(0);
   final _title = GlobalKey();
 
@@ -178,7 +176,7 @@ class _CirclePageState extends State<CirclePage> {
         builder: (context, state) => t.spaceTree
             ? TreeTitle(c.name, line, key: _title, pictured: pictured, highlighted: state.hovered || state.pressed)
             : Row(children: [
-          // Larger beside its name (Matt, 2026-11-19: "make the circle profile picture larger").
+          // Larger beside its name.
           // As the bar is tall less a margin, so it sits inside the banner wherever the bar is shorter (the Mac's).
           CircleFace.of(c, size: t.lenOf('2.75rem')),
           SizedBox(width: t.space(3)),
@@ -186,8 +184,7 @@ class _CirclePageState extends State<CirclePage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
                 Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: ink).copyWith(shadows: pictured ? shade : null))),
-                // A little room between the name and its chevron (Matt, 2026-11-19: "add a bit of gap between the title
-                // and the down chevron").
+                // A little room between the name and its chevron.
                 SizedBox(width: t.space(1) + 2),
                 AppIcon(Lucide.chevronDown, size: 16, color: state.hovered || state.pressed ? ink : pictured ? ink2 : t.color('app-ink-2')),
               ]),
@@ -196,20 +193,14 @@ class _CirclePageState extends State<CirclePage> {
           ),
         ]),
       ),
-      // Nothing beside the name: the circle's settings are the dock's, and adding people is the Members drawer's (Matt,
-      // 2026-11-18: "remove the add user from the header next to the circle header and in the dock and simply leave it
-      // under the users drawer").
-      // A banner across the top of its sidebar, as a Discord server has (Matt, 2026-11-19: "make circles have a
-      // background image for the header like discord does"): its own picture where it has one, else its colour. Dial-Up
-      // draws its window plain.
-      // Behind the header itself, the back arrow, its face and name inside it (Matt, 2026-11-19: "the background image
-      // for the header of circles needs to be taller and the back arrow and other header content should render inside the
-      // background image not above it").
+      // Nothing beside the name: the circle's settings are the dock's, and adding people is the Members drawer's.
+      // A banner across the top of its sidebar, as a Discord server has: its own picture where it has one, else its
+      // colour. Dial-Up draws its window plain.
+      // Behind the header itself, the back arrow, its face and name inside it.
       headerBackground: isBevelChrome(t) ? null : CircleBanner(circle: c, onPress: _openMenu),
       // Taller at the top of the list; scrolled, down to the header row alone with as much room under it as over it
       // (the banner's own margin and the row's), a point for each point scrolled. As tall with no picture as with one,
-      // so the face, name and list don't jump between circles (Matt, 2026-12-09: "make spaces without header banners
-      // still have the header banner take up the same space vertically as the ones with banners set").
+      // so the face, name and list don't jump between circles.
       headerExtra: math.max(t.space(2) * 2, math.max(t.space(2) * 2, t.lenOf('5rem')) - scrolled),
       headerInk: ink,
       body: body,
@@ -332,8 +323,7 @@ class _CircleBannerState extends State<CircleBanner> {
             frameBuilder: (_, child, frame, _) => frame == null ? placeholder : child,
             errorBuilder: (_, _, _) => small ?? const SizedBox.shrink())
         : !still && _asked != null && _asked != _failed ? placeholder : small;
-    // Set in from the edges with rounded corners, not edge to edge (Matt, 2026-11-19: "add just a bit of margin around
-    // the sidebar banner header and add some border radius to them so it's not edge to edge").
+    // Set in from the edges with rounded corners, not edge to edge.
     return Padding(
       key: const ValueKey('circle-banner-inset'),
       padding: EdgeInsets.all(t.space(2)),
@@ -356,8 +346,7 @@ class _CircleBannerState extends State<CircleBanner> {
                 )
               : image is SkeletonPicture ? image : Stack(fit: StackFit.expand, clipBehavior: Clip.hardEdge, children: [
                   image,
-                  // Behind the header's words a blur that fades out downward (Matt, 2026-11-19: "add a blur gradient with a
-                  // subtle black gradient behind the text on the banner header image on circles"): the picture again,
+                  // Behind the header's words a blur that fades out downward: the picture again,
                   // blurred, shown fully at the top where the name is and not at all past the middle, so the rest stays
                   // sharp.
                   ShaderMask(
@@ -503,8 +492,7 @@ class CircleSpaceList extends StatelessWidget {
           );
     // Dial-Up: the list in the window's white well, sunk into the silver as the Chat List's is (conversations.dart),
     // with its bevel and a margin of silver round it. It was a flat white fill to the window's edges, so a circle in
-    // the list's place had no well border (Matt, 2026-11-18: "the sidebar in circles on the dial up theme is missing
-    // the border bevel").
+    // the list's place had no well border.
     // The list pressed with the mouse's other button where no space or heading takes it: its own menu (GMFB-139).
     final menu = view.onListMenu;
     final body = menu == null ? list : GestureDetector(key: const ValueKey('circle-list-menu'), behavior: HitTestBehavior.translucent, onSecondaryTap: menu, child: list);
@@ -635,8 +623,7 @@ String? circleSpaceLine(CircleSpaceView s) {
 }
 
 /// Who is in a space's call, listed under the space in the circle's list: a face and a name each, as Discord lists who
-/// is in a voice channel (Matt, 2026-11-24: "show a list of connected users in the sidebar under the voice space with
-/// profile pictures and names like discord does"). The face is their profile picture where this device has it
+/// is in a voice channel. The face is their profile picture where this device has it
 /// ([SpacePicture]), else their initials. While this device is in the call itself, whoever is talking has rings going
 /// out from their face and their name in the ink. A press opens the space, as a press on the space does.
 class CircleVoicePeople extends StatelessWidget {
@@ -716,10 +703,8 @@ class CircleSpaceTile extends StatelessWidget {
     final sub = circleSpaceLine(space);
     final loading = space.loadingPreview && sub == null;
     final compact = t.spaceTree && !space.blendOut && space.kind != SpaceKind.files;
-    // The kind's mark as large as the one by a space's name in its header (hangout_screen.dart), 2.1rem (Matt,
-    // 2026-11-19: "make the circles spaces in the sidebar a tad bit smaller to match the icon size of the header icon
-    // for a space"); Dial-Up's as small as its rows.
-    // A step smaller again (Matt, 2026-11-19: "make the spaces slightly smaller still in the sidebar on circles").
+    // The kind's mark as large as the one by a space's name in its header (hangout_screen.dart), 2.1rem; Dial-Up's as
+    // small as its rows. A step smaller again.
     final mark = bevel ? 28.0 : t.lenOf(t.spaceTree ? '1.0625rem' : '1.875rem');
     return SidebarSpaceRow(child: GlacierPressable(
       key: ValueKey('circle-space-${space.seed}'),

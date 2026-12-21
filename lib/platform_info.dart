@@ -1,4 +1,4 @@
-/// What kind of device this is and what it says of itself, wherever the app runs (Matt: "the full web client"). On a
+/// What kind of device this is and what it says of itself, wherever the app runs. On a
 /// phone and a computer these are `dart:io`'s `Platform`'s own answers, each exactly as it gives them
 /// (platform_info_io.dart). A browser has no `dart:io`: there every one of `Platform`'s getters throws, so the first
 /// "is this Android?" stopped the app; platform_info_web.dart answers there instead, and is none of the five.

@@ -8,9 +8,8 @@ import 'package:ghost_relay/place.dart';
 
 import 'support/host_support.dart';
 
-/// A relay hosted on this device says where it is as its time zone's city (lib/relay_host/zone_place.dart; Matt,
-/// 2026-12-08: "I don't see my relay on the relay map, figure out how to show that"), from the system's own zone table:
-/// nothing looked up, never the home itself. Switched off, it says nothing.
+/// A relay hosted on this device says where it is as its time zone's city (lib/relay_host/zone_place.dart), from the
+/// system's own zone table: nothing looked up, never the home itself. Switched off, it says nothing.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => HttpOverrides.global = null);

@@ -8,8 +8,7 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
 import 'support/space_call_harness.dart';
 
-/// An SMS space's members, you first (Matt, 2026-11-19: "I created an SMS space but I don't see a list of members
-/// including myself I should at the very least be included on the text list since I have my phone number linked").
+/// An SMS space's members, you first.
 void main() {
   tearDown(() async {
     Circles.instance.signerOverride = null;

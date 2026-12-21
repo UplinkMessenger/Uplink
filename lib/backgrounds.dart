@@ -10,9 +10,8 @@ import 'sms.dart';
 import 'kit/graphite.dart';
 import 'kit/picture_decode.dart';
 
-/// What is drawn behind a conversation's messages (Matt, 2026-11-13: "allow changing the backgrounds for chats,
-/// there should be a standard way to have the backgrounds sync between apps as my google background syncs with
-/// samsung messenger"). One for every chat (the `chat_bg` choice) and one a conversation may have of its own
+/// What is drawn behind a conversation's messages. One for every chat (the `chat_bg` choice) and one a conversation
+/// may have of its own
 /// (`chat_bg_<thread>`); a conversation with none of its own wears every chat's.
 ///
 /// There is no standard by which texting apps share a background: Google Messages keeps its own on the phone that
@@ -24,8 +23,7 @@ import 'kit/picture_decode.dart';
 /// and `wash:#..,#..,#..,#..` (a wash's top and bottom in light, then in dark), which is what someone else's
 /// "Match my wallpaper" is here.
 ///
-/// A conversation's own background can be synced with the people in it who have Uplink (Matt, 2026-11-13: "I
-/// want the background to sync for everyone in a chat if they're all using ghost messaging"): it goes as a text in
+/// A conversation's own background can be synced with the people in it who have Uplink: it goes as a text in
 /// the conversation (android/.../BackgroundWire.kt), their copy wears it, and both draw the text as a line.
 @immutable
 class ChatBackground {
@@ -224,9 +222,9 @@ class ChatBackgroundLayer extends StatelessWidget {
   }
 }
 
-/// A colour your own bubbles can be (Matt, 2026-11-13: "we should have a suite of colors to pick for the chat bubbles
-/// including white and gray"). Three are not one fixed colour: Ghost Keyboard's primary, the page's own ink, and the
-/// accent Android takes from the wallpaper; the rest are [color], with the words on them black or white, whichever
+/// A colour your own bubbles can be. Three are not one fixed colour: Ghost Keyboard's primary, the page's own ink,
+/// and the accent Android takes from the wallpaper; the rest are [color], with the words on them black or white,
+/// whichever
 /// reads.
 @immutable
 class BubbleColor {

@@ -5,8 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../app_state.dart';
 import '../kept_lists.dart';
 
-/// Chats marked as one person's (Matt, 2026-12-09: "I talk to Kevin on Discord, Telegram, Uplink DMs and Instagram ... I
-/// want to mark all of those as the same person, so they show as one DM in the chat list"): which chats are linked, and
+/// Chats marked as one person's: which chats are linked, and
 /// which of them the person last chose to write on. What is drawn from it is lib/inbox/merged_chats.dart.
 ///
 /// A chat is named by its address: `<network>:<chat>` for a chat on another network (Telegram's `telegram:123`), and

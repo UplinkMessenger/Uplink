@@ -241,8 +241,7 @@ class Voice extends ChangeNotifier {
     if (_gone.remove(seed)) _app?.set('voice_gone', jsonEncode(_gone));
   }
 
-  /// The seeds of spaces archived here: out of Messages, in Archive with the archived conversations (Matt, 2026-11-17:
-  /// "spaces outside of servers move to the main chat list and can be swiped to leave a space or delete / archive").
+  /// The seeds of spaces archived here: out of Messages, in Archive with the archived conversations.
   final Set<String> _archived = {};
 
   bool archived(VoiceChannel c) => _archived.contains(c.seed);
@@ -255,7 +254,7 @@ class Voice extends ChangeNotifier {
   }
 
   /// How loud each person is played here, and who is silenced here, by their id: kept, and applied in every call with
-  /// them (Matt, 2026-11-15: "press and hold on a user to habe options like muting changing volume levels").
+  /// them.
   final Map<String, double> _volumes = {};
   final Set<String> _silenced = {};
 
@@ -285,7 +284,7 @@ class Voice extends ChangeNotifier {
   }
 
   /// When each channel (by room) last had someone in it, as this device saw: what the list sorts channels by among
-  /// conversations (Matt, 2026-11-15: "a mixed view that shows them all intertwined sorted by recency").
+  /// conversations.
   final Map<String, int> _seen = {};
 
   /// Someone is in [c] now (this device among them).
@@ -355,8 +354,7 @@ class Voice extends ChangeNotifier {
     return [for (final c in out) if (seen.add(c.seed)) c];
   }
 
-  // --- the phone and its computer, in step (Matt, 2026-11-15: "make sure voice chats are kept actively in sync
-  // between mobile and desktop clients") ---------------------------------------------------------------------------
+  // --- the phone and its computer, in step
 
   /// On a computer: the phone's channels (its groups' and its own), as it last said, and its name and username, which
   /// the computer goes by in a call.
@@ -521,9 +519,7 @@ class Voice extends ChangeNotifier {
   /// Whether this device's spaces and circles stand on a key of its own rather than on the identity its friends and its
   /// Uplink account know it by: only on a computer paired with a phone that has not yet taken on the phone's identity
   /// (lib/desktop/own_calls.dart), which has no other to speak as until the handover. Everywhere else, a paired
-  /// computer that has taken it on or signed in to an account included, they are that identity's (Matt, 2026-11-19:
-  /// "when i join a server on my other logged in machines it's joining as a new matt every time instead of reusing my
-  /// existing keys and owner account, when I login on ghost i should have the same identity across all devices"):
+  /// computer that has taken it on or signed in to an account included, they are that identity's:
   /// every paired computer used to be in each circle and space as someone new, under a key made for it alone
   /// (`voice_key`), and never their owner.
   static bool get separateKey => Sms.followsPhone;
@@ -609,8 +605,8 @@ class Voice extends ChangeNotifier {
   /// [carryOver] is running: a second asking meanwhile does nothing.
   bool _carrying = false;
 
-  /// What this install was under another key is this identity's (Matt, 2026-11-19: "I should have the same identity
-  /// across all devices"). Two such keys: a paired computer's own (`voice_key`, from when it spoke under a key of its own:
+  /// What this install was under another key is this identity's. Two such keys: a paired computer's own (`voice_key`,
+  /// from when it spoke under a key of its own:
   /// [separateKey]), and the identity an install had before signing in to an account (`was_key`, kept beside the words by
   /// Account.finish). A circle or space made under one is owned by it, and every circle it was in lists it as someone
   /// else. So, once for each, that key makes this identity an admin of what it owns, signed as their owner, and says in
@@ -731,8 +727,7 @@ class Voice extends ChangeNotifier {
   /// When the newest message in [c]'s chat came, a reply in one of its threads among them: what [unreadIn] counts, so
   /// what reading the space reads up to. Read up to [lastMessage], which leaves the threads' replies out (GMFB-102), a
   /// reply newer than the chat's own newest message stayed unread for good, and on every device, the mark they were
-  /// told being the same (Matt, 2026-12-04: "One of the pings from the threads I can't mark as read it's always showing
-  /// as unread on all devices").
+  /// told being the same.
   int? _newestAt(VoiceChannel c) {
     int? at;
     for (final m in _messagesOf(c)) {
@@ -783,8 +778,7 @@ class Voice extends ChangeNotifier {
     }
   }
 
-  /// How many of [c]'s unread messages ([unreadIn]) mention this device (Matt, 2026-11-19: "Add mentions support to
-  /// spaces and circles with the @user prefix"): what an "@" on its unread mark counts.
+  /// How many of [c]'s unread messages ([unreadIn]) mention this device: what an "@" on its unread mark counts.
   int mentionsIn(VoiceChannel c, {bool Function(String from)? but}) {
     final room = _hangouts[c.seed];
     return room == null ? 0 : _since(c, room).where((m) => m.from != room.me && room.mentionsMe(m) && !(but?.call(m.from) ?? false)).length;
@@ -1050,8 +1044,8 @@ class Voice extends ChangeNotifier {
     // In a circle's space, whoever the circle put out is not heard (Circles.removeMember).
     room.shut = (id) => Circles.instance.putOutOf(c, id);
     // Only whoever the circle's roles let write in this space is heard; in a read-only space, only its owner and admins,
-    // and its room is the one bound to the owner's key, where the relay holds everyone else to it too (Matt,
-    // 2026-11-20; lib/circles/welcome.dart).
+    // and its room is the one bound to the owner's key, where the relay holds everyone else to it too
+    // (lib/circles/welcome.dart).
     room.mayPost = (id) => Circles.instance.mayPostIn(room.channel, id);
     // The automod (lib/automod/): in a circle's space, the circle's rules and its moderators; outside one, the space's
     // own signed rules. A circle's list changing may change its rules: what is held is looked at again.
@@ -1136,9 +1130,7 @@ class Voice extends ChangeNotifier {
     ));
   }
 
-  /// The hangout open in the conversation's place (the pane) while not in its call: VoiceScreen shows it (Matt,
-  /// 2026-11-15: "clicking on a voice chat should show me the chat in the normal spot and connected participants with
-  /// a "join" button").
+  /// The hangout open in the conversation's place (the pane) while not in its call: VoiceScreen shows it.
   VoiceChannel? viewing;
 
   void view(VoiceChannel? c) {
@@ -1356,8 +1348,7 @@ class Voice extends ChangeNotifier {
       movedAway.moved(c);
     };
     // An open space's floor is followed from here, before the chat is held and the relay has answered: the floor is
-    // on the screen at once, saying it is connecting, and not the normal call until the relay answers (Matt,
-    // 2026-11-23: "the open space is just showing up as a normal call for me and it took a really long time to load").
+    // on the screen at once, saying it is connecting, and not the normal call until the relay answers.
     OpenSpaces.instance.follow();
     // And the call itself is on the screen at once, saying what it is waiting for, where it used to show only once
     // the chat's room had been opened (which waits for the relay server).
@@ -1391,8 +1382,7 @@ class Voice extends ChangeNotifier {
     try {
       final withVideo = video && (room == null || room.can(Perm.video));
       // On the phone the call goes on with the screen locked: its service holds the microphone and keeps the phone
-      // awake until the call ends (android CallService.kt; Matt, 2026-11-15: "voice chat stops working when the phone
-      // is locked").
+      // awake until the call ends (android CallService.kt).
       await Sms.instance.callStarted(c.name, video: withVideo);
       // Left meanwhile: the call's service was told it ended after it was told it began, so it has stopped.
       if (!identical(session, s)) return;
@@ -1535,8 +1525,7 @@ class Voice extends ChangeNotifier {
     s.removeListener(_enforce);
     s.removeListener(_sayPicture);
     // Out of the call on the screen at once. Closing its connections and letting go of the microphone takes seconds
-    // on a Mac (Apple's audio engine), and until that was done the call stood there as if Leave had not been pressed
-    // (Matt, 2026-11-24: "on the macbook air it lagged on the call end").
+    // on a Mac (Apple's audio engine), and until that was done the call stood there as if Leave had not been pressed.
     final room = _hangouts[s.channel.seed];
     room?.sayPicture(camera: false, screen: false);
     room?.sayMe(inVoice: false);

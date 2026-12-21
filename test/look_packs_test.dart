@@ -11,10 +11,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// Settings › Appearance with packs under every look (Matt, 2026-11-27: "I think we should add texture packs to all
-/// themes, but remove the phosphor entirely and remove the dark dial uptheme, also remove lamplight and mist and make
-/// them texture packs for the Ghost theme"; and, of Runestone in flat stone on his phone, "I see the runestone theme
-/// but I wanted it to use the duckscape look"): the four looks in the picker, and Textures under each
+/// Settings › Appearance with packs under every look: the four looks in the picker, and Textures under each
 /// (lib/ui/resource_packs_ui.dart). What a look and a pack are is test/themes_test.dart's; how a resource pack is
 /// fetched and kept is test/resource_pack_test.dart's. Nothing here is fetched from anywhere.
 void main() {

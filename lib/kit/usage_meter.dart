@@ -1,5 +1,4 @@
-/// A ring that fills as an allowance is used (Matt, 2026-12-08: "in app show a meter with the usage and plan for us to
-/// be able to bill users at some point for additional usage"): the free part in the section's hue, a bought part after
+/// A ring that fills as an allowance is used: the free part in the section's hue, a bought part after
 /// it in a second colour, and the rest of the ring the track. With bought data a small mark on the ring shows where the
 /// free part ends. It fills clockwise from the top, and the other way where the page reads right to left.
 library;

@@ -23,8 +23,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// (The space below is the mentions test's own.) Mentions in a space's chat on the screen (Matt, 2026-11-19: "Add mentions support to spaces and circles with the
-/// @user prefix"): "@" in the composer offers the space's people, the one picked goes in as "@Name" and is sent with
+/// (The space below is the mentions test's own.) Mentions in a space's chat on the screen: "@" in the composer offers
+/// the space's people, the one picked goes in as "@Name" and is sent with
 /// who it means, and a message that mentions you stands out.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const _kevin = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -101,9 +101,7 @@ class _Friends implements BuddiesPort {
   Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }
 
-/// Faces and names open the profile card (Matt, 2026-11-19: "Clicking on a users profile picture or name should open
-/// the profile drawer as well, move the send message button inside the input like we have on the rest of the app as
-/// well within that drawer").
+/// Faces and names open the profile card.
 void main() {
   setUp(() async {
     Buddies.instance = Buddies(_Friends());
@@ -184,8 +182,7 @@ void main() {
     expect(send, findsOneWidget, reason: 'Send inside the box');
     final boxRect = tester.getRect(box), sendRect = tester.getRect(send);
     expect(boxRect.contains(sendRect.center), isTrue);
-    // Its edges in line with the choices under it (Matt, 2026-11-19: "there is too much padding on the left and right
-    // of the send message bar in the profile popup it doesn't line up with the @mention open chat and copy options").
+    // Its edges in line with the choices under it.
     final chatRow = find.ancestor(of: find.text('Open chat'), matching: find.byType(Row)).first;
     final chatMark = tester.getRect(find.descendant(of: chatRow, matching: find.byType(AppIcon)).first);
     expect(boxRect.left, moreOrLessEquals(chatMark.left, epsilon: 0.5), reason: 'the box starts where the choices\' marks do');
@@ -220,11 +217,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  // Shaped as Discord's (Matt, 2026-11-20: "display badges on the users profile popup and redesign the profile popup to
-  // be more like discords"): a banner, the face over its edge, the badges' marks in a tray and by name in the panel.
+  // Shaped as Discord's: a banner, the face over its edge, the badges' marks in a tray and by name in the panel.
 
-  // Matt, 2026-12-03: "The nametag doesn't show up when looking at a profile ... the alpha frame doesn't cover the whole
-  // user profile frame".
   testWidgets('the card shows their nameplate behind the name, and their frame goes round the whole sheet, what can be done under the card too', (tester) async {
     CosmeticArt.instance.reset({CosmeticCatalog.find(CosmeticKind.frame, 'space-station')!.asset});
     addTearDown(() => CosmeticArt.instance.reset());
@@ -252,9 +246,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  // Matt, 2026-12-03: "the profile popup effects don't stretch to fit the full frame, also on the spine profile frame
-  // the wings should be behind the hexagon not the spine, also make the top and bottom of the spine angular instead of
-  // rounded and make it stop short of the bottom by 33%".
   for (final (worn, effect) in [('star-spine-5-prismatic', 'aurora'), ('star-spine-2-moonfae', ''), ('star-spine-5-moonfae', '')]) {
     testWidgets('their profile effect covers the entire card inside the frame ($worn${effect.isEmpty ? '' : ', $effect'})', (tester) async {
       final h = await SpaceHarness.load(tester);

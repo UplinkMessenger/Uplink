@@ -1,7 +1,4 @@
-/// How the people in a call are laid out, where there may be a great many of them (Matt, 2026-12-04: "The active call
-/// screen could be closer to discord or other apps, right now it's quite limited and gets cramped very fast keep the
-/// call controls the same but make the background black on it and come up with a few alternate versions for calls
-/// that automaticlaly fits a lot of users").
+/// How the people in a call are laid out, where there may be a great many of them.
 ///
 /// One value chooses ([CallLayout], kept under `call_layout`): a grid of tiles, a speaker view and a field of faces,
 /// and one that picks among those three by itself, which is what a call is where nobody chose
@@ -407,9 +404,9 @@ List<String> stripOrder(List<String> before, List<String> ids, String? large) {
 
 // --- the ground ------------------------------------------------------------------------------------------------------
 
-/// The ground under a call: black, in every look, light or dark (Matt, 2026-12-04: "keep the call controls the same but
-/// make the background black on it"), as Discord's and FaceTime's are. What stands on it (the header, the people, the
-/// call's buttons, untouched) is drawn in the look's dark half so it reads there: the page's attributes are laid again
+/// The ground under a call: black, in every look, light or dark, as Discord's and FaceTime's are. What stands on it
+/// (the header, the people, the call's buttons, untouched) is drawn in the look's dark half so it reads there: the
+/// page's attributes are laid again
 /// with `theme: dark`, as a look's preview lays a look's (lib/ui/look_picker.dart), and where the look has no dark
 /// half (Mist, a light look of one's own) in Uplink's own dark. `.app-call` (assets/css/ink.css) makes the ground
 /// itself black: `glacier-bg`, which the page and the buttons' pill are drawn from.

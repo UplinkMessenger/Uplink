@@ -1,10 +1,8 @@
-/// A plugin's own page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated
-/// plugins page with a marketplace like look how ghostmd has"), after Ghost.md's PluginDetail: its colour across the
+/// A plugin's own page on the Plugins page, after Ghost.md's PluginDetail: its colour across the
 /// head with its icon, name and line; Add or Remove; what it does and what it adds; what it reads, keeps or sends;
 /// and, once it is added, its own settings, the cards its section in Settings has always had.
 ///
-/// A plugin from another developer (Matt, 2026-11-20: "I would like users to be able to develop and submit their own
-/// plugins to our plugin marketplace and I'd like to be able to verify them for the store through a review process")
+/// A plugin from another developer
 /// has more: who made it and whether it was reviewed, said in every look, so an unreviewed pack's page never looks like
 /// a reviewed one's; its tags; its screenshots and what's new; Update, Reload or Report; and, where it was withdrawn or
 /// doesn't run, why, with Remove. What it reads and what it adds are made from its package alone.

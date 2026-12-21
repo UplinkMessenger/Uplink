@@ -27,9 +27,8 @@ import 'package:ghost_messaging/ui/plugins_page/plugin_cards.dart';
 import 'support/list_harness.dart';
 import 'support/market_fakes.dart';
 
-/// Discover, Added and In development with plugins from other developers (lib/ui/plugins_page; Matt, 2026-11-20: "I
-/// would like users to be able to develop and submit their own plugins to our plugin marketplace and I'd like to be able
-/// to verify them for the store through a review process"): a checked listing's card and page drawn from its package,
+/// Discover, Added and In development with plugins from other developers (lib/ui/plugins_page): a checked listing's
+/// card and page drawn from its package,
 /// adding it after its consent sheet, the chips and shelves for packs, a store pack's Remove, a stuck pack's words,
 /// Updates, a new developer, a computer with no texts, an iPhone, the catalog's lines, pictures and screenshots. Every
 /// pack is read, checked, installed, withdrawn and retired by the runtime itself; only the relay is made up.

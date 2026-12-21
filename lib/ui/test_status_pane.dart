@@ -1,6 +1,5 @@
-/// Settings › E2E & Unit Tests, in developer mode (Matt, 2026-12-11: "as you're writing them I want to maintain a section
-/// in the app when developer is enabled that says "E2E & Unit Tests" and it shows the status of every test in segmented
-/// progress bars"). The last run of each suite, bundled with the build (lib/dev/test_status.dart, written by
+/// Settings › E2E & Unit Tests, in developer mode. The last run of each suite, bundled with the build
+/// (lib/dev/test_status.dart, written by
 /// tool/test_status.dart): a summary of each, then each suite's areas, every area a bar with a mark for each of its
 /// tests in the colour of what came of it. An area opens to its files, each with a bar of its own, and a file to its
 /// tests, the failing ones first.
@@ -8,9 +7,9 @@
 /// Test names, file paths and areas are data: drawn as they are, never translated, each kept to its own direction where
 /// the app is drawn right to left. The bars are drawn from the reading direction's start, mirrored there.
 ///
-/// CI's newest results are asked for as the page first opens, and again from its row under the last runs (Matt,
-/// 2026-12-11: "wire this to a CI so it keeps itself current and deploy when done"); each suite says whether it is
-/// CI's or the one shipped with this build, and the commit it was of. In a browser, this build's alone
+/// CI's newest results are asked for as the page first opens, and again from its row under the last runs; each suite
+/// says whether it is CI's or the one shipped with this build, and the commit it was of. In a browser, this build's
+/// alone
 /// ([TestStatusStore.asksCi]).
 library;
 

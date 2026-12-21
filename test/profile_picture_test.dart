@@ -50,8 +50,6 @@ void main() {
     debugPrint('all detail: ${_sideOf(made.sharp)} px');
   });
 
-  // Matt, 2026-11-25: "the profile picture itself is still very blurry on the profile popup"; "show a profile picture
-  // cropping feature and store previous profile pictures so you can roll back easily".
   testWidgets('a larger one is made for this person\'s own screens, never larger than the photo, and none from a small one', (tester) async {
     final made = (await tester.runAsync(() => profilePictureOf(_photo(1600, 1200))))!;
     expect(_sideOf(made.full), ProfilePictures.fullSide);

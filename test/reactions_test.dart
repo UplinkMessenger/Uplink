@@ -58,8 +58,7 @@ void main() {
     expect(quoteMatches('Hello', 'Hello there'), isFalse);
   });
 
-  // Google Messages quotes a message without its emoji (Matt, 2026-11-15: "Reactions are not being properly parsed on
-  // the RCS version").
+  // Google Messages quotes a message without its emoji.
   test('quoteMatches: a quote without the emoji the message has', () {
     expect(quoteMatches('Lmao i knew we had two!', 'Lmao i knew we had two! 😂'), isTrue);
     expect(quoteMatches('On my way', '🚗 On my way 💨'), isTrue);
@@ -132,7 +131,6 @@ void main() {
     expect(reactionSnippet('hello'), isNull);
   });
 
-  // Matt, 2026-11-17: "When people react to a message we sent we see double reactions".
   test('a reaction Google Messages keeps on a message and its reaction text are one reaction, not two', () {
     final mine = Message(id: 1, kind: 'rcs', address: '', body: 'Damn we were going to have a party', date: DateTime(2026, 11, 17, 10, 8), outgoing: true, state: 'delivered', reactions: const ['😂']);
     final text = _m(2, 'Laughed at “Damn we were going to have a party”', minute: 9);

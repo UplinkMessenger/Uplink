@@ -16,9 +16,9 @@ import '../sms.dart';
 const uplinkRelayDownload = 'https://uplinkmessenger.com/uplink-relay-mac.dmg';
 const uplinkRelayServerDocs = 'https://uplinkmessenger.com/docs/host-relay/#server';
 
-/// Settings › Host Relay › Uplink Relay (Matt, 2026-12-06: "make it available to run from in the app via the Relay
-/// section in the settings"): the relay on this computer moved to Uplink Relay, which keeps it running with Uplink
-/// closed, and back; Uplink Relay downloaded where it isn't installed; and the server program, for a computer with no
+/// Settings › Host Relay › Uplink Relay: the relay on this computer moved to Uplink Relay, which keeps it running
+/// with Uplink closed, and back; Uplink Relay downloaded where it isn't installed; and the server program, for a
+/// computer with no
 /// screen. On a computer only: a phone keeps its relay in the app.
 class UplinkRelaySection extends StatefulWidget {
   const UplinkRelaySection({super.key, required this.host, this.installed, this.open, this.openLink});

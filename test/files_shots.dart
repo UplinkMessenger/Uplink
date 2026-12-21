@@ -1,6 +1,5 @@
 // A Files space drawn in every look (test/themes_test.dart): its three views on a phone and wide window, files
-// going up, an empty one, and a picture opened. Matt, 2026-11-17: "add full functionality for filesharing in a space
-// when the space is designated a Files Space ... use iconography and color where possible".
+// going up, an empty one, and a picture opened.
 import 'dart:io';
 import 'dart:typed_data';
 

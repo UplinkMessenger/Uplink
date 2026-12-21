@@ -7,8 +7,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart';
 
-// Matt, 2026-11-25: "when switching chats show the sidebar immediately as it animates in from the right and briefly
-// shows the main chat sidebar when switching between spaces". From one circle to another its list is in place on the
+// From one circle to another its list is in place on the
 // next frame; the circle left slid away as the next slid in, with the conversations seen between them.
 
 Circle _circle(String d, String name) => Circle(

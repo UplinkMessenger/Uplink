@@ -7,9 +7,9 @@ import 'package:ghost_messaging/ui/blocking.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Blocking and unblocking someone, the same for texts, Telegram and Signal (lib/ui/blocking.dart; Matt, 2026-11-17:
-/// "Make sure the UIs are unified across SMS Telegram and Signal"): asked first, then blocked where they are (the
-/// phone for a number, the network for its person) and the chat with them archived, then said. Unblocking archives
+/// Blocking and unblocking someone, the same for texts, Telegram and Signal (lib/ui/blocking.dart): asked first, then
+/// blocked where they are (the phone for a number, the network for its person) and the chat with them archived, then
+/// said. Unblocking archives
 /// nothing. A network that refuses says why, in its own words. Being able to block someone abusive in one step is App
 /// Review 1.2's. The Blocked list itself is drawn by test/blocking_screens_test.dart.
 void main() {

@@ -54,7 +54,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   VoiceSettings settings;
 
   /// The servers a connection asks for its own public address where the relay gives none: none. Google's public STUN
-  /// servers were here until 2026-12-04 (Matt: "Close the three leaks"), and every call that might go direct told
+  /// servers were here until 2026-12-04, and every call that might go direct told
   /// Google the address of each device in it. The relay's own STUN server, beside its TURN server ([stunBeside]),
   /// answers instead, so no one but the relay already in use is asked.
   static const defaultIce = <Map<String, Object>>[];
@@ -334,14 +334,12 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   }
 
   /// A connection that holds the microphone and never connects: what this device's own level is read from, alone in a
-  /// call or with others (Matt, 2026-11-15: "on desktop it doesn't seem like when i'm talking i see the wobbles coming
-  /// from my voice chat"). It was read from the connections to the others alone, so alone in a call, and wherever
+  /// call or with others. It was read from the connections to the others alone, so alone in a call, and wherever
   /// those had not yet said it, the face had nothing to ripple with.
   RTCPeerConnection? _meter;
 
   /// The meter's other end, on this device: the meter is connected to it, so the microphone is really sending even
-  /// with nobody else in the call (Matt, 2026-11-16: "make it so that even when we're in the call alone we see the
-  /// voice activity of ourselves"). A sender that never connects is never started on Android's and the Mac's WebRTC,
+  /// with nobody else in the call. A sender that never connects is never started on Android's and the Mac's WebRTC,
   /// and gave no level at all. What arrives here is silenced: nobody hears themselves.
   RTCPeerConnection? _meterSink;
 
@@ -542,8 +540,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
       await meter.setLocalDescription(offer);
       // The partner's copy of the microphone gets ids of its own. flutter_webrtc finds a track by its id, looking at
       // this device's own tracks first, so under the microphone's id "switch off the partner's copy" switched off
-      // the microphone itself, and the copy was played (Matt, 2026-11-16: "I can hear myself also if I mute and
-      // unmute in a space"; "I cant hear the other person that joined the space"). With no ids to change, no meter.
+      // the microphone itself, and the copy was played. With no ids to change, no meter.
       final micTrack = mic.getAudioTracks().first;
       final trackId = micTrack.id;
       final sdp = offer.sdp ?? '';
@@ -597,8 +594,8 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   /// reading, 6.7 times a second. On a Mac that question is answered by WebRTC's worker thread and the app's main
   /// thread waits for the answer, and while WebRTC starts the microphone the worker is busy for about three seconds
   /// (the system's audio engine and its voice processing): the whole window froze, under a pinwheel, each time a call
-  /// was joined alone (Matt, 2026-11-24: "connecting to a call still freezes the mac and shows a pinwheel animation";
-  /// sampled on his MacBook Air: 3.2 s in `-[RTCRtpReceiver parameters]` under `getReceivers`, the worker in
+  /// was joined alone (sampled on his MacBook Air: 3.2 s in `-[RTCRtpReceiver parameters]` under `getReceivers`, the
+  /// worker in
   /// `AudioEngineDevice::InitRecording`). [ask] asks all the same, for a phone whose receiver's track is made, or made
   /// again, without the event that announces it: Android alone, every two seconds ([_readLevelsOnce]).
   Future<void> _silenceSink({bool ask = false}) async {
@@ -679,7 +676,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
 
   /// Closes [pc]. On a Mac the native half closes it first, off the main thread ([VoiceFx.closeAside]): closing waits
   /// for WebRTC to stop its sound, the system takes seconds over that, and flutter_webrtc closes on the main thread,
-  /// so the window froze as a call ended (Matt, 2026-11-24: "it lagged on the call end"; sampled: 2.6 s in
+  /// so the window froze as a call ended (sampled: 2.6 s in
   /// `PeerConnection::Close`). The plugin's own close then finds it closed and comes straight back.
   static Future<void> closeConnection(RTCPeerConnection pc) async {
     final id = _connectionIds[pc];
@@ -731,8 +728,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
 
   /// Windows' WebRTC (flutter_webrtc's common/cpp) takes the microphone from `optional: [{sourceId}]` and reads
   /// `deviceId` as the speaker; the Mac's and the phones' take `deviceId` as the microphone. Asked as `deviceId` on
-  /// Windows, every choice of microphone was the system's first (Matt, 2026-11-21: "the device picker is not working
-  /// in windows").
+  /// Windows, every choice of microphone was the system's first.
   static bool get _sourceIds => _os == 'windows' || _os == 'linux';
 
   /// Whether a Mac's call goes through Apple's voice processing, which there is echo cancelling, noise suppression and
@@ -1094,9 +1090,8 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     _holdMic(on);
   }
 
-  /// How long a Bluetooth headset's microphone stays open on a Mac once muted before it is let go of (Matt, 2026-12-04:
-  /// "When I listen to spotify while in a voice call on uplink on mac and windows it makes the audio quieter still it's
-  /// also lower quality"). A Bluetooth headset whose microphone is open plays everything, Spotify too, as a phone call:
+  /// How long a Bluetooth headset's microphone stays open on a Mac once muted before it is let go of. A Bluetooth
+  /// headset whose microphone is open plays everything, Spotify too, as a phone call:
   /// one channel, 16 or 24 kHz, and quieter (Apple, support.apple.com/102217), and a Mac's sound held the microphone
   /// open for the whole call, muted or not: WebRTC's Mac sound mutes in Apple's voice processing, which since GMFB-117 is
   /// not used unless "Lower other sounds in calls" is on, so muted changed nothing the headset could tell. Let go of,
@@ -1280,7 +1275,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
       // flutter_webrtc 1.6.3 dereferences a null window capturer on Wayland (RTCDesktopMediaListImpl).
       // Ask only for the screen source on both the initial lookup and subsequent refreshes.
       final types = _wayland ? const [SourceType.Screen] : const [SourceType.Screen, SourceType.Window];
-      // Matt, 2026-11-23: "screen sharing on mac and pc doesn't show anything to select". What arrives after the
+      // What arrives after the
       // first answer is kept, so the picker's next asking has it.
       _listedMore ??= desktopCapturer.onAdded.stream.listen((s) {
         _listed[s.id] = s;
@@ -1621,8 +1616,7 @@ class _RtcPeer implements VoicePeer {
   /// is put in one made here, never in the stream it arrived with: flutter_webrtc adds tracks only to streams made on
   /// the device (Android, the Mac and Windows all answer "stream is null" for a received one), and the picture
   /// arrives in no stream at all (its sender names none), so it was added to the sound's received stream, refused,
-  /// and no tile ever drew another member's camera (Matt, 2026-11-21: "Video is not working on both ends it only
-  /// shows our local video").
+  /// and no tile ever drew another member's camera.
   MediaStream? _view;
 
   /// Received tracks are taken one at a time: two at once each made a stream of their own.
@@ -1915,8 +1909,7 @@ class SoundDevices {
   /// Once in the app's life, on a computer: WebRTC's sound started, so it knows every device. Until a first connection
   /// is made, the Mac's lists only "default" for the microphone and the speaker, and choosing any other answers
   /// "deviceId not found!": every device chosen in Settings was dropped at the start of a call, which took the
-  /// system's own (Matt, 2026-11-23: "switching input and output devices doesn't work we have to switch them on the
-  /// physical settings on the operating system for them to change, it seems to only use the default device"). One
+  /// system's own. One
   /// connection made and closed at once, a few milliseconds.
   Future<void> ready() => _ready ??= () async {
         if (kIsWeb || !(PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux)) return;

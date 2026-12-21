@@ -1,8 +1,7 @@
 // The BIP-39 English wordlist, all 2048 words in their order (a word's place is its 11-bit number). Copied unchanged
 // from the BIP's reference list, github.com/bitcoin/bips/blob/master/bip-0039/english.txt, whose SHA-256 is
 // 2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda (test/account_crypto_test.dart checks it). The same
-// file is what trezor/python-mnemonic (MIT) ships. Recovery words (Matt, 2026-11-17: "i also want accounts to be
-// generated based on ethereum type addresses with a recovery seed we can back up") have to be this list, word for word,
+// file is what trezor/python-mnemonic (MIT) ships. Recovery words have to be this list, word for word,
 // so the words written down open the same account in any wallet that speaks BIP-39.
 const bip39English = <String>[
   'abandon', 'ability', 'able', 'about', 'above', 'absent', 'absorb', 'abstract', 'absurd', 'abuse', 'access', 'accident', 'account', 'accuse', 'achieve', 'acid',

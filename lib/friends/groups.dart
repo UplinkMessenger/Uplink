@@ -143,7 +143,7 @@ abstract class GroupsPort {
   Future<void> note(String id, String words);
 }
 
-/// Groups of friends (Matt, 2026-11-14: "expand on the ability to create, name and manage groups like telegram").
+/// Groups of friends.
 ///
 /// **What one is.** A name, members, and admins, held on each member's phone and changed only by an admin. It is
 /// made out of friends by one person, who is its first admin. It is not a group text: what is written in it goes to

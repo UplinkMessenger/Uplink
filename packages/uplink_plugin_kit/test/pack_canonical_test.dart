@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'package:test/test.dart';
 import 'package:uplink_plugin_kit/canonical.dart';
 
-/// A pack's canonical JSON and its SHA-256 (lib/plugins/pack/canonical.dart; Matt, 2026-11-20: "I'd like to be able to
-/// verify them for the store through a review process"): one way of writing any value, so the hash the reviewer signs
-/// is the hash of what installs. The relay's copy is held to these same vectors (relay/test/market_pack_test.dart), and
+/// A pack's canonical JSON and its SHA-256 (lib/plugins/pack/canonical.dart): one way of writing any value, so the
+/// hash the reviewer signs is the hash of what installs. The relay's copy is held to these same vectors
+/// (relay/test/market_pack_test.dart), and
 /// so is the pass over the bytes that refuses deep nesting before anything is decoded.
 void main() {
   group('A.13 vectors', () {

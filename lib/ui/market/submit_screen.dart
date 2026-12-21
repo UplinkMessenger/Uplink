@@ -1,6 +1,4 @@
-/// Submit a plugin (Matt, 2026-11-20: "Add a submission area with a form to accept an icon, description, plugin tags,
-/// etc", and "I would like users to be able to develop and submit their own plugins to our plugin marketplace and I'd
-/// like to be able to verify them for the store through a review process"): a plugin's file loaded (chosen, pasted, or
+/// Submit a plugin: a plugin's file loaded (chosen, pasted, or
 /// one in development), how it is listed (its icon, name, short line, description, category, colour and tags), this
 /// version (its number, what's new, where to get help), its screenshots, whether to list it once approved, notes for the
 /// reviewer and the agreement, then sent for review signed with this device's hub key.

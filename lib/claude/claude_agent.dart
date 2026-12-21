@@ -1,5 +1,4 @@
-/// Claude working on a task, straight from the Anthropic API (Matt, 2026-12-09: "I want this all to be driven from the
-/// anthropic API not from claude-code or claude desktop"): the Messages API asked in a loop with two tools that run
+/// Claude working on a task, straight from the Anthropic API: the Messages API asked in a loop with two tools that run
 /// here, on the computer, in the folder of the person's code: Anthropic's bash tool (one shell, kept between commands,
 /// so a `cd` holds) and its text editor tool (view, create, str_replace, insert), confined to that folder.
 ///
@@ -11,10 +10,8 @@
 /// is the task's, kept by [ClaudeRunner] on this computer, so a reply in the task's thread carries on with all of it.
 /// Long ones are compacted by Anthropic (compact-2026-01-12); what is sent stays append-only, as its thinking needs.
 ///
-/// **Pictures, a browser, files to the thread** (Matt, 2026-12-10: "Add the ability for the Claude plugin to view and
-/// send images in chat for more robust prompting in addition to being able to run headless browsers for taking
-/// screenshots (dont roll out a custom feature for the last just use claudes existing functionality through anthropics
-/// API)"). Pictures and PDFs the person sends with a message reach Claude as they are (images and documents in their
+/// **Pictures, a browser, files to the thread**. Pictures and PDFs the person sends with a message reach Claude as
+/// they are (images and documents in their
 /// turn, by ClaudeRunner); the editor's view shows Claude a picture or a PDF in the code's folder; Anthropic's browser
 /// use tool (browser_toolset_20260801) has its members run in a headless Chrome here (lib/claude/claude_browser.dart);
 /// and [sendFilesTool] puts files (a screenshot, a picture it made) in the task's thread. A task begun before these
@@ -101,8 +98,7 @@ class ClaudeAgent {
 
   /// How many times in a row Anthropic may not be reached (no network, a connection dropped or timed out, the
   /// computer asleep) before the task gives up; and how long it waits before the [n]th next try. Asked again, a dropped
-  /// connection is made anew (Matt, 2026-12-10: "Claude sometimes times out connections to the macbook running it and
-  /// doesn't attempt to reconnect so some processes hang forever"): two tasks had failed at once on one blip.
+  /// connection is made anew: two tasks had failed at once on one blip.
   final int reachTries;
   final Duration Function(int n) reachWait;
 
@@ -259,8 +255,7 @@ class ClaudeAgent {
         final poke = poked?.call();
         final got = poke == null
             ? await call
-            // The person writing in the thread, or Stop, ends the wait (Matt, 2026-12-10: "have the ability to stop or
-            // send messages in a thread to interrupt"): the answer, when it comes, is let go.
+            // The person writing in the thread, or Stop, ends the wait: the answer, when it comes, is let go.
             : await Future.any<({int status, String body})?>([call, poke.then((_) => null)]);
         if (got == null) {
           unawaited(call.then((_) {}, onError: (_) {}));
@@ -957,8 +952,7 @@ class ClaudeShell {
         return (code: code, out: s.substring(0, at).trimRight());
       }
       // The shell was ended meanwhile (the task stopped, or an interrupt that its command outlived): over now, not at
-      // the timeout, so the task gives back its place at once (Matt, 2026-12-10: "it also feels like claude drops off
-      // after multiple sessions are started").
+      // the timeout, so the task gives back its place at once.
       if (_ended != ended) return (code: 130, out: '${_out.toString().trimRight()}\n(stopped)'.trimLeft());
       final left = until.difference(DateTime.now());
       if (left.isNegative) {

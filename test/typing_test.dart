@@ -10,8 +10,7 @@ import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 
 import 'support/space_call_harness.dart';
 
-// Who is typing (lib/typing.dart; Matt, 2026-11-30: "Add typing indicators next for all chats that show above the
-// compose bar (if people are typing scoot the "writing as" over to the right then release"). The routes that carry it
+// Who is typing (lib/typing.dart). The routes that carry it
 // are tried in friends_test (a friend's chat) and hangout_test (a space's).
 
 void main() {
@@ -140,7 +139,7 @@ void main() {
     expect(tester.getSize(find.byType(TypingLine)).height, 0);
   });
 
-  // The quill (Matt, 2026-12-09: "Add feather quill writing animation while someone is typing like claude has.").
+  // The quill.
   QuillPainter quill(WidgetTester tester) => tester.widget<CustomPaint>(find.descendant(of: find.byType(TypingQuill), matching: find.byType(CustomPaint))).painter! as QuillPainter;
 
   Future<Widget> typingIn(WidgetTester tester, Typing typing, {TextDirection? direction}) async {

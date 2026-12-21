@@ -168,7 +168,7 @@ class LinkSession {
   /// made under since the two last changed it (null: the pairing's own). While pairing: [pairing] and [secret], the
   /// Mac's key pair and the sixteen bytes its QR code showed, and [id] the QR code's own.
   ///
-  /// A new key each connection (D7, Matt, 2026-12-06): where the phone says it can (`r` in its hello and its `ready`),
+  /// A new key each connection (D7): where the phone says it can (`r` in its hello and its `ready`),
   /// [onNext] is given the key the next connection is made under, and once it has kept it the phone is told
   /// (`rekeyed`) and keeps it too. A phone from before says neither, and the pairing's key goes on as it was.
   Future<void> open({

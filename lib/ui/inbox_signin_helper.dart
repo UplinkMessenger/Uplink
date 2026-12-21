@@ -27,8 +27,8 @@ const _extensionServices = {'messenger', 'instagram', 'discord', 'twitter', 'sla
 
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 
-/// Signing in to a network that has an account helper: Messenger, Instagram, Discord, X or Slack (Matt, 2026-11-20:
-/// "Let's do the feasible ones but skip X and google voice"; Discord, X and Slack came on 2026-11-21, and LinkedIn,
+/// Signing in to a network that has an account helper: Messenger, Instagram, Discord, X or Slack (Discord, X and
+/// Slack came on 2026-11-21, and LinkedIn,
 /// one of the first three, is in no build now). First the warning ([HelperService.warning]), which has to be agreed to before anything is asked of the
 /// service, as WhatsApp's is (lib/ui/inbox_signin_whatsapp.dart). Then the three steps Google Messages' setup has
 /// (lib/gm/google_signin_flow.dart): sign in to the service in a private window of a browser, copy a request from its

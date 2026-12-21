@@ -1,8 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/swipe_actions.dart';
 
-/// Where a row dragged sideways comes to (Matt, 2026-11-14: "add swiping to archive, further drag to delete, drag the
-/// other direction to pin, add haptic detents for each"). The dragging itself, with its ticks, is driven in
+/// Where a row dragged sideways comes to. The dragging itself, with its ticks, is driven in
 /// test/screens_test.dart, where the list is drawn.
 void main() {
   test('a little to the left is nothing, more is archive, far is delete', () {

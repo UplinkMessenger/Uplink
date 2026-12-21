@@ -1,5 +1,5 @@
-/// What a file said to be a video or a sound really is, read from the file itself before any player is given it
-/// (Matt, 2026-12-12). The sender writes the name and the type, and players go by neither: each looks at the contents,
+/// What a file said to be a video or a sound really is, read from the file itself before any player is given it. The
+/// sender writes the name and the type, and players go by neither: each looks at the contents,
 /// and a list of addresses named "holiday.mp4" was taken for a playlist and every address in it asked for, which told
 /// the sender where the reader is, and could reach what is on the reader's own network. So only a true container of
 /// pictures or sound goes on ([MediaInside.playable]); lib/files/held_player.dart holds the player itself as well.

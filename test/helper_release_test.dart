@@ -9,7 +9,6 @@
 // with its licence and its source's address beside it, and this computer's own are run. Without that it asks nothing
 // of the network.
 //
-// Matt, 2026-12-11: "go ahead and break out plugins and integrations as well and make them download into the app".
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';

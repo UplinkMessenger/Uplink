@@ -2,8 +2,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_seen.dart';
 
-/// The timer that slows or stops while the app is out of sight (lib/app_seen.dart PacedTimer; Matt, 2026-11-29:
-/// "Uplink is using 2x more battery than reddit, are there any obvious performance improvements we can make?").
+/// The timer that slows or stops while the app is out of sight (lib/app_seen.dart PacedTimer).
 void main() {
   tearDown(() => AppSeen.set(true));
 

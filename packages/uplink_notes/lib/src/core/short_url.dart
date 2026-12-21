@@ -1,6 +1,5 @@
 /// A link's address, shortened for showing: `notion.so/att…b3c`. A port of `src/app/core/shortUrl.ts`, one to one.
 ///
-/// Matt: "don't show the full link path just show the first 3 chars after the tld then a ... and the last 3 chars".
 /// Pure, used wherever an address is shown: the editor's links, the recorder's words and the list's titles.
 ///
 /// What differs: nothing.

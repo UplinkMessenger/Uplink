@@ -1,7 +1,4 @@
-/// How the app is got round (Matt, 2026-11-19: "work on a unified navigation across the whole app instead of it
-/// changing navigations on every page ... a few different options including a navigation rail version of the app. It
-/// should include the circles icons like discord and slack does ... give me a setting in developer settings to switch
-/// between the different views"). Chosen in Settings › Developer; lib/ui/shell.dart draws it.
+/// How the app is got round. Chosen in Settings › Developer; lib/ui/shell.dart draws it.
 library;
 
 import '../app_state.dart';

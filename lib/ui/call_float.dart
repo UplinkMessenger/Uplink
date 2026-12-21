@@ -29,9 +29,9 @@ import 'tile_grid.dart' show VideoShapes;
 import 'voice_screen.dart' show deviceMenu, StreamView, mutedMark, sayMicLocked;
 
 /// A call's picture over the app while you are elsewhere in it (GMFB-64, Kevin, Android 0.12.29: "Streaming or video
-/// calling would be nice if there were a pop out option"; Matt, 2026-11-25: "Please go ahead take care of the pop out
-/// video player as well"). In a call with video or a shared screen, leaving the call's page (for another chat, the
-/// list, Settings, another circle) leaves a small picture floating over the app: the one that matters most
+/// calling would be nice if there were a pop out option"). In a call with video or a shared screen, leaving the
+/// call's page (for another chat, the list, Settings, another circle) leaves a small picture floating over the app:
+/// the one that matters most
 /// ([pickPicture]), its name and whether they are heard, and, under the pointer or a tap, Back to the call, Mute,
 /// Leave and Close. It is dragged to any corner and snaps there, clear of the title bar, the composer and the
 /// screen's edges, and the corner is kept on this device; on a computer it is a small or a large size. A call with no

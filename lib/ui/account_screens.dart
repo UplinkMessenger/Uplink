@@ -1,8 +1,6 @@
-/// An Uplink account's screens (lib/account; Matt, 2026-11-17: "We need to have a way to login to existing accounts. We
-/// might need to add password based authentication as well as SMS verification for verified numbers"; "I like your
-/// recommendation let's do it for now"; "i also want accounts to be generated based on ethereum type addresses with a
-/// recovery seed we can back up"): making one (a password, then the recovery words written down and confirmed), signing
-/// in to one (username and password, with the texted code where its number is verified; or the recovery words), and on
+/// An Uplink account's screens (lib/account): making one (a password, then the recovery words written down and
+/// confirmed), signing in to one (username and password, with the texted code where its number is verified; or the
+/// recovery words), and on
 /// a signed-in device its address, a new password, the words again, and the devices signed in.
 library;
 
@@ -68,8 +66,7 @@ Widget _accountSection(BuildContext context) {
   final account = Account.instance;
   final address = account.address;
   if (address == null) {
-    // A computer paired with a phone, with the phone's identity (Matt, 2026-11-18: "On my fold vs on my desktop, both
-    // with the same number linked but it seems i'm not logged in on desktop"): signing in to the phone's own account
+    // A computer paired with a phone, with the phone's identity: signing in to the phone's own account
     // keeps it the same you, and is offered first, by name, where the phone has said which it is.
     final paired = Sms.paired;
     final phones = paired ? phoneAccountHere() : null;
@@ -538,7 +535,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     });
   }
 
-  /// The check passed by (Matt, 2026-11-20: "add a button to skip verifying the seed phrase"): the words can be seen
+  /// The check passed by: the words can be seen
   /// again any time in Settings › Me, after the password.
   void _skipCheck() {
     Analytics.instance.capture(UsageEvent.recoveryWordsDone, {'checked': false, 'made': widget.made});
@@ -605,7 +602,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           _gap(context),
           SettingsCallout(icon: _icon(Lucide.shieldCheck), child: const Tr('Never type them into a website or tell them to anyone. Uplink will never ask for them except here, to sign in.')),
           _gap(context, 8),
-          // At sign-up this is the last step (Matt, 2026-11-30: "there should only be two setups to entry"): written down
+          // At sign-up this is the last step: written down
           // closes it, with no check after; the check is still there for an account made from Settings › Me.
           PairButton(
             key: const ValueKey('words-written'),
@@ -954,8 +951,7 @@ class _SignInScreenState extends State<SignInScreen> {
   /// Makes this device the account found, and starts the app again (or shows how to, where it can't itself).
   Future<void> _finish(AccountRestore restore, {String? password}) async {
     // On a computer paired with a phone this computer is the phone's identity; an account with another one splits
-    // them, to everyone who writes, into two people (Matt, 2026-11-18: "messages from desktop are coming through
-    // differently than messages on mobile even though they're both me"). Asked first.
+    // them, to everyone who writes, into two people. Asked first.
     if (Sms.paired && await Account.instance.wouldChangeIdentity(restore)) {
       if (!mounted) return;
       final phones = phoneAccountHere();

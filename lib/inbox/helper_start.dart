@@ -45,7 +45,7 @@ String? helperPlace(
     android ?? PlatformInfo.isAndroid ? ('/system/bin/linker64', [binary, ...args]) : (binary, args);
 
 /// Deletes the files a network brought down and the copies of those sent through it, in its folder [dir], as it is
-/// signed out of (Matt, 2026-12-11). What the network holds is untouched.
+/// signed out of. What the network holds is untouched.
 Future<void> forgetHelperFiles(String dir) async {
   try {
     final files = Directory('$dir/files');

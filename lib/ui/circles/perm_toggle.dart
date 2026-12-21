@@ -1,6 +1,5 @@
-/// The tri toggle a space's permissions are set with, as Discord's channel overrides are (Matt, 2026-11-18: "make it
-/// easier to use with tri toggles for permissions and permission hierarchy"): three segments side by side, Deny (✗,
-/// red), As the circle says (/, plain) and Allow (✓, green), the chosen one filled.
+/// The tri toggle a space's permissions are set with, as Discord's channel overrides are: three segments side by
+/// side, Deny (✗, red), As the circle says (/, plain) and Allow (✓, green), the chosen one filled.
 ///
 /// Read by a screen reader as one choice of three, each segment a button that says whether it is chosen; on a keyboard
 /// each segment takes the focus in turn, Space or Enter chooses it, and the arrow keys move the choice left and right.

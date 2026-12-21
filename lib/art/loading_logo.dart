@@ -2,9 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-/// The logo as it turns while the app loads or looks for an update (Matt, 2026-11-27: "update the update screen to
-/// use the loading_logo.mp4 and make it larger so it is visible, also on the phone add a loading splash screen using
-/// the same logo"): his film of it, four seconds that come back to where they began, going round for as long as it is
+/// The logo as it turns while the app loads or looks for an update: his film of it, four seconds that come back to
+/// where they began, going round for as long as it is
 /// shown. On a computer's launch splash (lib/desktop/ui/launch_splash.dart) and a phone's (lib/ui/launch_gate.dart),
 /// and since 2026-11-28 in the pane beside the list before a conversation is chosen (lib/ui/shell.dart, PaneLogo).
 ///
@@ -33,8 +32,8 @@ class LoadingLogo extends StatefulWidget {
   /// build of the app can't read it (false): what a splash counts its time from.
   final ValueChanged<bool>? onShown;
 
-  /// Whether it turns. False draws [still] wherever it is: the pane with nothing open in it has the logo standing
-  /// (Matt, 2026-11-28: "make the logo on this section static"), as large as the loading page's.
+  /// Whether it turns. False draws [still] wherever it is: the pane with nothing open in it has the logo standing, as
+  /// large as the loading page's.
   final bool turning;
 
   static const asset = 'assets/art/loading-logo.webp';

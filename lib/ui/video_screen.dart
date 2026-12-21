@@ -26,14 +26,12 @@ import 'video_engine.dart';
 import 'whole_window.dart';
 import 'video_tracks.dart';
 
-/// A video, the whole screen, in the app's own look (Matt, 2026-11-15: "id like a video player built with glacier UI
-/// right now it looks like a very old android core system player"): the picture on black, a way back at the top, and
+/// A video, the whole screen, in the app's own look: the picture on black, a way back at the top, and
 /// at the foot a dock in the look's own colours (play and pause, where it has got to, how long it runs, the sound).
 /// A tap shows the controls or puts them away; they go by themselves after a few seconds while it plays. A double tap
 /// on either half goes back or on ten seconds.
 ///
-/// It plays MP4 and MKV alike on every device (Matt, 2026-11-18: "add support for playing mkv video files and mp4's
-/// within the app in a player themed by glacier UI"): what plays it is a [VideoEngine] (ExoPlayer on Android,
+/// It plays MP4 and MKV alike on every device: what plays it is a [VideoEngine] (ExoPlayer on Android,
 /// AVFoundation on an iPhone, libmpv on a computer), and these controls drive whichever it is. On a computer they also
 /// answer the keyboard (space, the arrows, F for full screen, Esc to leave it or go back), show a volume slider, and come back as
 /// the mouse moves. A file that can't be played says so and offers the app the device would open it with.
@@ -44,14 +42,13 @@ class VideoScreen extends StatefulWidget implements UsagePage {
         stream = null;
 
   /// Opened at once, while its file is still being made or brought down ([file]): a spinner over [poster] until it is
-  /// here (Matt, 2026-11-17: "The app has gotten pretty laggy, especially when opening videos and exiting them").
+  /// here.
   const VideoScreen.coming({super.key, required Future<String?> this.file, this.title, this.poster, this.desk, this.dropFile = false, this.sync, this.received = false})
       : path = null,
         stream = null;
 
-  /// Played as it comes down (a Files-space file, lib/files/file_stream.dart), not waited for whole (Matt, 2026-11-18:
-  /// "do we need to download the whole file to play? would it be possible to setup streaming and buffering of the
-  /// file?"). Let go when the screen goes; what of it has come stays for next time.
+  /// Played as it comes down (a Files-space file, lib/files/file_stream.dart), not waited for whole. Let go when the
+  /// screen goes; what of it has come stays for next time.
   const VideoScreen.stream({super.key, required StreamedMedia this.stream, this.title, this.poster, this.desk, this.sync})
       : path = null,
         received = false,
@@ -149,8 +146,7 @@ class _VideoScreenState extends State<VideoScreen> {
   /// What was last drawn of the player, so a change it reports that shows nothing new draws nothing.
   (bool, bool, int, int, String?, int, bool, VideoTracks)? _shown;
 
-  /// The list of sounds and subtitles, open over the dock (Matt, 2026-11-18: "on the video player add support for
-  /// switching audio and subtitles for files that support dual languages").
+  /// The list of sounds and subtitles, open over the dock.
   bool _tracksOpen = false;
 
   /// The languages last chosen, matched once this video says what it carries.
@@ -430,7 +426,7 @@ class _VideoScreenState extends State<VideoScreen> {
 
   /// Full screen and back (lib/ui/whole_window.dart, which a screen shared in a call uses too). On a computer the
   /// player is drawn over the whole window, and back in its pane after (GMFB-65); the keys stay the player's. On a
-  /// phone (Matt, 2026-11-21: "add the ability to full screen videos played from files") the bars are hidden and the
+  /// phone the bars are hidden and the
   /// phone turned the way the picture is; going back, or the button again, puts both back.
   Future<void> _toggleFullscreen() async {
     setState(() => _fullscreen = !_fullscreen);
@@ -479,7 +475,7 @@ class _VideoScreenState extends State<VideoScreen> {
     unawaited((widget.received ? markFromInternet(path) : Future<void>.value()).then((_) => FilePlatform.open(path, name)));
   }
 
-  /// A computer's keys (Matt, 2026-11-18): space plays and pauses, the arrows go back and on and turn the sound, F is
+  /// A computer's keys: space plays and pauses, the arrows go back and on and turn the sound, F is
   /// full screen and Esc goes back (out of full screen first).
   KeyEventResult _key(FocusNode _, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;

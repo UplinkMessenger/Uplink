@@ -1,6 +1,5 @@
-/// The real thing in bones: [Boned] lays a widget out as it is and paints its words, pictures and icons as grey shapes
-/// (Matt, 2026-12-12: "making every single thing that's async a skeletal loader", "make sure they maintain the same exact
-/// shape as the real thing"). What stands there while something loads is the very widget that will, given stand-in words
+/// The real thing in bones: [Boned] lays a widget out as it is and paints its words, pictures and icons as grey
+/// shapes. What stands there while something loads is the very widget that will, given stand-in words
 /// ([boneWords]): the same padding, the same lines, the same corners in every look, so nothing moves when it comes.
 library;
 

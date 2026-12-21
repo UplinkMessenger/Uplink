@@ -104,7 +104,7 @@ void main() {
         expect(find.byType(SpaceCallPage), findsNothing);
         expect(find.byType(OpenSpaceView), findsOneWidget, reason: 'the call\'s page is its floor');
         // The list beside it stays the circle's own: no people list in its place, and the call's buttons once, on the
-        // floor (Matt, 2026-11-23: "the call controls are still duplicated in open spaces don't take over the sidebar").
+        // floor.
         if (wide) {
           expect(find.byKey(const ValueKey('call-dock-in-pill')), findsNothing);
           expect(find.byType(CallDock), findsOneWidget, reason: 'one set of the call\'s buttons');

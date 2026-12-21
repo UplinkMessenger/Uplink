@@ -7,8 +7,8 @@ import 'package:ghost_messaging/ui/required_version_gate.dart';
 
 import 'support/space_call_harness.dart';
 
-/// The least version let on (lib/net/required_version.dart; Matt, 2026-12-07: "Is there a way to force update all
-/// users"): what a feed's minVersion makes of this copy, and the cover over the app while it is too old
+/// The least version let on (lib/net/required_version.dart): what a feed's minVersion makes of this copy, and the
+/// cover over the app while it is too old
 /// (lib/ui/required_version_gate.dart).
 void main() {
   group('RequiredVersion', () {

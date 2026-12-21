@@ -10,8 +10,7 @@ import 'package:integration_test/integration_test.dart';
 
 import 'processing_rate_fixture.dart';
 
-/// Calls on a real Mac, for what only a real one shows of a call's sound (Matt, 2026-12-04: "The calls are still
-/// degrading in quality while on a voice call please look into this deeper and do testing on device"). Three things
+/// Calls on a real Mac, for what only a real one shows of a call's sound. Three things
 /// were wrong there from 0.13.11, when Apple's voice processing stopped being used unless "Lower other sounds in
 /// calls" is on, and none of them shows in a test that stands in for the plugin:
 ///

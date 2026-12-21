@@ -1,7 +1,6 @@
 part of 'name_tags.dart';
 
-/// Inline nameplates (Matt, 2026-12-02: "more simplistic, some more advanced and everywhere in between they should be
-/// able to slot into where names go in the app right now with minimal padding changes"): a plate on the name's own
+/// Inline nameplates: a plate on the name's own
 /// line. The name is laid out as the app lays it out (its size, its weight, its baseline), so a row it is in keeps
 /// its height; the plate is painted round it, a little taller than the line, and takes only a little room at each
 /// side of the name (and room for its medallion or its trail, where it has one).

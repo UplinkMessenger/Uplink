@@ -19,9 +19,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// Claude in a circle (lib/circles/claude.dart; Matt, 2026-12-01: "add the ability to add claude to a Circle so users in
-/// that circle (if they have permission) can mention @claude and then ask a question and claude will reply the admin of
-/// the server should be able to set the anthropic api key").
+/// Claude in a circle (lib/circles/claude.dart).
 
 Future<CircleManifest> _sign(CircleManifest m, NetKeys k) => m.signedBy(k.id, k.public, (b) async => NetCrypto.sign(k, b));
 
@@ -350,7 +348,6 @@ void main() {
     expect(CirclePerm.of('a'), CirclePerm.claude);
     expect(CirclePerm.inSpace(SpaceKind.text), contains(CirclePerm.claude));
   });
-  // Matt, 2026-12-04: "Have Claude reply to Claude messages in a thread instead of a list of messages in the main chat".
   test('Claude answers in a thread: one started on a question asked in the chat, the thread a question was asked in', () async {
     final c = await circle(host: owner.id);
     final q = said('@Claude tell me a long story', mentions: const [Mention(0, 7, claudeMentionId)]);
@@ -370,7 +367,6 @@ void main() {
     expect(room2.messages.last.thread, 'root');
   });
 
-  // Matt, 2026-12-01: "Claude should also have context of the messages sent earlier in chat history".
   test('the chat\'s whole held history goes with a question, oldest first, dated, with its thread\'s and not another thread\'s', () async {
     final c = await circle(host: owner.id);
     final t0 = DateTime(2026, 12, 1, 9).millisecondsSinceEpoch;
@@ -396,7 +392,6 @@ void main() {
     expect(ClaudeHost.historyFor(long, q).join('\n').length, lessThanOrEqualTo(ClaudeHost.historyMost + 200));
   });
 
-  // Matt, 2026-12-01: "and be able to connect to our notion board with the feedback requests".
   test('with the circle\'s Notion, Claude checks the feedback board and files a request with who asked, then answers', () async {
     final c = await circle(host: owner.id);
     const board = '41e2ecf7f3ac81d08930e85e73c8f8eb';
@@ -460,7 +455,6 @@ void main() {
     expect(ClaudeNotionTools.idOf('https://www.notion.so/Uplink-Feedback-41e2ecf7f3ac81d08930e85e73c8f8eb?v=1'), '41e2ecf7-f3ac-81d0-8930-e85e73c8f8eb');
   });
 
-  // Matt, 2026-12-01: "the claude plugin is not talking as it's own user it's talking as me".
   test('Claude answers as its own user: from its own id, which the circle\'s manifest names, not the answering install\'s', () async {
     final c = await circle(host: owner.id);
     final claudeKeys = NetKeys.generate();
@@ -514,7 +508,7 @@ void main() {
     expect(await there.host.isAnswerer(Circles.instance.bySeed(c.seed)!), isTrue);
   });
 
-  // Matt, 2026-12-01: two computers both answered one "@Claude fix", each writing its own Claude into the circle.
+  // Two computers both answered one "@Claude fix", each writing its own Claude into the circle.
   test('a computer the circle no longer names to answer doesn\'t write its Claude into the circle; the one it names does', () async {
     // The circle names another install to answer; this one, the owner's, speaks once (an answer begun before it heard).
     final elsewhere = NetKeys.generate();
@@ -681,8 +675,6 @@ void main() {
       }
     });
 
-    // Matt, 2026-12-01: "if I tell it to fix a bug in general chat it doesn't actually clone the repo and fix the bug
-    // and commit".
     test('set up as it comes, a fix asked in any space finds a checkout of Uplink by itself, or gets the code from GitHub', () async {
       expect(const ClaudeFixSetup().on, isTrue);
       expect(const ClaudeFixSetup().space, '', reason: 'any space');
@@ -828,8 +820,6 @@ void main() {
       expect(claudeSaid(room), contains(contains('Fixed the colour.')));
     });
 
-    // Matt, 2026-12-02: "add the ability for claude to release the fixes he does from general chats he doesn't ever commit
-    // the code to main so also have a command for him to go through all the worktrees and commit them to main".
     test('"@Claude land", "merge" and "release" are told apart from questions that only begin so', () {
       for (final yes in ['@claude land', '@claude merge the fixes', '@claude commit them to main', '@claude land everything onto main.', '@claude merge all worktrees']) {
         expect(ClaudeFixer.lands(said(yes)), isTrue, reason: yes);

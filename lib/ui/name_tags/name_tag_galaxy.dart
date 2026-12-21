@@ -1,8 +1,6 @@
 part of 'name_tags.dart';
 
-// The Galaxy nameplate (Matt, 2026-12-02: "add them into the app for 5,000 stardust", then "have them start at level 1
-// where it's just the galaxy frame, then level 2 gets the top and bottom silver bits, level 3 gets the dot and level 4
-// gets the wings, level 5 gets the additional star sparkles, have the badge cost additional stardust to level up"):
+// The Galaxy nameplate:
 // the galaxy panel in the Uplink frame or the filigree, Prismatic's light wings or Moonfae's fairy wings, as its
 // wearer chooses (lib/me/cosmetics.dart, the catalog's `galaxy`, and Profile › Look). It is worn as
 // 'galaxy-<level>-<wings>-<frame>', so everyone draws it at the level its wearer bought and as they chose it.

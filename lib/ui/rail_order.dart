@@ -1,6 +1,4 @@
-/// The rail's own order (Matt, 2026-12-10: "Sort circles, slack servers and discord folders. I'd like to be able to tap
-/// hold and drag (or click and drag) servers and circles to re organize them in the navigation rail, additionally I'd
-/// like to be able to create folders to place them in and out of like discord does"): the circles and the networks'
+/// The rail's own order: the circles and the networks'
 /// workspaces in the order the person put them, some of them in folders, as Discord's servers are.
 ///
 /// Each thing on the rail has a key: `c:` and a circle's seed, `w:` and a workspace's key ("w:slack:T0123"). The order

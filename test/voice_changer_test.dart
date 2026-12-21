@@ -15,7 +15,7 @@ import 'package:ghost_messaging/voice/voice_changer.dart';
 
 import 'support/space_call_harness.dart';
 
-/// The Voice changer plugin (Matt, 2026-11-20: "build it as a plugin"): lib/voice/voice_changer.dart,
+/// The Voice changer plugin: lib/voice/voice_changer.dart,
 /// lib/plugins/voice_changer.dart, lib/ui/voice_changer_ui.dart. ElevenLabs stood in for by a server here that keeps
 /// what it was asked. Pictures: test/shots/voice-changer-* (--update-goldens).
 class _Eleven {

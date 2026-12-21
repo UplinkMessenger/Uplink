@@ -18,11 +18,8 @@ import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
-/// One navigation on every page (Matt, 2026-11-19: "work on a unified navigation across the whole app instead of it
-/// changing navigations on every page ... including a navigation rail version of the app. It should include the
-/// circles icons like discord and slack does ... give me a setting in developer settings to switch between the
-/// different views"). Each style is pictured on a phone and a wide window, on the conversations and inside a circle,
-/// at `build/themes/nav-style/<style>-<size>-<where>.png`.
+/// One navigation on every page. Each style is pictured on a phone and a wide window, on the conversations and inside
+/// a circle, at `build/themes/nav-style/<style>-<size>-<where>.png`.
 Future<void> _fonts() async {
   final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
   await loader.load();
@@ -39,8 +36,7 @@ Circle _circle(String n, String name, String hue, String icon, {String? picture}
 
 final _owls = _circle('7', 'Night Owls', 'indigo', 'sparkles');
 // With a picture of its own: a square one, a dark ground to its edges, which the rail's round must fill with none of
-// the circle's colour round its rim (Matt, 2026-11-19: "the icons inside the sidebar rail for the circles bleed around
-// the edges since they're square and not zoomed to fit").
+// the circle's colour round its rim.
 final _alpha = _circle('8', 'Alpha Testers', 'teal', 'flask-conical', picture: base64.encode(File('test/fixtures/circle-face.png').readAsBytesSync()));
 
 Future<void> _keep(WidgetTester tester, String name) async {
@@ -115,13 +111,11 @@ void main() {
         await settle(tester);
         await _keep(tester, '${style.name}-$size-home');
         // Mark all read and Share feedback are rows under the search in every style, not a ring of the rail or a button
-        // beside the search (Matt, 2026-11-20: "layout the mark all read and the share feedback buttons to a icon list
-        // ... under the searchbar").
+        // beside the search.
         expect(_key('quick-mark-read'), findsOneWidget);
         expect(_key('share-feedback'), findsOneWidget);
         expect(tester.getTopLeft(_key('share-feedback')).dy, greaterThan(tester.getTopLeft(_key('quick-mark-read')).dy));
-        // Share feedback opens over the whole app, in the middle of the window, not in the sidebar (Matt, 2026-11-20: "the
-        // share feedback drawer should open over the whole app not just in the sidebar").
+        // Share feedback opens over the whole app, in the middle of the window, not in the sidebar.
         await tester.tap(_key('share-feedback'));
         await settle(tester);
         expect(_key('feedback-drawer'), findsOneWidget);
@@ -152,8 +146,7 @@ void main() {
             expect(_key('nav-home'), findsOneWidget);
             expect(_key('nav-messages'), findsNothing);
           case NavStyle.dock:
-            // The app's rings stay, inside the circle too. No Marketplace among them: the plugins are Settings › Plugins
-            // (Matt, 2026-12-04: "remove shop and rename it to plugins and place it under settings").
+            // The app's rings stay, inside the circle too. No Marketplace among them: the plugins are Settings › Plugins.
             expect(_key('nav-home'), findsNothing);
             for (final id in ['new', 'messages', 'contacts', 'archive', 'settings']) {
               expect(_key('nav-$id'), findsOneWidget, reason: id);
@@ -162,9 +155,8 @@ void main() {
           case NavStyle.rail:
             // No pill: the rail, its circles by their faces, and Home taking the circle away.
             expect(_key('nav-messages'), findsNothing);
-            // More under the circles, then Settings, in the profile panel over the foot (Matt, 2026-12-10); no
-            // Archive, nor the Marketplace's ring (Matt, 2026-12-04: "remove archived from the navigation rail", and
-            // "remove shop and rename it to plugins and place it under settings").
+            // More under the circles, then Settings, in the profile panel over the foot; no
+            // Archive, nor the Marketplace's ring.
             final contacts = tester.getTopLeft(_key('rail-more')).dy, settings = tester.getTopLeft(_key('rail-settings')).dy;
             expect(settings, greaterThan(contacts));
             expect(_key('rail-archive'), findsNothing);
@@ -174,13 +166,11 @@ void main() {
             await tester.tap(_key('rail-circle-${_alpha.seed}'));
             await settle(tester);
             expect(AppShellState.live!.openCircleSeed, _alpha.seed);
-            // Its picture fills its face, one ring round it, the rail's halo (Matt, 2026-11-20: "make sure the circle
-            // icons take up the full width there are double borders right now").
+            // Its picture fills its face, one ring round it, the rail's halo.
             await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
             await settle(tester);
             await _keep(tester, '${style.name}-$size-picture-open');
-            // The open circle's mark is a halo in its own colour round its face, not a bar at the rail's edge (Matt,
-            // 2026-11-20: "the hover and click indicator on the rail is too similar to discords").
+            // The open circle's mark is a halo in its own colour round its face, not a bar at the rail's edge.
             final halo = tester.widget<AnimatedContainer>(_key('rail-halo-${_alpha.seed}'));
             expect(((halo.decoration as BoxDecoration).border as Border).top.color.a, 1, reason: 'whole round the open one');
             final other = tester.widget<AnimatedContainer>(_key('rail-halo-${_owls.seed}'));
@@ -208,8 +198,7 @@ void main() {
     }
   }
 
-  // The rail's rings a little smaller on a computer, the pill's size on a phone (Matt, 2026-11-20: "make the navigtion
-  // rail icons just a bit smaller as well", then "leave them the same size on mobile, though").
+  // The rail's rings a little smaller on a computer, the pill's size on a phone.
   testWidgets('the rail\'s rings are smaller on a computer than on a phone', (tester) async {
     final sides = <String, double>{};
     for (final platform in ['mobile', 'desktop']) {
@@ -262,8 +251,7 @@ void main() {
     checkRail();
   });
 
-  // No word under the rail's places (Matt, 2026-12-04: "remove the labels under navigation rail items, instead show
-  // tooltips when hovered"): each ring's name comes beside it under the mouse, and goes when the mouse leaves.
+  // No word under the rail's places: each ring's name comes beside it under the mouse, and goes when the mouse leaves.
   testWidgets('the rail\'s places have no words under them; a mouse over one shows its name', (tester) async {
     final state = AppState()..set(NavStyle.pref, NavStyle.rail.name);
     final sheet = await loadSheet(tester);
@@ -288,9 +276,7 @@ void main() {
     }
   });
 
-  // Under Uplink's own look the rail's marks are round, their ring soft, and a circle's face has no line round it (Matt,
-  // 2026-12-04: "THe sidebar navigation rail icons should be in circles not squares, also the borders are a bit too
-  // defined on them now make it more subtle and don't show the hairline border on the space icons").
+  // Under Uplink's own look the rail's marks are round, their ring soft, and a circle's face has no line round it.
   testWidgets('the rail\'s marks are round with a soft ring, and a circle\'s face has no line', (tester) async {
     Circles.instance.join(_owls);
     final state = AppState()..setTheme('light')..set(NavStyle.pref, NavStyle.rail.name);

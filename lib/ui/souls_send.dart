@@ -1,5 +1,5 @@
-/// Sending souls to a friend from a chat with them, and the card that says so (GMFB-39, "Payments between friends";
-/// Matt, 2026-11-23: "Tip souls in a chat"). What is sent, how it is carried and when a card is true are
+/// Sending souls to a friend from a chat with them, and the card that says so (GMFB-39, "Payments between friends").
+/// What is sent, how it is carried and when a card is true are
 /// lib/souls/souls_send.dart; here are the page souls are sent from and the card as it is drawn.
 ///
 /// The words everywhere are souls and nothing else: they are the app's points, a thank-you, and are never said as
@@ -98,7 +98,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
     if (_why != null || n == null || _sending) return;
     // Asked once more, with the number and the name: souls sent are the friend's from then on.
     // On the chain it goes to a wallet: one the friend's own app signed as theirs, or else the relay's word alone, which is
-    // said (Matt, 2026-12-11; the contracts' audit, L7).
+    // said (the contracts' audit, L7).
     final unsure = (widget.stardust ?? StardustV2.instance).on && widget.wallet?.call() == null;
     final ask = 'Send ${soulsWords(n)} to ${widget.name}? They can\'t be taken back.';
     final note = '{name}\'s app hasn\'t confirmed which wallet is theirs yet, so Uplink has only the relay\'s word for where this goes.'.tf({'name': widget.name});

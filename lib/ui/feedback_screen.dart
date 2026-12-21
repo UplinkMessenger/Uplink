@@ -32,9 +32,7 @@ import '../analytics/analytics.dart';
 import '../store_build.dart';
 import 'text_select_gestures.dart';
 
-/// Share feedback (Matt, 2026-11-19: "add a "share feedback" button hovering in the topbar of the app it should be a
-/// simple form which allows the user to upload screenshots and explain a bug, suggest a feature or a few other options
-/// from a select dropdown and optionally provide their username automatically so we can give out bug bounties"): the
+/// Share feedback: the
 /// button in the list's top bar, and the page it opens. What is sent goes to the relay (lib/feedback/feedback_api.dart),
 /// which files it as a ticket.
 
@@ -70,12 +68,10 @@ class FeedbackButton extends StatelessWidget {
   final double? side;
 
   /// Whether the form opens in a drawer: on a phone (Android, iPhone), where a page would cover the list it was opened
-  /// from; a computer keeps the page beside the list (Matt, 2026-11-20: "make share feedback open in a drawer on
-  /// mobile"). Tests say which with [drawerOverride].
+  /// from; a computer keeps the page beside the list. Tests say which with [drawerOverride].
   static bool? drawerOverride;
-  /// Everywhere since 2026-11-20 (Matt: "the share feedback drawer should open over the whole app not just in the
-  /// sidebar"): the drawer is on the app's own navigator, over the whole window with it dimmed behind, where the page was
-  /// pushed in the sidebar's.
+  /// Everywhere since 2026-11-20: the drawer is on the app's own navigator, over the whole window with it dimmed
+  /// behind, where the page was pushed in the sidebar's.
   static bool get inDrawer => drawerOverride ?? true;
 
   static void open(BuildContext context) => inDrawer ? unawaited(showFeedbackDrawer(context)) : push<void>(context, (_) => const FeedbackScreen());
@@ -86,8 +82,7 @@ class FeedbackButton extends StatelessWidget {
     void press() => onOpen != null ? onOpen!() : open(context);
     if (isBevelChrome(t)) return IconTap(key: const ValueKey('share-feedback'), icon: LucideMore.messageSquareWarning, label: 'Share feedback', onPressed: press);
     final side = this.side ?? t.len('glacier-control-height-md');
-    // A pill in the app's primary colour with its words, "Share Feedback" (Matt, 2026-11-19: "add the text "Share
-    // Feedback" to the feedback bubble and make it the primary color"), pressed in a little as Send is.
+    // A pill in the app's primary colour with its words, "Share Feedback", pressed in a little as Send is.
     final ink = t.color('app-on-accent');
     return GlacierPressable(
       key: const ValueKey('share-feedback'),
@@ -119,8 +114,7 @@ class FeedbackButton extends StatelessWidget {
 }
 
 /// The feedback form in the drawer that slides up from the foot, as Members and Add people do (lib/ui/circles/
-/// members_drawer.dart): on a phone, in place of the page (Matt, 2026-11-20: "make share feedback open in a drawer on
-/// mobile"). Sending closes it.
+/// members_drawer.dart): on a phone, in place of the page. Sending closes it.
 Future<void> showFeedbackDrawer(BuildContext context, {FeedbackSend? send, String? username, Future<List<({String name, Uint8List bytes})>> Function()? pickPictures}) => showMembersDrawer(
       context,
       title: 'Share feedback',

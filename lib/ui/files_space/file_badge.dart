@@ -1,4 +1,4 @@
-/// A file's mark in a Files space (Matt, 2026-11-17: "use iconography and color where possible"): its kind's icon in
+/// A file's mark in a Files space: its kind's icon in
 /// its kind's colour, one of the app's hues (lib/kit/settings_css.dart `data-hue`), so pictures, videos, sound, PDFs,
 /// documents, spreadsheets, archives and code each read at a glance in every look; or a small picture of it where it
 /// is a picture.

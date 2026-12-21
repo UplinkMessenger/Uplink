@@ -1,5 +1,4 @@
-/// Recording a call (Matt, 2026-11-19: "I'd like to have a "record call" plugin where it records the call to an MP4
-/// with multiple named audio tracks"): one MP4 per recording, its first track everyone mixed (what a player plays by
+/// Recording a call: one MP4 per recording, its first track everyone mixed (what a player plays by
 /// itself), then one track per person, each named for them.
 ///
 /// **Whose voice.** A call is a mesh, so each other person's sound already comes to this device on its own; the native
@@ -122,8 +121,8 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
 
   static const _channel = MethodChannel('ghost/recorder');
 
-  /// Whether this platform records calls: a phone, a Mac or iPhone, and Windows (windows/runner/call_recorder.cpp;
-  /// Matt, 2026-11-21: "my friend is not able to see plugins added for recording calls on his pc"); not a browser.
+  /// Whether this platform records calls: a phone, a Mac or iPhone, and Windows (windows/runner/call_recorder.cpp);
+  /// not a browser.
   static bool get supported => !kIsWeb && (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isIOS || PlatformInfo.isWindows);
 
   /// Whether this device can put the call's cameras and shared screens in a recording: a Mac (GMFB-42,

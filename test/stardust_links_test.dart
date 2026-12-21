@@ -7,9 +7,8 @@ import 'package:ghost_messaging/ui/wallet/stardust_links.dart';
 
 import 'support/list_harness.dart';
 
-/// Stardust on the chain's explorer (lib/ui/wallet/stardust_links.dart; Matt, 2026-12-09: "add buttons to view
-/// transactions on chain and view the contract and such in app"): each row opens the page it says, and the section reads
-/// right to left in Arabic, Persian, Hebrew and Urdu with its hashes still left to right.
+/// Stardust on the chain's explorer (lib/ui/wallet/stardust_links.dart): each row opens the page it says, and the
+/// section reads right to left in Arabic, Persian, Hebrew and Urdu with its hashes still left to right.
 const _wallet = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const _tx = '0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060';
 

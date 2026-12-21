@@ -1,7 +1,6 @@
-/// The app's side of the Marketplace on the relay (relay/lib/market.dart; Matt, 2026-11-20: "I would like users to be
-/// able to develop and submit their own plugins to our plugin marketplace and I'd like to be able to verify them for the
-/// store through a review process"): the catalog and the withdrawals anyone may read, the packages and screenshots
-/// they name, a report, and a developer's own submissions, each signed with this install's hub key.
+/// The app's side of the Marketplace on the relay (relay/lib/market.dart): the catalog and the withdrawals anyone may
+/// read, the packages and screenshots they name, a report, and a developer's own submissions, each signed with this
+/// install's hub key.
 ///
 /// What it reads is bounded before it is decoded, and nothing it reads is trusted for what it says a plugin is: a
 /// listing is drawn from its package once the package's SHA-256 and approval check out (market_state.dart).

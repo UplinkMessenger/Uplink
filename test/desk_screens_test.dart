@@ -294,12 +294,10 @@ void main() {
         await tester.tap(find.descendant(of: find.byType(ConversationsScreen), matching: find.text('Maya Chen')));
       });
       expect(find.text('Waiting for your phone'), findsOneWidget); // under the text typed while it was away
-      // How the phone is connected is in Settings alone, not under the list's search (Matt, 2026-11-14: "move the
-      // "connected to the relay" into the settings only we don't need to show it on the sidebar").
+      // How the phone is connected is in Settings alone, not under the list's search.
       expect(find.textContaining('Connected over the local network'), findsNothing);
       // What only the phone does is not offered here.
-      // What the phone does for a computer is offered here as on the phone (Matt: "the desktop app should get all
-      // featues its missing from mobile"; "an emoji picker, file upload, voice memo and sticker selector"): a
+      // What the phone does for a computer is offered here as on the phone: a
       // picture to add, the Mac's emoji, stickers, and a voice message where Send would be with nothing written.
       expect(_button('Add an attachment'), findsOneWidget);
       expect(_button('Emoji'), findsOneWidget);
@@ -309,8 +307,7 @@ void main() {
       // Calling is the phone's alone; and beside the list there is nowhere to go back to.
       expect(_button('Call'), findsNothing);
 
-      // A picture on the clipboard is pasted into the message field as an attachment; with none, words paste as ever
-      // (Matt, 2026-11-16: "add the ability to paste images into the chatbar on desktop").
+      // A picture on the clipboard is pasted into the message field as an attachment; with none, words paste as ever.
       if (!dark) {
         final picture = File('${dir.path}/pasted.png')..writeAsBytesSync(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='));
         String? onClipboard = picture.path;
@@ -345,8 +342,8 @@ void main() {
       }
       expect(_button('Back'), findsNothing);
       // The navigation pill at the sidebar's foot (Ghost.md's dock, laid along): a new chat, the messages, the
-      // archive with how many are in it, Settings, the plugins among its sections (Matt, 2026-12-04: "remove shop and
-      // rename it to plugins and place it under settings"). Messages is the one shown; a ring has no words but its tip.
+      // archive with how many are in it, Settings, the plugins among its sections. Messages is the one shown; a ring
+      // has no words but its tip.
       for (final label in ['New', 'Home', 'Contacts', 'Archive', 'Settings']) {
         expect(_nav(label), findsOneWidget, reason: label);
       }
@@ -355,8 +352,7 @@ void main() {
       // A computer keeps the pill laid along its sidebar's foot: stood up at the right is a wide phone's.
       expect(tester.widget<NavPill>(find.byType(NavPill)).upright, isFalse);
       expect(find.byKey(const ValueKey('shell-rail')), findsNothing);
-      // The sidebar's width, with the same room on its left, its right and under it (Matt, 2026-11-16: "make the
-      // navbar width fit the full sidebar ... make the space on the left and right even to the space on the bottom").
+      // The sidebar's width, with the same room on its left, its right and under it.
       final glass = tester.getRect(find.descendant(of: find.byType(NavPill), matching: find.byType(ClipRRect)).first);
       final column = tester.getRect(find.byKey(const ValueKey('shell-side')));
       final under = column.bottom - glass.bottom;
@@ -380,20 +376,19 @@ void main() {
       expect(find.text('Mom'), findsOneWidget);
       if (autoUpdateGoldenFiles) await expectLater(find.byType(DesktopApp), matchesGoldenFile('shots/mac-10-contacts-${dark ? 'dark' : 'light'}.png'));
       // The rings stand evenly along the sidebar's foot: the first by its start, the last by its end.
-      // Five rings: calls are the list's Voice tab, not a ring (Matt, 2026-11-15: "lets remove the calls icon in the
-      // dock"), and the Marketplace's went into Settings (2026-12-04). The middle of the five is the third, Contacts.
+      // Five rings: calls are the list's Voice tab, not a ring, and the Marketplace's went into Settings
+      // (2026-12-04). The middle of the five is the third, Contacts.
       final first = tester.getCenter(_nav('New')).dx, last = tester.getCenter(_nav('Settings')).dx;
       final middle = tester.getCenter(_nav('Contacts')).dx;
-      // On a computer the pill rests at the smaller size, as Ghost.md's desktop dock does (Matt, 2026-11-15: "just like
-      // ghost markdown does match the sizes"), held to the foot's middle.
+      // On a computer the pill rests at the smaller size, as Ghost.md's desktop dock does, held to the foot's middle.
       expect(tester.widget<Transform>(find.descendant(of: find.byKey(const ValueKey('pill-scale')), matching: find.byType(Transform)).first).transform.storage[0], closeTo(pillScrolledScale, 0.001));
       expect(first, lessThan(90));
       expect(last, greaterThan(250));
       expect(middle, closeTo((first + last) / 2, 0.6));
       await tester.tap(_nav('Home'));
       await tester.pump(const Duration(milliseconds: 400));
-      // The new ring asks: a new chat, a group or a voice call (Matt, 2026-11-15: "The new button should also ask for
-      // new chat, group or voice call"). A new chat opens beside the list and is the one shown; Messages puts it away.
+      // The new ring asks: a new chat, a group or a voice call. A new chat opens beside the list and is the one
+      // shown; Messages puts it away.
       await tester.tap(_nav('New'));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('New group'), findsOneWidget);
@@ -407,8 +402,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(tester.widget<NavPill>(find.byType(NavPill)).active, 'messages');
 
-      // A conversation's own settings, on a computer too (Matt: "There needs to be chat settings on desktop as
-      // well"): who is in it, how it looks here, where its encryption stands, mute, pin and archive.
+      // A conversation's own settings, on a computer too: who is in it, how it looks here, where its encryption
+      // stands, mute, pin and archive.
       await shoot('9-chat-settings', paired('local'), dark: dark, then: () async {
         await tester.tap(find.descendant(of: find.byType(ConversationsScreen), matching: find.text('Maya Chen')));
         for (var i = 0; i < 8; i++) {
@@ -426,9 +421,7 @@ void main() {
       expect(find.text('Mute notifications'), findsOneWidget);
       expect(find.textContaining('On the phone'), findsOneWidget);
 
-      // Settings is the phone's own, whole (Matt, 2026-11-14: "a full features settings page like the ghost
-      // markdown app ... instead of the one small settings panel we have now"; "desktop and mobile should also
-      // share the same settings pages"): its sections where the conversations were and the one chosen beside them
+      // Settings is the phone's own, whole: its sections where the conversations were and the one chosen beside them
       // ("when the settings is open on desktop replace the normal sidebar so it's only a two pane layout not a
       // three pane"), the Mac's own among them, and what is the phone's alone left to the phone.
       Future<void> section(String label) async {
@@ -513,8 +506,7 @@ void main() {
         await section(_kept);
       });
       expect(find.text('Clear what is kept'), findsOneWidget);
-      // The Settings ring's own menu, with the other button: every section by name, to open Settings there (Matt,
-      // 2026-11-14: "settings to quick jump to settings sections").
+      // The Settings ring's own menu, with the other button: every section by name, to open Settings there.
       await shoot('5-settings-ring-menu', paired('local'), dark: dark, then: () async {
         await tester.tap(find.byKey(const ValueKey('nav-settings')), buttons: kSecondaryButton);
       });
@@ -559,9 +551,8 @@ void main() {
       expect(find.byType(SettingsScreen), findsNothing);
       expect(find.text('Maya Chen').hitTestable(), findsOneWidget);
       expect(find.text('Choose a conversation'), findsOneWidget);
-      // Over those words the logo, standing (Matt, 2026-11-28: "make the logo on this section static"), as wide as the launch splash has it and in the page's ink as it is
-      // there (Matt, 2026-11-28: "Make the uplink logo on the "choose a conversation" the animated version and make
-      // it the same size as it is on the loading page"): the ghost the mark used to be stood there, 40 across. The
+      // Over those words the logo, standing, as wide as the launch splash has it and in the page's ink as it is
+      // there: the ghost the mark used to be stood there, 40 across. The
       // pane here has the room for all of it.
       final paneLogo = find.byKey(const ValueKey('pane-logo'));
       expect(tester.widget<LoadingLogo>(paneLogo).width, 248);
@@ -579,7 +570,7 @@ void main() {
       (await Drawn.of(tester, find.byType(DesktopApp).evaluate().single)).keep('build/themes/pane-logo/mac-${dark ? 'dark' : 'light'}.png');
 
       // A newer version is in place beside this one: the banner the phone has says so over the page, and Relaunch now
-      // swaps it in and opens it (Matt: "bring the same update banner we have on mobile to the desktop app").
+      // swaps it in and opens it.
       final mac = _Mac();
       final ready = MacUpdates.standing(
         installed: const InstalledMac(version: '0.6.2', build: 456601, dir: '/tmp/none'),
@@ -588,8 +579,7 @@ void main() {
         host: mac,
       );
       await shoot('7-update-ready', paired('local'), dark: dark, updates: ready);
-      // Across the whole top of the window, over the rail, the list and the page alike (Matt, 2026-12-18: "make the
-      // "update available" banner span the whole top of the app not just the sidebar"), once, with the app's name.
+      // Across the whole top of the window, over the rail, the list and the page alike, once, with the app's name.
       expect(find.text('Uplink 0.7.0 is ready'), findsOneWidget);
       expect(find.text('0.7.0 is ready'), findsNothing);
       final banner = tester.getRect(find.byKey(const ValueKey('update-banner')));
@@ -613,12 +603,10 @@ void main() {
       expect(find.text('Look for an update'), findsOneWidget);
       expect(find.text('0.6.2 (456601)'), findsOneWidget);
       expect(find.text('Up to date'), findsWidgets);
-      // Google Messages on the computer (lib/desktop/gm_web.dart; Matt, 2026-11-15: "Yes, mautrix sidecar"): its
+      // Google Messages on the computer (lib/desktop/gm_web.dart): its
       // QR code to scan, while pairing.
       final gm = GmWeb.instance..carried = true;
-      // Not paired: Google-account pairing, all in one place (Matt, 2026-11-15: "Please make setting up google messages
-      // a onboarding flow that is all in one place. It should also needs to if possible prompt to open the link
-      // incognito").
+      // Not paired: Google-account pairing, all in one place.
       await shoot('8-settings-gmessages-setup', paired('local'), dark: dark, then: () async {
         await tester.tap(_nav('Settings'));
         for (var i = 0; i < 8; i++) {

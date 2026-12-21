@@ -1,5 +1,5 @@
-/// The trust this build ships with for the Marketplace (Matt, 2026-11-20: "I'd like to be able to verify them for the
-/// store through a review process"): whose approvals it believes, and the withdrawals and retirements it carries itself.
+/// The trust this build ships with for the Marketplace: whose approvals it believes, and the withdrawals and
+/// retirements it carries itself.
 library;
 
 /// The review keys this build trusts: base64 of each 33-byte compressed P-256 public key whose approvals a store pack

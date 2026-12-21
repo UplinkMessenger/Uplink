@@ -8,9 +8,7 @@ import '../net/crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../web/http.dart' show pageHttp;
 
-/// Share feedback (Matt, 2026-11-19: "add a "share feedback" button hovering in the topbar of the app it should be a
-/// simple form which allows the user to upload screenshots and explain a bug, suggest a feature or a few other options
-/// from a select dropdown and optionally provide their username automatically so we can give out bug bounties"): what
+/// Share feedback: what
 /// is sent, and the relay it goes to (relay/, which files it as a ticket on the feedback board).
 
 /// What kind of feedback it is, as the relay names it.

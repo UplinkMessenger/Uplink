@@ -6,8 +6,8 @@ import 'package:ghost_messaging/feedback/feedback_api.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 
-/// Share feedback against the relay that is really there (relay/lib/feedback.dart; Matt, 2026-11-19: "wire up notion
-/// to create user feedback tickets"): a fresh install sends one report with a small screenshot, and the relay files it
+/// Share feedback against the relay that is really there (relay/lib/feedback.dart): a fresh install sends one report
+/// with a small screenshot, and the relay files it
 /// in the Notion board. It makes a real ticket, titled as a test, to delete afterwards.
 ///
 ///     flutter test tool/net/live_feedback_test.dart --dart-define=HUB=wss://satellite.im/hub

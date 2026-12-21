@@ -11,8 +11,7 @@ import '../kit/semantic_colors.dart';
 /// What a row dragged sideways has come to.
 enum SwipeStage { none, archive, delete, pin }
 
-/// A row of the list that is dragged sideways to act on it (Matt, 2026-11-14: "add swiping to archive, further drag
-/// to delete, drag the other direction to pin, add haptic detents for each").
+/// A row of the list that is dragged sideways to act on it.
 ///
 /// Dragged to the left it uncovers Archive; dragged further, Delete; dragged to the right, Pin. Each is a detent:
 /// the phone ticks as the row passes into one (a firmer knock for Delete) and ticks lightly as it passes back out,
@@ -50,8 +49,7 @@ class SwipeActions extends StatefulWidget {
   final bool enabled;
 
   /// The card the row is drawn as: how far it stands in from the row's edges, and how round its corners are. Given
-  /// one, what a drag uncovers is drawn inside the card's own outline and the card's face slides within it (Matt,
-  /// 2026-11-15: "make the pin unpin delete and archive within the card instead of being on the left and right").
+  /// one, what a drag uncovers is drawn inside the card's own outline and the card's face slides within it.
   /// Without one it is drawn across the whole row.
   final ({EdgeInsets inset, double radius})? card;
 

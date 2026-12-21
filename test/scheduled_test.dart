@@ -12,8 +12,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Messages scheduled from Send (lib/scheduled.dart, lib/ui/schedule_ui.dart; Matt, 2026-11-20: "Add support for
-/// scheduling messages by pressing and holding or right clicking on the send button").
+/// Messages scheduled from Send (lib/scheduled.dart, lib/ui/schedule_ui.dart).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   var clock = DateTime(2026, 11, 20, 14, 0);

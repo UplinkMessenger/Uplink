@@ -5,8 +5,7 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// SMS spaces (lib/circles/sms_space.dart; Matt, 2026-11-19: "a special space in the circle called a "SMS Space" to
-/// text members"): what goes out by text, what comes in, and how a space says it is one.
+/// SMS spaces (lib/circles/sms_space.dart): what goes out by text, what comes in, and how a space says it is one.
 void main() {
   HangoutMessage m(String text, {String name = 'Maya', String? sticker}) => HangoutMessage(id: 'x', from: 'maya-id', name: name, text: text, at: 0, sticker: sticker);
 
@@ -51,8 +50,6 @@ void main() {
     expect(TextedPerson.fromJson(member.withSeen(5).toJson())!.member, 'jamie-id', reason: 'a member come in by their number stays one');
   });
 
-  // Matt, 2026-11-19: "all users invited to a circle with phone numbers linked should get texts via the SMS channel in a
-  // circle and they should come back to that chat as well it shouldn't be a manual opt in".
   test('a member\'s number goes to the texting phone sealed to its ask alone: no other key opens it', () {
     final texter = NetKeys.generate();
     final answer = numberAnswer(NetCrypto.hex(texter.public), '+15551230002', 'Jamie')!;

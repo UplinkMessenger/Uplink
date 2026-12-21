@@ -2,8 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/ripple_avatar.dart';
 
-/// The rings that go out from whoever is talking, round a face and round a tile (Matt, 2026-11-25: "make sure everywhere
-/// voice activity is logged uses the ripple animation").
+/// The rings that go out from whoever is talking, round a face and round a tile.
 void main() {
   for (final corner in [null, 0.0, 18.0]) {
     testWidgets('rings while loud, gone and at rest once quiet, muted or not shown (corner $corner)', (tester) async {

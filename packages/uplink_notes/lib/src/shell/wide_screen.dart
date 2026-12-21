@@ -47,8 +47,7 @@ bool get hoverPointer => mousePointer;
 /// A phone or a tablet, whatever its window's width (`isMobile`, core/platform.ts).
 bool get mobileDevice => !mousePointer;
 
-/// Whether advanced mode's sidebar shows before it has ever been toggled (`readSidebarShown`): never. Matt,
-/// 2026-10-24: "make the sidebar on advanced mode the same as simple but just hide it by default". It was shown where
+/// Whether advanced mode's sidebar shows before it has ever been toggled (`readSidebarShown`): never. It was shown where
 /// there is a mouse and hidden under a finger; now a Mac and a folding phone opened out alike start on the note, or
 /// on home, with the list a press of the bar's panel icon away, and once pressed the device keeps what was chosen.
 const bool sidebarShownAtFirst = false;

@@ -375,11 +375,10 @@ void main() {
     expect(find.text('Mic on'), findsOneWidget);
     expect(find.text('Tap to mute'), findsOneWidget);
     expect(find.text('Invite to space'), findsOneWidget);
-    // No role tags: names in their role's colour, and the owner (this device) has a crown alone (Matt, 2026-11-17:
-    // "Don't show the badges for owner moderator etc, instead assign role colors like discord does and for the owner
-    // just show a singlular crown icon"); Riley is a quiet "guest".
+    // No role tags: names in their role's colour, and the owner (this device) has a crown alone; Riley is a quiet
+    // "guest".
     expect(find.byType(RoleTag), findsNothing);
-    // No crown: the owner shows by their role's colour alone (Matt, 2026-11-18: "Remove the crown icon").
+    // No crown: the owner shows by their role's colour alone.
     expect(find.bySemanticsLabel('Owner'), findsNothing);
     expect(find.text('Owner'), findsNothing);
     expect(find.text('guest'), findsOneWidget);
@@ -392,7 +391,6 @@ void main() {
     semantics.dispose();
   });
 
-  // Matt, 2026-11-16: "the chatbar doesn't move up when in the chat section of a space".
   testWidgets('on a phone the chat\'s message bar stands above the keyboard', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);

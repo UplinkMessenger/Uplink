@@ -1,8 +1,6 @@
 part of 'name_tags.dart';
 
-// Avatar frames in the Galaxy nameplate's style (Matt, 2026-12-03: "spend some time making a few avatar frames that
-// match the style of the new galaxy name tag with the wings, do 50 different designs with vastly different approaches
-// but use the same asset designs like the nameplate"). Candidates to choose from, drawn on the picker page
+// Avatar frames in the Galaxy nameplate's style. Candidates to choose from, drawn on the picker page
 // (tool/avatar_frames): every part here is the Galaxy plate's own, the same code drawing it, only placed round a face
 // in place of along a plate. The galaxy panel (shaders/plates/plate.frag), Prismatic's hex-netted light wings and their
 // chrome hub, Moonfae's fairy wings and their orb, the silver chrome of its rails, the Uplink frame's nebula
@@ -2129,8 +2127,7 @@ List<AvatarFrame> _wrapSet() {
   ];
 }
 
-// The Lotus frame (Matt, 2026-12-03: "finish the lotus animations for both wing types and deploy with the same pricing
-// as the nametag"): Lotus Bloom round the picture, sold as a decoration like the Galaxy plate, 5,000 Stardust and then
+// The Lotus frame: Lotus Bloom round the picture, sold as a decoration like the Galaxy plate, 5,000 Stardust and then
 // 1,000, 2,000, 3,000 and 5,000 a level (lib/me/cosmetics.dart, the catalog's `lotus`). It climbs as the plate does:
 // the galaxy cradle under the chin alone, then its silver rail, then the core at its middle (Moonfae's orb or
 // Prismatic's hub, the wings chosen from here), then the two pairs of wings opening from under the chin, then the fifth

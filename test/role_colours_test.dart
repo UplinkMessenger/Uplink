@@ -4,8 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 
-/// Role colours (Matt, 2026-11-17: "Don't show the badges for owner moderator etc, instead assign role colors like
-/// discord does and for the owner just show a singlular crown icon"): kept in the signed roster, written only where
+/// Role colours: kept in the signed roster, written only where
 /// chosen.
 void main() {
   final owner = NetKeys.generate();

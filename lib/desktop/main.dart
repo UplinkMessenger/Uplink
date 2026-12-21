@@ -100,8 +100,7 @@ import '../voice/space_history.dart';
 /// and looks at once.
 Duration? deskResizeSettle = const Duration(milliseconds: 120);
 
-/// Uplink on a computer (Matt, 2026-11-13: "a companion desktop app that can proxy messages encrypted from
-/// my phone to my desktop and then send back to the phone to send again"; docs/desktop.md). The phone's screens,
+/// Uplink on a computer (docs/desktop.md). The phone's screens,
 /// with the link to the phone where the phone has Android: paired by a QR code, sealed between the two, over the
 /// local network first and a relay when that fails.
 ///
@@ -160,15 +159,13 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   );
   final calls = LinkCalls(link, store);
   await calls.init();
-  // With no phone linked, the computer is Uplink of its own, as an iPhone is (lib/standalone; Matt, 2026-11-18:
-  // "a user can use the app without linking the phone since some people may be joining just to enter circles or use
-  // telegram and signal but not SMS"): friends by username, circles, Telegram and Signal, answered here. Linking a
+  // With no phone linked, the computer is Uplink of its own, as an iPhone is (lib/standalone): friends by username,
+  // circles, Telegram and Signal, answered here. Linking a
   // phone later is a step of its own, and the app opens again on its link (restartApp).
   //
-  // Linked or not, a computer with an account of its own stays itself (Matt, 2026-12-11: "Rework the app so that desktop
-  // stands on it's own by default linking a phone should be a secondary optional step that you can do just to sync
-  // things over the network and sync SMS"): the phone's texts are laid beside its own conversations (DeskTexts), and
-  // nothing of the phone's takes its place. Only a computer linked before this, the old way, is the phone's: one that
+  // Linked or not, a computer with an account of its own stays itself: the phone's texts are laid beside its own
+  // conversations (DeskTexts), and nothing of the phone's takes its place. Only a computer linked before this, the
+  // old way, is the phone's: one that
   // has taken on the phone's identity keeps it as its own (DeskOwnCalls, below), and one linked before it had a
   // username of its own takes the phone's identity once, as it always did.
   final paired = await store.load() != null;
@@ -200,8 +197,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   }
   // Where a voice message the Mac is playing has got to, told to the screens as the phone tells its own.
   MacPlatform.listenToVoice((m) => Sms.instance.voice.add(VoicePlayback.from(m)));
-  // Paired, and the phone has handed over its identity (lib/desktop/own_calls.dart; Matt, 2026-11-18: "I want desktop
-  // to be able to run standalone for internal friends and circles please fix that even if the desktop is linked"):
+  // Paired, and the phone has handed over its identity (lib/desktop/own_calls.dart):
   // friends by username and the routes are this computer's own, texts the phone's.
   DeskOwnCalls? own;
   if (adopted) {
@@ -209,12 +205,10 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
     await own.load();
   }
   if (!alone) Sms.calls = own ?? calls;
-  // The look, for the launch splash (lib/desktop/ui/launch_splash.dart; Matt, 2026-11-20: "add a checking for updates
-  // splash window that shows before the app launches and load the app on this screen too similar to how discord does on
-  // launch"): it shows while the app looks for an update and loads, in the window the Mac's and Windows' halves have
+  // The look, for the launch splash (lib/desktop/ui/launch_splash.dart): it shows while the app looks for an update
+  // and loads, in the window the Mac's and Windows' halves have
   // made small for it. Read only now that what answers the screens is chosen (Sms.calls, above): read before, as 0.10.0
-  // did, the choices came from nowhere and every launch started with none, a computer of its own back at the welcome
-  // (Matt, 2026-11-20: "when signing in the app re launches and I have to login twice").
+  // did, the choices came from nowhere and every launch started with none, a computer of its own back at the welcome.
   final state = AppState();
   // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
   final loaded = await Future.wait<Object?>([AccentSheets.load(), state.load(), SpaceHistory.instance.ready()]);
@@ -263,8 +257,8 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   }
   unawaited(Summaries.instance.start(state));
   ChatMapWarmup.instance.start(state);
-  // A Mac's own notifications (lib/desktop/notices.dart; Matt, 2026-12-07: "I'd like to have better notifications in
-  // the app"): who wrote and what, said by Notification Center while the app is out of sight. Before anything that
+  // A Mac's own notifications (lib/desktop/notices.dart): who wrote and what, said by Notification Center while the
+  // app is out of sight. Before anything that
   // brings messages in is started, below.
   DeskNotices.start(state);
   // The keyboard's commands and push to talk (lib/keys.dart).
@@ -299,8 +293,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
     debugPrint('Desktop conversation startup failed: $error');
   });
   // Files spaces' files (lib/files/files_store.dart): what was going up when the app closed goes on. And files dropped
-  // on the window with no Files space showing are offered to one (lib/ui/files_space/share_in.dart; Matt, 2026-11-17:
-  // "Finish the missing pieces that went unfinished").
+  // on the window with no Files space showing are offered to one (lib/ui/files_space/share_in.dart).
   unawaited(FilesStore.instance.start());
   FilesShareIn.attach();
   // A new device asking to sign in to this account with its password: Approve or Refuse (lib/ui/sign_in_asks.dart).
@@ -326,8 +319,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // The updates looked for at the splash, told to the phone's screens too, so its banner and its words are the
   // computer's (remote.dart).
   if (macUpdates != null) calls.attachUpdates(macUpdates);
-  // Plugins from the Marketplace and in development (lib/plugins/pack; Matt, 2026-11-20: "I would like users to be able
-  // to develop and submit their own plugins to our plugin marketplace"), read while the splash shows, from a plugins
+  // Plugins from the Marketplace and in development (lib/plugins/pack), read while the splash shows, from a plugins
   // folder beside everything else this computer keeps: GHOST_DESK_DIR's when it is set, as the store's is.
   await InstalledPlugins.instance.load(state, appVersion: appVersion);
   // Usage events to PostHog under a pseudonym (lib/analytics), as the phone's start does (lib/main.dart).
@@ -338,7 +330,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // person's switches heard from here on; the account's list is met once the relay is reached.
   PluginSync.instance.start(state);
   // Sign-ins synced across the account (the browser extension's, and those made on another device): never set up on a
-  // computer before, so none reached one (Matt, 2026-11-21: "the curl should automatically be applied to all devices").
+  // computer before, so none reached one.
   CurlSync.instance.app = state;
   // And at once, as the computer starts (the relay's hello may have come before, or never, on a computer paired but
   // without the account), once its networks are up; and whenever the link to its phone comes up.
@@ -351,10 +343,9 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
     linkUp = link.online;
   });
   // Loaded: the window its own size again, and the app in it; on its own with no username yet, the small window for
-  // signing up or in (lib/desktop/window_size.dart; Matt, 2026-11-20: "make the sign up / sign in window smaller").
-  // As soon as it is loaded, however little of the logo's film has played (Matt, 2026-12-12: "let's only show the
-  // loading screen as long as it's needed so we can speed things up"), but for the Mac's scene, which is seen for a
-  // moment and always clears off the app in full (LaunchHandoff; Matt, 2026-12-18).
+  // signing up or in (lib/desktop/window_size.dart).
+  // As soon as it is loaded, however little of the logo's film has played, but for the Mac's scene, which is seen for a
+  // moment and always clears off the app in full (LaunchHandoff).
   if (firstSync) {
     await waitForDesktopSync(state, step, local: Future.wait<void>([peopleUp, inboxUp]), account: Me.instance.firstSync);
   }
@@ -731,9 +722,9 @@ class _DesktopAppState extends State<DesktopApp> {
 }
 
 /// What a computer opens on. With a phone linked as it started: the conversations, or the wizard once it has been
-/// unpaired. On its own (Sms.standalone): a username first, then linking a phone offered once and passed by as easily
-/// (Matt, 2026-11-18: "make setting up SMS and such and linking to a phone an optional step"), then the conversations;
-/// a phone linked later, from here or Settings › Your phone, opens the app again on it.
+/// unpaired. On its own (Sms.standalone): a username first, then linking a phone offered once and passed by as
+/// easily, then the conversations; a phone linked later, from here or Settings › Your phone, opens the app again on
+/// it.
 class DeskHome extends StatefulWidget {
   const DeskHome({super.key});
 
@@ -880,7 +871,7 @@ class _DeskHomeState extends State<DeskHome> {
         if (Me.instance.username == null) {
           return _sized(true, StandaloneWelcome(onDone: () => setState(() {})));
         }
-        // No offer to link a phone after the username (Matt, 2026-11-30: "there should only be two setups to entry"):
+        // No offer to link a phone after the username:
         // the username and the recovery words are all a computer of its own asks; a phone is linked from Settings ›
         // Your phone whenever it is wanted.
         return _sized(false, const DeskShell(key: ValueKey('alone')), setup: false);

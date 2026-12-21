@@ -1,11 +1,11 @@
 /// Smart embeds: a link in a message drawn as a card under it, its picture, its title and who made it, named by the
-/// service it goes to (Matt, 2026-11-14: "I also want smart embeds added to expand spotify links, youtube, etc").
+/// service it goes to.
 ///
 /// YouTube, Spotify, SoundCloud, Vimeo, TikTok, X and Reddit say what a link is through their oEmbed addresses; any
 /// other web address (Apple Music, a news story, a shop) through the Open Graph lines in its page. The service is
 /// asked as the message is shown, with the link and nothing else; what it answers is kept while the app is open.
 ///
-/// **Through the relay, never from this device** (Matt, 2026-12-04: "Close the link preview gap"). Every page, oEmbed
+/// **Through the relay, never from this device**. Every page, oEmbed
 /// answer and picture is fetched by the relay in use (relay/lib/peek.dart, `/peek`), so the site a link goes to sees
 /// the relay's address and not the reader's. Fetched by the app itself, a link to a server of a stranger's own, posted
 /// in a circle's space, told that stranger the network address of everyone who read it. A relay with no `/peek` (an
@@ -86,7 +86,7 @@ final List<EmbedService> embedServices = [
   const EmbedService('twitch', 'Twitch', 0xFF9146FF, hosts: ['twitch.tv'], video: true),
   const EmbedService('bandcamp', 'Bandcamp', 0xFF408294, hosts: ['bandcamp.com'], square: true),
   const EmbedService('pinterest', 'Pinterest', 0xFFBD081C, hosts: ['pinterest.com', 'pin.it']),
-  // Where GIFs are kept (Matt, 2026-11-25: "klippy links to gifs are not expanding into gif previews"): a link to one
+  // Where GIFs are kept: a link to one
   // of their pictures is drawn as the picture, moving ([Embed.picture]).
   const EmbedService('klipy', 'KLIPY', 0xFF6E56F8, hosts: ['klipy.com']),
   const EmbedService('tenor', 'Tenor', 0xFF5B6EF5, hosts: ['tenor.com']),
@@ -187,9 +187,9 @@ abstract final class Embeds {
   }
 
   /// A link to one of KLIPY's pages, asked of KLIPY's API by its name (docs.klipy.com: `gifs/items?slugs=`), which is
-  /// how KLIPY has an app ask: its pages refuse anything that is not a browser a person is using (Matt, 2026-11-25:
-  /// "klippy links to gifs are not expanding into gif previews"; asked which, "Page links"). Asked from this device and
-  /// the picture loaded from the address KLIPY gives, as its integration rules say. Null without a key, or where KLIPY
+  /// how KLIPY has an app ask: its pages refuse anything that is not a browser a person is using. Asked from this
+  /// device and the picture loaded from the address KLIPY gives, as its integration rules say. Null without a key, or
+  /// where KLIPY
   /// has no such item.
   static Future<Embed?> _klipy(String url, EmbedService? service) async {
     final item = klipyItem(url);
@@ -358,8 +358,7 @@ class EmbedsPlugin extends UplinkPlugin {
   @override
   LucideIcon get icon => Lucide.link;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
+  // Its card and page on the Plugins page.
   @override
   String get tagline => 'A link in a message shown as a card, with its picture and title.';
 

@@ -1,15 +1,12 @@
 /// The helper programs and libraries of the other networks, fetched when a network is first switched on rather than
-/// carried in every copy of the app (Matt, 2026-12-11: "I wonder if we can make it so plugins get loaded from external
-/// sources so they don't bloat the app?"; "go ahead and break out plugins and integrations as well and make them
-/// download into the app"). The nine bridge helpers were 164 MB of a 523 MB Mac app.
+/// carried in every copy of the app. The nine bridge helpers were 164 MB of a 523 MB Mac app.
 ///
 /// - **What is believed** is the file's SHA-256 and size, pinned in this build (lib/inbox/helper_pins.g.dart, written
 ///   by tool/release-helpers.mjs), as the on-device model's is (lib/ai/qwen.dart). Where the file comes from is never
 ///   believed: a server that answers with anything else is answered with a refusal, and nothing of it is run.
 /// - **Where it is kept** is the app's own folder on the computer (`helpers/<name>/<sha256>/`), so an update of the app
 ///   leaves it in place, and a helper that did not change between two releases is not fetched again.
-/// - **Computers and Android.** An Android phone fetches them too, into the app, with nothing installed beside it (Matt,
-///   2026-12-18: "I just want them to download inside the app not a external APK"). Its pins are those of the helpers
+/// - **Computers and Android.** An Android phone fetches them too, into the app, with nothing installed beside it. Its pins are those of the helpers
 ///   built with the release ([androidPins], tool/release.mjs), and it runs them through the system's linker
 ///   ([helperCommand], lib/inbox/helper_start.dart). An iPhone runs none, and a browser has no files: [here] is null
 ///   on both, and nothing is offered.
@@ -135,8 +132,8 @@ class HelperStore extends ChangeNotifier {
 
   /// [name]'s file, fetched first where it is not here: its path once it is here and is the file this build pins, or
   /// null where this build names none for this computer, the fetch failed ([error] says why), or what came was not
-  /// the file. Asked before every start of a helper, as each is read whole against its pin each time (Matt, 2026-12-12:
-  /// "a helper is checked before every start"). Asked again while a fetch is under way, it waits for that one.
+  /// the file. Asked before every start of a helper, as each is read whole against its pin each time. Asked again
+  /// while a fetch is under way, it waits for that one.
   Future<String?> ensure(String name) {
     if (_cancelled.contains(name)) return Future.value();
     return _going[name] ??= Future.microtask(() => _ensure(name)).whenComplete(() {

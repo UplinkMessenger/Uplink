@@ -1,4 +1,4 @@
-/// The password stretched by the browser's own JavaScript, for the app in a web page (Matt: "the full web client").
+/// The password stretched by the browser's own JavaScript, for the app in a web page.
 /// Argon2id at an account's settings (64 MiB, 3 passes) took 37 seconds in Dart compiled to JavaScript, on the page's
 /// one thread, with the page frozen for all of it. web/argon2id.js is @noble/hashes' Argon2id, the one the browser
 /// extension uses for the same accounts: about a second, on a worker's thread, the page drawing all the while

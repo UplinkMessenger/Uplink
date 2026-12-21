@@ -525,7 +525,7 @@ class _SectionBody extends StatelessWidget {
       CircleSettingsSection.plugins => _Scroll(hue: 'graphite', children: _plugins(context, c)),
       CircleSettingsSection.members => _Members(circle: c, hue: 'graphite', onOpen: onOpen),
       CircleSettingsSection.invite => _Scroll(hue: 'graphite', children: _invites(context, c)),
-      // Welcome messages, the welcome space and read-only spaces (Matt, 2026-11-20; circle_welcome.dart).
+      // Welcome messages, the welcome space and read-only spaces (circle_welcome.dart).
       CircleSettingsSection.welcome => _Scroll(hue: 'graphite', children: [
         if (c.manifest.welcomeText.isNotEmpty) CircleWelcomeCard(circle: c, name: circlePeople(c).where((p) => p.me).firstOrNull?.name ?? 'You'.t),
         ...circleWelcomeSection(context, c, onOpenSpace: (seed) => onOpen((kind: 'space', id: seed))),
@@ -544,7 +544,7 @@ class _SectionBody extends StatelessWidget {
     final people = circlePeople(c);
     final owner = people.where((p) => p.owner).firstOrNull;
     final gap = SizedBox(height: t.space(4));
-    // Who owns it and how big it is, in words (Matt, 2026-11-18: "make it easier to use").
+    // Who owns it and how big it is, in words.
     final who = owner == null ? 'No one can change it: it was made without an owner\'s key.' : (owner.me ? 'You own this circle.' : '${owner.name} owns this circle.');
     return [
       Container(
@@ -622,8 +622,8 @@ class _SectionBody extends StatelessWidget {
     ];
   }
 
-  /// The plugins a circle may hold, each turned on or off for everyone in it (Matt, 2026-11-19: "Some plugins should
-  /// be serverside / cirlce side as well"): kept in the circle's signed manifest, so every member's app does it in this
+  /// The plugins a circle may hold, each turned on or off for everyone in it: kept in the circle's signed manifest,
+  /// so every member's app does it in this
   /// circle's spaces without adding it themselves.
   List<Widget> _plugins(BuildContext context, Circle c) {
     final circles = Circles.instance;
@@ -764,8 +764,7 @@ class _SectionBody extends StatelessWidget {
         ],
       ),
       SizedBox(height: t.space(4)),
-      // An invite word, as a Discord server's vanity invite, for every circle (Matt, 2026-11-19: "add the custom invite
-      // code word as a default feature"; lib/circles/invite_word.dart).
+      // An invite word, as a Discord server's vanity invite, for every circle (lib/circles/invite_word.dart).
       PaneSection(
         title: 'Invite word',
         description: Text(word == null
@@ -931,7 +930,7 @@ class _OpenBody extends StatelessWidget {
 /// The tabs of a role's editor, as Discord's.
 enum _RoleTab { display, permissions, members }
 
-/// A role's editor, as Discord's (Matt, 2026-11-18: "closer to discord server settings"): Display (its name and
+/// A role's editor, as Discord's: Display (its name and
 /// colour), Permissions (grouped, each a switch with its words) and Members (who has it). Everyone's (@everyone) has
 /// Permissions alone. Read only where the role is at or above this install's own highest; a permission that would let
 /// its people sign the circle's manifest is the owner's alone to give, and says so.
@@ -1132,8 +1131,7 @@ String _rankWords(CircleManifest m, String roleId) {
 
 // --- a space's permissions ------------------------------------------------------------------------------------------
 
-/// A space's own settings (Matt, 2026-12-01: "how do i make a voice chat private? add a small settings page available
-/// for each kind of space make it accessable via the press and hold / right click menu"): opened from its menu in the
+/// A space's own settings: opened from its menu in the
 /// circle's list (showCircleSpaceMenu), for whoever may manage the circle's spaces. What it is (name, kind, heading),
 /// then what fits its kind: Call for a voice or open space, where Admins only makes it private (only the owner and admins
 /// join, everyone else sees it locked), and Chat (slow mode, read-only) for every kind, files' without read-only.
@@ -1267,7 +1265,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
           onPress: edit ? () => askCircleWords(context, title: 'Grouping for ${s.name}', initial: s.section ?? '', hint: 'Spaces in the same grouping are listed together. Leave it empty for none.', then: (h) => circles.updateSpace(circles.bySeed(c.seed) ?? c, s.seed, section: h.isEmpty ? null : h, clearSection: h.isEmpty)) : null,
         ),
     slow:
-        // Each person may write once in so long (Matt, 2026-11-19: "add ... slow mode"); not those who manage spaces.
+        // Each person may write once in so long; not those who manage spaces.
         SettingRow(
           key: const ValueKey('space-slow'),
           icon: AppIcon(Lucide.hourglass, size: 18),
@@ -1281,8 +1279,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
                   ])
               : null,
         ),
-        // Only the owner and admins write here (Matt, 2026-11-20: "read only channels for system messages and admin /
-        // moderation announcements"); the relay holds everyone else to it too (lib/circles/welcome.dart).
+        // Only the owner and admins write here; the relay holds everyone else to it too (lib/circles/welcome.dart).
     readOnly: !(s.kind != SpaceKind.files && !s.isBlend)
         ? null
         :
@@ -1301,8 +1298,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
               },
             ),
           ),
-        // Only the owner and admins come into its call (Matt, 2026-12-01: "a voice channel in the public server that only
-        // admins can get in"); everyone else sees it with a lock by its name.
+        // Only the owner and admins come into its call; everyone else sees it with a lock by its name.
     adminsOnly: !(s.kind.hasVoice && !s.isBlend)
         ? null
         :
@@ -1321,7 +1317,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
               },
             ),
           ),
-    // Its chat on a web page with the SDK's chat (Matt, 2026-12-12; CircleSpace.web), and the link a page is given.
+    // Its chat on a web page with the SDK's chat (CircleSpace.web), and the link a page is given.
     web: [
       if (circles.webMay(c, s) || s.webOpen) ...[
         SettingRow(
@@ -1362,8 +1358,8 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
   );
 }
 
-/// A space: its name, kind and heading, and its Permissions, as Discord's channel overrides (Matt, 2026-11-18: "tri
-/// toggles for permissions"): pick everyone or a role, then for each permission a space of its kind has, Deny, As the
+/// A space: its name, kind and heading, and its Permissions, as Discord's channel overrides: pick everyone or a role,
+/// then for each permission a space of its kind has, Deny, As the
 /// circle says, or Allow. A role at or above this install's own highest is shown, not changed.
 class _SpacePermissions extends StatefulWidget {
   const _SpacePermissions({super.key, required this.circle, required this.spaceSeed, required this.onGone, this.full = true});
@@ -1666,7 +1662,7 @@ class _PersonRoles extends StatelessWidget {
           ],
         ),
       ],
-      // Kick or ban (Matt, 2026-11-20: "I can't seem to kick users or ban them from circles").
+      // Kick or ban.
       if (c.manifest.mayRemove(circles.signer?.id ?? '', person.id)) ...[
         SizedBox(height: t.space(6)),
         PaneSection(

@@ -1,5 +1,5 @@
-// A player of this PC's own for a circle's music sent without loss (lib/voice/music_sink.dart; Matt, 2026-11-25: "I'd like
-// it to stream lossless audio"): the `ghost/music` channel. What it is given is played as it is, 48 kHz stereo 16-bit, by
+// A player of this PC's own for a circle's music sent without loss (lib/voice/music_sink.dart): the `ghost/music`
+// channel. What it is given is played as it is, 48 kHz stereo 16-bit, by
 // WASAPI in shared mode, on the device the call plays to; Windows makes it the device's own rate where that is another.
 //
 // WebRTC's echo canceller on Windows takes out what WebRTC plays and knows nothing of this: so it is told where the sound

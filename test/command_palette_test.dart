@@ -39,8 +39,8 @@ import 'package:glacier/glacier.dart';
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart' show SpaceHarness;
 
-// The command palette (lib/ui/command_palette/command_palette.dart; Matt, 2026-12-11: "I think adding the command pallete is good
-// either way"): the quick switcher's field, grown to go anywhere in the app and run what the app can do. What it
+// The command palette (lib/ui/command_palette/command_palette.dart): the quick switcher's field, grown to go anywhere
+// in the app and run what the app can do. What it
 // lists with nothing typed and with something typed, that each kind of row does what the app's own row, button or key
 // for it does, and that the rows a device or a moment has no use for are not there.
 
