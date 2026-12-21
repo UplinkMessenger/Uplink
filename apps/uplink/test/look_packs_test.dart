@@ -109,6 +109,22 @@ void main() {
     expect([ticked('none'), ticked('mist'), ticked('lamplight')], [true, false, false]);
   });
 
+  testWidgets('a retired Runestone choice restores Uplink textures and preserves the saved resource pack', (tester) async {
+    final app = AppState()
+      ..set(Look.pref, 'runestone')
+      ..set(ResourcePacks.pref, 'old-stone');
+    Look.settle(app);
+    await appearance(tester, app);
+    expect(app.look, Look.ghost);
+    expect(words(tester, 'none').first, 'Uplink');
+    expect(_ticked(row('none')), isTrue);
+    expect(row('old-stone'), findsNothing);
+    expect(row('get'), findsNothing);
+    await press(tester, row('mist'));
+    expect(app.look, Look.mist);
+    expect(app.choice(ResourcePacks.pref, ''), 'old-stone');
+  });
+
   testWidgets('Textures under Sharp: the look\'s own, and a line that no pack has been made yet', (tester) async {
     await appearance(tester, AppState()..setLook(Look.sharp));
     expect(words(tester, 'none').first, 'Sharp');

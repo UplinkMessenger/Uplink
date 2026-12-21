@@ -606,6 +606,24 @@ void main() {
     await tap(key('edit'));
     await tap(key('options-feed'));
     await tap(find.text('Widget settings'));
+    final compact = key('density-compact');
+    await tester.ensureVisible(compact);
+    await settle(tester);
+    Color? background() {
+      final box = tester.widget<Container>(find.descendant(of: compact, matching: find.byType(Container)).first);
+      return (box.decoration! as BoxDecoration).color;
+    }
+
+    final normal = background();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(compact));
+    await settle(tester);
+    expect(background(), isNot(normal));
+    await mouse.moveTo(Offset.zero);
+    await settle(tester);
+    expect(background(), normal);
     final search = find.descendant(of: key('setting-search'), matching: find.byType(EditableText));
     await tester.ensureVisible(search);
     await tester.enterText(search, 'Night Owls');

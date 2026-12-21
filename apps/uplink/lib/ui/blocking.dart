@@ -64,8 +64,12 @@ Future<void> askBlockGhost(BuildContext context, {required String id, String use
       title: 'Block {name}? You stop being friends, and their friend requests and messages to you are dropped. Unblock them in Settings › Blocked.'.tf({'name': username.isNotEmpty ? '@$username' : name}),
       choices: [
         Choice('Block', Lucide.ban, () async {
-          await Buddies.instance.block(id, username: username, key: key);
-          if (context.mounted) toast(context, 'Blocked');
+          try {
+            await Buddies.instance.block(id, username: username, key: key);
+            if (context.mounted) toast(context, 'Blocked');
+          } catch (e) {
+            if (context.mounted) toast(context, 'Couldn\'t block: $e', tone: GlacierToastTone.danger);
+          }
         }, danger: true),
       ],
     );
@@ -143,7 +147,12 @@ class _BlockedListState extends State<BlockedList> {
     if (!Sms.can('setBlocked')) return;
     try {
       final got = await Sms.instance.blockedNumbers();
-      if (mounted) setState(() => _numbers = got);
+      if (mounted) {
+        setState(() {
+          _numbers = got;
+          _numbersFailed = false;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _numbersFailed = true);
     }

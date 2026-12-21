@@ -44,6 +44,62 @@ void main() {
     expect(compare(report(us: 1400), report(us: 500)).failed, isFalse);
   });
 
+  test('fixed opposite orders distinguish runner drift from repeated median and tail regressions', () {
+    final same = report(), slow = report(us: 15000), tail = report(tail: 17000);
+    final base = List.filled(3, same), drift = List.filled(3, slow);
+    final balanced = compareBlocks(drift, base, reverseCurrent: base, reverseBaseline: drift);
+    expect(balanced.failed, isFalse);
+    expect(balanced.markdown, contains('all 90 mounts'));
+    expect(balanced.markdown, contains('12.50 | 12.50'));
+    expect(
+      compareBlocks([slow, slow, same], base, reverseCurrent: [slow, slow, same], reverseBaseline: base).failed,
+      isTrue,
+    );
+    expect(
+      compareBlocks([tail, same, tail], base, reverseCurrent: [tail, same, tail], reverseBaseline: base).failed,
+      isTrue,
+    );
+    // Three outliers in 30 are above nearest-rank p90. Four reach it.
+    final one = report();
+    one['samplesUs']['chat'][0] = 17000;
+    expect(
+      compareBlocks(List.filled(3, tail), base, reverseCurrent: List.filled(3, one), reverseBaseline: base).failed,
+      isFalse,
+    );
+  });
+
+  test('balanced blocks require all twelve complete reports and matching source inventories for controls', () {
+    final same = report(), base = List.filled(3, same);
+    expect(() => compareBlocks(base, base, reverseCurrent: base), throwsFormatException);
+    for (final missing in [
+      [same, same],
+      [same, same, report(name: 'other')],
+      [same, same, report(runner: 'other')],
+      [
+        same,
+        same,
+        {...same, 'version': 'other'},
+      ],
+    ]) {
+      expect(() => compareBlocks(base, base, reverseCurrent: missing, reverseBaseline: base), throwsFormatException);
+    }
+    const files = [
+      'test/support/ci_benchmark.dart',
+      'test/release_ui_test.dart',
+      'test/themes_test.dart',
+      'test/flutter_test_config.dart',
+    ];
+    expect(sharedTestSources(List.filled(6, files), balanced: true), isNull);
+    expect(sharedTestSources(List.filled(12, files), balanced: true), files.toSet());
+    expect(
+      sharedTestSources([
+        ...List.filled(11, files),
+        [...files, 'test/new_test.dart'],
+      ], balanced: true),
+      isNull,
+    );
+  });
+
   test('a single noisy block stays visible and repeated slowdowns fail', () {
     final same = report(), slow = report(us: 12001), tail = report(tail: 14001);
     final baseline = [same, same, same];

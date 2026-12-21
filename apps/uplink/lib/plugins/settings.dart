@@ -199,11 +199,11 @@ List<Widget> pluginsPane(BuildContext context, AppState app, PluginRegistry regi
 
 /// A plugin's own settings as cards: the rows it describes in words ([GhostPlugin.settings]), a new card at each of
 /// its headings, then what it puts in the settings slot. No card where it has neither.
-List<Widget> _own(BuildContext context, GhostPlugin plugin, PluginRegistry registry, PluginStore store, {required String? title, String? description}) {
+List<Widget> _own(BuildContext context, GhostPlugin plugin, PluginRegistry registry, PluginStore store, {required String? title}) {
   final prefs = registry.prefsOf(plugin, store);
   final cards = <PaneSection>[];
   var heading = title;
-  Widget? intro = description == null ? null : Text(description);
+  Widget? intro;
   var rows = <Widget>[];
   void close() {
     if (rows.isNotEmpty) cards.add(PaneSection(title: heading, description: intro, children: rows));

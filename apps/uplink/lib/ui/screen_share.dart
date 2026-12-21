@@ -76,6 +76,15 @@ Future<bool> _shareInUplink(BuildContext context, DiscordVoiceRoute route, Voice
   return local;
 }
 
+// Video sharing remains available if the audio API is missing or fails.
+Future<bool> _canShareSound(ScreenSoundMedia media) async {
+  try {
+    return await media.screenSoundSupported();
+  } catch (_) {
+    return false;
+  }
+}
+
 /// The button's work: stops sharing, or starts. A computer asks which screen or window first; a phone's system asks
 /// itself. Says so where it did not start.
 Future<void> toggleScreenShare(BuildContext context, VoiceSession s) async {
@@ -105,11 +114,15 @@ Future<void> toggleScreenShare(BuildContext context, VoiceSession s) async {
     final media = s.media;
     if (media is! ScreenMedia) return;
     // The computer's sound with it, where this one can take it: asked for with the screen, and kept as it was last.
-    final can = !isDiscordVoice(s.channel) && media is ScreenSoundMedia ? (media as ScreenSoundMedia).screenSoundSupported() : Future.value(false);
+    final can = !isDiscordVoice(s.channel) && media is ScreenSoundMedia ? _canShareSound(media as ScreenSoundMedia) : Future.value(false);
     final wanted = ValueNotifier(app?.choice(shareSoundKey, '1') != '0');
     source = await pickScreen(navigator.context, (media as ScreenMedia).screenSources, sound: wanted, canSound: can, discord: isDiscordVoice(s.channel));
-    if (source == null || s.videoLocked || (route is DiscordVoiceRoute && !s.joined)) return;
+    // Both the picker and the audio check can outlive the call or its
+    // permissions. Never start capture for a session that has ended.
+    bool canStart() => navigator.mounted && s.joined && !s.videoLocked && !s.screen;
+    if (source == null || !canStart()) return;
     sound = wanted.value && await can;
+    if (!canStart()) return;
     if (route is! DiscordVoiceRoute) app?.keep(shareSoundKey, wanted.value ? '1' : '0');
   }
   final started = await s.setScreen(true, source: source, sound: sound);

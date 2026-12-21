@@ -5,7 +5,7 @@ import 'api/methods.dart';
 import 'api/remote.dart';
 import 'api/server.dart';
 import 'dart:async';
-import 'dart:io' show File, HttpOverrides;
+import 'dart:io' show Directory, File, HttpOverrides;
 import 'platform_info.dart';
 import 'dart:ui' show FramePhase, FrameTiming, PlatformDispatcher;
 
@@ -151,6 +151,39 @@ Future<void> main() async {
   return phoneMain();
 }
 
+/// Open an independent phone profile before any service can write to it.
+/// A blocked keychain must leave the stored identity and conversations intact.
+Future<bool> openStandalonePhone(Directory folder, {bool? keychain}) async {
+  AppAccountProfiles.appFolder = folder.path;
+  try {
+    await standaloneSetup(dir: folder, keychain: keychain);
+    return true;
+  } on KeychainUnavailable {
+    runApp(const StoreUnreadableNotice(device: 'iPhone', keychain: true));
+  } catch (_) {
+    runApp(const StoreUnreadableNotice(device: 'iPhone'));
+  }
+  return false;
+}
+
+/// Register the settings and navigation handlers shared by phone and desktop
+/// before inbox adapters can publish a sign-in or receive a new message.
+/// File transfers resume independently of the staggered adapter launch.
+Future<void> startAppInbox(
+  AppState app, {
+  GlobalKey<NavigatorState>? navigator,
+  Duration launchDelay = Duration.zero,
+  Duration launchSpacing = Duration.zero,
+}) {
+  unawaited(FilesStore.instance.start());
+  FilesShareIn.attach(navigator);
+  SignInAsks.attach(navigator);
+  SpaceGroups.instance.start(app);
+  addInboxSettings();
+  addClaudeSettings();
+  return Inbox.instance.start(app, launchDelay: launchDelay, launchSpacing: launchSpacing);
+}
+
 /// Starts the phone UI and its local services. An offline launch can supply
 /// the same service boundary as [GhostMessagingApp] once permissions are ready.
 Future<void> phoneMain({void Function(AppState)? startServices}) async {
@@ -185,17 +218,7 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   final launch = LaunchGate.show();
   CallRecorder.reconcileWork();
   if (PlatformInfo.isIOS) {
-    // What an iPhone deletes everything of the person's under, when it does (lib/account/account.dart): the folder its
-    // store is in.
-    AppAccountProfiles.appFolder = StandaloneCalls.defaultDir().path;
-    try {
-      await standaloneSetup();
-    } on KeychainUnavailable {
-      return runApp(const StoreUnreadableNotice(device: 'iPhone', keychain: true));
-    } catch (_) {
-      // What it keeps couldn't be read: said, and nothing started, so nothing is written over it.
-      return runApp(const StoreUnreadableNotice(device: 'iPhone'));
-    }
+    if (!await openStandalonePhone(StandaloneCalls.defaultDir())) return;
   } else {
     // The phone's friends by username are kept in Dart, beside its texts (lib/standalone/overlay.dart): an iPhone
     // writes to them by username.
@@ -570,21 +593,9 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     _wakes ??= Sms.instance.wakes.stream.listen((_) => Net.instance.resume(const Duration(hours: 1)));
     // The app's own network, friends, groups, voice and circles, and friends by username (lib/people.dart).
     startPeople(app);
-    // Files spaces' files (lib/files/files_store.dart): what was going up when the app closed goes on, and files
-    // shared in from other apps are offered to a Files space (lib/ui/files_space/share_in.dart).
-    unawaited(FilesStore.instance.start());
-    FilesShareIn.attach(_navigator);
-    // A new device asking to sign in to this account with its password: Approve or Refuse (lib/ui/sign_in_asks.dart).
-    SignInAsks.attach(_navigator);
-    // Spaces' groups (lib/voice/space_groups.dart).
-    SpaceGroups.instance.start(app);
-    // Telegram's and Bluesky's chats (lib/inbox), each started where it was signed in before, and their Settings.
-    addInboxSettings();
-    // Settings › Claude, while the Claude plugin is on (lib/ui/claude_settings.dart).
-    addClaudeSettings();
-    // Once the networks are up, the account's sign-ins brought into step at once (lib/inbox/curl_sync.dart): at the
-    // relay's hello the helpers were still starting, and what this phone holds would wait for the timer.
-    unawaited(Inbox.instance.start(app).then((_) => CurlSync.instance.pull()));
+    // Once the networks are up, bring sign-ins into step. The helpers were
+    // still starting at relay hello and would otherwise wait for the timer.
+    unawaited(startAppInbox(app, navigator: _navigator).then((_) => CurlSync.instance.pull()));
     _circleJoins ??= watchPhoneAlerts(app, Sms.instance, Circles.instance.joined);
     // Summaries of unread conversations by the phone's own model (lib/summaries.dart): where it stands, and asked
     // for where it can be had.

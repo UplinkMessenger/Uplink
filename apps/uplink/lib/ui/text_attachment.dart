@@ -106,8 +106,12 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
       if (opens) Choice('Open', Lucide.externalLink, () => _with((path, name) => openReceivedFile(context, path, name)), hint: 'In the app that reads it'),
       if (FilePlatform.canSave)
         Choice('Save', Lucide.download, () => _with((path, name) async {
-              final said = await FilePlatform.save(path, name, _a.type);
-              if (said != null && mounted) toast(context, said);
+              try {
+                final said = await FilePlatform.save(path, name, _a.type);
+                if (said != null && mounted) toast(context, said);
+              } catch (_) {
+                if (mounted) toast(context, 'Couldn\'t save the file', tone: GlacierToastTone.danger);
+              }
             })),
       if (FilePlatform.canShare) Choice('Share', Lucide.share2, () => _with((path, name) => FilePlatform.share(path, name, _a.type))),
       ?MessageMenuScope.more(context),

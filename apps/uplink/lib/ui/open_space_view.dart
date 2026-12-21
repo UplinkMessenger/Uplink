@@ -145,6 +145,13 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
     super.didUpdateWidget(old);
     if (identical(old.floor, widget.floor)) return;
     old.floor.removeListener(_wake);
+    _stopKeys(old.floor);
+    // A replacement floor may belong to a different call or account. A
+    // private draft must never follow the view into another conversation.
+    if (old.session.channel.chatRoom != widget.session.channel.chatRoom || old.session.route.me != widget.session.route.me) {
+      _saying.clear();
+    }
+    _walked = false;
     widget.floor.addListener(_wake);
     _bubbles.dispose();
     _bubbles = FloorBubbles(widget.floor);
@@ -172,7 +179,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
     _focus.removeListener(_focusChanged);
     _focus.dispose();
     // Not left walking into a wall by a key that was down as the view went.
-    if (_held.isNotEmpty) widget.floor.head(0, 0);
+    _stopKeys(widget.floor);
     super.dispose();
   }
 
@@ -218,11 +225,15 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
     }
   }
 
+  void _stopKeys(OpenSpace floor) {
+    if (_held.isEmpty) return;
+    _held.clear();
+    floor.head(0, 0);
+  }
+
   void _focusChanged() {
-    if (!_focus.hasFocus && _held.isNotEmpty) {
-      _held.clear();
-      widget.floor.head(0, 0);
-    }
+    // The input is a descendant and takes key-up events when it has focus.
+    if (!_focus.hasPrimaryFocus) _stopKeys(widget.floor);
     if (mounted) setState(() {});
   }
 
@@ -478,7 +489,8 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                           flush: true,
                           typing: has,
                           ends: has ? buttons.ends : const [],
-                          field: ComposerField(controller: _saying, focusNode: _sayFocus, hint: 'Say something', onSubmitted: say, enterSends: true),
+                          // Keep the editor's undo history local to this account and conversation too.
+                          field: ComposerField(key: ValueKey((session.channel.chatRoom, session.route.me)), controller: _saying, focusNode: _sayFocus, hint: 'Say something', onSubmitted: say, enterSends: true),
                         );
                       },
                     ),

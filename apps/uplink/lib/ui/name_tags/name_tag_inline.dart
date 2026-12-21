@@ -233,10 +233,26 @@ class _InlineTagState extends State<_InlineTag> {
   @override
   void initState() {
     super.initState();
+    _watchShader();
+  }
+
+  void _watchShader() {
     if (widget.s.shader != null) {
       _PlateProgram.changed.addListener(_loaded);
       _loaded();
     }
+  }
+
+  @override
+  void didUpdateWidget(_InlineTag old) {
+    super.didUpdateWidget(old);
+    if ((old.s.shader == null) != (widget.s.shader == null)) {
+      _PlateProgram.changed.removeListener(_loaded);
+      _shader?.dispose();
+      _shader = null;
+      _watchShader();
+    }
+    _syncMotion();
   }
 
   void _loaded() {
@@ -250,6 +266,10 @@ class _InlineTagState extends State<_InlineTag> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncMotion();
+  }
+
+  void _syncMotion() {
     // Moving only where motion is welcome; still otherwise, and while a picture is made of it (NameTag.debugTime).
     _moving = widget.s.moves && NameTag.debugTime == null && IonClock.canMove(context);
     if (_moving && !_attached) {

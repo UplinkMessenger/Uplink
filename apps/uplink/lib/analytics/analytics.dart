@@ -200,9 +200,12 @@ class Analytics {
     }
   }
 
-  void _relayChanged() {
+  void _relayChanged() => relayStateChanged(Net.instance.hub?.state.value);
+
+  /// Count each interruption once, from the first drop through reconnection.
+  /// Switching the relay off ends the interval without reporting recovery.
+  void relayStateChanged(CarrierState? state) {
     if (!enabled || _unopened) return;
-    final state = Net.instance.hub?.state.value;
     if (state == null || state == CarrierState.off) {
       _relayLost = null;
       _relayUp = false;
@@ -580,7 +583,7 @@ class Analytics {
           // Never waited on for ever: a send that hung would hold [_sending] and nothing after it would go.
           final url = usageUrl;
           if (url == null) throw const HttpException('no relay to send usage through');
-          await (sendWith ?? _post)(
+          await (sendWith ?? sendBatch)(
             url,
             jsonEncode({'api_key': projectKey, 'sent_at': now().toUtc().toIso8601String(), 'batch': batch}),
           ).timeout(const Duration(seconds: 30));
@@ -621,7 +624,10 @@ class Analytics {
     }
   }
 
-  Future<void> _post(Uri url, String body) async {
+  /// Send one encoded batch to the selected relay. A successful status alone
+  /// does not confirm delivery when a relay lacks the usage endpoint.
+  @visibleForTesting
+  static Future<void> sendBatch(Uri url, String body) async {
     final bytes = utf8.encode(body);
     if (PlatformInfo.isWeb) {
       final res = await pageHttp('POST', url, {'content-type': 'application/json'}, bytes, most: 64 * 1024);

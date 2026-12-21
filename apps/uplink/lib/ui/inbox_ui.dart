@@ -2672,24 +2672,44 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   }
   bool _wasTyping = false;
 
-  /// Files to go with the next message, by their paths on this device, and the voice message being recorded: its most
-  /// seconds.
+  /// Files waiting in the composer, and where the active recording began.
   final List<String> _files = [];
-  int? _recording;
+  ({int seconds, Object destination})? _recording;
   bool _sendingFiles = false;
+
+  // A picker, a paste or the sticker grid can outlive the selected account.
+  // A linked conversation can even change its send destination on an incoming message.
+  Object get _mediaDestination {
+    final network = _n;
+    final chat = widget.chatId;
+    final target = _replying?.id ?? widget.thread;
+    final merged = network is MergedChats ? network : null;
+    final address = merged?.target(chat);
+    final member = merged?.membersOf(chat).where((m) => m.address == address).firstOrNull;
+    final source = target != null ? _source(target) : (member?.network ?? network, member?.chatId ?? chat, address ?? '');
+    return (network, chat, target, source, _accountOf(source));
+  }
+
+  bool _sameMediaDestination(Object destination) {
+    if (!mounted) return false;
+    if (destination == _mediaDestination) return true;
+    toast(context, 'The destination changed. Please try again.', tone: GlacierToastTone.danger);
+    return false;
+  }
 
   /// A sticker, sent as the picture it is: the app's own sticker, copied out and sent as a file, as Telegram and
   /// Signal take any picture.
   Future<void> _sticker() async {
+    final destination = _mediaDestination;
     final asset = await pickSticker(context);
-    if (asset == null || !mounted) return;
+    if (asset == null || !_sameMediaDestination(destination)) return;
     HapticFeedback.lightImpact();
     try {
       final data = await rootBundle.load(asset);
       final dir = await Directory.systemTemp.createTemp('ghost-sticker');
       final file = File('${dir.path}/${asset.split('/').last}');
       await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
-      if (!mounted || _replying != null) return;
+      if (!_sameMediaDestination(destination) || _replying != null) return;
       await _submit(() => _n.sendFiles(widget.chatId, [file.path], sticker: true), files: 1, kind: 'sticker');
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the sticker: $e', tone: GlacierToastTone.danger);
@@ -2698,9 +2718,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
 
   /// A picture pasted into the field (PasteImages), kept as one added with + is.
   Future<void> _pasted(String path) async {
+    final destination = _mediaDestination;
     try {
       final kept = await Sms.instance.cacheCopy(path);
-      if (mounted && _files.length < 10) setState(() => _files.add(kept));
+      if (_sameMediaDestination(destination) && _files.length < 10) setState(() => _files.add(kept));
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add that picture: $e', tone: GlacierToastTone.danger);
     }
@@ -2708,6 +2729,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
 
   /// Files picked with +: each copied into the app's cache, ten waiting at most.
   Future<void> _attach() async {
+    final destination = _mediaDestination;
     final List<String> picked;
     try {
       picked = await Sms.instance.pickFiles();
@@ -2716,10 +2738,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       return;
     }
     for (final p in picked) {
-      if (!mounted || _files.length >= 10) return;
+      if (!_sameMediaDestination(destination) || _files.length >= 10) return;
       try {
         final path = await Sms.instance.cacheCopy(p);
-        if (mounted && _files.length < 10) setState(() => _files.add(path));
+        if (!_sameMediaDestination(destination)) return;
+        if (_files.length < 10) setState(() => _files.add(path));
       } catch (e) {
         if (mounted) toast(context, 'Couldn\'t add that file: $e', tone: GlacierToastTone.danger);
       }
@@ -2732,19 +2755,20 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   /// microphone even if the recorder widget never got a chance to mount.
   Future<void> _record() async {
     if (_startingVoice || _recording != null) return;
+    final destination = _mediaDestination;
     _startingVoice = true;
     try {
       final limit = await Sms.instance.startVoice(file: true);
-      if (!mounted) {
-        if (limit != null) Sms.instance.cancelVoice().catchError((_) {});
+      if (limit == null) {
+        if (mounted) toast(context, micRefusedWords(), tone: GlacierToastTone.danger);
         return;
       }
-      if (limit == null) {
-        toast(context, micRefusedWords(), tone: GlacierToastTone.danger);
+      if (!_sameMediaDestination(destination)) {
+        Sms.instance.cancelVoice().catchError((_) {});
         return;
       }
       HapticFeedback.lightImpact();
-      setState(() => _recording = limit);
+      setState(() => _recording = (seconds: limit, destination: destination));
     } catch (e) {
       if (mounted) toast(context, voiceProblem(e), tone: GlacierToastTone.danger);
     } finally {
@@ -2753,12 +2777,19 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   }
 
   Future<void> _sendVoice() async {
+    final recording = _recording;
+    if (recording == null) return;
+    if (!_sameMediaDestination(recording.destination)) {
+      _discardVoice();
+      return;
+    }
     setState(() => _recording = null);
     try {
       // In another voice, where Voice changer is on (lib/voice/voice_changer.dart): never as it was, should that fail.
       final changing = VoiceChanger.instance.active;
       if (changing && mounted) toast(context, 'Changing your voice…');
       final path = await VoiceChanger.instance.forSending(await Sms.instance.finishVoice());
+      if (!_sameMediaDestination(recording.destination)) return;
       await _submit(() => _n.sendFiles(widget.chatId, [path], voice: true), files: 1, kind: 'voice');
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the voice message: ${voiceProblem(e)}', tone: GlacierToastTone.danger);
@@ -3132,7 +3163,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         // The phone's microphone, or a computer's own (GMFB-32).
         final voice = files && _replying == null && widget.thread == null && _n.canSendVoice && Sms.canRecordVoice;
         if (_recording != null) {
-          return VoiceRecorder(limit: _recording!, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false);
+          return VoiceRecorder(limit: _recording!.seconds, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false);
         }
         // The same buttons in the same places as every other conversation (lib/ui/composer_box.dart), each
         // greyed out where this network can't do it.

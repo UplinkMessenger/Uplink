@@ -381,6 +381,41 @@ void main() {
     await done(tester);
   });
 
+  testWidgets('the settings row follows its current wallet and opens that wallet after replacement', (t) async {
+    final first = await connected(t);
+    final second = make();
+    final current = ValueNotifier(first);
+    addTearDown(current.dispose);
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      ValueListenableBuilder(
+        valueListenable: current,
+        builder: (_, w, _) => Column(children: [WalletSettingsRow(wallet: w)]),
+      ),
+      AppState(),
+    );
+    await settle(t);
+    expect(find.textContaining('Test Wallet'), findsOneWidget);
+    expect(find.text('Connected'), findsOneWidget);
+    current.value = second;
+    await settle(t);
+    expect(find.text('None connected yet.'), findsOneWidget);
+    expect(find.textContaining('Test Wallet'), findsNothing);
+    await t.tap(find.byKey(const ValueKey('wallet-row')));
+    await settle(t);
+    final page = t.widget<WalletScreen>(find.byType(WalletScreen));
+    expect(page.usagePage, 'wallet');
+    expect(page.wallet, same(second));
+    expect(find.byKey(const ValueKey('wallet-connect')), findsOneWidget);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await t.pump();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(t);
+    expect(second.session, isNull);
+    await done(t);
+  });
+
   testWidgets('connecting: a code to scan and a link to copy, then what is connected, then letting go', (tester) async {
     final h = await SpaceHarness.load(tester);
     final w = make();
@@ -421,6 +456,13 @@ void main() {
     expect(find.textContaining('Ethereum'), findsNothing);
     expect(find.textContaining('withdraw to your address on the network called Monad'), findsOneWidget);
     expect(find.textContaining('USDC sent on any other network stays there and never shows up as USDC on Monad'), findsOneWidget);
+    for (final kind in ['address', 'receive']) {
+      tester.widget<SettingRow>(find.byKey(ValueKey('wallet-$kind-${WalletChain.monad.id}'))).onPress!();
+      await settle(tester);
+      expect(clipboard.last, myAddress);
+    }
+    expect(clipboard.skip(1), [myAddress, myAddress]);
+
     await h.again(tester, 'wallet-connected');
 
     await tester.scrollUntilVisible(find.byKey(const ValueKey('wallet-disconnect')), 300, scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);

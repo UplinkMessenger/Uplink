@@ -13,18 +13,24 @@ import 'common.dart';
 /// once the asker gave the right password ([Account.asks]); each is raised here once, over whatever is on the screen,
 /// with who is asking as it described itself, when, and the code its own screen shows. Put away unanswered, it stays
 /// under Settings › Me until it is answered or ten minutes have passed.
-class SignInAsks {
-  SignInAsks._();
+abstract final class SignInAsks {
   static GlobalKey<NavigatorState>? _navigator;
   static bool _listening = false;
   static bool _open = false;
   static final Set<String> _raised = {};
 
   /// The navigator the sheet is raised on, from here on (a computer's app hands over its own as it mounts).
-  static void navigateWith(GlobalKey<NavigatorState> navigator) => _navigator = navigator;
+  static void navigateWith(GlobalKey<NavigatorState> navigator) {
+    _navigator = navigator;
+    // Desktop starts listening before the first window has a navigator.
+    // A request received during startup may be the only account change.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_listening && _navigator == navigator) _changed();
+    });
+  }
 
   static void attach([GlobalKey<NavigatorState>? navigator]) {
-    if (navigator != null) _navigator = navigator;
+    if (navigator != null) navigateWith(navigator);
     if (_listening) return;
     _listening = true;
     Account.instance.addListener(_changed);

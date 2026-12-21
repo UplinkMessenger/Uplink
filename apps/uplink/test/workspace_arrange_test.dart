@@ -332,6 +332,38 @@ void main() {
     n.dispose();
   });
 
+  testWidgets('dragging sidebar channels and categories updates the local order only', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, helper) = await started(tester, discord, 'discord');
+    addTearDown(n.dispose);
+    await h.shoot(tester, WorkspaceScreen(network: n, workspace: '100'), 'discord-sidebar-sort', size: SpaceHarness.computer);
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+
+    Future<void> drag(String row, Finder target) async {
+      final from = tester.getCenter(find.text(row));
+      final to = tester.getCenter(target) - Offset(0, tester.getSize(target).height / 4);
+      final gesture = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+      for (var i = 1; i <= 12; i++) {
+        await gesture.moveTo(Offset.lerp(from, to, i / 12)!);
+        await tester.pump(const Duration(milliseconds: 17));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    final requests = helper.ops.length;
+    await drag('GAMES', find.text('CLUBS'));
+    expect(top(tester, 'GAMES'), lessThan(top(tester, 'CLUBS')));
+    await drag('sci-fi', find.text('chess'));
+    expect(top(tester, 'GAMES'), lessThan(top(tester, 'sci-fi')));
+    expect(top(tester, 'sci-fi'), lessThan(top(tester, 'chess')));
+    await drag('chess', find.byKey(const ValueKey('workspace-drop-top')));
+    expect(top(tester, 'chess'), lessThan(top(tester, 'news')));
+    expect(helper.ops.skip(requests), isEmpty);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('a channel dragged with the mouse onto another category\'s heading goes in at its top', (tester) async {
     final h = await SpaceHarness.load(tester);
     final (n, _) = await started(tester, discord, 'discord');
@@ -399,6 +431,34 @@ void main() {
     for (final k in ['arrange-group-own:w', 'arrange-group-', 'arrange-channel-T1:C3', 'arrange-channel-T1:C1', 'arrange-reset']) {
       expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
     }
+    expect(tester.widget<ArrangeChannelsScreen>(find.byType(ArrangeChannelsScreen)).usagePage, 'workspace/slack/arrange');
+    final first = find.byKey(const ValueKey('arrange-channel-T1:C3'));
+    final last = find.byKey(const ValueKey('arrange-channel-T1:C1'));
+    final grip = find.descendant(of: first, matching: find.byType(ReorderableDragStartListener));
+    final from = tester.getCenter(grip);
+    final to = Offset(from.dx, tester.getBottomRight(last).dy + 24);
+    final finger = await tester.startGesture(from);
+    await tester.pump();
+    for (var step = 1; step <= 12; step++) {
+      await finger.moveTo(Offset.lerp(from, to, step / 12)!);
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(first).dy, greaterThan(tester.getTopLeft(last).dy));
+    await tester.tap(find.byKey(const ValueKey('arrange-new-section')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), '  Projects  ');
+    await tester.tap(find.byKey(const ValueKey('words-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('PROJECTS'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('arrange-reset')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('arrange-reset')), findsNothing);
+    expect(find.byKey(const ValueKey('arrange-group-own:w')), findsNothing);
+    expect(find.text('PROJECTS'), findsNothing);
+    expect(first, findsOneWidget);
     await h.again(tester, 'slack-arrange');
     await tester.pump(const Duration(seconds: 6));
     n.dispose();

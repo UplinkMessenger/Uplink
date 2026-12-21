@@ -1,7 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -10,13 +7,10 @@ import 'boned.dart';
 import '../art/app_icon.dart';
 import '../gm/google_signin_flow.dart';
 import '../kit/settings_kit.dart';
-import '../net/crypto.dart';
-import '../net/net.dart';
+import '../net/pair_room.dart';
 import '../sms.dart';
 import 'common.dart';
-import '../invites/link_relay.dart';
 import '../l10n/words.dart';
-import '../site.dart';
 
 /// Google Messages' web connection on this phone (android GmWeb.kt): Google Messages' conversations whole in Uplink,
 /// with pictures, reactions and delivered and read marks, and no need for its notifications.
@@ -25,7 +19,8 @@ import '../site.dart';
 /// shown on another: a link (satellite.im/pair) shared from here whose secret, after the #, gives a room on Uplink's relay
 /// and the key for it. Each new code (one about every half minute) is said there sealed, and the page draws it.
 class GmWebScreen extends StatefulWidget {
-  const GmWebScreen({super.key});
+  const GmWebScreen({super.key, this.pairing});
+  final PairRoom? pairing;
 
   @override
   State<GmWebScreen> createState() => _GmWebScreenState();
@@ -38,102 +33,86 @@ class _GmWebScreenState extends State<GmWebScreen> {
   bool _read = false;
   Timer? _poll;
 
-  // The pairing room, while pairing: its secret (in the link), name, token and key.
-  Uint8List? _secret;
-  String? _room;
-  Uint8List? _key;
-  // The code last said in the room, so the same one is not said again each second.
-  String? _sentQr;
-  StreamSubscription<Object?>? _came;
+  late final _room = widget.pairing ?? PairRoom();
+  bool _opening = false;
+  bool _unpairing = false;
+  int _revision = 0;
 
   @override
   void initState() {
     super.initState();
-    _look();
+    unawaited(_look());
     _poll = Timer.periodic(const Duration(seconds: 1), (_) => _look());
   }
 
   @override
   void dispose() {
     _poll?.cancel();
-    _endRoom();
+    _room.close();
     super.dispose();
   }
 
   bool get _paired => _s['paired'] == true;
 
-  /// Asks the helper how it stands (each second while the page is open): a new code is said in the pairing room, and
-  /// once paired the room is told and left.
-  Future<void> _look() async {
-    try {
-      final s = await Sms.instance.gmWebState();
-      if (!mounted) return;
-      setState(() {
-        _s = s;
-        _read = true;
-      });
-      final qr = s['qr'] as String?;
-      if (qr != null && qr != _sentQr) _say({'t': 'qr', 'url': qr});
-      if (_paired && _room != null) {
-        _say({'t': 'paired'});
-        _endRoom();
-      }
-    } catch (_) {}
-  }
-
-  /// Opens the pairing room on the relay and asks the helper for a code.
-  Future<void> _pair() async {
-    final r = Random.secure();
-    final secret = Uint8List.fromList(List.generate(32, (_) => r.nextInt(256)));
-    _secret = secret;
-    _room = NetCrypto.hex(NetCrypto.derive(secret, 'gmpair room').sublist(0, 16));
-    _key = NetCrypto.derive(secret, 'gmpair key');
-    final token = NetCrypto.hex(NetCrypto.derive(secret, 'gmpair token'));
-    await Net.instance.want('gmpair', true);
-    // The hub may take a moment to connect: asked again for a few seconds.
-    for (var i = 0; i < 20; i++) {
-      final hub = Net.instance.hub;
-      if (hub != null) {
-        try {
-          await hub.join(_room!, token);
-          break;
-        } catch (_) {}
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    }
-    // Someone came into the room (the page opened): the code as it is now, at once.
-    _came = Net.instance.hub?.roomEvents.where((e) => e.room == _room && (e.came?.isNotEmpty ?? false)).listen((_) {
-      _sentQr = null;
-      _look();
+  void _accept(Map<String, Object?> state) {
+    _revision++;
+    setState(() {
+      _s = state;
+      _read = true;
     });
-    setState(() {});
-    final s = await Sms.instance.gmWebPair();
-    if (mounted) setState(() => _s = s);
+    if (!_room.open) return;
+    if (_paired) {
+      _room.done();
+      _room.close();
+    } else if (state['qr'] case final String code) {
+      _room.showCode(code);
+    }
   }
 
-  /// Says [m] in the pairing room, sealed with the room's key; nothing where there is no room or no connection.
-  void _say(Map<String, Object?> m) {
-    final room = _room, key = _key, hub = Net.instance.hub;
-    if (room == null || key == null || hub == null) return;
+  Future<void> _look() async {
+    if (_opening || _unpairing || !mounted) return;
+    final revision = _revision;
     try {
-      hub.sendRoom(room, NetCrypto.seal(key, utf8.encode(jsonEncode(m))));
-      if (m['t'] == 'qr') _sentQr = m['url'] as String?;
-    } catch (_) {}
+      final state = await Sms.instance.gmWebState();
+      if (mounted && revision == _revision) _accept(state);
+    } catch (_) {
+      // Keep the last known state until the next poll.
+    }
   }
 
-  /// Leaves the pairing room and no longer asks the relay connection to stay up for it.
-  void _endRoom() {
-    _came?.cancel();
-    final room = _room;
-    if (room != null) Net.instance.hub?.leave(room);
-    _room = null;
-    _key = null;
-    unawaited(Net.instance.want('gmpair', false));
+  Future<void> _unpair() async {
+    if (_unpairing || !_paired) return;
+    _unpairing = true;
+    _revision++;
+    try {
+      final state = await Sms.instance.gmWebUnpair();
+      if (mounted) _accept(state);
+    } catch (_) {
+      if (mounted) toast(context, "Couldn't unpair Google Messages.", tone: GlacierToastTone.danger);
+    } finally {
+      _unpairing = false;
+    }
   }
 
-  /// The page to open on a computer to see the code: the room's secret is after the #, which is never sent to the
-  /// server.
-  String? get _link => _secret == null ? null : LinkRelay.mark('$siteUrl/pair/#${NetCrypto.hex(_secret!)}');
+  Future<void> _pair() async {
+    if (_opening || _paired) return;
+    _revision++;
+    setState(() => _opening = true);
+    try {
+      if (!_room.open && !await _room.openRoom(onCame: _look)) {
+        if (mounted) toast(context, "Couldn't connect to the relay. Try again.", tone: GlacierToastTone.danger);
+        return;
+      }
+      if (!mounted) return;
+      final state = await Sms.instance.gmWebPair();
+      if (mounted) _accept(state);
+    } catch (_) {
+      _room.close();
+      if (mounted) toast(context, "Couldn't start pairing. Try again.", tone: GlacierToastTone.danger);
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -165,15 +144,14 @@ class _GmWebScreenState extends State<GmWebScreen> {
             label: 'Unpair',
             hint: const Tr('Uplink goes back to reading Google Messages\' notifications.'),
             onPress: () => showChoices(context, title: 'Unpair Google Messages from Uplink on this phone?', choices: [
-              Choice('Unpair', Lucide.unlink, () async {
-                final s = await Sms.instance.gmWebUnpair();
-                if (mounted) setState(() => _s = s);
-              }, danger: true),
+              Choice('Unpair', Lucide.unlink, _unpair, danger: true),
             ]),
           ),
         ],
       ));
-    } else if (_room == null) {
+    } else if (_opening) {
+      children.add(const SettingsCallout(child: Tr('Connecting…')));
+    } else if (!_room.open) {
       // Google-account pairing, all in one place (lib/gm/google_signin_flow.dart): QR pairing is gone where Google
       // Messages is signed in to an account.
       children.add(PaneSection(
@@ -189,7 +167,7 @@ class _GmWebScreenState extends State<GmWebScreen> {
               problem: problem,
               onPair: (cookies) async {
                 final r = await Sms.instance.gmWebPairGoogle(cookies);
-                if (mounted) setState(() => _s = r);
+                if (mounted) _accept(r);
                 return r['error'] as String?;
               },
             ),
@@ -200,7 +178,7 @@ class _GmWebScreenState extends State<GmWebScreen> {
         SettingRow(icon: icon(LucideMore.qrCode), label: 'Pair with a QR code instead', hint: const Tr('For Google Messages not signed in to a Google account, where Device pairing still has a QR code scanner: shows the code on another screen.'), onPress: _pair),
       ]));
     } else {
-      final link = _link!;
+      final link = _room.link!;
       children.add(PaneSection(
         title: 'Open this link on another screen',
         description: const Tr('Share it to your computer (or anything with a browser) and open it there. Then on this phone open Google Messages, tap your profile picture, then Device pairing, then QR code scanner, and scan the code it shows.'),

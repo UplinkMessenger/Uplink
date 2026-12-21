@@ -10,69 +10,30 @@ import '../l10n/words.dart';
 import '../packs/resource_pack.dart';
 import 'common.dart';
 
-/// Textures: what the look in use is drawn with, under every look in Settings › Appearance.
-///
-/// A look's packs are of two kinds (lib/appearance/looks.dart): sets of rules that are part of the app, which were looks of
-/// their own before (Mist and Lamplight, Uplink's), and a resource pack's pictures, fetched to the device (Runestone's:
-/// lib/packs/resource_pack.dart). The section lists the look's own first, then
-/// each pack, the one in use ticked; a look nobody has made a pack for yet says so.
-
-/// Settings › Appearance's section for the look in use, whichever it is.
+/// Settings › Appearance lists the current family's built-in textures.
+/// Runestone was the only look with downloadable textures. Saved choices for
+/// that retired look are restored to Uplink by Look.settle before this opens.
 PaneSection texturesSection(BuildContext context, AppState app) {
   final t = context.tokens;
   final look = app.look, family = look.family;
-  final packs = ResourcePacks.instance;
-  // A look drawn with a resource pack's pictures, on a device that can fetch one (not a browser).
-  final pictures = family.pictures && ResourcePacks.here;
-  final chosen = pictures ? ResourcePacks.chosen(app) : '';
-  // The packs kept on this device, and the one drawn with where it is not among them (one read from elsewhere).
-  final used = pictures ? packs.usedBy(app)?.entry : null;
-  final onDisk = pictures ? packs.installed() : const <PackEntry>[];
-  final kept = [...onDisk, if (used != null && !onDisk.any((e) => e.id == used.id)) used];
   Widget? tick(bool on) => on ? AppIcon(Lucide.check, size: 18, color: t.color('app-ink')) : null;
-
-  // The pack chosen where it is not on this device: Runestone's usual one before it has been fetched, on its way, or
-  // not fetched for want of a connection. Named from the app until the hub has been asked.
-  SettingRow away(String id) {
-    final wanted = chosen == id;
-    final name = id == ResourcePacks.usual ? ResourcePacks.usualName : id;
-    final fetching = packs.fetching == id, failed = wanted && packs.failed == id;
-    return SettingRow(
-      key: ValueKey('pack-$id'),
-      icon: AppIcon(Lucide.image, size: 18),
-      label: name,
-      hint: fetching
-          ? const Tr('Fetching it from the packs\' hub')
-          : failed
-              ? const Tr('It couldn\'t be fetched. Check the connection and try again.')
-              : (id == ResourcePacks.usual ? const Tr('The pack Runestone comes with') : const Tr('Not on this device')),
-      value: Text(fetching ? 'Fetching'.t : (failed ? 'Try again'.t : 'Get'.t)),
-      disabled: packs.fetching != null,
-      onPress: () => wanted ? packs.fetch(app, id) : packs.use(app, id),
-    );
-  }
 
   return PaneSection(
     title: 'Textures',
-    footer: pictures
-        ? const Tr('Runestone draws its windows, buttons and chat parchment from a resource pack: pixel art that players of the game it is modelled on have made for it. It comes with Duckscape, fetched to this device from the packs\' own hub on GitHub the first time the look is used; choose another, or plain stone, here. A pack is its artist\'s own work and is not part of this app.')
-        : family.packs.isNotEmpty
-            ? Text('What {look} is drawn with. Each pack brings its own colours, and is light or dark by itself.'.tf({'look': family.label}))
-            : Text((family.pictures ? 'Packs for {look} are fetched by the app on a phone or a computer, not in a browser.' : 'Nobody has made a pack for {look} yet.').tf({'look': family.label})),
+    footer: family.packs.isNotEmpty
+        ? Text('What {look} is drawn with. Each pack brings its own colours, and is light or dark by itself.'.tf({'look': family.label}))
+        : Text('Nobody has made a pack for {look} yet.'.tf({'look': family.label})),
     children: [
-      // The look's own, with no pack: for Runestone, plain stone.
       SettingRow(
         key: const ValueKey('pack-none'),
-        icon: AppIcon(family.pictures ? Lucide.square : family.icon, size: 18),
-        label: family.pictures ? 'Plain stone' : family.label,
-        hint: family.pictures ? const Tr('No pack: flat colours') : const Tr('The look as it comes, with no pack'),
-        value: tick(look == family && chosen.isEmpty),
+        icon: AppIcon(family.icon, size: 18),
+        label: family.label,
+        hint: const Tr('The look as it comes, with no pack'),
+        value: tick(look == family),
         onPress: () {
           if (look != family) CustomTheme.chooseLook(app, family);
-          if (pictures) packs.use(app, '');
         },
       ),
-      // Its packs that are part of the app: each a look's whole set of colours, chosen here.
       for (final pack in family.packs)
         SettingRow(
           key: ValueKey('pack-${pack.name}'),
@@ -82,41 +43,8 @@ PaneSection texturesSection(BuildContext context, AppState app) {
           value: tick(look == pack),
           onPress: () => CustomTheme.chooseLook(app, pack),
         ),
-      // A resource pack's pictures: the ones kept on this device, the usual one where it is not among them, and the
-      // hub to fetch another from.
-      if (pictures) ...[
-        for (final e in kept)
-          SettingRow(
-            key: ValueKey('pack-${e.id}'),
-            icon: AppIcon(Lucide.image, size: 18),
-            label: ResourcePacks.nameOf(e),
-            hint: Text(e.author.isEmpty ? 'A resource pack'.t : '${'By'.t} ${e.author}'),
-            value: tick(chosen == e.id),
-            onPress: () => chosen == e.id ? _packMenu(context, app, e) : packs.use(app, e.id),
-            // Held, or pressed with a mouse's other button: its menu, so one not in use can be taken off the device.
-            onMenu: () => _packMenu(context, app, e, using: chosen == e.id),
-          ),
-        if (!kept.any((e) => e.id == ResourcePacks.usual)) away(ResourcePacks.usual),
-        if (chosen.isNotEmpty && chosen != ResourcePacks.usual && !kept.any((e) => e.id == chosen)) away(chosen),
-        SettingRow(
-          key: const ValueKey('pack-get'),
-          icon: AppIcon(Lucide.download, size: 18),
-          label: 'Get a resource pack',
-          hint: const Tr('Choose one from the hub to fetch'),
-          onPress: () => push<void>(context, (_) => ResourcePackHubScreen(app: app)),
-        ),
-      ],
     ],
   );
-}
-
-/// The pack in use, pressed: stop using it, or take it off this device.
-void _packMenu(BuildContext context, AppState app, PackEntry e, {bool using = true}) {
-  final packs = ResourcePacks.instance;
-  showChoices(context, title: ResourcePacks.nameOf(e), choices: [
-    if (using) Choice('Use plain stone', Lucide.square, () => packs.use(app, '')) else Choice('Use it', Lucide.check, () => packs.use(app, e.id)),
-    Choice('Remove from this device', Lucide.trash2, () => packs.remove(app, e.id)),
-  ]);
 }
 
 /// The hub's packs, to fetch one from: each with who made it, a field to find one by name, and Get.

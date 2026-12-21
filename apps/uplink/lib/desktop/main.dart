@@ -23,10 +23,9 @@ import '../app_state.dart';
 import '../kit/settings_css.dart';
 import '../appearance/looks.dart';
 import '../packs/resource_pack.dart';
-import '../ui/claude_settings.dart';
 import '../ui/app_scale.dart';
 import '../ui/text_scale.dart';
-import '../main.dart' show InkOverrides, ghostTypography;
+import '../main.dart' show InkOverrides, ghostTypography, startAppInbox;
 import '../sounds.dart';
 import '../keys.dart';
 import '../net/net.dart';
@@ -55,7 +54,6 @@ import 'platform.dart';
 import 'remote.dart';
 import '../voice/channels.dart';
 import '../voice/recorder.dart' show CallRecorder;
-import '../voice/space_groups.dart';
 import 'store.dart';
 import 'ui/shell.dart';
 import '../ui/update_banner.dart';
@@ -65,9 +63,7 @@ import '../inbox/chat_links.dart';
 import '../inbox/curl_sync.dart';
 import '../inbox/inbox.dart';
 import '../kept_lists.dart';
-import '../ui/inbox_ui.dart';
 import '../circles/circles.dart';
-import '../files/files_store.dart';
 import '../files/folder_sync.dart';
 import 'gm_web.dart';
 import 'updates.dart';
@@ -340,26 +336,18 @@ Future<VoidCallback> _startServices(DesktopLaunch launch) async {
   final peopleUp = Future.wait<void>(local).then<void>((_) {}, onError: (Object error) {
     debugPrint('Desktop conversation startup failed: $error');
   });
-  // Files spaces' files (lib/files/files_store.dart): what was going up when the app closed goes on. And files dropped
-  // on the window with no Files space showing are offered to one (lib/ui/files_space/share_in.dart).
-  unawaited(FilesStore.instance.start());
-  FilesShareIn.attach();
-  // A new device asking to sign in to this account with its password: Approve or Refuse (lib/ui/sign_in_asks.dart).
-  SignInAsks.attach();
-  SpaceGroups.instance.start(state);
-  // Telegram's and Bluesky's chats (lib/inbox): the computer signs in to them itself, as their own apps do.
-  addInboxSettings();
-  // Settings › Claude, while the Claude plugin is on (lib/ui/claude_settings.dart).
-  addClaudeSettings();
+  // Register shared settings and navigation before the networks connect.
   // The returning Mac session can bring its adapters up as the splash
   // clears. Keep the first sync and launches without the animation prompt.
   // Register all switches now so a manual connection still starts at once.
   final pace = PlatformInfo.isMacOS && !firstSync && inset > 0 && state.motion != 'off' &&
       !(alone && state.choice('me_username', '').isEmpty);
-  final networksUp = Inbox.instance.start(state,
+  final networksUp = startAppInbox(state,
       launchDelay: pace ? LaunchHandoff.hold + const Duration(milliseconds: 600) : Duration.zero,
       launchSpacing: PlatformInfo.isIOS ? Duration.zero : Duration(milliseconds: pace ? 500 : 300));
-  unawaited(networksUp);
+  // The plugin scan below can take longer than a rejected adapter launch.
+  // Keep its failure for syncDesktopInbox without reporting it twice.
+  networksUp.ignore();
   // First messages from someone new on the networks the Human check guards, held until they answer its question, as
   // on the phone (lib/inbox/human_check.dart; GMFB-23).
   startHumanCheck(state);
@@ -382,14 +370,7 @@ Future<VoidCallback> _startServices(DesktopLaunch launch) async {
   CurlSync.instance.app = state;
   // And at once, as the computer starts (the relay's hello may have come before, or never, on a computer paired but
   // without the account), once its networks are up; and whenever the link to its phone comes up.
-  final inboxUp = networksUp.then((_) => CurlSync.instance.pull()).catchError((Object error) {
-    debugPrint('Inbox startup failed: $error');
-  });
-  var linkUp = link.online;
-  link.addListener(() {
-    if (link.online && !linkUp) unawaited(CurlSync.instance.pull());
-    linkUp = link.online;
-  });
+  final inboxUp = syncDesktopInbox(link, networksUp, CurlSync.instance.pull);
   if (firstSync) {
     await waitForDesktopSync(state, step, local: Future.wait<void>([peopleUp, inboxUp]), account: Me.instance.firstSync);
   }
@@ -399,6 +380,36 @@ Future<VoidCallback> _startServices(DesktopLaunch launch) async {
     Timer(const Duration(seconds: 3), () => FolderSync.instance.start());
     Timer(const Duration(seconds: 5), () => unawaited(ResourcePacks.instance.start(state)));
   };
+}
+
+/// Let the first sync cover connections while adapters are still starting.
+/// Later, pull once per offline-to-online transition. A failed sync must not
+/// prevent the next connection from trying again.
+Future<void> syncDesktopInbox(PhoneLink link, Future<void> networksUp, Future<void> Function() pull) async {
+  Future<void> sync() async {
+    try {
+      await pull();
+    } catch (error) {
+      debugPrint('Inbox sync failed: $error');
+    }
+  }
+
+  var online = link.online;
+  var starting = true;
+  link.addListener(() {
+    final reconnected = !online && link.online;
+    online = link.online;
+    if (reconnected && !starting) unawaited(sync());
+  });
+  try {
+    await networksUp;
+  } catch (error) {
+    debugPrint('Inbox startup failed: $error');
+    return;
+  } finally {
+    starting = false;
+  }
+  await sync();
 }
 
 /// While linked: the phone's identity asked for once (then the app opens again on it, with friends of its own), and

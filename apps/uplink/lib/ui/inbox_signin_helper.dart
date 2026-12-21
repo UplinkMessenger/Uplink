@@ -93,12 +93,18 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     }
   }
 
+  // Keyboard submission and the two buttons must check the same fields.
+  bool _canSignIn({bool synced = false}) =>
+      !_n.signingIn &&
+      (synced ? _synced != null : _pasted.text.trim().isNotEmpty) &&
+      (!_s.passcode || RegExp(r'^[0-9]{4}$').hasMatch(_passcode.text.trim()));
+
   /// Signs in with what was pasted, or ([synced]) with the cookies the extension synced. Only a pasted sign-in is
   /// shared on to the account's other devices: a synced one came from there.
   Future<void> _signIn({bool synced = false}) async {
-    if (_n.signingIn) return;
+    if (!_canSignIn(synced: synced)) return;
     final what = synced && _synced != null ? jsonEncode(_synced) : _pasted.text;
-    final ok = await _n.signIn(what, passcode: _s.passcode ? _passcode.text : null, share: !synced);
+    final ok = await _n.signIn(what, passcode: _s.passcode ? _passcode.text.trim() : null, share: !synced);
     if (!mounted || !ok) return;
     _pasted.clear();
     _passcode.clear();
@@ -229,7 +235,6 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     final busy = _n.signingIn;
     // Adding a workspace beside those signed in (lib/inbox/workspaces.dart), its failure is said while the rest stay in.
     final error = _n.state == InboxState.ready && !(_s.workspaces && _n.error != null) ? null : _n.error;
-    final codeOk = !_s.passcode || RegExp(r'^[0-9]{4}$').hasMatch(_passcode.text.trim());
     Widget passcodeField() => Padding(
           padding: EdgeInsets.only(bottom: t.space(3)),
           child: GlacierInput(
@@ -259,7 +264,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
               ? 'The browser extension has synced your ${_s.name} sign-in. Enter your ${_s.name} Chat passcode to finish: ${_s.name} uses it to open your encrypted chats, and Uplink doesn\'t keep it.'
               : 'The browser extension has synced your ${_s.name} sign-in from your browser. Sign in with it here.'),
           if (_s.passcode) passcodeField(),
-          button(busy ? 'Asking ${_s.name}…' : 'Sign in', busy || !codeOk ? null : () => _signIn(synced: true), filled: true, key: const ValueKey('helper-synced-sign-in')),
+          button(busy ? 'Asking ${_s.name}…' : 'Sign in', _canSignIn(synced: true) ? () => _signIn(synced: true) : null, filled: true, key: const ValueKey('helper-synced-sign-in')),
           if (error != null) errorRow(),
         ], current: true),
       if (_extensionServices.contains(_s.id) && _synced == null) extensionSuggestion(),
@@ -298,7 +303,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
         SizedBox(height: t.space(3)),
         if (_s.passcode) passcodeField(),
         Row(children: [
-          button(busy ? 'Asking ${_s.name}…' : 'Sign in', busy || _pasted.text.trim().isEmpty || !codeOk ? null : _signIn, filled: true, key: const ValueKey('helper-sign-in')),
+          button(busy ? 'Asking ${_s.name}…' : 'Sign in', _canSignIn() ? _signIn : null, filled: true, key: const ValueKey('helper-sign-in')),
           SizedBox(width: t.space(3)),
           Expanded(child: Text('Then close the private window. Don\'t sign out in it: that would sign Uplink out too.', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
         ]),

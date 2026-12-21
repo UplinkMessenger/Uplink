@@ -58,27 +58,23 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
   @override
   void initState() {
     super.initState();
-    (widget.synced ?? () => CurlSync.instance.entryOf('gmessages'))().then((e) {
-      final usable = e != null && googleCookiesMissing(e.cookies).isEmpty;
-      if (mounted && usable) setState(() => _synced = e);
-    });
+    _loadSynced();
   }
 
-  /// Pairs with the Google cookies the account's other devices synced, in place of signing in here.
-  Future<void> _pairSynced() async {
-    final e = _synced;
-    if (e == null) return;
-    setState(() {
-      _error = null;
-      _asking = true;
-    });
-    final why = await widget.onPair(e.cookies);
-    if (mounted) {
-      setState(() {
-        _asking = false;
-        _error = why == null ? null : '$why The sign-in may have ended: set up Google Messages again in the extension, or do the steps below.';
-      });
+  Future<void> _loadSynced() async {
+    try {
+      final entry = await (widget.synced ?? () => CurlSync.instance.entryOf('gmessages'))();
+      if (mounted && entry != null && googleCookiesMissing(entry.cookies).isEmpty) {
+        setState(() => _synced = entry);
+      }
+    } catch (_) {
+      // The manual steps remain available when the optional sync store is offline.
     }
+  }
+
+  Future<void> _pairSynced() async {
+    final entry = _synced;
+    if (entry != null) await _submit(entry.cookies, synced: true);
   }
 
   @override
@@ -89,6 +85,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
 
   /// Reads the cookies out of what was pasted and hands them to the helper; says which are missing where some are.
   Future<void> _pair() async {
+    if (_asking) return;
     final cookies = googleCookiesIn(_pasted.text);
     final missing = googleCookiesMissing(cookies);
     if (missing.isNotEmpty) {
@@ -97,27 +94,55 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
           : 'It\'s missing ${missing.join(', ')}. Make sure you copied the "config" request, signed in, and pasted all of it.');
       return;
     }
+    await _submit(cookies);
+  }
+
+  Future<void> _submit(Map<String, String> cookies, {bool synced = false}) async {
+    if (_asking) return;
     setState(() {
       _error = null;
       _asking = true;
     });
-    final why = await widget.onPair(cookies);
-    if (mounted) {
-      setState(() {
-        _asking = false;
-        _error = why;
-      });
+    String? error;
+    try {
+      final why = await widget.onPair(cookies);
+      error = synced && why != null
+          ? '$why The sign-in may have ended: set up Google Messages again in the extension, or do the steps below.'
+          : why;
+    } catch (_) {
+      error = "Couldn't start pairing. Try again.";
     }
+    if (!mounted) return;
+    setState(() {
+      _asking = false;
+      _error = error;
+    });
   }
 
-  /// Opens the sign-in page in a private window; where no browser could be, its link is put on the clipboard.
-  Future<void> _open() async {
-    final ok = await widget.onOpenPrivate!.call();
+  Future<void> _copyLink(String success) async {
+    try {
+      await Clipboard.setData(const ClipboardData(text: googleSignInUrl));
+    } catch (_) {
+      if (mounted) toast(context, "Couldn't copy the link. Try again.", tone: GlacierToastTone.danger);
+      return;
+    }
     if (!mounted) return;
     setState(() => _opened = true);
-    if (!ok) {
-      await Clipboard.setData(const ClipboardData(text: googleSignInUrl));
-      if (mounted) toast(context, 'No browser could be opened privately: the link is copied. Open a private window and paste it.');
+    toast(context, success);
+  }
+
+  Future<void> _open() async {
+    var opened = false;
+    try {
+      opened = await widget.onOpenPrivate!();
+    } catch (_) {
+      // The system may refuse to launch a private browser window.
+    }
+    if (!mounted) return;
+    if (opened) {
+      setState(() => _opened = true);
+    } else {
+      await _copyLink('No browser could be opened privately: the link is copied. Open a private window and paste it.');
     }
   }
 
@@ -213,23 +238,11 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
         text('Google only lets this be done in a computer\'s browser (it needs the browser\'s developer tools). Do steps 1 and 2 on a computer, then get the copied text to this phone (email or a note to yourself) and paste it in step 3. Or simpler: pair Uplink on your computer instead (Settings › Google Messages there).'),
       card(1, 'Sign in to Google in a private window', [
         text('Open this link in a private (incognito) window and sign in with the Google account Google Messages on your phone uses. A private window keeps the browser from changing the sign-in afterwards. Don\'t go anywhere else in that window.'),
-        if (widget.onOpenPrivate != null) ...[
-          Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
-            button('Open in a private window', _open, filled: !pasting),
-            button('Copy the link', () async {
-              await Clipboard.setData(const ClipboardData(text: googleSignInUrl));
-              if (context.mounted) toast(context, 'Copied. Paste it in a private window.');
-              setState(() => _opened = true);
-            }),
-          ]),
-        ] else
-          Wrap(spacing: t.space(2), children: [
-            button('Copy the link', () async {
-              await Clipboard.setData(const ClipboardData(text: googleSignInUrl));
-              if (context.mounted) toast(context, 'Copied');
-              setState(() => _opened = true);
-            }, filled: !pasting),
-          ]),
+        Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
+          if (widget.onOpenPrivate != null) button('Open in a private window', _open, filled: !pasting),
+          button('Copy the link', () => _copyLink(widget.onOpenPrivate == null ? 'Copied' : 'Copied. Paste it in a private window.'),
+              filled: widget.onOpenPrivate == null && !pasting),
+        ]),
         SizedBox(height: t.space(2)),
         text('Firefox works best (Ctrl+Shift+P, ⇧⌘P on a Mac). Chrome and Edge: Ctrl+Shift+N (⇧⌘N). Safari: File › New Private Window. If Google refuses a sign-in from Chrome, use Firefox: Chrome can lock a sign-in to itself.', small: true),
       ], current: !pasting),

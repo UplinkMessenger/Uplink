@@ -81,6 +81,19 @@ void mediaMenu(
   );
 }
 
+/// A missing sticker or a revoked photo permission should leave the draft intact.
+Future<void> _preview(BuildContext context, Future<Uint8List?> Function() read, {String? name}) async {
+  Uint8List? bytes;
+  try {
+    bytes = await read();
+  } catch (_) {
+    // The platform can return no data or raise an error for an unavailable photo.
+  }
+  if (!context.mounted) return;
+  if (bytes == null || bytes.isEmpty) return toast(context, 'Preview unavailable');
+  await showPictureOverlay(context, bytes: bytes, name: name);
+}
+
 /// Pack stickers and downloaded stickers use their original image bytes.
 Widget stickerTarget(BuildContext context, {required String name, required Future<Uint8List> Function() bytes, required Widget child}) {
   return MenuTarget(
@@ -90,10 +103,7 @@ Widget stickerTarget(BuildContext context, {required String name, required Futur
       name: name,
       picture: true,
       resolve: () async => pictureFile(await bytes()),
-      open: () async {
-        final data = await bytes();
-        if (context.mounted) await showPictureOverlay(context, bytes: data, name: name);
-      },
+      open: () => _preview(context, bytes, name: name),
     ),
     child: child,
   );
@@ -110,10 +120,7 @@ Widget draftAttachment(BuildContext context, String path, VoidCallback remove, W
         if (picture || FilePlatform.canOpen)
           Choice('Preview', Lucide.eye, () async {
             if (content) {
-              final bytes = await Sms.instance.photo(path);
-              if (!context.mounted) return;
-              if (bytes == null) return toast(context, 'Preview unavailable');
-              await showPictureOverlay(context, bytes: bytes);
+              await _preview(context, () => Sms.instance.photo(path));
             } else if (picture) {
               await showPictureOverlay(context, path: path);
             } else {

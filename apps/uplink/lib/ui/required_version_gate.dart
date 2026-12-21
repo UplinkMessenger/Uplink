@@ -41,6 +41,9 @@ class RequiredVersionGate extends StatefulWidget {
 class _RequiredVersionGateState extends State<RequiredVersionGate> {
   RequiredVersion get _floor => widget.floor ?? RequiredVersion.instance;
   bool _asked = false;
+  bool _requesting = false;
+  bool _requestFailed = false;
+  bool _showAddress = false;
 
   @override
   void initState() {
@@ -68,7 +71,7 @@ class _RequiredVersionGateState extends State<RequiredVersionGate> {
     if (_floor.behind && !_asked && widget.desk == null) {
       _asked = true;
       final phase = UpdateNotice.instance.update.phase;
-      if (phase != 'ready' && phase != 'downloading' && phase != 'installing') unawaited(Sms.instance.updateCheck(install: true).catchError((_) {}));
+      if (phase != 'ready' && phase != 'downloading' && phase != 'installing') unawaited(_requestUpdate());
     }
     if (mounted) setState(() {});
   }
@@ -117,6 +120,7 @@ class _RequiredVersionGateState extends State<RequiredVersionGate> {
                         SizedBox(height: t.space(3)),
                         words('This version no longer works with Uplink\'s relays. Update to keep sending and receiving messages.'.t),
                         if (step.said != null) words(step.said!),
+                        if (_showAddress && step.download) words(siteUrl),
                         if (step.progress != null)
                           Padding(
                             padding: EdgeInsets.only(bottom: t.space(3)),
@@ -166,20 +170,38 @@ class _RequiredVersionGateState extends State<RequiredVersionGate> {
       };
     }
     final u = UpdateNotice.instance.update;
+    if (_requestFailed && u.phase != 'installing' && u.phase != 'downloading' && u.phase != 'checking') {
+      return (said: null, progress: null, label: 'Try again', act: _requestUpdate, download: true);
+    }
     return switch (u.phase) {
       'downloading' => (said: 'Downloading the update'.t, progress: u.progress, label: null, act: null, download: false),
-      'ready' => (said: null, progress: null, label: 'Relaunch now', act: () => unawaited(Sms.instance.updateInstall()), download: false),
+      'ready' => (said: null, progress: null, label: 'Relaunch now', act: _requestUpdate, download: false),
       'installing' || 'checking' => (said: null, progress: null, label: null, act: null, download: false),
-      'failed' => (said: null, progress: null, label: 'Try again', act: () => unawaited(Sms.instance.updateCheck(install: true)), download: true),
-      _ => (said: null, progress: null, label: 'Update now', act: () => unawaited(Sms.instance.updateCheck(install: true)), download: true),
+      'failed' => (said: null, progress: null, label: 'Try again', act: _requestUpdate, download: true),
+      _ => (said: null, progress: null, label: 'Update now', act: _requestUpdate, download: true),
     };
   }
 
-  void _download() {
-    if (widget.desk != null) {
-      unawaited(MacPlatform.openLink(siteUrl));
-    } else {
-      unawaited(Sms.instance.openLink(siteUrl).catchError((_) => false));
+  Future<void> _requestUpdate() async {
+    if (_requesting) return;
+    _requesting = true;
+    try {
+      if (UpdateNotice.instance.update.phase == 'ready') {
+        await Sms.instance.updateInstall();
+      } else {
+        await Sms.instance.updateCheck(install: true);
+      }
+      if (mounted && _requestFailed) setState(() => _requestFailed = false);
+    } catch (_) {
+      if (mounted) setState(() => _requestFailed = true);
+    } finally {
+      _requesting = false;
     }
+  }
+
+  Future<void> _download() async {
+    final open = widget.desk == null ? Sms.instance.openLink : MacPlatform.openLink;
+    final opened = await open(siteUrl).catchError((_) => false);
+    if (!opened && mounted) setState(() => _showAddress = true);
   }
 }

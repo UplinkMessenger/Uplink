@@ -103,6 +103,42 @@ void main() {
     stop = watchDeskHandover(link, phone, own, dir, false, app, relaunch: () async => restarted.complete());
   }
 
+  test('the inbox waits for local adapters and syncs once on a later reconnect', () async {
+    final ready = Completer<void>();
+    final seen = <String?>[];
+    final first = syncDesktopInbox(link, ready.future, () async => seen.add(link.via));
+    link.connectedBy('local');
+    link.connectedBy(null);
+    link.connectedBy('relay');
+    expect(seen, isEmpty);
+    ready.complete();
+    await first;
+    expect(seen, ['relay']);
+    link.connectedBy('local');
+    expect(seen, ['relay']);
+    link.connectedBy(null);
+    link.connectedBy('local');
+    expect(seen, ['relay', 'local']);
+  });
+
+  test('a failed inbox startup or sync leaves the next connection able to retry', () async {
+    var attempts = 0;
+    final ready = Completer<void>();
+    final first = syncDesktopInbox(link, ready.future, () async {
+      if (++attempts == 1) throw StateError('offline');
+    });
+    ready.completeError(StateError('adapter unavailable'));
+    await first;
+    expect(attempts, 0);
+    link.connectedBy('relay');
+    await Future<void>.delayed(Duration.zero);
+    expect(attempts, 1);
+    link.connectedBy(null);
+    link.connectedBy('local');
+    await Future<void>.delayed(Duration.zero);
+    expect(attempts, 2);
+  });
+
   test('a link already online at startup starts handover without waiting for a reconnect', () async {
     link.connectedBy('local');
     monitor();

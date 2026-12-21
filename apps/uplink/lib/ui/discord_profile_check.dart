@@ -36,6 +36,7 @@ class _DiscordProfileCheckState extends State<DiscordProfileCheck> {
   String? _name;
   String? _problem;
   bool _storing = false;
+  bool _nameChanged = false;
 
   // Standalone's local store forgets this non-secret label on account wipe.
   // Never write an authorization code, grant, or browser URL to it.
@@ -51,7 +52,9 @@ class _DiscordProfileCheckState extends State<DiscordProfileCheck> {
   Future<void> _restore() async {
     try {
       final name = await Sms.instance.secretRead(_key);
-      if (mounted && _attempt == null && !_storing && _name == null && name != null && name.startsWith('@')) {
+      // A delayed read belongs to the original owner and predates any
+      // verification or removal completed while the store was busy.
+      if (mounted && Net.instance.id == _owner && !_nameChanged && _attempt == null && name != null && name.startsWith('@')) {
         setState(() => _name = name);
       }
     } catch (_) {
@@ -72,6 +75,7 @@ class _DiscordProfileCheckState extends State<DiscordProfileCheck> {
 
   Future<void> _remember(String? name) async {
     setState(() {
+      _nameChanged = true;
       _storing = true;
       _problem = null;
     });
@@ -79,9 +83,9 @@ class _DiscordProfileCheckState extends State<DiscordProfileCheck> {
       if (_owner != null && Net.instance.id == _owner && Sms.standalone) {
         await Sms.instance.secretKeep(_key, name ?? '');
       }
-      if (mounted) setState(() => _name = name);
+      if (mounted && Net.instance.id == _owner) setState(() => _name = name);
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || Net.instance.id != _owner) return;
       setState(() {
         if (name != null) _name = name;
         _problem = name == null
@@ -107,7 +111,7 @@ class _DiscordProfileCheckState extends State<DiscordProfileCheck> {
       setState(() => _attempt = null);
       await _remember(label);
     } on DiscordSignInProblem catch (problem) {
-      if (!mounted || _attempt != attempt) return;
+      if (!mounted || _attempt != attempt || Net.instance.id != _owner) return;
       if (problem == DiscordSignInProblem.denied || problem == DiscordSignInProblem.verification) {
         unawaited(MacPlatform.returnFromSignIn());
       }

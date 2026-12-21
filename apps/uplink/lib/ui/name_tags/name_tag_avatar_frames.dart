@@ -1069,7 +1069,7 @@ class AvatarFrameKit {
 
   /// A fade round a whole turn for [panel]: full at the end of a [sweep] degree run, nothing before it.
   static List<double> trail(double sweep, {bool rising = true}) => [
-        for (var i = 0; i <= 24; i++) (i * 15.0) <= sweep ? (rising ? i * 15.0 / sweep : 1 - i * 15.0 / sweep) : 0,
+        for (var i = 0; i <= 24; i++) sweep > 0 && (i * 15.0) <= sweep ? (rising ? i * 15.0 / sweep : 1 - i * 15.0 / sweep) : 0,
       ];
 }
 

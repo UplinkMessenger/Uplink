@@ -58,7 +58,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
   /// This sending's name at the relay, and what it was made for. Kept while the number and the friend are the same, so
   /// pressing Send again after an answer was lost asks for the same sending, which the relay does once.
   String? _id;
-  int? _idFor;
+  (String, int)? _idFor;
 
   @override
   void initState() {
@@ -99,26 +99,36 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
     // Asked once more, with the number and the name: souls sent are the friend's from then on.
     // On the chain it goes to a wallet: one the friend's own app signed as theirs, or else the relay's word alone, which is
     // said (the contracts' audit, L7).
-    final unsure = (widget.stardust ?? StardustV2.instance).on && widget.wallet?.call() == null;
+    final to = widget.to;
+    final address = widget.wallet?.call();
+    final onChain = (widget.stardust ?? StardustV2.instance).on;
+    final unsure = onChain && address == null;
     final ask = 'Send ${soulsWords(n)} to ${widget.name}? They can\'t be taken back.';
     final note = '{name}\'s app hasn\'t confirmed which wallet is theirs yet, so Uplink has only the relay\'s word for where this goes.'.tf({'name': widget.name});
     showChoices(context, title: unsure ? '$ask\n\n$note' : ask, choices: [
-      Choice('Send ${soulsWords(n)}', Lucide.sparkles, () => unawaited(_send(n)), mark: const StardustIcon()),
+      Choice('Send ${soulsWords(n)}', Lucide.sparkles, () {
+        if (!mounted || _sending || _n != n || _why != null) return;
+        if (to != widget.to || address != widget.wallet?.call() || onChain != (widget.stardust ?? StardustV2.instance).on) {
+          setState(() => _problem = 'The transfer details changed. Review them and confirm again.'.t);
+          return;
+        }
+        unawaited(_send(n, address));
+      }, mark: const StardustIcon()),
     ]);
   }
 
-  Future<void> _send(int n) async {
-    if (_sending) return;
-    if (_id == null || _idFor != n) {
+  Future<void> _send(int n, String? address) async {
+    final transfer = (widget.to, n);
+    if (_id == null || _idFor != transfer) {
       _id = SoulsCard.newId();
-      _idFor = n;
+      _idFor = transfer;
     }
     setState(() {
       _sending = true;
       _problem = null;
     });
     final v2 = widget.stardust ?? StardustV2.instance;
-    if (v2.on) return _sendOnChain(v2, n);
+    if (v2.on) return _sendOnChain(v2, n, address);
     try {
       final done = await sendSoulsCard(api: widget.api ?? SoulsApi.live(), to: widget.to, souls: n, id: _id!, note: _note.text, write: widget.write, receipts: widget.receipts);
       Me.instance.soulsNow(done.n);
@@ -129,7 +139,9 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
       Navigator.of(context).pop();
     } on SoulsSendError catch (e) {
       // The relay went over to Stardust on chain before its souls message said so.
-      if (e.code == 'chain') return _sendOnChain(v2, n);
+      if (e.code == 'chain' && mounted && widget.to == transfer.$1 && address == widget.wallet?.call()) {
+        return _sendOnChain(v2, n, address);
+      }
       if (!mounted) return;
       setState(() {
         _sending = false;
@@ -149,22 +161,29 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
 
   /// Sends [n] by signature (lib/stardust/stardust_v2.dart): the relay pays the network's fee, and the card goes into
   /// the chat once the relay has it.
-  Future<void> _sendOnChain(StardustV2 v2, int n) async {
+  Future<void> _sendOnChain(StardustV2 v2, int n, String? address) async {
+    final recipient = widget.to;
+    final write = widget.write;
+    final card = SoulsCard(souls: n, id: _id!, note: SoulsCard.tidyNote(_note.text));
     try {
-      final done = await v2.send(widget.to, n, _id!, wallet: widget.wallet?.call());
-      final card = SoulsCard(souls: n, id: _id!, note: SoulsCard.tidyNote(_note.text));
+      final done = await v2.send(recipient, n, card.id, wallet: address);
       var written = false;
       try {
-        written = await widget.write(card.words);
+        written = await write(card.words);
       } catch (_) {}
       HapticFeedback.lightImpact();
       if (!mounted) return;
-      toast(
-        context,
-        !written
-            ? '{name} got {n}, but the card couldn\'t be put in the chat. Tell them yourself.'.tf({'name': widget.name, 'n': soulsWords(n)})
-            : (done.done ? 'Sent {n} to {name}'.tf({'n': soulsWords(n), 'name': widget.name}) : 'Signed and on its way to {name}.'.tf({'name': widget.name})),
-      );
+      if (recipient != widget.to) {
+        setState(() => _sending = false);
+        return;
+      }
+      final values = {'name': widget.name, 'n': soulsWords(n)};
+      toast(context, switch ((done.done, written)) {
+        (true, true) => 'Sent {n} to {name}'.tf(values),
+        (true, false) => '{name} got {n}, but the card couldn\'t be put in the chat. Tell them yourself.'.tf(values),
+        (false, true) => 'Signed and on its way to {name}.'.tf(values),
+        (false, false) => 'Signed and on its way to {name}. The card couldn\'t be put in the chat.'.tf(values),
+      });
       Navigator.of(context).pop();
     } on StardustSpendError catch (e) {
       if (!mounted) return;
@@ -173,6 +192,13 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
         // Not known to have gone or not: the same sending is asked for again, which can't send twice.
         _problem = e.code == 'unreachable' ? 'Couldn\'t reach the relay. Send again: nothing is sent twice.'.t : e.message;
         if (e.code != 'unreachable') _id = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      // An unknown result is not proof of a failed send. Keep the same ID.
+      setState(() {
+        _sending = false;
+        _problem = "Couldn't confirm the transfer. Check your balance before trying again.".t;
       });
     }
   }

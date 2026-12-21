@@ -483,13 +483,27 @@ class WalletSettingsRow extends StatefulWidget implements PaneRow {
 }
 
 class _WalletSettingsRowState extends State<WalletSettingsRow> {
-  Wallet get _wallet => widget.wallet ?? Wallet.instance;
+  late Wallet _wallet;
 
   @override
   void initState() {
     super.initState();
+    _listen(widget.wallet ?? Wallet.instance);
+  }
+
+  void _listen(Wallet wallet) {
+    _wallet = wallet;
     _wallet.addListener(_changed);
     unawaited(_wallet.load());
+  }
+
+  @override
+  void didUpdateWidget(WalletSettingsRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.wallet ?? Wallet.instance;
+    if (identical(_wallet, next)) return;
+    _wallet.removeListener(_changed);
+    _listen(next);
   }
 
   @override

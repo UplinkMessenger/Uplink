@@ -22,10 +22,9 @@ Map<String, Timing> timings(Map<String, dynamic> report) {
 
 typedef Report = Map<String, dynamic>;
 
-/// Report quantiles of all 45 observations. We still compare each pair of
-/// processes separately because fixture order varies between pairs.
-Map<String, Timing> blockTimings(List<Report> reports) {
-  if (reports.length != 3) throw const FormatException('Expected three measurement blocks');
+// Each input is one complete 15-mount process. Include every observation
+// from both positions in the run order before computing a block's quantiles.
+Map<String, Timing> _pooled(List<Report> reports) {
   final blocks = reports.map(timings).toList();
   for (var i = 1; i < reports.length; i++) {
     if (reports[i]['runner'] != reports.first['runner'] || reports[i]['version'] != reports.first['version']) {
@@ -38,15 +37,24 @@ Map<String, Timing> blockTimings(List<Report> reports) {
   final pooled = <String, Timing>{};
   for (final name in blocks.first.keys) {
     final values = <int>[for (final report in reports) ...List<int>.from(report['samplesUs'][name] as List)]..sort();
-    pooled[name] = (median: values[22], p90: values[40]);
+    final middle = values.length ~/ 2;
+    final median = values.length.isOdd ? values[middle] : ((values[middle - 1] + values[middle]) / 2).round();
+    pooled[name] = (median: median, p90: values[(9 * values.length + 9) ~/ 10 - 1]);
   }
   return pooled;
 }
 
+Map<String, Timing> blockTimings(List<Report> reports, {List<Report>? reverse}) {
+  if (reports.length != 3 || (reverse != null && reverse.length != 3)) {
+    throw const FormatException('Expected three measurement blocks for each order');
+  }
+  return _pooled([...reports, ...?reverse]);
+}
+
 // Only use a source inventory if every process reported the same test
 // program. Missing evidence keeps the ordinary timing gate in effect.
-Set<String>? sharedTestSources(List<List<String>> inventories) {
-  if (inventories.length != 6) return null;
+Set<String>? sharedTestSources(List<List<String>> inventories, {bool balanced = false}) {
+  if (inventories.length != (balanced ? 12 : 6)) return null;
   final sources = inventories.first.toSet();
   if (!sources.containsAll(const ['test/support/ci_benchmark.dart', 'test/release_ui_test.dart', 'test/themes_test.dart', 'test/flutter_test_config.dart'])) return null;
   for (final files in inventories) {
@@ -93,29 +101,35 @@ String _checkoutInputs(String dir, Set<String> sources) {
   return benchmarkInputs(tree.stdout as String, sources: sources, driverBytes: File('$dir/$_driver').readAsBytesSync());
 }
 
-bool _isControl(String directory) {
+bool _isControl(String directory, {required bool balanced}) {
   final files = [
-    for (final side in ['current', 'base'])
+    for (final side in ['current', 'base', if (balanced) ...['current-reverse', 'base-reverse']])
       for (var i = 1; i <= 3; i++) File('$directory/$side-$i.json.sources.json'),
   ];
   if (files.any((file) => !file.existsSync())) return false;
-  final sources = sharedTestSources([for (final file in files) List<String>.from(jsonDecode(file.readAsStringSync()) as List)]);
+  final sources = sharedTestSources([for (final file in files) List<String>.from(jsonDecode(file.readAsStringSync()) as List)], balanced: balanced);
   return sources != null && _checkoutInputs('../..', sources) == _checkoutInputs('../../build/previous', sources);
 }
 
-Comparison compareBlocks(List<Report> current, List<Report> baseline, {bool control = false}) {
-  final now = blockTimings(current), before = blockTimings(baseline);
+Comparison compareBlocks(List<Report> current, List<Report> baseline, {
+  bool control = false,
+  List<Report>? reverseCurrent,
+  List<Report>? reverseBaseline,
+}) {
+  if ((reverseCurrent == null) != (reverseBaseline == null)) throw const FormatException('Incomplete reverse measurements');
+  final now = blockTimings(current, reverse: reverseCurrent), before = blockTimings(baseline, reverse: reverseBaseline);
   if (control && (current.first['version'] != baseline.first['version'] || now.length != before.length || !now.keys.every(before.containsKey))) {
     throw const FormatException('Identical benchmark inputs must have matching versions and layouts');
   }
   final counts = <String, Timing>{};
   final details = StringBuffer()
     ..writeln()
-    ..writeln('Times summarize all 45 mounts. A slowdown must exceed both limits for the same metric in at least two of three matched pairs.')
+    ..writeln('Times summarize all ${reverseCurrent == null ? 45 : 90} mounts. A slowdown must exceed both limits for the same metric in at least two of three matched pairs.')
     ..writeln()
     ..writeln('#### Individual block alerts');
   for (var i = 0; i < current.length; i++) {
-    final a = timings(current[i]), b = timings(baseline[i]);
+    final a = _pooled([current[i], if (reverseCurrent != null) reverseCurrent[i]]);
+    final b = _pooled([baseline[i], if (reverseBaseline != null) reverseBaseline[i]]);
     final alerts = <String>[];
     for (final name in b.keys.where(a.containsKey)) {
       final median = _medianSlower(a[name]!, b[name]!);
@@ -181,15 +195,18 @@ Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, M
 }
 
 void main(List<String> args) {
-  final blocks = args.isNotEmpty && const {'--blocks', '--ci-blocks'}.contains(args.first);
+  final balanced = args.isNotEmpty && args.first == '--ci-balanced';
+  final blocks = balanced || (args.isNotEmpty && const {'--blocks', '--ci-blocks'}.contains(args.first));
   if (args.isEmpty || args.length > 2 || (blocks && args.length != 2)) {
-    throw ArgumentError('compare.dart CURRENT.json [PREVIOUS.json] or compare.dart (--blocks|--ci-blocks) DIRECTORY');
+    throw ArgumentError('compare.dart CURRENT.json [PREVIOUS.json] or compare.dart (--blocks|--ci-blocks|--ci-balanced) DIRECTORY');
   }
   Report read(String path) => jsonDecode(File(path).readAsStringSync()) as Report;
   List<Report> series(String prefix) => [for (var i = 1; i <= 3; i++) read('${args.last}/$prefix-$i.json')];
-  final control = args.first == '--ci-blocks' && _isControl(args.last);
+  final control = (balanced || args.first == '--ci-blocks') && _isControl(args.last, balanced: balanced);
   final result = blocks
-      ? compareBlocks(series('current'), series('base'), control: control)
+      ? compareBlocks(series('current'), series('base'), control: control,
+          reverseCurrent: balanced ? series('current-reverse') : null,
+          reverseBaseline: balanced ? series('base-reverse') : null)
       : compare(read(args.first), args.length == 2 ? read(args.last) : null);
   if (control && result.markdown.contains('| control drift ')) {
     stderr.writeln('::warning::Repeated timing differences on identical inputs. See the A/A control report.');

@@ -522,16 +522,24 @@ jobs:
             (cd "$dir" && UPLINK_BENCH_BLOCK="${label##*-}" UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/apps/uplink/build/qa/$label.json" \
               flutter test --no-pub --enable-vmservice -j 1 test/support/ci_benchmark.dart)
           }
+          # Every block includes both orders on this worker. Keep all 30
+          # mounts per version and stop immediately on a failed process.
           measure "$prev" base-1
           measure . current-1
+          measure . current-reverse-1
+          measure "$prev" base-reverse-1
           measure . current-2
           measure "$prev" base-2
+          measure "$prev" base-reverse-2
+          measure . current-reverse-2
           measure "$prev" base-3
           measure . current-3
+          measure . current-reverse-3
+          measure "$prev" base-reverse-3
       - name: Fail on a missing layout or timing regression
         run: |
           set -o pipefail
-          dart tool/perf/compare.dart --ci-blocks build/qa \
+          dart tool/perf/compare.dart --ci-balanced build/qa \
             | tee build/qa/timings.md >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

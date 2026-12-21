@@ -15,6 +15,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/workspace_access.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_tools.dart';
+import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen, showWorkspaceMenu;
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show DiscordThreadDirectory, WorkspacePluginHost, workspaceMessageChoices;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, msg, settle;
@@ -279,8 +280,12 @@ void main() {
       final ref = WorkspaceRef.capture(n, chat, message: n.messagesOf(chat).last)!;
       expect(n.sources.save('tool', ref, 'Bookmark $chat', watch: true), WorkspaceResult.completed);
     }
-    final team = n.workspaces.firstWhere((w) => w.id == 'T1');
-    await pumpScreen(tester, await loadSheet(tester), SavedSources(network: n, team: team), app);
+    await pumpScreen(tester, await loadSheet(tester), WorkspaceScreen(network: n, workspace: 'T1'), app);
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Saved sources'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SavedSources), findsOneWidget);
     expect(find.text('#general · Bookmark T1-C'), findsOneWidget);
     expect(find.textContaining('confidential body'), findsNothing);
     expect(find.textContaining('Bookmark T2-C'), findsNothing);
@@ -291,6 +296,37 @@ void main() {
     expect(n.sources.list('tool', n.id, 'bb', 'T2'), hasLength(1));
     n.flush();
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('workspace sign-out is scoped to the requested team and leaves it visible on refusal', (tester) async {
+    await tester.runAsync(connect);
+    addTearDown(n.dispose);
+    final team = n.workspaces.firstWhere((w) => w.id == 'T1');
+    var denied = true;
+    helper.answer = (r) {
+      if (denied && r['op'] == 'unlink') throw StateError('Sign-out refused');
+      return null;
+    };
+    await pumpScreen(tester, await loadSheet(tester), const Text('Workspace menu'), app, size: const Size(520, 1300));
+    Future<void> signOut() async {
+      showWorkspaceMenu(tester.element(find.text('Workspace menu')), n, team);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign out of One'));
+      await tester.runAsync(settle);
+      await tester.pumpAndSettle();
+    }
+
+    await signOut();
+    expect(find.textContaining('Sign-out refused'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(n.workspaces.map((w) => w.id), ['T1', 'T2']);
+    denied = false;
+    await signOut();
+    expect(n.workspaces.map((w) => w.id), ['T2']);
+    expect(helper.asked.where((r) => r['op'] == 'unlink').map((r) => r['team']), ['T1', 'T1']);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
   });
 
   Future<WorkspacePluginHost> hostForMessage(WidgetTester tester) async {
@@ -593,6 +629,21 @@ void main() {
     await t.enterText(find.byType(EditableText).last, words);
     await click(t, 'Save');
   }
+
+  testWidgets('the workspace sidebar opens its enabled collection plugin with the current account', (tester) async {
+    final plugin = await showCollections(tester);
+    await pumpScreen(tester, await loadSheet(tester), WorkspaceScreen(network: n, workspace: 'T1'), app);
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    await click(tester, plugin.name);
+    final page = tester.widget<SpacesPage>(find.byType(SpacesPage));
+    expect(page.plugin, same(plugin));
+    expect(page.authorized(), isTrue);
+    app.setFlag(PluginRegistry.switchKey(plugin), false);
+    await tester.pump();
+    expect(page.authorized(), isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('space details, order, tasks and notes survive navigation and can be removed', (tester) async {
     final plugin = await showCollections(tester);

@@ -278,6 +278,14 @@ String? levelAdds(Cosmetic c, int n) => switch ((c.kind, c.id)) {
       _ => null,
     };
 
+/// Another device may spend from the same balance while the confirmation is open.
+bool _hasBalance(BuildContext context, int price) {
+  final needed = price - Me.instance.souls;
+  if (needed <= 0) return true;
+  toast(context, 'You need {n} more Stardust for that.'.tf({'n': soulsCount(needed)}));
+  return false;
+}
+
 /// Takes [c], which is theirs, up a level (asked first where [ask]): the relay takes that level's price and keeps it as
 /// theirs. Worn, it is worn at the new level at once. Says how it went.
 Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true}) async {
@@ -285,10 +293,7 @@ Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true}) async 
   final level = c.levelIn(me.held);
   final price = c.priceOfLevel(level);
   if (level < 1 || price == null || StoreBuild.on || !StardustHere.spends) return;
-  if (me.souls < price) {
-    toast(context, 'You need {n} more Stardust for that.'.tf({'n': soulsCount(price - me.souls)}));
-    return;
-  }
+  if (!context.mounted || !_hasBalance(context, price)) return;
   if (ask) {
     var sure = false;
     await showChoices(
@@ -299,7 +304,7 @@ Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true}) async 
         Choice('Not now'.t, Lucide.x, () {}),
       ],
     );
-    if (!sure || !context.mounted) return;
+    if (!sure || !context.mounted || !_hasBalance(context, price)) return;
   }
   try {
     if (c.levelIn(me.held) != level || StoreBuild.on || !StardustHere.spends) return;
@@ -317,13 +322,8 @@ Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true}) async 
 
 /// Buys [c] (asked first where [ask]): the relay takes its price and keeps it as theirs. Says how it went.
 Future<void> _buy(BuildContext context, Cosmetic c, {bool ask = true}) async {
-  final me = Me.instance;
   final price = c.price;
-  if (price == null || !_canBuy(c)) return;
-  if (me.souls < price) {
-    toast(context, 'You need {n} more Stardust for that.'.tf({'n': soulsCount(price - me.souls)}));
-    return;
-  }
+  if (price == null || !_canBuy(c) || !context.mounted || !_hasBalance(context, price)) return;
   if (ask) {
     var sure = false;
     await showChoices(
@@ -334,7 +334,7 @@ Future<void> _buy(BuildContext context, Cosmetic c, {bool ask = true}) async {
         Choice('Not now'.t, Lucide.x, () {}),
       ],
     );
-    if (!sure || !context.mounted) return;
+    if (!sure || !context.mounted || !_hasBalance(context, price)) return;
   }
   try {
     if (!_canBuy(c)) return;
@@ -374,7 +374,11 @@ Future<void> _open(BuildContext context, Cosmetic c) async {
     ),
     choices: [
       if (_canBuy(c)) Choice('Buy for {price} Stardust'.tf({'price': soulsCount(c.price!)}), Lucide.sparkles, () => pending = _buy(context, c, ask: false), mark: const SoulFlame(size: 19)),
-      if (s.mine && !s.worn) Choice('Put on'.t, Lucide.check, () => wear(Me.instance.cosmetics.withKind(c.kind, Me.instance.wornIdOf(c)))),
+      if (s.mine && !s.worn)
+        Choice('Put on'.t, Lucide.check, () {
+          final me = Me.instance;
+          if (context.mounted && c.openTo(me.held)) wear(me.cosmetics.withKind(c.kind, me.wornIdOf(c)));
+        }),
       if (s.next case final n?)
         Choice('Level up to {n} for {price} Stardust'.tf({'n': '$n', 'price': soulsCount(c.priceOfLevel(s.level) ?? 0)}), Lucide.chevronsUp, () {
           if (s.level == c.levelIn(Me.instance.held)) pending = levelUp(context, c, ask: false);

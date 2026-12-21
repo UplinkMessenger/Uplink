@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_panel.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
@@ -29,6 +30,17 @@ class _Wallet extends Wallet {
 
   String current = _first;
   Object? failure;
+  Completer<String>? pending;
+  int opens = 0;
+  @override
+  int? get asking => pending == null ? null : 12;
+  @override
+  String? get walletLink => 'https://wallet.invalid/';
+  @override
+  Future<bool> openWallet() async {
+    opens++;
+    return true;
+  }
   final requests = <(String, BigInt)>[];
   @override
   Future<void> load() async {}
@@ -61,6 +73,11 @@ class _Wallet extends Wallet {
     Future<bool> Function(OwnSendQuote quote)? approve,
   }) async {
     requests.add((to, value));
+    if (pending != null) {
+      notifyListeners();
+      scheduleMicrotask(notifyListeners);
+      return pending!.future;
+    }
     throw failure ?? StateError('offline');
   }
 }
@@ -223,6 +240,43 @@ void main() {
     expect(wallet.requests, isEmpty);
     expect(find.text('The wallet or transfer changed. Review it again.'), findsOneWidget);
     expect(control('out-sent'), findsNothing);
+    await close(t);
+  });
+
+  test('a negative amount groups whole coins independently of its sign', () {
+    expect(groupedCoins(BigInt.from(-1234567), places: 2), '-12,345.67');
+  });
+
+  testWidgets('overview shows locked Stardust and opens the account breakdown', (t) async {
+    Me.instance.seedChain({'chain': 10143, 'token': _first, 'balance': 50, 'locked': 7});
+    addTearDown(() => Me.instance.seedChain(null));
+    await show(t, WalletPlace.overview);
+    expect(find.text('7 stardust locked'), findsOneWidget);
+    await use(t, 'stardust');
+    expect(control('stardust-card'), findsOneWidget);
+    expect(control('stardust-withdraw'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('a pending transfer brings the wallet forward only once unless asked again', (t) async {
+    await show(t, WalletPlace.withdraw);
+    await use(t, 'out-asset-${WalletAsset.usdcMonad.id}');
+    await t.enterText(field('to'), _recipient);
+    await settle(t);
+    await use(t, 'out-all');
+    await use(t, 'out-send');
+    wallet.pending = Completer<String>();
+    await t.tap(find.text('Send 7 ${WalletAsset.usdcMonad.label}'));
+    await settle(t);
+    expect(wallet.opens, 1);
+    expect(wallet.requests, hasLength(1));
+    await use(t, 'out-open');
+    expect(wallet.opens, 2);
+    expect(wallet.requests, hasLength(1));
+    wallet.pending!.completeError(const WalletError('Cancelled'));
+    await settle(t);
+    expect(control('out-open'), findsNothing);
+    expect(find.textContaining('Cancelled'), findsWidgets);
     await close(t);
   });
 

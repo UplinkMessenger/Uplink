@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
@@ -86,11 +87,20 @@ void main() {
     final standalone = Sms.standalone;
     final texts = Sms.phoneTexts;
     final starts = <DesktopLaunch>[];
+    // Only a numbered Windows or Linux installation may contact a feed.
+    // The Apple host reports no installation over a local method channel.
+    const checkHost = windowsBuild == 0;
+    final checks = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/updates'), (call) async {
+      checks.add(call.method);
+      return null;
+    });
     var frames = 0;
     CallRecorder.folderForTest = Directory('${dir.path}/recordings');
     SpaceHistory.instance.dirForTest = null;
     addTearDown(() {
       for (final start in starts) {
+        start.desktop.updates?.dispose();
         start.desktop.calls.dispose();
         start.desktop.link.dispose();
       }
@@ -113,7 +123,7 @@ void main() {
       local.close();
       await desktopMain(
         folder: dir.path,
-        updates: false,
+        updates: checkHost,
         peers: const [],
         bonjour: false,
         startServices: (launch) async {
@@ -129,7 +139,13 @@ void main() {
     expect(launch.step.value.words, 'Starting Uplink');
     expect(launch.desktop.state.choice('theme', ''), 'light');
     expect(launch.desktop.store.dir.path, dir.path);
-    expect(launch.desktop.updates, isNull);
+    final enabled = checkHost &&
+        const String.fromEnvironment('GHOST_DESK_UPDATES') != 'off' &&
+        Platform.environment['GHOST_DESK_UPDATES']?.trim() != 'off';
+    expect(launch.desktop.updates, enabled ? isNotNull : isNull);
+    expect(launch.desktop.updates?.installed, isNull);
+    expect(launch.desktop.updates?.checked, isNull);
+    expect(checks, enabled && Platform.isMacOS ? ['installed'] : isEmpty);
     expect(launch.desktop.link.phone, isNull);
     expect(Sms.standalone, isTrue);
     await settle(tester);

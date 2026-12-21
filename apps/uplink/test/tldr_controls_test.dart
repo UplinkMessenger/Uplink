@@ -3,6 +3,7 @@ import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/composer_handoff.dart';
 import 'package:ghost_messaging/chat/mentions.dart';
@@ -56,6 +57,10 @@ void main() {
   final now = DateTime.now();
 
   setUp(() {
+    // Exercise desktop discovery on every runner. A cached scan from a
+    // previous widget test would still use that test's fake clock.
+    Qwen.debugInference = true;
+    Qwen.instance.debugReset();
     app = AppState()
       ..set(NavStyle.pref, NavStyle.classic.name)
       ..setFlag(tldrChoice, true);
@@ -109,6 +114,8 @@ void main() {
     room = VoiceChannel(seed: 'd8' * 32, name: 'Studio', kind: SpaceKind.voice);
   });
   tearDown(() async {
+    Qwen.instance.debugReset();
+    Qwen.debugInference = null;
     Sms.calls = calls.original;
     Inbox.instance = null;
     LocalAi.debugCalls = null;

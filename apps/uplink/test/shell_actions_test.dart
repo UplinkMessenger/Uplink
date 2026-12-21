@@ -7,18 +7,25 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/circles/pending_link.dart';
 import 'package:ghost_messaging/desktop/mini_window.dart';
 import 'package:ghost_messaging/desktop/ui/desk_title_bar.dart';
+import 'package:ghost_messaging/drop/host.dart' show Transfers;
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/workspaces.dart' show InboxWorkspace;
+import 'package:ghost_messaging/invites/invite_relay.dart';
 import 'package:ghost_messaging/keys.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/name_watch.dart';
 import 'package:ghost_messaging/net/packet.dart' show Envelope;
 import 'package:ghost_messaging/plugins/pack/pack.dart' show InstalledPlugins, PackNotice;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/call_mini.dart' show MiniWords;
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
+import 'package:ghost_messaging/ui/circles/new_circle.dart' show NewCircleSpaceScreen;
 import 'package:ghost_messaging/ui/name_watch_words.dart';
 import 'package:ghost_messaging/ui/nav_bar.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
@@ -49,6 +56,23 @@ final _team = Circle(
 );
 
 Finder _key(String k) => find.byKey(ValueKey(k));
+
+/// Deliver a startup navigation request before either nested navigator is
+/// attached. The shell still owns the pages and schedules its own first frame.
+class _OpeningShell extends AppShell {
+  const _OpeningShell(this.perform);
+  final void Function(AppShellState) perform;
+  @override
+  State<AppShell> createState() => _OpeningState();
+}
+
+class _OpeningState extends AppShellState {
+  @override
+  void initState() {
+    super.initState();
+    (widget as _OpeningShell).perform(this);
+  }
+}
 
 class _Plugins extends InstalledPlugins {
   _Plugins() : super(storeAllowed: false, devAllowed: false);
@@ -86,7 +110,8 @@ void main() {
     openCircleSpaceSeed.value = null;
   });
 
-  Future<AppShellState> open(WidgetTester tester, {bool phoneSize = false, bool title = false, bool bevel = false}) async {
+  Future<AppShellState> open(WidgetTester tester, {bool phoneSize = false, bool title = false, bool bevel = false,
+      InviteWords? words, void Function(AppShellState)? onMount}) async {
     final sheet = await loadSheet(tester);
     final shell = title
         ? Navigator(
@@ -101,7 +126,7 @@ void main() {
               ),
             ),
           )
-        : const AppShell();
+        : onMount != null ? _OpeningShell(onMount) : AppShell(inviteWords: words);
     Keys.instance.start(state);
     await pumpScreen(
       tester,
@@ -114,6 +139,60 @@ void main() {
     await settle(tester);
     return AppShellState.live!;
   }
+
+  testWidgets('transfer notifications belong to the active shell and go away on dismissal', (tester) async {
+    await open(tester);
+    final transfers = Transfers.live!;
+    expect(transfers.app, same(state));
+    transfers.alert('Maya sent a local test file');
+    await settle(tester);
+    expect(find.text('Maya sent a local test file'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 7));
+    await settle(tester);
+    expect(find.text('Maya sent a local test file'), findsNothing);
+  });
+
+  testWidgets('reduced motion snaps the mobile dock to its scrolled size immediately', (tester) async {
+    state.setMotion('off');
+    state.set(NavStyle.pref, NavStyle.classic.name);
+    for (var i = 3; i < 40; i++) {
+      phone.conversations.add(ListPhone.conversation(i, '+155500$i', 'A message', name: 'Friend $i', minutes: i + 10));
+    }
+    await open(tester, phoneSize: true);
+    double scale() {
+      final pill = _key('pill-scale');
+      final widget = tester.widget(pill);
+      if (widget is ScaleTransition) return widget.scale.value;
+      return tester.widget<Transform>(find.descendant(of: pill, matching: find.byType(Transform)).first).transform.storage[0];
+    }
+
+    expect(scale(), 1);
+    await tester.drag(find.text('Maya').first, const Offset(0, -360));
+    await tester.pump();
+    await tester.pump();
+    expect(scale(), closeTo(pillScrolledScale, 0.001));
+  });
+
+  testWidgets('the classic circle dock opens the new space form for the current owner', (tester) async {
+    state.set(NavStyle.pref, NavStyle.classic.name);
+    final owner = NetKeys.generate();
+    final pub = NetCrypto.hex(owner.public);
+    final manifest = CircleManifest(owner: pub, version: 1, name: 'Reading group');
+    final signed = await manifest.signedBy(owner.id, owner.public, (bytes) async => NetCrypto.sign(owner, bytes));
+    Circles.instance.signerOverride = KeysSigner(owner);
+    addTearDown(() => Circles.instance.signerOverride = null);
+    final group = Circles.instance.join(Circle(seed: '4d' * 32, owner: pub, manifest: signed, mine: true));
+    final shell = await open(tester);
+    shell.openCircle(group);
+    await settle(tester);
+    await tester.tap(_key('nav-circle-new'));
+    await settle(tester);
+    expect(shell.paneShowing, 'circle-new');
+    expect(tester.widget<NewCircleSpaceScreen>(find.byType(NewCircleSpaceScreen)).circle.seed, group.seed);
+    shell.leaveCircle();
+    await settle(tester);
+    expect(find.byType(NewCircleSpaceScreen), findsNothing);
+  });
 
   testWidgets('next, previous, sidebar and search commands operate on the visible list', (tester) async {
     final shell = await open(tester);
@@ -192,6 +271,29 @@ void main() {
     expect(Voice.instance.session, isNull);
   });
 
+  testWidgets('an Answer action with no route explains the refusal and leaves Messages open', (tester) async {
+    final shell = await open(tester);
+    Voice.instance.ringing = VoiceRing(VoiceChannel.make('Call'), 'Maya', DateTime.now(), call: 'test-call');
+    Sms.instance.ringAction.add('answer');
+    await settle(tester);
+    expect(find.textContaining("Couldn't answer:"), findsOneWidget);
+    expect(shell.paneShowing, isNot('voice'));
+    expect(Voice.instance.session, isNull);
+  });
+
+  testWidgets('a late Answer for a call already joined brings its voice page forward without reconnecting', (tester) async {
+    final shell = await open(tester);
+    final session = crowdSession(2);
+    Voice.instance.session = session;
+    Voice.instance.ringing = VoiceRing(session.channel, 'Maya', DateTime.now(), call: 'test-call');
+    Sms.instance.ringAction.add('answer');
+    await settle(tester);
+    expect(shell.paneShowing, 'voice');
+    expect(Voice.instance.session, same(session));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('declining a ringing call clears it and a call end is surfaced once', (tester) async {
     await open(tester);
     Voice.instance.ringing = VoiceRing(VoiceChannel.make('Call'), 'Maya', DateTime.now(), call: 'test-call');
@@ -234,9 +336,9 @@ void main() {
     expect(find.text('You joined Team'), findsOneWidget);
   });
 
-  Future<AppShellState> invite(WidgetTester tester, String link, {required bool held}) async {
+  Future<AppShellState> invite(WidgetTester tester, String link, {required bool held, InviteWords? words}) async {
     if (held) expect(await PendingCircleLink.hold(link), isTrue);
-    final shell = await open(tester);
+    final shell = await open(tester, words: words);
     if (held) {
       expect(phone.prefs['pending_circle_link'], '');
     } else {
@@ -282,6 +384,27 @@ void main() {
     expect(find.textContaining("isn't a circle's invite link"), findsOneWidget);
     expect(shell.openCircleSeed, isNull);
   });
+
+  for (final answer in ['absent', 'offline', 'found']) {
+    testWidgets('joining a circle by its invite word handles the $answer result without changing other memberships', (tester) async {
+      final requests = <Map>[];
+      final words = InviteWords(ask: (what) async {
+        requests.add(what);
+        if (answer == 'offline') throw const InviteRelayError('No relay');
+        return {if (answer == 'found') 'b': sealInviteWord('film-club', _team.link)};
+      });
+      final shell = await invite(tester, 'film-club', held: false, words: words);
+      expect(requests.single['dir'], 'word');
+      if (answer == 'found') {
+        expect(shell.openCircleSeed, _team.seed);
+        expect(Circles.instance.bySeed(_team.seed)?.name, 'Team');
+      } else {
+        expect(shell.openCircleSeed, isNull);
+        expect(Circles.instance.bySeed(_team.seed), isNull);
+        expect(find.textContaining(answer == 'absent' ? 'No circle has the invite word' : 'No relay'), findsOneWidget);
+      }
+    });
+  }
 
   testWidgets('pasting a circle link from a message joins the linked circle', (tester) async {
     final shell = await invite(tester, 'Join us here: ${_team.link}', held: false);
@@ -357,7 +480,11 @@ void main() {
       await bridge.settle();
     });
     Inbox.instance = Inbox.of([slack]);
-    final shell = await open(tester);
+    final InboxWorkspace first = slack.workspaces.first;
+    final shell = await open(tester, onMount: (s) => s.openWorkspace(slack, first));
+    expect(shell.openWorkspaceKey, first.key);
+    shell.goHome();
+    await settle(tester);
     Future<void> selectTeam(String id) async {
       final team = slack.workspaces.singleWhere((w) => w.id == id);
       await tester.tap(_key('rail-workspace-${team.key}'));
@@ -512,6 +639,51 @@ void main() {
     expect(shell.canToggleSide, isFalse);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 46));
+  });
+
+  testWidgets('a pending detail page opens once the pane mounts and its aside can close during layout', (tester) async {
+    final shell = await open(tester, onMount: (s) => s.show(const Text('First page'), showing: 'startup'));
+    expect(shell.paneShowing, 'startup');
+    expect(find.text('First page'), findsOneWidget);
+    var builds = 0;
+    expect(shell.openAside(ShellAside(id: 'brief', builder: (context, close) {
+      builds++;
+      close();
+      return const Text('A finished task');
+    })), isTrue);
+    await settle(tester);
+    expect(builds, greaterThan(0));
+    expect(shell.asideOpen, isNull);
+    expect(find.text('First page'), findsOneWidget);
+  });
+
+  testWidgets('a circle request arriving as the app starts uses the mounted sidebar', (tester) async {
+    final circle = Circles.instance.join(_team);
+    final shell = await open(tester, onMount: (s) => s.openCircle(circle, bare: true));
+    expect(shell.openCircleSeed, circle.seed);
+    expect(find.byType(CircleScreen), findsOneWidget);
+  });
+
+  testWidgets('an early developer feature link falls back to app settings when it has no separate page', (tester) async {
+    final shell = await open(tester, onMount: (s) => s.plugins(plugin: 'performance'));
+    expect(shell.settingsOpen, isTrue);
+    expect(shell.settingsSection.value, 'about-app');
+  });
+
+  testWidgets('an empty circle can put a detail page away and return to Spaces', (tester) async {
+    state.set(NavStyle.pref, NavStyle.classic.name);
+    final circle = Circles.instance.join(Circle(
+      seed: '5' * 64, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Empty'),
+    ));
+    final shell = await open(tester);
+    shell.openCircle(circle);
+    await settle(tester);
+    shell.show(const Text('Details'), showing: 'circle-settings');
+    await settle(tester);
+    await tester.tap(_key('nav-circle-spaces'));
+    await settle(tester);
+    expect(shell.paneShowing, isNull);
+    expect(shell.openCircleSeed, circle.seed);
   });
 
   testWidgets('history restores Archive from a circle and back again', (tester) async {

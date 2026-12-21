@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/packet.dart' show Envelope;
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/souls/souls_send.dart';
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/souls_send.dart';
@@ -92,6 +94,20 @@ class _NoBuddies implements BuddiesPort {
   Stream<({String from, Envelope envelope})> get received => const Stream.empty();
   @override
   Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
+}
+
+class _Chain extends Fake implements StardustV2 {
+  final calls = <({String to, int n, String id, String? wallet})>[];
+  Object? failure;
+  Completer<StardustSpent>? pending;
+  @override
+  bool get on => true;
+  @override
+  Future<StardustSpent> send(String to, int n, String id, {String? wallet}) async {
+    calls.add((to: to, n: n, id: id, wallet: wallet));
+    if (failure case final error?) throw error;
+    return pending == null ? const StardustSpent(state: 'done') : await pending!.future;
+  }
 }
 
 void main() {
@@ -326,6 +342,124 @@ void main() {
     expect(find.text('Not confirmed'), findsOneWidget);
     expect(find.textContaining('90 stardust, but the relay has no record of it'), findsOneWidget);
     expect(find.textContaining('sent you 90'), findsOneWidget, reason: 'only inside "This says ..."');
+  });
+
+  group('Stardust transfers', () {
+    late _Chain chain;
+    late List<String> written;
+    String? destination;
+    Future<void> open(WidgetTester t, {bool writeFails = false}) async {
+      chain = _Chain();
+      written = [];
+      destination = 'test destination';
+      Me.instance.seedSouls(50);
+      addTearDown(() => Me.instance.seedSouls(0));
+      final h = await SpaceHarness.load(t);
+      await h.shoot(
+        t,
+        SendSoulsScreen(
+          to: maya.id,
+          name: 'Maya',
+          stardust: chain,
+          wallet: () => destination,
+          write: (words) async {
+            written.add(words);
+            if (writeFails) throw StateError('offline');
+            return true;
+          },
+        ),
+        'stardust-send',
+      );
+      await t.enterText(find.byKey(const ValueKey('send-souls-amount')), '20');
+      await t.enterText(find.byKey(const ValueKey('send-souls-note')), 'Thanks');
+      await settle(t);
+    }
+
+    Future<void> ask(WidgetTester t) async {
+      await t.tap(find.byKey(const ValueKey('send-souls-send')));
+      await settle(t);
+      expect(find.textContaining('Send 20 stardust to Maya?'), findsOneWidget);
+    }
+
+    Future<void> confirm(WidgetTester t) async {
+      await t.tap(find.text('Send 20 stardust'));
+      await settle(t);
+    }
+
+    testWidgets('changes to the destination after confirmation opened need a new decision', (t) async {
+      await open(t);
+      await ask(t);
+      destination = null;
+      await confirm(t);
+      expect(chain.calls, isEmpty);
+      expect(written, isEmpty);
+      await ask(t);
+      expect(find.textContaining("hasn't confirmed"), findsOneWidget);
+      await confirm(t);
+      expect(chain.calls.single.wallet, isNull);
+      expect(SoulsCard.of(written.single)!.note, 'Thanks');
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a balance change before approval prevents a stale request', (t) async {
+      await open(t);
+      await ask(t);
+      Me.instance.seedSouls(5);
+      await confirm(t);
+      expect(chain.calls, isEmpty);
+      expect(written, isEmpty);
+      expect(find.text('You have 5 stardust.'), findsOneWidget);
+    });
+
+    testWidgets('a lost reply keeps its receipt ID and a refusal starts a fresh one', (t) async {
+      await open(t);
+      chain.failure = const StardustSpendError('unreachable', 'offline');
+      await ask(t);
+      await confirm(t);
+      expect(find.textContaining('nothing is sent twice'), findsOneWidget);
+      chain.failure = const StardustSpendError('refused', 'Declined by the test provider.');
+      await ask(t);
+      await confirm(t);
+      expect(chain.calls.last.id, chain.calls.first.id);
+      expect(written, isEmpty);
+      chain.failure = null;
+      await ask(t);
+      await confirm(t);
+      expect(chain.calls.last.id, isNot(chain.calls.first.id));
+      expect(chain.calls.last.wallet, destination);
+      expect(SoulsCard.of(written.single)!.id, chain.calls.last.id);
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('an unexpected provider failure leaves the form usable without duplicating a payment', (t) async {
+      await open(t);
+      chain.failure = StateError('provider failed');
+      await ask(t);
+      await confirm(t);
+      expect(find.byType(SendSoulsScreen), findsOneWidget);
+      expect(written, isEmpty);
+      chain.failure = null;
+      await ask(t);
+      await confirm(t);
+      expect(chain.calls.last.id, chain.calls.first.id);
+      expect(written, hasLength(1));
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a pending result with a failed chat write never claims the funds arrived', (t) async {
+      await open(t, writeFails: true);
+      chain.pending = Completer<StardustSpent>();
+      await ask(t);
+      await confirm(t);
+      expect(written, isEmpty);
+      chain.pending!.complete(const StardustSpent(state: 'sent'));
+      await settle(t);
+      expect(written, hasLength(1));
+      expect(find.textContaining('Maya got'), findsNothing);
+      expect(find.textContaining('on its way'), findsOneWidget);
+      expect(find.byType(SendSoulsScreen), findsNothing);
+      await t.pump(const Duration(seconds: 6));
+    });
   });
 
   testWidgets('the page: a number within what you have, asked once more, sent, and your souls updated', (tester) async {

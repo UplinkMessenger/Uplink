@@ -1,9 +1,12 @@
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
+import 'package:ghost_messaging/ui/boned.dart';
+import 'package:ghost_messaging/ui/settings.dart' show SettingsSectionScreen;
 import 'package:ghost_messaging/ui/vpn_pill.dart';
 import 'package:ghost_messaging/vpn/tunnel.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
@@ -42,7 +45,7 @@ void main() {
     wallets.clear();
   });
 
-  Future<Vpn> vpn(WidgetTester tester, {bool connect = false, bool offered = true}) async {
+  Future<Vpn> vpn(WidgetTester tester, {bool connect = false, bool offered = true, bool discover = true}) async {
     final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, rpc: (c) => FakeChain(c).rpc, write: (_, _) async => true);
     wallets.add(w);
     final signer = KeysSigner(NetKeys.generate());
@@ -57,7 +60,7 @@ void main() {
           await Future<void>.delayed(Duration.zero);
         }
       }
-      if (offered) {
+      if (offered && discover) {
         await v.load();
         await v.loadNodes();
         await v.refreshUsage();
@@ -156,6 +159,76 @@ void main() {
     expect(find.byType(GlacierSwitch), findsNothing);
     expect(find.byKey(const ValueKey('vpn-map')), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('finding locations, an empty result and a custom location are distinct', (t) async {
+    final v = await vpn(t, discover: false);
+    final custom = {...authority.nodes.first, 'code': 'lab', 'city': 'Test location'};
+    authority.nodes.clear();
+    await card(t, v);
+    expect(find.byType(Boned), findsWidgets);
+    expect(find.text('No relays offer the VPN yet'), findsNothing);
+    await t.runAsync(v.loadNodes);
+    await t.pump();
+    expect(find.text('No relays offer the VPN yet'), findsOneWidget);
+    authority.nodes.add(custom);
+    await t.runAsync(v.loadNodes);
+    await t.pump();
+    expect(find.text('Test location'), findsOneWidget);
+    expect(find.text('No relays offer the VPN yet'), findsNothing);
+    await v.turnOff(problem: const VpnError('permission'));
+    await t.pump();
+    expect(find.byKey(const ValueKey('vpn-card-problem')), findsOneWidget);
+    await v.turnOff();
+    await t.pump();
+    expect(find.byKey(const ValueKey('vpn-card-problem')), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the right-to-left popover dismisses on toggle, Escape and outside press, and opens Settings', (t) async {
+    final v = await vpn(t);
+    final previous = Vpn.instance;
+    Vpn.instance = v;
+    addTearDown(() => Vpn.instance = previous);
+    final sheet = await loadSheet(t);
+    await pumpScreen(
+      t,
+      sheet,
+      Align(
+        alignment: Alignment.topLeft,
+        child: VpnPill(vpn: v, relays: relays, under: () => null),
+      ),
+      AppState(),
+      size: const Size(900, 800),
+      direction: TextDirection.rtl,
+    );
+    final pill = find.byKey(const ValueKey('vpn-pill'));
+    final panel = find.byKey(const ValueKey('vpn-card'));
+    Future<void> toggle() async {
+      await t.tap(pill);
+      await settle(t);
+    }
+
+    await toggle();
+    expect(panel, findsOneWidget);
+    expect(t.getTopLeft(panel).dx, greaterThanOrEqualTo(0));
+    await toggle();
+    expect(panel, findsNothing);
+    await toggle();
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(panel, findsNothing);
+    await toggle();
+    await t.tapAt(const Offset(850, 750));
+    await settle(t);
+    expect(panel, findsNothing);
+    await toggle();
+    await t.tap(find.byKey(const ValueKey('vpn-card-settings')));
+    await settle(t);
+    expect(panel, findsNothing);
+    expect(find.byType(SettingsSectionScreen), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 5));
   });
 
   testWidgets('the globe: pressed, the popunder; while on, the flag of where this computer appears', (tester) async {

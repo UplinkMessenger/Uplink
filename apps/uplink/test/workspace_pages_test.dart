@@ -129,7 +129,8 @@ void main() {
           platform: 'desktop',
         );
         await heard(t);
-        AppShellState.live!.show(chat(), showing: 'workspace:general');
+        final panel = find.descendant(of: find.byType(AppShell), matching: find.byType(Navigator)).first;
+        openWorkspacePage(t.element(panel), chat(), 'general');
       } else {
         await ui.pumpScreen(t, await ui.loadSheet(t), chat(), AppState());
       }
@@ -253,7 +254,7 @@ void main() {
         await heard(tester);
       }
       if (op != 'write' && op != 'menu') {
-        expect(find.byType(WorkspaceProfilePage), findsOneWidget);
+        expect(tester.widget<WorkspaceProfilePage>(find.byType(WorkspaceProfilePage)).usagePage, 'workspace/profile');
         expect(find.text('Engineer'), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('profile-message')));
       }
@@ -372,6 +373,7 @@ void main() {
     final h = await started(tester);
     await h.shoot(tester, WorkspaceSearchPage(network: n, workspace: 'T1'), 'workspace-search', dir: '../build/test-shots');
     expect(find.textContaining('"in:#channel" and "from:@someone" narrow it'), findsOneWidget);
+    expect(tester.widget<WorkspaceSearchPage>(find.byType(WorkspaceSearchPage)).usagePage, 'workspace/search');
     expect(helper.ops, isNot(contains('search')));
     await tester.enterText(find.byKey(const ValueKey('workspace-search-field')).last, ' plan ');
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -425,6 +427,27 @@ void main() {
     final unpin = helper.asked.lastWhere((r) => r['op'] == 'pin');
     expect([unpin['to'], unpin['target'], unpin['remove']], ['T1-C1', '1.0', true]);
     expect(find.text('Nothing is pinned here. Pin a message from its menu.'), findsOneWidget);
+  });
+
+  testWidgets('a refused unpin leaves the pin available and explains the refusal', (tester) async {
+    answer = (r) => switch (r['op']) {
+          'pins' => {
+              'messages': [
+                {'id': '1.0', 'from': 'U2', 'name': 'Jo', 'text': 'Keep this', 'ts': 1763200000000},
+              ],
+            },
+          'pin' => throw StateError('Permission denied'),
+          _ => null,
+        };
+    await started(tester);
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspacePinsPage(network: n, chatId: 'T1-C1'), AppState());
+    await heard(tester);
+    await tester.longPress(find.byKey(const ValueKey('pin-1.0')));
+    await heard(tester);
+    await choose(tester, 'Unpin');
+    expect(find.textContaining('Permission denied'), findsOneWidget);
+    expect(find.text('Keep this'), findsOneWidget);
+    expect(helper.ops.where((op) => op == 'pins'), hasLength(1));
   });
 
   testWidgets('people are found as a name is typed, once the typing stops, and asked whether they are on', (tester) async {
@@ -492,7 +515,7 @@ void main() {
     answer = (r) => switch (r['op']) {
           'emoji' => [
               {'name': 'partyparrot', 'url': ''},
-              {'name': 'shipit', 'url': ''},
+              {'name': 'shipit', 'url': '${dir.path}/missing.png'},
               {'name': 'parrotdad', 'url': '', 'alias': 'partyparrot'},
             ],
           _ => null,
@@ -503,6 +526,8 @@ void main() {
     for (final e in ['partyparrot', 'shipit', 'parrotdad']) {
       expect(find.byKey(ValueKey('emoji-$e')), findsOneWidget);
     }
+    final ship = find.byKey(const ValueKey('emoji-shipit'));
+    expect(find.descendant(of: ship, matching: find.byType(Image)), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('emoji-search')).last, ':parrot');
     await tester.pump();
     expect(find.byKey(const ValueKey('emoji-partyparrot')), findsOneWidget);

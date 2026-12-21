@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -21,6 +22,104 @@ const _google = {'SID': 's', 'HSID': 'h', 'SSID': 'ss', 'OSID': 'o', 'APISID': '
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
+
+  Future<void> showFlow(WidgetTester t, GoogleSignInFlow flow) async {
+    ListPhone(const []).install();
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      SingleChildScrollView(child: flow),
+      AppState(),
+      size: const Size(760, 2400),
+    );
+    await settle(t);
+  }
+
+  testWidgets('a failed helper call lets the user try again and keeps exception details out of the form', (t) async {
+    var calls = 0;
+    await showFlow(
+      t,
+      GoogleSignInFlow(
+        synced: () async => (cookies: _google, at: 1),
+        onPair: (_) async {
+          if (++calls == 1) throw StateError('internal details');
+          return null;
+        },
+      ),
+    );
+    final start = find.text('Use the Google sign-in from your browser');
+    await t.tap(start);
+    await settle(t);
+    expect(find.textContaining("Couldn't start pairing"), findsOneWidget);
+    expect(find.textContaining('internal details'), findsNothing);
+    await t.tap(start);
+    await settle(t);
+    expect(calls, 2);
+    expect(find.textContaining("Couldn't start pairing"), findsNothing);
+  });
+
+  testWidgets('no browser uses the clipboard once and a refused copy stays on the current step', (t) async {
+    await showFlow(
+      t,
+      GoogleSignInFlow(onOpenPrivate: () async => false, onPair: (_) async => null, synced: () async => null),
+    );
+    var copies = 0;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData' && ++copies == 1) throw PlatformException(code: 'denied');
+      return null;
+    });
+    await t.tap(find.text('Copy the link'));
+    await settle(t);
+    expect(find.textContaining("Couldn't copy the link"), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    await t.tap(find.text('Open in a private window'));
+    await settle(t);
+    expect(copies, 2);
+    expect(find.textContaining('No browser could be opened'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+  });
+
+  testWidgets('closing the phone setup during a slow copy never updates a disposed page', (t) async {
+    await showFlow(t, GoogleSignInFlow(onPhone: true, onPair: (_) async => null, synced: () async => null));
+    final copy = Completer<void>();
+    var started = false;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        started = true;
+        await copy.future;
+      }
+      return null;
+    });
+    await t.tap(find.text('Copy the link'));
+    await t.pump();
+    expect(started, isTrue);
+    await t.pumpWidget(const SizedBox());
+    copy.complete();
+    await t.pump();
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('an invalid entry explains the problem without handing anything to the helper', (t) async {
+    var requests = 0;
+    await showFlow(
+      t,
+      GoogleSignInFlow(
+        synced: () async => null,
+        onPair: (_) async {
+          requests++;
+          return null;
+        },
+      ),
+    );
+    await t.enterText(find.byType(EditableText), 'not a request');
+    await t.pump();
+    await t.tap(find.text('Pair'));
+    await settle(t);
+    expect(find.textContaining("doesn't look like"), findsOneWidget);
+    expect(requests, 0);
+  });
 
   testWidgets('a synced sign-in pairs in one press, with exactly its cookies', (tester) async {
     ListPhone(const []).install();

@@ -37,7 +37,13 @@ VoiceSession? discordCallIn(String guild, String channel) {
 
 /// Joins Discord's voice [channel] of [guild] through [helper], and opens the call screen, as a voice space's press
 /// does (conversations.dart). What stops it is said in a toast.
-Future<void> joinDiscordVoice(BuildContext context, AccountHelper helper, String guild, DiscordVoiceChannel channel) async {
+Future<void> joinDiscordVoice(
+  BuildContext context,
+  AccountHelper helper,
+  String guild,
+  DiscordVoiceChannel channel, {
+  Future<void> Function(VoiceChannel channel, {required DiscordVoiceRoute via})? join,
+}) async {
   final me = helper.myServiceId ?? '';
   void show() {
     final shell = AppShell.maybeOf(context);
@@ -48,6 +54,9 @@ Future<void> joinDiscordVoice(BuildContext context, AccountHelper helper, String
   if (!channel.canConnect) return toast(context, 'You can\'t join this voice channel.'.t, tone: GlacierToastTone.danger);
   if (channel.fullFor(me)) return toast(context, 'This voice channel is full.'.t, tone: GlacierToastTone.danger);
   final c = discordCallChannel(guild: guild, channel: channel.id, name: channel.name);
+  // A second tap before the session is established must not subscribe a
+  // second route. Voice.join returns immediately for an in-flight join.
+  if (Voice.instance.joining?.room == c.room) return;
   final route = DiscordVoiceRoute(link: helper, channel: c, guild: guild, channelId: channel.id, myUserId: me, stage: channel.stage);
   route.onVideoError = (why) {
     if (context.mounted) toast(context, why, tone: GlacierToastTone.danger);
@@ -56,7 +65,7 @@ Future<void> joinDiscordVoice(BuildContext context, AccountHelper helper, String
     if (context.mounted) toast(context, why.isEmpty ? 'Discord ended the call.'.t : why);
   };
   try {
-    await Voice.instance.join(c, via: route);
+    await (join ?? Voice.instance.join)(c, via: route);
   } catch (e) {
     unawaited(route.close());
     if (context.mounted) toast(context, 'Couldn\'t join: $e', tone: GlacierToastTone.danger);

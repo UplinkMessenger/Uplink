@@ -319,6 +319,7 @@ class OpenSpace extends ChangeNotifier {
 
   /// Walks the way ([dx], [dy]) points (keys held: -1, 0 or 1 each way) until told otherwise; 0, 0 stops.
   void head(double dx, double dy) {
+    if (_disposed) return;
     final len = math.sqrt(dx * dx + dy * dy);
     _dx = len == 0 ? 0 : dx / len;
     _dy = len == 0 ? 0 : dy / len;
@@ -328,6 +329,7 @@ class OpenSpace extends ChangeNotifier {
 
   /// Walks to [to] and stops there (a press on the floor).
   void walkTo(Offset2 to) {
+    if (_disposed) return;
     _dx = _dy = 0;
     _target = Offset2(OpenWorld.clampX(to.x), OpenWorld.clampY(to.y));
     _walking();
@@ -468,6 +470,7 @@ class OpenSpace extends ChangeNotifier {
 
   /// Makes a group called [name] round where this device stands. Null where the name is empty or the space is full.
   SpaceGroup? addGroup(String name) {
+    if (_disposed) return null;
     final words = _clean(name);
     if (words.isEmpty || groups.length >= OpenWorld.mostGroups) return null;
     final id = NetCrypto.hex(NetCrypto.randomBytes(6));
@@ -498,6 +501,9 @@ class OpenSpace extends ChangeNotifier {
   }
 
   void _change(SpaceGroup g) {
+    // A menu or name editor may outlive its call. Never persist a change
+    // for a closed floor or notify listeners after disposal.
+    if (_disposed) return;
     _groups[g.id] = g;
     _keep();
     _settle();

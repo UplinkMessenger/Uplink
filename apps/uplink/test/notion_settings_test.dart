@@ -118,6 +118,38 @@ void main() {
     expect(find.text("Couldn't change the circle"), findsOneWidget);
   });
 
+  testWidgets('readers can see a missing integration but cannot open the token editor', (t) async {
+    await show(t, edit: false);
+    expect(find.textContaining('gives Library a Notion token.'), findsOneWidget);
+    expect(find.text('None'), findsOneWidget);
+    await tap(t, 'circle-notion-token');
+    expect(find.byType(NotionTokenScreen), findsNothing);
+    expect(calls, 0);
+  });
+
+  testWidgets('the keyboard validates and saves a Notion token once, using a stable page name', (t) async {
+    await show(t);
+    await tap(t, 'circle-notion-token');
+    expect(t.widget<NotionTokenScreen>(find.byType(NotionTokenScreen)).usagePage, 'settings/notion-token');
+    Future<void> submit(String input) async {
+      await t.enterText(find.byType(EditableText), input);
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await settle(t);
+    }
+
+    await submit('   ');
+    expect(calls, 0);
+    expect(find.byKey(const ValueKey('notion-token-problem')), findsNothing);
+    await submit('invalid');
+    expect(calls, 0);
+    expect(find.textContaining("doesn't look like"), findsOneWidget);
+    await submit('  $sample  ');
+    expect(calls, 1);
+    expect(NotionCircle.tokenOf(current()), sample);
+    expect(find.byType(NotionTokenScreen), findsNothing);
+    expect(find.text('Ends in 1234'), findsOneWidget);
+  });
+
   testWidgets('a reader has no controls for changing the integration', (t) async {
     await NotionCircle.keep(circle, sample);
     await show(t, edit: false);

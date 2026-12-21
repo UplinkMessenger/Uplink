@@ -54,6 +54,7 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
   StardustStanding? _standing;
   BigInt? _tokens;
   String? _problem;
+  String? _readProblem;
   String? _done;
 
   /// The last transaction sent from here (a claim or a deposit), for its page on the explorer.
@@ -70,7 +71,7 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
     super.initState();
     // What was said of the last thing done goes once another amount is typed.
     _amount.addListener(() => setState(() => _done = _problem = null));
-    unawaited(_readAll());
+    if (Me.instance.chain == null && wallet.own != null && WalletAsset.stardust != null) unawaited(_readAll());
   }
 
   @override
@@ -94,7 +95,8 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
     setState(() {
       _standing = s;
       _tokens = tokens;
-      _problem = problem;
+      // Refreshing balances must not erase the result of a transfer.
+      _readProblem = problem;
       _read = true;
     });
   }
@@ -111,6 +113,7 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
     setState(() {
       _busy = true;
       _problem = null;
+      _readProblem = null;
       _done = null;
     });
     try {
@@ -121,9 +124,14 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
     } on WalletError catch (e) {
       if (mounted) setState(() => _problem = e.message);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      // A withdrawal changes the available amount and can create a pending
+      // claim. Don't enable another transfer against the old standing.
+      try {
+        if (mounted && wallet.own != null) await _readAll();
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
     }
-    await _readAll();
   }
 
   Future<void> _link() => _run(() async {
@@ -272,7 +280,7 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
             key: const ValueKey('stardust-move-go'),
             icon: AppIcon(deposit ? Lucide.arrowUpToLine : Lucide.arrowDownToLine, size: 18),
             label: _busy ? 'Working…'.t : (deposit ? (n == null ? 'Deposit'.t : 'Deposit {n} Stardust'.tf({'n': '$n'})) : (n == null ? 'Withdraw'.t : 'Withdraw {n} Stardust'.tf({'n': '$n'}))),
-            hint: Text(_problem ?? _done ?? why ?? 'You see the network\'s fee and approve it before anything is sent.'.t, key: const ValueKey('stardust-move-hint')),
+            hint: Text(_problem ?? _done ?? _readProblem ?? why ?? 'You see the network\'s fee and approve it before anything is sent.'.t, key: const ValueKey('stardust-move-hint')),
             disabled: why != null || _busy,
             onPress: why == null && !_busy ? (deposit ? _deposit : _withdraw) : null,
           ),

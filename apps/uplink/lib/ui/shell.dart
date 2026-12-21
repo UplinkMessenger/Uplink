@@ -128,7 +128,10 @@ import 'workspace/workspace_screen.dart';
 /// ends where the strip begins, because a conversation's Send button and its newest messages are in the very corner
 /// a floating one would cover. A computer keeps the pill along its sidebar's foot, as Matt asked for there.
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, this.status, this.nothing, this.paneObservers = const []});
+  const AppShell({super.key, this.status, this.nothing, this.paneObservers = const [], this.inviteWords});
+
+  /// Resolver for short circle links. Defaults to the connected relay.
+  final InviteWords? inviteWords;
 
   /// Kept under the list's search field: on a computer, how the phone is connected.
   final Widget? status;
@@ -1698,7 +1701,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         final word = Circles.linkIn(text) == null ? (inviteWordIn(text) ?? (text.contains('/') ? null : tidyInviteWord(text))) : null;
         if (word != null) {
           try {
-            final got = await InviteWords().resolve(word);
+            final got = await (widget.inviteWords ?? InviteWords()).resolve(word);
             if (!mounted) return;
             if (got == null) return toast(context, 'No circle has the invite word "$word".', tone: GlacierToastTone.danger);
             link = got;
@@ -1905,11 +1908,18 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (!mounted) return;
     // Signal's, Telegram's and the rest archived, read on their networks too.
     final chats = [for (final n in Inbox.instance.ready) for (final c in n.archivedChats) if (c.unread > 0) (n, c)];
-    for (final (n, c) in chats) {
-      unawaited(n.markRead(c.id));
-    }
     if (unread.isEmpty && chats.isEmpty) return toast(context, 'Nothing is unread in the archive');
     var failed = 0;
+    // Start the network reads alongside the phone's. A failed chat must
+    // count against the result just like a failed SMS thread.
+    final networkReads = Future.wait(chats.map((entry) async {
+      final (network, chat) = entry;
+      try {
+        await network.markRead(chat.id);
+      } catch (_) {
+        failed++;
+      }
+    }));
     for (final c in unread) {
       try {
         await Sms.instance.markRead(c.id);
@@ -1917,6 +1927,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         failed++;
       }
     }
+    await networkReads;
     if (!mounted) return;
     // The lists read their conversations again, and the Archive ring counts what is still unread.
     closed.value++;

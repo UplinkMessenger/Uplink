@@ -85,6 +85,9 @@ class _GroupDrawerState extends State<GroupDrawer> {
   /// Makes [change] on the network, says [done] when it is made, and shows the group as it then is.
   Future<void> _change(GroupChange change, String done) async {
     if (_busy || change.isEmpty) return;
+    final before = _g;
+    final title = _title.text;
+    final about = _about.text;
     setState(() => _busy = true);
     try {
       final g = await widget.network.changeGroup(widget.chatId, change);
@@ -96,8 +99,10 @@ class _GroupDrawerState extends State<GroupDrawer> {
       }
       setState(() {
         _g = g;
-        _title.text = g.title;
-        _about.text = g.description;
+        // Refresh only fields that have no unsaved edits. A rename can
+        // finish while the user is already writing a new description.
+        if (_title.text == title && (change.title != null || title == before?.title)) _title.text = g.title;
+        if (_about.text == about && (change.description != null || about == before?.description)) _about.text = g.description;
       });
       toast(context, done);
     } catch (e) {
@@ -127,10 +132,11 @@ class _GroupDrawerState extends State<GroupDrawer> {
     final g = _g!;
     await showChoices(context, title: 'The group\'s picture', choices: [
       Choice('Choose a picture', Lucide.image, () async {
-        final picked = await Sms.instance.pickImages();
-        if (picked.isEmpty || !mounted) return;
         try {
+          final picked = await Sms.instance.pickImages();
+          if (picked.isEmpty || !mounted) return;
           final path = await Sms.instance.cacheCopy(picked.first);
+          if (!mounted) return;
           await _change(GroupChange(photo: path), 'Picture changed');
         } catch (e) {
           if (mounted) toast(context, 'Couldn\'t use that picture: ${_words(e)}', tone: GlacierToastTone.danger);

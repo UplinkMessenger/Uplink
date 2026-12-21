@@ -243,6 +243,8 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     final app = AppState.of(context);
     final thread = widget.thread;
     final people = widget.people;
+    // A username can be copied, but it isn't a telephone number.
+    bool copies(Person person) => Sms.remote || person.address.startsWith('@');
     final c = _conversation;
     final waiting = !_readConversation;
     final own = ChatBackground.own(app, thread);
@@ -345,11 +347,10 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                 if (ghost == null) PaneSection(title: _group ? '${people.length} people' : 'Person', children: [
                   for (final p in people)
                     SettingRow(
-                      icon: AppIcon(Sms.remote ? Lucide.copy : Lucide.phone, size: 18),
+                      icon: AppIcon(copies(p) ? Lucide.copy : Lucide.phone, size: 18),
                       label: p.label,
                       hint: p.name != null && p.name!.isNotEmpty ? Text(p.address) : null,
-                      // The phone calls; a computer copies the number.
-                      onPress: Sms.remote
+                      onPress: copies(p)
                           ? () async {
                               await Clipboard.setData(ClipboardData(text: p.address));
                               if (context.mounted) toast(context, p.address.startsWith('@') ? 'Copied' : 'Number copied');
@@ -506,6 +507,7 @@ class _GroupName extends StatefulWidget {
 
 class _GroupNameState extends State<_GroupName> {
   late final _text = TextEditingController(text: widget.name ?? '');
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -514,21 +516,28 @@ class _GroupNameState extends State<_GroupName> {
   }
 
   Future<void> _save() async {
+    // Done also blurs the editor. Submit a shared rename at most once.
+    if (_saving || !mounted) return;
     final typed = _text.text.trim();
     if (typed == (widget.name ?? '')) return;
+    setState(() => _saving = true);
     try {
       final own = widget.save;
       await (own != null ? own(typed) : Sms.instance.setThreadName(widget.thread, typed));
-      if (mounted) toast(context, typed.isEmpty ? 'Name removed' : 'Named $typed');
+      if (!mounted) return;
+      toast(context, typed.isEmpty ? 'Name removed' : 'Named $typed');
       widget.onSaved();
     } catch (_) {
       if (mounted) toast(context, 'Couldn\'t save the name', tone: GlacierToastTone.danger);
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   @override
   Widget build(BuildContext context) => GlacierInput(
         controller: _text,
+        disabled: _saving,
         placeholder: Conversation.peopleTitle(widget.people),
         ariaLabel: 'Group name',
         size: GlacierFieldSize.md,

@@ -182,16 +182,26 @@ class _PictureOverlayState extends State<PictureOverlay> {
   }
 
   Future<void> _copy() async {
-    final path = await _file();
-    final done = path != null && await FilePlatform.copyPicture(path, _name);
+    var done = false;
+    try {
+      final path = await _file();
+      done = path != null && await FilePlatform.copyPicture(path, _name);
+    } catch (_) {
+      // Writing the temporary picture can fail before the clipboard opens.
+    }
     if (mounted) toast(context, done ? 'Picture copied' : 'Couldn\'t copy the picture', tone: done ? GlacierToastTone.neutral : GlacierToastTone.danger);
   }
 
   Future<void> _save() async {
-    final path = await _file();
-    if (path == null) return;
-    final said = await FilePlatform.save(path, _name, 'image/${_name.split('.').last.toLowerCase() == 'jpg' ? 'jpeg' : _name.split('.').last.toLowerCase()}');
-    if (mounted && said != null) toast(context, said);
+    try {
+      final path = await _file();
+      if (path == null) return;
+      final ending = _name.split('.').last.toLowerCase();
+      final said = await FilePlatform.save(path, _name, 'image/${ending == 'jpg' ? 'jpeg' : ending}');
+      if (mounted && said != null) toast(context, said);
+    } catch (_) {
+      if (mounted) toast(context, 'Couldn\'t save the picture', tone: GlacierToastTone.danger);
+    }
   }
 
   @override

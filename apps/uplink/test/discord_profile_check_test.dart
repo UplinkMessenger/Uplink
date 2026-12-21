@@ -51,6 +51,109 @@ void main() {
     expect(Inbox.instance.ready, isEmpty);
   });
 
+  group('desktop profile check', () {
+    final attempts = <_Approval>[];
+    const channel = MethodChannel('ghost_messaging/sms');
+    setUp(() {
+      attempts.clear();
+      final standalone = Sms.standalone;
+      final owner = Net.instance.id;
+      Sms.standalone = true;
+      Net.instance.id = 'localowner';
+      addTearDown(() {
+        Sms.standalone = standalone;
+        Net.instance.id = owner;
+      });
+    });
+
+    Future<void> open(WidgetTester tester, {Future<Object?> Function(MethodCall)? store}) async {
+      final h = await SpaceHarness.load(tester);
+      if (store != null) tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, store);
+      await h.shoot(tester, GhostPage(
+        title: 'Connections',
+        back: false,
+        body: ListView(children: [
+          DiscordProfileCheck(attempt: () {
+            final attempt = _Approval();
+            attempts.add(attempt);
+            return attempt;
+          }),
+        ]),
+      ), 'profile-check', size: const Size(540, 670), dir: '../build/discord-pilot');
+    }
+
+    Future<void> start(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('discord-profile-verify')));
+      await tester.pump();
+      expect(find.text('Waiting for Discord…'), findsOneWidget);
+    }
+
+    testWidgets('expiry and failed verification explain how to retry, while cancellation clears the error', (tester) async {
+      await open(tester);
+      for (final (failure, message) in [
+        (DiscordSignInProblem.expired, 'Sign-in timed out. Start again to get a new link.'),
+        (DiscordSignInProblem.verification, 'Couldn’t verify your Discord profile. Check your connection and try again.'),
+        (DiscordSignInProblem.cancelled, null),
+      ]) {
+        await start(tester);
+        attempts.last.result.completeError(failure);
+        await tester.pumpAndSettle();
+        if (message != null) expect(find.text(message), findsOneWidget);
+        expect(find.text('Verify with Discord'), findsOneWidget);
+      }
+      expect(find.textContaining('Couldn’t verify'), findsNothing);
+      expect(find.textContaining('Sign-in timed out'), findsNothing);
+    });
+
+    testWidgets('storage failure leaves a session-only result and a failed removal can be retried', (tester) async {
+      final writes = <String>[];
+      await open(tester, store: (call) async {
+        if (call.method == 'secretKeep') {
+          expect(call.arguments['name'], 'discord_profile_check_localowner');
+          writes.add(call.arguments['value'] as String);
+          if (writes.length < 3) throw PlatformException(code: 'locked');
+        }
+        return null;
+      });
+      await start(tester);
+      attempts.last.result.complete('@sky');
+      await tester.pumpAndSettle();
+      expect(find.text('Verified for this session. Uplink couldn’t save the name.'), findsOneWidget);
+      expect(find.text('Last verified as @sky'), findsOneWidget);
+      await tester.tap(find.text('Forget verified name'));
+      await tester.pumpAndSettle();
+      expect(find.text('Couldn’t remove the saved name. Try again.'), findsOneWidget);
+      expect(find.text('Last verified as @sky'), findsOneWidget);
+      await tester.tap(find.text('Forget verified name'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('@sky'), findsNothing);
+      expect(writes, ['@sky', '', '']);
+    });
+
+    testWidgets('forgetting a verified name wins over a stale restore from the local store', (tester) async {
+      final read = Completer<String>();
+      await open(tester, store: (call) async => call.method == 'secretRead' ? read.future : null);
+      await start(tester);
+      attempts.last.result.complete('@sky');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Forget verified name'));
+      await tester.pumpAndSettle();
+      read.complete('@before');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('@before'), findsNothing);
+      expect(find.text('Verify with Discord'), findsOneWidget);
+    });
+
+    testWidgets('a late restore cannot show a different account’s verified name', (tester) async {
+      final read = Completer<String>();
+      await open(tester, store: (call) async => call.method == 'secretRead' ? read.future : null);
+      Net.instance.id = 'otherowner';
+      read.complete('@private');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('@private'), findsNothing);
+    });
+  });
+
   testWidgets('verify, cancel, retry and forget a local name without enabling an inbox', (tester) async {
     final h = await SpaceHarness.load(tester);
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

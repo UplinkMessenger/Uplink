@@ -771,7 +771,12 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
                             if (!current()) return;
                             if (reopen) {
                               final opened = await _askDiscordThread(context, n, parent, archived: e);
-                              if (mounted && opened != null && current()) setState(() => data = n.threadDirectory(team.id));
+                              if (mounted && opened != null && current()) {
+                                final updated = n.threadDirectory(team.id);
+                                setState(() {
+                                  data = updated;
+                                });
+                              }
                               return;
                             }
                             if (!forum && !archived && (!locked || n.discordThreadActions) && n.channelOf(chat)?.member == true) {

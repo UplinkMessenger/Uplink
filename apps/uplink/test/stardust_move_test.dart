@@ -47,6 +47,8 @@ class _Relay {
   int free = 5000;
   StardustVoucher Function(int n)? voucherFor;
   String? refuse;
+  bool pending = false;
+  String? withdrawalError;
 
   /// The bridge's signer as GET /stardust says it: the test's own.
   String signer = AccountCrypto.addressOf(AccountCrypto.publicOf(_signer));
@@ -59,12 +61,17 @@ class _Relay {
     asked.add((path: url.path, headers: headers, body: j));
     Map<String, Object?> a;
     var status = 200;
-    if (refuse != null) {
+    if (url.pathSegments.last == 'withdraw' && withdrawalError != null) {
+      status = 409;
+      a = {'ok': false, 'error': withdrawalError};
+    } else if (refuse != null) {
       status = 409;
       a = {'ok': false, 'error': refuse, 'message': 'x'};
     } else {
       a = switch (url.pathSegments.last) {
-        'list' => {'ok': true, 'wallet': wallet, 'free': free, 'vouchers': []},
+        'list' => {'ok': true, 'wallet': wallet, 'free': free, 'vouchers': [
+          if (pending) {..._voucher(n: 20).toJson(), 'n': 20, 'state': 'open'},
+        ]},
         'wallet' => {'ok': true, 'wallet': (wallet = (j['address'] as String).toLowerCase()), 'ready': 0},
         'withdraw' => {'ok': true, 'voucher': {...(voucherFor ?? (n) => _voucher(n: n))(j['n'] as int).toJson(), 'n': j['n'], 'state': 'open'}, 'n': free - (j['n'] as int)},
         'code' => {'ok': true, 'code': '0x${'cd' * 32}', 'until': 0, 'token': StardustChain.monadTestnet.token, 'chain': 10143},
@@ -197,12 +204,128 @@ void main() {
       wallets.clear();
     });
 
+    bool accountHere = true;
+    setUp(() => accountHere = true);
     Future<Wallet> built(WidgetTester tester, _Monad m) async {
-      final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, rpc: (c) => m.rpc, write: (_, _) async => true, words: () async => _words.split(' '));
+      final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, rpc: (c) => m.rpc, write: (_, _) async => true, words: () async => accountHere ? _words.split(' ') : null);
       wallets.add(w);
       await tester.runAsync(w.load);
       return w;
     }
+
+    Future<void> loadMove(WidgetTester t, _Monad chain, _Relay server, {bool deposit = false}) async {
+      final wallet = await built(t, chain);
+      final h = await SpaceHarness.load(t);
+      await h.shoot(
+        t,
+        StardustMoveScreen(deposit: deposit, wallet: wallet, api: _api(server)),
+        'move',
+        size: const Size(560, 1350),
+      );
+      await settle(t);
+      expect(find.text('5000'), findsOneWidget);
+    }
+
+    Future<void> waitForMove(WidgetTester t) async {
+      for (var i = 0; i < 60; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await settle(t);
+        if (find.text('Approve').evaluate().isNotEmpty || find.text('Working…').evaluate().isEmpty) return;
+      }
+      fail('The wallet request never reached confirmation or a final state');
+    }
+
+    Future<void> move(WidgetTester t) async {
+      await t.enterText(find.byKey(const ValueKey('stardust-move-amount')), '20');
+      await settle(t);
+      await t.tap(find.byKey(const ValueKey('stardust-move-go')));
+      await waitForMove(t);
+    }
+
+    for (final action in ['withdraw', 'deposit', 'claim']) {
+      testWidgets('a $action reaches the fake chain exactly once after explicit approval', (t) async {
+        final chain = _Monad();
+        final server = _Relay()
+          ..wallet = _address.toLowerCase()
+          ..pending = action == 'claim';
+        await loadMove(t, chain, server, deposit: action == 'deposit');
+        if (action == 'claim') {
+          await t.tap(find.text('Claim 20 Stardust'));
+          await waitForMove(t);
+        } else {
+          await move(t);
+        }
+        expect(chain.sent, isEmpty);
+        expect(find.byKey(const ValueKey('own-send-fee')), findsOneWidget);
+        expect(server.asked.where((r) => r.path.endsWith('/withdraw')), hasLength(action == 'withdraw' ? 1 : 0));
+        await t.tap(find.text('Approve'));
+        await settle(t);
+        await waitForMove(t);
+        expect(chain.sent, hasLength(1));
+        expect(find.byKey(const ValueKey('stardust-link-tx')), findsOneWidget);
+        expect(find.textContaining(action == 'deposit' ? 'Sent. Your Stardust' : 'Claimed.'), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(minutes: 1));
+      });
+    }
+
+    testWidgets('a refused withdrawal still shows the reason after the balance refresh', (t) async {
+      final chain = _Monad();
+      final server = _Relay()
+        ..wallet = _address.toLowerCase()
+        ..withdrawalError = 'wallet_new';
+      await loadMove(t, chain, server);
+      await move(t);
+      expect(find.textContaining('a week after'), findsOneWidget);
+      expect(chain.sent, isEmpty);
+      expect(find.text('Approve'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(minutes: 1));
+    });
+
+    testWidgets('dismissing the deposit sheet keeps the amount and explains that nothing was sent', (t) async {
+      final chain = _Monad();
+      await loadMove(t, chain, _Relay(), deposit: true);
+      await move(t);
+      await t.tapAt(const Offset(1, 1));
+      await settle(t);
+      await waitForMove(t);
+      expect(chain.sent, isEmpty);
+      expect(find.text('Deposit 20 Stardust'), findsOneWidget);
+      expect(find.textContaining('Nothing was sent'), findsOneWidget);
+      expect(find.byKey(const ValueKey('stardust-link-tx')), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(minutes: 1));
+    });
+
+    testWidgets('the warning for a different linked wallet precedes any withdrawal', (t) async {
+      final chain = _Monad();
+      final server = _Relay()..wallet = 'other-wallet';
+      await loadMove(t, chain, server);
+      expect(find.textContaining('Another wallet is linked'), findsOneWidget);
+      expect(chain.sent, isEmpty);
+      expect(server.asked.where((r) => r.path.endsWith('/withdraw')), isEmpty);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(minutes: 1));
+    });
+
+    testWidgets('a pending deposit cannot complete after the account is closed', (t) async {
+      final chain = _Monad();
+      await loadMove(t, chain, _Relay(), deposit: true);
+      await move(t);
+      expect(find.text('Approve'), findsOneWidget);
+      accountHere = false;
+      await t.runAsync(wallets.single.refreshOwn);
+      expect(wallets.single.own, isNull);
+      await t.tap(find.text('Approve'));
+      await settle(t);
+      await waitForMove(t);
+      expect(chain.sent, isEmpty);
+      expect(find.byKey(const ValueKey('stardust-move-go')), findsNothing);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(minutes: 1));
+    });
 
     testWidgets('withdrawing: link first, then the amount, and the claim approved on the sheet', (tester) async {
       final m = _Monad();

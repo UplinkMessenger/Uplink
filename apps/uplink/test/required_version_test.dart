@@ -3,7 +3,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
 import 'package:ghost_messaging/net/required_version.dart';
+import 'package:ghost_messaging/desktop/ui/windows_caption.dart';
+import 'package:ghost_messaging/site.dart';
+import 'package:ghost_messaging/sms.dart' show UpdateState;
 import 'package:ghost_messaging/ui/required_version_gate.dart';
+import 'package:ghost_messaging/ui/update_banner.dart' show UpdateNotice;
+import 'package:ghost_messaging/ui/window_chrome.dart';
 
 import 'support/space_call_harness.dart';
 
@@ -76,6 +81,112 @@ void main() {
 
     const installed = InstalledMac(version: '0.13.35', build: 400, dir: '/tmp/none');
     Widget app() => const Center(child: Text('The app', key: ValueKey('the-app')));
+
+    testWidgets('the phone asks once, tracks progress and can recover or relaunch without exposing the app', (t) async {
+      final h = await load(t);
+      final calls = <MethodCall>[];
+      final notice = UpdateNotice.instance;
+      addTearDown(() => notice.debugSet(const UpdateState()));
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (
+        call,
+      ) async {
+        if (call.method == 'update') return {'phase': 'idle'};
+        calls.add(call);
+        if (call.method == 'openLink') return true;
+        return null;
+      });
+      final floor = RequiredVersion(installed: '0.13.35')..heard('0.13.36', offers: '0.13.36');
+      await h.shoot(
+        t,
+        RequiredVersionGate(floor: floor, child: app()),
+        'required-phone',
+        size: SpaceHarness.phone,
+      );
+      final checks = calls.where((call) => call.method == 'updateCheck');
+      expect(checks.single.arguments, {'install': true});
+      expect(find.byKey(const ValueKey('the-app')).hitTestable(), findsNothing);
+      await t.tap(find.text('Update now'));
+      await t.pump();
+      expect(checks, hasLength(2));
+      notice.debugSet(const UpdateState(phase: 'checking'));
+      await t.pump();
+      expect(find.text('Update now'), findsNothing);
+      notice.debugSet(const UpdateState(phase: 'downloading', progress: .4));
+      await t.pump();
+      expect(find.text('Downloading the update'), findsOneWidget);
+      expect(find.byWidgetPredicate((w) => w is FractionallySizedBox && w.widthFactor == .4), findsOneWidget);
+      notice.debugSet(const UpdateState(phase: 'failed'));
+      await t.pump();
+      await t.tap(find.text('Download'));
+      await t.pump();
+      expect(calls.singleWhere((c) => c.method == 'openLink').arguments, {'url': siteUrl});
+      await t.tap(find.text('Try again'));
+      await t.pump();
+      expect(checks, hasLength(3));
+      notice.debugSet(const UpdateState(phase: 'ready'));
+      await t.pump();
+      await t.tap(find.text('Relaunch now'));
+      await t.pump();
+      expect(calls.where((c) => c.method == 'updateInstall'), hasLength(1));
+      notice.debugSet(const UpdateState(phase: 'installing'));
+      await t.pump();
+      expect(find.text('Relaunch now'), findsNothing);
+      expect(find.byKey(const ValueKey('the-app')).hitTestable(), findsNothing);
+      expect(checks, hasLength(3));
+    });
+
+    testWidgets('the Windows update cover keeps its caption controls', (t) async {
+      final h = await load(t);
+      final strip = MacChrome.stripEnabled, buttons = MacChrome.windowsButtons;
+      addTearDown(() {
+        MacChrome.stripEnabled = strip;
+        MacChrome.windowsButtons = buttons;
+      });
+      MacChrome.stripEnabled = MacChrome.windowsButtons = true;
+      final floor = RequiredVersion(installed: '0.13.35')..heard('0.13.36', offers: '0.13.36');
+      final desk = MacUpdates.standing(installed: installed, phase: MacUpdatePhase.idle);
+      await h.shoot(
+        t,
+        RequiredVersionGate(floor: floor, desk: desk, dragStrip: true, child: app()),
+        'required-windows',
+        size: SpaceHarness.computer,
+      );
+      expect(find.byType(WindowsCaptionButtons), findsOneWidget);
+      expect(find.byType(WindowsTopEdge), findsOneWidget);
+      await t.tap(find.text('Update now'));
+      await t.pump();
+      expect(find.byKey(const ValueKey('the-app')).hitTestable(), findsNothing);
+    });
+
+    testWidgets('a failed installation request keeps a fallback download link visible', (t) async {
+      final h = await load(t);
+      final notice = UpdateNotice.instance;
+      addTearDown(() => notice.debugSet(const UpdateState()));
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (
+        call,
+      ) async {
+        if (call.method == 'update') return {'phase': 'ready'};
+        if (call.method == 'updateInstall') throw PlatformException(code: 'unavailable');
+        if (call.method == 'openLink') return false;
+        return null;
+      });
+      final floor = RequiredVersion(installed: '0.13.35');
+      await h.shoot(
+        t,
+        RequiredVersionGate(floor: floor, child: app()),
+        'required-unavailable',
+        size: SpaceHarness.phone,
+      );
+      floor.heard('0.13.36', offers: '0.13.36');
+      await t.pump();
+      await t.tap(find.text('Relaunch now'));
+      await t.pump();
+      expect(find.text('Try again'), findsOneWidget);
+      await t.tap(find.text('Download'));
+      await t.pump();
+      expect(find.textContaining(siteUrl), findsOneWidget);
+      expect(find.byKey(const ValueKey('the-app')).hitTestable(), findsNothing);
+    });
 
     testWidgets('let on: the app alone', (tester) async {
       final h = await load(tester);

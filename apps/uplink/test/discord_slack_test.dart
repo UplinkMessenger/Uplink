@@ -196,7 +196,8 @@ void main() {
     await tester.enterText(input, 'Project');
     await ui.settle(tester);
     expect(w.ops, isNot(contains('start_message_thread')));
-    await tester.tap(submit);
+    await tester.showKeyboard(input);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await ui.settle(tester);
     expect(find.text('Permission denied'), findsOneWidget);
     expect(tester.widget<EditableText>(input).controller.text, 'Project');
@@ -254,6 +255,124 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     n.dispose();
     await ui.settle(tester);
+  });
+
+  testWidgets('Discord directory opens forums outside the app and browses only their public archives', (tester) async {
+    final (n, w) = await start(discordService, threadActions: true);
+    addTearDown(n.dispose);
+    final links = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method != 'openLink') return null;
+      links.add(call.arguments['url'] as String);
+      return true;
+    });
+    w.event(textChannel);
+    await tester.pump();
+    w.answer = (r) => switch (r['op']) {
+      'thread_directory' => [
+        {'kind': 'forum', 'id': '100', 'name': 'Forum', 'can_browse_threads': true},
+        {'kind': 'thread', 'id': '125', 'name': 'Restricted', 'archived': true},
+      ],
+      'archived_threads' => {'threads': [archived]},
+      _ => null,
+    };
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), DiscordThreadDirectory(network: n, team: n.workspaceOf(parent)!), app);
+    await ui.settle(tester);
+    await tester.tap(find.text('Forum · Forum in Discord'));
+    await tester.tap(find.text('Restricted · Archived'));
+    await ui.settle(tester);
+    expect(links, ['https://discord.com/channels/10/100']);
+    expect(w.ops, isNot(contains('reopen_thread')));
+    await tester.tap(find.text('Archived posts in Forum'));
+    await ui.settle(tester);
+    final request = w.asked.singleWhere((r) => r['op'] == 'archived_threads');
+    expect((request['to'], request['private']), (parent, false));
+    expect(find.text('Joined private'), findsNothing);
+    expect(find.text('Project'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await ui.settle(tester);
+  });
+
+  testWidgets('confirmed directory reopen refreshes the listing and opens a member thread locally', (tester) async {
+    final (n, w) = await start(discordService, threadActions: true);
+    addTearDown(n.dispose);
+    Inbox.instance = Inbox.of([n]);
+    w.event(textChannel);
+    await tester.pump();
+    w.answer = (r) => switch (r['op']) {
+      'thread_directory' => [if (w.ops.contains('reopen_thread')) {...archived, 'archived': false} else archived],
+      'reopen_thread' => childChat,
+      'history' => {'messages': []},
+      _ => null,
+    };
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), DiscordThreadDirectory(network: n, team: n.workspaceOf(parent)!), app);
+    await ui.settle(tester);
+    await tester.tap(find.text('Project · Reopen'));
+    await ui.settle(tester);
+    expect(w.ops, isNot(contains('reopen_thread')));
+    await tester.tap(find.byKey(const ValueKey('discord-thread-submit')));
+    await ui.settle(tester);
+    final opened = find.byType(InboxChatScreen);
+    expect(tester.widget<InboxChatScreen>(opened).chatId, thread);
+    expect(w.ops.where((o) => o == 'thread_directory'), hasLength(2));
+    Navigator.of(tester.element(opened)).pop();
+    await ui.settle(tester);
+    await tester.tap(find.text('Project · Thread'));
+    await ui.settle(tester);
+    expect(tester.widget<InboxChatScreen>(opened).chatId, thread);
+    expect(w.ops.where((o) => o == 'reopen_thread'), hasLength(1));
+    expect(w.ops, isNot(contains('send')));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await ui.settle(tester);
+  });
+
+  testWidgets('Discord activity attributes replies to a starter only while its thread is public', (tester) async {
+    final (n, w) = await start(discordService);
+    w.event(textChannel);
+    w.event({'ev': 'chat', ...childChat});
+    w.event({...msg(parent, '201', 'Original'), 'mine': true, 'group': true});
+    w.event({...msg(thread, '301', 'Follow-up'), 'group': true});
+    await tester.pump();
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspaceActivity(network: n, team: n.workspaceOf(parent)!), app);
+    await ui.settle(tester);
+    await tester.tap(find.text('Replies to me'));
+    await ui.settle(tester);
+    expect(find.text('Follow-up'), findsOneWidget);
+    w.event({'ev': 'chat', ...childChat, 'kind': 'private'});
+    await ui.settle(tester);
+    expect(n.threadOrigin(thread), isNull);
+    expect(find.text('Follow-up'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    n.dispose();
+    await ui.settle(tester);
+  });
+
+  testWidgets('a failed public archive can be retried and distinguished from an empty listing', (tester) async {
+    final (n, w) = await start(discordService, threadActions: true);
+    addTearDown(n.dispose);
+    w.event(textChannel);
+    await tester.pump();
+    var available = false;
+    w.answer = (r) => switch (r['op']) {
+      'archived_threads' => available ? {'threads': []} : throw StateError('Archive temporarily offline'),
+      _ => null,
+    };
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), DiscordArchivePage(
+      network: n,
+      parent: parent,
+      title: 'Work',
+      includePrivate: false,
+    ), app);
+    await ui.settle(tester);
+    expect(find.text('Archive temporarily offline'), findsOneWidget);
+    expect(find.text('No archived threads here.'), findsNothing);
+    available = true;
+    await tester.tap(find.text('Retry'));
+    await ui.settle(tester);
+    expect(find.text('Archive temporarily offline'), findsNothing);
+    expect(find.text('No archived threads here.'), findsOneWidget);
+    expect(w.ops.where((op) => op == 'archived_threads'), hasLength(2));
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('Discord archives are paged and a reopen requires confirmation without sending text', (tester) async {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
@@ -7,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
+import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
@@ -15,7 +17,37 @@ import 'package:ghost_messaging/ui/nav_bar.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 
+import 'inbox_screens_test.dart' show FakeNetwork;
 import 'support/list_harness.dart';
+
+class _IncompleteArchive implements SmsCalls, PhoneSide {
+  _IncompleteArchive(this.local);
+  final SmsCalls local;
+  bool offline = true;
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
+    if (offline && method == 'conversationsPage' && arguments['archived'] == true) throw StateError('Archive offline');
+    if (!offline && method == 'markRead' && arguments['thread'] == 3) throw StateError('Unavailable');
+    return local.invokeMethod<T>(method, arguments);
+  }
+}
+
+class _NetworkArchive extends FakeNetwork {
+  _NetworkArchive() : super('signal', 'Signal', [], {});
+  final pending = Completer<void>();
+  @override
+  List<InboxChat> get archivedChats => [
+    for (final id in ['one', 'two', 'three'])
+      InboxChat(network: 'signal', id: id, title: id, date: DateTime(2026, 12, 21), unread: id == 'three' ? 0 : 1),
+  ];
+
+  @override
+  Future<void> markRead(String chatId) async {
+    read.add(chatId);
+    await pending.future;
+    if (chatId == 'two') throw StateError('Failed');
+  }
+}
 
 /// The rail has no Archive ring: beside it the way to
 /// the archive is the Archived row at the foot of Messages, with how many are archived and, red as the ring's number
@@ -334,6 +366,41 @@ void main() {
   });
 
   // The Archive ring's own menu went with it from the rail: the row has it, by a long press and by the other button.
+  testWidgets('archive read reports device and per-thread errors without claiming every conversation was read', (tester) async {
+    await frame(tester);
+    final bridge = _IncompleteArchive(Sms.calls);
+    Sms.calls = bridge;
+    addTearDown(() => Sms.calls = bridge.local);
+    final shell = AppShellState.live!;
+    await shell.markArchiveRead();
+    await settle(tester);
+    expect(find.textContaining("Couldn't read the archive"), findsOneWidget);
+    expect(phone.asked.where((what) => what.startsWith('markRead ')), isEmpty);
+    bridge.offline = false;
+    await shell.markArchiveRead();
+    await settle(tester);
+    expect(find.textContaining('1 could not be'), findsOneWidget);
+    expect(shell.archivedUnread.value, 1);
+  });
+
+  testWidgets('archive read waits for every network, counts only successes and skips already read chats', (tester) async {
+    final network = _NetworkArchive();
+    Inbox.instance = Inbox.of([network]);
+    addTearDown(() => Inbox.instance = null);
+    await frame(tester);
+    await tester.longPress(_key('archived-row'));
+    await settle(tester);
+    await tester.tap(find.text('Mark all as read'));
+    await settle(tester);
+    expect(network.read, contains('one'));
+    expect(find.textContaining('marked as read'), findsNothing, reason: 'a network has not yet reported its result');
+    network.pending.complete();
+    await settle(tester);
+    expect(network.read, unorderedEquals(['one', 'two']));
+    expect(phone.asked, contains('markRead 3'));
+    expect(find.textContaining('2 marked as read; 1 could not be'), findsOneWidget);
+  });
+
   testWidgets('the row\'s menu marks everything in the archive read', (tester) async {
     await frame(tester);
     await tester.longPress(_key('archived-row'));

@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/file_platform.dart';
+import 'package:ghost_messaging/files/media_inside.dart' show NotPlayable;
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
@@ -88,6 +89,30 @@ class _TileStore extends _PictureStore {
   }
 }
 
+class _PreviewStream extends Fake implements FileStream {
+  final start = Completer<String>();
+  @override
+  final ValueNotifier<String?> changes = ValueNotifier<String?>(null);
+  @override
+  String? get failure => changes.value;
+  int closes = 0;
+  @override
+  Future<String> open() => start.future;
+  @override
+  void close() => closes++;
+}
+
+class _AudioStore extends _PictureStore {
+  final audio = _PreviewStream();
+  final _updates = ChangeNotifier();
+  @override
+  void addListener(VoidCallback listener) => _updates.addListener(listener);
+  @override
+  void removeListener(VoidCallback listener) => _updates.removeListener(listener);
+  @override
+  FileStream stream(VoiceChannel c, SpaceFile f) => audio;
+}
+
 void main() {
   group('the Files space screen', () {
     const space = VoiceChannel(seed: '9191919191919191919191919191919191919191919191919191919191919191', name: 'Drop box', kind: SpaceKind.files);
@@ -140,6 +165,84 @@ void main() {
       );
       await settle(tester);
     }
+
+    testWidgets('a nested folder moves to the top and deleting the folder can keep the files inside it', (t) async {
+      final owned = file(8, 'agenda.txt', 42, 9, by: me.id, folder: 'Projects/Summer');
+      await withFolders(t, owned);
+      for (final path in ['Projects', 'Projects/Summer']) {
+        await t.tap(find.byKey(ValueKey('folder-$path')));
+        await settle(t);
+      }
+      expect(rows(), ['agenda.txt']);
+      await t.tap(find.bySemanticsLabel('Folder options'));
+      await settle(t);
+      await choose(t, 'Move to folder');
+      await choose(t, 'The top of the space');
+      expect(store.of(space).files[owned.id]!.folder, 'Summer');
+      expect(find.byKey(const ValueKey('crumb-Summer')), findsOneWidget);
+      await t.tap(find.bySemanticsLabel('Folder options'));
+      await settle(t);
+      await choose(t, 'Delete');
+      await choose(t, "Delete the folder, keep what's in it");
+      expect(store.of(space).files[owned.id]!.folder, isNull);
+      expect(rows(), ['agenda.txt']);
+      expect(find.byKey(const ValueKey('crumb-Summer')), findsNothing);
+    });
+
+    testWidgets('a stale destination menu does not undo a newer move', (t) async {
+      final owned = file(8, 'agenda.txt', 42, 9, by: me.id);
+      await withFolders(t, owned);
+      expect(await store.newFolder(space, 'Projects'), isTrue);
+      expect(await store.newFolder(space, 'Archive'), isTrue);
+      await settle(t);
+      await t.longPress(find.text('agenda.txt').first);
+      await settle(t);
+      await choose(t, 'Move to folder');
+      expect(await store.move(space, owned, 'Archive'), isTrue);
+      await settle(t);
+      await choose(t, 'Projects');
+      expect(store.of(space).files[owned.id]!.folder, 'Archive');
+      expect(find.textContaining("Couldn't move that file"), findsOneWidget);
+    });
+
+    testWidgets('sharing a file and viewing shared links while offline both explain the missing connection', (t) async {
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        FilesSpaceScreen(channel: space, store: store),
+        AppState(),
+        size: const Size(700, 1120),
+      );
+      await t.longPress(find.text('notes.md').first);
+      await settle(t);
+      await choose(t, 'Share as a link');
+      expect(find.byKey(const ValueKey('deal-share')), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('deal-make')));
+      await settle(t);
+      expect(find.textContaining('Not connected to the relay yet'), findsOneWidget);
+      expect(find.byKey(const ValueKey('deal-url')), findsNothing);
+      await t.binding.handlePopRoute();
+      await t.pump(const Duration(seconds: 7));
+      await settle(t);
+      await t.tap(find.byKey(const ValueKey('files-deal-links')));
+      await settle(t);
+      expect(find.byKey(const ValueKey('deal-links')), findsOneWidget);
+      expect(find.textContaining('Not connected to the relay yet'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('an empty folder cannot issue a link with no files', (t) async {
+      store.put(space, [], folders: {'Empty project'});
+      await pumpScreen(t, await loadSheet(t), FilesSpaceScreen(channel: space, store: store), AppState());
+      await t.longPress(find.byKey(const ValueKey('folder-Empty project')));
+      await settle(t);
+      await choose(t, 'Share as a link');
+      expect(find.textContaining('There are no files here'), findsOneWidget);
+      expect(find.byKey(const ValueKey('deal-share')), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 5));
+    });
 
     testWidgets('new folders open, follow their renamed path and return to the parent on deletion', (tester) async {
       await withFolders(tester, file(8, 'agenda.txt', 42, 9, by: me.id));
@@ -299,6 +402,63 @@ void main() {
       await tester.pump();
       expect(find.text(label), findsNothing);
     });
+
+    for (final outcome in ['play', 'timeout', 'stream error', 'playlist', 'close']) {
+      testWidgets('an uncached audio attachment releases the stream once after $outcome', (t) async {
+        final files = _AudioStore();
+        final engine = FakeVideoEngine(fails: outcome == 'playlist', why: NotPlayable.leads);
+        final original = VideoEngine.make;
+        VideoEngine.make = () => engine;
+        addTearDown(() => VideoEngine.make = original);
+        final preview = FilePreviewScreen(channel: space, file: file(4, 'notes.mp3', 800, 1), store: files, chat: true);
+        expect(preview.usagePage, 'files/preview');
+        await pumpScreen(t, await loadSheet(t), preview, AppState());
+        expect(engine.opened, isNull);
+        final stream = files.audio;
+        switch (outcome) {
+          case 'close':
+            await t.pumpWidget(const SizedBox());
+            stream.start.complete('sample');
+            await t.pump();
+            expect(engine.opened, isNull);
+          case 'timeout':
+            await t.pump(const Duration(minutes: 1));
+            await t.pump();
+            expect(find.textContaining("can't be played here"), findsOneWidget);
+            stream.start.complete('too late');
+            await t.pump();
+            expect(engine.opened, isNull);
+          case 'stream error':
+            stream.changes.value = 'Connection interrupted';
+            stream.start.completeError(StateError('offline'));
+            await t.pump();
+            expect(find.text('Connection interrupted'), findsOneWidget);
+          case 'playlist':
+            stream.start.complete('playlist');
+            await t.pump();
+            expect(find.textContaining('leads to other files'), findsOneWidget);
+          case 'play':
+            stream.start.complete('sample');
+            await t.pump();
+            expect(engine.opened, 'sample');
+            final bar = find.byType(GlacierProgressBar);
+            final rect = t.getRect(bar);
+            await t.tapAt(rect.center);
+            await t.pump();
+            expect(engine.value.position.inSeconds, closeTo(80, 1));
+            await t.dragFrom(rect.center, Offset(rect.width * .35, 0));
+            await t.pump();
+            expect(engine.value.position, greaterThan(const Duration(seconds: 80)));
+        }
+        await t.pumpWidget(const SizedBox());
+        await t.pump();
+        expect(stream.closes, 1);
+        expect(files.requests, isEmpty);
+        stream.changes.value = 'late status';
+        await t.pump();
+        expect(t.takeException(), isNull);
+      });
+    }
 
     testWidgets('cached audio preview shows duration and plays and pauses through the engine', (tester) async {
       final clip = file(4, 'preview.mp3', 2048, 40);
@@ -635,9 +795,11 @@ void main() {
         at: DateTime.now().subtract(const Duration(days: 2)),
       );
       store.put(space, [file(7, 'sample.txt', 10, 1)], info: FilesInfo(used: 2048, quota: 16384, parts: [partial]));
+      final sheet = await loadSheet(tester);
+      final bevel = TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]);
       await pumpScreen(
         tester,
-        await loadSheet(tester),
+        bevel,
         FilesSpaceScreen(channel: space, store: store),
         AppState()
           ..set('look', 'dialup')

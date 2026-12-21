@@ -13,6 +13,7 @@ import 'package:ghost_messaging/ui/chat_settings.dart';
 import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/discord_archive_view.dart';
 import 'package:ghost_messaging/ui/skeleton.dart';
+import 'package:glacier/glacier.dart' show GlacierTheme, TokenSheet;
 
 import 'support/list_harness.dart';
 
@@ -36,6 +37,62 @@ void main() {
   setUpAll(() async {
     final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(b.buffer)));
     await loader.load();
+  });
+
+  testWidgets('a loading placeholder preserves its render box when size, colour and animation group change', (t) async {
+    final sheet = await loadSheet(t);
+    final tinted = TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-skeleton: #00ffff; }').rules]);
+    final shape = GlobalKey();
+    final phase = ValueNotifier(0);
+    addTearDown(phase.dispose);
+    await pumpScreen(
+      t,
+      sheet,
+      ValueListenableBuilder(
+        valueListenable: phase,
+        builder: (_, step, _) => GlacierTheme(
+          sheet: step == 0 ? sheet : tinted,
+          attrs: {'theme': step == 0 ? 'light' : 'dark'},
+          child: Row(
+            children: [
+              for (var index = 0; index < 2; index++)
+                Expanded(
+                  child: Skeleton(
+                    label: 'Group $index',
+                    child: Center(
+                      child: index == step
+                          ? Bone(key: shape, width: step == 0 ? 36 : 92, height: step == 0 ? 12 : 24, circle: step == 0)
+                          : const SizedBox(),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      AppState(),
+    );
+    final bone = find.byKey(shape);
+    final box = t.renderObject<RenderBox>(bone);
+    expect(box.size, const Size(36, 12));
+    expect(box.getDryLayout(const BoxConstraints(maxWidth: 25)), const Size(25, 12));
+    expect(box.getMinIntrinsicWidth(100), 36);
+    expect(box.getMaxIntrinsicWidth(100), 36);
+    expect(box.getMinIntrinsicHeight(100), 12);
+    expect(box.getMaxIntrinsicHeight(100), 12);
+    final firstClock = Skeleton.clockOf(t.element(bone));
+    expect(firstClock, isNotNull);
+    phase.value = 1;
+    await t.pump();
+    expect(t.renderObject<RenderBox>(bone), same(box));
+    expect(Skeleton.clockOf(t.element(bone)), isNot(same(firstClock)));
+    expect(box.size, const Size(92, 24));
+    expect(box.getMaxIntrinsicWidth(100), 92);
+    expect(box.getMaxIntrinsicHeight(100), 24);
+    await t.pump(Skeleton.every ~/ 2);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    expect(t.binding.transientCallbackCount, 0);
   });
 
   testWidgets('a component with reserved space and no leaves still paints a skeleton', (tester) async {

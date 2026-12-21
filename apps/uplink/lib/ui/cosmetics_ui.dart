@@ -196,6 +196,51 @@ class CosmeticBanner extends StatelessWidget {
   }
 }
 
+/// Owns the first decoded frame of one cosmetic. A different asset must
+/// immediately remove the previous artwork, even if the new load fails.
+class _CosmeticImage {
+  String? _asset;
+  int _generation = 0;
+  ui.Image? image;
+
+  void use(String? asset, VoidCallback repaint) {
+    if (asset == _asset) return;
+    clear();
+    if (asset == null) return;
+    _asset = asset;
+    unawaited(_load(asset, _generation, repaint));
+  }
+
+  Future<void> _load(String asset, int generation, VoidCallback repaint) async {
+    final ui.Image decoded;
+    try {
+      final data = await rootBundle.load(asset);
+      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      try {
+        decoded = (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
+    } catch (_) {
+      // Art is optional. Leave the default appearance in place.
+      return;
+    }
+    if (generation != _generation) {
+      decoded.dispose();
+      return;
+    }
+    image = decoded;
+    repaint();
+  }
+
+  void clear() {
+    _generation++;
+    _asset = null;
+    image?.dispose();
+    image = null;
+  }
+}
+
 /// [text] in [style] with the name effect [id]: the art's texture inside the letters, or the app's own gradient,
 /// shimmer, glow or turning rainbow. With no effect, the text as it is.
 class NameEffectText extends StatefulWidget {
@@ -211,8 +256,7 @@ class NameEffectText extends StatefulWidget {
 
 class _NameEffectTextState extends State<NameEffectText> with SingleTickerProviderStateMixin {
   late final AnimationController _move = AnimationController(vsync: this, duration: const Duration(seconds: 4));
-  ui.Image? _texture;
-  String _textureFor = '';
+  final _texture = _CosmeticImage();
 
   Cosmetic? get _piece => CosmeticCatalog.find(CosmeticKind.name, widget.id);
 
@@ -238,25 +282,12 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
     } else {
       _move.stop();
     }
-    if (p != null && p.style == NameStyle.texture && _textureFor != p.id) unawaited(_load(p));
-  }
-
-  /// The texture's art, where the build has it: decoded once.
-  Future<void> _load(Cosmetic p) async {
-    _textureFor = p.id;
-    try {
-      final data = await rootBundle.load(p.asset);
-      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
-      final frame = await codec.getNextFrame();
-      if (!mounted || _textureFor != p.id) return;
-      setState(() => _texture = frame.image);
-    } catch (_) {
-      // Not in this build yet: its colours stand in.
-    }
+    _texture.use(p != null && p.style == NameStyle.texture ? p.asset : null, () => setState(() {}));
   }
 
   @override
   void dispose() {
+    _texture.clear();
     _move.dispose();
     super.dispose();
   }
@@ -287,7 +318,7 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
         blendMode: BlendMode.srcIn,
         shaderCallback: (rect) {
           final v = _move.value;
-          final tex = _texture;
+          final tex = _texture.image;
           if (p.style == NameStyle.texture && tex != null) {
             // The texture slides slowly along the name, scaled to its height.
             final scale = rect.height / tex.height;
@@ -330,13 +361,37 @@ class _ProfileEffectLayerState extends State<ProfileEffectLayer> with SingleTick
   late final AnimationController _drift = AnimationController(vsync: this, duration: const Duration(seconds: 12));
 
   @override
+  void initState() {
+    super.initState();
+    CosmeticArt.instance.addListener(_syncDrift);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    MediaQuery.disableAnimationsOf(context) ? _drift.stop() : _drift.repeat();
+    _syncDrift();
+  }
+
+  @override
+  void didUpdateWidget(ProfileEffectLayer old) {
+    super.didUpdateWidget(old);
+    if (old.id != widget.id) _syncDrift();
+  }
+
+  // Only the fallback motes use this ticker. Shader and image effects
+  // have their own clocks, and an empty profile needs no frames at all.
+  void _syncDrift() {
+    final piece = CosmeticCatalog.find(CosmeticKind.effect, widget.id);
+    if (piece == null || piece.style == NameStyle.shader || MediaQuery.disableAnimationsOf(context) || CosmeticArt.instance.has(piece)) {
+      _drift.stop();
+    } else if (!_drift.isAnimating) {
+      _drift.repeat();
+    }
   }
 
   @override
   void dispose() {
+    CosmeticArt.instance.removeListener(_syncDrift);
     _drift.dispose();
     super.dispose();
   }
@@ -433,15 +488,18 @@ class CardFrame extends StatefulWidget {
 }
 
 class _CardFrameState extends State<CardFrame> {
-  ui.Image? _image;
-  String? _for;
+  final _frame = _CosmeticImage();
 
-  void _load(String asset) {
-    if (_for == asset) return;
-    _for = asset;
-    rootBundle.load(asset).then((data) => ui.instantiateImageCodec(data.buffer.asUint8List())).then((codec) => codec.getNextFrame()).then((f) {
-      if (mounted && _for == asset) setState(() => _image = f.image);
-    }, onError: (Object _) {});
+  @override
+  void didUpdateWidget(CardFrame old) {
+    super.didUpdateWidget(old);
+    if (old.id != widget.id) _frame.clear();
+  }
+
+  @override
+  void dispose() {
+    _frame.clear();
+    super.dispose();
   }
 
   @override
@@ -462,9 +520,10 @@ class _CardFrameState extends State<CardFrame> {
     return ListenableBuilder(
       listenable: CosmeticArt.instance,
       builder: (context, _) {
-        if (!CosmeticArt.instance.has(piece)) return widget.child;
-        _load(piece.asset);
-        final image = _image;
+        final asset = CosmeticArt.instance.artOf(piece, moving: false);
+        _frame.use(asset, () => setState(() {}));
+        if (asset == null) return widget.child;
+        final image = _frame.image;
         return Stack(clipBehavior: Clip.none, children: [
           widget.child,
           if (image != null) Positioned.fill(child: IgnorePointer(child: CustomPaint(key: ValueKey('frame-${piece.id}'), painter: _FramePainter(image)))),
