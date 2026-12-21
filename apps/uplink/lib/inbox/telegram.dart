@@ -287,6 +287,7 @@ class Telegram extends InboxNetwork {
     _raw.clear();
     _exhausted.clear();
     _chats = const [];
+    _rows.clear();
     _account = null;
     _meId = null;
     _contactIds.clear();
@@ -605,7 +606,9 @@ class Telegram extends InboxNetwork {
         _people[id] = u;
         if ((u['type'] as Map?)?['@type'] == 'userTypeBot') _bots.add(id);
         final name = [u['first_name'], u['last_name']].whereType<String>().where((s) => s.isNotEmpty).join(' ');
-        _users[id] = name.isEmpty ? 'Someone' : name;
+        final called = name.isEmpty ? 'Someone' : name;
+        if (_users[id] != called) _named++;
+        _users[id] = called;
         _setStatus(id, u['status'] as Map?);
         final phone = '${u['phone_number'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
         if (phone.length >= 7) _byNumber[phone.length > 10 ? phone.substring(phone.length - 10) : phone] = id;
@@ -935,37 +938,62 @@ class Telegram extends InboxNetwork {
     _archived = [for (final id in _archOrder.keys.where((id) => _writable(id) && !_order.containsKey(id))) _chat(_chatsById[id]!)]..sort((a, b) => b.date.compareTo(a.date));
   }
 
-  /// A chat as TDLib holds it, as the list shows it.
+  /// Each chat's row as last made, beside what it was made from: the chat and its person as TDLib gave them (a change
+  /// of either puts a new map in [_chatsById] or [_people], and none is ever written into, so the same map says the
+  /// same), whether it is pinned, whether a bot, and, where its line names someone, how many names had come by then
+  /// ([_named]). Looked at as a row is asked for ([_chat]), so nothing that changes any of them has to say so here.
+  final Map<int, ({Map chat, Map? person, bool pinned, bool bot, int? named, InboxChat row})> _rows = {};
+
+  /// How many times a name in [_users] has come or changed.
+  int _named = 0;
+
+  /// A chat as TDLib holds it, as the list shows it: the same row as before while nothing it is made from has changed,
+  /// so one chat changed makes one row, not every chat's.
   InboxChat _chat(Map<String, Object?> c) {
+    final chat = (c['id'] as num).toInt();
+    final type = (c['type'] as Map?)?['@type'];
+    final user = type == 'chatTypePrivate' ? ((c['type'] as Map)['user_id'] as num?)?.toInt() : null;
+    final person = _people[user], pinned = _pinned.contains(chat), bot = _bots.contains(user);
+    final made = _rows[chat];
+    if (made != null &&
+        identical(made.chat, c) &&
+        identical(made.person, person) &&
+        made.pinned == pinned &&
+        made.bot == bot &&
+        (made.named == null || made.named == _named)) {
+      return made.row;
+    }
     assert(() {
       debugRows++;
       return true;
     }());
     final last = c['last_message'] as Map?;
-    final type = (c['type'] as Map?)?['@type'];
-    return InboxChat(
+    final event = last == null ? null : _event(last);
+    final row = InboxChat(
       network: id,
       id: '${c['id']}',
       title: (c['title'] as String?)?.trim().isNotEmpty == true ? c['title'] as String : 'Telegram',
       date: last == null ? DateTime.fromMillisecondsSinceEpoch(0) : DateTime.fromMillisecondsSinceEpoch(((last['date'] as num?) ?? 0).toInt() * 1000),
-      snippet: last == null ? '' : (_event(last) ?? _text(last)),
+      snippet: last == null ? '' : (event ?? _text(last)),
       unread: (c['unread_count'] as num?)?.toInt() ?? 0,
       group: type == 'chatTypeBasicGroup' || type == 'chatTypeSupergroup',
       lastFromMe: last?['is_outgoing'] == true,
       avatar: _photo(c),
-      pinned: _pinned.contains(c['id']),
+      pinned: pinned,
       // Someone not a contact who wrote first: Telegram offers to report them (its action bar); or not a contact at all.
       stranger: type == 'chatTypePrivate' &&
           (const {'chatActionBarReportSpam', 'chatActionBarReportAddBlock'}.contains((c['action_bar'] as Map?)?['@type']) ||
-              _people[((c['type'] as Map)['user_id'] as num?)?.toInt()]?['is_contact'] == false),
+              person?['is_contact'] == false),
       cold: type == 'chatTypePrivate' && const {'chatActionBarReportSpam', 'chatActionBarReportAddBlock'}.contains((c['action_bar'] as Map?)?['@type']),
-      flag: type == 'chatTypePrivate' ? _flagOf(((c['type'] as Map)['user_id'] as num?)?.toInt()) : null,
+      flag: _flagOf(user),
       // Muted in Telegram for now: no notification from Uplink either. A chat on Telegram's default for its kind is not
       // taken as muted (the default is rarely muted, and is not kept per chat).
       muted: _muted(c['notification_settings'] as Map?),
       // Telegram's own account (777000, which sends its sign-in codes) and bots.
-      service: type == 'chatTypePrivate' && (((c['type'] as Map)['user_id'] as num?)?.toInt() == 777000 || _bots.contains(((c['type'] as Map)['user_id'] as num?)?.toInt())),
+      service: user == 777000 || bot,
     );
+    _rows[chat] = (chat: c, person: person, pinned: pinned, bot: bot, named: event == null ? null : _named, row: row);
+    return row;
   }
 
   /// Whether a chat's own notification settings mute it (a chat left on the account's default counts as not muted).

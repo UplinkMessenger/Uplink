@@ -420,6 +420,7 @@ void main() {
         expect(tg.archivedChats, isEmpty);
       }
       perf('tg2', 'chats\' rows made for 100 updates each changing one chat of 200, the list read after each', Telegram.debugRows, 'rows');
+      expect(Telegram.debugRows, 100, reason: 'the changed chat\'s alone');
       perf('tg2', 'times the list was made for those 100 updates', Telegram.debugLists, 'lists');
     });
 
@@ -434,8 +435,20 @@ void main() {
         }
       }
       perf('tg2', 'chats\' rows made for 100 messages come in to 200 chats and 20 archived, notifications and Human check watching', Telegram.debugRows, 'rows');
+      expect(Telegram.debugRows, lessThanOrEqualTo(200), reason: 'its last message, then its count');
       perf('tg2', 'times the list was made for those 100 messages', Telegram.debugLists, 'lists');
       expect(alerts.map((a) => a.body), [for (var i = 0; i < 100; i++) 'word $i'], reason: 'each told once');
+    });
+
+    test('every other chat keeps the very row it had', () async {
+      final (tg, td) = await signedIn(archived: 5);
+      final before = {for (final c in [...tg.chats, ...tg.archivedChats]) c.id: c};
+      final id = _groupAt(3);
+      td.say({'@type': 'updateChatLastMessage', 'chat_id': id, 'last_message': _message(20, id, from: _person(0), at: soon, text: 'news'), 'positions': [_place(_t0 * 4 + soon)]});
+      await settle();
+      final other = [for (final c in [...tg.chats, ...tg.archivedChats]) if (!identical(c, before[c.id])) c.id];
+      expect(other, ['$id']);
+      expect(tg.chats.first.id, '$id');
     });
 
     test('a noisy timing: the list read after a chat changed', () async {
