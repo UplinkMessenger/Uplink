@@ -7,7 +7,11 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
+import 'package:ghost_messaging/relay_host/hosting.dart';
+import 'package:ghost_messaging/relay_host/limits.dart' show HostLimits;
+import 'package:ghost_messaging/relay_host/relay_stats.dart';
 import 'package:ghost_messaging/ui/circles/circle_relays_ui.dart';
+import 'package:ghost_messaging/ui/circles/local_relay_switch.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 
 import 'support/list_harness.dart';
@@ -22,6 +26,55 @@ Future<void> _fonts() async {
 
 String _relayName(int n) => n.toRadixString(16).padLeft(32, 'a');
 const _gb = 1000 * 1000 * 1000, _mb = 1000 * 1000;
+
+class _OfflineHost extends Fake with ChangeNotifier implements RelayHosting, SharedWithUplinkRelay {
+  @override
+  String get relayId => _relayName(1);
+  @override
+  String get via => 'wss://box.test/hub';
+  @override
+  bool on = true;
+  @override
+  bool get phone => true;
+  @override
+  HostState get state => on ? HostState.up : HostState.off;
+  @override
+  bool get circlesOnly => true;
+  @override
+  bool get setUp => false;
+  @override
+  bool handedAway = false;
+  @override
+  bool otherSideRuns = false;
+  @override
+  ViaLink viaLink = const ViaLink(ViaKind.off);
+  @override
+  final Set<String> circlesChosen = {};
+  @override
+  Future<String?> prepareForCircles() async => 'No folder available';
+  @override
+  HostLimits? get limits => null;
+  @override
+  Future<HostLimits?> loadLimits() async => null;
+  @override
+  void chooseCircle(String room, bool on, {required String name}) {
+    if (on) {
+      circlesChosen.add(room);
+    } else {
+      circlesChosen.remove(room);
+    }
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setOn(bool value) async {
+    on = value;
+    notifyListeners();
+  }
+
+  @override
+  void circleRooms(Map<String, Set<String>> byCircle) {}
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -102,6 +155,71 @@ void main() {
     await tester.tap(find.text('Your relay'));
     await settle(tester);
     expect(find.text('Withdraw relay'), findsOneWidget);
+  });
+
+  group('relay state in circle members', () {
+    test('approval and the link status are independent of the host switch', () {
+      final host = _OfflineHost();
+      addTearDown(host.dispose);
+      expect(localRelayStatus(host, HostCircleState.waiting), 'Waiting for approval');
+      for (final kind in ViaKind.values) {
+        host.viaLink = ViaLink(kind);
+        final status = switch (kind) {
+          ViaKind.stays => 'Linked',
+          ViaKind.linking || ViaKind.off => 'Connecting…',
+          ViaKind.down => 'Reconnecting…',
+          ViaKind.refused || ViaKind.linkedOnly => 'Link unavailable',
+        };
+        expect(localRelayStatus(host, HostCircleState.accepted), 'Accepted · $status');
+      }
+      host.handedAway = true;
+      expect(localRelayStatus(host, HostCircleState.accepted), "Uplink Relay isn't open");
+      host.otherSideRuns = true;
+      expect(localRelayStatus(host, HostCircleState.accepted), 'Running in Uplink Relay');
+      expect(localRelayStatus(host, HostCircleState.declined), 'Declined');
+    });
+
+    Future<void> local(WidgetTester tester, Circle c, _OfflineHost host) async {
+      addTearDown(host.dispose);
+      final child = Builder(
+        builder: (context) => ListView(children: circleRelayRows(context, c, localHost: host)),
+      );
+      await pumpScreen(tester, await loadSheet(tester), child, AppState(), size: const Size(410, 810));
+    }
+
+    testWidgets('offline withdrawal and a failed restart show the actual hosting state', (tester) async {
+      final c = await bookClub(tester, hal);
+      final host = _OfflineHost()..circlesChosen.add(roomHashOf(c));
+      await local(tester, c, host);
+      await tester.tap(find.text('Your relay'));
+      await settle(tester);
+      await tester.tap(find.text('Withdraw relay'));
+      await settle(tester);
+      expect(host.circlesChosen, isEmpty);
+      expect(host.on, isFalse);
+      expect(Circles.instance.relaysOf(c), hasLength(1));
+      expect(find.text('Relay withdrawn'), findsNothing);
+      expect(find.textContaining('Hosting switched off'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 7));
+      expect(find.textContaining('Wi-Fi or Ethernet'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('circle-host-switch')));
+      await settle(tester);
+      expect(find.text('No folder available'), findsOneWidget);
+      expect(host.circlesChosen, isEmpty);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('a disconnected admin is told that the withdrawal failed', (tester) async {
+      final c = await bookClub(tester, ana);
+      await draw(tester, c, size: const Size(360, 770));
+      await tester.tap(find.text("Hal Moreno's relay"));
+      await settle(tester);
+      await tester.tap(find.text('Withdraw relay'));
+      await settle(tester);
+      expect(Circles.instance.relaysOf(c), hasLength(1));
+      expect(find.textContaining("Couldn't withdraw"), findsOneWidget);
+      await tester.pump(const Duration(seconds: 7));
+    });
   });
 
   test('sizes in words', () {

@@ -566,6 +566,36 @@ void main() {
     expect(jsonEncode(sent), isNot(contains('Maya')));
   });
 
+  test('analytics describes failure categories without retaining error text', () async {
+    final usage = Analytics.instance..useForTest(AppState());
+    const detail = 'private fixture';
+    for (final error in [
+      RangeError(detail),
+      ArgumentError(detail),
+      const FormatException(detail),
+      TimeoutException(detail),
+      FlutterError(detail),
+    ]) {
+      usage.failed(error, StackTrace.empty);
+    }
+    await usage.flush();
+    expect(events().map((e) => props(e)['error']), ['RangeError', 'ArgumentError', 'FormatException', 'TimeoutException', 'FlutterError']);
+    expect(jsonEncode(sent), isNot(contains(detail)));
+  });
+
+  test('screen names are based only on the app vocabulary and the active layer', () {
+    final usage = Analytics.instance..useForTest(AppState());
+    usage.ownWordsForTest = {'New message', '…'};
+    expect(usage.named('menu', 'New message'), 'menu/new-message');
+    expect(usage.named('menu', '…'), 'menu');
+    expect(usage.named('menu', '…', bare: false), isEmpty);
+    expect(usage.named('menu', 'private project'), 'menu');
+    usage.layerShows(UsageLayer.pane, 'settings/profile');
+    expect(usage.pageOn(UsageLayer.pane), 'settings/profile');
+    usage.layerShows(UsageLayer.pane, null);
+    expect(usage.pageOn(UsageLayer.pane), isNull);
+  });
+
   testWidgets('a press is named by the app\'s widget around it and by its own name where that is the app\'s own word', (tester) async {
     final app = AppState();
     Analytics.instance.useForTest(app);
@@ -586,14 +616,13 @@ void main() {
     ));
     await tester.pump();
     final was = GlacierPressable.onAnyPress;
-    GlacierPressable.onAnyPress = (context, {required long}) {
-      final label = Analytics.instance.labelOf(context);
-      Analytics.instance.capture(long ? UsageEvent.longPress : UsageEvent.tap, {'where': Analytics.controlOf(context), 'label': ?label});
-    };
+    GlacierPressable.onAnyPress = Analytics.instance.recordPress;
     addTearDown(() => GlacierPressable.onAnyPress = was);
 
     nav.currentState!.push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const _SecretPage(name: 'Alice Example')));
     await tester.pumpAndSettle();
+    final secret = tester.element(find.byType(_SecretPage));
+    expect(Analytics.pageOf(ModalRoute.of(secret)!), 'secret/page');
     await tester.tap(find.text('Say hi to Alice Example'));
     await tester.tap(find.text('send'));
     await tester.tap(find.text('row'));
@@ -608,6 +637,8 @@ void main() {
     expect(taps[0][r'$screen_name'], 'secret/page');
     expect(taps[0].containsKey('label'), isFalse, reason: 'named for a person: never said');
     expect(taps[1]['label'], 'Send', reason: 'its own name, one of the app\'s own words');
+    expect(taps[1]['control'], 'composer-send: Send');
+    expect(taps[2]['control'], 'composer-plus: Share usage');
     expect(taps[2]['label'], 'Share usage', reason: 'the row it was drawn in says what it is');
     expect(jsonEncode(sent), isNot(contains('Alice')), reason: 'what a page shows is never sent');
   });
@@ -805,8 +836,9 @@ class _SecretPage extends StatelessWidget implements UsagePage {
   Widget build(BuildContext context) => Center(
         child: Column(children: [
           _HelloBar(name: name),
-          GlacierPressable(onPressed: () {}, semanticLabel: 'Send', builder: (context, _) => const Text('send')),
-          _NamedRow(label: 'Share usage', child: GlacierPressable(onPressed: () {}, builder: (context, _) => const Text('row'))),
+          GlacierPressable(key: const ValueKey('composer-send'), onPressed: () {}, semanticLabel: 'Send', builder: (context, _) => const Text('send')),
+          KeyedSubtree(key: const ValueKey('composer-plus'), child:
+            _NamedRow(label: 'Share usage', child: GlacierPressable(onPressed: () {}, builder: (context, _) => const Text('row')))),
           _NamedRow(label: name, child: GlacierPressable(onPressed: () {}, builder: (context, _) => const Text('person'))),
         ]),
       );
@@ -828,6 +860,7 @@ class _HelloBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GlacierPressable(
         onPressed: () {},
+        key: ValueKey('private-$name'),
         semanticLabel: 'Say hi to $name',
         builder: (context, _) => Text('Say hi to $name'),
       );

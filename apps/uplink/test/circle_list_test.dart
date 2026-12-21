@@ -12,15 +12,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/circles/circle.dart' show Circle;
 import 'package:ghost_messaging/kit/graphite.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
+import 'package:ghost_messaging/ui/boned.dart' show BonedText;
+import 'package:ghost_messaging/ui/circles/circle_drag.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
 import 'package:ghost_messaging/ui/circles/circle_view.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar;
+import 'package:ghost_messaging/ui/dialup/bevel.dart' show Sunken;
 import 'package:ghost_messaging/ui/ripple_avatar.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/voice/channels.dart' show SpaceThreadEntry;
@@ -275,6 +278,91 @@ void main() {
         canEdit: view.canEdit,
         online: view.online,
       );
+
+  group('space list interactions', () {
+    final first = sampleCircle.spaces.first;
+    final last = sampleCircle.spaces.last;
+    final moving = CircleSpaceDrag(last.seed, last.section);
+    final top = find.byKey(const ValueKey('circle-drop-top'));
+
+    testWidgets('dropping at the top moves a space above the first ungrouped row, but only for editors', (tester) async {
+      final sample = sampleCircleView();
+      final placed = <(String, String?, String?)>[];
+      for (final canEdit in [false, true]) {
+        final view = CircleView(
+          circle: sample.circle,
+          spaces: sample.spaces,
+          onOpen: sample.onOpen,
+          onNewSpace: sample.onNewSpace,
+          onSettings: sample.onSettings,
+          onInvite: sample.onInvite,
+          onBack: sample.onBack,
+          onMenu: sample.onMenu,
+          canEdit: canEdit,
+          onPlaceSpace: (seed, section, {before}) => placed.add((seed, section, before)),
+        );
+        await draw(tester, CircleList(view: view), size: const Size(412, 1250));
+        final zone = tester.widget<CircleDropZone>(top);
+        expect(zone.takes(const CircleGroupingDrag('Rooms')), isFalse);
+        expect(zone.takes(moving), canEdit);
+        if (zone.takes(moving)) zone.onDrop(moving, after: false);
+      }
+      expect(placed, [(last.seed, null, first.seed)]);
+    });
+
+    testWidgets('pressing an unanchored title opens the circle menu when the list is scrolled', (tester) async {
+      final sample = sampleCircleView();
+      var menus = 0;
+      final view = CircleView(
+        circle: sample.circle,
+        spaces: sample.spaces,
+        onOpen: sample.onOpen,
+        onNewSpace: sample.onNewSpace,
+        onSettings: sample.onSettings,
+        onInvite: sample.onInvite,
+        onBack: sample.onBack,
+        onMenu: () => menus++,
+      );
+      await draw(
+        tester,
+        CircleList(view: view),
+        size: const Size(410, 440),
+        look: Look.mist,
+      );
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(tester.state<ScrollableState>(find.byType(Scrollable).last).position.pixels, greaterThan(0));
+      await tester.tap(find.text(sample.circle.name).first);
+      await tester.pump();
+      expect(menus, 1);
+    });
+
+    testWidgets('the beveled list marks a public chat and distinguishes a pending Files preview from an empty row', (tester) async {
+      final normal = sheet;
+      addTearDown(() => sheet = normal);
+      sheet = TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]);
+      final sample = sampleCircleView(selected: first.seed);
+      expect(sample.open?.name, 'General');
+      expect(sample.unread, 6);
+      expect(sampleCircleView(selected: 'missing').open, isNull);
+      final web = first.copyWith(extra: const {'web': 100});
+      final view = withSpaces(sample, [
+        CircleSpaceView(space: web, channel: sample.circle.channelOf(web)),
+        CircleSpaceView(space: last, channel: sample.circle.channelOf(last), loadingPreview: true),
+      ]);
+      await draw(
+        tester,
+        CircleList(view: view),
+        size: const Size(412, 852),
+        look: Look.mist,
+      );
+      expect(find.byType(Sunken), findsWidgets);
+      expect(find.byKey(ValueKey('circle-space-web-${first.seed}')), findsOneWidget);
+      expect(find.byKey(ValueKey('circle-space-web-${last.seed}')), findsNothing);
+      final files = find.byKey(ValueKey('circle-space-${last.seed}'));
+      expect(find.descendant(of: files, matching: find.byType(BonedText)), findsOneWidget);
+    });
+  });
 
   // GMFB-29: "A stage/stream mode: some people speak, many listen, with a listener count".
   testWidgets('a voice space that is a stage says so over who is in it, with how many listen', (tester) async {

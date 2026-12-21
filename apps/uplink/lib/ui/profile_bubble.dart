@@ -342,7 +342,10 @@ class _Peek extends StatefulWidget {
 }
 
 class _PeekState extends State<_Peek> {
-  late final _status = TextEditingController(text: Me.instance.status);
+  // A status received from another device while the popover is open must
+  // survive closing or blurring an untouched field.
+  late String _savedStatus = Me.instance.status;
+  late final _status = TextEditingController(text: _savedStatus);
 
   /// The four ways of being shown, opened out under the one chosen.
   bool _modes = false;
@@ -362,6 +365,8 @@ class _PeekState extends State<_Peek> {
   void _saveStatus() {
     final me = Me.instance;
     final words = _status.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (words == _savedStatus) return;
+    _savedStatus = words;
     if (words == me.status) return;
     me.setProfile(status: words);
     Buddies.instance.shareProfile();
@@ -376,7 +381,7 @@ class _PeekState extends State<_Peek> {
       scheduleMicrotask(() {
         final me = Me.instance;
         final tidy = words.trim().replaceAll(RegExp(r'\s+'), ' ');
-        if (tidy == me.status) return;
+        if (tidy == _savedStatus || tidy == me.status) return;
         me.setProfile(status: tidy);
         Buddies.instance.shareProfile();
       });

@@ -440,13 +440,14 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
   }
 
   Future<void> _saveRepo() async {
-    final s = _s;
-    if (s == null) return;
-    final why = await ClaudeFixer.of(assistant).checkRepo(_repo.text);
-    if (!mounted) return;
+    if (_s == null) return;
+    final path = _repo.text.trim();
+    final why = await ClaudeFixer.of(assistant).checkRepo(path);
+    // The folder or other settings may have changed while checking the checkout.
+    if (!mounted || _repo.text.trim() != path) return;
     setState(() => _problem = why);
     if (why == null) {
-      await _keep(s.copyWith(repo: _repo.text.trim()));
+      await _keep(_s!.copyWith(repo: path));
       if (mounted) toast(context, 'Fixes are made in that folder');
     }
   }

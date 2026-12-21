@@ -39,7 +39,8 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   /// the card.
   final _held = ValueNotifier(false);
 
-  late final _status = TextEditingController(text: Me.instance.status);
+  late String _savedStatus = Me.instance.status;
+  late final _status = TextEditingController(text: _savedStatus);
   final _statusFocus = FocusNode(debugLabel: 'island-status');
 
   /// How far it has grown: nothing at rest, 1 across the foot. It runs only while the island grows or draws back.
@@ -133,7 +134,12 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   /// Your status changed somewhere else (the whole profile, another device): the field follows, unless it is being
   /// written in.
   void _onMe() {
-    if (!_statusFocus.hasFocus && _status.text != Me.instance.status) _status.text = Me.instance.status;
+    if (!_statusFocus.hasFocus) _followStatus();
+  }
+
+  void _followStatus() {
+    _savedStatus = Me.instance.status;
+    if (_status.text != _savedStatus) _status.text = _savedStatus;
   }
 
   void _set(bool open) {
@@ -149,7 +155,10 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   void _saveStatus() {
     final me = Me.instance;
     final words = _status.text.trim().replaceAll(RegExp(r'\s+'), ' ');
-    if (words == me.status) return;
+    // Focus alone is not an edit. On blur, catch up with any newer status
+    // that arrived while we were leaving the field alone.
+    if (words == _savedStatus || words == me.status) return _followStatus();
+    _savedStatus = words;
     me.setProfile(status: words);
     Buddies.instance.shareProfile();
   }

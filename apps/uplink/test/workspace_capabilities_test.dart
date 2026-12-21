@@ -293,6 +293,123 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  Future<WorkspacePluginHost> hostForMessage(WidgetTester tester) async {
+    await tester.runAsync(() async {
+      await connect();
+      helper.event({...msg('T1-C', 'a', 'first body'), 'group': true});
+      await settle();
+    });
+    final before = PluginRegistry.instance;
+    final plugin = shippedPlugins.firstWhere((p) => p.id == 'actions');
+    final registry = PluginRegistry.instance = PluginRegistry([plugin]);
+    addTearDown(() {
+      PluginRegistry.instance = before;
+      n.dispose();
+    });
+    app.setFlag(PluginRegistry.switchKey(plugin), true);
+    late BuildContext source;
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Builder(
+        builder: (c) {
+          source = c;
+          return const Text('Channel');
+        },
+      ),
+      app,
+    );
+    return WorkspacePluginHost(
+      registry,
+      plugin,
+      source,
+      network: n,
+      selected: WorkspaceRef.capture(n, 'T1-C', message: n.messagesOf('T1-C').last),
+    );
+  }
+
+  testWidgets('a saved message is confirmed before following and removed only from its workspace', (tester) async {
+    final host = await hostForMessage(tester);
+    expect(await host.saveSelected('  '), WorkspaceResult.denied);
+    expect(await host.saveSelected('x' * 81), WorkspaceResult.denied);
+    final saving = host.saveSelected('Bookmark', follow: true);
+    await tester.pumpAndSettle();
+    expect(host.savedSources, isEmpty);
+    expect(find.text('Bookmark'), findsOneWidget);
+    expect(find.text('first body'), findsNothing);
+    await tester.tap(find.text('Save and follow changes on this device'));
+    await tester.pumpAndSettle();
+    expect(await saving, WorkspaceResult.completed);
+    final item = host.savedSources.single;
+    expect(item.label, 'Bookmark');
+    expect(item.change, SelectedChange.following);
+    expect(item.handle, host.selectedHandle);
+    expect(host.removeSource('wrong handle'), WorkspaceResult.denied);
+    final opening = host.openSource(item.handle);
+    await tester.pumpAndSettle();
+    expect(host.removeSource(item.handle), WorkspaceResult.completed);
+    await tester.tap(find.text('Open source'));
+    await tester.pumpAndSettle();
+    expect(await opening, WorkspaceResult.cancelled);
+    expect(find.byType(InboxChatScreen), findsNothing);
+    expect(host.savedSources, isEmpty);
+    n.flush();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('open source uses the original message after confirming a bookmark', (tester) async {
+    final host = await hostForMessage(tester);
+    final saving = host.saveSelected('Review later');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save on this device'));
+    await tester.pumpAndSettle();
+    expect(await saving, WorkspaceResult.completed);
+    final item = host.savedSources.single;
+    expect(item.change, SelectedChange.saved);
+    final opening = host.openSource(item.handle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open source'));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(await opening, WorkspaceResult.completed);
+    final chat = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+    expect(chat.chatId, 'T1-C');
+    expect(chat.source?.message, host.selected?.message);
+    expect(helper.ops, isNot(contains('send')));
+    n.flush();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('disabled workspace tools cannot continue copying or presenting pages', (tester) async {
+    final host = await hostForMessage(tester);
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add(call.arguments['text']);
+      return null;
+    });
+    host.copy('selected', say: 'Copied');
+    await tester.pump();
+    expect(copied, ['selected']);
+    expect(find.text('Copied'), findsOneWidget);
+    host.prefs.setFlag('sample', true);
+    expect(host.prefs.flag('sample', fallback: false), isTrue);
+    host.present((_) => const Text('Workspace details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Workspace details'), findsOneWidget);
+    Navigator.of(host.context).pop();
+    await tester.pumpAndSettle();
+    app.setFlag(PluginRegistry.switchKey(host.plugin), false);
+    expect(host.selectedHandle, isNull);
+    host.copy('delayed');
+    host.present((_) => const Text('Obsolete page'));
+    await tester.pumpAndSettle();
+    expect(copied, ['selected']);
+    expect(find.text('Obsolete page'), findsNothing);
+    expect(host.prefs, same(PluginPrefs.none));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('compiled action host confirms one selection and refuses a changed composer', (tester) async {
     await tester.runAsync(connect);
     final before = PluginRegistry.instance;
@@ -377,6 +494,195 @@ void main() {
     expect(helper.asked.where((a) => a['op'] == 'send'), isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
+  Future<PackPlugin> showCollections(WidgetTester tester, {bool pending = false, bool connected = true}) async {
+    await tester.runAsync(() async {
+      await connect();
+      helper.event({...msg('T1-C', 'sample', 'test content'), 'group': true});
+      await settle();
+    });
+    final before = PluginRegistry.instance;
+    final plugin = PackPlugin(
+      parsePack(canonicalBytes(collectionModule()), appVersion: '0.14.9').pack!,
+      source: PluginSource.reviewed,
+    );
+    PluginRegistry.instance = PluginRegistry([plugin]);
+    Inbox.instance = Inbox.of([if (connected) n]);
+    addTearDown(() {
+      PluginRegistry.instance = before;
+      Inbox.instance = null;
+      n.dispose();
+    });
+    app.setFlag(PluginRegistry.switchKey(plugin), true);
+    final selected = WorkspaceRef.capture(n, 'T1-C', message: n.messagesOf('T1-C').last)!;
+    final page = SpacesPage(
+      plugin: plugin,
+      authorized: PluginRegistry.instance.authorize(plugin, AppStore(app)),
+      pending: pending ? (n, selected, 'Launch update') : null,
+    );
+    await pumpScreen(tester, await loadSheet(tester), page, app, size: const Size(490, 1350));
+    return plugin;
+  }
+
+  Future<void> click(WidgetTester t, String words, {int index = 0}) async {
+    final row = find.textContaining(words).at(index);
+    await t.ensureVisible(row);
+    await t.pump();
+    await t.tap(row);
+    for (var i = 0; i < 10; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<void> edit(WidgetTester t, String action, String words) async {
+    await click(t, action);
+    await t.enterText(find.byType(EditableText).last, words);
+    await click(t, 'Save');
+  }
+
+  testWidgets('space details, order, tasks and notes survive navigation and can be removed', (tester) async {
+    final plugin = await showCollections(tester);
+    List<WorkspaceCollection> list() => WorkspaceCollection.read(app, plugin);
+    Future<void> tap(String label) => click(tester, label);
+    await edit(tester, 'New space', 'Planning');
+    await tap('All spaces');
+    await edit(tester, 'New space', 'Release');
+    await tap('Customise');
+    await tap('★');
+    await click(tester, '●', index: 2);
+    await tap('Move up');
+    await edit(tester, 'Rename', 'Launch');
+    expect(list().map((s) => s.name), ['Launch', 'Planning']);
+    expect(list().first.icon, '★');
+    expect(list().first.colour, 2);
+    await edit(tester, 'New note', 'Contact design');
+    await edit(tester, 'New task', 'Write announcement');
+    expect(list().first.tasks.single, ('Write announcement', false));
+    await tap('Write announcement');
+    expect(list().first.tasks.single, ('Write announcement', true));
+    await tap('All spaces');
+    await tap('Launch');
+    expect(find.textContaining('Contact design'), findsOneWidget);
+    expect(find.textContaining('✓  Write announcement'), findsOneWidget);
+    await tap('Remove');
+    await tap('Remove');
+    expect(list().first.tasks, isEmpty);
+    expect(list().first.notes, isEmpty);
+    await tap('Customise');
+    await tap('Delete space');
+    await tap('Cancel');
+    expect(list(), hasLength(2));
+    await tap('Customise');
+    await tap('Delete space');
+    await tap('Confirm delete');
+    expect(list().single.name, 'Planning');
+    expect(n.channelOf('T1-C')!.member, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('filter and toggle connected channels without altering membership', (tester) async {
+    final plugin = await showCollections(tester);
+    WorkspaceCollection saved() => WorkspaceCollection.read(app, plugin).single;
+    Future<void> tap(String label) => click(tester, label);
+    await edit(tester, 'New space', 'Plan');
+    await tap('Add channels');
+    await tester.enterText(find.byType(EditableText), 'one');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Slack · Two'), findsNothing);
+    await tap('Slack · One');
+    expect(saved().channels, hasLength(1));
+    await tap('Slack · One');
+    expect(saved().channels, isEmpty);
+    await tap('Slack · One');
+    await tap('Done');
+    await tap('Remove');
+    expect(saved().channels, isEmpty);
+    expect(n.channelOf('T1-C')!.member, isTrue);
+    expect(helper.ops, isNot(contains('leave')));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a space cannot pin a selection after leaving the original channel', (tester) async {
+    final plugin = await showCollections(tester, pending: true);
+    await edit(tester, 'New space', 'Project');
+    await tester.runAsync(() async {
+      helper.event({'ev': 'left', 'chat': 'T1-C'});
+      await settle();
+    });
+    await click(tester, 'Pin here');
+    expect(find.text('Source unavailable.'), findsOneWidget);
+    expect(WorkspaceCollection.read(app, plugin).single.pins, isEmpty);
+    expect(n.sources.list(WorkspaceCollection.key(plugin), n.id, 'aa', 'T1'), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final left in [true, false]) {
+    testWidgets('saved channels validate membership before navigation (left $left)', (tester) async {
+      final plugin = await showCollections(tester);
+      await edit(tester, 'New space', 'Project');
+      await click(tester, 'Add channels');
+      await click(tester, 'Slack · One');
+      await click(tester, 'Done');
+      // Change access between drawing the channel row and handling the tap.
+      if (left) {
+        await tester.runAsync(() async {
+          helper.event({'ev': 'left', 'chat': 'T1-C'});
+          await settle();
+        });
+        expect(n.channelOf('T1-C')!.member, isFalse);
+      }
+      await tester.tap(find.textContaining('Slack · One').first);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      if (left) {
+        expect(find.byType(InboxChatScreen), findsNothing);
+        expect(find.text('Source unavailable.'), findsOneWidget);
+        expect(find.text('Unavailable channel'), findsOneWidget);
+        await click(tester, 'Remove');
+        expect(WorkspaceCollection.read(app, plugin).single.channels, isEmpty);
+      } else {
+        final chat = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+        expect(chat.chatId, 'T1-C');
+        expect(chat.source, isNull);
+      }
+      n.flush();
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('a pending pin opens its message, removing the pin preserves the saved source', (tester) async {
+    final plugin = await showCollections(tester, pending: true);
+    WorkspaceCollection saved() => WorkspaceCollection.read(app, plugin).single;
+    expect(find.textContaining('Choose a space below'), findsOneWidget);
+    await edit(tester, 'New space', 'Desk');
+    await click(tester, 'Pin here');
+    expect(saved().pins, hasLength(1));
+    expect(find.text('Pin here'), findsNothing);
+    await click(tester, 'Launch update');
+    final chat = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+    expect(chat.chatId, 'T1-C');
+    expect(chat.source?.message, n.messagesOf('T1-C').last.id);
+    Navigator.of(tester.element(find.byType(InboxChatScreen))).pop();
+    await tester.pumpAndSettle();
+    await click(tester, 'Remove');
+    expect(saved().pins, isEmpty);
+    expect(n.sources.list(WorkspaceCollection.key(plugin), n.id, 'aa', 'T1'), hasLength(1));
+    n.flush();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('space creation validates a name and supports disconnected providers', (tester) async {
+    final plugin = await showCollections(tester, connected: false);
+    await edit(tester, 'New space', '   ');
+    expect(find.text('Enter 1–40 characters.'), findsOneWidget);
+    expect(WorkspaceCollection.read(app, plugin), isEmpty);
+    await tester.enterText(find.byType(EditableText), 'Backlog');
+    await click(tester, 'Save');
+    await click(tester, 'Add channels');
+    expect(find.text('Connect a workspace and sync its channels first.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('space combines two providers, persists and respects disable', (tester) async {
     await tester.runAsync(connect);
     final slack = n;

@@ -1,32 +1,41 @@
 import 'dart:async';
-
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/ui/circles/circle_screen.dart' show showCircleMenu;
-import 'package:ghost_messaging/ui/circles/circle_settings.dart';
-import 'package:ghost_messaging/ui/settings.dart' show SettingsScreen;
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/kit/graphite.dart';
-import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/circles/invite_word.dart';
+import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError;
+import 'package:ghost_messaging/kit/graphite.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Person;
+import 'package:ghost_messaging/ui/circles/alpha_invite.dart';
+import 'package:ghost_messaging/ui/circles/arrange_spaces.dart';
+import 'package:ghost_messaging/ui/circles/blend_ui.dart';
+import 'package:ghost_messaging/ui/circles/circle_dock.dart';
+import 'package:ghost_messaging/ui/circles/circle_invite_card.dart';
+import 'package:ghost_messaging/ui/circles/circle_list.dart';
+import 'package:ghost_messaging/ui/circles/circle_screen.dart';
+import 'package:ghost_messaging/ui/circles/circle_settings.dart';
+import 'package:ghost_messaging/ui/circles/circle_view.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
+import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage, IconTap;
 import 'package:ghost_messaging/ui/composer_box.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';
-import 'package:ghost_messaging/ui/circles/circle_dock.dart';
+import 'package:ghost_messaging/ui/invite_people.dart';
 import 'package:ghost_messaging/ui/nav_bar.dart';
+import 'package:ghost_messaging/ui/nav_style.dart';
+import 'package:ghost_messaging/ui/settings.dart' show SettingsScreen;
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/split_handle.dart';
 import 'package:ghost_messaging/ui/thread.dart';
-import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/channels.dart' show Voice, SpaceThreadEntry;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel, VoiceRoute;
@@ -576,6 +585,352 @@ void main() {
     await settle(tester);
     expect(find.byType(MembersDrawer), findsOneWidget, reason: 'greyed: nothing happens');
     expect(find.text('Invite people'), findsNothing);
+  });
+
+  group('circle navigation actions', () {
+    final circles = Circles.instance;
+    late NetKeys mine;
+    late Circle c;
+    final voice = Voice.instance;
+    final host = GlobalKey();
+    const wide = Size(1250, 910);
+
+    setUp(() async {
+      mine = NetKeys.generate();
+      final pub = NetCrypto.hex(mine.public);
+      final manifest = CircleManifest(
+        owner: pub,
+        version: 1,
+        name: 'Reading group',
+        spaces: [
+          CircleSpace.make('Books', kind: SpaceKind.text),
+          CircleSpace.make('Lounge', order: 1, section: 'Chats'),
+          CircleSpace.make('Weekly', order: 2, section: 'Events'),
+        ],
+      );
+      final signed = await manifest.signedBy(mine.id, mine.public, (b) async => NetCrypto.sign(mine, b));
+      c = Circle(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), owner: pub, manifest: signed, mine: true);
+      circles.signerOverride = KeysSigner(mine);
+    });
+    tearDown(() async {
+      circles.signerOverride = null;
+      openCircleSpaceSeed.value = null;
+      HangoutChat.threadAsked.value = null;
+      voice.clearHangouts();
+    });
+
+    Future<void> render(WidgetTester tester, Widget child) async {
+      final app = AppState()..set(NavStyle.pref, NavStyle.classic.name);
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        KeyedSubtree(key: host, child: child),
+        app,
+        platform: 'desktop',
+        size: wide,
+      );
+    }
+
+    Future<void> press(WidgetTester tester, Finder target) async {
+      await tester.ensureVisible(target);
+      await settle(tester);
+      await tester.tap(target);
+      await settle(tester);
+    }
+
+    Future<void> back(WidgetTester tester) async {
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+    }
+
+    Future<CircleView> list(WidgetTester tester) async {
+      circles.join(c);
+      await render(tester, CircleScreen(seed: c.seed));
+      return tester.widget<CircleList>(find.byType(CircleList)).view;
+    }
+
+    HangoutRoom offlineRoom(CircleSpace space) {
+      final channel = c.channelOf(space);
+      final store = MemoryHangoutStore()..keepRoster(channel.chatRoom, Roster.first(c.owner, kind: space.kind));
+      final room = HangoutRoom(channel: channel, route: _NoRoute(mine.id), name: 'Me', signer: KeysSigner(mine), store: store);
+      voice.putHangout(room);
+      return room;
+    }
+
+    for (final action in ['Tap', 'Open thread', 'Reply in thread', 'Jump to parent']) {
+      testWidgets('a nested thread opens the correct space via $action', (tester) async {
+        final room = offlineRoom(c.spaces.first);
+        const root = HangoutMessage(id: 'asked-id', from: 'maya', name: 'Maya', text: 'Next meeting', at: 400);
+        const thread = SpaceThreadEntry(root: root, count: 1, lastAt: 500);
+        room.messages = [root];
+        final view = await list(tester);
+        final asks = <({String seed, String root, bool write})>[];
+        void changed() {
+          if (HangoutChat.threadAsked.value case final request?) asks.add(request);
+        }
+
+        HangoutChat.threadAsked.addListener(changed);
+        addTearDown(() => HangoutChat.threadAsked.removeListener(changed));
+        if (action == 'Tap') {
+          view.onThread!(view.spaces.first, thread);
+          await settle(tester);
+        } else {
+          view.onThreadMenu!(view.spaces.first, thread);
+          await settle(tester);
+          await press(tester, find.text(action));
+        }
+        expect(openCircleSpaceSeed.value, room.channel.seed);
+        expect(tester.widget<HangoutScreen>(find.byType(HangoutScreen)).channel.seed, room.channel.seed);
+        if (action == 'Jump to parent') {
+          expect(asks, isEmpty);
+        } else {
+          expect(asks, [(seed: room.channel.seed, root: root.id, write: action == 'Reply in thread')]);
+        }
+      });
+    }
+
+    testWidgets('a failed call from a wide sidebar leaves the chat open with the error', (tester) async {
+      circles.join(c);
+      final room = offlineRoom(c.spaces[1]);
+      final joining = <String>[];
+      final old = joinPressedSpace;
+      addTearDown(() => joinPressedSpace = old);
+      joinPressedSpace = (channel) async {
+        joining.add(channel.seed);
+        throw StateError('Microphone unavailable');
+      };
+      await render(tester, const AppShell());
+      AppShellState.live!.openCircle(c);
+      await settle(tester);
+      final context = tester.element(find.byType(CircleList).first);
+      final view = circleView(context, c, onBack: () {});
+      pressCircleSpace(context, view.spaces[1], wide: true);
+      await settle(tester);
+      expect(joining, [room.channel.seed]);
+      expect(find.textContaining("Couldn't join: Microphone unavailable"), findsOneWidget);
+      expect(openCircleSpaceSeed.value, room.channel.seed);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('a new space opened inside the shell stays in the selected circle', (tester) async {
+      circles.join(c);
+      await render(tester, const AppShell());
+      AppShellState.live!.openCircle(c);
+      await settle(tester);
+      final context = tester.element(find.byType(CircleList).first);
+      openCircleNewSpace(context, c, section: 'Events');
+      await settle(tester);
+      final editor = tester.widget<NewCircleSpaceScreen>(find.byType(NewCircleSpaceScreen));
+      expect(editor.circle.seed, c.seed);
+      expect(editor.section, 'Events');
+    });
+
+    for (final joined in [true, false]) {
+      testWidgets('the alpha banner respects existing membership and otherwise opens the joined circle, joined=$joined', (tester) async {
+        if (joined) circles.join(c);
+        final state = AppState()..set(alphaInviteKey, alphaInviteDue);
+        await render(
+          tester,
+          Stack(
+            children: [
+              const AppShell(),
+              AppScope(
+                state: state,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: AlphaInviteBanner(named: () => true, resolve: (_) async => c.link),
+                ),
+              ),
+            ],
+          ),
+        );
+        final join = find.byKey(const ValueKey('alpha-invite-join'));
+        if (!joined) await press(tester, join);
+        expect(join, findsNothing);
+        expect(state.choice(alphaInviteKey, ''), alphaInviteDone);
+        expect(circles.bySeed(c.seed)?.name, c.name);
+        if (!joined) expect(AppShellState.live!.openCircleSeed, c.seed);
+      });
+    }
+
+    Future<({Circle guest, BlendInvite invite})> shared(WidgetTester tester) async {
+      circles.join(c);
+      final seed = c.spaces.first.seed;
+      final guest = (await tester.runAsync(() => circles.make(name: 'Visitors', hue: 'mint')))!;
+      expect(await tester.runAsync(() => circles.blends.enable(c, seed)), isTrue);
+      final invite = (await tester.runAsync(() => circles.blends.invite(circles.bySeed(c.seed)!, seed)))!;
+      expect(await tester.runAsync(() => circles.blends.accept(guest, invite)), isTrue);
+      return (guest: circles.bySeed(guest.seed)!, invite: invite);
+    }
+
+    testWidgets('a joined blend link opens its chat and the speaker can switch circles', (tester) async {
+      final pair = await shared(tester);
+      await render(tester, const AppShell());
+      final shell = AppShellState.live!;
+      expect(openCircleLink(shell, pair.invite.link), isTrue);
+      await settle(tester);
+      expect(find.byType(HangoutScreen), findsWidgets);
+      final channel = pair.guest.channelOf(pair.guest.space(pair.invite.seed)!);
+      pickBlendCircle(host.currentContext!, channel);
+      await settle(tester);
+      await press(tester, find.text('Visitors').last);
+      expect(circles.blends.speaksFrom(pair.invite.seed)?.seed, pair.guest.seed);
+      expect(shell.openCircleSeed, pair.guest.seed);
+    });
+
+    for (final removed in [false, true]) {
+      testWidgets('the guest space menu distinguishes leaving from removing a stale blend, removed=$removed', (tester) async {
+        final pair = await shared(tester);
+        final guest = pair.guest;
+        final space = guest.space(pair.invite.seed)!;
+        await render(tester, CircleScreen(seed: guest.seed));
+        final selected = CircleSpaceView(space: space, channel: guest.channelOf(space), blendOut: removed);
+        showCircleSpaceMenu(host.currentContext!, guest, selected);
+        await settle(tester);
+        final action = removed ? 'Remove it from the list' : 'Leave the blend';
+        await press(tester, find.text(action).last);
+        if (!removed) {
+          expect(find.textContaining('Take Visitors out of'), findsOneWidget);
+          circles.signerOverride = KeysSigner(NetKeys.generate());
+          await press(tester, find.text('Leave the blend').last);
+          expect(find.textContaining("Couldn't change the blend"), findsOneWidget);
+          expect(circles.bySeed(guest.seed)!.space(space.seed), isNotNull);
+          await tester.pump(const Duration(seconds: 7));
+        } else {
+          expect(circles.bySeed(guest.seed)!.space(space.seed), isNull);
+        }
+      });
+    }
+
+    testWidgets('losing management access while the space menu is open cannot enable blending', (tester) async {
+      final view = await list(tester);
+      view.onSpaceMenu!(view.spaces.first);
+      await settle(tester);
+      circles.signerOverride = KeysSigner(NetKeys.generate());
+      await press(tester, find.text('Open to blend').last);
+      expect(find.textContaining("Couldn't open Books to blend"), findsOneWidget);
+      expect(circles.bySeed(c.seed)!.spaces.first.isBlend, isFalse);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('the owner can create a space from the list or its grouping menu', (tester) async {
+      final view = await list(tester);
+      view.onListMenu!();
+      await settle(tester);
+      await press(tester, find.text('New space').last);
+      final editor = find.byType(NewCircleSpaceScreen);
+      expect(tester.widget<NewCircleSpaceScreen>(editor).section, isNull);
+      await back(tester);
+      view.onGroupingMenu!('Events');
+      await settle(tester);
+      await press(tester, find.text('New space in Events'));
+      expect(tester.widget<NewCircleSpaceScreen>(editor).section, 'Events');
+      await back(tester);
+      view.onNewSpace(section: 'Chats');
+      await settle(tester);
+      expect(tester.widget<NewCircleSpaceScreen>(editor).section, 'Chats');
+    });
+
+    testWidgets('the list retains both a moved space and the new grouping order', (tester) async {
+      final view = await list(tester);
+      view.onPlaceSpace!(view.spaces.first.seed, 'Events', before: view.spaces.last.seed);
+      await settle(tester);
+      expect(circles.bySeed(c.seed)!.spaces.where((s) => s.section == 'Events').map((s) => s.name), ['Books', 'Weekly']);
+      view.onMoveGrouping!('Events', 0);
+      await settle(tester);
+      expect(circles.bySeed(c.seed)!.groupings, ['Events', 'Chats']);
+    });
+
+    testWidgets('the circle menu, settings and invite actions share the visible circle', (tester) async {
+      final view = await list(tester);
+      view.onMenu();
+      await settle(tester);
+      await press(tester, find.text('Members').last);
+      expect(tester.widget<CircleMembersList>(find.byType(CircleMembersList)).seed, c.seed);
+      await back(tester);
+      view.onSettings();
+      await settle(tester);
+      expect(tester.widget<CircleSettingsPage>(find.byType(CircleSettingsPage)).seed, c.seed);
+      await back(tester);
+      view.onInvite();
+      await settle(tester);
+      expect(find.byType(InvitePeopleSheet), findsOneWidget);
+    });
+
+    testWidgets('the space menu leads to the selected space settings', (tester) async {
+      final view = await list(tester);
+      view.onSpaceMenu!(view.spaces.last);
+      await settle(tester);
+      await press(tester, find.text('Settings').last);
+      expect(tester.widget<SpaceSettingsPage>(find.byType(SpaceSettingsPage)).spaceSeed, view.spaces.last.seed);
+    });
+
+    testWidgets('a removed circle is handled by the list and arrange pages', (tester) async {
+      final arrange = ArrangeCircleSpacesScreen(seed: c.seed);
+      expect(arrange.usagePage, 'circle/arrange-spaces');
+      await render(tester, arrange);
+      expect(find.text('You left this circle.'), findsOneWidget);
+      await render(tester, CircleScreen(seed: c.seed));
+      expect(find.text('You left this circle.'), findsOneWidget);
+      final files = FilesNotHere(channel: c.channelOf(CircleSpace.make('Docs', kind: SpaceKind.files)));
+      expect(files.usagePage, 'space/files-unavailable');
+      await render(tester, files);
+      expect(find.textContaining('on a phone or a computer'), findsOneWidget);
+    });
+
+    testWidgets('joining from an invitation list works without the desktop shell', (tester) async {
+      circles.offer(c, from: 'Maya');
+      await render(tester, Builder(builder: (context) => ListView(children: circleInviteRows(context, circles.invites))));
+      await press(tester, find.byKey(ValueKey('circle-invite-join-${c.seed}')));
+      expect(circles.invites, isEmpty);
+      expect(circles.bySeed(c.seed)?.name, 'Reading group');
+      expect(tester.widget<CircleScreen>(find.byType(CircleScreen)).seed, c.seed);
+    });
+
+    testWidgets('direct links raise unjoined invites, respect another relay and reopen a joined circle', (tester) async {
+      await render(tester, const AppShell());
+      final shell = AppShellState.live!;
+      expect(openCircleLink(shell, 'No invite here'), isFalse);
+      expect(openCircleLink(shell, '${c.link}@elsewhere.example.org'), isTrue);
+      await settle(tester);
+      expect(circles.invites, isEmpty);
+      expect(find.textContaining('elsewhere.example.org'), findsWidgets);
+      expect(openCircleLink(shell, c.link), isTrue);
+      await settle(tester);
+      expect(circles.inviteFor(c.seed), isNotNull);
+      expect(circles.bySeed(c.seed), isNull);
+      circles.acceptInvite(c.seed);
+      expect(openCircleLink(shell, c.link), isTrue);
+      await settle(tester);
+      expect(shell.circleOpen, isTrue);
+      expect(circles.invites, isEmpty);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    for (final state in ['unknown', 'refused', 'found']) {
+      testWidgets('invite word resolution uses the configured directory, state=$state', (tester) async {
+        await render(tester, const AppShell());
+        const word = 'book-club';
+        final asked = <String>[];
+        final words = InviteWords(
+          ask: (m) async {
+            asked.add(m['dir'] as String);
+            if (state == 'refused') throw const InviteRelayError('This directory is offline');
+            return {if (state == 'found') 'b': sealInviteWord(word, c.link)};
+          },
+        );
+        expect(openCircleLink(AppShellState.live!, 'https://uplinkmessenger.com/c/$word', words: words), isTrue);
+        await settle(tester);
+        expect(asked, ['word']);
+        if (state == 'found') {
+          expect(circles.inviteFor(c.seed)?.circle.name, c.name);
+        } else {
+          expect(circles.invites, isEmpty);
+          expect(find.textContaining(state == 'unknown' ? 'No circle has the invite word' : 'This directory is offline'), findsOneWidget);
+        }
+        await tester.pump(const Duration(seconds: 7));
+      });
+    }
   });
 
   // Measured from the screen's foot: the dock's lowest edge over the

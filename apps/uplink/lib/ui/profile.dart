@@ -199,9 +199,12 @@ class ProfileScreen extends StatefulWidget implements UsagePage {
 class _ProfileScreenState extends State<ProfileScreen> {
   String _tab = 'profile';
   String? _suggestion;
-  late final _name = TextEditingController(text: Me.instance.displayName);
-  late final _bio = TextEditingController(text: Me.instance.bio);
-  late final _status = TextEditingController(text: Me.instance.status);
+  late String _savedName = Me.instance.displayName;
+  late String _savedBio = Me.instance.bio;
+  late String _savedStatus = Me.instance.status;
+  late final _name = TextEditingController(text: _savedName);
+  late final _bio = TextEditingController(text: _savedBio);
+  late final _status = TextEditingController(text: _savedStatus);
 
   @override
   void initState() {
@@ -234,9 +237,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   void _saveProfile() {
     final me = Me.instance;
-    if (_name.text.trim() == me.displayName && _bio.text.trim() == me.bio && _status.text.trim() == me.status) return;
-    me.setProfile(displayName: _name.text, bio: _bio.text, status: _status.text);
-    _status.text = me.status;
+    // Apply only fields edited here. Another device can update the rest
+    // while this editor is open, including a status set from the rail.
+    String? change(String input, String saved, String current) => input == saved || input == current ? null : input;
+    final name = change(_name.text.trim(), _savedName, me.displayName);
+    final bio = change(_bio.text.trim(), _savedBio, me.bio);
+    final status = change(_status.text.trim().replaceAll(RegExp(r'\s+'), ' '), _savedStatus, me.status);
+    final changed = name != null || bio != null || status != null;
+    if (changed) me.setProfile(displayName: name, bio: bio, status: status);
+    _name.text = _savedName = me.displayName;
+    _bio.text = _savedBio = me.bio;
+    _status.text = _savedStatus = me.status;
+    if (!changed) return;
     Buddies.instance.shareProfile();
     toast(context, 'Saved. Your friends will see it.');
   }
@@ -471,6 +483,7 @@ class _BuddiesScreenState extends State<BuddiesScreen> {
 
   /// Asks the username typed to be a friend, and says whether they are one now or were only asked.
   Future<void> _add() async {
+    if (_busy) return;
     final name = tidyHandle(_who.text);
     if (!Me.goodUsername(name)) {
       setState(() => _problem = 'Type their username, like @maya.');
@@ -482,9 +495,10 @@ class _BuddiesScreenState extends State<BuddiesScreen> {
     });
     try {
       final b = await Buddies.instance.add(name);
-      _who.clear();
-      if (mounted) toast(context, b.state == 'yes' ? 'You and @$name are friends' : 'Asked @$name');
-      if (mounted) chainWarning(context, name);
+      if (!mounted) return;
+      if (tidyHandle(_who.text) == name) _who.clear();
+      toast(context, b.state == 'yes' ? 'You and @$name are friends' : 'Asked @$name');
+      chainWarning(context, name);
     } catch (e) {
       if (mounted) setState(() => _problem = '$e');
     } finally {

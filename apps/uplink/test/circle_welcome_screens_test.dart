@@ -1,16 +1,22 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/appearance/looks.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
+import 'package:ghost_messaging/ui/circles/circle_welcome.dart';
+import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/invite_people.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -258,6 +264,177 @@ void main() {
         await tester.pump(const Duration(milliseconds: 20));
       }
     }
+
+    group('welcome and membership actions', () {
+      const wide = Size(1230, 1190);
+      final cs = Circles.instance;
+      Finder key(String name) => find.byKey(ValueKey(name));
+      Future<Circle> start(WidgetTester tester, {bool bevel = false, bool edit = true}) async {
+        owner = NetKeys.generate();
+        admin = NetKeys.generate();
+        member = NetKeys.generate();
+        final h = await SpaceHarness.load(tester);
+        sheet = bevel ? TokenSheet.kept([...h.sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]) : h.sheet;
+        return join(tester, edit ? owner : member);
+      }
+
+      testWidgets('saving a landing space preserves newer welcome text from a second editor', (tester) async {
+        final c = await start(tester);
+        await pump(
+          tester,
+          CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.welcome),
+          size: wide,
+        );
+        await tap(tester, key('circle-welcome-space'));
+        const revised = 'Meet us in the reading room';
+        expect(await cs.setWelcome(c, text: revised, space: welcome.seed), isTrue);
+        await settle(tester);
+        await tap(tester, find.text('# general').last);
+        await until(tester, () => cs.bySeed(c.seed)!.manifest.welcomeSpace == general.seed);
+        final published = cs.bySeed(c.seed)!.manifest;
+        expect(published.welcomeSpace, general.seed);
+        expect(published.welcomeText, revised);
+      });
+
+      testWidgets('welcome text, landing space, greeting and system notices are independently editable', (tester) async {
+        final c = await start(tester);
+        CircleManifest current() => cs.bySeed(c.seed)!.manifest;
+        await pump(
+          tester,
+          CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.welcome),
+          size: wide,
+        );
+        await tap(tester, key('circle-welcome-text'));
+        expect(tester.widget<CircleWelcomeWords>(find.byType(CircleWelcomeWords)).usagePage, 'circle/welcome');
+        final field = key('circle-welcome-field');
+        await tester.enterText(field, '');
+        await settle(tester);
+        expect(find.textContaining('Say hello in # general'), findsOneWidget);
+        await tester.enterText(field, '  Hello {name}!  ');
+        await tap(tester, key('circle-welcome-save'));
+        await until(tester, () => current().welcomeText == 'Hello {name}!');
+        expect(current().welcomeText, 'Hello {name}!');
+        Future<void> setSpace(String row, String name, String? Function() read, String? seed) async {
+          await tap(tester, key(row));
+          await tap(tester, find.text(name).last);
+          await until(tester, () => read() == seed);
+          expect(read(), seed, reason: row);
+        }
+
+        await setSpace('circle-welcome-space', 'None', () => current().welcomeSpace, null);
+        await setSpace('circle-greet-space', '# welcome', () => current().greetSpace, welcome.seed);
+        await setSpace('circle-greet-space', 'None', () => current().greetSpace, null);
+        await setSpace('circle-system-space', '# general', () => current().systemSpace, general.seed);
+        expect(readOnlyOf(cs.bySeed(c.seed)!.space(general.seed)!), isTrue);
+        await setSpace('circle-system-space', 'None', () => current().systemSpace, null);
+        await tap(tester, key('circle-readonly-${news.seed}'));
+        expect(key('space-read-only'), findsOneWidget);
+        final back = find.bySemanticsLabel('Back');
+        await tap(tester, back.last);
+        expect(key('circle-welcome-text'), findsOneWidget);
+      });
+
+      testWidgets('the welcome editor reports permission changes before a save', (tester) async {
+        final c = await start(tester);
+        await pump(
+          tester,
+          CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.welcome),
+          size: wide,
+        );
+        final previous = c.manifest.welcomeText;
+        await tap(tester, key('circle-welcome-text'));
+        await tester.enterText(find.byType(EditableText).last, 'A pending change');
+        cs.signerOverride = KeysSigner(member);
+        await tap(tester, key('circle-welcome-save'));
+        expect(cs.bySeed(c.seed)!.manifest.welcomeText, previous);
+        expect(find.textContaining("Couldn't change the circle"), findsOneWidget);
+        await tester.pump(const Duration(seconds: 7));
+      });
+
+      testWidgets('a read-only member can inspect the welcome and relay history without editing', (tester) async {
+        final c = await start(tester, edit: false);
+        final notes = [
+          for (final kind in [
+            SystemNoteKind.blendLeft,
+            SystemNoteKind.relayAccepted,
+            SystemNoteKind.relayOffered,
+            SystemNoteKind.relayWithdrawn,
+            SystemNoteKind.relayDeclined,
+          ])
+            CircleSystemNote(kind: kind, id: 'relay', name: 'Maya', more: 'Books', at: at),
+        ];
+        final opened = <String>[];
+        await pump(
+          tester,
+          SettingsPaneScope(
+            finder: SettingsFinder(),
+            child: Builder(
+              builder: (context) {
+                return SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      ...circleWelcomeSection(context, c, onOpenSpace: opened.add),
+                      for (final note in notes) CircleSystemLine(note: note),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          size: wide,
+        );
+        expect(find.textContaining('Whoever has Change the circle'), findsOneWidget);
+        for (final note in notes) {
+          expect(key('system-note-${note.kind.wire}-relay-$at'), findsOneWidget);
+          expect(find.text(note.line), findsWidgets);
+        }
+        await tap(tester, key('circle-welcome-text'));
+        expect(find.byType(CircleWelcomeWords), findsNothing);
+        expect(opened, isEmpty);
+      });
+
+      testWidgets('member actions appear on hover and the add button replaces the drawer with an invite', (tester) async {
+        final c = await start(tester, bevel: true);
+        await pump(
+          tester,
+          Center(
+            child: Builder(
+              builder: (context) => GestureDetector(onTap: () => showCircleMembers(context, c), child: const Text('View member list')),
+            ),
+          ),
+          size: wide,
+        );
+        await tap(tester, find.text('View member list'));
+        expect(find.byType(CircleMembersList), findsOneWidget);
+        final row = key('circle-member-${member.id}');
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(tester.getCenter(row));
+        await settle(tester);
+        await tap(tester, find.bySemanticsLabel('Actions for Sam Rivera'));
+        expect(find.text('Check access'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await settle(tester);
+        await tap(tester, key('members-add-people'));
+        await settle(tester);
+        expect(find.byType(CircleMembersList), findsNothing);
+        expect(find.byType(InvitePeopleSheet), findsOneWidget);
+      });
+
+      testWidgets('a stale members aside can be closed after the circle was removed', (tester) async {
+        await start(tester, bevel: true);
+        var closed = false;
+        await pump(
+          tester,
+          CircleMembersAside(seed: 'missing', onClose: () => closed = true),
+          size: wide,
+        );
+        expect(find.text('You left this circle.'), findsOneWidget);
+        await tap(tester, key('members-close'));
+        expect(closed, isTrue);
+      });
+    });
 
     testWidgets('Circle settings › Welcome, and a space made read-only from its settings', (tester) async {
       owner = NetKeys.generate();

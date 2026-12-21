@@ -266,7 +266,7 @@ Choice? _primaryAction(BuildContext context, ProfileSubject who, _Ghost? g) {
   if (network != null) return Choice('Message on ${network.name}', Lucide.messageSquare, () => unawaited(_openNetworkChat(context, who)), mark: inboxMark(network, size: 20));
   final ghost = g!;
   if (ghost.me) return Choice('Edit your profile', Lucide.pencil, () => unawaited(openProfileEditor(context)));
-  if (ghost.friend) return Choice('Open chat', Lucide.messageSquare, () => unawaited(_openGhostChat(context, ghost)));
+  if (ghost.friend) return Choice('Open chat', Lucide.messageSquare, () => unawaited(_openConversation(context, UsernameChats.addressOf(ghost.username), ghost.name)));
   if (ghost.buddy?.state == 'invited') return Choice('Accept friend request', Lucide.userCheck, () => unawaited(acceptRequest(context, ghost.buddy!)));
   if (ghost.buddy == null && ghost.username.isNotEmpty && Me.instance.username != null) {
     return Choice('Add @${ghost.username} as a friend', Lucide.userPlus, () => unawaited(_addFriend(context, ghost.username)), hint: 'You can write to them once they say yes');
@@ -288,7 +288,7 @@ List<Choice> _actions(BuildContext context, ProfileSubject who, _Ghost? g, {requ
   final phone = links['phone'];
   return [
     if (ghost.friend) ...vouchChoices(context, ghost.buddy!),
-    if (phone != null && phone.isNotEmpty) Choice('Text $phone', Lucide.messageSquare, () => unawaited(_openNumber(context, phone, ghost.name)), hint: 'Their number, as they shared it'),
+    if (phone != null && phone.isNotEmpty) Choice('Text $phone', Lucide.messageSquare, () => unawaited(_openConversation(context, phone, ghost.name)), hint: 'Their number, as they shared it'),
     for (final e in links.entries)
       if (e.key != 'phone' && Inbox.instance.named(e.key)?.state == InboxState.ready)
         Choice('Message on ${Inbox.instance.named(e.key)!.name}', Lucide.messageSquare, () => unawaited(_openNetworkChat(context, ProfileSubject.on(Inbox.instance.named(e.key)!, username: e.value.replaceFirst('@', ''), name: ghost.name))),
@@ -319,22 +319,12 @@ Future<void> _addFriend(BuildContext context, String username) async {
   }
 }
 
-/// Opens the conversation with a friend on Uplink, addressed by their username.
-Future<void> _openGhostChat(BuildContext context, _Ghost g) async {
-  final address = UsernameChats.addressOf(g.username);
-  final person = Person(address: address, name: g.name);
-  final thread = await Sms.instance.threadFor([address]);
-  if (!context.mounted) return;
-  final shell = AppShell.maybeOf(context);
-  if (shell != null) return shell.openThread(thread, [person]);
-  push<void>(context, (_) => conversationPage(thread: thread, people: [person]));
-}
-
-/// Opens the conversation of texts with [number].
-Future<void> _openNumber(BuildContext context, String number, String name) async {
+/// Opens a conversation by username or phone number, with the same feedback
+/// when the device cannot resolve either address.
+Future<void> _openConversation(BuildContext context, String address, String name) async {
   try {
-    final person = Person(address: number, name: name);
-    final thread = await Sms.instance.threadFor([number]);
+    final person = Person(address: address, name: name);
+    final thread = await Sms.instance.threadFor([address]);
     if (!context.mounted) return;
     final shell = AppShell.maybeOf(context);
     if (shell != null) return shell.openThread(thread, [person]);
@@ -437,13 +427,15 @@ class _ProfileCardState extends State<_ProfileCard> {
   Future<void> _send() async {
     _shortcodes.finishFaces();
     final g = widget.ghost!;
-    final words = _dm.text.trim();
+    final draft = _dm.text;
+    final words = draft.trim();
     if (words.isEmpty || _sending) return;
     setState(() => _sending = true);
     try {
       await Sms.instance.send([UsernameChats.addressOf(g.username)], words);
-      _dm.clear();
-      if (mounted) toast(context, 'Sent to ${g.name.isNotEmpty ? g.name : '@${g.username}'}');
+      if (!mounted) return;
+      if (_dm.text == draft) _dm.clear();
+      toast(context, 'Sent to ${g.name.isNotEmpty ? g.name : '@${g.username}'}');
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send: $e', tone: GlacierToastTone.danger);
     } finally {

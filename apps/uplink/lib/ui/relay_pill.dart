@@ -172,17 +172,21 @@ class _RelayPillState extends State<RelayPill> {
     if (c.mounted) toast(c, 'Relay hidden from the title bar. Settings › Routes › Relay server shows it again.'.t);
   }
 
-  /// The card as wide as the map wants (the world's own proportions, so its land isn't stretched), or the room
-  /// between the pill's end and the window's far edge where a narrow window has less.
-  double _cardWidth(BuildContext overlay) {
+  /// Keep the map inside the window and let the list scroll when the window
+  /// is short or many relays have been added.
+  Widget _fitCard(BuildContext overlay, Widget Function(double width) buildCard) {
     final box = context.findRenderObject() as RenderBox?;
-    final screen = MediaQuery.sizeOf(overlay).width;
-    if (box == null || !box.hasSize) return 600;
+    final screen = MediaQuery.sizeOf(overlay);
+    if (box == null || !box.hasSize) return buildCard(math.min(600, screen.width));
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final over = Overlay.of(context).context.findRenderObject();
-    final end = box.localToGlobal(rtl ? Offset.zero : box.size.bottomRight(Offset.zero), ancestor: over).dx;
-    final room = rtl ? screen - end : end;
-    return math.max(360, math.min(600, room - 12));
+    final end = box.localToGlobal(rtl ? box.size.bottomLeft(Offset.zero) : box.size.bottomRight(Offset.zero), ancestor: over);
+    final room = rtl ? screen.width - end.dx : end.dx;
+    final height = screen.height - end.dy - context.tokens.space(1) - 12;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: math.max(0, height)),
+      child: SingleChildScrollView(primary: false, child: buildCard((room - 12).clamp(0.0, 600.0))),
+    );
   }
 
   @override
@@ -234,8 +238,8 @@ class _RelayPillState extends State<RelayPill> {
                     child: Focus(
                       focusNode: _focus,
                       autofocus: true,
-                      child: RelayCard(
-                        width: _cardWidth(context),
+                      child: _fitCard(context, (width) => RelayCard(
+                        width: width,
                         privacy: PrivacyRows(net: _net, tunnel: _tunnel, onMask: (on) => unawaited(setIpMask(widget.under() ?? context, on)), onTor: (on) => unawaited(_tor(on))),
                         relays: _relays,
                         added: _added,
@@ -258,7 +262,7 @@ class _RelayPillState extends State<RelayPill> {
                           final c = widget.under() ?? context;
                           if (c.mounted) openRelaySettings(c);
                         },
-                      ),
+                      )),
                     ),
                   ),
                 ),

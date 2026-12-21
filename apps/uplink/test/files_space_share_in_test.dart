@@ -1,6 +1,7 @@
 // The "Add … to" sheet for files brought into the app from outside a Files space: shared in from another app on a
 // phone, or dropped on a Mac's window. It names the files with their sizes and total before anything is copied, lists the Files spaces this device
 // can add to across circles, and copies only once one is chosen.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -52,6 +53,13 @@ class _AskerState extends State<_Asker> {
 
   @override
   Widget build(BuildContext context) => const SizedBox.expand();
+}
+
+class _Role extends OwnerRules {
+  _Role() : super(null);
+  bool allowed = true;
+  @override
+  bool mayAdd(String by) => allowed;
 }
 
 void main() {
@@ -150,6 +158,83 @@ void main() {
       expect(find.text('scan 5.png'), findsNothing);
       expect(find.text('and 4 more'), findsOneWidget);
       expect(find.text('8 files · 36 KB'), findsOneWidget);
+    });
+
+    for (final moment in ['before choosing', 'while copying']) {
+      testWidgets('sharing is cancelled if file access changes $moment', (tester) async {
+        final dir = Directory.systemTemp.createTempSync('shared-copy-');
+        final original = FilesStore.instance;
+        final role = _Role();
+        final active = FilesStore.instance = FilesStore.forTest(
+          base: null, signer: KeysSigner(NetKeys.generate()), data: dir, rules: (_) => role,
+        );
+        addTearDown(() async {
+          FilesStore.instance = original;
+          await active.clear();
+          dir.deleteSync(recursive: true);
+        });
+        final copying=Completer<String?>();
+        var reads=0;
+        final copy=File('${dir.path}/item');
+        await pumpScreen(tester, await loadSheet(tester), _Asker((context) => FilesShareIn.offer(
+          context, _files, spaces: const [_own], owned:true,
+          keep: (source) async {
+            reads++;
+            return copying.future;
+          },
+          open: (_,_) => fail('A refused transfer must not open the destination.'),
+        )),AppState());
+        await settle(tester);
+        if(moment=='before choosing') role.allowed=false;
+        await tester.tap(find.text('Hand-ins'));
+        await settle(tester);
+        if(moment=='while copying'){
+          expect(reads,1);
+          copy.writeAsStringSync('temporary copy');
+          role.allowed=false;
+          copying.complete(copy.path);
+          await settle(tester);
+          for(var i=0;i<80 && copy.existsSync();i++) {
+            await tester.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:5)));
+            await tester.pump();
+          }
+        }
+        expect(reads,moment=='before choosing'?0:1);
+        expect(copy.existsSync(),isFalse);
+        expect(active.transfers,isEmpty);
+        expect(find.textContaining('can no longer add files'),findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+    testWidgets('an unreadable selection reports failure and never navigates', (tester) async {
+      final sent=<List<String>>[];
+      await pumpScreen(tester,await loadSheet(tester),_Asker((context)=>FilesShareIn.offer(
+        context,_files,spaces:const [_own],keep: (s) async=>null,
+        upload:(_,paths,_)=>sent.add(paths),
+        open:(_,_)=>fail('Nothing should open'),
+      )),AppState());
+      await settle(tester);
+      await tester.tap(find.text('Hand-ins'));
+      await settle(tester);
+      expect(find.text("Those files couldn't be read."),findsOneWidget);
+      expect(sent,isEmpty);
+    });
+
+    testWidgets('confirmed shares continue after their page closes if access is unchanged', (tester) async {
+      final copying=Completer<String?>();
+      final sent=<List<String>>[];
+      await pumpScreen(tester,await loadSheet(tester),_Asker((context)=>FilesShareIn.offer(
+        context, [_files.first], spaces: const [_own],keep: (s) => copying.future,
+        upload:(_,paths,_)=>sent.add(paths),open:(_,_)=>fail('A closed page cannot navigate'),
+      )),AppState());
+      await settle(tester);
+      await tester.tap(find.text('Hand-ins'));
+      await settle(tester);
+      await tester.pumpWidget(const SizedBox());
+      copying.complete('kept');
+      await settle(tester);
+      expect(sent.single,['kept']);
     });
 
     testWidgets('a file that cannot be read is said so, and the rest still go', (tester) async {

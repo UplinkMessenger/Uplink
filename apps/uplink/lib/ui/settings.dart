@@ -144,15 +144,14 @@ class SettingsModel extends ChangeNotifier {
   void _startPhone() {
     if (_updates != null) return;
     _updates = Sms.instance.updates.stream.listen((u) {
+      _pending.remove('update');
+      _unread.remove('update');
       update = u;
       _say();
     });
     _changes = Sms.instance.changes.stream.listen((_) => refresh());
-    _computers = Sms.instance.computersChanged.stream.listen((_) async {
-      try {
-        computers = await Sms.instance.computers();
-        _say();
-      } catch (_) {}
+    _computers = Sms.instance.computersChanged.stream.listen((_) {
+      unawaited(_read('computers', Sms.instance.computers, (list) => computers = list, notify: true));
     });
     refresh();
   }
@@ -170,41 +169,53 @@ class SettingsModel extends ChangeNotifier {
   /// rather than as if there were none. False once it has answered or been refused, and for a model never started.
   bool waiting(String what) => _unread.contains(what);
 
-  /// Each asked for on its own: one that Android refuses leaves the rest. The first time, each is shown as it comes: the
-  /// whole of Settings waited for the slowest of them.
+  // A lifecycle refresh can start before the first read finishes. A stream
+  // event can also supersede just one field, leaving the other reads useful.
+  final Map<String, Object> _pending = {};
+
+  Future<void> _read<T>(String name, Future<T> Function() read, void Function(T) apply, {bool notify = false}) async {
+    final request = _pending[name] = Object();
+    try {
+      final value = await read();
+      if (!_gone && _pending[name] == request) apply(value);
+    } catch (_) {
+      // Android can deny one setting independently of all the others.
+    } finally {
+      if (_pending[name] == request) {
+        _pending.remove(name);
+        if (_unread.remove(name) || notify) _say();
+      }
+    }
+  }
+
+  /// The first time, each field is shown as it comes, without waiting for the slowest.
   Future<void> refresh() async {
     final first = !_readOnce;
     _readOnce = true;
-    Future<void> ask(String name, Future<void> Function() what) async {
+    Future<void> ask<T>(String name, Future<T> Function() read, void Function(T) apply) {
       if (first) _unread.add(name);
-      try {
-        await what();
-      } catch (_) {}
-      if (first) {
-        _unread.remove(name);
-        _say();
-      }
+      return _read(name, read, apply);
     }
 
+    final sms = Sms.instance;
     await Future.wait([
-      ask('status', () async => SmsFacts.heardStatus(status = await Sms.instance.status())),
-      ask('ownNumber', () async => ownNumber = await Sms.instance.ownNumber()),
-      ask('update', () async => update = await Sms.instance.update()),
-      ask('e2e', () async => e2e = await Sms.instance.e2eList()),
-      ask('myKey', () async => myKey = await Sms.instance.e2eMine()),
-      ask('blocked', () async => blocked = await Sms.instance.blockedNumbers()),
-      ask('keyboardHere', () async => keyboardHere = await Sms.instance.keyboardHere()),
-      ask('arriving', () async => arriving = await Sms.instance.arriving()),
-      ask('computers', () async => computers = await Sms.instance.computers()),
-      ask('unrestricted', () async => unrestricted = await Sms.instance.unrestrictedBattery()),
-      ask('phoneAddresses', () async => phoneAddresses = await Sms.instance.phoneAddresses()),
-      ask('mms', () async => mms = await Sms.instance.mmsStatus()),
-      ask('log', () async {
-        final (lines, report) = await Sms.instance.devLogRead(appVersion);
-        devLines = lines;
-        devReport = report;
+      ask('status', sms.status, (s) => SmsFacts.heardStatus(status = s)),
+      ask('ownNumber', sms.ownNumber, (n) => ownNumber = n),
+      ask('update', sms.update, (u) => update = u),
+      ask('e2e', sms.e2eList, (list) => e2e = list),
+      ask('myKey', sms.e2eMine, (key) => myKey = key),
+      ask('blocked', sms.blockedNumbers, (list) => blocked = list),
+      ask('keyboardHere', sms.keyboardHere, (here) => keyboardHere = here),
+      ask('arriving', sms.arriving, (a) => arriving = a),
+      ask('computers', sms.computers, (list) => computers = list),
+      ask('unrestricted', sms.unrestrictedBattery, (allowed) => unrestricted = allowed),
+      ask('phoneAddresses', sms.phoneAddresses, (list) => phoneAddresses = list),
+      ask('mms', sms.mmsStatus, (s) => mms = s),
+      ask('log', () => sms.devLogRead(appVersion), (log) {
+        devLines = log.$1;
+        devReport = log.$2;
       }),
-      ask('archived', () async => archived = await Sms.instance.archivedCount()),
+      ask('archived', sms.archivedCount, (count) => archived = count),
     ]);
     if (!first) _say();
   }

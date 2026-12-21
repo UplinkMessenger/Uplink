@@ -12,6 +12,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;
+import 'package:ghost_messaging/ui/common/buttons.dart' show IconTap;
 import 'package:ghost_messaging/ui/followed_topics.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/thread.dart';
@@ -337,6 +338,162 @@ void main() {
     await settle(tester);
     expect(engine.forTopic(_name).single.before!.version, hit.ref.version);
     expect(engine.forTopic(_name).single.flag, 'Place');
+  });
+
+  Future<void> press(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder.first);
+    await tester.tap(finder.first);
+    await settle(tester);
+  }
+
+  Future<void> openList(WidgetTester tester) async {
+    await pumpScreen(
+      tester, await loadSheet(tester),
+      Builder(builder: (context) => GestureDetector(
+        onTap: () => openFollowedTopics(context),
+        child: const Text('Read topics'),
+      )), app,
+    );
+    await press(tester, find.text('Read topics'));
+    await press(tester, find.text(_name));
+  }
+
+  Finder topicButton(String label) => find.byWidgetPredicate((w) => w is IconTap && w.label == label);
+
+  testWidgets('saving an Uplink message validates the name and the source again on submission', (tester) async {
+    final message = (await Sms.instance.messages(1, localOnly: true)).single;
+    await pumpScreen(tester, await loadSheet(tester), Builder(builder: (context) {
+      final choice = followTextChoice(context, 1, message)!;
+      return GestureDetector(onTap: choice.onPress, child: Text(choice.label));
+    }), app);
+    await press(tester, find.text('Follow this topic'));
+    await press(tester, find.text('Save topic'));
+    expect(find.text('Give your topic a name.'), findsOneWidget);
+    final saved = phone.messages.remove(1)!;
+    await tester.enterText(find.byType(EditableText), _name);
+    await press(tester, find.text('Save topic'));
+    expect(topics.all, isEmpty);
+    expect(find.text('The source changed or is unavailable. Open it again to follow.'), findsOneWidget);
+    phone.messages[1] = saved;
+    await press(tester, find.text('Save topic'));
+    expect(topics.all.single.refs.single.provider, 'text');
+    phone.messages.remove(1);
+    await press(tester, find.text('Follow this topic'));
+    expect(find.text('This message is unavailable for topics.'), findsOneWidget);
+    expect(find.text('Save topic'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('a local edit can be reviewed and a removed source stays out of the timeline', (tester) async {
+    final text = (await FollowedTopics.readText(1, 'sms:1'))!;
+    expect(await topics.attach(_name, text.ref), isTrue);
+    await openList(tester);
+    await press(tester, find.text('Pause suggestions'));
+    expect(topics.all.single.suggest, isFalse);
+    expect(find.text('Follow another message to compare details.'), findsOneWidget);
+    phone.messages[1]!.single['body'] = 'Rescheduled to Thursday';
+    Sms.instance.changes.add(1);
+    await settle(tester);
+    expect(find.text('Rescheduled to Thursday'), findsOneWidget);
+    await press(tester, find.text('Mark edit reviewed'));
+    expect(topics.all.single.refs.single.revision, isNot(text.ref.revision));
+    expect(find.text('Mark edit reviewed'), findsNothing);
+    await press(tester, topicButton('Refresh sources'));
+    await press(tester, find.text('Resume suggestions'));
+    expect(topics.all.single.suggest, isTrue);
+    await press(tester, topicButton('Stop following'));
+    await press(tester, find.text('Remove'));
+    expect(topics.all, isEmpty);
+    expect(find.text('Followed topics'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
+  testWidgets('manual comparison distinguishes tied timestamps and rechecks sources before confirmation', (tester) async {
+    final text = (await FollowedTopics.readText(1, 'sms:1'))!;
+    for (final source in [text, signal.source!, telegram.source!]) {
+      expect(await topics.attach(_name, source.ref), isTrue);
+    }
+    await openList(tester);
+    expect(find.text('Compare'), findsNWidgets(3));
+    await press(tester, find.text('Compare'));
+    await press(tester, find.text('Selected'));
+    expect(find.text('Selected'), findsNothing);
+    await press(tester, find.text('Compare'));
+    await press(tester, find.text('Compare'));
+    expect(find.text('The sources have the same timestamp. Choose an earlier message.'), findsOneWidget);
+    await press(tester, find.text('Compare'));
+    expect(find.text('Selected'), findsOneWidget);
+    await press(tester, find.text('Compare'));
+    telegram.gone = true;
+    await press(tester, find.text('Confirm change'));
+    expect(topics.all.single.change, isNull);
+    expect(find.text('Review the sources again before confirming.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    await press(tester, find.text('Source unavailable'));
+    await press(tester, find.text('Remove'));
+    expect(topics.all.single.refs.map((r) => r.provider), unorderedEquals(['text', 'signal']));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('a merged conversation cannot follow an unseen edit with the same timestamp', (tester) async {
+    final person = ChatLinks.instance.link('text:@jo', 'telegram:chat');
+    final merged = MergedChats.instance;
+    merged.noteTexts([(await Sms.instance.conversation(1, localOnly: true))!]);
+    await merged.load(person);
+    await pumpScreen(tester, await loadSheet(tester), Builder(builder: (context) {
+      final sent = merged.shownMessages(person).firstWhere((m) => m.mine);
+      final choice = followInboxChoice(context, merged, person, sent)!;
+      return GestureDetector(onTap: choice.onPress, child: Text(choice.label));
+    }), app);
+    phone.messages[1]!.single['body'] = 'Unseen replacement';
+    await press(tester, find.text('Follow this topic'));
+    expect(find.text('Save topic'), findsNothing);
+    expect(find.text('This message is unavailable for topics.'), findsOneWidget);
+    expect(topics.all, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('opening a stale source refreshes the timeline and review rejects a second unseen edit', (tester) async {
+    await topics.attach(_name, signal.source!.ref);
+    topics.suggestions(_name, false);
+    await openList(tester);
+    signal.edit = 'Changed quote';
+    await press(tester, find.text('Open original'));
+    expect(find.byType(InboxChatScreen), findsNothing);
+    expect(find.text('Changed quote'), findsOneWidget);
+    final saved = topics.all.single.refs.single;
+    signal.edit = 'Another change';
+    await press(tester, find.text('Mark edit reviewed'));
+    expect(topics.all.single.refs.single.version, saved.version);
+    expect(find.text('Another change'), findsOneWidget);
+    expect(find.text('Mark edit reviewed'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('a draft is blocked when its source changes during review', (tester) async {
+    await confirm(signal.source!.ref, telegram.source!.ref);
+    await openList(tester);
+    await press(tester, find.text('Draft update'));
+    await press(tester, find.text('Open draft for Jo · Signal'));
+    expect(find.text('Write the corrected details first.'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), 'Meet at the north gate');
+    await settle(tester);
+    telegram.gone = true;
+    await press(tester, find.text('Open draft for Jo · Signal'));
+    expect(find.text('Review the topic again. The destination or a source changed.'), findsOneWidget);
+    expect(find.byType(InboxChatScreen), findsNothing);
+    telegram.change();
+    await settle(tester);
+    expect(find.text('Meet at the north gate'), findsNothing);
+    expect(signal.sends, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
   });
 
   testWidgets('the dashboard flags a change across chats, lets you dismiss it and accepts a newer revision', (tester) async {

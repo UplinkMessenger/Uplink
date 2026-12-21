@@ -4,7 +4,7 @@ extension _DriveNavigation on _FilesSpaceScreenState {
   // The two panes have separate navigators. Publish the current drive only after layout, when
   // updating the sidebar cannot invalidate its sibling mid-build. Only the file page opens the store.
   void _publishSidebar(FilesSpace space, bool canFolder) {
-    final link = widget.sidebar;
+    final link = widget.page.sidebar;
     if (!_mine || link == null) {
       _sidebarKey = null;
       return;

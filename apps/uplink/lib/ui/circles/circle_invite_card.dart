@@ -67,7 +67,7 @@ String? circleLinkElsewhere(String link, {bool space = false}) {
 /// A circle's link that came from outside the app, as [text] (the link alone, or words with it, as an invite's text or
 /// a share has them): the circle opened where it is held already, else its invite raised, as a friend's is, and the
 /// Circles tab shown where its card is. False where [text] holds no circle's link.
-bool openCircleLink(AppShellState shell, String text) {
+bool openCircleLink(AppShellState shell, String text, {InviteWords? words}) {
   // A blend's invite (satellite.im/join/#b.…): which of this device's circles to bring in is asked, wherever the link was
   // opened from (lib/ui/circles/blend_invite.dart). It was taken for a circle's link that isn't
   // complete, and on a phone it went on to a browser, where the page said it wasn't a space.
@@ -77,7 +77,7 @@ bool openCircleLink(AppShellState shell, String text) {
     // A circle's invite word (satellite.im/c/bookclub; lib/circles/invite_word.dart): the relay is asked for the link it is.
     final word = inviteWordIn(text);
     if (word == null) return false;
-    unawaited(_openWord(shell, word));
+    unawaited(_openWord(shell, word, words ?? InviteWords()));
     return true;
   }
   // On another relay than this app's (the link says which, GMFB-25): said, in place of an invite to rooms nobody is in.
@@ -98,10 +98,10 @@ bool openCircleLink(AppShellState shell, String text) {
 
 /// Asks the relay which circle's link the invite word [word] stands for and opens it as a link; says so where the
 /// relay can't be asked or no circle has the word.
-Future<void> _openWord(AppShellState shell, String word) async {
+Future<void> _openWord(AppShellState shell, String word, InviteWords words) async {
   String? link;
   try {
-    link = await InviteWords().resolve(word);
+    link = await words.resolve(word);
   } catch (e) {
     if (shell.mounted) toast(shell.context, 'Couldn\'t look up uplinkmessenger.com/c/$word: ${e is InviteRelayError ? e.message : e}', tone: GlacierToastTone.danger);
     return;

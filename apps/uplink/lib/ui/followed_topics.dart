@@ -31,7 +31,11 @@ Choice? followTextChoice(BuildContext context, int thread, Message? message) {
   return Choice('Follow this topic', Lucide.bookmark, () async {
     final source = await FollowedTopics.readText(thread, message.key);
     if (!context.mounted || !store.active) return;
-    if (source == null || source.ref.at != message.date.millisecondsSinceEpoch) {
+    // Message IDs and timestamps survive edits. Follow only the revision
+    // that was visible when the user opened the message menu.
+    if (source == null ||
+        source.ref.at != message.date.millisecondsSinceEpoch ||
+        TopicSource.text(source.conversation!, message)?.ref.version != source.ref.version) {
       toast(context, 'This message is unavailable for topics.');
       return;
     }

@@ -84,7 +84,11 @@ class _PeopleReportsScreenState extends State<PeopleReportsScreen> {
       try {
         keys = await (widget.keys ?? reviewerKeysLive)();
       } catch (e) {
-        if (mounted) setState(() => _keyError = 'This device\'s key couldn\'t be read, so no report can be opened here: $e');
+        if (!mounted) return;
+        setState(() {
+          _error = null;
+          _keyError = 'This device\'s key couldn\'t be read, so no report can be opened here: $e';
+        });
         return;
       }
       if (!mounted) return;
@@ -94,7 +98,11 @@ class _PeopleReportsScreenState extends State<PeopleReportsScreen> {
         _keyError = null;
       });
     } on MarketError catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _keyError = null;
+      });
     }
   }
 

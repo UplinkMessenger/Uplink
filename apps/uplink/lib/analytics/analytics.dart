@@ -185,7 +185,7 @@ class Analytics {
     _app = app;
     _version = appVersion;
     _ci = PlatformInfo.environment['GITHUB_ACTIONS'] == 'true';
-    GlacierPressable.onAnyPress = _pressed;
+    GlacierPressable.onAnyPress = recordPress;
     Me.instance.addListener(_meChanged);
     WidgetsBinding.instance.addObserver(_Lifecycle(this));
     app.addListener(_appChanged);
@@ -914,7 +914,7 @@ class Analytics {
 
   // --- presses ------------------------------------------------------------------------------------------------------
 
-  void _pressed(BuildContext context, {required bool long}) {
+  void recordPress(BuildContext context, {required bool long}) {
     if (!enabled) return;
     _lastInput = now();
     final label = labelOf(context);

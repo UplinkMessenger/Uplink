@@ -6,11 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/kit/settings_type.dart';
-import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
@@ -21,8 +21,11 @@ import 'package:ghost_messaging/ui/circles/circle_invite_card.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
 import 'package:ghost_messaging/ui/circles/circle_view.dart';
 import 'package:ghost_messaging/ui/thread.dart' show LinkedText;
+import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
+
+import 'support/open_space_fakes.dart' show FakeHub, FakeRoute;
 
 /// The friends a test's drawer offers, as the app keeps them.
 class _KeptBuddies implements BuddiesPort {
@@ -152,6 +155,150 @@ void main() {
       return (circles: circles, owls: owls, comets: comets, seed: seed);
     }))!;
   }
+
+  group('blend invitation lifecycle', () {
+    Finder key(String id) => find.byKey(ValueKey(id));
+    Future<void> press(WidgetTester tester, Finder row) async {
+      await tester.ensureVisible(row);
+      await tester.pump();
+      await tester.tap(row);
+      await work(tester);
+    }
+
+    Future<void> invites(WidgetTester tester, Circles cs, Circle owls, String seed) async {
+      final buddies = Buddies(_KeptBuddies(const [Buddy(username: 'maya', id: 'maya-id', key: 'k', name: 'Maya')]));
+      await tester.runAsync(buddies.start);
+      await page(
+        tester,
+        SingleChildScrollView(
+          child: InviteCircleList(circle: owls.seed, seed: seed, buddies: buddies, circles: cs),
+        ),
+        size: const Size(465, 1300),
+      );
+    }
+
+    testWidgets('recalling a pending link removes its QR code and lets a new invite replace it', (tester) async {
+      final w = await twoCircles(tester);
+      final blends = w.circles.blends;
+      await invites(tester, w.circles, w.owls, w.seed);
+      await press(tester, key('invite-circle-qr'));
+      final waiting = blends.hostOf(w.seed)!.host.waiting.single;
+      expect(key('invite-circle-qr-code'), findsOneWidget);
+      await press(tester, key('invite-circle-waiting-${waiting.id}'));
+      await press(tester, find.text('Call it back'));
+      expect(blends.hostOf(w.seed)!.host.waiting, isEmpty);
+      expect(key('invite-circle-qr-code'), findsNothing);
+      expect(find.text('Show a QR code'), findsOneWidget);
+      await press(tester, key('invite-circle-qr'));
+      expect(blends.hostOf(w.seed)!.host.waiting.single.id, isNot(waiting.id));
+      expect(key('invite-circle-qr-code'), findsOneWidget);
+    });
+
+    testWidgets('a failed send releases the reserved place and a recalled invitation can be sent again', (tester) async {
+      final w = await twoCircles(tester);
+      final blends = w.circles.blends;
+      var requests = 0;
+      blends.sendOverride = (_, _) async => ++requests > 1;
+      await invites(tester, w.circles, w.owls, w.seed);
+      final friend = key('invite-circle-friend-maya-id');
+      await press(tester, friend);
+      expect(blends.hostOf(w.seed)!.host.waiting, isEmpty);
+      expect(find.textContaining("Couldn't reach Maya"), findsOneWidget);
+      await press(tester, friend);
+      final sent = blends.hostOf(w.seed)!.host.waiting.single;
+      expect(sent.to, 'Maya');
+      await press(tester, key('invite-circle-waiting-${sent.id}'));
+      await press(tester, find.text('Call it back'));
+      expect(blends.hostOf(w.seed)!.host.waiting, isEmpty);
+      await press(tester, friend);
+      expect(requests, 3);
+      expect(blends.hostOf(w.seed)!.host.waiting.single.id, isNot(sent.id));
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('sharing the last available invite again does not reserve a second place', (tester) async {
+      final w = await twoCircles(tester);
+      final blends = w.circles.blends;
+      await tester.runAsync(() async {
+        for (var i = 0; i < blendCirclesMax - 2; i++) {
+          expect(await blends.invite(w.owls, w.seed), isNotNull);
+        }
+      });
+      final shared = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+        if (call.method == 'shareText') shared.add(call.arguments['text'] as String);
+        return null;
+      });
+      await invites(tester, w.circles, w.owls, w.seed);
+      await press(tester, key('invite-circle-share'));
+      expect(shared, hasLength(1));
+      expect(find.textContaining('The blend is full'), findsOneWidget);
+      expect(blends.hostOf(w.seed)!.host.room, 0);
+      await press(tester, key('invite-circle-share'));
+      expect(shared, [shared.first, shared.first]);
+      await press(tester, key('invite-circle-qr'));
+      expect(key('invite-circle-qr-code'), findsOneWidget);
+      expect(blends.hostOf(w.seed)!.host.waiting, hasLength(blendCirclesMax - 1));
+    });
+
+    testWidgets('an off-relay invitation explains where it belongs and offers no destination', (tester) async {
+      final w = await twoCircles(tester);
+      final inv = (await tester.runAsync(() => w.circles.blends.invite(w.owls, w.seed)))!;
+      final offer = BlendOffer(link: '${inv.link}@other.example.org', invite: inv, at: DateTime.now());
+      await page(tester, BlendOfferList(offer: offer, circles: w.circles));
+      expect(find.textContaining('other.example.org'), findsOneWidget);
+      expect(key('blend-offer-circle-${w.comets.seed}'), findsNothing);
+    });
+
+    testWidgets('a signed roster removing our circle updates the strip and the members drawer', (tester) async {
+      final w = await twoCircles(tester);
+      final host = w.circles;
+      final guestKey = NetKeys.generate();
+      final guest = Circles.forTest(signer: KeysSigner(guestKey));
+      final comets = (await tester.runAsync(() => guest.make(name: 'Comets', hue: 'mint')))!;
+      final inv = (await tester.runAsync(() => host.blends.invite(w.owls, w.seed)))!;
+      expect(await tester.runAsync(() => guest.blends.accept(comets, inv)), isTrue);
+      final local = guest.bySeed(comets.seed)!;
+      final channel = local.channelOf(local.space(w.seed)!);
+      final room = HangoutRoom(channel: channel, route: FakeRoute(FakeHub(), guestKey.id), name: 'Jo');
+      expect(await tester.runAsync(() => host.blends.removeCircle(host.bySeed(w.owls.seed)!, w.seed, inv.id)), isTrue);
+      final roster = (await tester.runAsync(() => host.blends.rosterFor(host.bySeed(w.owls.seed)!, w.seed)))!;
+      guest.blends.heard(room, host.signer!.id, {'t': 'blend', 'r': jsonDecode(jsonEncode(roster.toJson()))});
+      expect(guest.blends.outOf(w.seed), isTrue);
+      await page(
+        tester,
+        Column(
+          children: [
+            BlendStrip(channel: channel, circles: guest),
+            Expanded(
+              child: BlendDrawerList(channel: channel, circles: guest),
+            ),
+          ],
+        ),
+      );
+      expect(find.text('Your circle is no longer in this blend'), findsOneWidget);
+      expect(key('blend-drawer-out'), findsOneWidget);
+    });
+
+    testWidgets('a device outside a blend cannot invite people directly into it', (tester) async {
+      final w = await twoCircles(tester);
+      final host = w.circles.bySeed(w.owls.seed)!;
+      final channel = host.channelOf(host.space(w.seed)!);
+      final visitor = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+      await page(
+        tester,
+        Builder(
+          builder: (context) => GestureDetector(
+            onTap: () => showBlendAdd(context, channel, circles: visitor),
+            child: const Text('Invite people'),
+          ),
+        ),
+      );
+      await press(tester, find.text('Invite people'));
+      expect(find.text('People come into a blend with their circle.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 7));
+    });
+  });
 
   testWidgets('the strip under a blend\'s header: nothing to invite into yet says so to whoever may; then its circles, and a press opens the blend\'s drawer', (tester) async {
     final w = await twoCircles(tester);

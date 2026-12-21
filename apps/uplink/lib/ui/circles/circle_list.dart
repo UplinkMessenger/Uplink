@@ -270,6 +270,7 @@ class _CircleBannerState extends State<CircleBanner> {
     final f = j == null || !Sms.filesHere ? null : SpaceFile.fromJson(j, by: c.manifest.by ?? '');
     if (f == null || f.size > 32 * 1024 * 1024) {
       _asked = null;
+      _failed = null;
       _full = null;
       return;
     }

@@ -300,7 +300,19 @@ Future<ChosenPicture?> _ownPicture() async {
   final picked = await Sms.instance.pickImages();
   if (picked.isEmpty) return null;
   final path = await Sms.instance.cacheCopy(picked.first);
-  return (name: _nameOf(picked.first), bytes: await File(path).readAsBytes());
+  try {
+    return (name: _nameOf(picked.first), bytes: await File(path).readAsBytes());
+  } finally {
+    // A content URI was copied into the app cache to read it. A desktop
+    // picker hands back the original file, which belongs to its owner.
+    if (path != picked.first) {
+      try {
+        File(path).deleteSync();
+      } on FileSystemException {
+        // The platform may have already evicted its temporary copy.
+      }
+    }
+  }
 }
 
 /// Asks for a picture and which part of it, and gives it back as a profile picture (lib/me/picture_make.dart); null

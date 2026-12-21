@@ -18,7 +18,7 @@ import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
 import '../voice/channels.dart';
 import '../voice/hangout.dart';
-import '../voice/voice.dart' show SpaceKind;
+import '../voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'circles/new_circle.dart' show askCircleWords;
 import 'common.dart';
 
@@ -97,8 +97,8 @@ class AutomodSettings extends StatelessWidget {
                 icon: AppIcon(Lucide.plus, size: 18),
                 label: 'Add a word or phrase',
                 onPress: () => askCircleWords(context, title: title, then: (w) {
-                  final word = w.trim();
-                  if (word.isNotEmpty && !list.contains(word)) set(put([...list, String.fromCharCodes(word.runes.take(automodWordLength))]));
+                  final word = String.fromCharCodes(w.trim().runes.take(automodWordLength));
+                  if (word.isNotEmpty && !list.contains(word)) set(put([...list, word]));
                 }),
               ),
             if (list.isEmpty && set == null) const SettingRow(label: 'None'),
@@ -187,11 +187,14 @@ class AutomodSettings extends StatelessWidget {
 
 /// Which model this device asks for a second look: a row to choose it.
 class AutomodModelRow extends StatelessWidget {
-  const AutomodModelRow({super.key});
+  const AutomodModelRow({super.key, this.assistant, this.listModels});
+
+  final AutomodAssistant? assistant;
+  final Future<List<String>> Function(Uri url)? listModels;
 
   @override
   Widget build(BuildContext context) {
-    final a = AutomodAssistant.instance;
+    final a = assistant ?? AutomodAssistant.instance;
     return ListenableBuilder(
       listenable: a,
       builder: (context, _) => SettingRow(
@@ -202,7 +205,7 @@ class AutomodModelRow extends StatelessWidget {
         value: Text(a.reviewer?.label ?? (a.kind == 'off' ? 'None'.t : 'Not here'.t)),
         onPress: () => showChoices(context, title: 'Which model looks at what is held?'.t, choices: [
           Choice('None'.t, Lucide.circleX, () => a.choose('off')),
-          if (LocalAi.appleDevice)
+          if (a.appleDevice)
             Choice('Apple Intelligence', Lucide.sparkles, () => a.choose('apple'))
           else ...[
             Choice('Qwen on this device'.t, Lucide.laptop, () => a.choose('qwen'), hint: 'Download it in Settings › Messages.'.t),
@@ -216,15 +219,16 @@ class AutomodModelRow extends StatelessWidget {
 
   /// The server's models, to choose one; asked by name where it lists none.
   Future<void> _askModel(BuildContext context, Uri url) async {
-    final models = await LocalServerReviewer(url, '').models();
+    final a = assistant ?? AutomodAssistant.instance;
+    final models = await (listModels?.call(url) ?? LocalServerReviewer(url, '').models());
     if (!context.mounted) return;
     if (models.isEmpty) {
       return askCircleWords(context, title: 'Model name'.t, hint: 'Its server isn\'t answering at {url}. Start it, then name the model.'.tf({'url': '$url'}), then: (m) {
-        if (m.trim().isNotEmpty) AutomodAssistant.instance.choose('server', url: url, model: m.trim());
+        if (m.trim().isNotEmpty) a.choose('server', url: url, model: m.trim());
       });
     }
     await showChoices(context, title: 'Model'.t, choices: [
-      for (final m in models.take(20)) Choice(m, Lucide.bot, () => AutomodAssistant.instance.choose('server', url: url, model: m)),
+      for (final m in models.take(20)) Choice(m, Lucide.bot, () => a.choose('server', url: url, model: m)),
     ]);
   }
 }
@@ -351,25 +355,48 @@ class CircleAutomodSection extends StatefulWidget {
 
 class _CircleAutomodSectionState extends State<CircleAutomodSection> {
   final List<HangoutRoom> _rooms = [];
-  late final List<dynamic> _held;
+  final _held = <String, VoiceChannel>{};
 
   @override
   void initState() {
     super.initState();
+    _syncRooms();
+  }
+
+  @override
+  void didUpdateWidget(CircleAutomodSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.circle.seed != oldWidget.circle.seed) _releaseRooms();
+    _syncRooms();
+  }
+
+  void _syncRooms() {
     final c = widget.circle;
-    _held = [for (final s in c.spaces) if (s.kind == SpaceKind.text || s.kind.hasVoice) c.channelOf(s)];
-    for (final ch in _held) {
+    final spaces = {for (final s in c.spaces) if (s.kind == SpaceKind.text || s.kind.hasVoice) s.seed: s};
+    for (final seed in _held.keys.where((s) => !spaces.containsKey(s)).toList()) {
+      unawaited(Voice.instance.release(_held.remove(seed)!));
+      _rooms.removeWhere((r) => r.channel.seed == seed);
+    }
+    for (final s in spaces.values) {
+      if (_held.containsKey(s.seed)) continue;
+      final ch = _held[s.seed] = c.channelOf(s);
       unawaited(Voice.instance.hold(ch).then((r) {
-        if (r != null && mounted) setState(() => _rooms.add(r));
+        if (r != null && mounted && identical(_held[s.seed], ch)) setState(() => _rooms.add(r));
       }));
     }
   }
 
-  @override
-  void dispose() {
-    for (final ch in _held) {
+  void _releaseRooms() {
+    for (final ch in _held.values) {
       unawaited(Voice.instance.release(ch));
     }
+    _held.clear();
+    _rooms.clear();
+  }
+
+  @override
+  void dispose() {
+    _releaseRooms();
     super.dispose();
   }
 

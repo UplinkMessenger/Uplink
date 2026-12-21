@@ -6,19 +6,40 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
-import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
-import 'package:ghost_messaging/ui/automod_screens.dart';
 import 'package:ghost_messaging/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_ai.dart';
 import 'package:ghost_messaging/automod/automod_signed.dart';
+import 'package:ghost_messaging/circles/circle.dart';
+import 'package:ghost_messaging/kit/settings_css.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart';
+import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/ui/automod_screens.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
+
+import 'circle_sample.dart' show sampleCircle;
+import 'support/list_harness.dart' show settle;
+
+class _ReviewQueue implements AutomodReviewer {
+  @override
+  String get label => 'Local reviewer';
+
+  final waiting = <String, Completer<AutomodAiReview?>>{};
+
+  @override
+  Future<AutomodAiReview?> review(String text, AutomodVerdict v) {
+    final reply = Completer<AutomodAiReview?>();
+    waiting[text] = reply;
+    return reply.future;
+  }
+}
 
 /// The automod (lib/automod/).
 ///
@@ -733,6 +754,259 @@ void main() {
       ));
       await tester.pump(const Duration(milliseconds: 50));
     }
+
+    group('moderation actions', () {
+      final ai = AutomodAssistant.instance;
+      late _ReviewQueue reviews;
+
+      setUp(() {
+        final values = <String, String>{};
+        ai.start(choice: (key, fallback) => values[key] ?? fallback, set: (key, value) => values[key] = value);
+        ai.choose('off');
+        reviews = _ReviewQueue();
+      });
+
+      tearDown(() {
+        ai.debugReviewer = null;
+        ai.choose('off');
+      });
+
+      void useReviewer() {
+        ai.choose(LocalAi.appleDevice ? 'apple' : 'server', url: LocalServerReviewer.ollama, model: 'Desktop');
+        ai.debugReviewer = reviews;
+      }
+
+      Future<HangoutRoom> held({AutomodAi mode = AutomodAi.suggest, int count = 1}) async {
+        final hub = _Hub(), owner = _Install(hub, 'Maya'), other = _Install(hub, 'Sam');
+        final channel = VoiceChannel.make('Music', owner: owner.key);
+        hub.keeps = Uint8List.fromList(channel.key);
+        final room = owner.room(channel), peer = other.room(channel);
+        addTearDown(() async {
+          await peer.close();
+          await room.close();
+        });
+        await room.open();
+        await peer.open();
+        await _settle();
+        await room.setAutomod(AutomodRules(hold: const ['checkpoint'], ai: mode));
+        await _settle();
+        ai.watch(room);
+        for (var i = 1; i <= count; i++) {
+          expect(peer.send('checkpoint $i'), isTrue);
+          await _settle();
+        }
+        expect(room.reviewable, hasLength(count));
+        return room;
+      }
+
+      test('changing the reviewer discards a pending approval before it can release the message', () async {
+        useReviewer();
+        final room = await held(mode: AutomodAi.act);
+        final h = room.reviewable.single;
+        expect(ai.asking(h), isTrue);
+        ai.debugReviewer = null;
+        ai.choose('off');
+        reviews.waiting['checkpoint 1']!.complete(const AutomodAiReview(AutomodAiCall.fine, 'Old answer'));
+        await _settle();
+        expect(room.reviewable, hasLength(1));
+        expect(ai.opinionOf(h), isNull);
+      });
+
+      test('a moderator who changes automatic approval to suggestions keeps the final say', () async {
+        useReviewer();
+        final room = await held(mode: AutomodAi.act);
+        final h = room.reviewable.single;
+        expect(ai.asking(h), isTrue);
+        await room.setAutomod(room.automod.copyWith(ai: AutomodAi.suggest));
+        reviews.waiting['checkpoint 1']!.complete(const AutomodAiReview(AutomodAiCall.fine, 'Now only a suggestion'));
+        await _settle();
+        expect(room.reviewable, hasLength(1));
+        expect(ai.opinionOf(h)?.call, AutomodAiCall.fine);
+      });
+
+      Future<void> tap(WidgetTester tester, Finder target) async {
+        await tester.ensureVisible(target);
+        await settle(tester);
+        await tester.tap(target);
+        await settle(tester);
+      }
+
+      testWidgets('the review bar shows a live pending count and displays the three possible recommendations', (tester) async {
+        useReviewer();
+        final room = (await tester.runAsync(() => held(count: 3)))!;
+        await page(tester, Center(child: AutomodHeldBar(room: room)));
+        expect(find.text('3 held for review'), findsOneWidget);
+        await tap(tester, find.byKey(const ValueKey('automod-held-bar')));
+        await tap(tester, find.text('Ask your model about each'));
+        expect(reviews.waiting, hasLength(3));
+        expect(find.textContaining('Asking your model…'), findsNWidgets(3));
+        expect(find.text('Ask your model about each'), findsNothing);
+        reviews.waiting['checkpoint 1']!.complete(const AutomodAiReview(AutomodAiCall.fine, 'quoted'));
+        reviews.waiting['checkpoint 2']!.complete(const AutomodAiReview(AutomodAiCall.breaks, 'targeted'));
+        reviews.waiting['checkpoint 3']!.complete(const AutomodAiReview(AutomodAiCall.unsure, ''));
+        await settle(tester);
+        expect(find.textContaining('Your model: fine — quoted'), findsOneWidget);
+        expect(find.textContaining('Your model: breaks the rules — targeted'), findsOneWidget);
+        expect(find.textContaining('Your model: unsure'), findsOneWidget);
+        expect(room.reviewable, hasLength(3));
+        await tester.pumpWidget(const SizedBox());
+      });
+
+      Widget pane(Widget content) => SettingsPaneScope(
+        finder: SettingsFinder(),
+        child: SingleChildScrollView(child: content),
+      );
+
+      for (final apple in [true, false]) {
+        testWidgets('model choices stay local on ${apple ? "Apple" : "other desktop"} devices', (tester) async {
+          final values = <String, String>{};
+          final assistant = AutomodAssistant(appleDevice: apple)..start(choice: (k, d) => values[k] ?? d, set: (k, v) => values[k] = v);
+          addTearDown(assistant.dispose);
+          final asked = <Uri>[];
+          await page(
+            tester,
+            pane(
+              PaneSection(
+                children: [
+                  AutomodModelRow(
+                    assistant: assistant,
+                    listModels: (url) async {
+                      asked.add(url);
+                      return url == LocalServerReviewer.ollama ? ['studio', 'guest'] : [];
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+          Future<void> choose(String label) async {
+            await tap(tester, find.text('Your model'));
+            await tap(tester, find.text(label).last);
+          }
+
+          if (apple) {
+            await choose('Apple Intelligence');
+            expect(assistant.kind, 'apple');
+            expect(asked, isEmpty);
+          } else {
+            await choose('Qwen on this device');
+            expect(assistant.kind, 'qwen');
+            await choose('Ollama on this computer');
+            await tap(tester, find.text('guest'));
+            expect(assistant.model, 'guest');
+            expect(assistant.server, LocalServerReviewer.ollama);
+            await choose('llama-server on this computer');
+            expect(find.textContaining('Start it, then name the model'), findsOneWidget);
+            await tester.enterText(find.byType(EditableText).last, '  fallback  ');
+            await tap(tester, find.byKey(const ValueKey('words-save')));
+            expect(assistant.model, 'fallback');
+            expect(assistant.server, LocalServerReviewer.llamaServer);
+            expect(asked, [LocalServerReviewer.ollama, LocalServerReviewer.llamaServer]);
+          }
+          await choose('None');
+          expect(assistant.reviewer, isNull);
+          expect(assistant.kind, 'off');
+        });
+      }
+
+      testWidgets('changing circles releases the old review rooms and opens only the new chat spaces', (tester) async {
+        final owner = _Install(_Hub(), 'Maya');
+        final voice = Voice.instance;
+        final current = ValueNotifier(sampleCircle);
+        addTearDown(current.dispose);
+        final rooms = [for (final s in sampleCircle.spaces) owner.room(sampleCircle.channelOf(s))];
+        for (final room in rooms) {
+          voice.putHangout(room);
+        }
+        addTearDown(() async {
+          voice.clearHangouts();
+          for (final room in rooms) {
+            await room.close();
+          }
+        });
+        await page(
+          tester,
+          pane(
+            ValueListenableBuilder<Circle>(
+              valueListenable: current,
+              builder: (_, c, _) => CircleAutomodSection(circle: c),
+            ),
+          ),
+        );
+        await settle(tester);
+        expect(rooms.first.opened, isTrue);
+        expect(rooms.last.opened, isFalse, reason: 'File spaces have no chat to moderate');
+        current.value = sampleCircle.copyWith(manifest: sampleCircle.manifest.next(spaces: [sampleCircle.spaces.first]));
+        await settle(tester);
+        expect(rooms.where((r) => r.opened), [rooms.first]);
+        current.value = Circle(
+          seed: 'a' * 64,
+          owner: '',
+          manifest: CircleManifest(owner: '', version: 1, name: 'Quiet', spaces: const []),
+        );
+        await settle(tester);
+        expect(rooms.where((r) => r.opened), isEmpty);
+        current.value = sampleCircle;
+        await settle(tester);
+        expect(rooms.first.opened, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settle(tester);
+        expect(rooms.where((r) => r.opened), isEmpty);
+      });
+
+      test('review results are scoped to the message and a failed request can be retried', () async {
+        useReviewer();
+        final v = automodCheck('checkpoint', const AutomodRules(hold: ['checkpoint']));
+        HeldMessage item(String text) => HeldMessage(HangoutMessage(id: 'same-id', from: 'sam', name: 'Sam', text: text, at: 1), v);
+        final first = item('checkpoint from one room');
+        final second = item('checkpoint from another room');
+        final pending = ai.ask(first);
+        reviews.waiting[first.message.text]!.complete(null);
+        expect(await pending, isNull);
+        final retry = ai.ask(first);
+        final retryAnswer = reviews.waiting[first.message.text]!;
+        expect(retryAnswer.isCompleted, isFalse);
+        retryAnswer.complete(const AutomodAiReview(AutomodAiCall.fine, 'first only'));
+        expect((await retry)?.call, AutomodAiCall.fine);
+        expect(ai.opinionOf(second), isNull);
+      });
+
+      testWidgets('custom words respect the Unicode length limit and deduplicate after trimming and truncating', (tester) async {
+        final rules = ValueNotifier(const AutomodRules());
+        addTearDown(rules.dispose);
+        await page(
+          tester,
+          pane(
+            ValueListenableBuilder<AutomodRules>(
+              valueListenable: rules,
+              builder: (_, value, _) => AutomodSettings(rules: value, onChanged: (r) => rules.value = r),
+            ),
+          ),
+        );
+        Future<void> add(String text, {bool hold = false}) async {
+          final labels = find.text('Add a word or phrase');
+          await tap(tester, hold ? labels.last : labels.first);
+          await tester.enterText(find.byType(EditableText).last, text);
+          await tap(tester, find.byKey(const ValueKey('words-save')));
+        }
+
+        final block = '🪐' * automodWordLength;
+        await add('  ${block}first  ');
+        expect(rules.value.block, [block]);
+        final verdict = automodCheck('checkpoint', const AutomodRules(block: ['checkpoint']));
+        expect(verdict.action, AutomodAction.block);
+        expect(automodRefusalWords(verdict), contains('Your own word'));
+        await add('${block}second');
+        expect(rules.value.block, [block]);
+        await add('  repeated link  ', hold: true);
+        expect(rules.value.hold, ['repeated link']);
+        await tap(tester, find.text('Remove').first);
+        expect(rules.value.block, isEmpty);
+        expect(rules.value.hold, ['repeated link']);
+        await tap(tester, find.text('Remove'));
+        expect(rules.value.hold, isEmpty);
+      });
+    });
 
     testWidgets('a space\'s automod: what it held, let through from the list for everyone; its level set by the owner', (tester) async {
       final hub = _Hub(), owner = _Install(hub, 'Matt'), ann = _Install(hub, 'Ann');

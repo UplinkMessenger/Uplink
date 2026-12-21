@@ -10,6 +10,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/services.dart' show TextCapitalization;
@@ -64,7 +65,7 @@ part 'files_sidebar.dart';
 ///
 /// An account's own drive (My files; lib/files/drive.dart, GMFB-37) is shown by this same page: it has no room, so no
 /// chat, invite or roles, and its words say whose it is.
-class FilesSpaceScreen extends StatefulWidget implements UsagePage {
+class FilesSpaceScreen extends StatelessWidget implements UsagePage {
   const FilesSpaceScreen({super.key, required this.channel, this.store, this.above, this.sidebar});
 
   /// The shell's resizable list, only when My files is beside it.
@@ -82,12 +83,22 @@ class FilesSpaceScreen extends StatefulWidget implements UsagePage {
   String get usagePage => '${channel.circle == null ? '' : 'circle/'}space/files';
 
   @override
-  State<FilesSpaceScreen> createState() => _FilesSpaceScreenState();
+  Widget build(BuildContext context) => _FilesPane(key: ValueKey((channel.seed, store)), page: this);
 }
 
-class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<FilesSpaceScreen> {
-  FilesStore get _store => widget.store ?? FilesStore.instance;
-  VoiceChannel get _c => widget.channel;
+// Reusing the pane for another space must release the previous store hold,
+// search and picker callbacks even when the containing route stays mounted.
+class _FilesPane extends StatefulWidget {
+  const _FilesPane({super.key, required this.page});
+  final FilesSpaceScreen page;
+
+  @override
+  State<_FilesPane> createState() => _FilesSpaceScreenState();
+}
+
+class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPane> {
+  FilesStore get _store => widget.page.store ?? FilesStore.instance;
+  VoiceChannel get _c => widget.page.channel;
 
   /// An account's own drive: no room is held or made for it.
   bool get _mine => Drive.isDrive(_c);
@@ -96,7 +107,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<Fil
   /// drive"): for someone who may add files here, or who chose a folder before and may want to stop. The app's own
   /// store only (a test's shows none), and never a chat's files.
   Widget? _spaceSync(bool canUpload) {
-    if (_mine || widget.store != null || !FolderSync.here || _c.kind != SpaceKind.files) return null;
+    if (_mine || widget.page.store != null || !FolderSync.here || _c.kind != SpaceKind.files) return null;
     final sync = FolderSync.forSpace(_c)..load();
     return canUpload || sync.root != null ? FolderSyncEntry(sync: sync) : null;
   }
@@ -113,7 +124,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<Fil
   /// The folder shown, as its path; null for the space's top.
   String? _folder;
   FileKind? _kind;
-  bool get _hasSidebar => _mine && widget.sidebar != null;
+  bool get _hasSidebar => _mine && widget.page.sidebar != null;
 
   /// The drive's All files shortcut includes nested files, even if the window is then narrowed.
   bool get _driveRoot => _mine && _folder == null;
@@ -180,14 +191,43 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<Fil
       toast(context, 'Files can\'t be chosen on this device yet.');
       return;
     }
+    final folder = _folder;
+    final source = _store;
+    final allowed = source.uploadPermission(_c);
+    bool current() {
+      if (!mounted) return false;
+      if (!identical(source, _store) || !allowed()) {
+        toast(context, 'You can no longer add files to ${_c.name}.', tone: GlacierToastTone.danger);
+        return false;
+      }
+      if (_folder == folder && (folder == null || _store.of(_c).hasFolder(folder))) return true;
+      toast(context, 'Upload cancelled because the folder changed.');
+      return false;
+    }
+
     try {
       if (_inBrowser) {
-        _addSources(await BrowserFiles.pick());
+        final sources = await BrowserFiles.pick();
+        if (sources.isNotEmpty && current()) _addSources(sources);
       } else {
-        _add(await FilePlatform.pick());
+        final files = await FilePlatform.pick();
+        if (files.isEmpty) return;
+        if (current()) {
+          _add(files);
+        } else {
+          _discardCopies(files);
+        }
       }
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add that: $e', tone: GlacierToastTone.danger);
+    }
+  }
+
+  // Only temporary copies made by the app belong to this picker. Never
+  // remove an original from a desktop selection or drop.
+  void _discardCopies(List<PickedFile> files) {
+    for (final file in files) {
+      if (file.owned) File(file.path).delete().ignore();
     }
   }
 
@@ -196,6 +236,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<Fil
   void _add(List<PickedFile> picked) {
     if (picked.isEmpty || !mounted) return;
     if (!_store.canUpload(_c)) {
+      _discardCopies(picked);
       toast(context, 'Your role here can\'t add files.', tone: GlacierToastTone.danger);
       return;
     }
@@ -217,7 +258,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<Fil
 
   void _openFile(SpaceFile f) {
     _selectFile(f);
-    openSpaceFile(context, _c, f, store: widget.store);
+    openSpaceFile(context, _c, f, store: widget.page.store);
   }
 
   void _menu(SpaceFile f) => showFileMenu(context, _c, f, store: _store, onOpen: () => _openFile(f), here: _folder);
@@ -544,7 +585,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<Fil
     final quota = space.info;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       d == null ? toolbar : ColoredBox(color: d.chrome, child: toolbar),
-      ?(widget.above ?? _spaceSync(canUpload)),
+      ?(widget.page.above ?? _spaceSync(canUpload)),
       if (err != null)
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(2)),

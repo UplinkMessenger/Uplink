@@ -71,7 +71,7 @@ List<SettingsSection> claudeSettingsSections() => [
           if (open > 0) return open == 1 ? '1 task running'.t : '{n} tasks running'.tf({'n': '$open'});
           return ClaudeNetwork.canRun ? (n.setup.runHere ? 'Runs tasks on this computer'.t : 'Not running tasks here'.t) : 'Tasks run on your computer'.t;
         },
-        page: (context, m) => [ClaudeSettingsPane(key: ValueKey(assistant), assistant: assistant)],
+        page: (context, m) => [ClaudeSettingsPane(key: ValueKey(assistant), assistant: assistant, canRun: ClaudeNetwork.canRun)],
       ),
     ];
 
@@ -79,7 +79,9 @@ List<SettingsSection> claudeSettingsSections() => [
 void addClaudeSettings() => SettingsSources.add(claudeSettingsSections, watch: [ClaudeNetwork.changes]);
 
 class ClaudeSettingsPane extends StatefulWidget {
-  const ClaudeSettingsPane({super.key, this.assistant = Assistant.claude});
+  const ClaudeSettingsPane({super.key, this.assistant = Assistant.claude, required this.canRun, this.pickFolder = pickSyncFolder});
+  final bool canRun;
+  final Future<String?> Function(String, String) pickFolder;
   final Assistant assistant;
 
   @override
@@ -94,7 +96,7 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
   @override
   void initState() {
     super.initState();
-    if (ClaudeNetwork.canRun) unawaited(_readKey());
+    if (widget.canRun) unawaited(_readKey());
   }
 
   Future<void> _readKey() async {
@@ -129,7 +131,7 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
           ),
         ],
       ),
-      if (ClaudeNetwork.canRun) ...[
+      if (widget.canRun) ...[
         PaneSection(
           title: 'On this computer'.t,
           footer: Text(assistant.isCodex
@@ -162,8 +164,10 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
               hint: Text(s.folderOr(home)),
               value: Text('Change'.t, style: TextStyle(color: t.color('app-ink'))),
               onPress: () async {
-                final path = await pickSyncFolder(assistant.label, 'Choose the folder your code is in');
-                if (path != null && path.isNotEmpty) set(s.copyWith(folder: path.endsWith('/') && path.length > 1 ? path.substring(0, path.length - 1) : path));
+                final path = await widget.pickFolder(assistant.label, 'Choose the folder your code is in');
+                if (!mounted || path == null || path.isEmpty) return;
+                // Preserve permissions changed while the system folder picker was open.
+                set(n.setup.copyWith(folder: path.endsWith('/') && path.length > 1 ? path.substring(0, path.length - 1) : path));
               },
             ),
           ],
@@ -297,6 +301,7 @@ class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
   Assistant get assistant => widget.assistant;
   final _key = TextEditingController();
   bool _busy = false;
+  bool _forgetting = false;
   String? _problem;
   String? _kept;
   bool _readingKey = true;
@@ -324,7 +329,7 @@ class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
 
   Future<void> _save() async {
     final key = _key.text.trim();
-    if (_busy || key.isEmpty) return;
+    if (_busy || _forgetting || key.isEmpty) return;
     if (!assistant.accepts(key)) {
       setState(() => _problem = assistant.isCodex ? 'Use an OpenAI API key from platform.openai.com/api-keys.' : 'That doesn\'t look like an Anthropic API key. One starts with sk-ant-; copy it from console.anthropic.com › API keys.');
       return;
@@ -353,8 +358,23 @@ class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
   }
 
   Future<void> _forget() async {
-    await ClaudeNetwork.of(assistant).keepKey('');
-    if (mounted) setState(() => _kept = null);
+    if (_busy || _forgetting) return;
+    setState(() {
+      _forgetting = true;
+      _problem = null;
+    });
+    String? problem;
+    try {
+      await ClaudeNetwork.of(assistant).keepKey('');
+    } catch (_) {
+      problem = 'Couldn’t forget the key. Check your keychain and try again.'.t;
+    }
+    if (!mounted) return;
+    setState(() {
+      _forgetting = false;
+      _problem = problem;
+      if (problem == null) _kept = null;
+    });
   }
 
   @override
@@ -393,7 +413,7 @@ class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
                 key: ValueKey('${assistant.name}-desk-key-save'),
                 icon: _icon(Lucide.check),
                 label: _busy ? (assistant.isCodex ? 'Checking key…'.t : 'Asking Anthropic…'.t) : 'Keep this key'.t,
-                disabled: _busy || _key.text.trim().isEmpty,
+                disabled: _busy || _forgetting || _key.text.trim().isEmpty,
                 onPress: _save,
               ),
             ],
@@ -406,6 +426,7 @@ class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
                 key: ValueKey('${assistant.name}-desk-key-forget'),
                 icon: _icon(Lucide.trash2),
                 label: 'Forget the key ending {end}'.tf({'end': _kept!}),
+                disabled: _busy || _forgetting,
                 onPress: _forget,
               ),
             ]),

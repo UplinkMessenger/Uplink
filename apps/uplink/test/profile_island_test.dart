@@ -391,7 +391,7 @@ void main() {
       await frame(tester, size: const Size(760, 620), dark: dark, status: 'Heads down until 3');
       await tester.tap(_key('profile-bubble-face'));
       await settle(tester);
-      if (dark) await settleProfileArt(tester);
+      await settleProfileArt(tester);
       await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-me-$look.png'));
     });
 
@@ -399,7 +399,7 @@ void main() {
       await frame(tester, size: const Size(760, 520), dark: dark);
       IslandNotices.say(1, 'Maya Chen', 'See you at 7', people: _maya);
       await settle(tester);
-      if (dark) await settleProfileArt(tester);
+      await settleProfileArt(tester);
       await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-said-$look.png'));
       await tester.pump(const Duration(seconds: 7));
       await settle(tester);
@@ -409,7 +409,7 @@ void main() {
       await frame(tester, size: const Size(760, 520), dark: dark);
       _join(_circle.channels.first);
       await settle(tester);
-      if (dark) await settleProfileArt(tester);
+      await settleProfileArt(tester);
       await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-call-$look.png'));
     });
   }
@@ -427,6 +427,7 @@ void main() {
     await frame(tester, size: const Size(760, 620), direction: TextDirection.rtl, status: 'Heads down until 3');
     await tester.tap(_key('profile-bubble-face'));
     await settle(tester);
+    await settleProfileArt(tester);
     await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-me-light-rtl.png'));
   });
 }

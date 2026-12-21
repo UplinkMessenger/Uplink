@@ -685,9 +685,13 @@ class _SectionBody extends StatelessWidget {
     final to = RecordCallPlugin.saveToIn(c);
     final files = [for (final s in c.spaces) if (s.kind == SpaceKind.files) s];
     Future<void> set({String? space, String? folder}) async {
-      final now = RecordCallPlugin.saveToIn(c);
-      final ok = await Circles.instance.setPlugin(c, 'recordcall',
-          on: c.manifest.pluginOn('recordcall') ?? false, choices: {'space': space ?? now?.space.seed, 'folder': folder ?? now?.folder ?? RecordCallPlugin.defaultFolder});
+      // A second editor may have moved the recordings or disabled the plugin while the picker was open.
+      final circles = Circles.instance;
+      final have = circles.bySeed(c.seed);
+      final ok = have != null &&
+          (space == null || have.space(space)?.kind == SpaceKind.files) &&
+          await circles.setPlugin(have, 'recordcall',
+              on: have.manifest.pluginOn('recordcall') ?? false, choices: {'space': ?space, 'folder': ?folder});
       if (!ok && context.mounted) toast(context, 'Couldn\'t change where recordings are saved');
     }
 
@@ -963,8 +967,11 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
     final tab = _everyone ? _RoleTab.permissions : _tab;
     final gap = SizedBox(height: t.space(6));
 
-    Future<void> save(CircleRole next) async {
-      final ok = await circles.saveRole(circles.bySeed(c.seed) ?? c, next);
+    Future<void> save({String? name, String? hue}) async {
+      // A rename can stay open while another editor changes permissions or deletes the role.
+      final have = circles.bySeed(c.seed);
+      final latest = have?.manifest.roles.where((role) => role.id == r!.id).firstOrNull;
+      final ok = have != null && latest != null && await circles.saveRole(have, latest.copyWith(name: name, hue: hue));
       if (!ok && context.mounted) toast(context, 'Couldn\'t change the role', tone: GlacierToastTone.danger);
     }
 
@@ -995,7 +1002,7 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
     final List<Widget> body = switch (tab) {
       _RoleTab.display => [
           PaneSection(title: 'Name', children: [
-            SettingRow(key: const ValueKey('role-rename'), icon: AppIcon(Lucide.pencil, size: 18), label: 'Name', value: Text(r!.name), disabledReason: why, onPress: () => askCircleWords(context, title: 'Rename role', initial: r.name, then: (n) => save(r.copyWith(name: n)))),
+            SettingRow(key: const ValueKey('role-rename'), icon: AppIcon(Lucide.pencil, size: 18), label: 'Name', value: Text(r!.name), disabledReason: why, onPress: () => askCircleWords(context, title: 'Rename role', initial: r.name, then: (n) => save(name: n))),
           ]),
           gap,
           PaneSection(
@@ -1007,9 +1014,9 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
                 label: 'No colour',
                 hint: const Tr('Names keep the text\'s own colour'),
                 disabledReason: why,
-                control: GlacierSwitch(checked: r.hue == circleRoleNoHue, disabled: !manage, ariaLabel: 'No colour', onCheckedChange: (on) => save(r.copyWith(hue: on ? circleRoleNoHue : 'blue'))),
+                control: GlacierSwitch(checked: r.hue == circleRoleNoHue, disabled: !manage, ariaLabel: 'No colour', onCheckedChange: (on) => save(hue: on ? circleRoleNoHue : 'blue')),
               ),
-              SettingRowBox(child: IgnorePointer(ignoring: !manage, child: Opacity(opacity: manage ? 1 : 0.5, child: CircleHuePicker(value: r.hue, onChanged: (h) => save(r.copyWith(hue: h)))))),
+              SettingRowBox(child: IgnorePointer(ignoring: !manage, child: Opacity(opacity: manage ? 1 : 0.5, child: CircleHuePicker(value: r.hue, onChanged: (h) => save(hue: h))))),
             ],
           ),
           if (manage) ...[
@@ -1717,17 +1724,18 @@ Future<void> _gone(BuildContext context, Circle c, Future<void> Function() away,
 }
 
 /// Sets [c]'s invite word to [raw] (tidied), or removes it where null, saying how it went.
-Future<void> chooseCircleInviteWord(BuildContext context, Circle c, String? raw) async {
+Future<void> chooseCircleInviteWord(BuildContext context, Circle c, String? raw, {InviteWords? words}) async {
+  final have = Circles.instance.bySeed(c.seed) ?? c;
   String? word;
   if (raw != null) {
     final problem = inviteWordProblem(raw);
     if (problem != null) return toast(context, problem, tone: GlacierToastTone.danger);
     word = tidyInviteWord(raw)!;
-    if (word == c.inviteWord) return;
+    if (word == have.inviteWord) return;
   }
   try {
-    await Circles.instance.setInviteWord(c, word);
-    if (context.mounted) toast(context, word == null ? 'Invite word removed' : 'uplinkmessenger.com/c/$word is ${c.name}\'s now');
+    await Circles.instance.setInviteWord(have, word, words: words);
+    if (context.mounted) toast(context, word == null ? 'Invite word removed' : 'uplinkmessenger.com/c/$word is ${have.name}\'s now');
   } catch (e) {
     if (context.mounted) toast(context, e is InviteRelayError ? e.message : (e is StateError ? e.message : 'Couldn\'t set the word: $e'), tone: GlacierToastTone.danger);
   }

@@ -18,7 +18,6 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -45,10 +44,7 @@ import '../dialup/bevel.dart' show isBevelChrome;
 import '../settings.dart' show settingsWaiting;
 
 /// Copies [text] and says [said].
-void walletCopy(BuildContext context, String text, String said) {
-  unawaited(Clipboard.setData(ClipboardData(text: text)));
-  toast(context, said);
-}
+Future<void> walletCopy(BuildContext context, String text, String said) => copyWithFeedback(context, text, said);
 
 /// What [c] receives and what an exchange calls it: the wallet's page and the wallet page's Deposit say it alike.
 String walletReceiveWords(WalletChain c) => 'MON, and USDC on Monad. From an exchange, withdraw to your address on the network called Monad. If it isn\'t offered there, the exchange can\'t send to Monad.'.t;

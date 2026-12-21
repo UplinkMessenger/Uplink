@@ -374,7 +374,14 @@ class FilesShareIn {
       ]);
       return;
     }
-    await showAddToSheet(context, files: files, spaces: to, circleOf: circleOf, onChoose: (c) => unawaited(_add(context, c, files, keep: keep, owned: owned, upload: upload, open: open)));
+    final store = FilesStore.instance;
+    final permissions = {for (final c in to) c.seed: store.uploadPermission(c)};
+    await showAddToSheet(context, files: files, spaces: to, circleOf: circleOf, onChoose: (c) {
+      bool allowed() => identical(store, FilesStore.instance) &&
+          (spaces ?? Voice.instance.channels).any((channel) => channel.seed == c.seed) &&
+          permissions[c.seed]?.call() == true;
+      unawaited(_add(context, c, files, allowed: allowed, keep: keep, owned: owned, upload: upload, open: open));
+    });
   }
 
   /// Adds [files] to [c], the space chosen: each kept first where [keep] is given (a copy in the app's folder), the
@@ -383,15 +390,29 @@ class FilesShareIn {
     BuildContext context,
     VoiceChannel c,
     List<IncomingFile> files, {
+    required bool Function() allowed,
     Future<String?> Function(String source)? keep,
     bool owned = false,
     void Function(VoiceChannel c, List<String> paths, bool owned)? upload,
     void Function(BuildContext context, VoiceChannel c)? open,
   }) async {
     final paths = <String>[];
+    bool stopped() {
+      if (allowed()) return false;
+      if (owned && keep != null) {
+        for (final path in paths) {
+          File(path).delete().ignore();
+        }
+      }
+      if (context.mounted) toast(context, 'You can no longer add files to ${c.name}.', tone: GlacierToastTone.danger);
+      return true;
+    }
+
+    if (stopped()) return;
     for (final f in files) {
       final p = keep == null ? f.source : await keep(f.source);
       if (p != null) paths.add(p);
+      if (keep != null && stopped()) return;
     }
     final send = upload ?? (c, paths, owned) => FilesStore.instance.upload(c, paths, owned: owned);
     // The sheet's page gone while the copies were made (many shared at once take a while): they still go up, which

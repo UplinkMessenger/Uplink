@@ -35,6 +35,12 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
   final readOnly = [for (final s in c.manifest.ordered) if (readOnlyOf(s)) s];
   void failed() => toast(context, 'Couldn\'t change the circle', tone: GlacierToastTone.danger);
 
+  Future<void> setLanding(String? seed) async {
+    // The words may have changed while the space picker was open.
+    final have = circles.bySeed(c.seed) ?? c;
+    if (!await circles.setWelcome(have, text: have.manifest.welcomeText, space: seed) && context.mounted) failed();
+  }
+
   return [
     if (!edit) ...[SettingsCallout(child: Text('Whoever has Change the circle sets ${c.name}\'s welcome.')), SizedBox(height: t.space(4))],
     PaneSection(
@@ -64,8 +70,8 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
           value: Text(spaceName(welcome)),
           onPress: edit
               ? () => showChoices(context, title: 'Where do new members land?', choices: [
-                    Choice('None', welcome == null ? Lucide.check : Lucide.x, () => circles.setWelcome(circles.bySeed(c.seed) ?? c, text: text, space: null)),
-                    for (final s in chats) Choice('# ${s.name}', s.seed == welcome ? Lucide.check : Lucide.messageSquare, () => circles.setWelcome(circles.bySeed(c.seed) ?? c, text: text, space: s.seed)),
+                    Choice('None', welcome == null ? Lucide.check : Lucide.x, () => setLanding(null)),
+                    for (final s in chats) Choice('# ${s.name}', s.seed == welcome ? Lucide.check : Lucide.messageSquare, () => setLanding(s.seed)),
                   ])
               : null,
         ),

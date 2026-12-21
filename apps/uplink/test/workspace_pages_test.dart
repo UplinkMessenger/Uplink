@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
+import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
@@ -63,6 +64,201 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
   }
+
+  Future<void> choose(WidgetTester tester, String words) async {
+    final choice = find.text(words).last;
+    await tester.ensureVisible(choice);
+    await tester.tap(choice);
+    await heard(tester);
+  }
+
+  for (final private in [true, false]) {
+    testWidgets('a new ${private ? "private" : "public"} channel keeps its workspace and normalized name', (
+      tester,
+    ) async {
+      answer = (r) => switch (r['op']) {
+        'channels' => [],
+        'create_channel' =>
+          private
+              ? {
+                  'id': 'T1-G2',
+                  'name': r['name'],
+                  'title': '#launch-plan',
+                  'team': 'T1',
+                  'kind': 'private',
+                  'group': true,
+                }
+              : throw StateError('creation refused'),
+        _ => null,
+      };
+      final h = await started(tester);
+      await h.shoot(
+        tester,
+        WorkspaceChannelsPage(network: n, workspace: 'T1'),
+        'workspace-create',
+        dir: '../build/test-shots',
+      );
+      await heard(tester);
+      expect(find.text('No channels'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('channels-new')));
+      await heard(tester);
+      await choose(tester, private ? 'Private channel' : 'Public channel');
+      expect(find.text(private ? 'New private channel' : 'New channel'), findsWidgets);
+      await tester.enterText(find.byType(EditableText).last, '  #Launch PLAN!  ');
+      await tester.tap(find.byKey(const ValueKey('words-save')));
+      await heard(tester);
+      await heard(tester);
+      final op = helper.asked.singleWhere((r) => r['op'] == 'create_channel');
+      expect(op, containsPair('name', 'launch-plan'));
+      expect(op, containsPair('team', 'T1'));
+      expect(op, containsPair('private', private));
+      if (private) {
+        expect(tester.widget<InboxChatScreen>(find.byType(InboxChatScreen)).chatId, 'T1-G2');
+      } else {
+        expect(find.textContaining('creation refused'), findsOneWidget);
+        expect(find.byType(InboxChatScreen), findsNothing);
+      }
+      n.flush();
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final op in ['profile', 'menu', 'write', 'rejected', 'unknown']) {
+    testWidgets('workspace people with a direct message from $op', (tester) async {
+      const jo = {'id': 'U2', 'name': 'Jo Bloggs', 'handle': 'jo'};
+      answer = (r) => switch (r['op']) {
+        'people' => [jo],
+        'presence' => {'U2': 'active'},
+        'profile' => {...jo, 'title': 'Engineer'},
+        'open' => switch (op) {
+          'rejected' => throw StateError('direct refused'),
+          'unknown' => null,
+          _ => {'id': 'T1-D2', 'title': 'Jo Bloggs', 'team': 'T1', 'kind': 'dm'},
+        },
+        _ => null,
+      };
+      final h = await started(tester);
+      await h.shoot(
+        tester,
+        WorkspaceMembersPage(network: n, workspace: 'T1', toWrite: op == 'write'),
+        'workspace-person',
+        dir: '../build/test-shots',
+      );
+      await heard(tester);
+      final person = find.byKey(const ValueKey('people-row-U2'));
+      if (op == 'menu' || op == 'unknown') {
+        await tester.longPress(person);
+        await heard(tester);
+        expect(find.text('Copy username'), findsOneWidget);
+        expect(find.text('Copy name'), findsOneWidget);
+        await choose(tester, op == 'menu' ? 'Message' : 'View profile');
+      } else {
+        await tester.tap(person);
+        await heard(tester);
+      }
+      if (op != 'write' && op != 'menu') {
+        expect(find.byType(WorkspaceProfilePage), findsOneWidget);
+        expect(find.text('Engineer'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('profile-message')));
+      }
+      await heard(tester);
+      await heard(tester);
+      final opened = helper.asked.singleWhere((r) => r['op'] == 'open');
+      expect(opened, containsPair('team', 'T1'));
+      expect(opened, containsPair('who', 'U2'));
+      if (op == 'unknown' || op == 'rejected') {
+        expect(find.byType(InboxChatScreen), findsNothing);
+        expect(
+          find.textContaining(op == 'unknown' ? "Couldn't open a message with Jo Bloggs" : 'direct refused'),
+          findsOneWidget,
+        );
+      } else {
+        expect(tester.widget<InboxChatScreen>(find.byType(InboxChatScreen)).chatId, 'T1-D2');
+      }
+      n.flush();
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final directory in ['channels', 'people', 'emoji', 'pins']) {
+    for (final refused in [true, false]) {
+      testWidgets('$directory distinguishes missing results from service failure ($refused)', (tester) async {
+        answer = (r) {
+          if (r['op'] != directory) return null;
+          if (refused) throw StateError('$directory unavailable');
+          return directory == 'pins' ? <String, Object?>{'messages': []} : [];
+        };
+        final h = await started(tester);
+        final page = switch (directory) {
+          'channels' => WorkspaceChannelsPage(network: n, workspace: 'T1'),
+          'people' => WorkspaceMembersPage(network: n, workspace: 'T1'),
+          'emoji' => WorkspaceEmojiPage(network: n, workspace: 'T1'),
+          _ => WorkspacePinsPage(network: n, chatId: 'T1-C1'),
+        };
+        await h.shoot(tester, page, 'workspace-directory-$directory', dir: '../build/test-shots');
+        await heard(tester);
+        expect(helper.ops, contains(directory));
+        final empty = switch (directory) {
+          'channels' => 'No channels',
+          'people' => 'Nobody found',
+          'emoji' => 'No custom emoji',
+          _ => 'Nothing is pinned here',
+        };
+        expect(find.textContaining(refused ? '$directory unavailable' : empty), findsOneWidget);
+        expect(find.textContaining(refused ? empty : '$directory unavailable'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
+  testWidgets('refused channel edits and membership do not change the channel', (tester) async {
+    var deny = true;
+    answer = (r) {
+      if (deny && {'leave', 'topic', 'purpose', 'join'}.contains(r['op'])) throw StateError("${r['op']} refused");
+      if (r['op'] == 'join') {
+        return {'id': 'T1-C1', 'name': 'general', 'title': '#general', 'team': 'T1', 'kind': 'channel', 'group': true};
+      }
+      return null;
+    };
+    final h = await started(tester);
+    await h.shoot(
+      tester,
+      Builder(
+        builder: (context) =>
+            GestureDetector(onTap: () => showWorkspaceChannelMenu(context, n, 'T1-C1'), child: const Text('Options')),
+      ),
+      'workspace-options',
+      dir: '../build/test-shots',
+    );
+    for (final edit in ['topic', 'purpose']) {
+      await choose(tester, 'Options');
+      await choose(tester, edit == 'topic' ? 'Change the topic' : "Change what it's for");
+      await tester.enterText(find.byType(EditableText).last, 'refused update');
+      await tester.tap(find.byKey(const ValueKey('words-save')));
+      await heard(tester);
+      expect(find.textContaining('$edit refused'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
+      await heard(tester);
+    }
+    expect(n.channelOf('T1-C1')!.topic, isEmpty);
+    expect(n.channelOf('T1-C1')!.purpose, isEmpty);
+    for (final action in ['Leave', 'Join']) {
+      for (final refuse in [true, false]) {
+        deny = refuse;
+        await choose(tester, 'Options');
+        await choose(tester, '$action #general');
+        await heard(tester);
+        if (deny) {
+          expect(find.textContaining('${action.toLowerCase()} refused'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 8));
+          await heard(tester);
+        }
+        expect(n.channelOf('T1-C1')!.member, refuse ? action == 'Leave' : action == 'Join');
+      }
+    }
+    n.flush();
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('search: nothing asked before words, each message found with who, where and when; none found is said', (tester) async {
     final today = DateTime.now();

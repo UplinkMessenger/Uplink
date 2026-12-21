@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -5,11 +7,16 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/stardust/stardust_voucher.dart' show Eip712;
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/circles/circle_invite_card.dart';
 import 'package:ghost_messaging/ui/circles/circle_paid.dart';
+import 'package:ghost_messaging/ui/circles/circle_screen.dart' show CircleScreen;
+import 'package:ghost_messaging/ui/circles/circle_settings.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_screen.dart' show WalletScreen;
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 import 'package:ghost_messaging/wallet/chains.dart';
+import 'package:ghost_messaging/wallet/eth_tx.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 
@@ -23,6 +30,9 @@ class _Wallet extends Wallet {
   BigInt? available;
   final reads = <(WalletChain, WalletAsset?)>[];
   String? refuse;
+  bool review = false;
+  final approved = <String>[];
+  Completer<void>? pending;
   final calls = <({String action, String contract, BigInt amount, String data})>[];
 
   @override
@@ -30,6 +40,15 @@ class _Wallet extends Wallet {
 
   @override
   bool get usingOwn => connected && ownSelected;
+
+  @override
+  void hold() {}
+  @override
+  void release() {}
+  @override
+  Future<bool> wake() async => false;
+  @override
+  void cancelConnecting() {}
 
   @override
   Future<BigInt?> balance(WalletChain chain, {WalletAsset? asset}) async {
@@ -49,6 +68,21 @@ class _Wallet extends Wallet {
   }) async {
     calls.add((action: call, contract: contract, amount: value, data: data));
     if (refuse == call) throw const WalletError('Approval cancelled');
+    if (pending != null) await pending!.future;
+    if (review) {
+      final tx = Eip1559Tx(
+        chainId: asset.chain.id,
+        nonce: BigInt.zero,
+        maxPriorityFeePerGas: BigInt.one,
+        maxFeePerGas: BigInt.two,
+        gasLimit: BigInt.from(21000),
+        to: contract,
+        value: BigInt.zero,
+      );
+      final quote = OwnSendQuote(asset: asset, to: to, value: value, tx: tx, fee: tx.mostFee, held: BigInt.from(10).pow(18), call: call);
+      if (!await approve(quote)) throw const WalletError('Approval cancelled');
+      approved.add(call);
+    }
     return '0x${'12' * 32}';
   }
 }
@@ -105,7 +139,7 @@ void main() {
     composer: (_) => const Text('Write a reply'),
   );
 
-  setUp(() {
+  setUp(() async {
     ListPhone(const []).install();
     wallet = _Wallet();
     Wallet.instance = wallet;
@@ -127,6 +161,7 @@ void main() {
       owner: public,
       manifest: CircleManifest(owner: public, name: 'Studio', version: 1, extra: {'pay': terms.toJson()}),
     );
+    circle = circle.copyWith(manifest: await circle.manifest.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b)));
     expect(circle.manifest.pay, isNotNull);
     circles.all = [circle];
   });
@@ -437,5 +472,391 @@ void main() {
     expect(find.textContaining('Taken back.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     await settle(tester);
+  });
+
+  group('circle pricing actions', () {
+    Future<void> press(WidgetTester tester, String label) async {
+      final button = find.text(label).last;
+      await tester.ensureVisible(button);
+      await settle(tester);
+      await tester.tap(button);
+      await settle(tester);
+    }
+
+    Future<void> saved(WidgetTester tester, bool Function(CircleManifest) check) async {
+      for (var i = 0; i < 100 && !check(circles.bySeed(circle.seed)!.manifest); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 25));
+      }
+      await settle(tester);
+      expect(check(circles.bySeed(circle.seed)!.manifest), isTrue);
+    }
+
+    void offer(int days, {bool postsOnly = false}) {
+      final draft = CirclePay(
+        owner: terms.owner,
+        tag: terms.tag,
+        chain: terms.chain,
+        contract: terms.contract,
+        price: postsOnly ? BigInt.zero : unit,
+        periodDays: days,
+        postPrice: postsOnly ? terms.postPrice : BigInt.zero,
+      );
+      terms = draft.signedWith(NetCrypto.hex(NetCrypto.sign(owner, draft.signedText)));
+      circle = circle.copyWith(manifest: circle.manifest.next(extra: circle.manifest.withPay(terms)));
+      circles.all = [circle];
+    }
+
+    testWidgets('a pass needs separate confirmations for the allowance and payment', (tester) async {
+      asMember(until: 0);
+      wallet.review = true;
+      await show(tester, PaidCircleCard(circle: circle, reading: false));
+      await tap(tester, 'paid-buy-1');
+      expect(find.textContaining('Allow paying'), findsOneWidget);
+      expect(wallet.approved, isEmpty);
+      await press(tester, 'Approve');
+      expect(find.textContaining('Pay 2'), findsWidgets);
+      expect(wallet.approved, ['allow']);
+      await press(tester, 'Approve');
+      expect(wallet.approved, ['allow', 'pay']);
+      expect(find.textContaining('Payment submitted'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+    });
+
+    testWidgets('leaving during the final payment confirmation cannot submit the payment', (tester) async {
+      asMember(until: 0);
+      wallet.review = true;
+      await show(tester, PaidCircleCard(circle: circle, reading: false));
+      await tap(tester, 'paid-buy-1');
+      await press(tester, 'Approve');
+      expect(wallet.calls.last.action, 'pay');
+      circles.all = [];
+      await press(tester, 'Approve');
+      expect(wallet.approved, ['allow']);
+      expect(find.textContaining('Access changed'), findsOneWidget);
+    });
+
+    testWidgets('the owner losing authority during the final network price confirmation cancels publication', (tester) async {
+      wallet.review = true;
+      await show(tester, CirclePaidSection(circle: circle));
+      await enter(tester, 'price', '4');
+      await tap(tester, 'circle-paid-save');
+      await press(tester, 'Save prices');
+      expect(find.textContaining("Set Studio's price on the network"), findsOneWidget);
+      circles.signerOverride = KeysSigner(member);
+      await press(tester, 'Approve');
+      expect(wallet.approved, isEmpty);
+      expect(circles.bySeed(circle.seed)!.manifest.pay, terms);
+      expect(find.textContaining('Access changed'), findsOneWidget);
+    });
+
+    testWidgets('a payment quote arriving after its screen closed cannot open a dialog or submit', (tester) async {
+      asMember(until: 0);
+      wallet.review = true;
+      wallet.pending = Completer<void>();
+      await show(tester, PaidCircleCard(circle: circle, reading: false));
+      await tap(tester, 'paid-buy-1');
+      expect(wallet.calls.single.action, 'allow');
+      await tester.pumpWidget(const SizedBox());
+      wallet.pending!.complete();
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(wallet.approved, isEmpty);
+    });
+
+    testWidgets('a member can decline returning the post balance at final review', (tester) async {
+      asMember();
+      wallet.review = true;
+      await show(tester, const PostBalancesSection());
+      await tap(tester, 'wallet-post-balance-c4c4c4c4');
+      expect(find.textContaining('Ask for your balance in Studio back'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(wallet.approved, isEmpty);
+      expect(find.text('Approval cancelled'), findsOneWidget);
+    });
+
+    testWidgets('wallet setup opens from owner pricing and member pass details without submitting any changes', (tester) async {
+      wallet.connected = false;
+      final sheet = await loadSheet(tester);
+      await show(tester, CirclePaidSection(circle: circle));
+      await press(tester, 'Set up your Uplink wallet');
+      expect(find.byType(WalletScreen), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      asMember(until: 0);
+      await pumpScreen(tester, sheet, MemberPassPage(seed: circle.seed), AppState());
+      await press(tester, 'Set up your Uplink wallet');
+      expect(find.byType(WalletScreen), findsOneWidget);
+      expect(wallet.calls, isEmpty);
+    });
+
+    testWidgets('an account balance links to the wallet without spending', (tester) async {
+      asMember();
+      wallet.ownSelected = true;
+      await pumpScreen(tester, await loadSheet(tester), MemberPassPage(seed: circle.seed), AppState());
+      await press(tester, 'Uplink wallet');
+      expect(find.byType(WalletScreen), findsOneWidget);
+      expect(wallet.calls, isEmpty);
+    });
+
+    testWidgets('joining from My access dismisses the invite and opens that circle', (tester) async {
+      asMember();
+      final other = Circle(seed: 'b2' * 32, owner: circle.owner, manifest: circle.manifest);
+      circles.offer(other, from: 'Maya');
+      await show(tester, const MyAccessLink());
+      await tap(tester, 'my-access');
+      await tap(tester, 'access-filter-invites');
+      await tap(tester, 'circle-invite-join-${other.seed}');
+      expect(circles.invites, isEmpty);
+      expect(tester.widget<CircleScreen>(find.byType(CircleScreen)).seed, other.seed);
+      expect(wallet.calls, isEmpty);
+    });
+
+    testWidgets('a successful refresh reads terms, the current pass and the posting balance in order', (tester) async {
+      asMember();
+      final reads = <String>[];
+      var connected = false;
+      PaidAccess.instance.dispose();
+      PaidAccess.instance = PaidAccess(
+        clock: () => now * 1000,
+        call: (_, _, data) async {
+          if (!connected) throw StateError('offline');
+          reads.add(data);
+          if (data == PassCalls.termsOfCall(terms)) {
+            return [
+              ...Eip712.address(terms.owner),
+              ...Eip712.uint(terms.price),
+              ...Eip712.uint(BigInt.from(terms.periodDays)),
+              ...Eip712.uint(terms.postPrice),
+            ];
+          }
+          if (data == PassCalls.accessUntilCall(terms, member.id)) return Eip712.uint(BigInt.from(now + 86400));
+          return List.filled(128, 0);
+        },
+      );
+      PaidPosts.instance = PaidPosts();
+      await pumpScreen(tester, await loadSheet(tester), MemberPassPage(seed: circle.seed), AppState(), size: const Size(450, 1400));
+      connected = true;
+      await press(tester, 'Refresh access');
+      expect(
+        reads,
+        containsAllInOrder([
+          PassCalls.termsOfCall(terms),
+          PassCalls.accessUntilCall(terms, member.id),
+          PassCalls.accountOfCall(terms, member.id, wallet.account.address),
+        ]),
+      );
+      expect(wallet.calls, isEmpty);
+    });
+
+    testWidgets('a permitted composer remains writable on a restricted build and an unbilled space offers management', (tester) async {
+      asMember(until: now + 60 * 86400);
+      StoreBuild.testAs(true);
+      await show(tester, composer(news: true));
+      expect(find.text('Write a reply'), findsOneWidget);
+      StoreBuild.testAs(false);
+      await show(tester, composer(news: true));
+      expect(find.text('Manage'), findsOneWidget);
+      wallet.connected = false;
+      await show(tester, composer());
+      expect(find.text('Manage'), findsOneWidget);
+      expect(wallet.calls, isEmpty);
+    });
+
+    testWidgets('owner reviews a price change, publishes the updated terms and can return to free access', (tester) async {
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        SingleChildScrollView(child: CirclePaidSection(circle: circle)),
+        AppState(),
+        size: const Size(1080, 1700),
+      );
+      expect(tester.getTopLeft(key('circle-member-preview')).dx, greaterThan(tester.getTopLeft(key('circle-paid-price')).dx));
+      await enter(tester, 'price', '4');
+      await tap(tester, 'circle-paid-save');
+      expect(wallet.calls, isEmpty);
+      await press(tester, 'Save prices');
+      await saved(tester, (m) => m.pay?.price == unit * BigInt.from(4));
+      expect(find.text('Access updated.'), findsOneWidget);
+      expect(wallet.calls.single.action, 'terms');
+      await tap(tester, 'circle-paid-free');
+      await press(tester, 'Make it free again');
+      await saved(tester, (m) => m.pay == null);
+      expect(wallet.calls, hasLength(2));
+      expect(find.text('It is free again.'), findsOneWidget);
+    });
+
+    testWidgets('free guest access is reviewed per member and never requests a payment', (tester) async {
+      circles.noteSeen(circle, {member.id: 'Kai', 'another': 'Sam'});
+      await show(tester, CirclePaidSection(circle: circle));
+      await enter(tester, 'search', 'Kai');
+      final access = 'circle-paid-comp-${member.id}';
+      expect(key('circle-paid-comp-another'), findsNothing);
+      await tap(tester, access);
+      expect(circles.bySeed(circle.seed)!.manifest.comped, isEmpty);
+      await press(tester, 'Give free access');
+      await saved(tester, (m) => m.comped.contains(member.id));
+      expect(find.text('Access updated.'), findsOneWidget);
+      await tap(tester, access);
+      await press(tester, 'Remove free access');
+      await saved(tester, (m) => !m.comped.contains(member.id));
+      expect(wallet.calls, isEmpty);
+    });
+
+    testWidgets('losing the owner role during review cancels a guest access change', (tester) async {
+      circles.noteSeen(circle, {member.id: 'Kai'});
+      await show(tester, CirclePaidSection(circle: circle));
+      await tap(tester, 'circle-paid-comp-${member.id}');
+      circles.signerOverride = KeysSigner(member);
+      await press(tester, 'Give free access');
+      expect(find.text('Access changed. Review the current terms.'), findsOneWidget);
+      expect(circles.bySeed(circle.seed)!.manifest.comped, isEmpty);
+      expect(wallet.calls, isEmpty);
+    });
+
+    testWidgets('a draft without a signed circle manifest cannot submit a wallet change', (tester) async {
+      circle = circle.copyWith(
+        manifest: CircleManifest(owner: public, name: 'Studio', version: 1, extra: {'pay': terms.toJson()}),
+      );
+      circles.all = [circle];
+      await show(tester, CirclePaidSection(circle: circle));
+      await enter(tester, 'price', '4');
+      await tap(tester, 'circle-paid-save');
+      await press(tester, 'Save prices');
+      expect(wallet.calls, isEmpty);
+      expect(find.textContaining('Review the current terms'), findsOneWidget);
+      expect(circles.bySeed(circle.seed)!.manifest.pay, terms);
+    });
+
+    testWidgets('losing the wallet after reviewing prices never submits a change', (tester) async {
+      await show(tester, CirclePaidSection(circle: circle));
+      await enter(tester, 'price', '3');
+      await tap(tester, 'circle-paid-save');
+      wallet.connected = false;
+      await press(tester, 'Save prices');
+      wallet.connected = true;
+      expect(circles.bySeed(circle.seed)!.manifest.pay, terms);
+      expect(wallet.calls, isEmpty);
+    });
+
+    testWidgets('collecting a receipt preserves a later one that arrived during approval', (tester) async {
+      final payer = OwnWallet.fromSeed(List.filled(64, 11));
+      addTearDown(payer.forget);
+      final address = payer.address;
+      void receive(int n) {
+        final receipt = SpendReceipt.sign(terms, member.id, 'story-$n', address, 1, unit * BigInt.from(n), payer.signDigest);
+        PaidPosts.instance.loadReceipts({
+          terms.tag: {
+            '${member.id}:${address.toLowerCase()}': {'i': member.id, 'r': receipt.toJson()},
+          },
+        });
+      }
+
+      receive(2);
+      circles.noteSeen(circle, {member.id: 'Kai'});
+      await show(tester, CirclePaidSection(circle: circle));
+      expect(find.text('Up to 2 Stardust in all'), findsOneWidget);
+      final collect = 'circle-paid-collect-${member.id}-$address';
+      wallet.refuse = 'collect';
+      await tap(tester, collect);
+      expect(find.text('Approval cancelled'), findsOneWidget);
+      expect(PaidPosts.instance.toCollect(terms), hasLength(1));
+      wallet.refuse = null;
+      wallet.pending = Completer<void>();
+      await tap(tester, collect);
+      receive(4);
+      wallet.pending!.complete();
+      await settle(tester);
+      expect(PaidPosts.instance.toCollect(terms).single.r.total, unit * BigInt.from(4));
+      expect(find.text('Up to 4 Stardust in all'), findsOneWidget);
+      wallet.review = true;
+      await tap(tester, collect);
+      expect(find.text('Collect for posts in Studio?'), findsOneWidget);
+      await press(tester, 'Approve');
+      expect(wallet.approved, ['collect']);
+      expect(wallet.calls.map((x) => x.action), ['collect', 'collect', 'collect']);
+      expect(PaidPosts.instance.toCollect(terms), isEmpty);
+      expect(find.text('Nothing to collect yet.'), findsOneWidget);
+    });
+
+    testWidgets('price and membership changes between allowance and payment abort the second request', (tester) async {
+      asMember(until: 0);
+      wallet.pending = Completer<void>();
+      await show(tester, PaidCircleCard(circle: circle, reading: false));
+      await tap(tester, 'paid-buy-1');
+      expect(wallet.calls.single.action, 'allow');
+      circles.all = [];
+      wallet.pending!.complete();
+      await settle(tester);
+      expect(find.text('Access changed. Review the current terms.'), findsOneWidget);
+      expect(wallet.calls, hasLength(1));
+    });
+
+    for (final (days, label) in [(1, '1 Stardust a day'), (0, '1 Stardust, for life'), (-1, 'Free to read')]) {
+      testWidgets('an invite previews "$label" before any wallet interaction', (tester) async {
+        offer(days.clamp(0, 1), postsOnly: days < 0);
+        circles.signerOverride = KeysSigner(member);
+        await show(tester, CircleInviteTerms(invite: CircleInvite(circle, 'Kai', DateTime.now())));
+        expect(find.textContaining(label), findsOneWidget);
+        expect(wallet.calls, isEmpty);
+        expect(wallet.reads, isEmpty);
+        if (days >= 0) {
+          await show(tester, PaidCircleCard(circle: circle, reading: false));
+          expect(find.text(days == 0 ? 'Pay 1 Stardust' : '1 day for 1 Stardust'), findsOneWidget);
+        }
+      });
+    }
+
+    testWidgets('the owner can reach the pricing panel from My access', (tester) async {
+      await show(tester, MyAccessLink(circle: circle));
+      await tap(tester, 'circle-pass-link');
+      expect(find.byType(MemberPassPage), findsOneWidget);
+      await press(tester, 'Manage pricing');
+      expect(find.byType(CircleSettingsPage, skipOffstage: false), findsOneWidget);
+      expect(key('circle-paid-save'), findsOneWidget);
+      expect(wallet.calls, isEmpty);
+    });
+
+    testWidgets('My access links to the complete passes list from a single circle or the home screen', (tester) async {
+      asMember();
+      await show(tester, MyAccessLink(circle: circle));
+      await tap(tester, 'circle-pass-link');
+      await press(tester, 'All passes and invites');
+      expect(find.byType(MyAccessPage), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await show(tester, const MyAccessLink());
+      await tap(tester, 'my-access');
+      expect(find.byType(MyAccessPage), findsOneWidget);
+      expect(wallet.calls, isEmpty);
+    });
+
+    testWidgets('a member without an account balance sees a check before any deposit', (tester) async {
+      circles.signerOverride = KeysSigner(member);
+      await show(tester, PaidCircleCard(circle: circle, reading: true));
+      await tap(tester, 'paid-deposit-10');
+      expect(find.text('Checking balance…'), findsOneWidget);
+      expect(wallet.calls, isEmpty);
+      await show(tester, PaidCircleCard(circle: circle, reading: true, leaving: true));
+      expect(find.text('Adding posts cancels your balance return.'), findsWidgets);
+    });
+
+    testWidgets('restricted builds explain why purchasing and posting are unavailable', (tester) async {
+      circles.signerOverride = KeysSigner(member);
+      StoreBuild.testAs(true);
+      await show(
+        tester,
+        Column(
+          children: [
+            PaidCircleCard(circle: circle, reading: false),
+            PaidCircleCard(circle: circle, reading: true),
+          ],
+        ),
+      );
+      expect(find.text('You do not have access to this circle.'), findsOneWidget);
+      expect(find.text('You do not have permission to post here.'), findsOneWidget);
+      expect(wallet.calls, isEmpty);
+    });
   });
 }

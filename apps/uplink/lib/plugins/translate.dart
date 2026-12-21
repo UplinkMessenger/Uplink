@@ -385,7 +385,12 @@ class _OnThePhone extends StatefulWidget implements PaneRow {
 class _OnThePhoneState extends State<_OnThePhone> {
   late Future<List<DeviceLanguage>> _languages = PluginRegistry.textHost.languages();
 
-  void _reload() => setState(() => _languages = PluginRegistry.textHost.languages());
+  void _reload() {
+    final languages = PluginRegistry.textHost.languages();
+    setState(() {
+      _languages = languages;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

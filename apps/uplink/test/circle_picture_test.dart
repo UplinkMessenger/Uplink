@@ -1,23 +1,87 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_model.dart';
-import 'package:ghost_messaging/files/files_store.dart' show FilesStore, HeldFiles;
+import 'package:ghost_messaging/files/files_store.dart' show FileSource, FilesStore, HeldFiles;
 import 'package:ghost_messaging/me/picture_make.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace, CircleFulls, pictureWidthOf;
+import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace, CircleFulls, SpaceKindBadge, circleIconOf, pictureWidthOf;
+import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
 import 'package:ghost_messaging/ui/circles/circle_picture.dart';
+import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
+import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel;
+import 'package:glacier/glacier.dart' show TokenSheet;
 import 'package:image/image.dart' as img;
 
 import 'support/list_harness.dart';
+
+class _PictureUploads implements FilesStore {
+  bool offline = false;
+  @override
+  bool browser = false;
+  String? path;
+  String? fetched;
+  final requests = <String>[];
+
+  @override
+  String? cached(SpaceFile file) => path;
+
+  @override
+  Future<String> fetch(VoiceChannel channel, SpaceFile file) async {
+    requests.add(file.id);
+    if (fetched == null) throw StateError('Offline');
+    return fetched!;
+  }
+
+  final sent = <OutgoingFile>[];
+  final contents = <List<int>>[];
+  final dropped = <OutgoingFile>[];
+  @override
+  Future<SpaceFile> uploadForChat(
+    VoiceChannel c,
+    OutgoingFile file, {
+    required String byName,
+    required int thumbMost,
+    required void Function() moved,
+    FileSource? source,
+  }) async {
+    sent.add(file);
+    contents.add(source == null ? File(file.path).readAsBytesSync() : await source.read(0, source.size));
+    if (offline) {
+      file.waiting = 'Circle is offline';
+      return Completer<SpaceFile>().future;
+    }
+    return SpaceFile(
+      id: 'af' * 16,
+      name: file.name,
+      size: file.size,
+      mime: file.mime,
+      sha: '',
+      key: Uint8List(32),
+      prefix: Uint8List(8),
+      by: 'author',
+      byName: byName,
+      at: 1,
+    );
+  }
+
+  @override
+  void drop(OutgoingFile f) => dropped.add(f);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// A circle's picture and banner (lib/ui/circles/circle_picture.dart): positioned under a window, kept as a stand-in
 /// sharp enough to draw and as the part chosen cut at
@@ -326,6 +390,329 @@ void main() {
       );
       await tester.tap(_key('ask'));
     }
+
+    group('circle media controls', () {
+      late _PictureUploads uploads;
+      final old = FilesStore.instance;
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const sms = MethodChannel('ghost_messaging/sms');
+
+      setUp(() {
+        uploads = _PictureUploads();
+        FilesStore.instance = uploads;
+      });
+
+      tearDown(() {
+        Sms.browser = false;
+        FilesStore.instance = old;
+        messenger.setMockMethodCallHandler(sms, null);
+      });
+
+      test('legacy icons, stacked JPEG markers and a rotating picture cache keep the correct fallback', () {
+        expect(circleIconOf('message-circle'), isNot(circleIconOf('unknown-icon')));
+        final jpeg = Uint8List.fromList([255, 216, 0, 255, 255, 208, 255, 192, 0, 11, 8, 0, 15, 1, 4, 3, 0, 0, 0]);
+        expect(pictureWidthOf(jpeg), 260);
+        final first = base64Encode(logo(19));
+        expect(CircleFace.sharpTo(first), 19);
+        for (var side = 20; side < 54; side++) {
+          expect(CircleFace.sharpTo(base64Encode(logo(side))), side.toDouble());
+        }
+        expect(CircleFace.sharpTo(first), 19);
+      });
+
+      testWidgets('a square badge keeps a large stand-in and does not request the full static image', (tester) async {
+        final sheet = await loadSheet(tester);
+        final square = TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-face-shape: square; }').rules]);
+        final picture = base64Encode(logo(140));
+        final withPicture = circle.copyWith(
+          manifest: circle.manifest.next(
+            picture: picture,
+            extra: {
+              'pf': {
+                'id': 'be' * 16,
+                'n': 'badge.png',
+                'z': 500,
+                'm': 'image/png',
+                'k': base64Encode(Uint8List(32)),
+                'p': base64Encode(Uint8List(8)),
+                'u': 'Someone',
+                'at': 1,
+                'of': CircleManifest.pictureMark(picture),
+              },
+            },
+          ),
+        );
+        await pumpScreen(tester, square, Center(child: CircleFace.of(withPicture, selected: true)), AppState());
+        final face = find.byType(CircleFace);
+        expect(find.descendant(of: face, matching: find.byType(ClipRect)), findsOneWidget);
+        expect(tester.widget<Image>(find.descendant(of: face, matching: find.byType(Image))).image, isA<MemoryImage>());
+        expect(uploads.sent, isEmpty);
+      });
+
+      testWidgets('the beveled theme keeps distinct badges for all four space types', (tester) async {
+        final sheet = await loadSheet(tester);
+        final bevel = TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]);
+        await pumpScreen(tester, bevel, Row(children: [for (final kind in SpaceKind.values) SpaceKindBadge(kind: kind)]), AppState());
+        expect(find.byType(SpaceKindBadge), findsNWidgets(SpaceKind.values.length));
+        for (final badge in tester.widgetList<SpaceKindBadge>(find.byType(SpaceKindBadge))) {
+          expect(tester.getSize(find.byWidget(badge)), Size.square(badge.size));
+        }
+      });
+
+      for (final browser in [false, true]) {
+        testWidgets('the uploader sends only the prepared cut and releases temporary data, browser=$browser', (tester) async {
+          Sms.browser = browser;
+          final bytes = logo(14);
+          final pick = CirclePick(
+            small: base64Encode(bytes),
+            cut: CutPicture(bytes: bytes, kind: 'png', width: 14, height: 14),
+          );
+          Map<String, Object?>? file;
+          bool? ok;
+          await ask(tester, (context) async {
+            ok = await sendCirclePicture(
+              context,
+              circle,
+              pick,
+              change: (c, {picture, pictureFile, banner, bannerFile}) async {
+                file = pictureFile;
+                return picture == pick.small;
+              },
+            );
+          });
+          await settle(tester);
+          expect(ok, isTrue);
+          expect(uploads.contents.single, orderedEquals(bytes));
+          expect(uploads.sent.single.owned, !browser);
+          expect(file?['n'], 'picture.png');
+          expect(file?['z'], bytes.length);
+          if (!browser) expect(File(uploads.sent.single.path).parent.existsSync(), isFalse);
+          expect(find.text('Picture set'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 7));
+        });
+      }
+
+      testWidgets('timed out uploads are dropped and identify the failed full copy without losing the preview', (tester) async {
+        uploads.offline = true;
+        final bytes = logo(12);
+        final pick = CirclePick(
+          small: base64Encode(bytes),
+          cut: CutPicture(bytes: bytes, kind: 'png', width: 12, height: 12),
+        );
+        bool? saved;
+        await ask(tester, (context) async {
+          saved = await sendCirclePicture(
+            context,
+            circle,
+            pick,
+            change: (c, {picture, pictureFile, banner, bannerFile}) async => pictureFile == null && picture == pick.small,
+          );
+        });
+        await settle(tester);
+        expect(saved, isNull);
+        await tester.pump(const Duration(minutes: 2));
+        await settle(tester);
+        expect(saved, isTrue);
+        expect(uploads.dropped.single, same(uploads.sent.single));
+        expect(find.textContaining('Circle is offline'), findsOneWidget);
+        expect(File(uploads.sent.single.path).parent.existsSync(), isFalse);
+        await tester.pump(const Duration(seconds: 7));
+      });
+
+      testWidgets('a rejected picture edit reports insufficient permission and sends no file', (tester) async {
+        bool? result;
+        await ask(tester, (context) async {
+          result = await sendCirclePicture(context, circle, CirclePick(small: base64Encode(logo(20))));
+        });
+        await settle(tester);
+        expect(result, isFalse);
+        expect(find.textContaining("your role in Book Club can't change it"), findsOneWidget);
+        expect(uploads.sent, isEmpty);
+        await tester.pump(const Duration(seconds: 7));
+      });
+
+      testWidgets('file and picker failures explain the problem and do not upload', (tester) async {
+        await ask(tester, (context) async {
+          await pickCirclePicture(context, choose: () async => throw StateError('Picker offline.'));
+        });
+        await settle(tester);
+        expect(find.textContaining("pictures couldn't be opened: Picker offline"), findsOneWidget);
+        await tester.pump(const Duration(seconds: 7));
+        final missing = Directory.systemTemp.createTempSync('circle-missing-');
+        addTearDown(() => missing.deleteSync(recursive: true));
+        await ask(tester, (context) async {
+          await pickCirclePicture(context, choose: () async => ['${missing.path}/gone.jpg']);
+        });
+        await until(tester, () => find.textContaining("picture couldn't be opened").evaluate().isNotEmpty, 'open failure');
+        expect(uploads.sent, isEmpty);
+        await tester.pump(const Duration(seconds: 7));
+      });
+
+      Circle richBanner({String name = 'cover.png', int size = 412}) => circle.copyWith(
+        manifest: circle.manifest.next(
+          extra: {
+            'bn': base64Encode(halves(54, 18)),
+            'bf': {
+              'id': 'ce' * 16,
+              'n': name,
+              'z': size,
+              'm': 'image/png',
+              'k': base64Encode(Uint8List(32)),
+              'p': base64Encode(Uint8List(8)),
+              'u': circle.name,
+              'at': 1,
+            },
+          },
+        ),
+      );
+
+      Future<void> banner(WidgetTester tester, Circle c) async {
+        await pumpScreen(tester, await loadSheet(tester), SizedBox(width: 360, height: 140, child: CircleBanner(circle: c)), AppState());
+      }
+
+      List<ImageProvider> providers(WidgetTester tester) => [
+        for (final image in tester.widgetList<Image>(find.descendant(of: find.byType(CircleBanner), matching: find.byType(Image))))
+          if (image.image case ResizeImage(:final imageProvider)) imageProvider else image.image,
+      ];
+
+      testWidgets('browser banners use tab bytes and recover when an expired URL gets replaced', (tester) async {
+        final c = richBanner(name: 'cover.apng');
+        uploads.browser = true;
+        uploads.fetched = 'held:expired';
+        await banner(tester, c);
+        expect(uploads.requests, ['ce' * 16]);
+        expect(providers(tester).whereType<MemoryImage>().first.bytes, halves(54, 18));
+        await banner(tester, c);
+        expect(uploads.requests, hasLength(1), reason: 'no repeated downloads while offline');
+        final full = halves(420, 140);
+        final url = (HeldFiles.sink()..add(full)).finish('image/png');
+        addTearDown(() => HeldFiles.release(url));
+        uploads.path = url;
+        await banner(tester, c);
+        expect(providers(tester).whereType<MemoryImage>().any((p) => p.bytes.length == full.length), isTrue);
+      });
+
+      testWidgets('removing a failed banner allows the same file to be fetched when it returns', (tester) async {
+        final c = richBanner();
+        uploads.browser = true;
+        await banner(tester, c);
+        expect(uploads.requests, hasLength(1));
+        await banner(tester, circle);
+        expect(_key('circle-banner-plain'), findsOneWidget);
+        final url = (HeldFiles.sink()..add(halves(360, 120))).finish('image/png');
+        addTearDown(() => HeldFiles.release(url));
+        uploads.fetched = url;
+        await banner(tester, c);
+        expect(uploads.requests, hasLength(2));
+        await banner(tester, c);
+        expect(uploads.requests, hasLength(2));
+      });
+
+      for (final cached in [true, false]) {
+        testWidgets('full native banners use a file provider and respect the size limit, cached=$cached', (tester) async {
+          final folder = Directory.systemTemp.createTempSync('circle-full-banner-');
+          addTearDown(() => folder.deleteSync(recursive: true));
+          final file = File('${folder.path}/full.png')..writeAsBytesSync(halves(360, 120));
+          uploads.path = cached ? file.path : null;
+          uploads.fetched = file.path;
+          await banner(tester, richBanner(size: 33 * 1024 * 1024));
+          expect(uploads.requests, isEmpty);
+          expect(providers(tester).whereType<FileImage>(), isEmpty);
+          await banner(tester, richBanner());
+          expect(uploads.requests.length, cached ? 0 : 1);
+          expect(providers(tester).whereType<FileImage>().first.file.path, file.path);
+          await banner(tester, richBanner());
+          expect(uploads.requests.length, cached ? 0 : 1);
+        });
+      }
+
+      testWidgets('a missing full picture in a browser tab reports a useful image error', (tester) async {
+        uploads.browser = true;
+        uploads.fetched = 'held:missing';
+        final f = SpaceFile.fromJson(richBanner().manifest.bannerFile, by: 'owner')!;
+        final provider = CircleFulls(circle, f);
+        Object? failure;
+        final stream = provider.resolve(ImageConfiguration.empty);
+        final listener = ImageStreamListener((_, _) => fail('unexpected image'), onError: (e, _) => failure = e);
+        stream.addListener(listener);
+        await settle(tester);
+        stream.removeListener(listener);
+        expect('$failure', contains('no longer in the tab'));
+      });
+
+      testWidgets('a cancelled browser chooser and an empty native chooser leave the picture untouched', (tester) async {
+        Sms.browser = true;
+        bool? done;
+        await ask(tester, (context) async {
+          done = await pickCirclePicture(context) == null;
+        });
+        await settle(tester);
+        expect(done, isTrue);
+        Sms.browser = false;
+        messenger.setMockMethodCallHandler(sms, (call) async => call.method == 'pickImages' ? <String>[] : null);
+        await ask(tester, (context) async {
+          done = await pickBannerPicture(context) == null;
+        });
+        await settle(tester);
+        expect(done, isTrue);
+        expect(uploads.sent, isEmpty);
+      });
+
+      testWidgets('banner and profile picker errors remain visible', (tester) async {
+        for (final banner in [false, true]) {
+          await ask(tester, (context) async {
+            Future<ChosenPicture?> unavailable() async => throw PlatformException(code: 'picker-offline');
+            if (banner) {
+              await pickBannerPicture(context, choose: unavailable);
+            } else {
+              await pickProfilePicture(context, choose: unavailable);
+            }
+          });
+          await settle(tester);
+          expect(find.textContaining('picker-offline'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 7));
+          await settle(tester);
+        }
+      });
+
+      testWidgets('a native content URI releases its temporary cache copy when the image cannot be read', (tester) async {
+        final folder = Directory.systemTemp.createTempSync('circle-banner-copy-');
+        addTearDown(() => folder.deleteSync(recursive: true));
+        final cached = File('${folder.path}/banner.png')..writeAsBytesSync([1, 2, 3]);
+        messenger.setMockMethodCallHandler(
+          sms,
+          (call) async => switch (call.method) {
+            'pickImages' => ['content://camera/banner.png'],
+            'cacheCopy' => cached.path,
+            _ => null,
+          },
+        );
+        await ask(tester, (context) async {
+          await pickBannerPicture(context);
+        });
+        await until(tester, () => find.textContaining("banner.png isn't a picture").evaluate().isNotEmpty, 'invalid banner');
+        expect(cached.existsSync(), isFalse);
+        await tester.pump(const Duration(seconds: 7));
+      });
+
+      testWidgets('the profile banner is made from the chosen band and leaves the source untouched', (tester) async {
+        final folder = Directory.systemTemp.createTempSync('circle-banner-own-');
+        addTearDown(() => folder.deleteSync(recursive: true));
+        final bytes = halves(480, 320);
+        final own = File('${folder.path}/banner.png')..writeAsBytesSync(bytes);
+        messenger.setMockMethodCallHandler(sms, (call) async => call.method == 'pickImages' ? [own.path] : null);
+        String? made;
+        await ask(tester, (context) async {
+          made = await pickBannerPicture(context);
+        });
+        await until(tester, () => _key('picture-crop').evaluate().isNotEmpty, 'banner crop');
+        await tester.tap(_key('picture-crop-use'));
+        await until(tester, () => made != null, 'banner');
+        final out = img.decodeImage(base64Decode(made!))!;
+        expect(out.width, 3 * out.height);
+        expect(own.readAsBytesSync(), orderedEquals(bytes));
+      });
+    });
 
     testWidgets('a small Circle APNG uploads intact, stays still at rest and plays on interaction unless motion is off', (tester) async {
       // This icon must already be square so choosing it with the default

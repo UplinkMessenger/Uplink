@@ -51,9 +51,9 @@ const minPassword = 10;
 String shortAddress(String a) => a.length < 14 ? a : '${a.substring(0, 6)}…${a.substring(a.length - 4)}';
 
 /// Settings › Me's Account section: the address and what can be done with it, or the two ways in.
-Widget accountSection(BuildContext context) => ListenableBuilder(
+Widget accountSection(BuildContext context, {String? operatingSystem}) => ListenableBuilder(
   listenable: Listenable.merge([Account.instance, Me.instance]),
-  builder: (context, _) => _accountSection(context),
+  builder: (context, _) => _accountSection(context, operatingSystem ?? PlatformInfo.operatingSystem),
 );
 
 /// The account the phone this computer is paired with is signed in to, as it last said; null anywhere else.
@@ -62,7 +62,7 @@ Widget accountSection(BuildContext context) => ListenableBuilder(
   return calls is DeskOwnCalls ? calls.phoneAccount : null;
 }
 
-Widget _accountSection(BuildContext context) {
+Widget _accountSection(BuildContext context, String operatingSystem) {
   final account = Account.instance;
   final address = account.address;
   if (address == null) {
@@ -188,7 +188,7 @@ Widget _accountSection(BuildContext context) {
         // Signing in a new device by scanning the code on its sign-in screen (GMFB-45). On Android only for now: the
         // app has a camera for codes there and nowhere else yet. Not on a computer paired with a phone, nor where no
         // words are kept to hand over.
-        if (PlatformInfo.isAndroid && Account.keepsWords && !Sms.paired)
+        if (operatingSystem == 'android' && Account.keepsWords && !Sms.paired)
           SettingRow(
             key: const ValueKey('account-new-device'),
             icon: _icon(LucideMore.qrCode),
@@ -212,7 +212,7 @@ Widget _accountSection(BuildContext context) {
         ),
         // The account deleted for good, from the relay too (Account.deleteAccount): on an iPhone or iPad, where App
         // Review asks for it (5.1.1(v)); with the words kept here, which sign it.
-        if (PlatformInfo.isIOS && Account.keepsWords && !Sms.paired)
+        if (operatingSystem == 'ios' && Account.keepsWords && !Sms.paired)
           SettingRow(
             key: const ValueKey('account-delete'),
             icon: _icon(Lucide.trash2),
@@ -423,27 +423,36 @@ class AddressBlock extends StatelessWidget {
 }
 
 /// A word to tap, in confirming the words: pressed ones are greyed and can't be pressed again.
-class _WordChip extends StatelessWidget {
-  const _WordChip({required this.word, required this.onPressed, this.used = false});
-  final String word;
-  final VoidCallback? onPressed;
-  final bool used;
+class _WordChoices extends StatelessWidget {
+  const _WordChoices({required this.words, required this.tapped, required this.onTap});
+  final List<String> words;
+  final List<int> tapped;
+  final ValueChanged<int> onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return GlacierPressable(
-      onPressed: used ? null : onPressed,
-      semanticLabel: word,
-      builder: (context, state) => AnimatedOpacity(
-        duration: const Duration(milliseconds: 120),
-        opacity: used ? 0.3 : 1,
-        child: Container(
-          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-          decoration: BoxDecoration(color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('full')), border: Border.all(color: t.color('app-rule'))),
-          child: Text(word, style: pageText(t, t.fontSize('md'), color: t.color('app-ink'), mono: true)),
-        ),
-      ),
+    final gap = t.space(2);
+    final padding = EdgeInsets.symmetric(horizontal: t.space(3), vertical: gap);
+    final style = pageText(t, t.fontSize('md'), color: t.color('app-ink'), mono: true);
+    final normal = BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('full')), border: Border.all(color: t.color('app-rule')));
+    final active = normal.copyWith(color: t.color('app-paper-3'));
+    return Wrap(
+      spacing: gap,
+      runSpacing: gap,
+      children: List.generate(words.length, (i) {
+        final used = tapped.contains(i);
+        final label = Text(words[i], style: style);
+        return GlacierPressable(
+          onPressed: used ? null : () => onTap(i),
+          semanticLabel: words[i],
+          builder: (_, state) => AnimatedOpacity(
+            duration: const Duration(milliseconds: 120),
+            opacity: used ? 0.3 : 1,
+            child: Container(padding: padding, decoration: state.hovered || state.pressed ? active : normal, child: label),
+          ),
+        );
+      }),
     );
   }
 }
@@ -482,7 +491,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   final List<int> _tapped = [];
   // For the typed check: three places among the twelve, in rising order, and a field for each.
   late final List<int> _asked = (List.generate(12, (i) => i)..shuffle(Random())).take(3).toList()..sort();
-  late final _three = [for (var i = 0; i < 3; i++) TextEditingController()];
+  List<TextEditingController>? _answers;
+  List<TextEditingController> get _three => _answers ??= List.generate(3, (_) => TextEditingController());
   String? _problem;
   // What making the account answered: the app has to start again to become the account.
   bool _restart = false;
@@ -500,7 +510,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     if (widget.made) WidgetsBinding.instance.addPostFrameCallback((_) => MacChrome.onboarding.value--);
     _password.dispose();
     _again.dispose();
-    for (final c in _three) {
+    for (final c in _answers ?? const <TextEditingController>[]) {
       c.dispose();
     }
     super.dispose();
@@ -524,6 +534,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 
   /// A word tapped: kept if it is the next of the twelve, and otherwise said to be wrong and not counted.
   void _tap(int i) {
+    // A second press can arrive before the chip has been drawn as used.
+    if (_step != CreateStep.confirm || _tapped.contains(i)) return;
     setState(() {
       _problem = null;
       _tapped.add(i);
@@ -545,6 +557,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   /// Makes the account from the draft and the password, then shows its address; a failure goes back to the check
   /// with what went wrong. Where the account is made already this only closes the screen.
   Future<void> _make({bool checked = true}) async {
+    if (_step == CreateStep.working || _step == CreateStep.done) return;
     if (widget.made) {
       // Written down: nothing to remind of (lib/ui/secure_reminder.dart).
       if (checked) Analytics.instance.capture(UsageEvent.recoveryWordsDone, {'checked': true, 'made': true});
@@ -576,7 +589,6 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 
   Widget _stepPage(BuildContext context) {
     final t = context.tokens;
-    final words = _draft.words;
     switch (_step) {
       case CreateStep.password:
         return _AccountPage(title: 'Create an account', children: [
@@ -597,7 +609,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           PaneSection(
             title: 'Write these down',
             description: const Tr('On paper, in this order, and keep it somewhere safe. These 12 words are your account: with them you can sign in without your password, and nobody can give them back to you if they are lost.'),
-            children: [Padding(padding: EdgeInsets.all(t.space(3)), child: RecoveryWordsGrid(words: words))],
+            children: [Padding(padding: EdgeInsets.all(t.space(3)), child: RecoveryWordsGrid(words: _draft.words))],
           ),
           _gap(context),
           SettingsCallout(icon: _icon(Lucide.shieldCheck), child: const Tr('Never type them into a website or tell them to anyone. Uplink will never ask for them except here, to sign in.')),
@@ -626,6 +638,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           ],
         ]);
       case CreateStep.confirm:
+        Widget submit() => PairButton(label: widget.made ? 'Done' : 'Create my account', icon: Lucide.check, onPressed: _confirmed ? _make : null);
         return _AccountPage(title: 'Check your words', children: [
           if (!_typed)
             PaneSection(
@@ -637,9 +650,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     RecoveryWordsGrid(words: [for (var i = 0; i < 12; i++) i < _tapped.length ? _shuffled[_tapped[i]] : '']),
                     _gap(context, 4),
-                    Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
-                      for (var i = 0; i < _shuffled.length; i++) _WordChip(word: _shuffled[i], used: _tapped.contains(i), onPressed: () => _tap(i)),
-                    ]),
+                    _WordChoices(words: _shuffled, tapped: _tapped, onTap: _tap),
                   ]),
                 ),
               ],
@@ -670,7 +681,9 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
             ),
           ]),
           _gap(context, 8),
-          PairButton(label: widget.made ? 'Done' : 'Create my account', icon: Lucide.check, onPressed: _confirmed ? _make : null),
+          // Editing a field rebuilds its input, but the submit button also
+          // depends on all three answers. Recheck on every edit or deletion.
+          if (_typed) ListenableBuilder(listenable: Listenable.merge(_three), builder: (_, _) => submit()) else submit(),
         ]);
       case CreateStep.working:
         return _AccountPage(title: 'Create an account', children: [

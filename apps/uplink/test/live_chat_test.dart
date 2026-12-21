@@ -1,15 +1,17 @@
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/gathering_alerts.dart';
 import 'package:ghost_messaging/circles/live_chat.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/ui/circles/live_chat_card.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
+import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/invite_people.dart';
 import 'package:ghost_messaging/ui/poll_card.dart';
 import 'package:ghost_messaging/voice/channels.dart';
@@ -18,8 +20,8 @@ import 'package:ghost_messaging/voice/mention_alerts.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import 'support/list_harness.dart' show pumpScreen, settle;
 import 'support/open_space_fakes.dart';
-import 'support/list_harness.dart' show pumpScreen;
 import 'support/space_call_harness.dart';
 
 int get _now => DateTime.now().millisecondsSinceEpoch;
@@ -33,15 +35,17 @@ Future<HangoutRoom> _room({
   Map<String, Object?> extra = const {},
   FakeHub? hub,
   String me = 'me',
+  String name = 'Lounge',
+  String id = '2',
 }) async {
   final circle = Circle(
-    seed: '1' * 64,
+    seed: id == '2' ? '1' * 64 : id * 64,
     owner: '',
     manifest: CircleManifest(
       owner: '',
       name: 'Night Owls',
       version: 1,
-      spaces: [CircleSpace(seed: '2' * 64, name: 'Lounge', kind: kind, extra: extra)],
+      spaces: [CircleSpace(seed: id * 64, name: name, kind: kind, extra: extra)],
     ),
   );
   Circles.instance.all = [circle];
@@ -364,5 +368,155 @@ void main() {
     expect(find.textContaining('0/4'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(room.close);
+  });
+
+  group('live space controls', () {
+    final voice = Voice.instance;
+    Future<void> show(WidgetTester tester, {Widget content = const LiveChats()}) async {
+      final h = await SpaceHarness.load(tester);
+      await pumpScreen(tester, h.sheet, ListView(children: [content]), AppState(), size: const Size(690, 1150));
+    }
+
+    Future<void> tap(WidgetTester tester, String label) async {
+      final item = find.text(label).last;
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await settle(tester);
+    }
+
+    testWidgets('a live space can be opened when attempts to join the call fail offline', (tester) async {
+      final room = (await tester.runAsync(_room))!;
+      voice.putLook(room.channel.room, ['Maya']);
+      await show(tester);
+      await tap(tester, 'Join');
+      expect(find.textContaining('Couldn’t join Lounge'), findsOneWidget);
+      expect(voice.session, isNull);
+      await tap(tester, 'Open chat');
+      expect(tester.widget<HangoutScreen>(find.byType(HangoutScreen)).channel.seed, room.channel.seed);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('guests can be cleared if they joined while an invitation was being reviewed', (tester) async {
+      final room = (await tester.runAsync(_room))!;
+      voice.putLook(room.channel.room, ['Maya']);
+      await show(tester);
+      await tap(tester, 'Invite');
+      await tester.tap(find.byKey(const ValueKey('suggest-Sam')));
+      await settle(tester);
+      expect(find.textContaining('@Sam Want to join'), findsOneWidget);
+      voice.putLook(room.channel.room, ['Maya', 'Sam']);
+      await settle(tester);
+      expect(find.text('Send invite'), findsNothing);
+      await tap(tester, 'Clear selection');
+      expect(find.textContaining('guest list changed'), findsNothing);
+      expect(room.messages, hasLength(1));
+    });
+
+    testWidgets('ready groups, mentions, calls and active chats rotate in priority order', (tester) async {
+      final now = _now;
+      final circles = <Circle>[];
+      Future<void> make(String id, String name, {List<HangoutMessage>? history, List<String> call = const [], Map<String, PollVote>? votes}) async {
+        final room = (await tester.runAsync(() => _room(id: id, name: name, history: history, votes: votes)))!;
+        circles.add(Circles.instance.all.single);
+        if (call.isNotEmpty) voice.putLook(room.channel.room, call);
+      }
+
+      await make('2', 'Older', history: [_post('Sam', now - 5000), _post('Maya', now - 3000)]);
+      await make(
+        '3',
+        'Mention',
+        history: [
+          HangoutMessage(id: 'hello', from: 'Maya', name: 'Maya', text: '@Me hello', at: now - 400, mentions: const [Mention(0, 3, 'me')]),
+        ],
+      );
+      await make('4', 'Small', call: ['Sam']);
+      await make('5', 'Large', call: ['Sam', 'Maya']);
+      await make('6', 'Recent', history: [_post('Maya', now - 400), _post('Sam', now - 300)]);
+      await make(
+        '7',
+        'Gathering',
+        history: [
+          HangoutMessage(
+            id: 'plan',
+            from: 'Maya',
+            name: 'Maya',
+            text: 'Co-op?',
+            at: now - 3000,
+            poll: PollSpec(options: PollSpec.gatheringOptions, gathering: (needed: 2, until: now + 60000)),
+          ),
+        ],
+        votes: {
+          'Maya': PollVote([0], now - 2000),
+          'me': PollVote([0], now - 1000),
+        },
+      );
+      Circles.instance.all = circles;
+      await show(tester);
+      for (final (index, name) in ['Gathering', 'Mention', 'Large', 'Small', 'Recent', 'Older'].indexed) {
+        expect(find.text('#$name'), findsOneWidget);
+        if (index == 0) expect(find.textContaining('Your group is ready'), findsOneWidget);
+        if (index == 1) expect(find.text('You were mentioned'), findsOneWidget);
+        await tap(tester, '${index + 1}/6');
+      }
+      expect(find.text('#Gathering'), findsOneWidget);
+    });
+
+    testWidgets('a specific room distinguishes a single writer from lost connectivity', (tester) async {
+      final room = (await tester.runAsync(() => _room(history: [_post('Maya', _now - 1200)])))!;
+      await show(tester, content: LiveChats(channel: room.channel));
+      expect(find.text('1 writer in the last 5 min'), findsOneWidget);
+      await tester.runAsync(room.close);
+      await settle(tester);
+      expect(find.text('Connecting…'), findsOneWidget);
+      expect(find.text('Join'), findsNothing);
+    });
+
+    testWidgets('the gathering poll distinguishes a ready group, a disconnected room and an ended invitation', (tester) async {
+      final now = _now;
+      HangoutMessage plan(int until) => HangoutMessage(
+        id: 'plan',
+        from: 'Maya',
+        name: 'Maya',
+        text: 'Join?',
+        at: now - 90000,
+        poll: PollSpec(options: PollSpec.gatheringOptions, gathering: (needed: 2, until: until)),
+      );
+      final poll = plan(now + 60000);
+      final room = (await tester.runAsync(
+        () => _room(
+          history: [poll],
+          votes: {
+            'Maya': PollVote([0], now - 2000),
+            'Sam': PollVote([0], now - 1000),
+          },
+        ),
+      ))!;
+      Widget bubble(HangoutMessage p) => GatheringBubble(room: room, message: p, maxWidth: 450);
+      await show(tester, content: bubble(poll));
+      expect(find.textContaining('Group ready'), findsOneWidget);
+      await tester.runAsync(room.close);
+      await settle(tester);
+      expect(find.textContaining('Connecting…'), findsOneWidget);
+      await show(tester, content: bubble(plan(now - 1000)));
+      expect(find.textContaining('Ended'), findsOneWidget);
+    });
+
+    testWidgets('the call card highlights the current speaker and follows mute state', (tester) async {
+      final room = (await tester.runAsync(_room))!;
+      final media = FakeMedia();
+      final session = VoiceSession(channel: room.channel, route: FakeRoute(FakeHub(), room.me), media: media, name: 'Me');
+      voice.session = session;
+      addTearDown(() => voice.session = null);
+      session.members['Sam'] = VoiceMember('Sam', name: 'Sam');
+      await show(tester);
+      media.levels.value = {'Sam': 0.8};
+      await settle(tester);
+      expect(find.textContaining('Sam speaking'), findsOneWidget);
+      session.members['Sam'] = VoiceMember('Sam', name: 'Sam', muted: true);
+      media.levels.value = {'Sam': 0.9};
+      await settle(tester);
+      expect(find.textContaining('Sam speaking'), findsNothing);
+    });
   });
 }

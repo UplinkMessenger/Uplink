@@ -207,6 +207,7 @@ final _musicShown = _MusicShown();
 class _MusicShown extends ChangeNotifier {
   _MusicShown() {
     SpotifyMusic.instance.addListener(_look);
+    _look();
   }
   ({String song, String? cover})? now;
   void _look() {

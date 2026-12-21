@@ -20,6 +20,7 @@ import '../../l10n/words.dart';
 import '../../platform_info.dart';
 import '../../store_build.dart';
 import '../../wallet/chains.dart';
+import '../../wallet/own_wallet.dart' show OwnSendQuote;
 import '../../wallet/wallet.dart';
 import '../../voice/voice.dart' show VoiceChannel;
 import '../common.dart';
@@ -35,6 +36,21 @@ part 'circle_pass_ui.dart';
 
 /// Whether paid circles are offered on this device: not on iOS, and only once the CirclePass is on the chain.
 bool get paidCirclesHere => !StoreBuild.on && !PlatformInfo.isIOS && OwnChain.circlePass != null && WalletAsset.stardust != null;
+
+/// Getting a quote and reviewing it both take time. Check the same circle and wallet before showing
+/// the sheet and again before the wallet can submit the approved call.
+Future<bool> _approveCircleCall(BuildContext? context, OwnSendQuote quote, String name, bool Function() current) async {
+  void check() {
+    if (context == null || !context.mounted || !paidCirclesHere || !current()) {
+      throw WalletError('Access changed. Review the current terms.'.t);
+    }
+  }
+
+  check();
+  final approved = await approveOwnSend(context!, quote, name: name);
+  if (approved) check();
+  return approved;
+}
 
 /// Stardust written for a person: "10", "0.25".
 String stardustWords(BigInt units) => coinsWords(units, places: 18);
@@ -237,13 +253,18 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
       if (!free && pay.billsPosts) 'Announcement replies are free.'.t,
     ].join('\n');
     if (!await _review(c, 'Review changes'.t, detail, free ? 'Make it free again'.t : 'Save prices'.t)) return;
-    final latest = Circles.instance.bySeed(c.seed);
-    if (latest == null ||
-        !paidCirclesHere ||
-        latest.manifest.ownerId != Circles.instance.signer?.id ||
-        current != _was ||
-        latest.manifest.pay != current ||
-        wallet.own?.address != own.address) {
+    bool unchanged() {
+      final latest = Circles.instance.bySeed(c.seed);
+      return latest != null &&
+          latest.manifest.isSigned &&
+          paidCirclesHere &&
+          latest.manifest.ownerId == Circles.instance.signer?.id &&
+          current == _was &&
+          latest.manifest.pay == current &&
+          wallet.own?.address == own.address;
+    }
+
+    if (!unchanged()) {
       setState(() => _said = 'Access changed. Review the current terms.'.t);
       return;
     }
@@ -261,7 +282,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
         to: pay.contract,
         value: BigInt.zero,
         call: 'terms',
-        approve: (q) => approveOwnSend(context, q, name: c.name),
+        approve: (q) => _approveCircleCall(mounted ? context : null, q, c.name, unchanged),
       );
       final ok = await Circles.instance.setPay(c, free ? null : pay);
       if (mounted) {
@@ -281,8 +302,13 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
 
   /// Brings [r], [id]'s newest receipt, to the CirclePass: its payee (this wallet) is paid what it adds.
   Future<void> _collect(CirclePay pay, String id, SpendReceipt r) async {
-    final wallet = Wallet.instance;
-    if (wallet.own == null || _busy) return;
+    final wallet = Wallet.instance, c = widget.circle;
+    final own = wallet.own;
+    if (own == null || _busy) return;
+    bool current() =>
+        wallet.own?.address == own.address &&
+        Circles.instance.signer?.id == c.manifest.ownerId &&
+        Circles.instance.bySeed(c.seed)?.manifest.pay == pay;
     setState(() {
       _busy = true;
       _said = null;
@@ -295,9 +321,9 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
         to: pay.contract,
         value: BigInt.zero,
         call: 'collect',
-        approve: (q) => approveOwnSend(context, q, name: widget.circle.name),
+        approve: (q) => _approveCircleCall(mounted ? context : null, q, c.name, current),
       );
-      PaidPosts.instance.collected(pay, id, r.wallet);
+      PaidPosts.instance.collected(pay, id, r.wallet, receipt: r);
       if (mounted) setState(() => _said = 'Collected. It reaches your wallet in a few seconds.'.t);
     } on WalletError catch (e) {
       if (mounted) setState(() => _said = e.message);
@@ -558,7 +584,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
         to: pay.contract,
         value: cost,
         call: 'allow',
-        approve: (q) => approveOwnSend(context, q, name: name),
+        approve: (q) => _approveCircleCall(mounted ? context : null, q, name, current),
       );
       if (!current()) {
         if (mounted) setState(() => _said = 'Access changed. Review the current terms.'.t);
@@ -571,7 +597,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
         to: pay.contract,
         value: cost,
         call: 'pay',
-        approve: (q) => approveOwnSend(context, q, name: name),
+        approve: (q) => _approveCircleCall(mounted ? context : null, q, name, current),
       );
       if (mounted) setState(() => _said = 'Payment submitted. Waiting for confirmation…'.t);
       final me = member;
@@ -722,7 +748,8 @@ class _PostBalancesSectionState extends State<PostBalancesSection> {
         to: pay.contract,
         value: BigInt.zero,
         call: call,
-        approve: (q) => approveOwnSend(context, q, name: c.name),
+        approve: (q) => _approveCircleCall(mounted ? context : null, q, c.name,
+            () => wallet.own?.address == own.address && Circles.instance.signer?.id == me && Circles.instance.bySeed(c.seed)?.manifest.pay == pay),
       );
       if (mounted) setState(() => _said = done);
       for (var i = 0; i < 10; i++) {

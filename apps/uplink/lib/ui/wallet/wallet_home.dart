@@ -23,7 +23,7 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/services.dart' show Clipboard, FilteringTextInputFormatter, HapticFeedback, TextInputType;
+import 'package:flutter/services.dart' show FilteringTextInputFormatter, HapticFeedback, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -165,6 +165,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   final _outTo = TextEditingController();
   final _outAmount = TextEditingController();
   bool _outSending = false;
+  int _pasteRevision = 0;
   String? _outProblem;
   bool _outUnsure = false;
   ({WalletAsset asset, BigInt value, String to, String tx})? _outSent;
@@ -219,6 +220,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   /// Shows [p] in the main area, from its head.
   void choose(WalletPlace p) {
     if (p == _place) return;
+    _pasteRevision++;
     setState(() => _place = p);
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
@@ -1106,8 +1108,12 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       });
 
   Future<void> _outPaste() async {
-    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
-    if (!mounted || text.isEmpty) return;
+    if (_outSending) return;
+    final revision = ++_pasteRevision;
+    final asset = _outAsset;
+    final previous = _outTo.text;
+    final text = (await readClipboardText(context))?.trim() ?? '';
+    if (!mounted || text.isEmpty || revision != _pasteRevision || _outSending || _outAsset != asset || _outTo.text != previous) return;
     _outTo.text = text;
     _outEdited();
   }
@@ -1125,12 +1131,23 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   void _outAsk() {
     final a = _outAsset, v = _outValue, to = _outTarget;
     if (_outWhy != null || a == null || v == null || to == null || _outSending) return;
+    _pasteRevision++;
     if (wallet.usingOwn) {
       unawaited(_outSend(a, v, to));
       return;
     }
+    final from = wallet.addressOn(a.chain);
+    final session = wallet.session;
     showChoices(context, title: 'Send {amount} to {address} on {network}? It can\'t be taken back.'.tf({'amount': a.amount(v), 'address': to, 'network': a.chain.name}), choices: [
-      Choice('Send {amount}'.tf({'amount': a.amount(v)}), Lucide.send, () => unawaited(_outSend(a, v, to)), hint: 'Your wallet shows the transfer and asks you to approve it.'.t),
+      Choice('Send {amount}'.tf({'amount': a.amount(v)}), Lucide.send, () {
+        if (!mounted || _outSending) return;
+        if (wallet.usingOwn || !wallet.ready || wallet.session != session || wallet.addressOn(a.chain) != from ||
+            _outAsset != a || _outTarget != to || _outValue != v || _outWhy != null) {
+          toast(context, 'The wallet or transfer changed. Review it again.'.t);
+          return;
+        }
+        unawaited(_outSend(a, v, to));
+      }, hint: 'Your wallet shows the transfer and asks you to approve it.'.t),
     ]);
   }
 
@@ -1178,6 +1195,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         onPressed: _outSending
             ? null
             : () => setState(() {
+                  _pasteRevision++;
                   _outChosen = a;
                   _outProblem = null;
                 }),
@@ -1250,7 +1268,10 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
               spellCheck: false,
               maxLength: 120,
               disabled: _outSending,
-              onChange: (_) => _outEdited(),
+              onChange: (_) {
+                _pasteRevision++;
+                _outEdited();
+              },
             ),
           ),
           SizedBox(width: t.space(2)),

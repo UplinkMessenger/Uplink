@@ -1439,8 +1439,13 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
   final String? Function()? draft;
   final bool Function(String, String)? insert;
 
-  bool get _active => context.mounted && _helper != null && _helper.accessEpoch == _epoch &&
-      identical(registry,PluginRegistry.instance) && _authorized() && selected?.check(_helper, WorkspaceEffect.openSource)==WorkspaceResult.completed;
+  // The tool can finish work after it has been disabled, or after switching
+  // accounts. Check host effects even for tools with no message selection.
+  bool get _available => context.mounted && identical(registry, PluginRegistry.instance) &&
+      _authorized() && (_helper == null || _helper.accessEpoch == _epoch);
+
+  bool get _active => _available && _helper != null &&
+      selected?.check(_helper, WorkspaceEffect.openSource) == WorkspaceResult.completed;
 
   @override
   String? get selectedHandle => _active ? selected?.handle : null;
@@ -1525,22 +1530,23 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
   final BuildContext context;
 
   @override
-  PluginPrefs get prefs => registry.prefsOf(plugin, AppStore(AppState.of(context)));
+  PluginPrefs get prefs => _available ? registry.prefsOf(plugin, AppStore(AppState.of(context))) : PluginPrefs.none;
 
   @override
   void say(String words) {
-    if (context.mounted) toast(context, words);
+    if (_available) toast(context, words);
   }
 
   @override
   void copy(String text, {String? say}) {
+    if (!_available) return;
     Clipboard.setData(ClipboardData(text: text));
     if (say != null) this.say(say);
   }
 
   @override
   void present(WidgetBuilder page) {
-    if (context.mounted) push(context, page);
+    if (_available) push(context, page);
   }
 
   @override

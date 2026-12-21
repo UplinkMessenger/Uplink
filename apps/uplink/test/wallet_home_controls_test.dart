@@ -1,0 +1,187 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
+import 'package:ghost_messaging/wallet/chains.dart';
+import 'package:ghost_messaging/wallet/own_wallet.dart' show OwnSendQuote;
+import 'package:ghost_messaging/wallet/wallet.dart';
+
+import 'support/list_harness.dart';
+import 'support/wallet_harness.dart';
+
+const _first = '0x1111111111111111111111111111111111111111';
+const _second = '0x2222222222222222222222222222222222222222';
+const _recipient = '0x3333333333333333333333333333333333333333';
+
+class _Wallet extends Wallet {
+  _Wallet() : super(vault: MemoryVault());
+  bool offline = false;
+  String current = _first;
+  Object? failure;
+  final requests = <(String, BigInt)>[];
+  @override
+  Future<void> load() async {}
+  @override
+  bool get loaded => true;
+  @override
+  bool get ready => true;
+  @override
+  List<WalletChain> get chains => [WalletChain.monad, WalletChain.monadTestnet];
+  @override
+  String addressOn(WalletChain chain) => chain == WalletChain.monad ? current : _second;
+  @override
+  Future<BigInt?> balance(WalletChain chain, {WalletAsset? asset}) async {
+    if (offline) throw StateError('unavailable');
+    return BigInt.from(7) * BigInt.from(10).pow(asset?.places ?? 18);
+  }
+
+  @override
+  Future<String> send({
+    WalletChain? chain,
+    WalletAsset? asset,
+    required String to,
+    required BigInt value,
+    required String address,
+    String note = '',
+    String? request,
+    Future<bool> Function(OwnSendQuote quote)? approve,
+  }) async {
+    requests.add((to, value));
+    throw failure ?? StateError('offline');
+  }
+}
+
+void main() {
+  late _Wallet wallet;
+  late List<String> copied, opened;
+  late Completer<String> clipboard;
+  final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+  setUp(() {
+    wallet = _Wallet();
+
+    copied = [];
+    opened = [];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      if (c.method == 'Clipboard.setData') copied.add(c.arguments['text'] as String);
+      if (c.method == 'Clipboard.getData') return {'text': await clipboard.future};
+      return null;
+    });
+  });
+  tearDown(() {
+    messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+    wallet.dispose();
+  });
+
+  Future<void> show(WidgetTester t, WalletPlace place, {bool phone = false}) async {
+    clipboard = Completer();
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      WalletHome(
+        wallet: wallet,
+        place: place,
+        open: (url) async {
+          opened.add(url);
+          return true;
+        },
+      ),
+      AppState(),
+      size: phone ? const Size(390, 840) : const Size(1280, 900),
+    );
+    await settle(t);
+  }
+
+  Finder control(String suffix) => find.byKey(ValueKey('wallet-home-$suffix'));
+  Finder field(String suffix) => find.descendant(of: control('out-$suffix'), matching: find.byType(EditableText));
+  Future<void> use(WidgetTester t, String suffix) async {
+    final button = control(suffix);
+    await t.ensureVisible(button);
+    await settle(t);
+    await t.tap(button);
+    await settle(t);
+  }
+
+  Future<void> close(WidgetTester t) async {
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes: 1));
+  }
+
+  testWidgets('the selected deposit network supplies the QR address, clipboard and explorer', (t) async {
+    await show(t, WalletPlace.overview, phone: true);
+    await use(t, 'chip-deposit');
+    expect(t.widget<Text>(control('address')).data, _first);
+    final chain = WalletChain.monadTestnet;
+    await use(t, 'deposit-on-${chain.id}');
+    expect(t.widget<Text>(control('address')).data, _second);
+    await use(t, 'deposit-copy');
+    expect(copied, [_second]);
+    await use(t, 'deposit-explorer');
+    expect(opened, [chain.addressPage(_second)]);
+    await close(t);
+  });
+
+  testWidgets('a failed balance read is distinct from zero and the address is still available', (t) async {
+    wallet.offline = true;
+    await show(t, WalletPlace.balances);
+    expect(find.text("Couldn't read"), findsWidgets);
+    await use(t, 'card-copy');
+    expect(copied, [_first]);
+    await close(t);
+  });
+
+  testWidgets('a late clipboard result does not replace an address typed after Paste', (t) async {
+    await show(t, WalletPlace.withdraw);
+    await use(t, 'out-paste');
+    await t.enterText(field('to'), _recipient);
+    await settle(t);
+    clipboard.complete(_second);
+    await settle(t);
+    expect(t.widget<EditableText>(field('to')).controller.text, _recipient);
+    expect(wallet.requests, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('a confirmation opened for an old wallet cannot use the new wallet', (t) async {
+    await show(t, WalletPlace.withdraw);
+    await t.enterText(field('to'), _recipient);
+    await t.enterText(field('amount'), '2');
+    await settle(t);
+    await use(t, 'out-send');
+    wallet.current = _second;
+    await t.tap(find.text('Send 2 ${WalletAsset.mon.label}'));
+    await settle(t);
+    expect(wallet.requests, isEmpty);
+    expect(find.text('The wallet or transfer changed. Review it again.'), findsOneWidget);
+    expect(control('out-sent'), findsNothing);
+    await close(t);
+  });
+
+  for (final unsure in [true, false]) {
+    testWidgets('review submits once and keeps the form after a failed request (uncertain $unsure)', (t) async {
+      if (unsure) wallet.failure = const WalletError('Waiting for confirmation', unsure: true);
+      await show(t, WalletPlace.withdraw);
+      await use(t, 'out-asset-${WalletAsset.usdcMonad.id}');
+      clipboard.complete('  $_recipient ');
+      await use(t, 'out-paste');
+      expect(t.widget<EditableText>(field('to')).controller.text, _recipient);
+      await t.enterText(field('amount'), '1.2.3');
+      await settle(t);
+      expect(find.text("That isn't an amount."), findsWidgets);
+      await use(t, 'out-all');
+      expect(t.widget<EditableText>(field('amount')).controller.text, '7');
+      await use(t, 'out-send');
+      expect(wallet.requests, isEmpty);
+      final confirm = find.text('Send 7 ${WalletAsset.usdcMonad.label}');
+      await t.tap(confirm);
+      await settle(t);
+      expect(wallet.requests, [(_recipient, BigInt.from(7000000))]);
+      expect(t.widget<EditableText>(field('to')).controller.text, _recipient);
+      expect(find.textContaining(unsure ? 'Waiting for confirmation' : 'Look in your wallet'), findsWidgets);
+      expect(control('out-sent'), findsNothing);
+      await close(t);
+    });
+  }
+}

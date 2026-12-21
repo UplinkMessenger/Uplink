@@ -227,7 +227,18 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
       _streamed = true;
       return;
     }
-    unawaited(_store.fetch(widget.channel, widget.file).then((p) async {
+    // A new transfer notifies the Files list beneath this route. Let the
+    // first build finish before starting it.
+    unawaited(Future<void>.microtask(() async {
+      if (!mounted) return;
+      await _fetch();
+    }));
+  }
+
+  Future<void> _fetch() async {
+    try {
+      final p = await _store.fetch(widget.channel, widget.file);
+      if (!mounted) return;
       // A browser's picture or words, read back from where the tab holds them (the first 256 KB of words).
       final kind = widget.file.kind;
       final bytes = !_store.browser
@@ -244,9 +255,9 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
         });
         if (widget.mixer) unawaited(_look(p));
       }
-    }, onError: (Object e) {
+    } catch (e) {
       if (mounted) setState(() => _error = e is FilesError ? e : FilesError(0, '$e'));
-    }));
+    }
   }
 
   /// The file is here, at [p], and was opened as a call's recording might be ([FilePreviewScreen.mixer]): where it is

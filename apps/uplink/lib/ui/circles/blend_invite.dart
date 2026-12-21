@@ -109,13 +109,13 @@ class _InviteCircleListState extends State<InviteCircleList> {
   /// What is being done now, by its row: the row waits, and a second press does nothing.
   final Set<String> _busy = {};
 
-  /// The friends sent an invite while the drawer has been open.
-  final Set<String> _sent = {};
+  /// Each friend and the ID of the invitation they received while the drawer was open.
+  final _sent = <String, String>{};
 
   /// The invite the link, the QR code and the share sheet hand out: made the first time one of them is asked for, and
   /// the same for all three while nobody has taken it up.
   BlendInvite? _link;
-  bool _qr = false;
+  String? _qr;
 
   Circles get _circles => widget.circles ?? Circles.instance;
   Buddies get _buddies => widget.buddies ?? Buddies.instance;
@@ -130,9 +130,15 @@ class _InviteCircleListState extends State<InviteCircleList> {
     }
   }
 
+  BlendInvite? _pendingLink(BlendHost? host) {
+    final link = _link;
+    if (link == null || link.lapsed(DateTime.now().millisecondsSinceEpoch)) return null;
+    return host?.byId(link.id)?.pending == true ? link : null;
+  }
+
   Future<BlendInvite?> _linkInvite(Circle host) async {
-    final had = _link;
-    if (had != null && (_circles.blends.hostOf(widget.seed)?.host.byId(had.id)?.pending ?? false)) return had;
+    final had = _pendingLink(_circles.blends.hostOf(widget.seed)?.host);
+    if (had != null) return had;
     final inv = await _circles.blends.invite(_circles.bySeed(host.seed) ?? host, widget.seed);
     if (!mounted) return inv;
     if (inv == null) toast(context, 'Couldn\'t make an invite'.t, tone: GlacierToastTone.danger);
@@ -160,7 +166,14 @@ class _InviteCircleListState extends State<InviteCircleList> {
         final others = [for (final c in _circles.all) if (c.seed != host.seed) c];
         final friends = _buddies.roomFriends;
         final waiting = h.host.waiting;
-        final link = _link;
+        final link = edit ? _pendingLink(h.host) : null;
+        final showQr = link != null && _qr == link.id;
+        // A pending invite already occupies a place, even when the blend is full.
+        final linkDisabled = off && link == null;
+        bool sent(String friend) {
+          final id = _sent[friend];
+          return id != null && h.host.byId(id) != null;
+        }
         final gap = SizedBox(height: t.space(5));
         return ListView(
           shrinkWrap: true,
@@ -196,16 +209,16 @@ class _InviteCircleListState extends State<InviteCircleList> {
                     key: ValueKey('invite-circle-friend-${f.id}'),
                     icon: RippleAvatar(name: f.shown, level: 0, size: 30),
                     label: f.shown,
-                    hint: _sent.contains(f.id) ? const Tr('Invite sent') : null,
+                    hint: sent(f.id) ? const Tr('Invite sent') : null,
                     value: _busy.contains('f:${f.id}') ? const Tr('Sending…') : null,
                     disabled: off,
-                    onPress: off || _sent.contains(f.id)
+                    onPress: off || sent(f.id)
                         ? null
                         : () => _do('f:${f.id}', () async {
-                              final missed = await blends.sendInvites(_circles.bySeed(host.seed) ?? host, widget.seed, [f]);
+                              final invite = await blends.sendInvite(host, widget.seed, f);
                               if (!context.mounted) return;
-                              if (missed.isEmpty) {
-                                setState(() => _sent.add(f.id));
+                              if (invite != null) {
+                                setState(() => _sent[f.id] = invite.id);
                                 toast(context, 'Invite sent'.t);
                               } else {
                                 toast(context, 'Couldn\'t reach {name}. Try again in a moment, or send a link.'.tf({'name': f.shown}), tone: GlacierToastTone.danger);
@@ -223,8 +236,8 @@ class _InviteCircleListState extends State<InviteCircleList> {
                   key: const ValueKey('invite-circle-copy'),
                   icon: AppIcon(Lucide.copy, size: 18),
                   label: 'Copy an invite link',
-                  disabled: off,
-                  onPress: off
+                  disabled: linkDisabled,
+                  onPress: linkDisabled
                       ? null
                       : () => _do('copy', () async {
                             final inv = await _linkInvite(host);
@@ -236,14 +249,14 @@ class _InviteCircleListState extends State<InviteCircleList> {
                 SettingRow(
                   key: const ValueKey('invite-circle-qr'),
                   icon: AppIcon(LucideMore.qrCode, size: 18),
-                  label: _qr ? 'Hide the QR code'.t : 'Show a QR code'.t,
-                  disabled: off && !_qr,
-                  onPress: off && !_qr
+                  label: showQr ? 'Hide the QR code'.t : 'Show a QR code'.t,
+                  disabled: linkDisabled,
+                  onPress: linkDisabled
                       ? null
                       : () => _do('qr', () async {
-                            if (_qr) return setState(() => _qr = false);
+                            if (showQr) return setState(() => _qr = null);
                             final inv = await _linkInvite(host);
-                            if (inv != null && mounted) setState(() => _qr = true);
+                            if (inv != null && mounted) setState(() => _qr = inv.id);
                           }),
                 ),
                 if (!Sms.browser)
@@ -251,15 +264,15 @@ class _InviteCircleListState extends State<InviteCircleList> {
                     key: const ValueKey('invite-circle-share'),
                     icon: AppIcon(Lucide.share2, size: 18),
                     label: 'Share…',
-                    disabled: off,
-                    onPress: off
+                    disabled: linkDisabled,
+                    onPress: linkDisabled
                         ? null
                         : () => _do('share', () async {
                               final inv = await _linkInvite(host);
                               if (inv != null) await Sms.instance.shareText(inv.name, inv.words).catchError((_) {});
                             }),
                   ),
-                if (_qr && link != null)
+                if (showQr)
                   SettingRowBox(
                     child: Center(
                       child: Semantics(

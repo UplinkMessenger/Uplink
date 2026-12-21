@@ -161,8 +161,11 @@ class LocalServerReviewer implements AutomodReviewer {
 /// answer once asked. Where a space's rules say `act`, it asks of what is held there as it comes, and lets through
 /// what the model calls fine ([watch]).
 class AutomodAssistant extends ChangeNotifier {
-  AutomodAssistant._();
-  static final AutomodAssistant instance = AutomodAssistant._();
+  AutomodAssistant({bool? appleDevice}) : appleDevice = appleDevice ?? LocalAi.appleDevice;
+  static final AutomodAssistant instance = AutomodAssistant();
+
+  /// Which local model providers the device offers.
+  final bool appleDevice;
 
   /// Where the choice is kept: `automod_ai` (off, qwen, server), `automod_ai_url`, `automod_ai_model`.
   String Function(String key, String fallback)? _choice;
@@ -171,7 +174,7 @@ class AutomodAssistant extends ChangeNotifier {
   void start({required String Function(String key, String fallback) choice, required void Function(String key, String value) set}) {
     _choice = choice;
     _set = set;
-    notifyListeners();
+    _changedReviewer();
   }
 
   String get kind => _choice?.call('automod_ai', 'off') ?? 'off';
@@ -182,20 +185,29 @@ class AutomodAssistant extends ChangeNotifier {
   bool choose(String kind, {Uri? url, String? model}) {
     final set = _set;
     if (set == null || !const {'off', 'apple', 'qwen', 'server'}.contains(kind)) return false;
-    if (kind != 'off' && (kind == 'apple') != LocalAi.appleDevice) return false;
+    if (kind != 'off' && (kind == 'apple') != appleDevice) return false;
     if (kind == 'server' && (url == null || !LocalServerReviewer.local(url) || (model ?? '').isEmpty)) return false;
     set('automod_ai', kind);
     if (url != null) set('automod_ai_url', '$url');
     if (model != null) set('automod_ai_model', model);
-    _opinions.clear();
-    notifyListeners();
+    _changedReviewer();
     return true;
+  }
+
+  // An answer from a former reviewer must not be displayed or automatically
+  // release a message after changing providers or switching reviews off.
+  int _generation = 0;
+  void _changedReviewer() {
+    _generation++;
+    _asking.clear();
+    _opinions = Expando();
+    notifyListeners();
   }
 
   /// The model asked; null where none is chosen, or the one chosen isn't on this device.
   AutomodReviewer? get reviewer => switch (kind) {
         // Preserve opt-in across upgrades without starting a legacy local server.
-        'apple' || 'qwen' || 'server' when LocalAi.appleDevice => const AppleReviewer(),
+        'apple' || 'qwen' || 'server' when appleDevice => const AppleReviewer(),
         'qwen' when Qwen.deviceRunsIt => const QwenReviewer(),
         'server' when model.isNotEmpty && LocalServerReviewer.local(server) => LocalServerReviewer(server, model),
         _ => null,
@@ -207,30 +219,37 @@ class AutomodAssistant extends ChangeNotifier {
 
   AutomodReviewer? get _asks => debugReviewer ?? reviewer;
 
-  final Map<String, AutomodAiReview?> _opinions = {};
-  final Map<String, Future<AutomodAiReview?>> _asking = {};
-  static String _key(HeldMessage h) => '${h.message.id}@${h.message.edited ?? 0}';
+  // IDs are local to a room. Scope the answer to the actual message version,
+  // and let its answer go when the room lets the message go.
+  var _opinions = Expando<({AutomodAiReview? answer})>();
+  final Map<HangoutMessage, Future<AutomodAiReview?>> _asking = {};
 
   /// What the model made of [h]; null where it hasn't been asked, or couldn't answer.
-  AutomodAiReview? opinionOf(HeldMessage h) => _opinions[_key(h)];
+  AutomodAiReview? opinionOf(HeldMessage h) => _opinions[h.message]?.answer;
 
   /// Whether [h] is being asked of now.
-  bool asking(HeldMessage h) => _asking.containsKey(_key(h));
+  bool asking(HeldMessage h) => _asking.containsKey(h.message);
 
   /// Asks the model of [h], once for each version of it.
   Future<AutomodAiReview?> ask(HeldMessage h) {
-    final k = _key(h), r = _asks;
-    if (_opinions.containsKey(k)) return Future.value(_opinions[k]);
+    final k = h.message, r = _asks;
+    final known = opinionOf(h);
+    if (known != null) return Future.value(known);
     if (r == null) return Future.value();
-    return _asking[k] ??= r.review(automodTextOf(h.message), h.verdict).then((a) {
+    final pending = _asking[k];
+    if (pending != null) return pending;
+    final generation = _generation;
+    final answer = _asking[k] = r.review(automodTextOf(h.message), h.verdict).then((a) {
+      if (generation != _generation) return null;
       _asking.remove(k);
-      _opinions[k] = a;
-      while (_opinions.length > 1000) {
-        _opinions.remove(_opinions.keys.first);
-      }
+      // An unavailable model can be retried by hand. Automatic review should
+      // not ask it again on every unrelated change to the room.
+      _opinions[k] = (answer: a);
       notifyListeners();
       return a;
     });
+    notifyListeners();
+    return answer;
   }
 
   /// Where [room]'s rules say `act` and this device may review there: asks of each held message as it comes, and lets
@@ -240,10 +259,10 @@ class AutomodAssistant extends ChangeNotifier {
   void _act(HangoutRoom room) {
     if (room.automod.ai != AutomodAi.act || _asks == null || !room.mayReview) return;
     for (final h in room.reviewable) {
-      if (_opinions.containsKey(_key(h)) || asking(h)) continue;
+      if (_opinions[h.message] != null || asking(h)) continue;
       unawaited(ask(h).then((a) {
-        if (a?.call != AutomodAiCall.fine) return;
-        final still = room.reviewable.where((x) => x.message.id == h.message.id && x.message.edited == h.message.edited).firstOrNull;
+        if (a?.call != AutomodAiCall.fine || room.automod.ai != AutomodAi.act || opinionOf(h) != a || !room.mayReview) return;
+        final still = room.reviewable.where((x) => identical(x.message, h.message)).firstOrNull;
         if (still != null) unawaited(room.approve(still));
       }));
     }

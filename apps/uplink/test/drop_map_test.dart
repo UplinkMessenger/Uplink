@@ -1,13 +1,19 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/drop/street_map.dart';
+import 'package:ghost_messaging/drop/wire.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+import 'support/list_harness.dart';
 
 class _Cache extends PathProviderPlatform {
   _Cache(this.dir);
@@ -80,6 +86,80 @@ void main() {
     },
   );
 
+  testWidgets(
+    'map gestures respect consent, update the area and preserve nearby zoom',
+    (t) async {
+      final area = ValueNotifier<Pin?>(null);
+      final picks = <Pin>[];
+      var current = false;
+      final dir = Directory.systemTemp.createTempSync('street-widget-');
+      final original = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _Cache(dir);
+      addTearDown(() {
+        area.dispose();
+        PathProviderPlatform.instance = original;
+        dir.deleteSync(recursive: true);
+      });
+      await http.runWithClient(() async {
+        await pumpScreen(
+          t,
+          await loadSheet(t),
+          Center(
+            child: SizedBox(
+              width: 320,
+              height: 300,
+              child: ValueListenableBuilder(
+                valueListenable: area,
+                builder: (context, pin, _) => StreetMap(
+                  pin: pin,
+                  current: () => current,
+                  onPick: picks.add,
+                ),
+              ),
+            ),
+          ),
+          AppState(),
+        );
+        final map = find.byType(FlutterMap);
+        final controller = t.widget<FlutterMap>(map).mapController!;
+        expect(controller.camera.zoom, 2);
+        await t.tap(map);
+        await settle(t);
+        expect(picks, isEmpty);
+        expect(find.text('Some tiles unavailable'), findsOneWidget);
+        current = true;
+        area.value = const Pin(41.0, 15.0, area: true);
+        await settle(t);
+        expect(find.byType(CircleLayer), findsOneWidget);
+        expect(controller.camera.zoom, 13);
+        await t.tap(find.bySemanticsLabel('Zoom in').first);
+        await settle(t);
+        expect(controller.camera.zoom, 14);
+        area.value = const Pin(41.01, 15.01, area: true);
+        await settle(t);
+        expect(controller.camera.zoom, 14);
+        expect(controller.camera.center.latitude, closeTo(41.01, 0.00001));
+        await t.tap(find.bySemanticsLabel('Zoom out').first);
+        await settle(t);
+        expect(controller.camera.zoom, 13);
+        area.value = const Pin(42, 16);
+        await settle(t);
+        expect(controller.camera.zoom, 16);
+        expect(find.byType(CircleLayer), findsNothing);
+        await t.tapAt(t.getCenter(map) + const Offset(48, 36));
+        await settle(t);
+        expect(picks.single.valid, isTrue);
+        expect(picks.single.lon, greaterThan(16));
+        await t.pumpWidget(const SizedBox());
+        await settle(t);
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await settle(t);
+      }, () => MockClient((req) async => http.Response('offline', 503)));
+    },
+  );
+
   group('street tiles', () {
     final tile = Uri.parse('https://tile.openstreetmap.org/5/7/9.png');
     late Directory temp;
@@ -138,6 +218,7 @@ void main() {
         expect((await client.get(tile)).bodyBytes, [1, 2, 3]);
         expect((await client.get(tile)).bodyBytes, [1, 2, 3]);
         expect(requests, 1);
+
         final cached = temp.listSync(recursive: true).whereType<File>().single;
         cached.setLastModifiedSync(
           DateTime.now().subtract(const Duration(days: 8)),

@@ -887,8 +887,9 @@ class _Feature extends StatelessWidget {
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final ink = t.color('app-ink');
     final secondary = t.color('app-ink-2');
-    void open() {
-      final words = draft?.trim();
+    void open([String? submitted]) {
+      // The keyboard can submit the last edit before onDraft has rebuilt this card.
+      final words = (submitted ?? draft)?.trim();
       openTldrCard(context, c, write: words == null || words.isEmpty ? null : words);
       if (draft != null) onDraft(null);
     }
@@ -991,7 +992,7 @@ class _Draft extends StatelessWidget {
   const _Draft({super.key, required this.words, required this.onChanged, required this.onContinue, required this.ink});
   final String words;
   final ValueChanged<String?> onChanged;
-  final VoidCallback onContinue;
+  final ValueChanged<String> onContinue;
   final Color ink;
 
   @override
@@ -1003,11 +1004,11 @@ class _Draft extends StatelessWidget {
         defaultValue: words, autoFocus: true,
         placeholder: 'Write a reply'.t, ariaLabel: 'Write a reply'.t,
         onChange: onChanged,
-        onSubmitted: (value) { if (value.trim().isNotEmpty) onContinue(); },
+        onSubmitted: (value) { if (value.trim().isNotEmpty) onContinue(value); },
       )),
       IconTap(icon: Lucide.x, size: 17, box: 36, color: ink, label: 'Discard draft', onPressed: () => onChanged(null)),
       IconTap(key: const ValueKey('tldr-continue'), icon: rtl ? Lucide.arrowLeft : Lucide.arrowRight, size: 18, box: 36, color: ink,
-          label: 'Continue in thread', onPressed: words.trim().isEmpty ? null : onContinue),
+          label: 'Continue in thread', onPressed: words.trim().isEmpty ? null : () => onContinue(words)),
     ]);
   }
 }

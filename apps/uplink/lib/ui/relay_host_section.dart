@@ -75,6 +75,11 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net, {bool via = fa
   if (host == null) return const [];
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   final up = host.state == HostState.up;
+  // Use the addresses shown in this frame. A network change can remove or
+  // replace them between drawing a row and handling the tap.
+  final addresses = host.on && host.lan ? host.lanUrls : const <String>[];
+  final local = addresses.firstOrNull;
+  final direct = host.on && host.directBuilt && host.directOn ? host.directUrl : null;
   return [
     if (host.on && via)
       PaneSection(
@@ -106,11 +111,11 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net, {bool via = fa
             key: const ValueKey('host-lan'),
             icon: icon(Lucide.wifi),
             label: 'Devices on this network',
-            hint: Text(host.lan ? (host.lanUrls.isEmpty ? (up ? 'This device has no address on a network now.' : 'While it runs.') : 'They use it at the address below.') : 'Off: only this app, and Direct, reach it.'),
+            hint: Text(host.lan ? (local == null ? (up ? 'This device has no address on a network now.' : 'While it runs.') : 'They use it at the address below.') : 'Off: only this app, and Direct, reach it.'),
             control: GlacierSwitch(checked: host.lan, onCheckedChange: host.setLan, ariaLabel: 'Devices on this network'),
           ),
           if (host.lan)
-            for (final (i, url) in host.lanUrls.indexed)
+            for (final (i, url) in addresses.indexed)
               SettingRow(
                 key: ValueKey('host-lan-$i'),
                 icon: icon(Lucide.link),
@@ -118,9 +123,9 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net, {bool via = fa
                 hint: const Tr('Copy'),
                 onPress: () => _copy(context, url, 'Copied its address on this network'),
               ),
-          if (host.lan && host.lanUrls.isNotEmpty) ...[
-            SettingRow(key: const ValueKey('host-lan-qr'), icon: AppIcon(LucideMore.qrCode, size: 18), label: 'Show the QR code', hint: const Tr('A phone\'s camera opens it in Uplink, at "Use this relay?".'), onPress: () => showRelayCode(context, host.lanUrls.first)),
-            SettingRow(icon: icon(Lucide.share2), label: 'Share the link', onPress: () => Sms.instance.shareText('A relay on our network', relayLink(host.lanUrls.first))),
+          if (local != null) ...[
+            SettingRow(key: const ValueKey('host-lan-qr'), icon: AppIcon(LucideMore.qrCode, size: 18), label: 'Show the QR code', hint: const Tr('A phone\'s camera opens it in Uplink, at "Use this relay?".'), onPress: () => showRelayCode(context, local)),
+            SettingRow(icon: icon(Lucide.share2), label: 'Share the link', onPress: () => Sms.instance.shareText('A relay on our network', relayLink(local))),
           ],
           if (host.lan) SettingRowBox(child: RelayHostPortBox(host: host)),
         ],
@@ -133,13 +138,13 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net, {bool via = fa
             SettingRow(key: const ValueKey('host-direct'), icon: icon(Lucide.link2), label: 'Over Direct', hint: const Text(directNoneWords))
           else if (!host.directOn)
             SettingRow(key: const ValueKey('host-direct'), icon: icon(Lucide.link2), label: 'Over Direct', hint: const Text(directOffWords))
-          else if (host.directUrl == null)
+          else if (direct == null)
             SettingRow(key: const ValueKey('host-direct'), icon: icon(Lucide.link2), label: 'Over Direct', hint: Text(up ? 'Bringing Direct up…' : 'While it runs.'))
           else ...[
-            SettingRow(key: const ValueKey('host-direct'), icon: icon(Lucide.link2), label: host.directUrl!, hint: const Text('Copy. $directOnHint'), onPress: () => _copy(context, host.directUrl!, 'Copied its address over Direct')),
+            SettingRow(key: const ValueKey('host-direct'), icon: icon(Lucide.link2), label: direct, hint: const Text('Copy. $directOnHint'), onPress: () => _copy(context, direct, 'Copied its address over Direct')),
             if (!host.directHelped) SettingRow(key: const ValueKey('host-direct-helper'), icon: icon(Lucide.info), label: 'Not findable from afar yet', hint: const Text(directNoHelperWords)),
-            SettingRow(key: const ValueKey('host-direct-qr'), icon: AppIcon(LucideMore.qrCode, size: 18), label: 'Show the QR code', onPress: () => showRelayCode(context, host.directUrl!)),
-            SettingRow(icon: icon(Lucide.share2), label: 'Share the link', onPress: () => Sms.instance.shareText('My relay on Uplink', relayLink(host.directUrl!))),
+            SettingRow(key: const ValueKey('host-direct-qr'), icon: AppIcon(LucideMore.qrCode, size: 18), label: 'Show the QR code', onPress: () => showRelayCode(context, direct)),
+            SettingRow(icon: icon(Lucide.share2), label: 'Share the link', onPress: () => Sms.instance.shareText('My relay on Uplink', relayLink(direct))),
           ],
         ],
       ),
@@ -296,12 +301,13 @@ Future<bool> checkFirst(BuildContext context, String url) async {
 }
 
 /// A relay's link was opened (`ghostmsg://relay?a=…`, from a host's QR code or a shared link): asked first, then used.
-Future<void> askToUseRelay(BuildContext context, String link) async {
+Future<void> askToUseRelay(BuildContext context, String link, {Net? net}) async {
   final address = relayFromLink(link);
   if (address == null) return toast(context, 'That relay link isn\'t complete. Ask for it again.', tone: GlacierToastTone.danger);
-  final r = await Net.instance.useRelay(address, askFirst: (url) => checkFirst(context, url), decide: (url, check) => decideRelay(context, url, check));
+  final n = net ?? Net.instance;
+  final r = await n.useRelay(address, askFirst: (url) => checkFirst(context, url), decide: (url, check) => decideRelay(context, url, check, from: n.hubUrl));
   if (!context.mounted || r.declined) return;
-  toast(context, r.problem ?? 'Using ${relayInUseWords(Net.instance.hubUrl)}', tone: r.problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
+  toast(context, r.problem ?? 'Using ${relayInUseWords(n.hubUrl)}', tone: r.problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
 }
 
 /// Its port on the local network, changed.
@@ -373,7 +379,7 @@ class _RelayHostPassBoxState extends State<RelayHostPassBox> {
       return toast(context, widget.host.problem ?? 'Could not save the relay pass phrase. Check storage permissions and retry.', tone: GlacierToastTone.danger);
     }
     if (!mounted) return;
-    _pass.clear();
+    if (_pass.text == phrase) _pass.clear();
     setState(() => _busy = false);
     toast(context, phrase == null ? 'It asks for no pass phrase now' : 'It asks for the pass phrase now: everyone on it signs in again with it');
   }

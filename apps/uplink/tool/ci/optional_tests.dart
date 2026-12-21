@@ -19,8 +19,10 @@ const optionalSuites = [
 ];
 
 const macSuites = [
+  'test/custom_theme_actions_test.dart',
   'test/drop_interactions_test.dart',
   'test/file_platform_test.dart',
+  'test/files_space_actions_test.dart',
   'test/desk_voice_test.dart',
   'test/inbox_telegram_test.dart',
   'test/td_shutdown_test.dart',

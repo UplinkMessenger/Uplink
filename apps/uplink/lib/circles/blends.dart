@@ -313,23 +313,21 @@ class CircleBlends {
   /// could not be reached, and those there was no room left for.
   Future<List<Buddy>> sendInvites(Circle c, String seed, List<Buddy> friends) async {
     final missed = <Buddy>[];
-    final by = Me.instance.shownName.isEmpty ? 'Someone' : Me.instance.shownName;
     for (final f in friends) {
-      if (sendOverride == null && Net.instance.byId(f.id) == null) {
-        missed.add(f);
-        continue;
-      }
-      final inv = await invite(_c.bySeed(c.seed) ?? c, seed, to: f.shown);
-      if (inv == null) {
-        missed.add(f);
-        continue;
-      }
-      if (!await _sendTo(f, {'t': 'blend-invite', 'l': inv.link, 'by': by})) {
-        await _dropInvite(_c.bySeed(c.seed) ?? c, seed, inv.id);
-        missed.add(f);
-      }
+      if (await sendInvite(c, seed, f) == null) missed.add(f);
     }
     return missed;
+  }
+
+  /// Returns the invitation that reached [friend] so the drawer can track its recall by ID.
+  Future<BlendInvite?> sendInvite(Circle c, String seed, Buddy friend) async {
+    if (sendOverride == null && Net.instance.byId(friend.id) == null) return null;
+    final inv = await invite(_c.bySeed(c.seed) ?? c, seed, to: friend.shown);
+    if (inv == null) return null;
+    final by = Me.instance.shownName.isEmpty ? 'Someone' : Me.instance.shownName;
+    if (await _sendTo(friend, {'t': 'blend-invite', 'l': inv.link, 'by': by})) return inv;
+    await _dropInvite(_c.bySeed(c.seed) ?? c, seed, inv.id);
+    return null;
   }
 
   Future<bool> _sendTo(Buddy f, Map<String, Object?> body) async {

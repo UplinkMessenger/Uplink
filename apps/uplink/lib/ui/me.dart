@@ -325,6 +325,7 @@ class _NumberScreenState extends State<NumberScreen> {
       // On a computer a text's time is the phone's clock and [since] this computer's: two minutes either way allowed.
       final from = Sms.paired ? since.subtract(const Duration(minutes: 2)) : since;
       final newest = (await Sms.instance.messages(thread, limit: 3)).where((m) => !m.outgoing && !m.date.isBefore(from));
+      if (!mounted || !identical(_askedAt, since)) return;
       for (final m in newest) {
         final code = ownCodeIn(m.body);
         if (code == null || !mounted) continue;
@@ -343,6 +344,7 @@ class _NumberScreenState extends State<NumberScreen> {
 
   /// Asks for a code to be texted to the number typed; one that arrived before the server answered is checked at once.
   Future<void> _send() async {
+    if (_busy) return;
     final number = tidyNumber(_number.text);
     if (!numberFits(number)) {
       setState(() => _problem = 'That doesn\'t look like a whole phone number. Write it with its country code, like +1 555 010 0199.');
@@ -354,9 +356,12 @@ class _NumberScreenState extends State<NumberScreen> {
     _early = null;
     try {
       final to = await Me.instance.textCode(number);
-      if (mounted) setState(() { _sentTo = to; _code.clear(); });
+      // Typing another number invalidates the outstanding request and any
+      // code a text delivered before the relay answered.
+      if (!mounted || _askedAt == null) return;
+      setState(() { _sentTo = to; _code.clear(); });
     } catch (e) {
-      if (mounted) setState(() => _problem = '$e');
+      if (mounted && _askedAt != null) setState(() => _problem = '$e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -371,7 +376,7 @@ class _NumberScreenState extends State<NumberScreen> {
   Future<void> _check() async {
     final number = _sentTo;
     final code = _code.text.replaceAll(RegExp(r'[^0-9]'), '');
-    if (number == null) return;
+    if (number == null || _busy) return;
     if (code.length < 4) {
       setState(() => _problem = 'Type the code from the text.');
       return;
@@ -419,7 +424,14 @@ class _NumberScreenState extends State<NumberScreen> {
                       autoCorrect: false,
                       size: GlacierFieldSize.md,
                       onChange: (_) {
-                        if (_sentTo != null) setState(() { _sentTo = null; _askedAt = null; _problem = null; });
+                        if (_askedAt != null || _problem != null) {
+                          setState(() {
+                            _sentTo = null;
+                            _askedAt = null;
+                            _early = null;
+                            _problem = null;
+                          });
+                        }
                       },
                       onSubmitted: (_) => _send(),
                     ),
@@ -557,6 +569,7 @@ class _ProofScreenState extends State<ProofScreen> {
 
   /// Asks the relay server for the code to put in the profile of the handle typed.
   Future<void> _getCode() async {
+    if (_busy) return;
     final handle = tidyHandle(_handle.text);
     if (!handleFits(n.id, handle)) {
       setState(() => _problem = 'That doesn\'t look like a ${n.name} handle. It looks like ${n.example}.');
@@ -565,9 +578,9 @@ class _ProofScreenState extends State<ProofScreen> {
     setState(() { _busy = true; _problem = null; });
     try {
       final code = await Me.instance.proofCode(n.id, handle);
-      if (mounted) setState(() { _code = code; _for = handle; });
+      if (mounted && tidyHandle(_handle.text) == handle) setState(() { _code = code; _for = handle; });
     } catch (e) {
-      if (mounted) setState(() => _problem = '$e');
+      if (mounted && tidyHandle(_handle.text) == handle) setState(() => _problem = '$e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -576,15 +589,15 @@ class _ProofScreenState extends State<ProofScreen> {
   /// Has the relay server look for the code in the profile; found, the account is linked and the screen leaves.
   Future<void> _check() async {
     final handle = _for;
-    if (handle == null) return;
+    if (handle == null || _busy) return;
     setState(() { _busy = true; _problem = null; });
     try {
       await Me.instance.check(n.id, handle);
       if (!mounted) return;
       toast(context, '@$handle on ${n.name} is linked');
-      Navigator.of(context).maybePop();
+      if (_for == handle) Navigator.of(context).maybePop();
     } catch (e) {
-      if (mounted) setState(() => _problem = '$e');
+      if (mounted && _for == handle) setState(() => _problem = '$e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -594,6 +607,7 @@ class _ProofScreenState extends State<ProofScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final code = _code;
+    final profile = _for == null ? null : n.profile(_for!);
     return GlacierScope(
       attrs: {'hue': n.hue},
       child: GhostPage(
@@ -618,7 +632,7 @@ class _ProofScreenState extends State<ProofScreen> {
                       autoCapitalize: TextCapitalization.none,
                       size: GlacierFieldSize.md,
                       onChange: (_) {
-                        if (_code != null) setState(() { _code = null; _for = null; });
+                        if (_code != null || _problem != null) setState(() { _code = null; _for = null; _problem = null; });
                       },
                       onSubmitted: (_) => _getCode(),
                     ),
@@ -641,7 +655,7 @@ class _ProofScreenState extends State<ProofScreen> {
                         toast(context, 'Code copied');
                       },
                     ),
-                    if (n.profile(_for!) != null) SettingRow(icon: _icon(Lucide.externalLink), label: 'Open my ${n.name} profile', onPress: () => Sms.instance.openLink(n.profile(_for!)!)),
+                    if (profile != null) SettingRow(icon: _icon(Lucide.externalLink), label: 'Open my ${n.name} profile', onPress: () => Sms.instance.openLink(profile)),
                     SettingRow(icon: _icon(Lucide.check), label: _busy ? 'Checking…' : 'I\'ve added it: check', disabled: _busy, onPress: _check),
                   ],
                 ),

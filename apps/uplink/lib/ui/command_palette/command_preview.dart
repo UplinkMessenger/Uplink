@@ -368,6 +368,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
           : await _history.putIfAbsent(c.id, () => Sms.instance.messages(c.id));
       if (!mounted || _scope != hit) return;
       _index.addThread(hit, messages);
+      _problem = null;
     } catch (_) {
       if (!mounted || _scope != hit) return;
       _history.remove(c.id);

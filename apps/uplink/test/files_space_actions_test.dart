@@ -1,0 +1,252 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/ui/files_space/file_preview.dart';
+import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+
+import 'support/list_harness.dart';
+
+void main() {
+  late Directory root;
+  late FilesStore store;
+  late AppState state;
+  late ValueNotifier<VoiceChannel> current;
+  final team = VoiceChannel(seed: 'ab' * 32, name: 'Team', kind: SpaceKind.files);
+  final other = VoiceChannel(seed: 'cd' * 32, name: 'Other', kind: SpaceKind.files);
+  final me = KeysSigner(NetKeys.generate());
+  SpaceFile file(int n, String name, {String? folder}) => SpaceFile(
+    id: n.toString().padLeft(32, '0'),
+    name: name,
+    size: 52,
+    mime: FileKind.mimeOf(name),
+    sha: '',
+    key: Uint8List(32),
+    prefix: Uint8List(8),
+    by: me.id,
+    byName: 'Tester',
+    at: 1700000000000,
+    folder: folder,
+  );
+  final notes = file(1, 'notes.txt');
+  final proposal = file(2, 'proposal.pdf', folder: 'Work');
+  final agenda = file(3, 'agenda.txt');
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync('files-pane-');
+    store = FilesStore.forTest(base: null, signer: me, data: root);
+    store.put(team, [notes, proposal], folders: {'Work', 'Empty'});
+    store.put(other, [agenda], folders: {'Work'});
+    current = ValueNotifier(team);
+    state = AppState();
+    ListPhone(const []).install();
+  });
+  tearDown(() async {
+    current.dispose();
+    await store.clear();
+    root.deleteSync(recursive: true);
+  });
+
+  Future<void> show(WidgetTester t) async {
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      ValueListenableBuilder(
+        valueListenable: current,
+        builder: (context, channel, _) => FilesSpaceScreen(channel: channel, store: store),
+      ),
+      state,
+      size: const Size(390, 850),
+    );
+  }
+
+  Future<void> press(WidgetTester t, String key) async {
+    await t.tap(find.byKey(ValueKey(key)).first);
+    await settle(t);
+  }
+
+  Future<void> choose(WidgetTester t, String label) async {
+    await t.tap(find.text(label).last);
+    await settle(t);
+  }
+
+  Future<void> preview(WidgetTester t, SpaceFile f, String contents, {bool chat = false}) async {
+    store.put(team, [f]);
+    File(store.cachedPath(f))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(contents);
+    final sheet = await loadSheet(t);
+    await t.runAsync(() async {
+      await pumpScreen(t, sheet, FilePreviewScreen(channel: team, file: f, store: store, chat: chat), state);
+      if (f.kind != FileKind.text && f.kind != FileKind.code) return;
+      // File reads finish outside the fake widget clock.
+      for (var attempt = 0; attempt < 200; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await t.pump();
+        if (find.textContaining('Preview contents').evaluate().isNotEmpty) break;
+      }
+    });
+    await settle(t);
+  }
+
+  for (final chat in [true, false]) {
+    testWidgets('cached text has only the actions available in its context (chat $chat)', (t) async {
+      await preview(t, notes, 'Preview contents', chat: chat);
+      final words = find.text('Preview contents');
+      expect(words, findsOneWidget);
+      await t.tap(words, buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+      await settle(t);
+      if (chat) {
+        expect(find.text('Copy file name'), findsOneWidget);
+        expect(find.text('Rename'), findsNothing);
+        expect(find.text('Delete'), findsNothing);
+      } else {
+        expect(find.text('Rename'), findsWidgets);
+      }
+      expect(store.transfers, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('a large cached file previews only its first 256 KiB', (t) async {
+    await preview(t, notes, 'Preview contents${' ' * (256 * 1024)}private tail');
+    final words = t.widget<Text>(find.textContaining('Preview contents'));
+    expect(words.data!.length, 256 * 1024);
+    expect(find.textContaining('private tail'), findsNothing);
+    expect(find.textContaining('Only the start is shown'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a file with a program extension shows a warning and no Open action', (t) async {
+    await preview(t, file(47, 'sample.exe'), 'plain text fixture');
+    expect(find.textContaining('This is a .exe file'), findsOneWidget);
+    expect(find.text('Open'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('switching Files spaces resets the open folder and search', (t) async {
+    await show(t);
+    await press(t, 'folder-Work');
+    expect(find.text('proposal.pdf'), findsWidgets);
+    await press(t, 'files-search-open');
+    await t.enterText(find.byType(EditableText).first, 'proposal');
+    await settle(t);
+    current.value = other;
+    await settle(t);
+    expect(find.text('agenda.txt'), findsWidgets);
+    expect(find.text('proposal.pdf'), findsNothing);
+    expect(find.byType(EditableText), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  if (Platform.isMacOS) {
+    for (final target in ['same folder', 'different folder', 'another space', 'closed pane', 'deleted folder']) {
+      testWidgets('a pending desktop file selection can only upload into the intended folder ($target)', (t) async {
+        final fixture = File('${root.path}/selected.txt')..writeAsStringSync('selected fixture');
+        final picked = Completer<List<String>>();
+        var requests = 0;
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/system'), (
+          call,
+        ) async {
+          if (call.method != 'pickFiles') return null;
+          requests++;
+          return picked.future;
+        });
+        await show(t);
+        await press(t, 'folder-Work');
+        await press(t, 'files-upload');
+        expect(requests, 1);
+        switch (target) {
+          case 'another space':
+            current.value = other;
+          case 'different folder':
+            await press(t, 'folder-all');
+          case 'closed pane':
+            await t.pumpWidget(const SizedBox());
+          case 'deleted folder':
+            store.put(team, [notes]);
+        }
+        await settle(t);
+        picked.complete([fixture.path]);
+        await settle(t);
+        if (target == 'same folder') {
+          final transfer = store.transfers.single;
+          expect(transfer.space.seed, team.seed);
+          expect(transfer.folder, 'Work');
+          expect(transfer.name, 'selected.txt');
+          await t.runAsync(() => store.cancel(transfer));
+          await t.pump(const Duration(seconds: 6));
+        } else {
+          expect(store.transfers, isEmpty);
+        }
+        expect(fixture.existsSync(), isTrue);
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
+  testWidgets('a file opens its own preview and a failed fetch offers recovery', (t) async {
+    await show(t);
+    await press(t, 'file-${notes.id}');
+    expect(find.byType(FilePreviewScreen), findsOneWidget);
+    expect(find.text('notes.txt'), findsWidgets);
+    expect(find.text('Try again'), findsOneWidget);
+    await choose(t, 'Try again');
+    expect(find.text('Try again'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an empty folder asks before deletion and a failed delete leaves it listed', (t) async {
+    await show(t);
+    await t.longPress(find.byKey(const ValueKey('folder-Empty')));
+    await settle(t);
+    await choose(t, 'Delete');
+    expect(find.text('Delete the folder Empty? It holds nothing.'), findsOneWidget);
+    await choose(t, 'Delete folder');
+    expect(store.of(team).folders, contains('Empty'));
+    expect(find.textContaining("Couldn't delete Empty"), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the blank area menu controls sorting and layout', (t) async {
+    await show(t);
+    Future<void> menu() async {
+      final list = find.byKey(const ValueKey('files-list'));
+      await t.tapAt(
+        t.getBottomRight(list) - const Offset(30, 60),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await settle(t);
+    }
+
+    await menu();
+    await choose(t, 'Sort by');
+    await choose(t, 'Name');
+    expect(state.choice('files_sort', ''), 'name');
+    await menu();
+    await choose(t, 'View');
+    await choose(t, 'Grid');
+    expect(state.choice('files_view', ''), 'grid');
+    expect(find.byType(FileTile), findsWidgets);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the grid loading state exposes no live files or upload controls', (t) async {
+    await pumpScreen(t, await loadSheet(t), FilesBones(store: store, grid: true), state);
+    expect(find.byKey(const ValueKey('skeleton-files')), findsOneWidget);
+    expect(find.byType(FileTile), findsWidgets);
+    expect(find.text(notes.name), findsNothing);
+    expect(find.byKey(const ValueKey('files-upload')), findsNothing);
+    expect(store.transfers, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
+}

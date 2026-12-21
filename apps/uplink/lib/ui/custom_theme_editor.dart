@@ -10,7 +10,7 @@ import 'dart:convert' show utf8;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/services.dart';
+import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -75,16 +75,14 @@ class CustomThemePreview extends StatelessWidget {
 }
 
 /// Copies [theme]'s code, to paste to anyone.
-void shareTheme(BuildContext context, CustomTheme theme) {
-  Clipboard.setData(ClipboardData(text: theme.code));
-  toast(context, 'Copied ${theme.name}\'s code. Whoever you send it to pastes it in Settings › Appearance.');
-}
+Future<void> shareTheme(BuildContext context, CustomTheme theme) =>
+    copyWithFeedback(context, theme.code, "Copied ${theme.name}'s code. Whoever you send it to pastes it in Settings › Appearance.");
 
 /// Takes in a look from a code copied: shown in the editor first, to keep or leave. Said plainly where what was copied
 /// is not a look's code.
 Future<void> pasteTheme(BuildContext context, AppState app) async {
-  final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
-  if (!context.mounted) return;
+  final text = await readClipboardText(context);
+  if (!context.mounted || text == null) return;
   final theme = CustomTheme.decode(text);
   if (theme == null) {
     toast(context, text.trim().isEmpty ? 'Copy a look\'s code first, then paste it here' : 'That isn\'t a look\'s code. A code starts GT1 or GT2.', tone: GlacierToastTone.danger);
@@ -110,7 +108,19 @@ Future<void> exportLook(BuildContext context, AppState app, CustomTheme theme) a
   final name = LookFile.fileName(theme);
   try {
     final path = await writeExport(LookFile.write(theme, css: css), name);
-    final done = await FilePlatform.save(path, name, 'application/json');
+    final String? done;
+    try {
+      done = await FilePlatform.save(path, name, 'application/json');
+    } finally {
+      // Only the temporary copy made by writeExport belongs to the app.
+      final file = File(path);
+      try {
+        await file.delete();
+        await file.parent.delete();
+      } on FileSystemException {
+        // The OS can also evict temporary files.
+      }
+    }
     if (context.mounted && done != null) toast(context, '$done: ${theme.name}${css.trim().isEmpty ? '' : ', with your custom CSS'}');
   } catch (e) {
     if (context.mounted) toast(context, 'Couldn\'t save the look: $e', tone: GlacierToastTone.danger);

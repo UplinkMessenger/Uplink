@@ -1088,8 +1088,11 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
   final q = Qwen.instance;
   final status = q.summaryReady ? 'available' : Summaries.instance.status;
   final desktop = SummarySync.instance.desktop;
-  final send = desktop && app.flag(SummarySync.sendKey, fallback: false);
-  final receive = (PlatformInfo.isAndroid || PlatformInfo.isIOS) && app.flag(SummarySync.receiveKey);
+  // A paired client cannot sync on its own, even if a preference was kept
+  // from before pairing. Use the same capability for the status and switch.
+  final canSync = !PlatformInfo.isWeb && Sms.ownNetwork;
+  final send = canSync && desktop && app.flag(SummarySync.sendKey, fallback: false);
+  final receive = canSync && !desktop && app.flag(SummarySync.receiveKey);
   final canSummarize = receive || const {'available', 'downloading', 'downloadable', 'unknown'}.contains(status);
   return [
     PaneSection(title: 'Writing', children: [
@@ -1166,7 +1169,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
           for (final model in QwenModel.values)
             if (model.summaryOnly && (q.stateOf(model) != QwenState.absent || q.partialBytes(model) > 0))
               _modelRow(context, model),
-        if (desktop && Sms.ownNetwork)
+        if (canSync && desktop)
           SettingRow(
             key: const ValueKey('summary-send'),
             label: 'Send summaries to phone',
@@ -1175,7 +1178,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
             disabledReason: Summaries.chosen(app) ? null : 'Needs summaries on',
             control: GlacierSwitch(checked: send && Summaries.chosen(app), onCheckedChange: (v) => app.setFlag(SummarySync.sendKey, v), ariaLabel: 'Send summaries to phone'),
           ),
-        if ((PlatformInfo.isAndroid || PlatformInfo.isIOS) && Sms.ownNetwork)
+        if (canSync && !desktop)
           SettingRow(
             key: const ValueKey('summary-receive'),
             label: 'Use desktop summaries',

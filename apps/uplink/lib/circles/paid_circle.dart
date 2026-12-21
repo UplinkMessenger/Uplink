@@ -591,8 +591,13 @@ class PaidPosts {
   List<({String id, SpendReceipt r})> toCollect(CirclePay p) => [...?_newest[p.tag]?.values];
 
   /// Forgets a receipt collected (or found worth nothing).
-  void collected(CirclePay p, String id, String wallet) {
-    _newest[p.tag]?.remove('$id:${wallet.toLowerCase()}');
+  void collected(CirclePay p, String id, String wallet, {SpendReceipt? receipt}) {
+    final account = '$id:${wallet.toLowerCase()}';
+    final latest = _newest[p.tag]?[account]?.r;
+    // A new post can arrive before the wallet finishes collecting the old
+    // receipt. Leave its updated balance available for the next collection.
+    if (receipt != null && latest != null && (latest.epoch != receipt.epoch || latest.total != receipt.total)) return;
+    _newest[p.tag]?.remove(account);
     _keepReceipts();
   }
 }

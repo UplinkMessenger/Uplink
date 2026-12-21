@@ -686,6 +686,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     }
   }
 
+  /// Capture the uploader before showing a picker or copying a shared file.
+  /// A later account cannot take over a selection made by this one.
+  bool Function() uploadPermission(VoiceChannel c) {
+    final owner = _meOf(c);
+    return () => !left(c) && owner == _meOf(c) && canUpload(c);
+  }
+
   /// Whether this device may add files to [c].
   bool canUpload(VoiceChannel c) {
     final me = _meOf(c);

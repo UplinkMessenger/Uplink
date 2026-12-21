@@ -59,10 +59,10 @@ List<Widget> circleRelayOffers(Circle c) {
 }
 
 /// Members can offer this device even if nobody else has offered a relay yet.
-List<Widget> circleRelayRows(BuildContext context, Circle c) {
+List<Widget> circleRelayRows(BuildContext context, Circle c, {RelayHosting? localHost}) {
   final t = context.tokens;
   final live = Circles.instance.relaysOf(c);
-  final host = Net.instance.relayHost;
+  final host = localHost ?? Net.instance.relayHost;
   if (live.isEmpty && host == null) return const [];
   return [
     Padding(
@@ -70,7 +70,7 @@ List<Widget> circleRelayRows(BuildContext context, Circle c) {
       child: DrawerHeading(live.isEmpty ? 'Circle relays'.t : 'Circle relays — {count}'.tf({'count': '${live.length}'})),
     ),
     if (host != null) CircleHostRow(circle: c, host: host, offers: RelayOffers.instance),
-    for (final r in live) CircleRelayRow(key: ValueKey('circle-relay-${r.relay}'), circle: c, relay: r),
+    for (final r in live) CircleRelayRow(key: ValueKey('circle-relay-${r.relay}'), circle: c, relay: r, localHost: localHost),
     SizedBox(height: t.space(3)),
   ];
 }
@@ -157,9 +157,10 @@ class CircleRelayOfferCard extends StatelessWidget {
 /// A relay serving the circle: its host's relay, what it gives, and (for its host, the owner or an admin) a press to
 /// withdraw it.
 class CircleRelayRow extends StatelessWidget {
-  const CircleRelayRow({super.key, required this.circle, required this.relay});
+  const CircleRelayRow({super.key, required this.circle, required this.relay, this.localHost});
   final Circle circle;
   final CircleRelay relay;
+  final RelayHosting? localHost;
 
   @override
   Widget build(BuildContext context) {
@@ -172,14 +173,21 @@ class CircleRelayRow extends StatelessWidget {
     void menu() => showChoices(context, title: name, choices: [
           Choice('Withdraw relay', Lucide.unlink, () async {
             // Clear this host's saved selection too, or the next sync offers it again.
-            final host = Net.instance.relayHost;
+            final host = localHost ?? Net.instance.relayHost;
             if (mine && host != null && host.relayId == relay.relay) {
               final problem = await RelayOffers.instance.setLocalCircle(host, roomHashOf(circle), false);
-              if (context.mounted) toast(context, problem?.t ?? 'Relay withdrawn'.t, tone: problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
+              if (!context.mounted) return;
+              // The local switch can be saved while disconnected. A signed grant can still be active.
+              final listed = circles.relaysOf(circle).any((r) => r.relay == relay.relay);
+              final result = listed ? 'Hosting switched off for this circle. The relay is still listed.'.t : 'Relay withdrawn'.t;
+              toast(context, problem?.t ?? result, tone: problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
               return;
             }
             final ok = await circles.relays.withdraw(circle, relay.relay);
-            if (context.mounted && ok) toast(context, 'Relay withdrawn');
+            if (context.mounted) {
+              toast(context, ok ? 'Relay withdrawn'.t : "Couldn't withdraw the relay. Try again.".t,
+                  tone: ok ? GlacierToastTone.neutral : GlacierToastTone.danger);
+            }
           }, danger: true),
         ]);
     return GlacierPressable(
