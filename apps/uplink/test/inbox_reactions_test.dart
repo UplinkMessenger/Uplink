@@ -5,7 +5,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
-import 'package:ghost_messaging/reaction_usage.dart';
+import 'package:ghost_messaging/chat/reaction_usage.dart';
 import 'package:ghost_messaging/ui/emoji_picker.dart' show EmojiSheet;
 import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Draws the README's badges from what the CI workflows said, with no badge service in between (Matt, 2026-12-11).
+// Draws the README's badges from what the CI workflows said, with no badge service in between.
 //
 //   node tool/ci/badges.mjs draw <a checkout of the results branch>   badges/<repo>/<check>.svg, a page of results for
 //                                                                     each repository, and all of them in README.md

@@ -1,4 +1,4 @@
-import 'sms.dart';
+import '../sms.dart';
 
 /// Reactions sent as plain texts, the way phones send them to a phone that can't take them natively:
 ///
@@ -136,9 +136,7 @@ String _norm(String s) => s
     .trim()
     .toLowerCase();
 
-/// [s] without its emoji: Google Messages quotes a message without them (Matt, 2026-11-15, of `😂 to "Lmao i knew we
-/// had two!"` left as a bubble under "Lmao i knew we had two! 😂": "Reactions are not being properly parsed on the RCS
-/// version").
+/// Google Messages omits emoji from the quoted text in an RCS reaction.
 String _bare(String s) => String.fromCharCodes(s.runes.where((r) => !isEmojiRun(String.fromCharCode(r))));
 
 /// Whether [body] is the message [quote] names: the same text, or its start when the quote was cut short; and the

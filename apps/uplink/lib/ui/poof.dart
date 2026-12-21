@@ -31,8 +31,7 @@ class _PoofState extends State<Poof> with SingleTickerProviderStateMixin {
   late final _c = AnimationController(vsync: this, duration: Poof.duration);
   bool _done = false;
 
-  /// Dial-Up has no puff (Matt, 2026-11-16, of the chat-room look; the design: "the delete 'poof' becomes the line
-  /// vanishing"): the line goes at once, and [Poof.onDone] is told in the next frame, as it would be at the puff's end.
+  /// Dial-Up has no puff: the line goes at once, and [Poof.onDone] is told in the next frame, as it would be at the puff's end.
   bool _vanish = false;
 
   /// Starts the puff, from its beginning with [restart]; under Dial-Up the line just goes.

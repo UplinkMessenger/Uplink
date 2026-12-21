@@ -19,7 +19,7 @@ import 'support/space_call_harness.dart';
 /// The handle on the line between two panes (lib/ui/split_handle.dart) where the app is drawn right to left (Arabic,
 /// Hebrew, Persian and Urdu: lib/l10n/words.dart). The panes change sides there, and the same pull on the line has to
 /// mean what it means the other way round: toward the chat, a wider list. The list's line, the call's chat's and a
-/// plugin's page's each went backwards there (Matt, 2026-12-04, asked whether to fix them: "Yes, fix them"). Each is
+/// plugin's page's each went backwards there. Each is
 /// pulled here both ways round; a circle's members' line is in test/circle_dock_test.dart, and the line across a
 /// space, between its call and its chat, in test/space_split_test.dart.
 void main() {

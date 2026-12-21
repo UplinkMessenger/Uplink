@@ -27,11 +27,10 @@ import 'interaction_motion.dart';
 import '../analytics/analytics.dart' show UsageName;
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../custom_theme.dart';
+import '../appearance/appearance.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
-import '../looks.dart';
 import 'common.dart' show IconTap;
 import 'connecting_banner.dart';
 import 'flat_line.dart' show pictureOfSpace;
@@ -77,8 +76,7 @@ enum CallLayout {
   /// Where the choice is kept: on this device, for every call.
   static const pref = 'call_layout';
 
-  /// What a device that never chose has: the one that picks for itself (Matt, 2026-12-04, shown each of them side by
-  /// side and asked which is the default: "Automatic").
+  /// What a device that never chose has: the one that picks for itself.
   static const fallback = CallLayout.auto;
 
   /// The one chosen on this device, kept under [pref] by name; [fallback] where none, or a name no longer known.
@@ -450,8 +448,7 @@ class CallGround extends StatelessWidget {
 
 // --- the view button -------------------------------------------------------------------------------------------------
 
-/// What a call's view button opens (Matt, 2026-12-04, asked whether a call gets a view button to switch to Grid,
-/// Speaker or Faces: "Add a view button"): the views a person chooses between ([CallLayout.offered]), each with its
+/// What a call's view button opens: the views a person chooses between ([CallLayout.offered]), each with its
 /// icon, its name and a line under it, and a check on the one this device has. A press keeps it on this device, for
 /// every call ([CallLayout.pref]), which the call's page follows at once, and puts the menu away ([close]).
 ///

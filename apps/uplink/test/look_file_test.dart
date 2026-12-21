@@ -3,17 +3,17 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/accent.dart';
+import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/custom_css.dart';
-import 'package:ghost_messaging/custom_theme.dart';
-import 'package:ghost_messaging/look_file.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/custom_css.dart';
+import 'package:ghost_messaging/appearance/custom_theme.dart';
+import 'package:ghost_messaging/appearance/look_file.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/ui/custom_theme_editor.dart';
 import 'package:glacier/glacier.dart';
 
 /// GMFB-41, box 2 ("Custom themes as a file you can import/share (colours and fonts)"): a look of one's own with a
-/// face of the app's own, in its code (GT2) and in a .uplinklook file with the custom CSS beside it (lib/look_file.dart).
+/// face of the app's own, in its code (GT2) and in a .uplinklook file with the custom CSS beside it (lib/appearance/look_file.dart).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));

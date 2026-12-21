@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/l10n/words.dart' show Tr, Words;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow, SettingsFindableMark;
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_state.dart';

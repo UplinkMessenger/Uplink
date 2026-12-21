@@ -7,7 +7,7 @@ import 'command_palette/command_palette.dart' show ChatSearch;
 import 'media_menu.dart';
 import '../files/file_platform.dart' show FilePlatform;
 import 'blocking.dart';
-import '../composer_handoff.dart';
+import '../chat/composer_handoff.dart';
 import '../analytics/analytics.dart';
 import '../app_seen.dart';
 import 'dart:io';
@@ -23,10 +23,10 @@ import 'interaction_motion.dart';
 
 import '../voice/voice_changer.dart';
 import '../app_state.dart';
-import '../reaction_usage.dart';
+import '../chat/reaction_usage.dart';
 import '../art/app_icon.dart';
 import '../art/plugin_icon.dart';
-import '../backgrounds.dart';
+import '../appearance/backgrounds.dart';
 import '../inbox/bluesky.dart';
 import '../inbox/alerts.dart';
 import '../claude/claude_network.dart' show ClaudeNetwork;
@@ -47,7 +47,7 @@ import '../kit/settings_kit.dart';
 import '../kit/graphite.dart';
 import '../me/me.dart' as me;
 import '../me/me.dart' show Me;
-import '../mentions.dart' show Mention, MentionPerson, MentionQuery, matchMentions;
+import '../chat/mentions.dart' show Mention, MentionPerson, MentionQuery, matchMentions;
 import '../sms.dart';
 import '../plugins/codes.dart' show signInCode;
 import 'link_cards.dart';
@@ -110,11 +110,11 @@ import 'inbox_signin_whatsapp.dart' show WhatsAppLinkScreen;
 import 'inbox_signin_matrix.dart';
 import 'paste_images.dart';
 import 'schedule_ui.dart';
-import '../scheduled.dart' show ScheduleTarget;
+import '../chat/scheduled.dart' show ScheduleTarget;
 import '../kit/picture_decode.dart';
 import '../plugins/plugin_sync.dart';
 import '../l10n/words.dart';
-import '../typing.dart' show BusyLine;
+import '../chat/typing.dart' show BusyLine;
 import 'text_select_gestures.dart';
 
 /// The screens of the inbox of other networks (lib/inbox): a chat's row in the list, the chat itself, signing in, and
@@ -1277,7 +1277,7 @@ class _InboxBubble extends StatelessWidget {
             child: BoneWhole(child: Container(
               padding: t.chatBubblePadding,
               decoration: BoxDecoration(
-                // The conversation's own colours (lib/backgrounds.dart): a white bubble on the light page has a line round it.
+                // The conversation's own colours (lib/appearance/backgrounds.dart): a white bubble on the light page has a line round it.
                 color: m.mine ? mineBg : theirBubble(t, onBackground: false),
                 border: chatBubbleRim(t, m.mine, mineBg),
                 borderRadius: BorderRadius.only(
@@ -2568,7 +2568,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (widget.thread != null) _bind(widget.thread!);
-    // A reply pressed on a TL;DR card (lib/composer_handoff.dart): written in, to send or change.
+    // A reply pressed on a TL;DR card (lib/chat/composer_handoff.dart): written in, to send or change.
     final handed = widget.draft ?? (widget.thread == null ? ComposerHandoff.take('net:${widget.network.id}:${widget.chatId}') : null);
     if (handed != null) {
       _text.value = TextEditingValue(text: handed, selection: TextSelection.collapsed(offset: handed.length));

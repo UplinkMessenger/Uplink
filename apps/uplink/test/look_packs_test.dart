@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/packs/resource_pack.dart';
 import 'package:ghost_messaging/ui/look_picker.dart';
 import 'package:ghost_messaging/ui/settings.dart' show SettingsSectionScreen;

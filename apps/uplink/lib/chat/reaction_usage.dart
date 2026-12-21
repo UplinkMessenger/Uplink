@@ -1,4 +1,4 @@
-import 'app_state.dart';
+import '../app_state.dart';
 
 /// The reactions offered first are the ones this person gives most (GMFB-175, kevin, Mac 0.13.63: "it would be cool to
 /// set preferred reactions to be under messages rather than just the preset").

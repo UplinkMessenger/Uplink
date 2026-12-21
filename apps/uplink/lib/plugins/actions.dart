@@ -1,6 +1,4 @@
-/// Things to do with what a message says, as small buttons under it (Matt, 2026-11-14, of the ideas to streamline
-/// someone's day: "Turn texts into actions: a time becomes Add to calendar, an address Open in Maps, a tracking number
-/// a live status, a code is copied", and "let's add all of the additional ones to a plugins"). A date or a time
+/// Things to do with what a message says, as small buttons under it. A date or a time
 /// becomes Add to calendar, with the day filled in; a street address, Open in Maps; a tracking number, Track, at its
 /// carrier; a phone number written in the words, Call; a sign-in code, Copy. Everything is found on the phone, in the
 /// words alone; the calendar and the map are Android's own, opened with the details for the person to save.

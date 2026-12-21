@@ -1,7 +1,7 @@
 import 'package:flutter/painting.dart' show Color;
 import 'package:glacier/glacier.dart';
 
-import 'app_state.dart';
+import '../app_state.dart';
 import 'custom_theme.dart' show contrast;
 
 /// CSS of the person's own, laid over the look in use (GMFB-41). Written in Settings › Appearance › Custom CSS
@@ -43,10 +43,10 @@ class CustomCss {
   }
 
   /// Every property the app's stylesheets name, in order, for the editor's list (set as the stylesheets are read,
-  /// lib/accent.dart).
+  /// lib/appearance/accent.dart).
   static List<String> known = const [];
 
-  /// What became of the CSS in use the last time the app's sheet was made with it (lib/accent.dart): the editor
+  /// What became of the CSS in use the last time the app's sheet was made with it (lib/appearance/accent.dart): the editor
   /// shows its [CustomCssResult.problems]. Null while none is in use.
   static CustomCssResult? last;
 
@@ -210,7 +210,7 @@ class _Probe {
   /// For each page, whether its words could be read on it before.
   final List<bool> _readable = [];
 
-  /// The least contrast between the words and the page, as a look of one's own must have (lib/custom_theme.dart).
+  /// The least contrast between the words and the page, as a look of one's own must have (lib/appearance/custom_theme.dart).
   static const _least = 3.0;
 
   static final List<void Function(Tokens, String)> _readers = [

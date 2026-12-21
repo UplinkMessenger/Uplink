@@ -1,10 +1,9 @@
 import 'package:flutter/widgets.dart';
 
 import '../links.dart';
-import '../message_format.dart';
-import '../mentions.dart';
+import '../chat/chat.dart';
 
-/// The composer's words drawn as they will be when sent, as they are typed (GMFB-35, lib/message_format.dart): the
+/// The composer's words drawn as they will be when sent, as they are typed (GMFB-35, lib/chat/message_format.dart): the
 /// "**" of **bold** and the "> " of a quote fainter than the words, and the words between markers bold, italic,
 /// struck through or code. The words are the words: nothing is put in or taken out, the markers stay
 /// in sight, and they go as written. A list's "- " and "1. " are drawn as typed: they are already what they will be.

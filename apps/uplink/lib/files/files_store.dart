@@ -1225,7 +1225,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         }
       }
 
-      // The next piece is sealed while this one goes up (Matt, 2026-11-18, of uploading to a circle being slow), so
+      // The next piece is sealed while this one goes up, so
       // sealing and sending overlap rather than take turns.
       Future<Uint8List>? ahead;
       var aheadFirst = -1;
@@ -1856,7 +1856,7 @@ Future<String> _shaAside(String path, {void Function(int read)? told}) => shaOfF
 Future<Uint8List> _sealAside(SealRun run) => runAside(() => FileSeal.sealRun(run));
 
 /// [run] sealed on as many isolates as there are cores to spare (up to four), each a share of its chunks: AES on one
-/// core runs at about 25 MB/s, under most connections (Matt, 2026-11-18, of uploading to a circle being slow).
+/// core runs at about 25 MB/s, under most connections.
 /// How many lots a download reads and opens at once: as uploads seal, two in a call and four at most otherwise, and
 /// never more than the cores spare. Two at least, so reading goes on while a lot is opened.
 @visibleForTesting
@@ -1909,8 +1909,7 @@ String shaOfFile(String path, {void Function(int read)? told, @visibleForTesting
 }
 
 /// [shaOfFile] off the screen's thread, saying how far it has read as it goes ([told], a few times a second at most).
-/// A big file takes minutes even at its fastest (Matt, 2026-11-21, of a 26 GB file: "it's taking a long time to
-/// 'getting file ready'"), so it has to be able to say where it is.
+/// A big file takes minutes even at its fastest, so it has to be able to say where it is.
 Future<String> shaOfFileAside(String path, {void Function(int read)? told}) async {
   if (told == null) return runAside(() => shaOfFile(path));
   final port = ReceivePort();

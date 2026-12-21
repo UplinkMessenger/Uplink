@@ -4,7 +4,7 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../backgrounds.dart';
+import '../appearance/backgrounds.dart';
 import '../kit/graphite.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
@@ -13,7 +13,7 @@ import 'dialup/bevel.dart' show DialupColors, Sunken, isDialup;
 import 'message_line.dart';
 import '../l10n/words.dart';
 
-/// Choosing what is behind the messages (lib/backgrounds.dart): for every chat (Settings › Chat background), or for
+/// Choosing what is behind the messages (lib/appearance/backgrounds.dart): for every chat (Settings › Chat background), or for
 /// one conversation (its header › Chat background), which may also wear every chat's. A small conversation at the
 /// top shows the choice as it will look.
 ///

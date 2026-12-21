@@ -11,10 +11,10 @@ import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/pixel_emoji.dart';
 import '../art/plugin_icon.dart';
-import '../backgrounds.dart' show lookCorner, lookRim;
+import '../appearance/backgrounds.dart' show lookCorner, lookRim;
 import '../circles/circles.dart';
 import '../claude/claude_network.dart';
-import '../conversation_feed.dart';
+import '../chat/chat.dart';
 import '../files/drive.dart' show Drive;
 import '../friends/file_card.dart';
 import '../friends/groups.dart';
@@ -30,9 +30,7 @@ import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
-import '../message_format.dart';
 import '../notes/notes_doc.dart';
-import '../notes_to_self.dart';
 import '../plugins/codes.dart' show CodesPlugin;
 import '../plugins/human_check.dart' show heldCount, openHeld;
 import '../plugins/list.dart';
@@ -40,9 +38,7 @@ import '../plugins/plugin.dart' show MessageFacts, PluginAction, PluginHost, Plu
 import '../plugins/registry.dart' show AppStore, PluginSection;
 import '../plugins/spam.dart' show SpamPlugin;
 import '../plugins/ui.dart' show FilterButton, InboxBarTheme, MarkAllRead, PluginRow;
-import '../reactions.dart';
 import '../sms.dart';
-import '../snooze.dart';
 import '../souls/souls_send.dart' show SoulsCard;
 import '../store_build.dart';
 import '../summaries.dart';
@@ -252,7 +248,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   @override
   void openSpace(VoiceChannel v) => unawaited(_openVoice(v));
 
-  /// The conversations and how the reading of them stands (lib/conversation_feed.dart): read there, drawn here.
+  /// The conversations and how the reading of them stands (lib/chat/conversation_feed.dart): read there, drawn here.
   late final ConversationFeed _feed = ConversationFeed(archived: widget.archived, onRead: (lot) => _plugins.take(lot))..addListener(_fed);
   List<Conversation>? get _all => _feed.items;
   String _query = '';
@@ -375,7 +371,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _feed.changed(was ?? -1);
   }
 
-  /// The reading moved on (lib/conversation_feed.dart): drawn, and what a whole reading says is acted on once.
+  /// The reading moved on (lib/chat/conversation_feed.dart): drawn, and what a whole reading says is acted on once.
   void _fed() {
     if (!mounted) return;
     final items = _feed.items ?? const <Conversation>[];
@@ -584,7 +580,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     } catch (_) {}
   }
 
-  /// Reads the conversations again, all of them (lib/conversation_feed.dart: the first lot at once, the rest behind
+  /// Reads the conversations again, all of them (lib/chat/conversation_feed.dart: the first lot at once, the rest behind
   /// it), and how many are archived.
   Future<void> _load() {
     _loadedAt = DateTime.now();
@@ -2742,8 +2738,7 @@ class ConversationRow extends StatelessWidget {
   }
 }
 
-/// A row under the search (Matt, 2026-11-20, of Discord's list of places under its search: "layout the mark all read and
-/// the share feedback buttons to a icon list like shown in the screenshot under the searchbar"): its mark and its name
+/// A row under the search: its mark and its name
 /// in the page's quieter ink, a wash under the pointer, and a count at its end where it has one. Quiet where it has
 /// nothing to do.
 class QuickRow extends StatelessWidget {

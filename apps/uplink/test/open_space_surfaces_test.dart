@@ -17,8 +17,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'support/list_harness.dart';
 import 'support/open_space_fakes.dart';
 
-/// An open space's call is its floor wherever a call is drawn (Matt, 2026-11-23, on 0.12.20: "the open space is just
-/// showing up as a normal call for me and it took a really long time to load"). The call designs (Telegram's is the
+/// An open space's call is its floor wherever a call is drawn. The call designs (Telegram's is the
 /// default, lib/ui/space_designs) were drawn in its place on a phone and pushed over everything on a computer, and the
 /// floor was only made once the relay had answered, so until then even the floor's own pages drew a normal call.
 /// The pictures, with --update-goldens, are build/open-space-fix/*.png.

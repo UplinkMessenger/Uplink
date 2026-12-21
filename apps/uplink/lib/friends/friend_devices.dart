@@ -4,8 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../me/me.dart' show MeStore;
 
-/// A quiet line in a friend's conversation: their account began using a device not seen before (Matt, 2026-12-06, of
-/// "Keys heal after a device is broken into": "Yes, A2 next"). When it was first seen, and how many new devices it
+/// A quiet line in a friend's conversation: their account began using a device not seen before. When it was first seen, and how many new devices it
 /// stands for (repeats within [FriendDevices.foldWithin] are folded into one line).
 @immutable
 class NewDeviceNote {

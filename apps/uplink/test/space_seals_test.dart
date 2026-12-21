@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_model.dart';
-import 'package:ghost_messaging/mentions.dart';
+import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:uplink_crypto/signer.dart';
 import 'package:ghost_messaging/voice/hangout.dart';

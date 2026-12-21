@@ -24,7 +24,7 @@ class InboxAlert {
 }
 
 /// Notifications for new Signal and Telegram messages, and the phone kept connected to them while Uplink is out of
-/// sight (Matt, 2026-11-16, on "Ghost doesn't notify you about Signal messages yet": "Yes, build them").
+/// sight.
 ///
 /// Each signed-in network's list is watched: a chat whose unread count rises, whose newest message is not this
 /// account's and is newer than the watching began, is notified, unless it is muted on the network, looks like spam

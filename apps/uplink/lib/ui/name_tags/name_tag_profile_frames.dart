@@ -1,7 +1,6 @@
 part of 'name_tags.dart';
 
-// Profile frames in the Galaxy plate's style (Matt, 2026-12-03: "make profile frames based on these designs make 50
-// different iterations", after the avatar frames and the Lotus): candidates for a frame round a whole profile card,
+// Profile frames in the Galaxy plate's style: candidates for a frame round a whole profile card,
 // drawn on the picker page (tool/profile_frames). Every part is the Galaxy plate's own, the avatar frames' kit
 // (AvatarFrameKit) drawing it: the galaxy panel, Prismatic's light wings and chrome hub, Moonfae's fairy wings and orb,
 // the silver rails, the Uplink frame's nebula, the Filigree frame's scrollwork and gems, the stars of its fifth level;

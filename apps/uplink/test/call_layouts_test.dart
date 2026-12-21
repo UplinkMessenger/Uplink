@@ -11,7 +11,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/ui/call_layouts.dart';
 import 'package:ghost_messaging/ui/screen_share.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';

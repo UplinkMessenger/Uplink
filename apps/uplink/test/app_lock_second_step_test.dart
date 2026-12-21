@@ -10,7 +10,7 @@ import 'package:ghost_messaging/app_lock/security_key.dart';
 import 'package:ghost_messaging/app_lock/totp.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:ghost_messaging/ui/app_lock_ui.dart';
 import 'package:glacier/glacier.dart';

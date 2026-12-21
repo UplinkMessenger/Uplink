@@ -1,6 +1,5 @@
 // The "Add … to" sheet for files brought into the app from outside a Files space: shared in from another app on a
-// phone, or dropped on a Mac's window (Matt, 2026-11-17: "Finish the missing pieces that went unfinished" of Files
-// spaces). It names the files with their sizes and total before anything is copied, lists the Files spaces this device
+// phone, or dropped on a Mac's window. It names the files with their sizes and total before anything is copied, lists the Files spaces this device
 // can add to across circles, and copies only once one is chosen.
 import 'dart:io';
 

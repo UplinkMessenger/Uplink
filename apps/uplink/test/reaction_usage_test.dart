@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/reaction_usage.dart';
-import 'package:ghost_messaging/reactions.dart' show reactionChoices;
+import 'package:ghost_messaging/chat/reaction_usage.dart';
+import 'package:ghost_messaging/chat/reactions.dart' show reactionChoices;
 
 /// GMFB-175 (kevin, Mac 0.13.63: "it would be cool to set preferred reactions to be under messages rather than just the
 /// preset").

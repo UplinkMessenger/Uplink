@@ -14,7 +14,7 @@ import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:glacier/glacier.dart';
 
 /// What a space's call page (lib/ui/space_designs) is drawn and tried with: a call made up of people, levels

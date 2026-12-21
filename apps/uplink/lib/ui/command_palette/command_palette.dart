@@ -58,7 +58,7 @@ import '../../plugins/codes.dart' show signInCode;
 import '../../plugins/pack/format.dart' show packMayHoldCode;
 import '../../plugins/registry.dart' show PluginRegistry;
 import '../../sms.dart';
-import '../../snooze.dart';
+import '../../chat/snooze.dart';
 import '../../store_build.dart';
 import '../../topics/followed_topics.dart' show FollowedTopics;
 import '../../voice/channels.dart';

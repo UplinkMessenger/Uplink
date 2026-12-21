@@ -75,9 +75,7 @@ class CircleJoin {
 }
 
 /// A circle offered to this device and not yet taken up: a friend's invite (Circles.share), or a circle's link opened
-/// from outside the app. It waits, with Join and Not now, until it is joined or dismissed (Matt, 2026-11-17: "Finish the
-/// missing pieces that went unfinished", of Circles: until then a friend's invite joined the circle at once, unasked,
-/// and was never shown).
+/// from outside the app. It waits, with Join and Not now, until it is joined or dismissed.
 @immutable
 class CircleInvite {
   const CircleInvite(this.circle, this.from, this.at, {this.later = false, this.link = false, this.fresh = false});

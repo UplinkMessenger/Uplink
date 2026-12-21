@@ -15,7 +15,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circle.dart' show Circle;
 import 'package:ghost_messaging/kit/graphite.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/ui/circles/circle_face.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';

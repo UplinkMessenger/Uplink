@@ -5,9 +5,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/accent.dart';
+import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/ui/ripple_avatar.dart';
 import 'package:glacier/glacier.dart';
 
@@ -18,8 +18,7 @@ import 'package:glacier/glacier.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  // A picture fills a round face to its edge, with the ring drawn over its rim (Matt, 2026-11-28, of his own face
-  // while he waited alone in a space: "for some reason my profile is squared and getting cut off"). The ring was a
+  // A picture fills a round face to its edge, with the ring drawn over its rim. The ring was a
   // border of the face's own decoration, and a decoration's border holds what is inside it in by its width: so the
   // picture was laid out as a square inside the ring, its corners cut off by the circle and its four sides left flat,
   // short of the edge, with the ring showing only in the four slivers past them.

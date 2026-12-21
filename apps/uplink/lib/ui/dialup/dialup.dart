@@ -1,4 +1,4 @@
-/// The look Dial-Up's chrome (lib/looks.dart): bevels, wells, buttons and title bars, drawn from its tokens.
+/// The look Dial-Up's chrome (lib/appearance/looks.dart): bevels, wells, buttons and title bars, drawn from its tokens.
 library;
 
 export 'bevel.dart';

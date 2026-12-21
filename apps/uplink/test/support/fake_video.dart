@@ -65,7 +65,7 @@ class FakeVideoEngine extends VideoEngine {
   /// What it says is wrong with one that can't be.
   final String why;
 
-  /// The sounds and subtitles it says it carries (Matt, 2026-11-18: switching audio and subtitles).
+  /// The sounds and subtitles it says it carries.
   final VideoTracks tracks;
 
   /// How far it says it has ready to play, and whether it says it is waiting for more (a streamed file).

@@ -5,7 +5,7 @@ import '../friends/groups.dart';
 import '../inbox/inbox.dart';
 import '../inbox/workspaces.dart';
 import '../sms.dart';
-import '../typing.dart';
+import '../chat/typing.dart';
 import '../voice/channels.dart';
 import '../voice/voice.dart';
 

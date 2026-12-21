@@ -73,7 +73,7 @@ Future<void> pickRelay(BuildContext context, OfficialRelay relay, {Net? net}) as
   toast(context, r.problem ?? 'Using {relay}'.tf({'relay': officialRelayWords(relay)}), tone: r.problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
 }
 
-/// Opens Settings › Routes › Relay server (Matt, 2026-12-06: "a button to open relay settings" in the pill's popunder):
+/// Opens Settings › Routes › Relay server:
 /// in the app's frame where there is one, over [context]'s pages where not.
 void openRelaySettings(BuildContext context) {
   final shell = AppShell.maybeOf(context) ?? AppShellState.live;

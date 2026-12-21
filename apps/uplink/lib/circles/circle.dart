@@ -27,7 +27,7 @@ import 'paid_circle.dart';
 import '../site.dart';
 
 /// The colours a circle may wear: the app's own hues (lib/kit/settings_css.dart `data-hue`), which every look in
-/// lib/looks.dart settles into its own page.
+/// lib/appearance/looks.dart settles into its own page.
 const circleHues = ['blue', 'purple', 'coral', 'green', 'amber', 'indigo', 'orange', 'cyan', 'rose', 'mint', 'magenta', 'slate'];
 
 /// A hue for a circle that has not said its own yet (joined by a link, before its manifest came): the same one on

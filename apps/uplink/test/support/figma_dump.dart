@@ -23,7 +23,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/looks.dart' show ghostPlatformOverride;
+import 'package:ghost_messaging/appearance/looks.dart' show ghostPlatformOverride;
 import 'package:glacier/glacier.dart';
 import 'package:uplink_icons/icon_wash.dart' show iconWash;
 

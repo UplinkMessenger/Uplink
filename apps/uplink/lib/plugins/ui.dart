@@ -14,7 +14,7 @@ import '../kit/graphite.dart';
 import '../art/app_icon.dart';
 import '../kit/menu_room.dart';
 import '../kit/settings_type.dart';
-import '../reactions.dart';
+import '../chat/reactions.dart';
 import '../sms.dart';
 import '../ui/common.dart';
 import '../ui/interaction_motion.dart';

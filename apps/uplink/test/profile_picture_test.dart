@@ -28,8 +28,7 @@ Uint8List _photo(int w, int h, {double grain = 18}) {
 
 int _sideOf(String b64) => img.decodeJpg(base64Decode(b64))!.width;
 
-/// Profile pictures made sharp (Matt, 2026-11-20: "my uploaded profile picture is super blurry": a photo came out 72
-/// pixels across, the most a PNG of 24000 characters held, and was drawn at up to 96 points).
+/// Profile pictures made sharp.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

@@ -11,7 +11,7 @@ import 'package:flutter/foundation.dart';
 
 import '../files/file_kinds.dart';
 import '../files/files_model.dart';
-import '../mentions.dart';
+import '../chat/mentions.dart';
 import '../net/crypto.dart';
 import '../net/hub_carrier.dart';
 import 'channels.dart' show AppHangoutStore;
@@ -34,7 +34,7 @@ import 'hangout_outbox.dart';
 import 'initial_replay.dart';
 import 'space_moderation.dart';
 import '../analytics/analytics.dart';
-import '../typing.dart';
+import '../chat/typing.dart';
 import '../automod/automod.dart';
 import '../automod/automod_signed.dart';
 import '../stardust/tips.dart';
@@ -767,8 +767,7 @@ class HangoutRoom extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// What each install here last said its profile wears, kept after it leaves (Matt, 2026-12-06, of a circle with
-  /// people on other relays: "users decorations like nametags and more aren't carrying across relays"). Their
+  /// What each install here last said its profile wears, kept after it leaves. Their
   /// decorations were drawn only from the greeting of someone in the space just now, so whoever had left, or was in
   /// another of the circle's spaces, showed none: their nameplate over their lines, the frame round their face, their
   /// card. Kept with the usernames, under a key of its own; nothing kept for someone who wears nothing.
@@ -917,11 +916,11 @@ class HangoutRoom extends ChangeNotifier {
   /// Says [what] to the chat room, for [onSignal]'s words: with `to`, to that one person's devices alone.
   void signal(Map<String, Object?> what) => _say(what);
 
-  /// Tells the room this device is typing ([on]) or stopped (lib/typing.dart): passed on by the relay, never kept,
+  /// Tells the room this device is typing ([on]) or stopped (lib/chat/typing.dart): passed on by the relay, never kept,
   /// passed over by a build from before it.
   void sayTyping(bool on) => _say({'t': 'typing', 'on': on});
 
-  /// This room's chat, as lib/typing.dart keys it.
+  /// This room's chat, as lib/chat/typing.dart keys it.
   String get typingChat => Typing.roomChat(hubRoom);
 
   final List<StreamSubscription<Object?>> _subs = [];
@@ -1074,8 +1073,7 @@ class HangoutRoom extends ChangeNotifier {
   /// nobody and saw those here without their names until they spoke.
   void _hi({bool ask = false, String? to}) {
     // One that speaks for nobody's profile (Claude's own, lib/circles/claude_voice.dart): its name alone, never the
-    // picture, look, status or game of whoever's device it runs on (Matt, 2026-12-01: Claude's lines showed his face
-    // and name effect).
+    // picture, look, status or game of whoever's device it runs on.
     if (bare) return _say({'t': 'hi', 'n': name, if (username != null) 'u': username, 'a': false, if (ask) 'q': true, if (channel.blend) 'cb': ?blendTag?.call()?.toJson()}, to: to);
     final me = Me.instance;
     _say({'t': 'hi', 'n': name, if (username != null) 'u': username, 'a': _inVoice, if (_inVoice && _music.isNotEmpty) 'mp': _music, if (_inVoice && _picture.isNotEmpty) 'pv': _picture, if (ask) 'q': true, if (me.status.isNotEmpty) 'st': me.status, if (me.picture.isNotEmpty) 'ph': ProfilePictures.hashOf(me.picture), if (GamePresence.instance.forSpaces != null) 'ga': GamePresence.instance.forSpaces!.toJson(), if (!me.cosmetics.isEmpty) 'cx': me.cosmetics.toJson(), if (channel.blend) 'cb': ?blendTag?.call()?.toJson()}, to: to);
@@ -1174,7 +1172,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Writes [text], with [files] that are up already or a [sticker], to the hangout; false where this device may not or
   /// there is nothing to send. [id]: the one an [OutgoingMessage] was shown under.
-  /// [mentions]: who is meant by an "@Name" in [text], counted in [text] as given (lib/mentions.dart).
+  /// [mentions]: who is meant by an "@Name" in [text], counted in [text] as given (lib/chat/mentions.dart).
   /// [note]: a plugin's, for it to draw as a card over [text] (lib/voice/plugin_note.dart); only with words alone.
   /// [reply]: the message this answers (GMFB-13), shown over it as a quote.
   /// [thread]: the message whose thread this goes in (GMFB-36); it quotes that message where nothing else is answered.

@@ -198,7 +198,7 @@ class WalletPayment {
   }
 }
 
-/// Asking a friend to send an amount (Matt, 2026-11-28: a wallet in the chat bar with "send request etc"): what, how
+/// Asking a friend to send an amount: what, how
 /// much, and where to send it, which is the asker's own address on that network, from their connected wallet. A press
 /// on it in the friend's app opens the send page with all of that filled in; the payment that comes back names the
 /// request ([WalletPayment.request]), and the request's card then says it was paid.

@@ -23,11 +23,11 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/perf/profile.dart' show ProfileTask;
-import 'package:ghost_messaging/mentions.dart' show Mention;
+import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Sms;
-import 'package:ghost_messaging/snooze.dart';
+import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/summaries.dart';
 import 'package:ghost_messaging/tldr.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar, IconTap;
@@ -1812,7 +1812,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // GMFB-173 (Matt, 2026-12-12, Mac 0.13.65): "The summary bot summarizes muted discord servers it should ignore ignored
+  // GMFB-173: "The summary bot summarizes muted discord servers it should ignore ignored
   // messages". Each is read into a card and summed up until it is muted; then its card and its sentence go, and the
   // model is given none of its words. Unmuted, or its mute run out, it is back.
   testWidgets('what is muted on Discord is left out: a server, a channel, a category, a direct message, a mute for a while', (tester) async {

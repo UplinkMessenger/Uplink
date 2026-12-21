@@ -21,8 +21,7 @@ RelayManageLink? makeManageLink() => HubManageLink();
 const relayDefaultVia = 'wss://deepspaceshipping.co/hub';
 
 /// The official relay to ask a relay through, by what was typed to pair with it: the one its link names; where only
-/// its name and code were typed, the one relays dial unless told another (Matt, 2026-12-06: the name and code alone
-/// said "It can't be reached just now", asked of the app's own official relay, which hadn't the relay's link).
+/// its name and code were typed, the one relays dial unless told another.
 String? pairingVia(String typed) => RelayPairing.viaOf(typed) ?? (RelayPairing.parse(typed) != null ? relayDefaultVia : null);
 
 class HubManageLink implements RelayManageLink {

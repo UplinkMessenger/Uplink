@@ -4,9 +4,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import '../dm_reply.dart' show dmReplyShown;
+import '../chat/dm_reply.dart' show dmReplyShown;
 import '../friends/file_card.dart';
-import '../reactions.dart' show reactionSnippet;
+import '../chat/reactions.dart' show reactionSnippet;
 import '../souls/souls_send.dart' show SoulsCard;
 import '../wallet/pay_card.dart' show walletPreview;
 import 'chats.dart';

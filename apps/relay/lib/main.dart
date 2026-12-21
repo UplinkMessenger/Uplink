@@ -6,7 +6,7 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:ghost_messaging/accent.dart' show AccentSheets;
+import 'package:ghost_messaging/appearance/accent.dart' show AccentSheets;
 import 'package:ghost_messaging/kit/settings_css.dart' show installSettingsStyles;
 import 'package:window_manager/legacy.dart';
 

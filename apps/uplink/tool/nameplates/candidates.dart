@@ -76,8 +76,7 @@ NameplateStyle adv(
 const _gold = [Color(0xFFFFF3C4), Color(0xFFE8B84A), Color(0xFF8A5A12)];
 const _dark = [Color(0xFF5A6070), Color(0xFF2A2E3A), Color(0xFF14161E)];
 
-/// A signature plate (Matt, 2026-12-02: "please go back to the original inspiration images", a game's competitive
-/// signatures): a sculpted piece at the plate's left ([piece], in the metal [metal], its mark [glyph], [pips] bars for
+/// A signature plate: a sculpted piece at the plate's left ([piece], in the metal [metal], its mark [glyph], [pips] bars for
 /// a rank's), the plate framed in [frame] round a panel of [panel] (moving with [shader]), the name heavy and leaning in
 /// capitals.
 NameplateStyle sig(
@@ -251,8 +250,7 @@ final kept = <Candidate>[
   // The advanced plates: a moving panel and a pictured medallion each.
   C('Stellar Nursery', 3, adv('stellar-nursery', PlateShader.nebula, [Color(0xFF07041A), Color(0xFFFF4DB3), Color(0xFF4DB3FF)], cap: PlateCap.diamond, body: PlateBody.banner, art: Color(0xFF3A0B5E), sky: Color(0xFFFF8AD8))),
   C('Toxic Plasma', 3, adv('toxic-plasma', PlateShader.plasma, [Color(0xFF0A2E06), Color(0xFF7DFF2E), Color(0xFFE6FF3D)], cap: PlateCap.hex, body: PlateBody.blade, frame: _black3, rim: _black3, art: Color(0xFF1E5A0A), sky: Color(0xFFB8FF5A), ink: Color(0xFFF0FFD6), fx: [PlateFx.drip])),
-  // The showcase (Matt, 2026-12-02, with a picture of one: "one really high quality one too like the attached ... for
-  // now just use placeholder parts").
+  // The showcase.
   C('Uplink Signal', 3, NameplateStyle.inline(id: 'uplink-signal', look: PlateLook.metal, sig: PlateSig.herald, body: PlateBody.blade, emblem: 'uplink', panel: [Color(0xFF3B47C9), Color(0xFF8B5CF6), Color(0xFFEC4899)], rim: [Color(0xFFFFFFFF), Color(0xFFCCD0EE), Color(0xFF6A6EB8)], face: [Color(0xFF2A2E8C), Color(0xFF0A0828)], accent: Color(0xFF5FE3FF), accent2: Color(0xFFFF6AD5), ink: _white, inkEdge: Color(0x660A0640), caps: true, italic: true, heavy: true)),
   // Wings.
   C('Cyber Seraph', 3, sig('cyber-seraph', PlateSig.angel, [Color(0xFF0E2A5A), Color(0xFF1E5AA8), Color(0xFF7FE6FF)], frame: _silver, metal: [Color(0xFFFFFFFF), Color(0xFFC8D2E6), Color(0xFF6A7690)], face: [Color(0xFF5A6A8A), Color(0xFF0A1022)], accent: Color(0xFF3DDCFF), accent2: Color(0xFFE6FBFF), body: PlateBody.capsule, shader: PlateShader.sheen)),

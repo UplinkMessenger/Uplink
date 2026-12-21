@@ -49,8 +49,7 @@ const List<ScamSign> scamSigns = [
         '(?:is|was) (?:that|this) (?:really )?your (?:real )?(?:photo|picture|pic|face)|your real (?:photo|picture|pic))$_e',
   ),
   // The come-on that gets past Telegram's own filter: one message from a stranger, romantic or sexual, often with a
-  // flirty emoji (Matt, 2026-11-15, three of them: "I want to see your face. Are you free? I have a surprise.", "Hiya! ✨
-  // What a pleasant 😍 surprise!", "Want to meet someone close to you?"). From anyone not a contact, whether or not
+  // flirty emoji. From anyone not a contact, whether or not
   // they were answered.
   ScamSign(
     'flirt',

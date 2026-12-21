@@ -1,8 +1,8 @@
 /// Settings › Appearance › Make your own look (GMFB-41, from the Uplink gap review: "Customization: custom CSS-style
 /// themes"): four colours, light or dark, and a name, seen as they are changed, then kept and used. Shared as a short
-/// code, and taken in from one pasted (lib/custom_theme.dart refuses anything that is not a look's colours and name).
+/// code, and taken in from one pasted (lib/appearance/custom_theme.dart refuses anything that is not a look's colours and name).
 /// A look can draw in one of the app's own faces, and is kept as a .uplinklook file, with the custom CSS in use, and
-/// taken in from one (lib/look_file.dart).
+/// taken in from one (lib/appearance/look_file.dart).
 library;
 
 import 'dart:async';
@@ -17,11 +17,9 @@ import 'package:glacier/glacier.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../custom_css.dart';
-import '../custom_theme.dart';
-import '../export_chat.dart' show writeExport;
+import '../appearance/appearance.dart';
+import '../chat/export_chat.dart' show writeExport;
 import '../files/file_platform.dart';
-import '../look_file.dart';
 import '../kit/settings_kit.dart';
 import 'common.dart';
 import '../l10n/words.dart';
@@ -95,7 +93,7 @@ Future<void> pasteTheme(BuildContext context, AppState app) async {
   await push<void>(context, (_) => CustomThemeEditor(app: app, start: theme, pasted: true));
 }
 
-// --- a look as a file (lib/look_file.dart) -----------------------------------------------------------------------
+// --- a look as a file (lib/appearance/look_file.dart) -----------------------------------------------------------------------
 
 /// Whether looks can be saved to files and taken in from them here: a computer's app and the Android phone's, which
 /// save and choose files (lib/files/file_platform.dart). Not a browser's tab, which keeps no file of its own to hand

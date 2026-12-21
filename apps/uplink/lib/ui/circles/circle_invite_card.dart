@@ -4,7 +4,7 @@
 /// Not now. Join opens the circle; Not now keeps it under Invites in the Circles tab until it is dismissed (Matt,
 /// 2026-11-17: "Finish the missing pieces that went unfinished", of Circles: an invite used to join at once, unseen).
 ///
-/// It draws in every look (lib/looks.dart) through the app's tokens, Dial-Up's bevels among them.
+/// It draws in every look (lib/appearance/looks.dart) through the app's tokens, Dial-Up's bevels among them.
 library;
 
 import 'dart:async';

@@ -87,8 +87,7 @@ class Net extends ChangeNotifier implements PeerBook {
   /// core, so each person switched it on themselves; on by default on a computer since Matt's word (2026-12-01: "ship
   /// direct on computers so more people use iroh"), and whoever switched it off stays off. A phone keeps it off until
   /// chosen: iroh keeps a link helper's connection awake with a ping every 15 seconds, which a phone's battery and data
-  /// pay for (docs/OPEN_NETWORK.md, section 2). On every device since GMFB-123 (Matt, 2026-12-04: Direct "on by default
-  /// on phones too", once the same switch decides whether a call may go straight to a friend's device).
+  /// pay for (docs/OPEN_NETWORK.md, section 2). On every device since GMFB-123.
   static bool get directByDefault => debugDirectByDefault ?? true;
 
   /// Stands in for this device's kind under a test: true as a computer, false as a phone.
@@ -1197,8 +1196,7 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// This device is set to post-quantum: ML-KEM-768 beside P-256 in what it seals for forward secrecy, with every
   /// account whose devices can open it (ForwardSecrecy.wantsPq). Before the net has started there is no choice to read,
-  /// so it is the default, post-quantum, which Settings shows (Matt, 2026-12-05: "Post quantum should be enabled by
-  /// default btw", of a Security page drawn before then).
+  /// so it is the default, post-quantum, which Settings shows.
   bool get postQuantum => postQuantumIn(_app?.choice(postQuantumName, '') ?? '');
 
   /// Sets this device's encryption method, from the next packet sealed.

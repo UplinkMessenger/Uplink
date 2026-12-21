@@ -423,7 +423,7 @@ class GmWeb extends ChangeNotifier {
   static String peopleKey(Iterable<String> addresses) => (addresses.map(_digits).toSet().toList()..sort()).join(',');
 
   /// Who a conversation is with, not counting you: you are not always marked as you, so also the one the conversation
-  /// sends from (Matt, 2026-11-15: a person's chat shown twice, once as a group of them and him).
+  /// sends from.
   List<Map<String, dynamic>> _others(Map<String, dynamic> c) {
     final outgoing = '${c['outgoing'] ?? ''}';
     final seen = <String>{};
@@ -494,7 +494,7 @@ class GmWeb extends ChangeNotifier {
     for (final raw in (r['items'] as List? ?? const [])) {
       final m = (raw as Map).cast<String, dynamic>();
       // Google Messages' own lines about the conversation ("Texting with Jade (SMS/MMS)", its tombstones) and messages
-      // with nothing in them are not texts (Matt, 2026-11-17, a thread full of them), as on the phone (GmWeb.kt).
+      // with nothing in them are not texts, as on the phone (GmWeb.kt).
       if ('${m['status'] ?? ''}'.contains('tombstone')) continue;
       // A picture message still coming down is told of with a stand-in ("Attachment", "SMS message from Jade") and
       // again once it is had: left out until then, as on the phone (GmBridge.downloading).
@@ -510,7 +510,7 @@ class GmWeb extends ChangeNotifier {
         'id': id,
         'kind': 'gm',
         'address': '${from?['number'] ?? ''}',
-        // Its reactions apart from its words, drawn once with the rest (lib/reactions.dart).
+        // Its reactions apart from its words, drawn once with the rest (lib/chat/reactions.dart).
         'body': words,
         'reactions': reactions,
         'date': (m['time'] as num?)?.toInt() ?? 0,

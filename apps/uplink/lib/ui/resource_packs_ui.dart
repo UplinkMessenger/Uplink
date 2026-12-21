@@ -4,7 +4,7 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../custom_theme.dart';
+import '../appearance/custom_theme.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
 import '../packs/resource_pack.dart';
@@ -12,7 +12,7 @@ import 'common.dart';
 
 /// Textures: what the look in use is drawn with, under every look in Settings › Appearance.
 ///
-/// A look's packs are of two kinds (lib/looks.dart): sets of rules that are part of the app, which were looks of
+/// A look's packs are of two kinds (lib/appearance/looks.dart): sets of rules that are part of the app, which were looks of
 /// their own before (Mist and Lamplight, Uplink's), and a resource pack's pictures, fetched to the device (Runestone's:
 /// lib/packs/resource_pack.dart). The section lists the look's own first, then
 /// each pack, the one in use ticked; a look nobody has made a pack for yet says so.

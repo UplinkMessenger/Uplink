@@ -17,8 +17,7 @@ import 'support/space_call_harness.dart';
 /// The line between two panes side by side is drawn where they meet, whichever way round the app is drawn. Arabic,
 /// Hebrew, Persian and Urdu draw it mirrored (lib/l10n/words.dart), and two panes kept their line on their left
 /// whatever the way round: a call's docked chat and a plugin's page, each at the window's left there, had it at the
-/// window's edge, with nothing between the pane and what is beside it (Matt, 2026-12-04, asked whether to fix the
-/// divider lines that sit on the wrong edge when the app is mirrored: "Yes, fix them"). Each is drawn here both ways
+/// window's edge, with nothing between the pane and what is beside it. Each is drawn here both ways
 /// round and looked at dot by dot: a line on the pane's side toward the other pane, none on its side at the
 /// window's edge.
 void main() {

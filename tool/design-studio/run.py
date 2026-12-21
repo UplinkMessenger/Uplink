@@ -11,7 +11,8 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-os.chdir(ROOT)
+APP = ROOT / 'apps/uplink'
+os.chdir(APP)
 motion = '--build-motion' in sys.argv
 out = ROOT / ('build/motion-studio' if motion else 'build/studio')
 out.mkdir(parents=True, exist_ok=True)
@@ -28,19 +29,27 @@ if not Path('.dart_tool/package_config.json').exists():
 project = out / 'project'
 project.mkdir(exist_ok=True)
 for name in ['lib','assets','packages','shaders','test']:
+    source = (ROOT if name == 'packages' else APP) / name
     link = project / name
-    if link.is_symlink() and link.resolve() != ROOT / name:
+    if link.is_symlink() and link.resolve() != source:
         link.unlink()
     if not link.exists():
-        link.symlink_to(ROOT / name, target_is_directory=True)
+        link.symlink_to(source, target_is_directory=True)
 pub = Path('pubspec.yaml').read_text()
 (project / 'pubspec.yaml').write_text(pub.replace('  assets:\n','  assets:\n    - studio_assets/images.json\n',1))
 shutil.copyfile('pubspec.lock', project / 'pubspec.lock')
 config = project / '.dart_tool'
 config.mkdir(exist_ok=True)
 for name in ['package_config.json','package_graph.json','version']:
-    src = ROOT / '.dart_tool' / name
-    if src.is_file():
+    src = APP / '.dart_tool' / name
+    if name == 'package_config.json':
+        packages = json.loads(src.read_text())
+        for package in packages['packages']:
+            uri = package['rootUri']
+            if uri.startswith('../') and uri != '../':
+                package['rootUri'] = (src.parent / uri).resolve().as_uri()
+        (config / name).write_text(json.dumps(packages))
+    elif src.is_file():
         shutil.copyfile(src, config / name)
 web = project / 'web'
 web.mkdir(exist_ok=True)
@@ -53,8 +62,8 @@ def encode(path):
 
 assets = project / 'studio_assets'
 assets.mkdir(exist_ok=True)
-images = {p.stem:encode(p) for p in Path('tool/design-studio/faces').glob('*.jpg')}
-images['cover'] = encode(Path('apps/website/public/art/space/hero.webp'))
+images = {p.stem:encode(p) for p in (ROOT / 'tool/design-studio/faces').glob('*.jpg')}
+images['cover'] = encode(ROOT / 'apps/website/public/art/space/hero.webp')
 (assets / 'images.json').write_text(json.dumps(images))
 
 if motion:
@@ -74,7 +83,8 @@ def snapshot():
                            ('packages/uplink_notes/lib','**/*.dart'),('assets/css','*.css'),
                            ('test/studio','*.dart'),('test','*shots.dart'),('test','themes_test.dart'),
                            (out,'restart')]:
-        for path in Path(folder).glob(pattern):
+        base = ROOT if str(folder).startswith('packages/') else APP
+        for path in (base / folder).glob(pattern):
             try:
                 stamps[path] = path.stat().st_mtime_ns
             except FileNotFoundError:

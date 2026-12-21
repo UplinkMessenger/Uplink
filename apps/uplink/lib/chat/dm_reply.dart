@@ -1,8 +1,5 @@
-/// Replies in a conversation with a person or a group of friends (GMFB-93, @tintin, Windows 0.13.7: "When you right
-/// click the message you can't reply to users message in DM like you can in servers/circles"). A conversation's
-/// messages are words alone, a text or a friend's message alike, so the reply is written into them the way people
-/// have long quoted in a text: the start of the message answered on a first line led by "> ", the answer under it.
-/// Any phone shows that as a quote and an answer; Uplink draws the first line as a quote at the bubble's head.
+/// A DM reply starts with a quoted line prefixed by "> ". Plain text clients
+/// display the quote as written and Uplink renders it above the reply.
 library;
 
 /// How much of the message answered is quoted: its first line, cut to this many characters.

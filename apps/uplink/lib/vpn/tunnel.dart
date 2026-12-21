@@ -1,5 +1,4 @@
-/// The device's own WireGuard tunnel, as the app's Dart sees it (Matt, 2026-12-08: a VPN in the app, its exits the
-/// official relays for now). Each platform brings it up in its own way: Android's `VpnService` with WireGuard's
+/// The device's own WireGuard tunnel, as the app's Dart sees it. Each platform brings it up in its own way: Android's `VpnService` with WireGuard's
 /// GoBackend, the Mac's and iPhone's Packet Tunnel extension with WireGuardKit. They all speak one channel:
 ///
 /// - MethodChannel `ghost/vpn`: `prepare` → bool (the system's "allow a VPN" asked, where it needs asking), `up`

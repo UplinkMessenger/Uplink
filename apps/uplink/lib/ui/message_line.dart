@@ -6,7 +6,7 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/pixel_emoji.dart';
-import '../mentions.dart';
+import '../chat/mentions.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart' show Sms;
@@ -16,7 +16,7 @@ import 'photo_stack.dart';
 import 'translated_card.dart' show ShownView, translationMark;
 import 'thread.dart' show LinkedText;
 
-/// Messages as a chat room's transcript, for Dial-Up (lib/looks.dart): no bubbles and no faces, each message one run
+/// Messages as a chat room's transcript, for Dial-Up (lib/appearance/looks.dart): no bubbles and no faces, each message one run
 /// of words, a bold coloured "Name:" and then
 /// what they said, wrapping back to the left edge under the name, all inside one white well sunk into the window.
 ///

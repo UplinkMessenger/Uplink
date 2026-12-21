@@ -1,5 +1,5 @@
 /// Notes: one note, written as Markdown in Ghost.md's editor (packages/uplink_notes), the same on every device
-/// of the account. It was Notes to self, a conversation with yourself (lib/notes_to_self.dart); what was written there
+/// of the account. It was Notes to self, a conversation with yourself (lib/chat/notes_to_self.dart); what was written there
 /// is folded into the note the first time it is opened ([NotesDoc.fold]), and the conversation is kept as it was.
 ///
 /// The note goes between the account's devices as Buddies' own things do (lib/friends/buddies.dart
@@ -148,7 +148,7 @@ class NotesDoc extends ChangeNotifier {
     keepNow();
   }
 
-  /// What was written in Notes to self (lib/notes_to_self.dart), oldest first, with when each was written. Where the
+  /// What was written in Notes to self (lib/chat/notes_to_self.dart), oldest first, with when each was written. Where the
   /// note has nothing yet, all of it is folded into the note: each message a paragraph, a card of files its first line,
   /// which names them. That version's name is made of its words, so two devices that fold the same messages make the
   /// same version, and whatever is taken out of the note after on one is taken out of it on the other when they meet.

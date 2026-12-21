@@ -18,7 +18,7 @@
 /// (lib/ui/markdown_field.dart) dims the markers in the composer.
 library;
 
-import 'links.dart';
+import '../links.dart';
 
 /// How a stretch of the words is drawn: a mix of these.
 abstract final class Fmt {

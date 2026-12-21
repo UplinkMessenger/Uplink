@@ -212,7 +212,7 @@ class WalletAsset {
 }
 
 /// Where the built-in wallet (lib/wallet/own_wallet.dart) and the Stardust token are: the one place to change when
-/// they move (Matt, 2026-12-08: Stardust on Monad's testnet, "Yes, testnet only"). To go to Monad's main network, set
+/// they move. To go to Monad's main network, set
 /// [chain] to WalletChain.monad and [stardustToken] to the token's address there.
 ///
 /// The stardust-token branch (lib/stardust/stardust_chain.dart, StardustChain.monadTestnet) names the same token and

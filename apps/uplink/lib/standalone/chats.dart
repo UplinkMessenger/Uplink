@@ -1,6 +1,6 @@
-import '../dm_reply.dart';
+import '../chat/dm_reply.dart';
 import '../l10n/words.dart';
-import '../notes_to_self.dart';
+import '../chat/notes_to_self.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -14,8 +14,7 @@ import '../friends/friends.dart';
 import '../net/crypto.dart';
 import '../sms.dart';
 
-/// Conversations with friends by username (Matt, 2026-11-15: "roll a version of the app that works without sms", then
-/// "Yes, Android next": an iPhone and an Android phone texting each other). Kept here in Dart, since no store of the
+/// Conversations with friends by username. Kept here in Dart, since no store of the
 /// phone's has room for someone with no number: on an iPhone of its own as all its conversations
 /// (StandaloneCalls), and on an Android phone beside its texts (OverlayCalls).
 ///
@@ -113,8 +112,7 @@ class UsernameChats {
       runAside(() => jsonEncode({'next': next, 'threads': [for (final t in threads) t.toJson()]}));
 
   /// Joins each conversation kept under `@name@relay` into `@name`'s where the friend is kept as plain `name` now and
-  /// nobody as `name@relay` (Matt, 2026-12-06, as Uplink's official relays became one network and friends there lost
-  /// the relay after their name: "also make sure all old messages and stuff still load and history and whatnot"). A
+  /// nobody as `name@relay`. A
   /// friend labelled by their relay for a while wrote into a conversation of that name, and their history before it is
   /// under the plain one: both are one conversation again, every message kept, in the order written. True where any
   /// was joined.
@@ -627,7 +625,7 @@ class UsernameChats {
   /// Only conversations with a friend of the account signed in now ([buddyAt]): a plain sign-out keeps the
   /// conversations on a device of its own, and they are never handed to whoever signs in next (review of GMFB-53).
   /// And Notes to self, where this device keeps them ([notes]): a conversation of the account's like the rest
-  /// (lib/notes_to_self.dart), which was in no handover. Lines about calls and messages that never went are left out,
+  /// (lib/chat/notes_to_self.dart), which was in no handover. Lines about calls and messages that never went are left out,
   /// and take no place among the [most]; a conversation with nothing left in it is left out too.
   ///
   /// [keptSince] and [keptBefore], for a device catching up (Friends.sinceAsk): only what this device kept at or after

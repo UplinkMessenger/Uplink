@@ -41,9 +41,7 @@ abstract class StreamedMedia {
   void close();
 }
 
-/// A Files-space file served to the app's own player as it comes down (Matt, 2026-11-18: "do we need to download the
-/// whole file to play? would it be possible to setup streaming and buffering of the file?", then "yes build it"; a
-/// big MKV had seemed to "load forever in the app" while it came down whole before playing).
+/// A Files-space file served to the app's own player as it comes down.
 ///
 /// - A small HTTP server on 127.0.0.1, on a port the system picks, answers only paths that start with a random token
 ///   of 128 bits made for this stream: another app on the device can reach the port, but can't guess the address.

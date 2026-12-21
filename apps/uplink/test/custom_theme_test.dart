@@ -4,15 +4,15 @@ import 'dart:io' show File;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/accent.dart';
+import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/custom_theme.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/custom_theme.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/ui/custom_theme_editor.dart';
 import 'package:glacier/glacier.dart';
 
 /// GMFB-41 (from the Uplink gap review: "Customization: custom CSS-style themes, dyslexia font, ..."): looks of one's
-/// own, shared as codes (lib/custom_theme.dart), and the Readable font (assets/css/app.css, lib/looks.dart).
+/// own, shared as codes (lib/appearance/custom_theme.dart), and the Readable font (assets/css/app.css, lib/appearance/looks.dart).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));

@@ -864,7 +864,7 @@ void main() {
       expect(a.dev.fs.needsOld(bob.id), isFalse, reason: 'seen before');
     });
 
-    // D9 (Matt, 2026-12-06, picked "2026-12-20"): no old-sealed copy for a build from before forward secrecy from then.
+    // D9: no old-sealed copy for a build from before forward secrecy from then.
     test('an old build on the account, from 2026-12-20: it gets no old copy, the account\'s other devices forward secret only', () async {
       expect(ForwardSecrecy.oldBuildsCopiedUntil, DateTime.utc(2026, 12, 20), reason: 'as it ships');
       final until = ForwardSecrecy.oldBuildsCopiedUntil;

@@ -1,6 +1,4 @@
-/// Replies: replies to choose from over the composer, and reminders to follow up (Matt, 2026-11-14, of the ideas to
-/// streamline someone's day: "Smart replies", "Follow-up nudges", and "let's add all of the additional ones to a
-/// plugins, some can be grouped into the same plugin"). Its Needs a reply tab was taken out.
+/// Replies: replies to choose from over the composer, and reminders to follow up. Its Needs a reply tab was taken out.
 ///
 /// - Replies to choose from: over an empty composer, under a text that waits for an answer, three short replies that
 ///   fit it (a thank-you, a yes-or-no question, a plan, "where are you"); a press writes one in, to send or change.
@@ -220,8 +218,7 @@ class RepliesPlugin extends UplinkPlugin {
 Widget replyChip(BuildContext context, String label, VoidCallback? onPressed, {LucideIcon? icon, String? semantic}) {
   final t = context.tokens;
   // Under the bevelled chrome (Dial-Up, Runestone) a reply is a push button like the rest of its window's, and so is
-  // drawn from a resource pack's own button where the look has one (Matt, 2026-11-27, with a picture of three flat
-  // ones: "these responses are not themed pixelated").
+  // drawn from a resource pack's own button where the look has one.
   if (isBevelChrome(t)) return RetroButton(onPressed: onPressed, label: label, icon: icon, semanticLabel: semantic ?? 'Reply: $label', faceHeight: 36);
   return GlacierPressable(
     onPressed: onPressed,

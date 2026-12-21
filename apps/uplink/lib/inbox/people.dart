@@ -105,7 +105,7 @@ List<Someone> gather(List<PhoneContact> phone, List<InboxContact> contacts) {
     if (into == null) {
       final n = _nameKey(c.name);
       // Unique on its own network: the same full name on Telegram and on Signal is one person seen twice, two of it on
-      // one network are two people (Matt, 2026-11-18: someone on both was never put together, nor offered a new chat).
+      // one network are two people.
       final b = byName[n];
       if (b != null && counts[(c.network, n)] == 1) {
         final theirs = numberKey(b.number);
@@ -169,9 +169,7 @@ class _Building {
       inPhone: phone != null,
       reaches: [
         // A number known from anywhere can be texted, a network contact's too; a friend by username is written to on
-        // Uplink by their @username, which has no digits to make a number of (Matt, 2026-11-19: "the message with isn't
-        // working we should be able to see message phill with his internal account": a friend by username had no
-        // way listed, so the choice opened empty).
+        // Uplink by their @username, which has no digits to make a number of.
         if (number != null && (numberKey(number).isNotEmpty || (phone?.friend == true && number.startsWith('@')))) Reach.phone(number),
         for (final c in ordered) Reach.on(c),
       ],

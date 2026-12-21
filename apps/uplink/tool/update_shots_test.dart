@@ -14,7 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/accent.dart';
+import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/account/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
@@ -24,7 +24,7 @@ import 'package:ghost_messaging/files/folder_sync.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/kit/settings_type.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/me/pictures.dart' show ProfilePictures;
@@ -337,7 +337,7 @@ void main() {
     await _snap(tester, 'text-size');
   });
 
-  // 3. Lists in a message (test/linked_text_format_test.dart; lib/message_format.dart).
+  // 3. Lists in a message (test/linked_text_format_test.dart; lib/chat/message_format.dart).
   testWidgets('lists', (tester) async {
     _phoneWith([
       _text(14, 'Perfect. I\'ll bring:\n1. The **projector**\n2. Two long cables\n3. Snacks for *everyone*', mine: true, minutes: 1),

@@ -1,11 +1,11 @@
 // GMFB-88, @fluffyvee, Android 0.13.1: "On other platforms people would use either the dms of a alt account or create
 // the platform equivalent of a circle to store notes". Notes to self: a conversation with yourself at the top of
-// Messages (lib/notes_to_self.dart), kept and copied to the account's other devices, sent to nobody.
+// Messages (lib/chat/notes_to_self.dart), kept and copied to the account's other devices, sent to nobody.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/friends.dart';
-import 'package:ghost_messaging/notes_to_self.dart';
+import 'package:ghost_messaging/chat/notes_to_self.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 
 import 'support/fake_friends.dart';

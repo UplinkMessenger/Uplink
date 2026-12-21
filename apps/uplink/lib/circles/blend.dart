@@ -638,9 +638,7 @@ class BlendKeys {
   /// Takes [key] as [seed]'s for [epoch]; true where it was new. A key for an epoch already held is replaced only where
   /// [settle] says the key comes from the host's own record (its circle's manifest, or a list the host signed): two of
   /// the host's devices making a new key at once each held their own under the same epoch, the circle's record kept one
-  /// of them, and the other device sealed under the one it had for good, heard by nobody (Matt, 2026-12-06: "messages
-  /// that it's sending to Alpha Testers gneeral still are not making it there on my desktop": his Fold's epoch 3 was
-  /// not his Mac's).
+  /// of them, and the other device sealed under the one it had for good, heard by nobody.
   bool take(String seed, int epoch, List<int> key, {bool settle = false}) {
     if (epoch < 1 || key.length != 32) return false;
     final held = _keys.putIfAbsent(seed, () => {});

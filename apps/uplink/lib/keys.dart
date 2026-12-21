@@ -222,7 +222,7 @@ class Keys extends ChangeNotifier {
     KeyCommand.quote: KeyBinding(LogicalKeyboardKey.keyB, primary: true, shift: true),
   };
 
-  /// The formatting each of the Writing commands puts round the words chosen (lib/message_format.dart). Quote is not
+  /// The formatting each of the Writing commands puts round the words chosen (lib/chat/message_format.dart). Quote is not
   /// here: it goes before each line ([format]).
   static const markers = {KeyCommand.bold: '**', KeyCommand.italic: '*', KeyCommand.code: '`', KeyCommand.strike: '~~', KeyCommand.spoiler: '||'};
 

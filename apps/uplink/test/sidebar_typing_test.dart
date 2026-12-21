@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/typing.dart';
+import 'package:ghost_messaging/chat/typing.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/sidebar_typing.dart';

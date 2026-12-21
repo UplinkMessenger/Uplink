@@ -10,7 +10,7 @@ import 'ai/summary_sync.dart';
 import 'net/moves.dart';
 import 'app_state.dart';
 import 'platform_info.dart';
-import 'snooze.dart';
+import 'chat/snooze.dart';
 import 'sms.dart' show Sms;
 import 'circles/circles.dart';
 import 'circles/relay_offers.dart';
@@ -29,7 +29,7 @@ import 'relay_host/remote_relay.dart';
 import 'net/circle_fallback.dart';
 import 'net/name_watch.dart';
 import 'net/net.dart';
-import 'scheduled.dart';
+import 'chat/scheduled.dart';
 import 'ui/rail_sync.dart';
 import 'voice/channels.dart';
 
@@ -63,9 +63,9 @@ Future<void> startOwnFriends(AppState app) {
   Account.instance.start(AppMeStore(app));
   // A start over with new keys made here and not finished (lib/account/recovery.dart): gone on with.
   unawaited(Recovery.instance.start());
-  // Messages scheduled from Send (lib/scheduled.dart): sent as their times come, and any that came while closed.
+  // Messages scheduled from Send (lib/chat/scheduled.dart): sent as their times come, and any that came while closed.
   Scheduled.instance.start(app);
-  // Conversations snoozed from Messages (lib/snooze.dart): back at the top as their times come, with a notification.
+  // Conversations snoozed from Messages (lib/chat/snooze.dart): back at the top as their times come, with a notification.
   startSnoozed(app);
   return Future.wait<void>([rooms, _hearBuddies()]);
 }
@@ -157,9 +157,9 @@ Future<void> startPeople(AppState app) {
   Account.instance.start(AppMeStore(app));
   // A start over with new keys made here and not finished (lib/account/recovery.dart): gone on with.
   unawaited(Recovery.instance.start());
-  // Messages scheduled from Send (lib/scheduled.dart): sent as their times come, and any that came while closed.
+  // Messages scheduled from Send (lib/chat/scheduled.dart): sent as their times come, and any that came while closed.
   Scheduled.instance.start(app);
-  // Conversations snoozed from Messages (lib/snooze.dart): back at the top as their times come, with a notification.
+  // Conversations snoozed from Messages (lib/chat/snooze.dart): back at the top as their times come, with a notification.
   startSnoozed(app);
   // Friends by username (lib/friends/buddies.dart): heard over the hub, so it is dialled while any are kept, and from
   // the moment there is a username of your own, so a first friend request reaches you.
@@ -260,7 +260,7 @@ void _checkRelay(AppState app) {
   follow();
 }
 
-/// Snoozes (lib/snooze.dart), each said when it ends: a notification on the phone that opens the app; on a computer,
+/// Snoozes (lib/chat/snooze.dart), each said when it ends: a notification on the phone that opens the app; on a computer,
 /// which has none of its own, in the app while it is open (GMFB-36).
 void startSnoozed(AppState app) {
   // Sms.notifyInbox puts one up on an Android phone's own app, and nowhere else.

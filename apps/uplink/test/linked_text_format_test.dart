@@ -2,7 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/mentions.dart';
+import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:ghost_messaging/ui/markdown_field.dart';
 import 'package:ghost_messaging/ui/chat_rows.dart' show ChatListView, ChatSelection;
 import 'package:ghost_messaging/ui/thread.dart' show LinkedText;

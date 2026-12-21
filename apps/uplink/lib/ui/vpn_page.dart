@@ -1,5 +1,4 @@
-/// Settings › VPN (Matt, 2026-12-08: a VPN in the app, its exits the official relays; the person picks the relay; "in
-/// app show a meter with the usage"), beside Security and drawn like it: a hero with the switch and how it stands, the
+/// Settings › VPN, beside Security and drawn like it: a hero with the switch and how it stands, the
 /// relays to leave through with their pings, this month's data on a ring ([UsageMeter]), the wallet that signs each
 /// connection (why the VPN needs one, that it is testnet money alone, and its QR code), and a footnote on what the exit
 /// sees. What it does is lib/vpn/vpn.dart.

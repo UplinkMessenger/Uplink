@@ -6,7 +6,7 @@ library;
 
 import 'dart:async';
 
-import '../../snooze.dart' show Snoozed;
+import '../../chat/snooze.dart' show Snoozed;
 import '../thread_aside.dart' show threadMenu;
 import 'circle_settings.dart' show SpaceSettingsPage, openCircleSettingsFull;
 import 'package:flutter/widgets.dart';

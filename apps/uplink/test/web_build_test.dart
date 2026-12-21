@@ -166,8 +166,7 @@ void main() {
     // Its files only: nothing passed on to the relay, nothing of the site's.
     expect(block, isNot(contains('reverse_proxy')));
     expect(block, contains(r'root * ${APP_DIR}'));
-    // satellite.im serves it under /app/ too (Matt, 2026-11-23: "Deploy the website version as a open in browser option on
-    // the website", satellite.im/app chosen over waiting for app.satellite.im): from the same folder, with the same headers as
+    // satellite.im serves it under /app/ too: from the same folder, with the same headers as
     // app.satellite.im's block, and never passed to the relay.
     final site = RegExp(r'const BLOCK = `\n\$\{DOMAIN\} \{\n([\s\S]*?)\n\}\n').firstMatch(script)!.group(1)!;
     final under = RegExp(r'\thandle_path /app/\* \{\n([\s\S]*?)\n\t\}\n').firstMatch(site)?.group(1);

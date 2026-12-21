@@ -1,15 +1,4 @@
-# The relay, built for anyone to run (GMFB-25, "Self-hosting the relay, documented": "A published container image or
-# release binary"; docs/SELF_HOSTING.md).
-#
-# Where this runs. This file is messaging/.github/workflows/relay.yml in the repository the app is developed in, where
-# it does nothing: a repository runs only the workflows at its own root. Each release publishes messaging/ as the whole
-# of github.com/Satellite-im/Uplink, the app's own repository since 2026-11-27 (Matt, asked "Move the Windows, Linux and
-# relay builds onto Satellite-im/Uplink?": "Yes, move them"), and of github.com/InfamousVague/ghost-messaging, its public
-# copy before that (tool/publish-source.mjs). In each it is .github/workflows/relay.yml and runs: whenever a release
-# changed anything of the relay, and by hand (Actions > Relay > Run workflow). Each publishes under its own name; the
-# docs name the earlier one's until the new one's container has been made public (the last paragraph here).
-#
-# What it makes, for the version in pubspec.yaml (the app's, which a relay built from the same source goes with):
+# Package the tested relay binaries for Linux and publish the multi-architecture container image.
 #
 #   ghost-relay-<version>-linux-x64.tar.gz      the program itself (dart compile exe), services/relay/deploy's sample files
 #   ghost-relay-<version>-linux-arm64.tar.gz    (compose.yaml, a Caddyfile, a systemd unit, relay.env.example), the

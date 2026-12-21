@@ -10,7 +10,7 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../backgrounds.dart' show strongFill;
+import '../appearance/backgrounds.dart' show strongFill;
 import '../files/file_platform.dart';
 import '../files/received_file.dart' show markFromInternet;
 import '../files/file_stream.dart' show StreamedMedia;
@@ -63,8 +63,7 @@ class VideoScreen extends StatefulWidget implements UsagePage {
   final StreamedMedia? stream;
 
   /// How long the player has to become ready (and a stream to give its address) before it is taken as one that can't
-  /// be played here: never a spinner for ever (Matt, 2026-11-18, of MKV files: "right now they load forever in the
-  /// app").
+  /// be played here: never a spinner for ever.
   static Duration openPatience = const Duration(seconds: 20);
 
   /// Who sent it, or the file's name: said at the top.
@@ -867,7 +866,7 @@ class _Track extends StatefulWidget {
   final _DockLook look;
   final double part;
 
-  /// Parts drawn a shade stronger than the line: what is ready to play (Matt, 2026-11-18, streaming and buffering).
+  /// Parts drawn a shade stronger than the line: what is ready to play.
   final List<(double, double)> held;
   final String label;
   final ValueChanged<double> onHold;

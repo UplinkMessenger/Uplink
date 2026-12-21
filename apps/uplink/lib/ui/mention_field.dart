@@ -3,14 +3,14 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../kit/settings_type.dart';
-import '../mentions.dart';
+import '../chat/mentions.dart';
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'markdown_field.dart';
 import 'ripple_avatar.dart';
 
 /// Writing mentions in a space's chat: the composer's words with the mentions in them ([MentionController]), and the
 /// list of people that opens over the composer while an "@…" is being written ([MentionSuggestions]).
-/// lib/mentions.dart has the rules.
+/// lib/chat/mentions.dart has the rules.
 
 /// A mention as it is drawn among words: in the accent, a little bolder, on a wash of it.
 TextStyle mentionStyle(Tokens t, {Color? on}) {

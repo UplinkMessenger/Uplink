@@ -12,8 +12,7 @@ import 'package:ghost_relay/hub.dart';
 
 import 'support/hub_pair.dart';
 
-/// An account asking on a connection that is lost without a word (Matt, 2026-12-08: a password on a new account was
-/// "Sealing…" a long time and then "The relay server did not answer", while every relay answered): lib/account/
+/// An account asking on a connection that is lost without a word: lib/account/
 /// account.dart's HubAccountRelay asks first whether the connection answers and makes it again where it doesn't, and an
 /// asking whose answer never comes leaves the next one a connection made again.
 

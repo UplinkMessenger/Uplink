@@ -1,5 +1,5 @@
 /// Settings › Appearance › Custom CSS (GMFB-41): a box to write CSS of one's own in, laid over the look in
-/// use. What it can change and what keeps it from breaking the app are in lib/custom_css.dart.
+/// use. What it can change and what keeps it from breaking the app are in lib/appearance/custom_css.dart.
 library;
 
 import 'package:flutter/services.dart';
@@ -8,7 +8,7 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../custom_css.dart';
+import '../appearance/custom_css.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import 'common.dart';

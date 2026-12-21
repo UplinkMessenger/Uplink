@@ -1,8 +1,6 @@
 part of 'name_tags.dart';
 
-/// Signature nameplates (Matt, 2026-12-02, after a set of plates drawn as things: "These all look incredibly childish
-/// and miss the point, please go back to the original inspiration images"; those were a game's competitive
-/// signatures). The plate's left end is a sculpted piece of its own, polished metal and glass with a mark set in it
+/// Signature nameplates. The plate's left end is a sculpted piece of its own, polished metal and glass with a mark set in it
 /// (rank bars, a chevron, a V), and the plate runs out of it framed, glossed and leaning; the higher ones have speed
 /// lines, pixels breaking off or lightning round them. Every piece is drawn from code, so it is sharp at any size and
 /// the plate fits any name.

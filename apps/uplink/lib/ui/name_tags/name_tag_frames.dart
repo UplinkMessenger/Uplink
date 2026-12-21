@@ -269,9 +269,7 @@ extension _LaterFrames on _Sig {
     catchLight(outline, b, share: 0.12);
   }
 
-  /// The Uplink frame, Uplink Signal's round any piece (Matt, 2026-12-02: no signal meter; "the top and bottom frame
-  /// parts should stay silver I just wanted you to change the purple and blue highlights to be more nebula colored",
-  /// then "make the purple and pinks darker make them semi opaque as well so they fade out at parts"): no edge, a line
+  /// The Uplink frame, Uplink Signal's round any piece: no edge, a line
   /// along the plate's top and a bar under its end in a nebula's deep violet and magenta, see-through, fading out and
   /// back along their length; its two silver rails are [_Sig.rails], drawn over it.
   void _uplink(Path outline) {

@@ -19,7 +19,7 @@ import '../plugins/codes.dart';
 import '../plugins/pack/format.dart' show packMayHoldCode;
 import '../plugins/workspace_access.dart';
 import '../sms.dart';
-import '../snooze.dart';
+import '../chat/snooze.dart';
 import '../standalone/chat_notice.dart';
 import '../standalone/chats.dart';
 import '../summaries.dart';

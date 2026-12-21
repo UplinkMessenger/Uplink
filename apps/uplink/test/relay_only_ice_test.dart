@@ -1,8 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/voice/rtc.dart';
 
-/// A connection through the relay alone asks no STUN server (Matt, 2026-12-04, on what the privacy page says about
-/// calls: Google's STUN servers see every caller's address). lib/voice/rtc.dart RtcMedia.relayedOnlyBy, used by
+/// A connection through the relay alone asks no STUN server. lib/voice/rtc.dart RtcMedia.relayedOnlyBy, used by
 /// RtcMedia.make for every connection a call, a shared screen's sound or the music makes. And one that may go direct
 /// asks the relay's own STUN server, never Google's (RtcMedia.stunBeside; Matt, later that day: "Close the three
 /// leaks").

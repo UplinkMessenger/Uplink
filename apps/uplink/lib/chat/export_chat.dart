@@ -18,9 +18,9 @@ import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 
-import 'platform_info.dart';
+import '../platform_info.dart';
 
-import 'voice/hangout.dart';
+import '../voice/hangout.dart';
 
 /// One message as an export writes it, whatever kind of conversation it came from.
 typedef ExportLine = ({DateTime at, String who, String text, List<String> files, String? replyTo, bool edited});

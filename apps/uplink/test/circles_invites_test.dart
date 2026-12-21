@@ -18,8 +18,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'support/list_harness.dart';
 
 /// A circle offered to this device: a friend's invite, or a circle's link opened from outside the app. It waits with
-/// Join and Not now rather than being joined at once (Matt, 2026-11-17: "Finish the missing pieces that went
-/// unfinished", of Circles: Circles.instance.invite was set, never shown, and the circle joined unasked).
+/// Join and Not now rather than being joined at once.
 Future<({Circle circle, NetKeys keys})> _circle({String name = 'Night Owls', String? seed}) async {
   final keys = NetKeys.generate();
   final owner = NetCrypto.hex(keys.public);

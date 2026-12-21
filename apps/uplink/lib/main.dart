@@ -23,20 +23,20 @@ import 'voice/voice.dart' show SpaceKind;
 import 'friends/buddies.dart';
 import 'friends/handover.dart';
 import 'me/me.dart';
-import 'accent.dart';
+import 'appearance/accent.dart';
 import 'app_lock/app_lock.dart';
 import 'summaries.dart';
 import 'app_seen.dart';
 import 'app_state.dart';
 import 'inbox/curl_sync.dart';
 import 'kept_lists.dart';
-import 'looks.dart';
+import 'appearance/looks.dart';
 import 'packs/resource_pack.dart';
 import 'ui/claude_settings.dart';
 import 'ui/launch_gate.dart';
 import 'ui/app_scale.dart';
 import 'ui/text_scale.dart';
-import 'backgrounds.dart';
+import 'appearance/backgrounds.dart';
 import 'bubble.dart';
 import 'desktop/links.dart' show DeskLinks;
 import 'friends/pending_add_link.dart';
@@ -62,7 +62,7 @@ import 'voice/channels.dart';
 import 'voice/recorder.dart' show CallRecorder;
 import 'voice/mention_alerts.dart';
 import 'voice/space_groups.dart';
-import 'snooze.dart';
+import 'chat/snooze.dart';
 import 'sounds.dart';
 import 'keys.dart';
 import 'gm/rcs_share.dart';
@@ -360,7 +360,7 @@ class GhostMessagingApp extends StatelessWidget {
   /// gives its one conversation (lib/bubble.dart), in the same look and choices.
   final Widget? home;
 
-  /// The stylesheets with the bubble colour chosen everywhere as the accent (lib/accent.dart); [sheet] alone where
+  /// The stylesheets with the bubble colour chosen everywhere as the accent (lib/appearance/accent.dart); [sheet] alone where
   /// not given.
   final AccentSheets? accents;
 
@@ -647,7 +647,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       final c = Circles.instance.bySeed(req.inbox!.substring('circle:'.length));
       if (c != null) shell.openCircle(c);
     } else if (req.inbox != null && req.inbox!.startsWith('snooze:')) {
-      // A snooze's notification (lib/snooze.dart, GMFB-36): its conversation, or its space's chat, and a message's
+      // A snooze's notification (lib/chat/snooze.dart, GMFB-36): its conversation, or its space's chat, and a message's
       // shown in it as it opens.
       final key = req.inbox!.substring('snooze:'.length);
       final chat = Snoozed.chatOf(key);
@@ -795,7 +795,7 @@ class InkOverrides extends StatelessWidget {
 
   static Color _paper(Tokens t) => t.color('app-paper');
 
-  /// The words on a toggle's chosen tab (`--app-on-segment`, ink.css): on the accent it wears (lib/accent.dart), or
+  /// The words on a toggle's chosen tab (`--app-on-segment`, ink.css): on the accent it wears (lib/appearance/accent.dart), or
   /// the ink where the tab is a tone, as under Uplink's own look.
   static Color _onAccent(Tokens t) => t.color('app-on-segment');
   static List<BoxShadow> _none(Tokens t) => const [];

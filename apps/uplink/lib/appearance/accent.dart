@@ -2,13 +2,13 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import 'app_state.dart';
+import '../app_state.dart';
 import 'backgrounds.dart';
 import 'custom_css.dart';
 import 'custom_theme.dart';
-import 'kit/settings_css.dart';
+import '../kit/settings_css.dart';
 import 'looks.dart';
-import 'packs/resource_pack.dart';
+import '../packs/resource_pack.dart';
 
 /// The app's accent: the colour of your bubbles everywhere, worn by what is pressed and chosen across the app too.
 /// Send, a chosen tab of a toggle, a switch that is on, the ring of the page shown in the
@@ -23,7 +23,7 @@ import 'packs/resource_pack.dart';
 /// accent stays the page's ink on that theme: a white Send on white paper is no button.
 class AccentSheets {
   AccentSheets(this._sources) : base = TokenSheet.parseAll(_sources) {
-    // The properties there are to set, for Settings › Appearance › Custom CSS's list (lib/custom_css.dart).
+    // The properties there are to set, for Settings › Appearance › Custom CSS's list (lib/appearance/custom_css.dart).
     CustomCss.known = ({for (final rule in base.rules) ...rule.declarations.keys}.toList()..sort());
   }
 
@@ -48,7 +48,7 @@ class AccentSheets {
   String? _css;
   TokenSheet? _sheet;
 
-  /// The pages of each look (lib/looks.dart), light and dark, that a bubble's accent must be seen on: worked out
+  /// The pages of each look (lib/appearance/looks.dart), light and dark, that a bubble's accent must be seen on: worked out
   /// once a look, from [base].
   final Map<Look, ({Color light, Color dark})> _pages = {};
 
@@ -65,7 +65,7 @@ class AccentSheets {
   /// The sheet for the bubble colour chosen everywhere in [app].
   TokenSheet of(AppState app) {
     final under = _under(app);
-    // CSS of the person's own over all of it (GMFB-41, lib/custom_css.dart): only what can be read, tried against
+    // CSS of the person's own over all of it (GMFB-41, lib/appearance/custom_css.dart): only what can be read, tried against
     // the sheet under it on the light and dark page of the look in use, and made again only when it, the look or
     // what is under it changes.
     final own = CustomCss.used(app);
@@ -95,7 +95,7 @@ class AccentSheets {
   /// The sheet under any CSS of the person's own: the stylesheets with the look of their own and the bubble colour.
   TokenSheet _under(AppState app) {
     final pages = pagesOf(app.look);
-    // A look of the person's own (lib/custom_theme.dart): its rules laid over the stylesheets as a bubble colour's are,
+    // A look of the person's own (lib/appearance/custom_theme.dart): its rules laid over the stylesheets as a bubble colour's are,
     // under that colour's, which outranks them.
     final custom = CustomTheme.used(app)?.css;
     final accent = accentCss(app.bubble, lightPage: pages.light, darkPage: pages.dark);

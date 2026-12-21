@@ -10,7 +10,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/ui/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';

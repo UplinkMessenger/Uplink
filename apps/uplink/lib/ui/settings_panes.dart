@@ -18,9 +18,7 @@ import '../api/remote.dart';
 import '../api/server.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../backgrounds.dart';
-import '../custom_css.dart';
-import '../custom_theme.dart';
+import '../appearance/appearance.dart';
 import '../desktop/platform.dart' show computerWord;
 import '../effects.dart';
 import '../emoji/emoji.dart';
@@ -29,7 +27,6 @@ import '../inbox/inbox.dart';
 import '../keep_running.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
-import '../looks.dart';
 import '../me/me.dart' show Me;
 import '../net/net.dart' show Net;
 import '../net/tunnel/tunnel.dart' show Tunnel, TunnelWay;
@@ -771,7 +768,7 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
   final background = ChatBackground.everyChat(app);
   final palette = PhonePalette.current != null;
   final look = app.look;
-  // A look of one's own in use (GMFB-41, lib/custom_theme.dart): it has one brightness, as some of the app's do.
+  // A look of one's own in use (GMFB-41, lib/appearance/custom_theme.dart): it has one brightness, as some of the app's do.
   final own = CustomTheme.used(app);
   return [
     ThemePicker(app: app),

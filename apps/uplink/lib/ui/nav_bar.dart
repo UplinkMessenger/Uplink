@@ -307,7 +307,7 @@ class _RingState extends State<_Ring> {
     final scale = ring / t.len('app-ring');
     final size = (shown ? 18.0 : t.lenOf('1.15rem')) * scale;
     final stroke = shown ? 2.2 : 2.0;
-    // The page shown wears the app's accent (lib/accent.dart); on a circle's dock, the circle's hue, its mark in the
+    // The page shown wears the app's accent (lib/appearance/accent.dart); on a circle's dock, the circle's hue, its mark in the
     // page's ground as a circle's face filled with its hue has it.
     final tinted = widget.tinted;
     // Graphite rail marks use only the fill to show hover and selection.

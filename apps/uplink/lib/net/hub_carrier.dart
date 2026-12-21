@@ -1030,9 +1030,8 @@ class HubCarrier implements Carrier, QuietSender {
   /// Joins a room, giving who is in it. It is joined again by itself after the route is lost and comes back.
   ///
   /// Asked before the relay server is connected (a circle's spaces are held as the app starts), the room is joined as
-  /// soon as it is, as every room this install is in is on reconnecting, and this answers then (Matt, 2026-11-18: a
-  /// circle's members' messages seen on no device: each room asked for too early was never joined, so nothing came
-  /// from it and what was written in it went nowhere). Unanswered once connected, it stays asked for, and is asked again
+  /// soon as it is, as every room this install is in is on reconnecting, and this answers then. Unanswered once
+  /// connected, it stays asked for, and is asked again
   /// on the next connection.
   ///
   /// [ro]: a circle's read-only space's room, bound to its owner's key (relay/lib/hub.dart; lib/circles/welcome.dart),

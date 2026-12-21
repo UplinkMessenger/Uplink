@@ -5,8 +5,8 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/export_chat.dart';
-import 'package:ghost_messaging/snooze.dart';
+import 'package:ghost_messaging/chat/export_chat.dart';
+import 'package:ghost_messaging/chat/snooze.dart';
 
 /// Snoozing a conversation and exporting one (GMFB-36, from the Uplink gap review: snoozed messages were in Uplink's
 /// backlog, #53, and exporting conversations in Warp's, #373).

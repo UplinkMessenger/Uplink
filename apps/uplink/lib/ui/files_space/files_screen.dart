@@ -21,7 +21,7 @@ import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../backgrounds.dart' show strongFill;
+import '../../appearance/backgrounds.dart' show strongFill;
 import '../../files/browser_files.dart';
 import '../../files/drive.dart';
 import '../../files/file_platform.dart';

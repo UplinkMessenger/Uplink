@@ -60,9 +60,8 @@ class TunnelHttpOverrides extends HttpOverrides {
 /// HttpClient as dart:io makes it, with nothing in between: what reaches the hop itself.
 class _Plain extends HttpOverrides {}
 
-/// An HttpClient that goes straight out, never through the tunnel: for the app's own updates alone (Matt, 2026-12-06,
-/// shown a Mac bringing 0.13.21 down through Tor at 500 KB/s, eight minutes where the box gives it in ten seconds:
-/// "Updates go direct"). What it shows the box is that this address fetched an update; nothing it brings is believed
+/// An HttpClient that goes straight out, never through the tunnel: for the app's own updates alone. What it shows
+/// the box is that this address fetched an update; nothing it brings is believed
 /// on the box's word, the files being held to the signed description (lib/desktop/updates.dart).
 HttpClient directClient() => HttpOverrides.runWithHttpOverrides(() => HttpClient(), _Plain());
 

@@ -146,8 +146,7 @@ class CurlSync {
       };
   static void _setGone(AppState app, Map<String, int> gone) => app.set(_goneKey, [for (final e in gone.entries) '${e.key}:${e.value}'].join(','));
 
-  /// Signed out of [serviceId] on this device: its sign-in is removed from what the account keeps (Matt, 2026-12-11,
-  /// from the audit of the bridges: a working sign-in stayed there for good). The account's other devices stay signed
+  /// Signed out of [serviceId] on this device: its sign-in is removed from what the account keeps. The account's other devices stay signed
   /// in, and do not put it back; a sign-in made after this one is kept as any. Where the relay is away it is done at a
   /// later [pull].
   Future<void> unshare(String serviceId) async {

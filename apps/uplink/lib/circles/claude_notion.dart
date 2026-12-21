@@ -1,5 +1,4 @@
-/// Claude's Notion tools in a circle (Matt, 2026-12-01, of Claude in circles: "and be able to connect to our notion
-/// board with the feedback requests").
+/// Claude's Notion tools in a circle.
 ///
 /// Where the circle has Notion on with a token (lib/plugins/notion.dart), the answering device gives Claude tools that
 /// read Notion with that token: search what the integration was shared, read a page, and, where the circle's admins

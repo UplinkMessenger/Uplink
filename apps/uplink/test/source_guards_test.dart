@@ -15,6 +15,25 @@ import 'package:ghost_messaging/standalone/overlay.dart' show UsernameOverlay;
 /// those are the web build's own (test/web_build_test.dart, run by tool/build/build-web.mjs), so a phone's or a computer's
 /// release never waits on them.
 void main() {
+  test('chat and appearance stay independent of screens and their own barrels', () {
+    final directive = RegExp(r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''', multiLine: true);
+    for (final feature in ['chat', 'appearance']) {
+      final barrel = 'lib/$feature/$feature.dart';
+      final exports = directive.allMatches(File(barrel).readAsStringSync());
+      expect(exports, isNotEmpty);
+      for (final source in Directory('lib/$feature').listSync(recursive: true).whereType<File>()) {
+        final path = source.path.replaceAll('\\', '/');
+        if (!path.endsWith('.dart')) continue;
+        for (final match in directive.allMatches(source.readAsStringSync())) {
+          final target = _resolve(path, match.group(1)!);
+          expect(target, isNot(startsWith('lib/ui/')), reason: path);
+          expect(target, isNot(barrel), reason: path);
+          if (path == barrel) expect(target, startsWith('lib/$feature/'), reason: barrel);
+        }
+      }
+    }
+  });
+
   // A file that can't be compiled for a browser, or would be wrong in one, has a half for each (lib/platform_info.dart,
   // lib/aside.dart, lib/net/fast_gcm.dart, …), chosen by a file that exports one or the other, or imports one or the
   // other under a name (lib/net/hub_link.dart, lib/web/browser.dart). Naming a half from anywhere else takes the

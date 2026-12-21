@@ -5,14 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/scheduled.dart';
+import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/ui/composer_box.dart';
 import 'package:ghost_messaging/ui/schedule_ui.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/space_call_harness.dart';
 
-/// Messages scheduled from Send (lib/scheduled.dart, lib/ui/schedule_ui.dart).
+/// Messages scheduled from Send (lib/chat/scheduled.dart, lib/ui/schedule_ui.dart).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   var clock = DateTime(2026, 11, 20, 14, 0);

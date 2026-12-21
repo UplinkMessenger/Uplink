@@ -13,7 +13,7 @@ import '../inbox/merged_chats.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../sms.dart';
-import '../snooze.dart';
+import '../chat/snooze.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;
 import '../voice/recorder.dart' show CallRecorder, Recording;

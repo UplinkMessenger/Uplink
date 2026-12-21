@@ -3,14 +3,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
-import 'package:ghost_messaging/dm_reply.dart';
+import 'package:ghost_messaging/chat/dm_reply.dart';
 import 'package:ghost_messaging/ui/flat_line.dart' show FlatQuote, FlatLine;
 import 'package:ghost_messaging/ui/thread.dart';
 
 import 'support/list_harness.dart';
 
 // GMFB-93, @tintin, Windows 0.13.7: "When you right click the message you can't reply to users message in DM like you
-// can in servers/circles". A reply is written into the words, as people quote in a text (lib/dm_reply.dart).
+// can in servers/circles". A reply is written into the words, as people quote in a text (lib/chat/dm_reply.dart).
 
 List<String> _phone(List<Map<String, Object?>> messages) {
   final sent = <String>[];

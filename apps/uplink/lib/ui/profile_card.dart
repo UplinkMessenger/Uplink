@@ -22,7 +22,7 @@ import '../me/cosmetics.dart';
 import '../me/identity.dart';
 import '../me/me.dart';
 import '../me/own_links.dart';
-import '../mentions.dart';
+import '../chat/mentions.dart';
 import '../me/pictures.dart';
 import '../net/name_watch.dart';
 import '../net/net.dart';

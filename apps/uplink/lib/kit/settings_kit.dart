@@ -163,8 +163,7 @@ class SettingsPaneScope extends InheritedWidget {
 
 /// Whether the setting a search's hit or a link is looking for on this page is one of [names], folded as the finder
 /// folds them: for a part that keeps rows behind Simple's More (GHST-103), which opens it in place for one of them so
-/// the row is there to be found and lit (Matt, 2026-10-29: "Add the ability to search settings and plugins from the
-/// command search", whose results reach the rows Simple keeps behind More). False where nothing is looked for, and
+/// the row is there to be found and lit. False where nothing is looked for, and
 /// outside Settings.
 bool settingsSought(BuildContext context, Iterable<String> names) {
   final seeking = SettingsPaneScope.maybeOf(context)?.seeking;
