@@ -55,6 +55,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { telegramDefines } from './telegram-defines.mjs';
+import { verifyReleaseSource } from './lib/release_source.mjs';
 import { requireNotes } from './lib/notes.mjs';
 import { requireGuards } from './lib/guards.mjs';
 import { macFetches, readPins, sourceVersion, staleFor } from './lib/helper_pins.mjs';
@@ -133,6 +134,7 @@ async function liveRelease() {
 
 const live = await liveRelease();
 const versionName = flag('version') ?? pubspecVersion();
+if (!args.includes('--no-source') && args.includes('--publish')) verifyReleaseSource(ROOT);
 requireNotes(ROOT, versionName, args, fail);
 // The build number is the minutes since the start of 2026 (UTC) unless --build gives one: it only ever goes up,
 // and is always above the live release's.
@@ -590,18 +592,11 @@ if (dmg) {
     : `! ${HOST_URL}/${DMG} isn't served yet (${d?.status ?? 'no answer'}): it is in ${RELEASE}; satellite.im's Caddy block must name it (node tool/deploy-site.mjs --caddy).`);
 }
 
-// The source, published as this release has it (tool/publish-source.mjs; Matt, 2026-11-15: "update the notes on claude
-// so that each release runs this automatically"). The release is live either way: a failure here is said, not fatal.
-if (!process.argv.includes('--no-source')) {
-  say('> Publishing the source (github.com/InfamousVague/ghost-messaging and github.com/Satellite-im/Uplink)');
-  const published = spawnSync('node', [join(ROOT, 'tool/publish-source.mjs')], { stdio: 'inherit' });
-  if (published.status !== 0) say('x The source was not published; run node tool/publish-source.mjs');
-}
 // The release on GitHub (tool/release-github.mjs; Matt, 2026-11-27, asked whether every release should publish one:
-// "Yes, every release"): this version's installers at github.com/Satellite-im/Uplink/releases as far as they are out,
+// "Yes, every release"): this version's installers at github.com/UplinkMessenger/Uplink/releases as far as they are out,
 // a draft until every platform is. After the source, whose commit the release's tag stands on. Said, not fatal.
 if (!process.argv.includes('--no-github')) {
-  say('> The release on GitHub (github.com/Satellite-im/Uplink/releases)');
+  say('> The release on GitHub (github.com/UplinkMessenger/Uplink/releases)');
   const onGithub = spawnSync('node', [join(ROOT, 'tool/release-github.mjs')], { stdio: 'inherit' });
   if (onGithub.status !== 0) say('x The release on GitHub was not made or filled; run node tool/release-github.mjs');
 }

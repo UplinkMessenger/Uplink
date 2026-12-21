@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Uplink's release on GitHub: each version's installers at github.com/Satellite-im/Uplink/releases (Matt, 2026-11-27:
+ * Uplink's release on GitHub: each version's installers at github.com/UplinkMessenger/Uplink/releases (Matt, 2026-11-27:
  * "also tag a release on github with the latest assets since the other release is several years old"; asked whether
  * every release should publish one, "Yes, every release").
  *
@@ -27,9 +27,7 @@
  * own people alone. A release of fewer platforms stays a draft unless --publish is given. Run again, it adds what is
  * missing and nothing else; a release already published keeps its words as they are.
  *
- * The tag is `v` and the version, on that repository's main, which tool/publish-source.mjs has just brought up to this
- * release's source. The app that was in that repository before tagged its releases with bare numbers (1.0.5): the `v`
- * keeps the two apart.
+ * The tag identifies the verified public commit used for the builds.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -37,10 +35,11 @@ import { copyFileSync, createReadStream, existsSync, mkdtempSync, readdirSync, r
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { UPLINK as REPO, verifyReleaseSource } from './lib/release_source.mjs';
 import { notesFor } from './lib/notes.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = 'Satellite-im/Uplink';
+
 // Where the feeds and the files are: the address installed copies update from.
 const SITE = 'https://satellite.im';
 // The address the release's words send a reader to.
@@ -61,7 +60,7 @@ const fail = (why) => {
 
 const version = flag('version') ?? (readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8').match(/^version:\s*([0-9.]+)\+\d+/m) ?? fail('No version in pubspec.yaml.'))[1];
 if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`"${version}" is not a version.`);
-const target = flag('target');
+const target = flag('target') ?? (has('dry-run') ? undefined : verifyReleaseSource(ROOT));
 if (has('target') && !/^[0-9a-f]{40}$/.test(target)) fail('--target must be a full public commit SHA.');
 const record = flag('record') ? JSON.parse(readFileSync(flag('record'), 'utf8')) : null;
 if (record && (record.version !== version || !target || record.public !== target)) fail('Release record and tag target differ.');
