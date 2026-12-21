@@ -184,14 +184,18 @@ void main() {
       RtcMedia.sound = audio;
       CallSeen.now = hidden;
       const rtc = MethodChannel('FlutterWebRTC.Method');
+      const events = EventChannel('FlutterWebRTC.Event');
       final messenger = t.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(rtc, (call) async => null);
+      // Desktop discovery subscribes to events even when no screen is shared.
+      messenger.setMockStreamHandler(events, MockStreamHandler.inline(onListen: (_, _) {}));
+      messenger.setMockMethodCallHandler(rtc, (call) async => call.method == 'getDesktopSources' ? {'sources': []} : null);
       addTearDown(() {
         RtcMedia.sound = oldAudio;
         CallSeen.now = oldSeen;
         hidden.dispose();
         voice.testRoute = oldRoute;
         messenger.setMockMethodCallHandler(rtc, null);
+        messenger.setMockStreamHandler(events, null);
       });
       final channel = circle.channels.single;
       final store = MemoryHangoutStore();

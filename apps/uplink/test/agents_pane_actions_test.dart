@@ -200,7 +200,12 @@ void main() {
     expect(find.byType(NewAgentScreen), findsOneWidget);
     await tester.enterText(find.byType(EditableText), '   ');
     await _tap(tester, _row('new-agent-submit'));
-    expect(find.text('Enter a name for this agent.'), findsOneWidget);
+    final validation = find.text('Enter a name for this agent.');
+    expect(validation, findsOneWidget);
+    // Dismiss the validation toast before opening the bottom-sheet choices.
+    await tester.tap(validation);
+    await settle(tester);
+    expect(validation, findsNothing);
     expect(manager.all, isEmpty);
     expect(offline.attempts, isEmpty);
     await tester.enterText(find.byType(EditableText), '  Release Helper  ');
