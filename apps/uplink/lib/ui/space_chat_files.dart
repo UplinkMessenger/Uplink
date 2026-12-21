@@ -6,7 +6,7 @@
 /// - **Coming in.** A picture shows its small picture at once (it came in the message) and, where it is no bigger than
 ///   [autoFetchMost], brings the file itself down as it is drawn and shows that (a GIF moving); a tap opens it whole.
 ///   A video shows its frame with Play and opens in the app's player, played as it comes down; a voice message or any
-///   other file is a chip with its mark, name and size that opens it as a Files space's file opens (Save, Share).
+///   other file has a chip with its name and size. Text files also show a short preview.
 /// - **Going out.** [SpaceOutgoing]: the message as it will be, its pictures from the disk, with how far it has got,
 ///   or why it stopped and a try again.
 library;
@@ -33,6 +33,7 @@ import '../voice/hangout.dart';
 import '../voice/voice.dart' show VoiceChannel;
 import '../kit/semantic_colors.dart';
 import '../sms.dart' show Sms;
+import 'chat_text_file.dart';
 import 'common.dart';
 import 'boned.dart';
 import 'skeleton.dart' show SkeletonPicture;
@@ -113,7 +114,7 @@ class SpaceChatFiles extends StatelessWidget {
       for (final f in others)
         Padding(
           padding: EdgeInsets.only(top: pictures.isEmpty && videos.isEmpty && f == others.first ? 0 : gap),
-          child: _FileChip(channel: channel, file: f, store: s, voice: message.voice, ground: ground, ink: ink, rim: rim, maxWidth: width),
+          child: _FileChip(channel: channel, file: f, store: s, voice: message.voice, mine: mine, ground: ground, ink: ink, rim: rim, maxWidth: maxWidth),
         ),
     ]);
   }
@@ -321,11 +322,11 @@ class _PictureState extends State<_Picture> {
 
 /// A file that isn't drawn as a picture, or a voice message: its mark, name and size in a chip of the bubble's colours.
 class _FileChip extends StatelessWidget {
-  const _FileChip({required this.channel, required this.file, required this.store, required this.voice, required this.ground, required this.ink, required this.maxWidth, this.rim});
+  const _FileChip({required this.channel, required this.file, required this.store, required this.voice, required this.mine, required this.ground, required this.ink, required this.maxWidth, this.rim});
   final VoiceChannel channel;
   final SpaceFile file;
   final FilesStore store;
-  final bool voice;
+  final bool voice, mine;
   final Color ground, ink;
   final Border? rim;
   final double maxWidth;
@@ -335,15 +336,22 @@ class _FileChip extends StatelessWidget {
     final t = context.tokens;
     final f = file;
     final title = voice ? 'Voice message' : f.name;
+    final text = voice ? null : ChatTextKind.of(f.name, f.mime);
     return MenuTarget(
       open: () => mediaMenu(context, name: f.name, mime: f.mime, local: store.cached(f),
         playable: voice || f.kind == FileKind.audio, resolve: () => store.fetch(channel, f),
         open: () => openSpaceFile(context, channel, f, store: store, chat: true)),
-      child: GlacierPressable(
+      child: text != null ? ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: ChatTextFile(
+          key: ValueKey((store, f.id)), name: f.name, kind: text, mime: f.mime, size: f.size,
+          local: store.cached(f), held: store.browser, received: !mine, resolve: () => store.fetch(channel, f),
+        ),
+      ) : GlacierPressable(
         onPressed: () => openSpaceFile(context, channel, f, store: store, chat: true),
         semanticLabel: '$title, ${fileSize(f.size)}. Open',
         builder: (context, state) => ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
+          constraints: BoxConstraints(maxWidth: math.min(maxWidth, t.lenOf('17rem'))),
           child: Container(
             padding: EdgeInsets.all(t.space(2)),
             decoration: BoxDecoration(color: state.hovered ? Color.lerp(ground, ink, .08) : ground, border: rim, borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),

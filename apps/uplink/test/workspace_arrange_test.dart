@@ -9,11 +9,14 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/workspace_layout.dart';
+import 'package:ghost_messaging/ui/command_palette/command_palette.dart' show CommandPalette;
+import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
 import 'package:ghost_messaging/ui/workspace/arrange_channels.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
+import 'support/list_harness.dart' as ui;
 import 'support/space_call_harness.dart';
 
 /// Channels and their groups moved in an integrated Discord server and Slack workspace
@@ -162,7 +165,7 @@ void main() {
     expect(find.text('daily'), findsOneWidget);
   });
 
-  testWidgets('Slack sidebar opens activity, channel browsing and a new conversation in the current team', (
+  testWidgets('Slack sidebar omits activity and opens channel browsing and a new conversation in the current team', (
     tester,
   ) async {
     final h = await SpaceHarness.load(tester);
@@ -184,8 +187,8 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(find.text('daily'), findsOneWidget);
+    expect(find.byKey(const ValueKey('workspace-activity')), findsNothing);
     for (final (button, page) in [
-      (find.byKey(const ValueKey('workspace-activity')), WorkspaceActivity),
       (find.byKey(const ValueKey('workspace-browse')), WorkspaceChannelsPage),
       (find.bySemanticsLabel('New message'), WorkspaceMembersPage),
     ]) {
@@ -201,6 +204,53 @@ void main() {
     }
   });
 
+  testWidgets('Mark all read in the command palette targets the Slack workspace above Messages', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, wire) = await started(tester, (r) => r['op'] == 'channels' ? [
+      {'id': 'T1-C1', 'name': 'daily', 'member': true, 'unread': 1},
+      {'id': 'T1-C2', 'name': 'notes', 'member': true, 'unread': 1},
+    ] : slack(r), 'slack');
+    addTearDown(n.dispose);
+    final phone = ui.ListPhone([ui.ListPhone.conversation(1, '+15550101', 'Hello', name: 'Jo', unread: true)])..install();
+    await ui.pumpScreen(tester, h.sheet, const AppShell(), AppState(), size: SpaceHarness.computer, platform: 'desktop');
+    final shell = AppShellState.live!;
+    shell.openWorkspace(n, n.workspaces.single, bare: true);
+    await tester.runAsync(settle);
+    await ui.settle(tester);
+    expect(shell.workspaceUnread, 2);
+    shell.quickSwitch();
+    await ui.settle(tester);
+    final palette = CommandPalette.live!;
+    expect(palette.rows.singleWhere((r) => r.id == 'do:mark-read').command.detail, '2 unread');
+    palette.choose('do:mark-read');
+    await ui.settle(tester);
+    expect(shell.workspaceUnread, 0);
+    expect(wire.asked.where((r) => r['op'] == 'read').map((r) => r['to']), unorderedEquals(['T1-C1', 'T1-C2']));
+    expect(phone.asked, isNot(contains('markRead 1')));
+    n.flush();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Slack workspace menu clears a joined channel before it has any cached history', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, wire) = await started(tester, (r) => r['op'] == 'channels' ? [
+      {'id': 'T1-C1', 'name': 'daily', 'member': true, 'unread': 2, 'mentions': 1},
+    ] : slack(r), 'slack');
+    addTearDown(n.dispose);
+    await h.shoot(tester, WorkspaceScreen(network: n, workspace: 'T1'), 'read-team');
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(n.channelOf('T1-C1')?.unread, 2);
+    await tester.tap(find.byKey(const ValueKey('workspace-title')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark all as read'));
+    await tester.pumpAndSettle();
+    expect(wire.asked.singleWhere((r) => r['op'] == 'read')['to'], 'T1-C1');
+    expect(n.channelOf('T1-C1')?.unread, 0);
+    expect(n.channelOf('T1-C1')?.mentions, 0);
+    n.flush();
+  });
+
   testWidgets('a custom section can be created for a channel, renamed, then removed without losing its channel', (
     tester,
   ) async {
@@ -213,6 +263,7 @@ void main() {
       'custom-sections',
       size: SpaceHarness.computer,
     );
+    expect(find.byKey(const ValueKey('workspace-activity')), findsNothing);
     await tester.runAsync(settle);
     await tester.pumpAndSettle();
     Future<void> choose(String text, {bool menu = false}) async {

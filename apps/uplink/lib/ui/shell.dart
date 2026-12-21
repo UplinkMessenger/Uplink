@@ -27,6 +27,7 @@ import '../drop/screen.dart' show receiveDrop;
 import '../files/drive.dart' show Drive;
 import '../friends/buddies.dart';
 import '../friends/pending_add_link.dart';
+import '../inbox/account_helper.dart' show AccountHelper;
 import '../inbox/inbox.dart';
 import '../inbox/workspaces.dart';
 import '../invites/invite_relay.dart' show InviteRelayError;
@@ -574,6 +575,19 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   String? get openWorkspaceKey => _workspaceKey;
   String? get _workspaceKey => _workspaceScope?.key;
   Route<void>? _workspace;
+
+  // The conversation list stays mounted underneath the workspace.
+  (AccountHelper, String)? get _slackWorkspace {
+    final scope = _workspaceScope;
+    final n = scope?.network;
+    return n is AccountHelper && n.id == 'slack' && _workspace?.isCurrent == true ? (n, scope!.id) : null;
+  }
+
+  int? get workspaceUnread => switch (_slackWorkspace) {
+    (final n, final team) => n.unreadInWorkspace(team).length,
+    null => null,
+  };
+
   String? get _circleSeed => _circleScope?.id;
   TldrScope? _circleScope, _workspaceScope;
 
@@ -938,6 +952,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       case KeyCommand.previousChat:
         return stepConversation(-1);
       case KeyCommand.markRead:
+        if (_slackWorkspace case (final n, final team)) {
+          unawaited(n.markWorkspaceRead(team));
+          return true;
+        }
         final list = ConversationsScreen.live;
         if (list == null) return false;
         unawaited(list.markShownRead());

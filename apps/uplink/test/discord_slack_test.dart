@@ -499,6 +499,111 @@ void main() {
     expect(n.canSendFilesInThreads, isTrue);
   });
 
+  for (final service in [slackService, discordService]) {
+    test('${service.id} keeps one visible row when the echo beats the send result', () async {
+      final (n, wire) = await start(service);
+      addTearDown(n.dispose);
+      final chat = service == slackService ? channel : parent;
+      final counts = <int>[];
+      n.addListener(() => counts.add(n.messagesOf(chat).length));
+      wire.answer = (r) {
+        if (r['op'] != 'send') return null;
+        wire.event({...msg(chat, '41', 'Hi Sam!', ts: sentAt, mine: true), 'pinned': true});
+        return {'id': '41', 'ts': sentAt};
+      };
+      final send = n.send(chat, 'Hi Sam');
+      final pending = n.messagesOf(chat).single;
+      expect(pending.state, 'sending');
+      await send;
+      await settle();
+      expect(counts, everyElement(1));
+      final sent = n.messagesOf(chat).single;
+      expect((sent.id, sent.rowId, sent.state, sent.text, sent.pinned), ('41', pending.rowId, 'sent', 'Hi Sam!', true));
+      wire.event(msg(chat, '41', 'Hi Sam!', ts: sentAt, mine: true));
+      await settle();
+      expect(n.messagesOf(chat).single.rowId, pending.rowId);
+    });
+  }
+
+  test('Slack workspace read includes uncached channels, DMs and each thread, only in this team', () async {
+    final (n, wire) = await start(slackService);
+    addTearDown(n.dispose);
+    wire.answer = (r) => r['op'] == 'channels' ? [
+      {'id': 'T2-C9', 'member': true, 'name': 'daily', 'unread': 3, 'mentions': 2, 'last': sentAt},
+      {'id': 'T2-C8', 'member': false, 'name': 'other', 'unread': 2},
+    ] : null;
+    await n.channels('T2', all: true);
+    wire.event({'ev': 'chat', 'id': 'T2-D1', 'team': 'T2', 'kind': 'dm', 'unread': 1});
+    wire.event({'ev': 'chat', 'id': 'T1-D1', 'team': 'T1', 'kind': 'dm', 'unread': 2});
+    wire.event({...msg(channel, root, 'Root', ts: sentAt), 'group': true});
+    wire.event({...msg(channel, child, 'Reply'), 'thread': root});
+    wire.event({...msg(channel, '1700000004.000000', 'Later'), 'thread': root});
+    wire.event({...msg(channel, '1700000006.000000', 'Different'), 'thread': '1700000005.000000'});
+    await settle();
+    expect(n.unreadInWorkspace('T2'), unorderedEquals([channel, 'T2-D1', 'T2-C9']));
+    await n.markWorkspaceRead('T2');
+    expect(n.unreadInWorkspace('T2'), isEmpty);
+    expect(n.chatById('T1-D1')?.unread, 2);
+    final reads = wire.asked.where((r) => r['op'] == 'read');
+    expect(reads.map((r) => (r['to'], r['upto'], r['paged'])),
+        unorderedEquals([(channel, root, true), ('T2-C9', null, null), ('T2-D1', null, null)]));
+    expect(wire.asked.where((r) => r['op'] == 'thread_read').map((r) => r['upto']),
+        unorderedEquals(['1700000004.000000', '1700000006.000000']));
+    wire.event({'ev': 'chat', 'id': 'T2-C9', 'unread': 3, 'mentions': 2, 'last': sentAt});
+    await settle();
+    expect(n.channelOf('T2-C9')?.mentions, 0);
+    expect(n.unreadInWorkspace('T2'), isEmpty);
+    wire.event(msg('T2-C9', child, 'Next', ts: sentAt + 1000));
+    await settle();
+    wire.event({'ev': 'receipt', 'chat': 'T2-C9', 'from': 'U2', 'id': root, 'ts': sentAt, 'kind': 'read'});
+    await settle();
+    expect(n.channelOf('T2-C9')?.unread, 1);
+  });
+
+  test('opening Slack refreshes an old full cache and acknowledges the displayed timeline', () async {
+    final (n, wire) = await start(slackService);
+    addTearDown(n.dispose);
+    for (var i = 0; i < 20; i++) {
+      wire.event(msg(channel, 'm$i', 'Earlier', ts: sentAt - 100 + i));
+    }
+    wire.event({'ev': 'chat', 'id': channel, 'kind': 'channel', 'team': 'T2', 'unread': 1, 'last': sentAt});
+    await settle();
+    wire.answer = (r) => r['op'] == 'history' ? {
+      'messages': [msg(channel, root, 'Latest', ts: sentAt)],
+    } : null;
+    await Future.wait([n.load(channel), n.load(channel)]);
+    expect(wire.ops.where((op) => op == 'history'), hasLength(1));
+    wire.event({...msg(channel, child, 'Visible reply'), 'thread': 'missing'});
+    wire.event({...msg(channel, '1700000003.000000', 'Hidden reply'), 'thread': root});
+    await settle();
+    await n.markSlackTimelineRead(channel);
+    expect(wire.asked.singleWhere((r) => r['op'] == 'read')['upto'], root);
+    expect(wire.asked.singleWhere((r) => r['op'] == 'thread_read')['upto'], child);
+    expect(n.messagesOf(channel).where((m) => m.unreadReply).single.text, 'Hidden reply');
+  });
+
+  testWidgets('an open Slack channel reads a late count and refreshes after a missed message event', (tester) async {
+    final (n, wire) = await start(slackService);
+    Inbox.instance = Inbox.of([n]);
+    wire.event({'ev': 'chat', 'id': channel, 'team': 'T2', 'kind': 'channel', 'group': true, 'title': '#release'});
+    await tester.pump();
+    var latest = msg(channel, root, 'First', ts: sentAt);
+    wire.answer = (r) => r['op'] == 'history' ? {'messages': [latest]} : null;
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), InboxChatScreen(network: n, chatId: channel), app);
+    expect(find.text('First'), findsOneWidget);
+    wire.event({'ev': 'chat', 'id': channel, 'unread': 1, 'last': sentAt});
+    await ui.settle(tester);
+    expect(n.channelOf(channel)?.unread, 0);
+    latest = msg(channel, child, 'Back online', ts: sentAt + 1000);
+    wire.event({'ev': 'chat', 'id': channel, 'unread': 1, 'last': sentAt + 1000});
+    await ui.settle(tester);
+    expect(find.text('Back online'), findsOneWidget);
+    expect(n.channelOf(channel)?.unread, 0);
+    expect(wire.asked.where((r) => r['op'] == 'read').map((r) => r['upto']), [root, child]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    n.dispose();
+  });
+
   test('Same text in two Slack threads, second echo arrives first', () async {
     final (n, wire) = await start(slackService);
     addTearDown(n.dispose);

@@ -18,6 +18,7 @@ import '../files/file_platform.dart';
 import '../files/received_file.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
+import 'chat_text_file.dart';
 import 'common.dart';
 import 'received_file_ui.dart';
 
@@ -26,6 +27,7 @@ import 'received_file_ui.dart';
       'text/x-vcard' || 'text/vcard' || 'text/directory' => (label: 'Contact card', ending: 'vcf'),
       'text/calendar' || 'text/x-vcalendar' => (label: 'Calendar invitation', ending: 'ics'),
       'application/pdf' => (label: 'PDF', ending: 'pdf'),
+      'text/markdown' || 'text/x-markdown' => (label: 'Markdown', ending: 'md'),
       'text/plain' => (label: 'Text file', ending: 'txt'),
       'application/zip' => (label: 'Zip file', ending: 'zip'),
       // A picture this device can't draw, shown as its file (GMFB-60): kept under an ending another app knows it by.
@@ -122,6 +124,17 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final kind = textFileKind(_a.type);
+    final name = textFileName(_a);
+    final text = kIsWeb ? null : ChatTextKind.of(name, _a.type);
+    if (text != null) {
+      return MenuTarget(
+        open: _press,
+        child: ChatTextFile(
+          key: ValueKey('text-file-${_a.id}'), name: name, mime: _a.type, kind: text, onDevice: true,
+          resolve: () => textAttachmentFile(_a, folder: widget.folder, read: widget.read),
+        ),
+      );
+    }
     final named = (_a.name ?? '').trim();
     final ink = widget.ink;
     return GlacierPressable(

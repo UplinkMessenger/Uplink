@@ -430,11 +430,12 @@ class CommandPaletteState extends State<CommandPalette> {
       out.add(row('do:topics', 'Followed topics'.t, Lucide.bookmark, () => openFollowedTopics(shell.context, store: topics),
           keywords: ['TL;DR', for (final t in topics.all) t.name].join(' ')));
     }
-    if (list != null) {
-      // What the Mark all read key runs, with how many it would read: listed, but not run, with nothing unread.
-      final unread = list.unreadShown;
+    final unread = shell.workspaceUnread ?? list?.unreadShown;
+    if (unread != null) {
       out.add(row('do:mark-read', 'Mark all read'.t, Lucide.checkCheck, () => shell.runCommand(KeyCommand.markRead),
           detail: unread > 0 ? '{n} unread'.tf({'n': unread}) : null, keywords: 'Mark all as read'.t, on: KeyCommand.markRead, disabled: unread == 0));
+    }
+    if (list != null) {
       // The plugins' rows under the list's search: the cleaner's Clean up, while there is something to clean.
       for (final a in list.quickActions) {
         out.add(row('do:plugin:${a.label}', a.label.t, a.icon, a.press));

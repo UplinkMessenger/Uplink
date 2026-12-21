@@ -136,7 +136,7 @@ class InboxThreadView extends StatefulWidget {
   State<InboxThreadView> createState() => _InboxThreadViewState();
 }
 
-class _InboxThreadViewState extends State<InboxThreadView> {
+class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingObserver {
   final _scroll = ScrollController();
   int _had = 0;
 
@@ -218,6 +218,7 @@ class _InboxThreadViewState extends State<InboxThreadView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     InboxAlerts.showingThread = _key;
     _had = _replies().length;
     _scroll.addListener(_visible);
@@ -232,7 +233,13 @@ class _InboxThreadViewState extends State<InboxThreadView> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _visible();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (InboxAlerts.showingThread == _key) InboxAlerts.showingThread = null;
     _updates.removeListener(_changed);
     _scroll.dispose();
@@ -290,7 +297,7 @@ class _InboxThreadViewState extends State<InboxThreadView> {
               mouse: false,
               open: () => _menu(m),
               child: InboxLine(
-                key: ValueKey(m.id),
+                key: ValueKey(m.rowId),
                 network: _n,
                 chatId: widget.chatId,
                 message: m,
