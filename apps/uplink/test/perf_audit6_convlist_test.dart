@@ -204,6 +204,10 @@ void main() {
       _perf('convlist2', 'builds of the list for 40 notifications of a network (30 chats) that change nothing it draws', told.screen + chat.screen, 'builds');
       _perf('convlist2', 'rows of other networks\' chats built for those 40 notifications ($shown on the screen)', told.chatRows + chat.chatRows, 'row builds');
       _perf('convlist2', 'conversation rows built for those 40 notifications', told.rows + chat.rows, 'row builds');
+      // It was 40 builds of the list, 400 of the chats' rows and 520 conversation rows.
+      expect(told.screen + chat.screen, 0);
+      expect(told.chatRows + chat.chatRows, 0);
+      expect(told.rows + chat.rows, 0);
       expect(find.text('Person 0'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await close(tester);
@@ -289,6 +293,86 @@ void main() {
         net.tell();
       }), 1);
       expect(find.text('Renamed'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('a network\'s own tab draws what changes in any of its chats, and nothing for the rest', (tester) async {
+      final net = _Net('signal', 'Signal', _chats('signal', 6))..listStore = app;
+      final other = _Net('matrix', 'Matrix', [InboxChat(network: 'matrix', id: 'm', title: 'Elsewhere', date: _ago(1), snippet: 'over here')])..listStore = app;
+      Inbox.instance = Inbox.of([net, other]);
+      await open(tester);
+      ConversationsScreen.wantTab.value = inboxTab(net);
+      await _frame(tester);
+      await settle(tester);
+      expect(find.text('Riley'), findsNothing, reason: 'the tab holds the network\'s chats alone');
+      expect(find.text('Elsewhere'), findsNothing);
+      expect(find.byType(InboxChatRow), findsNWidgets(6));
+      // Archived here, it is still one of the network's own.
+      await net.archive('c1', true);
+      await _frame(tester);
+      expect(find.text('Person 1'), findsOneWidget);
+      final quiet = await _built(tester, () async {
+        for (var i = 0; i < 10; i++) {
+          net.tell();
+          await _frame(tester);
+          net.notifyChat('c0');
+          await _frame(tester);
+          other.tell();
+          await _frame(tester);
+        }
+      });
+      expect(quiet.screen, 0, reason: 'nothing the tab draws changed');
+      // The archived one's words are among the tab's, and in no other list of the network's that Messages draws.
+      net.change('c1', (c) => c.copyWith(snippet: 'said from the archive'));
+      await _frame(tester);
+      expect(find.text('said from the archive'), findsOneWidget);
+      net.change('c2', (c) => c.copyWith(title: 'Renamed here', unread: 2));
+      await _frame(tester);
+      expect(find.text('Renamed here'), findsOneWidget);
+      expect(tester.widget<InboxChatRow>(find.widgetWithText(InboxChatRow, 'Renamed here')).chat.unread, 2);
+      net.held = [...net.held, InboxChat(network: 'signal', id: 'new', title: 'Newcomer', date: _now, snippet: 'hello')];
+      net.tell();
+      await _frame(tester);
+      expect(find.text('Newcomer'), findsOneWidget);
+      // Back in Messages, what the other network said meanwhile is there.
+      other.change('m', (c) => c.copyWith(snippet: 'said meanwhile'));
+      await _frame(tester);
+      // A tab the list has not: it gives way to Messages.
+      ConversationsScreen.wantTab.value = '';
+      await _frame(tester);
+      await settle(tester);
+      expect(find.text('Riley'), findsOneWidget);
+      expect(find.text('said meanwhile'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('the Archived page draws what changes in an archived chat', (tester) async {
+      final net = _Net('signal', 'Signal', _chats('signal', 6))..listStore = app;
+      Inbox.instance = Inbox.of([net]);
+      await net.archive('c1', true);
+      await net.archive('c4', true);
+      await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(archived: true), app, size: const Size(540, 970));
+      await settle(tester);
+      expect(find.byType(InboxChatRow), findsNWidgets(2));
+      final quiet = await _built(tester, () async {
+        for (var i = 0; i < 10; i++) {
+          net.tell();
+          await _frame(tester);
+        }
+        // One that is not archived: nothing of this page's.
+        net.change('c0', (c) => c.copyWith(snippet: 'in Messages'));
+        await _frame(tester);
+      });
+      expect(quiet.screen, lessThanOrEqualTo(1), reason: 'Messages\' chats are part of what the list reads; the tellings that changed nothing drew nothing');
+      net.change('c4', (c) => c.copyWith(snippet: 'from the archive', unread: 1));
+      await _frame(tester);
+      expect(find.text('from the archive'), findsOneWidget);
+      await net.archive('c1', false);
+      await _frame(tester);
+      expect(find.text('Person 1'), findsNothing);
+      expect(find.byType(InboxChatRow), findsOneWidget);
       expect(tester.takeException(), isNull);
       await close(tester);
     });

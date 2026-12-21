@@ -23,7 +23,7 @@ import '../inbox/human_check.dart' show HumanCheck;
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart';
 import '../inbox/scams.dart';
-import '../inbox/workspaces.dart' show workspaceOnly;
+import '../inbox/workspaces.dart' show workspaceOnly, workspacesOf;
 import '../keys.dart';
 import '../kit/fold.dart';
 import '../kit/graphite.dart';
@@ -449,6 +449,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _wanted();
     // Telegram's and Bluesky's chats (lib/inbox): each signed-in network is a tab, and its chats come into it.
     _inbox.addListener(_summed);
+    _heard = Look(Inbox.instance.changes, _inboxNow, _summed);
     WidgetsBinding.instance.addObserver(this);
     _hold.watching = (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed;
     _openWas = _shell?.thread;
@@ -471,7 +472,40 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   // The links between one person's chats too (lib/inbox/chat_links.dart): a chat linked or let go is drawn again.
   // And the Claude chat (lib/claude/claude_network.dart), shown while its plugin is on.
-  final Listenable _inbox = Listenable.merge([Inbox.instance.changes, Inbox.instance.switches, ChatLinks.instance, ClaudeNetwork.changes]);
+  final Listenable _inbox = Listenable.merge([Inbox.instance.switches, ChatLinks.instance, ClaudeNetwork.changes]);
+
+  /// The networks themselves, heard only for what this list draws of them ([_inboxNow]). A network tells of
+  /// everything (someone typing, a receipt, a message deleted in one chat, a save, a helper being fetched), and each
+  /// telling drew the whole list and every row on the screen again (the sixth performance audit, convlist2).
+  late final Look _heard;
+
+  /// Everything the list and its rows read of the networks: whether each has a tab and is signed in, its chats shown
+  /// and archived as their rows are drawn and sorted, what Uplink's own lists and the Human check say of them, and
+  /// for the network whose own tab is shown every chat it has.
+  List<Object?> _inboxNow() {
+    final tab = widget.archived ? null : inboxOfTab(_section);
+    return [
+      for (final n in Inbox.instance.networks) ...[
+        n.soon,
+        n.enabled,
+        n.state,
+        n.step,
+        n.name,
+        n.heldIds,
+        if (n.state == InboxState.ready) ...[
+          _ChatsSeen(n.shownChats, apart: workspacesOf(n) != null),
+          _ChatsSeen(n.archivedChats),
+          n.localList('pinned'),
+          n.localList('notspam'),
+          // As the build read them, where it is the build that asks ([_tabChats]).
+          if (identical(n, tab)) _ChatsSeen(_tabChats ?? n.chats),
+        ],
+      ],
+    ];
+  }
+
+  /// The chats of the network whose own tab is shown, as the build under way read them; null outside a build.
+  List<InboxChat>? _tabChats;
 
   /// The archive's number as the archive's page last counted it (AppShellState.archived), for the Archived row.
   void _archivedHeard() {
@@ -556,6 +590,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     Circles.instance.removeListener(_summed);
     ConversationsScreen.wantTab.removeListener(_wanted);
     _inbox.removeListener(_summed);
+    _heard.dispose();
     _shell?.closed.removeListener(_back);
     _shell?.archived.removeListener(_archivedHeard);
     _recount?.cancel();
@@ -1586,12 +1621,21 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 
   @override
-  Widget build(BuildContext context) => UsageScreen(
+  Widget build(BuildContext context) {
+    try {
+      final page = UsageScreen(
         _usagePage,
         // Keep a stable accessibility boundary when a menu closes at the
         // same time as the list and the controls above it change.
         child: Semantics(container: true, child: _listPage(context)),
       );
+      // What the networks say now is what is drawn ([_heard]).
+      _heard.drawn();
+      return page;
+    } finally {
+      _tabChats = null;
+    }
+  }
 
   Widget _listPage(BuildContext context) {
     final t = context.tokens;
@@ -1631,7 +1675,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final List<Object> rows = inbox != null
         // A network's own tab leaves out what the filters hide from Messages, as Messages does; a search finds it.
         ? [
-            for (final c in inbox.state == InboxState.ready ? inbox.chats : const <InboxChat>[])
+            for (final c in inbox.state == InboxState.ready ? (_tabChats = inbox.chats) : const <InboxChat>[])
               // Held by the Human check (lib/inbox/human_check.dart, GMFB-23): on its page, from the filter's menu, not here.
               if (!inbox.heldIds.contains(c.id) &&
                   (_query.isEmpty || c.title.toLowerCase().contains(_query.toLowerCase()) || c.snippet.toLowerCase().contains(_query.toLowerCase())) &&
@@ -2230,6 +2274,51 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       child: page,
     );
   }
+}
+
+/// A network's chats as the list drew them ([_ConversationsScreenState._inboxNow]): equal to another while every
+/// row they give is drawn the same and stands in the same place. The chats are copied, since some networks hand back
+/// the one list they keep and change it in place.
+class _ChatsSeen {
+  _ChatsSeen(List<InboxChat> chats, {bool apart = false})
+      : chats = List.of(chats, growable: false),
+        apart = apart ? [for (final c in chats) workspaceOnly(c)] : null;
+  final List<InboxChat> chats;
+
+  /// Which of them are a workspace's own, out of Messages ([workspaceOnly]), for a network that has workspaces: a
+  /// workspace hidden or no longer synced changes that, and nothing of the chat.
+  final List<bool>? apart;
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! _ChatsSeen || other.chats.length != chats.length || (other.apart == null) != (apart == null)) return false;
+    for (var i = 0; i < chats.length; i++) {
+      if (apart != null && apart![i] != other.apart![i]) return false;
+      final a = chats[i], b = other.chats[i];
+      if (identical(a, b)) continue;
+      if (a.network != b.network ||
+          a.id != b.id ||
+          a.title != b.title ||
+          a.snippet != b.snippet ||
+          a.unread != b.unread ||
+          a.date != b.date ||
+          a.avatar != b.avatar ||
+          a.lastFromMe != b.lastFromMe ||
+          a.group != b.group ||
+          a.pinned != b.pinned ||
+          a.muted != b.muted ||
+          a.service != b.service ||
+          a.stranger != b.stranger ||
+          a.cold != b.cold ||
+          a.flag != b.flag) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => chats.length;
 }
 
 /// A list that refreshes when pulled past its top. Its rows are built as they come into view, so a phone with
