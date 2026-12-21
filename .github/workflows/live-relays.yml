@@ -37,7 +37,8 @@ jobs:
         with:
           flutter-version: 3.47.6
           channel: stable
-          cache: true
+          # Release reports must come from fresh, locked dependencies.
+          cache: false
       - run: flutter pub get --enforce-lockfile
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -45,9 +46,10 @@ jobs:
           ref: d1016840bee05047006699f4e099bd4b9ddc5541
           persist-credentials: false
           path: build/live-sdk
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       - run: npm ci --ignore-scripts
         working-directory: build/live-sdk/js
       - name: Prepare media and confirm Chrome availability

@@ -134,6 +134,18 @@ test('build and badge jobs run from trusted refs and avoid workflow completion p
   }
 });
 
+test('live release checks do not restore shared dependency caches', () => {
+  const {steps} = workflows['.github/workflows/live-relays.yml'].jobs.fleet;
+  const flutter = steps.find(s => s.uses?.startsWith('subosito/flutter-action@'));
+  const node = steps.find(s => s.uses?.startsWith('actions/setup-node@'));
+  assert.equal(flutter.with.cache, false);
+  assert.equal(node.with['package-manager-cache'], false);
+  assert.ok(!node.with.cache);
+  assert.ok(!steps.some(s => s.uses?.startsWith('actions/cache')));
+  assert.ok(steps.some(s => s.run === 'flutter pub get --enforce-lockfile'));
+  assert.ok(steps.some(s => s.run === 'npm ci --ignore-scripts'));
+});
+
 test('only the scoped report publisher writes to the live status branch', () => {
   const workflow = workflows['.github/workflows/live-relays.yml'];
   const {fleet, publish} = workflow.jobs;
