@@ -25,9 +25,9 @@ jobs:
           channel: stable
           cache: false
       - run: flutter pub get --enforce-lockfile
-      - run: flutter test --no-pub -r expanded test/tldr_visuals_test.dart
+      - run: flutter test --no-pub -r expanded test/tldr_visuals_test.dart test/l10n_test.dart
       - if: always()
-        run: dart analyze lib/tldr lib/ui/tldr lib/voice/scribe.dart test/tldr_visuals_test.dart
+        run: dart analyze lib/tldr lib/ui/tldr lib/voice/scribe.dart test/tldr_visuals_test.dart test/l10n_test.dart
       - if: always()
         run: flutter test --no-pub --concurrency=2 -r expanded test/tldr_{controls,insights,dashboard,layout,editor,cache,week}_test.dart test/community_dashboard_test.dart test/followed_topics_test.dart
       - if: always()
