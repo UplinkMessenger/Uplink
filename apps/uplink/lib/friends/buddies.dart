@@ -311,8 +311,16 @@ class Buddies extends ChangeNotifier {
   /// relays yet, so a friend on another relay is not offered for one (found in the review, 2026-11-23).
   List<Buddy> get roomFriends => [for (final b in shownFriends) if (!beyond(b)) b];
 
+  /// How many times a list was gone through whole for one of each username ([onePerUsername]), and how many times
+  /// [all] was gone through for an id ([byId]): counted for test/perf_audit6_presence_test.dart.
+  @visibleForTesting
+  static int debugPasses = 0;
+  @visibleForTesting
+  static int debugIdScans = 0;
+
   /// [list] with one [Buddy] for each username (letters' case aside), the latest ([Buddy.at]) of each, in [list]'s order.
   static List<Buddy> onePerUsername(List<Buddy> list) {
+    debugPasses++;
     final best = <String, Buddy>{};
     for (final b in list) {
       final k = b.username.toLowerCase();
@@ -530,6 +538,7 @@ class Buddies extends ChangeNotifier {
   Buddy claimant(Buddy b, ({String id, String key}) c) => b.copyWith(id: c.id, key: c.key);
 
   Buddy? byId(String id) {
+    debugIdScans++;
     for (final b in all) {
       if (b.id == id) return b;
     }
