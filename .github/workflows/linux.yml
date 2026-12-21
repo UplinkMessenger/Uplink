@@ -57,7 +57,7 @@ jobs:
       - name: Build tools and libraries
         run: |
           sudo apt-get update
-          packages=(clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf)
+          packages=(clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf zstd)
           # Bound only downloads. Never interrupt dpkg or change the runner's system sources.
           options=()
           if ! sudo timeout -k 15s 180s apt-get -y --download-only install "${packages[@]}"; then
@@ -93,6 +93,16 @@ jobs:
           GHOST_GCHAT_CLIENT_SECRET: ${{ secrets.GHOST_GCHAT_CLIENT_SECRET }}
         run: flutter build linux --release --build-name="$VERSION" --build-number="$BUILD" --dart-define="GHOST_BUILD=$BUILD" --dart-define="GHOST_VERSION=$VERSION" --dart-define="KLIPY_APP_KEY=$KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$GHOST_GCHAT_CLIENT_SECRET"
         working-directory: apps/uplink
+
+      - name: Build the update engine
+        uses: ./.github/actions/uplink-rust
+        with:
+          crate: native/uplink-update
+          library: libuplink_update.so
+          rebuild: ${{ inputs.rebuild_native || false }}
+
+      - name: Include the update engine
+        run: cp native/uplink-update/target/release/libuplink_update.so apps/uplink/build/linux/x64/release/bundle/lib/libuplink_update.so
 
       # The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
       # what its Cargo.lock names, with the Rust its rust-toolchain.toml names: in the app's lib folder as
@@ -152,9 +162,9 @@ jobs:
               ln -f "$lib" "$alias"
             fi
           done
-          # The folder, for any distribution.
+          # The folder, for any distribution: deterministic entry order and timestamps with rsyncable gzip so incremental updates reuse unchanged spans.
           cp apps/uplink/linux/packaging/ghost-messaging.desktop apps/uplink/linux/packaging/ghost-messaging.png "$BUNDLE/"
-          tar -C apps/uplink/build/linux/x64/release -czf "$OUT/ghost-messaging-linux-x64.tar.gz" --transform 's,^bundle,ghost-messaging,' bundle
+          tar -C apps/uplink/build/linux/x64/release --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --transform 's,^bundle,ghost-messaging,' -cf - bundle | gzip -n --rsyncable > "$OUT/ghost-messaging-linux-x64.tar.gz"
           # Check that hard links still resolve after tar renames the bundle.
           unpacked=$(mktemp -d)
           tar -xzf "$OUT/ghost-messaging-linux-x64.tar.gz" -C "$unpacked"
@@ -192,7 +202,24 @@ jobs:
           printf '#!/bin/sh\nset -e\nif command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi\n' > "$PKG/DEBIAN/postinst"
           cp "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
           chmod 755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
-          dpkg-deb --build --root-owner-group "$PKG" "$OUT/ghost-messaging_${VERSION}_amd64.deb"
+          find "$PKG" -exec touch -h -d @0 {} +
+          DEB="$OUT/ghost-messaging_${VERSION}_amd64.deb"
+          dpkg-deb --build --root-owner-group "$PKG" "$DEB"
+          # Repack data.tar.zst with rsyncable zstd so incremental updates reuse unchanged spans across releases.
+          deb_abs=$(realpath "$DEB")
+          deb_work=$(mktemp -d)
+          (
+            cd "$deb_work"
+            ar x "$deb_abs"
+            dpkg-deb --fsys-tarfile "$deb_abs" | zstd --rsyncable -T2 -15 -B4M -o data.tar.zst.new
+            mv -f data.tar.zst.new data.tar.zst
+            rm -f "$deb_abs"
+            control_member=$(ls control.tar.*)
+            ar rcD "$deb_abs" debian-binary "$control_member" data.tar.zst
+          )
+          rm -rf "$deb_work"
+          dpkg-deb --info "$DEB" >/dev/null
+          dpkg-deb --contents "$DEB" >/dev/null
           ls -la "$OUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

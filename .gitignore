@@ -56,6 +56,7 @@ app.*.map.json
 # Local Go and Rust builds
 /native/link-check/target/
 /native/p2p/target/
+/native/uplink-update/target/
 /native/bridges/discord/discordsidecar
 /native/bridges/instagram/instagramsidecar
 /native/bridges/linkedin/linkedinsidecar

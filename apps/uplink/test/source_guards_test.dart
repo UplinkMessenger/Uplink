@@ -85,6 +85,7 @@ void main() {
       'lib/account/apple_seed.dart',
       // The account's secrets in Windows' DPAPI and Linux's Secret Service (the audit of 2026-12-14).
       'lib/desktop/system_vault.dart',
+      'lib/desktop/update_native.dart',
       'lib/voice/mpv_property.dart',
       '../../packages/uplink_voice/lib/call_sound.dart',
       'lib/web/browser.dart',
@@ -150,6 +151,7 @@ void main() {
     // Each is the `_io` half of a pair chosen by a conditional export; its `_web` half is what a browser gets.
     const allowed = {
       'lib/inbox/td_json_io.dart': 'TDLib (lib/inbox/td_json.dart)',
+      'lib/desktop/update_native_io.dart': 'Package staging and SHA-256 (lib/desktop/update_native.dart)',
       'lib/desktop/system_vault_io.dart': 'Windows\' DPAPI and Linux\'s Secret Service, for the account\'s secrets (lib/desktop/system_vault.dart)',
       'lib/account/apple_seed_io.dart': 'CommonCrypto account seed reader (lib/account/apple_seed.dart)',
       'lib/files/apple_sha_io.dart': 'CommonCrypto\'s SHA-256 (lib/files/apple_sha.dart)',
