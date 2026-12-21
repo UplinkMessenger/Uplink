@@ -53,6 +53,8 @@ void main() {
     final every = [for (final s in settingsSections) s.id];
     StoreBuild.testAs(true);
     final store = [for (final s in settingsSections) s.id];
+    expect(every, contains('agents'));
+    expect(store, isNot(contains('agents')));
     expect(store, isNot(anyElement(isIn(StoreBuild.sectionsLeftOut.keys))));
     expect(store, [for (final id in every) if (!StoreBuild.sectionsLeftOut.containsKey(id)) id]);
     expect(store, containsAll(['me', 'about']), reason: 'Me, with the account and deleting it, and About, with the privacy policy and terms');

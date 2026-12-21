@@ -42,6 +42,7 @@ import '../store_build.dart';
 import '../summaries.dart';
 import '../voice/voice_settings.dart';
 import 'account_screens.dart' show DevicesScreen;
+import 'agents_pane.dart';
 import 'api_pane.dart';
 import 'app_lock_ui.dart' show AppLockPane, appLockSummary;
 import 'background_picker.dart';
@@ -159,7 +160,7 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     folder('security', 'Privacy & security', Lucide.shieldCheck, 'system', ['security-switches', ...FeatureHome.safety.pages, 'encryption', if (Sms.browser) 'vpn', 'blocked', 'pay-to-dm', 'reports', 'usage'], inline: {'security-switches', 'usage'}),
     if (FeatureHome.storage.pages.any(each.containsKey))
       folder('storage', 'Storage', Lucide.trash2, 'system', FeatureHome.storage.pages.toList()),
-    folder('devices', StoreBuild.on ? 'Devices' : 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'keyboard']),
+    folder('devices', StoreBuild.on ? 'Devices' : 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'agents', 'keyboard']),
     folder('network', StoreBuild.on ? 'Routes' : 'Routes & VPN', Lucide.route, 'system', ['routes-switches', 'vpn', 'host-relay'], inline: {'routes-switches'}),
     folder('about-app', 'General', Lucide.slidersHorizontal, 'system', ['language', 'shortcuts', 'kept', 'updates', 'mac-updates', 'about', 'mac-about', 'browser-about', 'developer']),
   ]);
@@ -617,6 +618,16 @@ List<SettingsSection> _sectionsEach() => [
     group: 'app',
     summary: (m) => m.waiting('update') ? settingsWaiting : updateSummary(m.update),
     page: _updates,
+  ),
+  SettingsSection(
+    id: 'agents',
+    when: (_) => !PlatformInfo.isWeb,
+    label: 'Agents',
+    icon: _icon(LucideMore.cpu),
+    hue: 'purple',
+    group: 'app',
+    summary: (m) => agentsSummary(m.app),
+    page: agentsPane,
   ),
   SettingsSection(
     id: 'developer',

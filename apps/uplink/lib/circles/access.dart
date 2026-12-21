@@ -8,6 +8,7 @@ extension PermissionNode on CirclePerm {
     CirclePerm.invite => 'members.invite',
     CirclePerm.claude => 'ai.claude',
     CirclePerm.codex => 'ai.codex',
+    CirclePerm.delegate => 'agents.delegate',
     CirclePerm.circle => 'circle.manage',
     CirclePerm.roles => 'roles.manage',
     CirclePerm.spaces => 'spaces.manage',
@@ -88,7 +89,7 @@ extension MemberAccess on Circles {
   /// The chat composer requires Write for attachments and assistant mentions.
   /// A files space has a separate list that can accept uploads without chat.
   bool requiresPost(CircleSpace space, CirclePerm n) =>
-      n == CirclePerm.claude || n == CirclePerm.codex || (n == CirclePerm.files && space.kind == SpaceKind.text);
+      n == CirclePerm.claude || n == CirclePerm.codex || n == CirclePerm.delegate || (n == CirclePerm.files && space.kind == SpaceKind.text);
 
   bool canChangeNode(Circle c, String member, String seed, CirclePerm perm, {required bool give}) {
     final space = c.space(seed);

@@ -105,7 +105,8 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
               ? () => showChoices(context, title: 'Where are system messages written?', choices: [
                     Choice('None', system == null ? Lucide.check : Lucide.x, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, null)),
                     for (final s in chats)
-                      Choice('# ${s.name}', s.seed == system ? Lucide.check : Lucide.scrollText, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, s.seed), hint: readOnlyOf(s) ? null : 'It becomes read-only'),
+                      if (s.agentMode.allowsHumans)
+                        Choice('# ${s.name}', s.seed == system ? Lucide.check : Lucide.scrollText, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, s.seed), hint: readOnlyOf(s) ? null : 'It becomes read-only'),
                   ])
               : null,
         ),

@@ -290,8 +290,9 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // 0.12.3: "If we dont have a specific kind of message enabled like political messages we shouldn't get notified via
   // sms for those messages"): written now, and again as the choices it comes from change.
   NotifyHush.start(state);
-  // The app's API (lib/api), each way in started where Settings › API has it on.
+  // The app's API (lib/api) and delegated agent gateway (lib/agents), shared with desktop bootstrap.
   Api.instance.registerAll(appMethods(state));
+  await startAgentsGateway(state, applyServer: false);
   unawaited(ApiServer.instance.apply(state));
   unawaited(ApiRemote.instance.apply(state));
   // Android's picture in picture for a call with a picture (GMFB-64, lib/ui/call_pip.dart): what there is to show is
