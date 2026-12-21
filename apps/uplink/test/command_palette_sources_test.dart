@@ -1122,25 +1122,32 @@ void main() {
     Inbox.instance = Inbox.of([network]);
   }
 
-  testWidgets('A large cached inbox search narrows to the newest result without marking conversations read', (t) async {
-    manyChats();
-    await open(t, search: false);
+  // Make the scan yield after three entries even on a fast runner. This lets
+  // the test act between batches without racing the host's stopwatch.
+  int Function() countBatches() {
     var ticks = 0, batches = 0;
     final time = Clock(() => DateTime.fromMillisecondsSinceEpoch(++ticks, isUtc: true));
     CommandPalette.live!.scanStopwatch = () {
       batches++;
       return time.stopwatch();
     };
+    return () => batches;
+  }
+
+  testWidgets('A large cached inbox search narrows to the newest result without marking conversations read', (t) async {
+    manyChats();
+    await open(t, search: false);
+    final batches = countBatches();
     shell.quickSwitch();
     await settle(t);
     await t.enterText(getInput(), 'On busy-124 message 28');
     await t.pump();
-    final first = batches;
+    final first = batches();
     for (var i = 0; i < 70 && find.text('Searching…').evaluate().isNotEmpty; i++) {
       await t.pump(const Duration(milliseconds: 35));
     }
     await settle(t);
-    expect(batches, greaterThan(first + 1), reason: 'the remaining chats need multiple timer turns');
+    expect(batches(), greaterThan(first + 1), reason: 'the remaining chats need multiple timer turns');
     expect(labels(), contains('On busy-124 message 28'));
     expect(labels(), isNot(contains('On busy-123 message 28')));
     expect(network.read, isEmpty);
@@ -1168,8 +1175,11 @@ void main() {
     manyChats();
     await open(t, search: false);
     expect(calls.readingKeys, greaterThan(0));
+    final batches = countBatches();
     calls.gate!.complete();
     await t.pump();
+    expect(batches(), greaterThan(0), reason: 'the first account has started scanning its conversations');
+    expect(SearchLibrary((_) {}, raw: app.choice(pref, '')).digest, isEmpty);
     account.change('account-b');
     await settle(t);
     expect(SearchLibrary((_) {}, raw: app.choice(pref, '')).digest, isEmpty);
