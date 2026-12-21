@@ -55,6 +55,13 @@ test('only pull requests cancel active runs so main can publish a complete repor
   assert.ok(offline.includes('group: pr-ci-${{ github.event.pull_request.number || github.ref }}'));
 });
 
+test('UI coverage requires all methods and lines across the VM and Mac runs', () => {
+  const coverage = read('.github/workflows/pr-ci.yml').split('\n  ui-coverage:')[1].split('\n  benchmark:')[0];
+  assert.match(coverage, /for shard in vm0 vm1 vm2 vm3 mac mac-launch; do test -s/);
+  assert.ok(coverage.includes('dart tool/ci/quality/ui_coverage.dart --strict build/qa/ui.json - build/qa/reports/*.info'));
+  assert.ok(coverage.includes('if: always()\n        uses: actions/upload-artifact'));
+});
+
 test('public PR jobs stay offline and live CI uses the single-pass runner', () => {
   const offline = read('.github/workflows/pr-ci.yml');
   const live = read('.github/workflows/live-relays.yml');

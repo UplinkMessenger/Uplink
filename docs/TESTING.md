@@ -59,8 +59,8 @@ its line separately. Exports and static constants with no executable lines are m
 Inline callbacks share line numbers with surrounding code. Native
 views, external packages, mixins, browser-only code and hand-written draw helpers need separate review.
 
-Use `--require-methods` to require every inventoried render method on the first run and all later runs, as the
-unit workflow does. Strict mode also fails for missing UI file data or any missed measured UI line.
+Uplink CI uses `--strict` to require all inventoried render methods, executable UI file data and 100% of measured UI lines.
+For a local check of render methods alone, use `--require-methods`.
 For incremental checks, omit `--strict` and replace `-` with the previous full UI JSON. Previously reached methods
 and newly added methods must be executed. An unresolved gap stays required on the following run.
 A fresh baseline only records which methods were reached. Compare the same scope and platform each time.
