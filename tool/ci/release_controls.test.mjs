@@ -33,6 +33,7 @@ const writes = {
   '.github/workflows/admin.yml': {windows:'id-token'},
   '.github/workflows/windows.yml': {installer:'id-token'},
   '.github/workflows/live-relays.yml': {publish:'contents'},
+  '.github/workflows/project-status.yml': {publish:'contents'},
   '.github/workflows/relay.yml': {stage:'contents', image:'packages', names:'packages', release:'contents', latest:'packages'},
 };
 function check(path, workflow) {
@@ -149,4 +150,14 @@ test('only the scoped report publisher writes to the live status branch', () => 
   assert.equal(publish.steps[0].with.ref,'main');
   assert.equal(publish.steps[0].with['persist-credentials'],false);
   assert.equal(publish.steps.at(-1).run,'bash tool/ci/publish_readme.sh build/readme-status');
+});
+
+test('only trusted main workflow code can publish project graphics', () => {
+  const workflow = workflows['.github/workflows/project-status.yml'];
+  assert.deepEqual(Object.keys(workflow.on ?? workflow.true).sort(), ['schedule', 'workflow_dispatch']);
+  const job = workflow.jobs.publish;
+  assert.match(job.if, /github\.repository == 'UplinkMessenger\/Uplink' && github\.ref == 'refs\/heads\/main'/);
+  assert.equal(job.steps[0].with['persist-credentials'], false);
+  assert.equal(job.steps.at(-1).run, 'bash tool/ci/publish_projects.sh');
+  assert.match(read('tool/ci/publish_projects.sh'), /push origin HEAD:refs\/heads\/project-status/);
 });

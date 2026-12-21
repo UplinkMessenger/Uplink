@@ -1,3 +1,4 @@
+import { projects } from '../../site/tests/projects.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -28,6 +29,8 @@ test('every public project has a main-branch badge linked to its own workflow', 
     'uplink-voicefx': 'test.yml'
   };
   const readme = read('README.md');
+  const companions = Object.fromEntries(Object.entries(projects).map(([key, item]) => [key, item.workflow]));
+  assert.deepEqual({ Uplink: workflows.Uplink, ...companions }, workflows);
   const section = readme.split('## CI status\n')[1].split('\n## ')[0];
   const seen = [];
   for (const [, image, target] of section.matchAll(/\[!\[[^\]]+\]\(([^)]+)\)\]\(([^)]+)\)/g)) {

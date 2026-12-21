@@ -33,6 +33,9 @@ nav a:first-child{margin-right:auto;display:flex;align-items:center}
 nav img{width:73px}
 .hero{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(340px,1fr);gap:5%;align-items:center;padding:48px 0}
 figure{margin:0;position:relative;aspect-ratio:1100/753}
+figure.project{aspect-ratio:1200/480}
+#project{min-width:0;max-width:42vw}
+summary strong,li{overflow-wrap:anywhere;min-width:0}
 figure img{position:absolute;width:100%;height:100%;object-fit:contain}
 h1,h2,p{margin:0}
 h1,h2{letter-spacing:-.022em;word-spacing:.03em;font-weight:730;line-height:1.1}
@@ -81,14 +84,14 @@ footer{border-top:1px solid var(--line);padding-top:18px}
  li{font-size:13px}
  ul{padding-left:12px}
 }
-@media(max-width:470px){.tools{gap:8px}button,.download,select,input{font-size:13px;padding:10px}nav img{width:60px}figure.phone{aspect-ratio:665/762}}
+@media(max-width:470px){.tools{gap:8px}button,.download,select,input{font-size:13px;padding:10px}nav img{width:52px}nav{gap:9px}nav a{font-size:12px}#project{padding:8px 4px}figure.phone{aspect-ratio:665/762}}
 </style>
 </head>
 <body>
 <main>
-<nav><a href="/" aria-label="Uplink home"><img alt="Uplink" src="/art/uplink-logo.webp"></a><a href="/docs/">Docs</a><a href="https://github.com/UplinkMessenger/Uplink">GitHub ↗</a></nav>
+<nav><a href="/" aria-label="Uplink home"><img alt="Uplink" src="/art/uplink-logo.webp"></a><select id="project" aria-label="Choose a project"><option value="">Uplink app</option></select><a href="/docs/" id="docs">Docs</a><a id="source" href="https://github.com/UplinkMessenger/Uplink">GitHub ↗</a></nav>
 <section class="hero">
-  <figure><img id="preview" alt="Uplink test results" src="https://raw.githubusercontent.com/UplinkMessenger/Uplink/readme-status/uplink.svg"></figure>
+  <figure><img id="preview" alt="Uplink test results"></figure>
   <div>
     <h1>Live test results</h1>
     <p id="meta">Loading the latest report…</p>
@@ -114,8 +117,8 @@ footer{border-top:1px solid var(--line);padding-top:18px}
   </div>
   <div id="suites"></div>
 </section>
-<footer>Each mark represents one test. Open a suite for individual results. <a id="inventory" href="https://github.com/UplinkMessenger/Uplink/blob/main/tool/ci/live_cases.json">Test inventory ↗</a></footer>
+<footer><span id="legend">Each mark represents one test. Open a suite for individual results.</span> <a id="inventory" href="https://github.com/UplinkMessenger/Uplink/blob/main/tool/ci/live_cases.json">Test inventory ↗</a></footer>
 </main>
-<script type="module" src="page.mjs"></script>
+<script type="module" src="page.mjs?v=projects"></script>
 </body>
 </html>

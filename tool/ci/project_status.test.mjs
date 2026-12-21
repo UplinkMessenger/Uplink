@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { projects, drawProject, status } from '../../site/tests/projects.mjs';
+import { latest, summarize, render } from './project_status.mjs';
+
+const repo = 'uplink-sdk';
+const run = {
+  id: 123, status: 'completed', head_branch: 'main', event: 'push', conclusion: 'success',
+  head_sha: 'a'.repeat(40), updated_at: '2026-12-12T00:00:00Z',
+};
+const job = {
+  run_id: run.id, head_sha: run.head_sha, name: 'web', conclusion: 'success', status: 'completed',
+  steps: ['Set up job', 'Run actions/checkout@' + run.head_sha, 'Run npm test', 'Post cache', 'Complete job']
+    .map(name => ({ name, conclusion: 'success' })),
+};
+const background = 'data:image/webp;base64,AAAA';
+
+test('the site and publisher render the same image for every project', t => {
+  const out = mkdtempSync(join(tmpdir(), 'project-status-'));
+  t.after(() => rmSync(out, { recursive:true, force:true }));
+  for (const name of Object.keys(projects)) {
+    const report = summarize(name, run, [job]);
+    assert.deepEqual(report.rows[0].cases, [{ name:'npm test', state:'passed' }]);
+    render(out, report);
+    const data = JSON.parse(readFileSync(join(out, name + '.json')));
+    const bytes = readFileSync(new URL('../../site/tests/projects/' + name + '.webp', import.meta.url));
+    assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
+    assert.equal(readFileSync(join(out, name + '.svg'), 'utf8'),
+      drawProject(data, 'data:image/webp;base64,' + bytes.toString('base64')));
+  }
+});
+
+test('workflow status takes precedence over all visible steps', () => {
+  for (const conclusion of ['failure','cancelled','timed_out','action_required']) {
+    const report = summarize(repo, { ...run, conclusion }, [job]);
+    assert.notEqual(status(report)[0], 'Passed');
+    assert.doesNotMatch(drawProject(report, background), /CI · Passed/);
+  }
+  const steps = [
+    { ...job.steps[1], conclusion:'failure' }, { name:'<script>', conclusion:'skipped' },
+    { name:'other', conclusion:'cancelled' },
+  ];
+  const report = summarize(repo, { ...run, conclusion:'failure' }, [{ ...job, name:'<script>', steps }]);
+  assert.deepEqual(report.rows[0].cases.map(c => c.state), ['failed','deferred','missing']);
+  assert.doesNotMatch(drawProject(report, background), /script/);
+  assert.match(drawProject(report, background), /0\/3 steps passed/);
+});
+
+test('reject incomplete reports, unrelated commits and untrusted SVG input', () => {
+  assert.throws(() => summarize(repo, run, []));
+  assert.throws(() => summarize(repo, run, [{ ...job, head_sha:'b'.repeat(40) }]));
+  assert.throws(() => summarize(repo, { ...run, event:'pull_request' }, [job]));
+  assert.throws(() => summarize(repo, { ...run, head_branch:'test' }, [job]));
+  assert.throws(() => summarize('__proto__', run, [job]));
+  const data = summarize(repo, run, [job]);
+  assert.throws(() => drawProject({ ...data, sha:'<a>' }, background));
+  assert.throws(() => drawProject(data, 'https://example.org'));
+});
+
+test('query the correct workflow, handle pagination, reruns and stale responses', async () => {
+  const paths = [];
+  const get = async path => {
+    paths.push(path);
+    if (path.includes('workflows/')) return { workflow_runs:[run] };
+    return { total_count:2, jobs:[{ ...job, name:path.endsWith('=1') ? 'z' : 'a' }] };
+  };
+  const report = await latest(repo, undefined, get);
+  assert.equal(paths[0], 'uplink-sdk/actions/workflows/test.yml/runs?branch=main&event=push&status=completed&per_page=1');
+  assert.equal(paths.length, 3);
+  assert.deepEqual(report.rows.map(r => r.label), ['a','z']);
+  assert.equal(await latest(repo, report, get), report);
+  assert.equal((await latest(repo, { ...report, run:'124' }, get)).run, '124');
+  assert.equal(paths.length, 5);
+  const update = await latest(repo, { ...report, ended:'2026-12-11T00:00:00Z' }, get);
+  assert.equal(update.ended, '2026-12-12T00:00:00.000Z');
+  assert.equal(paths.length, 8);
+});

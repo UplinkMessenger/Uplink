@@ -19,6 +19,7 @@ in `tool/ci/security.mjs`:
    | --- | --- | --- |
    | `pr-ci.yml` | `contents: read` | None (strictly read-only; safe for fork PRs) |
    | `live-relays.yml` | `contents: read` | Only `publish` has `contents: write` for the generated `readme-status` branch |
+   | `project-status.yml` | `contents: read` | Only `publish` has `contents: write` for the generated `project-status` branch |
    | `relay.yml` | `{}` | `release`: `contents: write`; `image`: `contents: read`, `packages: write`; `names`: `packages: write` (`check` and `program` get `contents: read` only) |
    | `admin.yml` | `{}` | `windows`: `contents: read`, `id-token: write` (`linux` gets `contents: read`; `try-linux` gets `{}`) |
    | `windows.yml` | `{}` | `installer`: `contents: read`, `id-token: write` |
@@ -163,3 +164,15 @@ To verify or update an action's commit SHA from its upstream tag (dereferencing 
 ```sh
 git ls-remote --tags https://github.com/<owner>/<repo>.git "refs/tags/<tag>" "refs/tags/<tag>^{}"
 ```
+
+## Companion project graphics
+
+[Project README graphics](../.github/workflows/project-status.yml) runs twice an hour and on manual dispatch from main. The catalog in [projects.mjs](../site/tests/projects.mjs) lists the public projects, workflows, docs and Orbit artwork. The publisher reads each workflow’s latest completed push on main and the corresponding jobs through the GitHub API. It never fetches project code, logs or artifacts.
+
+A step count excludes runner setup, post steps and successful unnamed actions. The badge color follows the full workflow conclusion. Each SVG identifies the run date and commit. If a fetch fails the publisher keeps the previous dated result, updates other projects and reports the error. Unchanged results produce no commit.
+
+The [results page](https://uplinkmessenger.com/tests/?repo=uplink-sdk) reads the generated JSON and draws the SVG with the same renderer. GitHub displays that SVG from the separate `project-status` branch. Scheduling and image caches can delay updates.
+
+- Preview locally with `node tool/ci/project_status.mjs build/project-status`. Use `GH_TOKEN` for higher API limits.
+- To change artwork, follow the [link artwork setup](../site-src/share/README.md), install `cwebp`, then run `node site-src/share/projects.mjs uplink-sdk`. Omit the repository name to redraw every background.
+- Deploy changed website files under `site/tests/` and run the workflow on main to republish the repository graphics.
