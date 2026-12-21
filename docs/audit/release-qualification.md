@@ -48,3 +48,21 @@ Each pair measured the same 124 layouts in the stock and modified app with 15 ti
 The [manifest](../../tool/ci/live_cases.json) specifies 142 VM cases and 10 Chrome calls in total across 20 official relays. Ten pairs cover friend requests, messaging, Files and TURN calls. Circle fan-out checks 380 directed deliveries. The suite excludes real-money transactions, moderator reports and physical input devices. The last mesh preflight found all 380 links up. This is a connectivity check only.
 
 The full no-retry run still requires all 152 cases. A missing, repeated, skipped or failed case fails qualification. The temporary Files deferral does not change this inventory or the release check.
+
+## Follow-up on 0.15.13 · 21 December 2026
+
+Seven independent product defects have regression tests. For each check, we restored the old behavior in an isolated copy of the app and viewer while keeping the test inputs and clock controls. All seven checks failed for the reasons below. All seven passed with the [fixes](https://github.com/UplinkMessenger/Uplink/commit/8cec8db98) in place. This count excludes performance work, test fixtures, CI configuration and unresolved live failures.
+
+| Affected behavior | Failure reproduced | Regression test |
+|---|---|---|
+| Public Files viewer | The image extension list omitted `.apng`. | [File kinds](../../apps/uplink/test/deal_link_test.dart) |
+| Circle chat | Two messages sent in the same millisecond appeared in reverse order. | [Same-tick sends](../../apps/uplink/test/claude_circle_test.dart) |
+| Assistant DMs | An instant reply and the next prompt could share a timestamp and sort by random ID. | [Reply order after reload and out-of-order delivery](../../apps/uplink/test/claude_dm_test.dart) |
+| Polls | A withdrawal in the same clock tick as the vote was ignored. | [Vote and withdrawal across two devices](../../apps/uplink/test/space_votes_test.dart) |
+| Marketplace | The app tried to read the first segment of an empty path when decoding a response from `GET /market`. | [Root responses and refusals](../../apps/uplink/test/market_state_test.dart) |
+| Friends | A pending save notified a disposed friends list after account closure. | [Account closure during a save](../../apps/uplink/test/relay_journey_test.dart) |
+| Reminders | The reminder text overflowed its row on a phone. | [Composer reminder](../../apps/uplink/test/plugin_surfaces_test.dart) |
+
+Separate performance changes reduced redundant work on [Home](https://github.com/UplinkMessenger/Uplink/commit/425f2b5f7), [Thread and Presence](https://github.com/UplinkMessenger/Uplink/commit/45d5392d0). A local comparison of the pre-fix build and `ddf4e32fc` passed all 124 layouts with 45 measured mounts per side. Thread p90 fell from 30.87 to 26.80 ms. Presence p90 fell from 5.90 to 4.29 ms on phone and from 5.26 to 3.21 ms on desktop.
+
+The [full run on 1baa62423](https://github.com/UplinkMessenger/Uplink/actions/runs/50706947691) passed all 21 Files cases, including the ten relay pairs and an APNG download. The Tor test failed. The final result for that run is 151 of 152, with no retries or deferred tests.

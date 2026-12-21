@@ -57,13 +57,15 @@ void main() {
           'test': {'id': id, 'name': 'case $id'},
         },
       {'type': 'print', 'testID': 1, 'message': JourneyStep.startSender.marker},
-      {'type': 'print', 'testID': 2, 'message': JourneyStep.lookup.marker},
+      {'type': 'print', 'testID': 2, 'message': JourneyStep.torBootstrap.marker},
+      {'type': 'print', 'testID': 2, 'message': JourneyStep.torExitCheck.marker},
+      {'type': 'print', 'testID': 2, 'message': '${JourneyStep.torRelaySignIn.marker} private data'},
       {'type': 'print', 'testID': 1, 'message': JourneyStep.dial.marker},
       {'type': 'print', 'testID': 1, 'message': '${JourneyStep.decline.marker} private data'},
       {'type': 'print', 'testID': 3, 'message': JourneyStep.decline.marker},
       {'type': 'error', 'testID': 1, 'error': 'private data'},
     ];
-    expect(journeySteps(log.map(jsonEncode)), {'case 1': JourneyStep.dial, 'case 2': JourneyStep.lookup});
+    expect(journeySteps(log.map(jsonEncode)), {'case 1': JourneyStep.dial, 'case 2': JourneyStep.torExitCheck});
   });
 
   test('a successful footer cannot conceal errors, hidden skips or a second run', () {

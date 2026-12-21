@@ -11,7 +11,14 @@ enum JourneyStep {
   dial,
   ringCard,
   decline,
-  releaseNames;
+  releaseNames,
+  torBootstrap,
+  torExitCheck,
+  torRelaySignIn,
+  torOnionSignIn,
+  torPacket,
+  torRelayCheck,
+  torLookup;
 
   String get marker => 'UPLINK_JOURNEY_STEP/$name';
   static final byMarker = {for (final step in values) step.marker: step};

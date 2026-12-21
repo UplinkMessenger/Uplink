@@ -76,6 +76,17 @@ void main() {
     expect([for (final l in m.listings) l.id], ['xbills']);
   });
 
+  test('Marketplace info decodes both replies and refusals at the root route', () async {
+    final api = MarketApi(hubUrl: 'wss://relay.test/hub', transport: relay.call);
+    relay.answers['GET /market'] = (status: 200, body: {'ok': true, 'market': 1, 'format': 'ghost-plugin/1', 'open': true});
+    final info = await api.info();
+    expect(relay.paths, ['GET https://relay.test/market']);
+    expect([info.market, info.format, info.open], [1, 'ghost-plugin/1', true]);
+
+    relay.answers['GET /market'] = (status: 503, body: {'ok': false, 'error': 'maintenance'});
+    await expectLater(api.info(), throwsA(isA<MarketError>().having((e) => e.code, 'code', 'maintenance')));
+  });
+
   test('a catalog of 2,001 entries is refused', () async {
     final e = await entryOf(billsPack());
     relay.catalog = Catalog(plugins: List.filled(2001, e));

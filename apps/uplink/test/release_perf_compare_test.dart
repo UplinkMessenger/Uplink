@@ -74,12 +74,16 @@ void main() {
 
   test('controls require identical tracked app, dependencies, fixtures and assets', () {
     String blob(String path, {String id = 'abc'}) => '100644 blob $id\t$path\n';
-    final tree = blob('lib/main.dart') + blob('test/themes_test.dart') + blob('pubspec.lock');
-    expect(benchmarkInputs(tree + blob('README.md') + blob('.github/readme/screen.webp') + blob('apps/website/public/tests/index.html')), benchmarkInputs(tree));
-    for (final path in ['lib/main.dart', 'test/themes_test.dart', 'pubspec.lock']) {
+    const app = 'apps/uplink';
+    const sources = ['$app/lib/main.dart', '$app/test/themes_test.dart', '$app/pubspec.lock'];
+    // The website now appears as one pinned submodule entry in git ls-tree.
+    final tree = '${sources.map(blob).join()}160000 commit abc\tapps/website\n';
+    expect(benchmarkInputs(tree + blob('README.md') + blob('.github/readme/screen.webp')), benchmarkInputs(tree));
+    expect(benchmarkInputs(tree.replaceFirst('commit abc', 'commit def')), isNot(benchmarkInputs(tree)));
+    for (final path in sources) {
       expect(benchmarkInputs(tree.replaceFirst(blob(path), blob(path, id: 'def'))), isNot(benchmarkInputs(tree)));
     }
-    for (final path in ['assets/button.png', 'packages/ui/lib/button.dart', 'test/support/ci_benchmark.dart', 'site/map/world.pmtiles', 'new-input']) {
+    for (final path in ['$app/assets/button.png', 'packages/ui/lib/button.dart', '$app/test/support/ci_benchmark.dart', 'apps/website/public/map/world.pmtiles', 'new-input']) {
       expect(benchmarkInputs(tree + blob(path)), isNot(benchmarkInputs(tree)));
     }
     expect(benchmarkInputs(tree.replaceFirst('100644', '100755')), isNot(benchmarkInputs(tree)));
