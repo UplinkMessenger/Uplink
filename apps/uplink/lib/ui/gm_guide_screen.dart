@@ -9,7 +9,7 @@ import 'common.dart';
 /// How to run the Google Messages helper on a Mac or a Windows PC, kept running. In Settings ›
 /// Messages on the phone and Settings › Google Messages on a computer.
 ///
-/// The helper is in Uplink for Mac and for Windows (sidecar/gmessages): nothing to install apart from the app.
+/// The helper is in Uplink for Mac and for Windows (native/bridges/gmessages): nothing to install apart from the app.
 /// Google Messages keeps one web session at a time, so where the phone runs its own connection (lib/ui/gm_web_screen.dart)
 /// it holds the session and the computer shows the same conversations through the phone.
 class GmGuideScreen extends StatelessWidget implements UsagePage {

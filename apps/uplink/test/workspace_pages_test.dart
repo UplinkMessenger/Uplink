@@ -13,7 +13,7 @@ import 'support/space_call_harness.dart';
 /// A Slack workspace's own pages (lib/ui/workspace/workspace_pages.dart): searching its messages, a channel's pins
 /// (and taking one off), its people (found as a
 /// name is typed, and a channel's members page by page), and its custom emoji, found and copied by name. Each is asked
-/// of a stand-in for the Slack helper speaking sidecar/slack/PROTOCOL.md; the channels page, a profile and the list are
+/// of a stand-in for the Slack helper speaking native/bridges/slack/PROTOCOL.md; the channels page, a profile and the list are
 /// test/slack_workspaces_test.dart's.
 void main() {
   late Directory dir;

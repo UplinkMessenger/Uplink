@@ -25,7 +25,7 @@ import 'package:ghost_messaging/ui/inbox_cards.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 
 /// Slack's workspaces (lib/inbox/workspaces.dart), tried against a stand-in for the Slack helper speaking
-/// sidecar/slack/PROTOCOL.md's Workspaces.
+/// native/bridges/slack/PROTOCOL.md's Workspaces.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;

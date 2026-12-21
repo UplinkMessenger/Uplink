@@ -9,7 +9,7 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/cookie_paste.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 
-/// A stand-in for an account helper (sidecar/ACCOUNT_HELPERS.md): answers what it is asked, and says what the service
+/// A stand-in for an account helper (native/bridges/ACCOUNT_HELPERS.md): answers what it is asked, and says what the service
 /// would.
 class FakeHelper implements HelperLink {
   final asked = <Map<String, Object?>>[];

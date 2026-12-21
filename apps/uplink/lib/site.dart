@@ -1,16 +1,16 @@
 /// Uplink's name on the web: the site, its docs and downloads, the relay, and every link the app makes.
 ///
 /// gogho.st (Uplink's name from 2026-11-15) and ghost-sms.com (before that) still answer, on the same box, what
-/// installed copies and links from before ask of them (tool/deploy-site.mjs): a build from before dials gogho.st's
+/// installed copies and links from before ask of them (tool/release/deploy-site.mjs): a build from before dials gogho.st's
 /// relay and updates from it, and the links it made are opened there. So the app still reads its links under gogho.st,
 /// and takes any of the names for Uplink's own relay.
 library;
 
 /// The site's host. satellite.im still answers on the same box
-/// (tool/deploy-site.mjs), and the app still reads links made under it ([formerSiteHosts], [linkHostPattern]).
+/// (tool/release/deploy-site.mjs), and the app still reads links made under it ([formerSiteHosts], [linkHostPattern]).
 const siteHost = 'uplinkmessenger.com';
 
-/// Where the app in a browser is served (tool/deploy-site.mjs): its page's policy, and the account a browser keeps,
+/// Where the app in a browser is served (tool/release/deploy-site.mjs): its page's policy, and the account a browser keeps,
 /// are this name's, so what it asks of the site in a browser goes here.
 const webAppHost = 'satellite.im';
 
@@ -18,7 +18,7 @@ const webAppHost = 'satellite.im';
 const siteUrl = 'https://$siteHost';
 
 /// Where the apps reach the backend: the relay's hub and pairing channels, its plain HTTP, the Discord bot and the update
-/// feeds. The same box as [siteHost] (tool/deploy-site.mjs), which still answers all of it for copies from before; the
+/// feeds. The same box as [siteHost] (tool/release/deploy-site.mjs), which still answers all of it for copies from before; the
 /// other official relays are `<code>.deepspaceshipping.co` (lib/net/official_relays.dart). Links people open stay
 /// under [siteHost].
 const backendHost = 'deepspaceshipping.co';

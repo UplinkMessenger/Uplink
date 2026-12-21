@@ -6,7 +6,7 @@ This release starts from 902d65a45. Changes that landed later on main are outsid
 
 ## Rebuilding
 
-Run `IOS_BUILD_NUMBER=310 tool/build-ios-store.sh ipa` in a clean release checkout with the signing profile installed. Use the next unused number for a new upload. The script resolves the pinned native runtime hook in a disposable directory under build/ios, verifies the local override, then restores the normal dependency resolution. It omits the model runtime that is disabled on iOS. A separate temporary copy of the location plugin enables its foreground-only setting for Swift Package Manager. The script fails if the archive still references the background location authorization method. The shipping entry point is lib/main.dart.
+Run `IOS_BUILD_NUMBER=310 tool/build/build-ios-store.sh ipa` in a clean release checkout with the signing profile installed. Use the next unused number for a new upload. The script resolves the pinned native runtime hook in a disposable directory under build/ios, verifies the local override, then restores the normal dependency resolution. It omits the model runtime that is disabled on iOS. A separate temporary copy of the location plugin enables its foreground-only setting for Swift Package Manager. The script fails if the archive still references the background location authorization method. The shipping entry point is lib/main.dart.
 
 ## Store setup on 18 December 2026
 

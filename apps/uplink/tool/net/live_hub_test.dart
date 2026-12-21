@@ -12,7 +12,7 @@ import 'package:ghost_messaging/net/switchboard.dart';
 ///
 ///     flutter test tool/net/live_hub_test.dart --dart-define=HUB=wss://satellite.im/hub
 ///
-/// It is the check run after tool/deploy-relay.mjs. Each run makes two new key pairs, so it leaves nothing behind
+/// It is the check run after tool/release/deploy-relay.mjs. Each run makes two new key pairs, so it leaves nothing behind
 /// but what it sends itself, which it also fetches: a packet held for one who is away and handed over when they
 /// come, one passed while both are there, and a room joined and left.
 const hub = String.fromEnvironment('HUB');

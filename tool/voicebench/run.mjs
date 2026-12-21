@@ -47,7 +47,7 @@ let hub = opt('hub', '');
 let relay;
 if (!hub) {
   const port = 18000 + Math.floor(Math.random() * 900);
-  relay = spawn('dart', ['run', 'bin/relay.dart', '--port', String(port), '--data', mkdtempSync(join(tmpdir(), 'voicebench-'))], { cwd: join(here, '../../relay'), stdio: ['ignore', 'pipe', 'inherit'] });
+  relay = spawn('dart', ['run', 'bin/relay.dart', '--port', String(port), '--data', mkdtempSync(join(tmpdir(), 'voicebench-'))], { cwd: join(here, '../../services/relay'), stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((done) => relay.stdout.on('data', (d) => { if (String(d).includes('listening')) done(); }));
   hub = `ws://127.0.0.1:${port}/hub`;
 }

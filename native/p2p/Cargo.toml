@@ -90,7 +90,7 @@ smoltcp = { version = "=0.14.0", default-features = false, features = ["std", "m
 opt-level = "s"
 lto = "thin"
 codegen-units = 1
-# Stripped: by the linker on Android, Linux and Windows. Not on a Mac, where tool/build-p2p.sh turns this off and has
+# Stripped: by the linker on Android, Linux and Windows. Not on a Mac, where tool/build/build-p2p.sh turns this off and has
 # the linker leave the symbols out instead: a library that Xcode 27's strip has been at is one macOS 27 will not load
 # ("mis-aligned LINKEDIT string pool").
 strip = true

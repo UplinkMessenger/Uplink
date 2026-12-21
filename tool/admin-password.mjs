@@ -2,13 +2,13 @@
 /**
  * Makes the admin page's sign-in (Matt, 2026-11-19: "a simple admin page for me to login to in order to issue souls with
  * a pre generated username and password"): a username and a long random password, and the password as the relay keeps
- * it (relay/lib/handles.dart Handles.adminHashOf: SHA-256 over "ghost-admin v1|salt|password", then again 99 999 times).
+ * it (services/relay/lib/handles.dart Handles.adminHashOf: SHA-256 over "ghost-admin v1|salt|password", then again 99 999 times).
  *
  *   node tool/admin-password.mjs <relay env file> <where to write the sign-in>
  *
  * Writes GHOST_ADMIN_USER and GHOST_ADMIN_HASH into the relay's env file (in place of any before), and the username
  * and password, readable by this Mac's user alone, to the second file. The password itself goes nowhere else: the relay
- * gets only its hash (node tool/deploy-relay.mjs --env <relay env file>).
+ * gets only its hash (node tool/release/deploy-relay.mjs --env <relay env file>).
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -40,5 +40,5 @@ if (process.argv[1] && process.argv[1].endsWith('admin-password.mjs')) {
   writeFileSync(outFile, `Uplink admin page (Settings › Developer › Admin, signed in as @matt)\nusername: ${user}\npassword: ${pass}\n`, { mode: 0o600 });
   chmodSync(outFile, 0o600);
   console.log(`ok the sign-in is in ${outFile} (this Mac's user alone may read it); ${envFile} has GHOST_ADMIN_USER and GHOST_ADMIN_HASH`);
-  console.log(`  next: node tool/deploy-relay.mjs --env ${envFile}`);
+  console.log(`  next: node tool/release/deploy-relay.mjs --env ${envFile}`);
 }

@@ -24,7 +24,7 @@ import 'inbox_account_helper_test.dart' show FakeHelper, settle;
 import 'support/space_call_harness.dart';
 
 /// Discord's voice channels joined as the person through the Discord helper (lib/inbox/discord_voice.dart,
-/// sidecar/discord/PROTOCOL.md Voice): the app's own call over a route that is the helper, tried against a
+/// native/bridges/discord/PROTOCOL.md Voice): the app's own call over a route that is the helper, tried against a
 /// stand-in for it.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

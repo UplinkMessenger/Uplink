@@ -28,7 +28,7 @@ const whatsAppWarning =
     'WhatsApp doesn\'t support or allow other apps. Uplink links as another of your devices, the way WhatsApp Web does, through the open-source whatsmeow library. WhatsApp may suspend or ban accounts it finds using unofficial apps. Use it at your own risk.';
 
 /// WhatsApp, linked to the person's account as another device, as WhatsApp Web is: the helper `whatsapp-sidecar`
-/// (sidecar/whatsapp, on whatsmeow, MPL-2.0) runs as a child process and speaks sidecar/whatsapp/PROTOCOL.md, as
+/// (native/bridges/whatsapp, on whatsmeow, MPL-2.0) runs as a child process and speaks native/bridges/whatsapp/PROTOCOL.md, as
 /// Signal's does.
 ///
 /// Signing in is WhatsApp's own linking: a QR code that WhatsApp on the person's phone scans (Settings › Linked devices
@@ -433,7 +433,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   Future<String?> chatWith(InboxContact contact) async =>
       _state == InboxState.ready && contact.network == id && contact.id != _jid && !hiddenFromDirectory.contains(contact.id) ? contact.id : null;
 
-  /// A WhatsApp group as its drawer shows it (sidecar/whatsapp group_info). Read only: changes are made in WhatsApp.
+  /// A WhatsApp group as its drawer shows it (native/bridges/whatsapp group_info). Read only: changes are made in WhatsApp.
   @override
   Future<GroupDetails?> groupDetails(String chatId) async {
     if (_state != InboxState.ready || !_groups.contains(chatId)) return null;
@@ -1011,7 +1011,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     final done = Completer<Object?>();
     _waiting[id] = done;
     link.say({'id': id, 'op': op, ...args});
-    // Longer than the helper gives each (sidecar/whatsapp's do: a minute, three for files), so its own reason arrives.
+    // Longer than the helper gives each (native/bridges/whatsapp's do: a minute, three for files), so its own reason arrives.
     final wait = switch (op) { 'download' || 'send_media' => 190, 'send' || 'react' || 'delete' || 'read' || 'groups' || 'group_info' || 'pair_phone' => 75, _ => 30 };
     return done.future.timeout(Duration(seconds: wait), onTimeout: () {
       _waiting.remove(id);
@@ -1105,7 +1105,7 @@ String? whatsAppLogLine(String line) {
   return out.length > 300 ? out.substring(0, 300) : out;
 }
 
-/// A WhatsApp group as the helper's group_info gives it (sidecar/whatsapp groupInfo), in the drawer's words. Read
+/// A WhatsApp group as the helper's group_info gives it (native/bridges/whatsapp groupInfo), in the drawer's words. Read
 /// only here: WhatsApp's own app changes it.
 GroupDetails whatsAppGroupDetails(Map m, {Map<String, String> names = const {}}) {
   GroupPerson person(Object? raw) {

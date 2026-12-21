@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The Mac app put together as tool/release-mac.mjs puts it together, with nobody's signature: what `flutter build macos`
+ * The Mac app put together as tool/release/release-mac.mjs puts it together, with nobody's signature: what `flutter build macos`
  * made, the direct network's core in Contents/Frameworks, and whatever helpers a release of this source would still
  * carry. Then its downloads, as a release makes them: one for both kinds of Mac, and (--thin) one for each.
  *
@@ -40,19 +40,19 @@ const app = join(OUT, APP);
 run('ditto', [join(ROOT, 'build/macos/Build/Products/Release', APP), app]);
 run('ditto', [join(ROOT, 'build/p2p/mac/libghost_p2p.dylib'), join(app, 'Contents/Frameworks/libghost_p2p.dylib')]);
 
-// How each helper is built, and where the app looks for it (tool/release-mac.mjs, the same for each).
-const account = (name) => ({ build: ['tool/build-accountsidecar.sh', name, 'mac'], from: `build/${name}-sidecar/mac/${name}-sidecar`, to: `Contents/Helpers/${name}-sidecar` });
+// How each helper is built, and where the app looks for it (tool/release/release-mac.mjs, the same for each).
+const account = (name) => ({ build: ['tool/build/build-accountsidecar.sh', name, 'mac'], from: `build/${name}-sidecar/mac/${name}-sidecar`, to: `Contents/Helpers/${name}-sidecar` });
 const HELPERS = {
-  gm: { build: ['tool/build-gmsidecar.sh', 'mac'], from: 'build/gmsidecar/mac/gmsidecar', to: 'Contents/Helpers/gmsidecar' },
-  signal: { build: ['tool/build-signalsidecar.sh', 'mac'], from: 'build/signal-sidecar/mac/signal-sidecar', to: 'Contents/Helpers/signal-sidecar' },
-  whatsapp: { build: ['tool/build-whatsappsidecar.sh', 'mac'], from: 'build/whatsapp-sidecar/mac/whatsapp-sidecar', to: 'Contents/Helpers/whatsapp-sidecar' },
+  gm: { build: ['tool/build/build-gmsidecar.sh', 'mac'], from: 'build/gmsidecar/mac/gmsidecar', to: 'Contents/Helpers/gmsidecar' },
+  signal: { build: ['tool/build/build-signalsidecar.sh', 'mac'], from: 'build/signal-sidecar/mac/signal-sidecar', to: 'Contents/Helpers/signal-sidecar' },
+  whatsapp: { build: ['tool/build/build-whatsappsidecar.sh', 'mac'], from: 'build/whatsapp-sidecar/mac/whatsapp-sidecar', to: 'Contents/Helpers/whatsapp-sidecar' },
   messenger: account('messenger'),
   instagram: account('instagram'),
   discord: account('discord'),
   twitter: account('twitter'),
   slack: account('slack'),
-  matrix: { build: ['tool/build-matrixsidecar.sh', 'mac'], from: 'build/matrix-sidecar/mac/matrix-sidecar', to: 'Contents/Helpers/matrix-sidecar' },
-  tdjson: { build: ['tool/build-tdlib.sh', 'mac'], from: 'build/tdlib/mac/libtdjson.dylib', to: 'Contents/Frameworks/libtdjson.dylib' },
+  matrix: { build: ['tool/build/build-matrixsidecar.sh', 'mac'], from: 'build/matrix-sidecar/mac/matrix-sidecar', to: 'Contents/Helpers/matrix-sidecar' },
+  tdjson: { build: ['tool/build/build-tdlib.sh', 'mac'], from: 'build/tdlib/mac/libtdjson.dylib', to: 'Contents/Frameworks/libtdjson.dylib' },
 };
 const pins = readPins(ROOT);
 const carried = Object.keys(HELPERS).filter((name) => !macFetches(pins, name, sourceVersion(ROOT, name)));
@@ -63,7 +63,7 @@ for (const name of carried) {
   run('ditto', [join(ROOT, h.from), join(app, h.to)]);
 }
 if (carried.length) {
-  const said = `The Mac app carries ${carried.join(', ')}: pinned for other source than sidecar/ holds, or not pinned. Publishing them again (tool/release-helpers.mjs) makes it smaller.`;
+  const said = `The Mac app carries ${carried.join(', ')}: pinned for other source than native/bridges/ holds, or not pinned. Publishing them again (tool/release/release-helpers.mjs) makes it smaller.`;
   console.log(`::warning title=Helpers in the Mac app::${said}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${said}\n`);
 } else {
@@ -90,7 +90,7 @@ for (const [arch, name] of [['arm64', 'arm64'], ['x86_64', 'x64']]) {
   }
   if (left.length && arch === 'arm64') {
     const os = read('sw_vers', ['-productVersion']).trim();
-    console.log(`::warning title=The Mac's two downloads::ditto --arch thinned ${thinned} of ${thinned + left.length} files on macOS ${os}: tool/release-mac.mjs --thin would stop at the first, ${left[0]}. Thinned here by lipo.`);
+    console.log(`::warning title=The Mac's two downloads::ditto --arch thinned ${thinned} of ${thinned + left.length} files on macOS ${os}: tool/release/release-mac.mjs --thin would stop at the first, ${left[0]}. Thinned here by lipo.`);
   }
   apps.push([`uplink-mac-${name}`, thin]);
 }

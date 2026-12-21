@@ -17,4 +17,4 @@ test:
 	cd apps/uplink && flutter test --no-pub $(ARGS)
 
 web:
-	node tool/build-web.mjs $(ARGS)
+	node tool/build/build-web.mjs $(ARGS)

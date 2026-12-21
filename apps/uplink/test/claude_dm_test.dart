@@ -434,7 +434,7 @@ void main() {
       {'type': 'tool_result', 'tool_use_id': 'toolu_1_1', 'content': 'All tests passed!'},
       {'type': 'text', 'text': 'The person wrote in the thread while you worked:\n\nSkip the Android build this time'},
     ]);
-    api.reply([('bash', {'command': 'node tool/release-mac.mjs'})]);
+    api.reply([('bash', {'command': 'node tool/release/release-mac.mjs'})]);
     await _settle();
     expect(api.lastMessages.last['content'], [
       {'type': 'tool_result', 'tool_use_id': 'toolu_2_0', 'content': 'ok'},
@@ -902,7 +902,7 @@ void main() {
     expect(setup.refusal('git push origin main'), contains('pushing'));
     expect(setup.refusal('cd relay && git -C . push --force'), contains('pushing'));
     expect(setup.refusal('gh pr merge 12 --squash'), contains('merging'));
-    expect(setup.refusal('node tool/release.mjs --notarize --publish'), contains('releasing'));
+    expect(setup.refusal('node tool/release/release.mjs --notarize --publish'), contains('releasing'));
     expect(setup.refusal('gh pr create --fill'), isNull, reason: 'pull requests are still on');
     expect(setup.refusal('git status && git log --oneline -3'), isNull);
     runner.start();

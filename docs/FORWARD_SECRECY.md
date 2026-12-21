@@ -643,7 +643,7 @@ the keys.
 
 What it can't see: a copied device that never sends a copy to its own account offers the account's devices no prekey,
 so it is never heard from here. Only the relay's hub knows every device signed in under an identity
-(`relay/lib/hub.dart`, `_here`). Having the hub tell an identity's devices which devices are signed in under it would
+(`services/relay/lib/hub.dart`, `_here`). Having the hub tell an identity's devices which devices are signed in under it would
 close that, but it needs a relay change.
 
 **On the relay, stage 1** (A3, 2026-12-06; relay c0d67d1, pushed and deployed to the box on Matt's word: "Push and
@@ -652,7 +652,7 @@ devices' hub names, from a device name the list doesn't have, and writes it to i
 digits of the name and device, and a count), keeping the last 1,000 in memory (`Hub.unlistedDevices`). It refuses
 nothing. It sees what the app can't: a copy that never writes to its own account. Later stages, each a relay deploy:
 tell the account's devices, then refuse a device not on the list, for names with an account only, once builds that
-don't say their hub name are gone (relay/README.md, "Devices not on their account's list").
+don't say their hub name are gone (services/relay/README.md, "Devices not on their account's list").
 
 ## A friend's new device
 
@@ -709,7 +709,7 @@ is that device to everyone, and nothing here tells the two apart.
 
 **Relay:** nothing is needed. Prekeys travel inside sealed envelopes, and circle keys travel in the circle's room as
 kept packets. A relay that knows nothing about this carries all of it. One optional relay change is written and
-tested (`relay/lib/hub.dart`, `relay/test/devices_test.dart`) but not deployed: a packet a device sends to its own
+tested (`services/relay/lib/hub.dart`, `services/relay/test/devices_test.dart`) but not deployed: a packet a device sends to its own
 name while nobody else of it is online is kept for the account's other devices, not handed back to that device. It
 saves passed-on packets from bouncing back. The app works without it.
 

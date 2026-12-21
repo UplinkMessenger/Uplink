@@ -131,7 +131,7 @@ def main():
     card.save(ART / "og.jpg", "JPEG", quality=88, optimize=True, progressive=True)
     print(f"ok apps/website/public/art/og.jpg 1200x630 {(ART / 'og.jpg').stat().st_size // 1024} KB")
 
-    # The site's icons are the app's own black-and-white one (tool/app_icon.py writes them from tool/art/app-icon.png; Matt,
+    # The site's icons are the app's own black-and-white one (tool/generators/app_icon.py writes them from tool/art/app-icon.png; Matt,
     # 2026-11-16: "the ghost messaging logo on the website should be using the black and white logo the app uses for
     # everything"), so none are made here.
 

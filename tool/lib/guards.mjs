@@ -1,12 +1,12 @@
 /**
- * The guard tests, run by a release before it builds anything (tool/release.mjs, tool/release-mac.mjs). Each reads
+ * The guard tests, run by a release before it builds anything (tool/release/release.mjs, tool/release/release-mac.mjs). Each reads
  * the source for something no compiler error shows and a release build depends on: every question about the device
  * asked through lib/platform_info.dart (dart:io's Platform throws in a browser), heavy work done aside through
  * runAside (Isolate.run throws there), each half of a file split for the browser reached only through the file
  * that chooses it, the right way round, dart:ffi named only by the halves a browser's build leaves out, and no shift by
  * 32 bits or more (the review of the web build's first step, 2026-11-22). They take seconds. Only what protects every
  * build is here: the web page's policy, its files and the extension's pins are the web build's to check
- * (test/web_build_test.dart, run by tool/build-web.mjs), so a phone's or a computer's release never waits on them.
+ * (test/web_build_test.dart, run by tool/build/build-web.mjs), so a phone's or a computer's release never waits on them.
  */
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';

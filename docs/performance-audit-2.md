@@ -273,7 +273,7 @@ cancelled; three `listen()`s thrown away in `update_banner` and `required_versio
 ## Running it again
 
 ```
-dart run relay/bin/relay.dart --port 8799 --data <dir> --config <empty file>
+dart run services/relay/bin/relay.dart --port 8799 --data <dir> --config <empty file>
 flutter test integration_test/perf_app_test.dart -d macos --dart-define=PERF_DIR=<dir> --dart-define=GHOST_HUB=ws://127.0.0.1:8799/hub
 PERF_HUB=ws://127.0.0.1:8799/hub PERF_PEER_DIR=<dir> flutter test test/perf_live/load_peer_test.dart
 python3 tool/perf/drive.py <PERF_DIR> "begin idle" "idle 20000" end tickers

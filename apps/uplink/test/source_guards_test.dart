@@ -8,11 +8,11 @@ import 'package:ghost_messaging/plugins/spam.dart' show isNetworkChat;
 import 'package:ghost_messaging/standalone/overlay.dart' show UsernameOverlay;
 
 /// What the source keeps for every build, read before a release builds anything (tool/lib/guards.mjs, run by
-/// tool/release.mjs and tool/release-mac.mjs): each half of a file split for the browser reached only through the
+/// tool/release/release.mjs and tool/release/release-mac.mjs): each half of a file split for the browser reached only through the
 /// file that chooses it, the right way round; dart:ffi named only by the halves a browser's build leaves out; and no
 /// shift by 32 bits or more, which keeps 32 bits in a browser. With test/platform_info_test.dart (no raw `Platform.`)
 /// and test/aside_test.dart (no `Isolate.run`). Nothing here reads the web page, its policy or the extension's pins:
-/// those are the web build's own (test/web_build_test.dart, run by tool/build-web.mjs), so a phone's or a computer's
+/// those are the web build's own (test/web_build_test.dart, run by tool/build/build-web.mjs), so a phone's or a computer's
 /// release never waits on them.
 void main() {
   // A file that can't be compiled for a browser, or would be wrong in one, has a half for each (lib/platform_info.dart,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The site as it ships (tool/deploy-site.mjs): a copy of apps/website/public/ in a folder of its own, made for whoever reads the
+ * The site as it ships (tool/release/deploy-site.mjs): a copy of apps/website/public/ in a folder of its own, made for whoever reads the
  * pages without running them (search engines, and AI crawlers and assistants), with apps/website/public/ itself left as it is.
  *
  *   - Every page's HTML comments go. They are notes for whoever edits the page, and a crawler reads them as the page's
@@ -22,7 +22,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildOrbit } from '../../apps/website/src/redesigns/production.mjs';
 
-/** Where the feeds are read: the site's first address (tool/deploy-site.mjs's DOMAIN). */
+/** Where the feeds are read: the site's first address (tool/release/deploy-site.mjs's DOMAIN). */
 export const FEEDS_FROM = 'https://satellite.im';
 const FEEDS = ['apk', 'mac', 'windows', 'linux'];
 

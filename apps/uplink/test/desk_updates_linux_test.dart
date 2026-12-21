@@ -16,7 +16,7 @@ void main() {
 
   String sha(File f) => (Process.runSync('shasum', ['-a', '256', f.path]).stdout as String).split(' ').first;
 
-  // As tool/release-linux.mjs writes it (the live one, 2026-11-22, with its sizes).
+  // As tool/release/release-linux.mjs writes it (the live one, 2026-11-22, with its sizes).
   Map<String, Object?> linuxJson({int build = 141, String version = '0.12.13', int debBytes = 39082738, int tarBytes = 44331219}) => {
         'version': version,
         'versionCode': build,
@@ -139,7 +139,7 @@ void main() {
     });
     final feed = Uri.parse('http://127.0.0.1:${server.port}/linux.json');
     final host = LinuxUpdateHost(env: {'XDG_CACHE_HOME': '${dir.path}/my cache'}, exe: '/opt/ghost-messaging/ghost-messaging', build: 141, version: '0.12.13');
-    // Signed as tool/release-linux.mjs signs it, with a release key of this test's own (desk_update_signature_test).
+    // Signed as tool/release/release-linux.mjs signs it, with a release key of this test's own (desk_update_signature_test).
     final key = NetKeys.generate();
     Map<String, Object?> signed(Map<String, Object?> d) =>
         d..['sig'] = NetCrypto.hex(NetCrypto.sign(key, UpdateSignature.statement(UpdateSignature.linuxDeb, MacRelease.parse(jsonEncode(d), feed)!)));

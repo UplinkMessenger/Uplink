@@ -7,10 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('the review\'s words are only in the plugin kit\'s review.dart and relay/lib/market*.dart', () {
     const words = ['ghost-market approve', 'ghost-market revoke', 'ghost-market retire'];
-    final allowed = RegExp(r'^\.\./\.\./(packages/uplink_plugin_kit/lib/review\.dart|relay/lib/market[^/]*\.dart)$');
+    final allowed = RegExp(r'^\.\./\.\./(packages/uplink_plugin_kit/lib/review\.dart|services/relay/lib/market[^/]*\.dart)$');
     final found = <String>[];
     var read = 0;
-    for (final root in ['lib', '../../packages/uplink_plugin_kit/lib', '../../relay/lib']) {
+    for (final root in ['lib', '../../packages/uplink_plugin_kit/lib', '../../services/relay/lib']) {
       final dir = Directory(root);
       if (!dir.existsSync()) continue;
       for (final f in dir.listSync(recursive: true).whereType<File>()) {

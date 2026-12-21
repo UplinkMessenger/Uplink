@@ -60,7 +60,7 @@ Don't write what it finds in a commit's message, an issue or a comment in the co
 - **Dart formatting.** 1,870 of 2,157 files differ from `dart format`, at any line width: the Dart here is laid out by hand.
   Counting it would say the same thing every time.
 - **Files meant to be the same** (each helper's `guard.go` and `seal.go`, the app's and the relay's automod) are not counted as
-  copied: `sidecar/tool/same.sh` and `test/automod_test.dart` hold them so.
+  copied: `native/bridges/tool/same.sh` and `test/automod_test.dart` hold them so.
 - **Names of the Glacier kit and the icons** nothing here uses: they are for other apps too.
 - **Two rules that found no mistakes here**: oxlint's `no-unused-expressions` (it found only `el.offsetWidth;`, which asks the
   browser to lay out) and staticcheck's ST1005 (it wants an error to begin with a small letter; the helpers' are read by people).

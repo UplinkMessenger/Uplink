@@ -46,8 +46,8 @@ void main() {
   });
 
   test('the release scripts ask both, and the Windows build writes its paper', () {
-    expect(File('../../tool/release-linux.mjs').readAsStringSync(), contains("staleFor(readPins(ROOT), 'linux-x64', ROOT)"));
-    expect(File('../../tool/release-helpers.mjs').readAsStringSync(), contains('notBuiltFrom(folder, fileName, version)'));
+    expect(File('../../tool/release/release-linux.mjs').readAsStringSync(), contains("staleFor(readPins(ROOT), 'linux-x64', ROOT)"));
+    expect(File('../../tool/release/release-helpers.mjs').readAsStringSync(), contains('notBuiltFrom(folder, fileName, version)'));
     final windows = File('../../.github/workflows/windows.yml').readAsStringSync();
     expect(windows, contains(r'Set-Content build\windows-helpers\built-from.json'));
     expect(windows, contains('build/windows-helpers/built-from.json'));

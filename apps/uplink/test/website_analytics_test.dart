@@ -9,7 +9,7 @@ void main() {
   // typed, no #fragment (a deal room's or an invite's key), and nothing from a browser that asks not to be tracked.
   test('the site\'s pages report their visits to PostHog\'s address in the app\'s policy, and nothing more', () {
     final stats = File('../../apps/website/public/stats.js').readAsStringSync();
-    final csp = RegExp(r'const APP_CSP = "([^"]+)";').firstMatch(File('../../tool/deploy-site.mjs').readAsStringSync())!.group(1)!;
+    final csp = RegExp(r'const APP_CSP = "([^"]+)";').firstMatch(File('../../tool/release/deploy-site.mjs').readAsStringSync())!.group(1)!;
     final connect = csp.split(';').map((p) => p.trim()).firstWhere((p) => p.startsWith('connect-src ')).split(' ');
     final sent = RegExp(r'''https://[a-z0-9.-]+/[A-Za-z0-9/_.-]*''').allMatches(stats).map((m) => m.group(0)!).toSet();
     expect(sent, {'https://us.i.posthog.com/batch/'});

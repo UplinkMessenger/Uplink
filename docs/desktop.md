@@ -172,7 +172,7 @@ happened (`ev`).
 
 ## The relay
 
-- A WebSocket server both ends dial out to (`relay/README.md` has what is said to it). A pairing has a channel and a
+- A WebSocket server both ends dial out to (`services/relay/README.md` has what is said to it). A pairing has a channel and a
   token, both made from the pairing's key. The relay keeps the token's hash from the first connection and lets in
   only those who hold it, one phone and one computer, and passes frames from one to the other. If the other end is
   not there the frame is dropped and the sender is told.
@@ -182,7 +182,7 @@ happened (`ev`).
 - Unpairing from either side removes the channel. One unused for ninety days is removed.
 - Pairing through the relay uses a channel made from the QR code's secret in the same way, which goes as soon as
   both have left it and after ten minutes at most.
-- **It is on our server since 2026-11-14** (`relay/README.md`, "On our server"): the wizard's own address,
+- **It is on our server since 2026-11-14** (`services/relay/README.md`, "On our server"): the wizard's own address,
   `wss://ghost-sms.com/relay`, answers. A phone and a Mac pairing through it there has not been tried yet.
 
 ## Which way a message goes
@@ -261,15 +261,15 @@ UpdatesChannel.swift` in the repository's root, where they have run since 2026-1
   the next launch is the new version either way.
 - **Not sandboxed**, since a sandboxed app cannot replace itself (`Runner/Release.entitlements` says so). It is
   signed with the Developer ID under the hardened runtime and asks for no entitlement.
-- **Making a release**: `node tool/release-mac.mjs` builds, signs inside out, checks what an installed copy will
+- **Making a release**: `node tool/release/release-mac.mjs` builds, signs inside out, checks what an installed copy will
   ask, zips, and writes `mac.json` into `build/release-mac`. `--install` puts the app in /Applications (once),
   `--notarize` has Apple notarise it (for a copy downloaded with a browser; a copy that updates itself is not asked
-  for it), `--publish` puts the two files on the box as `tool/release.mjs` does the phone's. The number is the
+  for it), `--publish` puts the two files on the box as `tool/release/release.mjs` does the phone's. The number is the
   minutes since 2026 began, so it rises by itself.
-- **The first release** is `node tool/release-mac.mjs --publish`, on Matt's word, and nothing before it.
+- **The first release** is `node tool/release/release-mac.mjs --publish`, on Matt's word, and nothing before it.
   ghost-sms.com's Caddy block serves the release folder's files by name, and it has named `/mac.json` and
   `/ghost-messaging-mac.zip` beside the phone's two since 2026-11-14 04:35 UTC, when the phone session put the
-  block up again with the relay (`tool/deploy-site.mjs`). Until a release is published `mac.json` answers 404, which
+  block up again with the relay (`tool/release/deploy-site.mjs`). Until a release is published `mac.json` answers 404, which
   an installed copy reads as nothing newer.
 
 **Tried on this Mac, 2026-11-14**, with two builds signed as a release is (456590, then 456591) and a local server
@@ -311,7 +311,7 @@ flutter test                                    # sealing held to test/desk_vect
                                                 # stand-in phone and the real relay; every screen, phone and Mac
 cd android && ./gradlew :app:testDebugUnitTest  # the phone's sealing (the same examples), its session, its WebSocket
                                                 # client, a QR code read from a frame
-cd relay && dart test                           # the relay
+cd services/relay && dart test                           # the relay
 flutter build macos                             # build/macos/Build/Products/Release/Uplink.app
 ```
 
@@ -325,8 +325,8 @@ The Mac app's icon (Matt: "the icon on the mac app is also not full width and he
 it small on a grey plate of its own. Not for its outline, which was redrawn three times to no end: the picture is
 black and white and nothing else, Xcode's asset catalog stores a picture with no colour in it as greyscale, and
 macOS puts a greyscale icon on a plate whatever its outline (one pixel that is not grey, and the same picture is
-drawn whole). `tool/app_icon.py` gives the Mac icon's black two parts in 255 of blue and refuses to write one that
-is all grey; `python3 tool/app_icon.py --check "build/macos/Build/Products/Release/Uplink.app"` says how
+drawn whole). `tool/generators/app_icon.py` gives the Mac icon's black two parts in 255 of blue and refuses to write one that
+is all grey; `python3 tool/generators/app_icon.py --check "build/macos/Build/Products/Release/Uplink.app"` says how
 the built app's catalog stored it. macOS keeps the picture it made for an app at a path: `touch` the app after a
 rebuild (or move it) and the Dock draws it again. Seen whole on the app as built, by `NSWorkspace`'s icon for it.
 

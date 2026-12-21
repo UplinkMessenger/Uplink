@@ -22,7 +22,7 @@ import 'package:ghost_messaging/net/p2p/node_ffi.dart';
 /// - a node allowed other channels than before has its streams on the channels it lost closed;
 /// - with nothing known of where a node is, an open fails at once, not when its wait is over.
 ///
-/// Skipped where the library is not built: `sh tool/build-p2p.sh mac`.
+/// Skipped where the library is not built: `sh tool/build/build-p2p.sh mac`.
 
 const _ch = P2pChannel.packets;
 
@@ -83,7 +83,7 @@ Matcher get _refused => throwsA(isA<P2pError>());
 Matcher _saying(String words) => throwsA(isA<P2pError>().having((e) => e.message, 'message', contains(words)));
 
 void main() {
-  final skip = IrohNode.available ? false : 'The direct network\'s core is not built here: sh tool/build-p2p.sh mac';
+  final skip = IrohNode.available ? false : 'The direct network\'s core is not built here: sh tool/build/build-p2p.sh mac';
   const patient = Timeout(Duration(minutes: 3));
 
   group('a node', () {

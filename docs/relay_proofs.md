@@ -19,7 +19,7 @@ nothing here is on the chain or on a relay until Matt says so (section 9).
 
 ## 1. What was there
 
-`relay/lib/rewards.dart` on uplink-main (`GHOST_REWARDS=1`, with Stardust's buckets on):
+`services/relay/lib/rewards.dart` on uplink-main (`GHOST_REWARDS=1`, with Stardust's buckets on):
 
 - A keeper claims a relay from the app (`POST /rewards/claim`, signed by their account). Only an *established person*
   (a username and a verified number, both a month old) may claim, five relays at most.
@@ -244,7 +244,7 @@ Nothing here is deployed. In order:
    - the 19: `GHOST_PROOFS_CONTRACT=<address>`, `GHOST_PROOFS_WATCH=1`;
    - uplink-main: the same, plus `GHOST_PROOFS=1` and `GHOST_PROOFS_WATCHERS=<the 19 hosts, commas between>`
      (e.g. `ewr.deepspaceshipping.co,fra.deepspaceshipping.co,…`). It keeps its own `GHOST_REWARDS=1` and v2's payer.
-   `tool/deploy-relay.mjs`'s list of names doesn't have these, as it doesn't have the other Stardust settings: they are
+   `tool/release/deploy-relay.mjs`'s list of names doesn't have these, as it doesn't have the other Stardust settings: they are
    added on the machines, not through `--env`.
 7. **The first day.** After the first UTC midnight plus an hour: `GET https://deepspaceshipping.co/proofs` lists the
    day, then `dart run tool/proofs_check.dart <day> --watchers <the 19 hosts>` should say "Everything holds". Check the

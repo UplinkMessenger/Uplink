@@ -7,9 +7,9 @@ the person opts in.
 
 | Part | Where | What |
 | --- | --- | --- |
-| The server's keeper of handles | `relay/lib/handles.dart` (`relay/test/handles_test.dart`) | Links, listing, watch lists, the sign-in pages under `/link/`, reading public profiles |
-| The texting service | `relay/lib/texts.dart` | `TextCodes`: something that texts a number a code and says whether a code is the one it sent. Twilio Verify is the one behind it |
-| Its place in the relay | `relay/lib/hub.dart`, `relay.dart`, `bin/relay.dart` | A connection's `{"dir": …}` messages go to it; `/link/*` is its pages; its settings come from the environment |
+| The server's keeper of handles | `services/relay/lib/handles.dart` (`services/relay/test/handles_test.dart`) | Links, listing, watch lists, the sign-in pages under `/link/`, reading public profiles |
+| The texting service | `services/relay/lib/texts.dart` | `TextCodes`: something that texts a number a code and says whether a code is the one it sent. Twilio Verify is the one behind it |
+| Its place in the relay | `services/relay/lib/hub.dart`, `relay.dart`, `bin/relay.dart` | A connection's `{"dir": …}` messages go to it; `/link/*` is its pages; its settings come from the environment |
 | The phone's half | `lib/me/me.dart` (`test/me_test.dart`: two installs and the real relay) | What is linked, watched and joined, kept on the phone; the conversation with the server |
 | The screens | `lib/ui/me.dart` (`test/number_screen_test.dart` for the number's page) | Settings › Me, Settings › Friends joining, linking by code, verifying the number, adding handles |
 
@@ -188,7 +188,7 @@ gets right.
 6. **The relay put up again with them** (Matt's word each time; it drops whoever is connected to the hub, and the
    apps connect again by themselves). From `messaging/`:
 
-       node tool/deploy-relay.mjs --env ~/.config/mattssoftware/ghost-relay.env --glyph ~/Development/Apps/glyph
+       node tool/release/deploy-relay.mjs --env ~/.config/mattssoftware/ghost-relay.env --glyph ~/Development/Apps/glyph
 
    `--env` installs that file on the box as `/etc/ghost-relay/env`, the file the relay's service reads as it
    starts, and prints the names in it, never a value. The file on the Mac is the one to keep: what the server
@@ -203,7 +203,7 @@ up on the relay server yet.
 
 From `messaging/`, on the Mac (the box's account is Ghost.md's `tauri/.env`):
 
-    node tool/deploy-relay.mjs --keep-connection && node tool/deploy-site.mjs --caddy
+    node tool/release/deploy-relay.mjs --keep-connection && node tool/release/deploy-site.mjs --caddy
 
 `deploy-relay.mjs` builds and installs the relay with the keeper of handles in it; its service now reads
 `/etc/ghost-relay/env` where there is one. `deploy-site.mjs --caddy` adds `/link/*` to what ghost-sms.com's block

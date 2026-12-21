@@ -11,10 +11,10 @@ release. No contract change.
 
 - **Where files live.** A circle's Files spaces are on the box (uplink-main): the app reaches them there from any
   official relay (`FilesStore.baseOn`, `sharedHubHere`). The box is also the relay that keeps Stardust and mints it
-  (`relay/lib/stardust_v2.dart`). So the relay that knows what is stored is the one that pays: no relay has to report to
+  (`services/relay/lib/stardust_v2.dart`). So the relay that knows what is stored is the one that pays: no relay has to report to
   another.
 - **What it knows of each chunk.** When a circle has relays, the box places each finished file's chunks on them
-  (`Files._place`, `relay/lib/files.dart`), two copies where there are two, and keeps the index itself: for every placed
+  (`Files._place`, `services/relay/lib/files.dart`), two copies where there are two, and keeps the index itself: for every placed
   file its chunks in order, each chunk's SHA-256 and the relays holding it (`_Blob.chunks`, `_Chunk.relays`). It then
   deletes its own copy. That index is the box's own record, not something a circle relay says, so it is what storage is
   measured by.
@@ -24,7 +24,7 @@ release. No contract change.
   chunk.
 - **Who the host is.** The host's offer (`relay-offer`) carries `by`, their hub id, signed by their hub key. The grant
   (owner or admin) does not name the host, and the link names the relay only by its federation key.
-- **How uptime is paid.** `relay/lib/rewards.dart`: a day's pay per relay, weighed, a daily **pool** shared by weight
+- **How uptime is paid.** `services/relay/lib/rewards.dart`: a day's pay per relay, weighed, a daily **pool** shared by weight
   (5,000 a day where the buckets are on), the keeper an established person (`personOf`: username a month, number
   verified a month), a keeper's relays counted 1, ½, ¼… (`keeperShare`), at most 200 a day, at least 3 people carried.
   It pays through `handles.earn(…, hold: 30 days, ref)`, which, with Stardust v2, becomes a mint voucher held 30 days
@@ -149,13 +149,13 @@ What it can't stop: established people who really store real files on a friend's
 
 ## 5. What changes where (option A)
 
-- **relay/lib/storage_pay.dart** (new): the hourly count from the files index, the spot checks, the day's weights, the
+- **services/relay/lib/storage_pay.dart** (new): the hourly count from the files index, the spot checks, the day's weights, the
   pool, and the pay through `earn`. Its state in `storage_pay.json`.
-- **relay/lib/files.dart**: a read of the index for the count (bytes per relay, per circle, per writer) and one random
+- **services/relay/lib/files.dart**: a read of the index for the count (bytes per relay, per circle, per writer) and one random
   chunk per relay for the check. No change to what is stored or how.
-- **relay/lib/federation.dart**, **relay/lib/circle_link.dart**: the keeper card in the circle relay's hello and its
+- **services/relay/lib/federation.dart**, **services/relay/lib/circle_link.dart**: the keeper card in the circle relay's hello and its
   check, `keeper.json` on the circle relay (`GHOST_FED_KEEPER`).
-- **relay/bin/relay.dart**: `GHOST_STORAGE_PAY=1` (off by default) and the pool's setting.
+- **services/relay/bin/relay.dart**: `GHOST_STORAGE_PAY=1` (off by default) and the pool's setting.
 - **App:** `lib/relay_host/` writes `keeper.json` and sends `set-keeper` to a paired relay; the dashboard's line; new
   phrases in all 28 languages.
 - **No contract change.**

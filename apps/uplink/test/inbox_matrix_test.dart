@@ -13,7 +13,7 @@ import 'package:ghost_messaging/ui/inbox_signin_matrix.dart';
 
 import 'support/list_harness.dart' show loadSheet, pumpScreen;
 
-/// A stand-in for the Matrix helper (sidecar/matrix/PROTOCOL.md): answers what it is asked, and says what a homeserver
+/// A stand-in for the Matrix helper (native/bridges/matrix/PROTOCOL.md): answers what it is asked, and says what a homeserver
 /// would.
 class FakeHelper implements MatrixLink {
   final asked = <Map<String, Object?>>[];

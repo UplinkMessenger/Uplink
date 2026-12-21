@@ -11,7 +11,7 @@ import 'package:ghost_messaging/ui/inbox_signin_whatsapp.dart';
 
 import 'support/list_harness.dart' show loadSheet, pumpScreen, settle;
 
-/// A stand-in for the WhatsApp helper (sidecar/whatsapp/PROTOCOL.md): answers what it is asked, and says what
+/// A stand-in for the WhatsApp helper (native/bridges/whatsapp/PROTOCOL.md): answers what it is asked, and says what
 /// WhatsApp would.
 class FakeHelper implements WhatsAppLink {
   final asked = <Map<String, Object?>>[];

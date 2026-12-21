@@ -10,9 +10,9 @@ It is the same app built with `--dart-define=GHOST_STORE=appstore` (lib/store_bu
 the computers, the browser, an iPhone built without the flag) is unchanged.
 
 ```
-tool/build-ios-store.sh            # the .ipa for App Store Connect, in build/ios/ipa
-tool/build-ios-store.sh sim        # the Simulator, against Uplink's relay
-tool/build-ios-store.sh sim-local  # the Simulator, against a relay on this Mac (port 8787)
+tool/build/build-ios-store.sh            # the .ipa for App Store Connect, in build/ios/ipa
+tool/build/build-ios-store.sh sim        # the Simulator, against Uplink's relay
+tool/build/build-ios-store.sh sim-local  # the Simulator, against a relay on this Mac (port 8787)
 ```
 
 The flag is a constant, so a release build leaves out everything it gates. App Review reads a feature that is there

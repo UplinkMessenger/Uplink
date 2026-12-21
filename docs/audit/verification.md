@@ -102,7 +102,7 @@ With Dart 3.11.6 on the path, run the server checks in a subshell.
 
 ```sh
 (
-  cd relay || exit 1
+  cd services/relay || exit 1
   dart pub get --enforce-lockfile &&
   dart analyze lib bin test &&
   TZ=UTC dart test -j 2 --timeout 4x &&

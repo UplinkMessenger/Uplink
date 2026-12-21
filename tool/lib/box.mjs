@@ -1,6 +1,6 @@
 /**
  * The box: the server satellite.im, its update feeds, the relay and the site run on, reached over SSH by the release and
- * deploy scripts (tool/release*.mjs, tool/deploy-*.mjs).
+ * deploy scripts (tool/release/*.mjs).
  *
  * Its login is read from ~/.config/uplink/release.env (or the file $UPLINK_RELEASE_ENV names), never from this
  * repository. Each value may instead be set in the environment, which wins over the file:

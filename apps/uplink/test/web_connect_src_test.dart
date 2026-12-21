@@ -1,5 +1,5 @@
 // The app in a browser (lib/web/app.dart) may speak only to the addresses its page's policy names (connect-src): the
-// header app.satellite.im's block and satellite.im/app/ send (APP_CSP, tool/deploy-site.mjs; made by tool/lib/web_site.mjs
+// header app.satellite.im's block and satellite.im/app/ send (APP_CSP, tool/release/deploy-site.mjs; made by tool/lib/web_site.mjs
 // sentBeside, held to web/index.html in test/web_build_test.dart). Here every address the app's own code asks from a
 // page is held to that policy. Files went to the box's other name, deepspaceshipping.co, which the policy doesn't name
 // (found live by test/live/files_live_test.dart).
@@ -20,9 +20,9 @@ import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/ui/report_sheet.dart' show reportsGoFromHere;
 import 'package:ghost_messaging/voice/voice.dart' show HubVoiceRoute;
 
-/// The policy's connect-src, from APP_CSP in tool/deploy-site.mjs.
+/// The policy's connect-src, from APP_CSP in tool/release/deploy-site.mjs.
 List<String> appConnectSrc() {
-  final csp = RegExp(r'const APP_CSP = "([^"]+)";').firstMatch(File('../../tool/deploy-site.mjs').readAsStringSync())!.group(1)!;
+  final csp = RegExp(r'const APP_CSP = "([^"]+)";').firstMatch(File('../../tool/release/deploy-site.mjs').readAsStringSync())!.group(1)!;
   return RegExp(r'connect-src ([^;]*)').firstMatch(csp)!.group(1)!.trim().split(RegExp(r'\s+'));
 }
 

@@ -5,7 +5,7 @@ import '../emoji/emoji_sets.dart';
 /// Emoji in a browser. A page draws every letter itself, so emoji need one of the
 /// app's own fonts; the four of them are eleven megabytes, which a browser would otherwise fetch before the page's
 /// first frame whether or not a set was ever chosen. So the build leaves them out of what is loaded at the start
-/// (tool/build-web.mjs takes them off the font list), and a set is fetched here when it is first wanted: the one
+/// (tool/build/build-web.mjs takes them off the font list), and a set is fetched here when it is first wanted: the one
 /// chosen as the app starts, another as it is chosen or shown in Settings. From the page's own address, as every
 /// asset is.
 final Map<String, Future<void>> _fetching = {};

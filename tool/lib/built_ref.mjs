@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 const read = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: 'utf8', maxBuffer: 128 << 20 }).trimEnd();
 const api = path => JSON.parse(read('gh', ['api', path]));
-const input = path => /^(apps\/uplink|native|packages|sidecar|relay)\/|^tool\/.*helper/.test(path)
+const input = path => /^(apps\/uplink|native|packages|services\/relay)\/|^tool\/.*helper/.test(path)
   && !/\/test\/(.*\/)?failures\/.*\.png$/.test(path);
 
 function localFiles(root, rev = 'HEAD', prefix = '', files = new Map()) {

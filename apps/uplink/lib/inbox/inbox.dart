@@ -742,7 +742,7 @@ class Inbox {
   // built with a Google app id (GHOST_GCHAT_CLIENT_ID and _SECRET).
   // Messenger, Instagram and LinkedIn through account helpers: LinkedIn ended the browser's session whenever the
   // helper used it. Its sign-in is deleted from the
-  // device as the networks start ([start]); its source stays in sidecar/linkedin, carried by no build.
+  // device as the networks start ([start]); its source stays in native/bridges/linkedin, carried by no build.
   // None in a browser (lib/web): each needs a helper program, a library in C or sockets of its own, which a page
   // hasn't, and four of them could not even be made there (dart:io's HttpClient throws as it is constructed).
   // None in the App Store build either (lib/store_build.dart; docs/app-store.md): most sign in as the network's own

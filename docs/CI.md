@@ -101,7 +101,7 @@ against the published data. Include `apps/website/public/tests/` in site deploym
 
 ## Relay release workflow (`.github/workflows/relay.yml`)
 
-`relay.yml` runs on pushes to `main` touching `relay/**` or `.github/workflows/relay.yml` (and via `workflow_dispatch`).
+`relay.yml` runs on pushes to `main` touching `services/relay/**` or `.github/workflows/relay.yml` (and via `workflow_dispatch`).
 Linux x64 and arm64 programs compile on native runners while `check` runs analysis, the full UTC suite and the
 Europe/Rome regression tests. The release and container jobs both wait for all checks and both native smoke tests.
 Each job verifies the program archive before using it. The container uses the same executable as the download.
@@ -115,11 +115,11 @@ Run `node tool/publish-source.mjs` to verify it against GitHub. This command is 
 Releases no longer replace main with a snapshot from another checkout. The release record, desktop
 workflows and GitHub tag use the verified public commit.
 
-- `node tool/release-all.mjs --status` reads live versions and reports saved desktop runs that finished ahead of their feeds.
-- `node tool/release-all.mjs` verifies the source on each run, starts the independent platform scripts, and updates one GitHub
+- `node tool/release/release-all.mjs --status` reads live versions and reports saved desktop runs that finished ahead of their feeds.
+- `node tool/release/release-all.mjs` verifies the source on each run, starts the independent platform scripts, and updates one GitHub
   draft as results arrive. Repeat the command from the same checkout to resume. Preserve `build/releases/<version>.json`
   across cleanups. It records the source commits, CI runs, step timestamps, feed hashes and build numbers.
-- When an upgrade needs compatible relays first, start with `node tool/release-all.mjs --relay-first`. This rolls the
+- When an upgrade needs compatible relays first, start with `node tool/release/release-all.mjs --relay-first`. This rolls the
   regions, then Seattle, before shipping any clients. For changes with other compatibility requirements, deploy the
   services separately in the required order. An app release otherwise leaves running relays alone.
 - For a replacement CI run, supply `--windows-run <id>` or `--linux-run <id>`. The selected workflow and commit must
@@ -130,17 +130,17 @@ workflows and GitHub tag use the verified public commit.
   Keep the install and signing checks. Observe cold and warm timings on the same runner image.
 
 The browser build verifies cached Brotli and gzip data against the original bytes before reusing it. Delete
-`build/web-compression/` to reclaim space. `node tool/deploy-site.mjs --app build/web-app --app-only` updates just
+`build/web-compression/` to reclaim space. `node tool/release/deploy-site.mjs --app build/web-app --app-only` updates just
 the client. Omit `--app-only` to regenerate and deploy the site too, including feed data and the private overlay.
 The server needs rsync, Python 3 and flock. Each deploy uses an empty stage, copies unchanged files from the live
 tree, verifies the SHA-256 manifest, and carries over admin unless a new admin build was requested. `--full`
 transfers all files with the same checks. Once all feeds agree, the coordinator runs
-`node tool/release-site-versions.mjs` to refresh the static home and download labels without republishing site content.
+`node tool/release/release-site-versions.mjs` to refresh the static home and download labels without republishing site content.
 Use `--dry-run` on that command to check what needs updating.
 
 ## Updating running relays
 
-`node tool/deploy-relays.mjs` checks the regional inventory in `~/.config/uplink/relays.tsv` (code, city and IP in
+`node tool/release/deploy-relays.mjs` checks the regional inventory in `~/.config/uplink/relays.tsv` (code, city and IP in
 the first three columns), using the existing `relays_ed25519` key and known hosts. Add `--primary` to check only
 Seattle through the usual box login. Both commands are read-only by default.
 
@@ -149,7 +149,7 @@ Add `--deploy` to update binaries on provisioned hosts. The tool records each ar
 canary. Select a region with `--canary ewr`. Remaining regions restart in batches of two (`--batch 1` through
 `--batch 3`). It checks service health and waits for mesh recovery between batches. A failing activation restores
 the previous executable and stops the rollout. Healthy unchanged nodes stay connected unless `--restart` is set.
-For provisioning or changing the primary's configuration, use `node tool/deploy-relay.mjs --gzip` and its existing
+For provisioning or changing the primary's configuration, use `node tool/release/deploy-relay.mjs --gzip` and its existing
 `--env` option. A restart disconnects active clients.
 
 Run `node --test tool/ci/release*.test.mjs tool/ci/site_delta.test.mjs` to exercise the local release checks.

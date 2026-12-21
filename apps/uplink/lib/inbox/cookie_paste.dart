@@ -3,7 +3,7 @@ import 'dart:convert';
 /// What was pasted, read as a browser's cookies: a request copied from the browser's developer tools ("Copy as cURL",
 /// bash or Windows cmd), a `Cookie:` header, a JSON object of names and values, or `name=value; …`. Only those in
 /// [names] are kept (all of them where [names] is empty). As lib/gm/google_signin.dart reads Google's, for any site:
-/// the account helpers sign in this way (sidecar/ACCOUNT_HELPERS.md).
+/// the account helpers sign in this way (native/bridges/ACCOUNT_HELPERS.md).
 Map<String, String> cookiesIn(String pasted, {Set<String> names = const {}}) {
   final text = pasted.trim();
   final found = <String, String>{};

@@ -1036,12 +1036,12 @@ void main() {
       for (final effect in ScreenEffect.values) {
         final at = switch (effect) { ScreenEffect.fireworks || ScreenEffect.celebration => 0.3, ScreenEffect.lasers => 0.4, ScreenEffect.wow => 0.35, _ => 0.5 };
         if (dark != night.contains(effect)) continue;
-        // The effect's own pictures (assets/effects/, cut by tool/effect_sprites.py), decoded off the fake clock.
+        // The effect's own pictures (assets/effects/, cut by tool/generators/effect_sprites.py), decoded off the fake clock.
         final sprites = await tester.runAsync(() => EffectSprites.of(effect));
         expect(sprites, isNotNull, reason: '${effect.name} has no pictures in assets/effects/');
         expect(sprites!.heroes, isNotEmpty, reason: '${effect.name} has no characters');
         expect(sprites.props, isNotEmpty, reason: '${effect.name} has no props');
-        // Its characters move (tool/effect_anims.py): all four, but for the two Matt has not drawn yet.
+        // Its characters move (tool/generators/effect_anims.py): all four, but for the two Matt has not drawn yet.
         expect(sprites.animated, effect == ScreenEffect.balloons || effect == ScreenEffect.confetti ? 3 : 4, reason: '${effect.name} has ${sprites.animated} moving characters');
         await _shoot(
           tester,

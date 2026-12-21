@@ -148,7 +148,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release.mjs), as messaging-linux.yml has it.
+      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release/release.mjs), as messaging-linux.yml has it.
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: 3.47.6

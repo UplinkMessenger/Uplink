@@ -13,7 +13,7 @@ import 'package:integration_test/integration_test.dart';
 /// Kotlin load the library and hand it the app's context, which the copy Dart opened then has; and the node reaches
 /// our link helper (https://gogho.st:7843) by the phone's own DNS, and links through it to a node on another machine.
 ///
-/// Run on an emulator (never a phone in use), with the core built for it (`sh tool/build-p2p.sh android`):
+/// Run on an emulator (never a phone in use), with the core built for it (`sh tool/build/build-p2p.sh android`):
 ///
 ///     flutter test integration_test/p2p_core_test.dart -d emulator-5584 --dart-define=P2P_PARTNER=<node id>
 ///
@@ -58,7 +58,7 @@ void main() {
 
     // Made: the library is opened by name and its functions looked up; nothing of it runs.
     final node = IrohNode.make();
-    expect(node, isNotNull, reason: 'this build has no core: sh tool/build-p2p.sh android');
+    expect(node, isNotNull, reason: 'this build has no core: sh tool/build/build-p2p.sh android');
     _say('made: the library is loaded: ${_coreLoaded()} (in the map of files: ${_inMaps()}, to the linker: ${_linkerHasIt()})');
 
     // Started: Kotlin loads the library through Java (the same copy, by its name) and hands it the app's context;

@@ -12,7 +12,7 @@ import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/traffic.dart';
 import 'package:ghost_relay/ws_door.dart';
 
-import '../../relay/test/fed_support.dart'
+import '../../services/relay/test/fed_support.dart'
     show FakeNet, Install, TestRelay, unhex;
 
 void check(bool ok, String message) {

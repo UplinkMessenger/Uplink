@@ -67,9 +67,9 @@ then opens Uplink Relay, which takes it); and Run it in Uplink instead while Upl
 
 ## Building it for people
 
-`node tool/release-relay-apps.mjs` builds the Mac's disk image (signed, notarised and stapled) and the server program
+`node tool/release/release-relay-apps.mjs` builds the Mac's disk image (signed, notarised and stapled) and the server program
 for a Mac and for Linux x64 and arm64 into build/relay-apps/; `--publish` puts them beside the app's downloads on the
-box, served at satellite.im/uplink-relay-mac.dmg and so on once `node tool/deploy-site.mjs --caddy` has named them.
+box, served at satellite.im/uplink-relay-mac.dmg and so on once `node tool/release/deploy-site.mjs --caddy` has named them.
 The site offers them from its header and satellite.im/docs/host-relay/.
 
 ## Windows and Linux

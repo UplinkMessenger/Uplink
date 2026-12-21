@@ -1,7 +1,7 @@
 # Uplink for Windows: the desktop app built on a Windows runner (Matt, 2026-11-14: "Add a mac and windows
 # build to ghost-sms.com"). A Mac cannot build a Windows Flutter app, so this does, by hand (Run workflow, or
 # `gh workflow run windows.yml -f version=0.7.21 -f build=33`). What it makes is the installer
-# (windows/installer.iss) as an artifact; tool/release-windows.mjs fetches it and puts it on
+# (windows/installer.iss) as an artifact; tool/release/release-windows.mjs fetches it and puts it on
 # ghost-sms.com. Signed where the repository has the Azure Artifact Signing account (Matt, 2026-11-19: "get the windows
 # build deployed without the warning when downloading so it can be signed"): the secrets AZURE_TENANT_ID,
 # AZURE_CLIENT_ID, AZURE_CLIENT_SECRET (or none, signing in by GitHub's OIDC token through a federated credential),
@@ -12,7 +12,7 @@
 # does nothing: a repository runs only the workflows at its own root. Each release publishes messaging/ as the whole
 # of github.com/Satellite-im/Uplink (tool/publish-source.mjs), and there it is .github/workflows/windows.yml and runs,
 # building what was published beside it (Matt, 2026-11-27, asked "Move the Windows, Linux and relay builds onto
-# Satellite-im/Uplink?": "Yes, move them"). tool/release-windows.mjs starts it there once that repository has the
+# Satellite-im/Uplink?": "Yes, move them"). tool/release/release-windows.mjs starts it there once that repository has the
 # signing secrets, and until then starts the copy of it the developing repository keeps at its own root
 # (messaging-windows.yml there, the same steps with messaging/ before each path), which has them.
 name: Uplink for Windows
@@ -64,7 +64,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release.mjs).
+      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release/release.mjs).
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: 3.47.6
@@ -121,24 +121,24 @@ jobs:
           Copy-Item native\p2p\target\release\ghost_p2p.dll apps\uplink\build\windows\x64\runner\Release\ghost_p2p.dll
           Get-Item apps\uplink\build\windows\x64\runner\Release\ghost_p2p.dll | Format-List Name, Length
 
-      # The Google Messages sidecar (sidecar/gmessages, AGPL-3.0): beside the app, and so in the installer,
-      # only once its source is public (sidecar/gmessages/SOURCE_URL).
+      # The Google Messages sidecar (native/bridges/gmessages, AGPL-3.0): beside the app, and so in the installer,
+      # only once its source is public (native/bridges/gmessages/SOURCE_URL).
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        if: hashFiles('sidecar/gmessages/SOURCE_URL') != ''
+        if: hashFiles('native/bridges/gmessages/SOURCE_URL') != ''
         with:
           go-version: '1.26'
-          cache-dependency-path: sidecar/gmessages/go.sum
+          cache-dependency-path: native/bridges/gmessages/go.sum
 
       - name: Build the Google Messages sidecar
-        if: hashFiles('sidecar/gmessages/SOURCE_URL') != ''
+        if: hashFiles('native/bridges/gmessages/SOURCE_URL') != ''
         shell: pwsh
         run: |
-          Push-Location sidecar/gmessages
+          Push-Location native/bridges/gmessages
           $env:CGO_ENABLED = '0'
-          go build -trimpath -ldflags=-s -o ..\..\apps\uplink\build\windows\x64\runner\Release\gmsidecar.exe .
+          go build -trimpath -ldflags=-s -o ..\..\..\apps\uplink\build\windows\x64\runner\Release\gmsidecar.exe .
           Pop-Location
-          Copy-Item sidecar\gmessages\LICENSE apps\uplink\build\windows\x64\runner\Release\gmsidecar-LICENSE.txt
-          Copy-Item sidecar\gmessages\SOURCE_URL apps\uplink\build\windows\x64\runner\Release\gmsidecar-SOURCE.txt
+          Copy-Item native\bridges\gmessages\LICENSE apps\uplink\build\windows\x64\runner\Release\gmsidecar-LICENSE.txt
+          Copy-Item native\bridges\gmessages\SOURCE_URL apps\uplink\build\windows\x64\runner\Release\gmsidecar-SOURCE.txt
 
       # Build and sign the optional clients alongside the app, then separate
       # them for publication before creating the installer.
@@ -148,13 +148,13 @@ jobs:
           $out = (Resolve-Path apps\uplink\build\windows\x64\runner\Release).Path
           $env:CGO_ENABLED = '0'
           foreach ($name in @('messenger', 'instagram', 'discord', 'twitter', 'slack')) {
-            if (-not (Test-Path "sidecar\$name\SOURCE_URL")) { continue }
-            Push-Location "sidecar\$name"
+            if (-not (Test-Path "native\bridges\$name\SOURCE_URL")) { continue }
+            Push-Location "native\bridges\$name"
             go build -trimpath -ldflags=-s -o "$out\$name-sidecar.exe" .
             if ($LASTEXITCODE -ne 0) { throw "the $name helper did not build" }
             Pop-Location
-            Copy-Item "sidecar\$name\LICENSE" "$out\$name-sidecar-LICENSE.txt"
-            Copy-Item "sidecar\$name\SOURCE_URL" "$out\$name-sidecar-SOURCE.txt"
+            Copy-Item "native\bridges\$name\LICENSE" "$out\$name-sidecar-LICENSE.txt"
+            Copy-Item "native\bridges\$name\SOURCE_URL" "$out\$name-sidecar-SOURCE.txt"
           }
 
           foreach ($name in @('teams', 'googlechat')) {

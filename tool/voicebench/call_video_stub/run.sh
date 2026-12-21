@@ -6,8 +6,8 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?a folder for what is made}
 mkdir -p "$out"
-clang++ -std=c++17 -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion -O1 -I "$here" -I "$here/../../../windows/runner" \
-  "$here/check.cpp" "$here/../../../windows/runner/call_video.cpp" -o "$out/check"
+clang++ -std=c++17 -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion -O1 -I "$here" -I "$here/../../../apps/uplink/windows/runner" \
+  "$here/check.cpp" "$here/../../../apps/uplink/windows/runner/call_video.cpp" -o "$out/check"
 "$out/check" "$out/video.mp4"
 echo "frames: $(wc -l < "$out/video.mp4.times")"
 ffmpeg -v error -y -f rawvideo -pix_fmt nv12 -s 1280x720 -i "$out/video.mp4.nv12" -vf "select=eq(n\,8)" -frames:v 1 "$out/first.png"

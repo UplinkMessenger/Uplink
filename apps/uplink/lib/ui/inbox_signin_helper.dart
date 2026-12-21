@@ -32,7 +32,7 @@ Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 /// one of the first three, is in no build now). First the warning ([HelperService.warning]), which has to be agreed to before anything is asked of the
 /// service, as WhatsApp's is (lib/ui/inbox_signin_whatsapp.dart). Then the three steps Google Messages' setup has
 /// (lib/gm/google_signin_flow.dart): sign in to the service in a private window of a browser, copy a request from its
-/// developer tools as cURL, paste it here. The helper signs in with those cookies (sidecar/ACCOUNT_HELPERS.md).
+/// developer tools as cURL, paste it here. The helper signs in with those cookies (native/bridges/ACCOUNT_HELPERS.md).
 class HelperSignInScreen extends StatefulWidget {
   const HelperSignInScreen({super.key, required this.network, this.onOpenPrivate, this.synced});
   final AccountHelper network;

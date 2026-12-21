@@ -7,7 +7,7 @@ import 'package:ghost_messaging/desktop/updates.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 
 /// The release key's signature on Windows and Linux updates (lib/desktop/updates.dart UpdateSignature; the Stage 1
-/// security baseline, 2026-12-01): what tool/release-windows.mjs and tool/release-linux.mjs sign is what the app
+/// security baseline, 2026-12-01): what tool/release/release-windows.mjs and tool/release/release-linux.mjs sign is what the app
 /// checks, and an update without it is never brought down.
 void main() {
   // Made by tool/lib/update_sign.mjs (Node's own ECDSA) with a key made for this test and thrown away: the app reads

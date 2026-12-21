@@ -8,7 +8,7 @@ import 'package:ghost_messaging/market/market_api.dart' show marketUrlFor;
 
 /// The app's build for a browser (lib/web/main.dart, web/): what the page in web/ says,
 /// what is copied into the build beside it, and what the app's address tells the browser at app.satellite.im
-/// (tool/deploy-site.mjs) and at a relay's /app/ (relay/lib/web_app.dart, its own test). `node tool/build-web.mjs`
+/// (tool/release/deploy-site.mjs) and at a relay's /app/ (relay/lib/web_app.dart, its own test). `node tool/build/build-web.mjs`
 /// runs this before it builds, and stops where it fails; a phone's or a computer's release does not (its guards are
 /// test/source_guards_test.dart). The app in a page, as far as it can be held without a browser, is
 /// test/web_start_test.dart; in real engines, tool/web/e2e.mjs.
@@ -92,7 +92,7 @@ void main() {
   // Signing in stretches the password with Argon2id. In a browser that is web/argon2id.js, run as a worker
   // (lib/account/argon2_browser_web.dart): built by tool/web/build-argon2.mjs from the browser extension's own pinned
   // copy of @noble/hashes, held to test/vectors/argon2id.json as it is built, and committed. That it is what the
-  // script builds is `node tool/web/build-argon2.mjs --check` (tool/build-web.mjs runs it); what is held here is that
+  // script builds is `node tool/web/build-argon2.mjs --check` (tool/build/build-web.mjs runs it); what is held here is that
   // the file says where it came from, and that it is still the extension's pin.
   test('the Argon2id the page carries is the extension\'s pinned one, and says so', () {
     final worker = File('web/argon2id.js').readAsStringSync();
@@ -112,14 +112,14 @@ void main() {
     // The page starts it by this name, beside itself.
     expect(File('../../packages/uplink_crypto/lib/argon2_browser_web.dart').readAsStringSync(), contains("const _script = 'argon2id.js';"));
   });
-  // app.satellite.im (tool/deploy-site.mjs, tool/lib/web_site.mjs): the app at an address of its own, every answer with the
+  // app.satellite.im (tool/release/deploy-site.mjs, tool/lib/web_site.mjs): the app at an address of its own, every answer with the
   // headers both of its addresses are held to (tool/web/headers.json; the relay's are held to it in
   // relay/test/web_app_test.dart), and the page's own policy with satellite.im's hub as the header.
   test('app.satellite.im\'s block sends every header on the list, and the page\'s policy with satellite.im\'s hub', () {
-    final script = File('../../tool/deploy-site.mjs').readAsStringSync();
+    final script = File('../../tool/release/deploy-site.mjs').readAsStringSync();
     final list = jsonDecode(File('../../tool/web/headers.json').readAsStringSync()) as Map;
     final block = RegExp(r'const APP_BLOCK = `\n(\$\{APP_HOST\} \{\n[\s\S]*?\n\})\n`;').firstMatch(script)?.group(1);
-    expect(block, isNotNull, reason: '../../tool/deploy-site.mjs has no APP_BLOCK written as this reads it');
+    expect(block, isNotNull, reason: '../../tool/release/deploy-site.mjs has no APP_BLOCK written as this reads it');
     expect(RegExp(r"export const APP_HOST = '([^']+)'").firstMatch(File('../../tool/lib/web_site.mjs').readAsStringSync())?.group(1), 'app.satellite.im');
     // The headers the whole block sends, written once at its top.
     final top = RegExp(r'\n\theader \{\n([\s\S]*?)\n\t\}').firstMatch(block!)?.group(1);
@@ -148,13 +148,13 @@ void main() {
     // Only to the page itself (Sec-Fetch-Site: same-origin): from anywhere else it is a file that isn't there, or a link
     // to it from another site would sign the person out (third review, A2).
     expect(block, contains('\t@clear {\n\t\tpath /clear-site-data\n\t\theader Sec-Fetch-Site same-origin\n\t}\n\thandle @clear {\n\t\t' r'header Clear-Site-Data "\\"storage\\""' '\n\t\theader Cache-Control "no-store"\n\t\trespond 204\n\t}'));
-    expect(File('../../relay/lib/web_app.dart').readAsStringSync(), contains("static const clearAsker = 'same-origin';"));
+    expect(File('../../services/relay/lib/web_app.dart').readAsStringSync(), contains("static const clearAsker = 'same-origin';"));
     // The box checks both: the page's own asking clears, another site's doesn't.
     expect(script, contains("-H 'Sec-Fetch-Site: same-origin' --resolve"));
     expect(script, contains("for from in '' 'Sec-Fetch-Site: cross-site'; do"));
     expect(block.indexOf('handle @clear'), lessThan(block.indexOf('handle @hashed')));
     expect(File('lib/web/browser_web.dart').readAsStringSync(), contains("fetch('clear-site-data'.toJS"));
-    expect(File('../../relay/lib/web_app.dart').readAsStringSync(), contains("static const clearPath = 'clear-site-data';"));
+    expect(File('../../services/relay/lib/web_app.dart').readAsStringSync(), contains("static const clearPath = 'clear-site-data';"));
     expect(script, contains("const CLEAR_PATH = 'clear-site-data';"));
     expect(script, contains('const CLEAR_WANTED = \'Clear-Site-Data: "storage"\';'));
     // Kept a year only where the name says what is in it; asked for again everywhere else. Sent packed where the build
@@ -209,7 +209,7 @@ void main() {
     // a certificate for), and sends on only the pages an app's link opens, which are satellite.im's.
     expect(script, contains("const RELAYS_NAME = 'deepspaceshipping.co';"));
     final also = RegExp(r'const alsoBlock = \(name\) => `\n(\$\{name === RELAYS_NAME \? `\$\{name\}, sea\.\$\{name\}` : name\} \{\n[\s\S]*?\n\})\n`;').firstMatch(script)?.group(1);
-    expect(also, isNotNull, reason: '../../tool/deploy-site.mjs has no alsoBlock written as this reads it');
+    expect(also, isNotNull, reason: '../../tool/release/deploy-site.mjs has no alsoBlock written as this reads it');
     expect(also, contains('\thandle {\n\t\troot * \${SITE}\n'));
     expect(also, contains('\t@release path \${RELEASED}\n'));
     expect(also, contains('\t@relay path /hub /hop /relay/* /link/* /word/*\n\thandle @relay {\n\t\treverse_proxy 127.0.0.1:18787\n'));

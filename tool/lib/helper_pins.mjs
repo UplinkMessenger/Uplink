@@ -1,6 +1,6 @@
 // lib/inbox/helper_pins.g.dart, read and written: the helpers a computer fetches, each held to its SHA-256
-// (lib/inbox/helper_store.dart). tool/release-helpers.mjs writes it once a helper is published and served; the
-// release scripts read it to leave a pinned helper out of the app (tool/release-mac.mjs).
+// (lib/inbox/helper_store.dart). tool/release/release-helpers.mjs writes it once a helper is published and served; the
+// release scripts read it to leave a pinned helper out of the app (tool/release/release-mac.mjs).
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -33,7 +33,7 @@ export function pinsText(pins) {
       }
       return `  '${key}': HelperPin(file: '${p.file}', version: '${p.version}', sha256: '${p.sha256}', bytes: ${p.bytes}),`;
     });
-  return `// Written by tool/release-helpers.mjs: the helpers a computer fetches, each held to its SHA-256. Do not edit by hand.
+  return `// Written by tool/release/release-helpers.mjs: the helpers a computer fetches, each held to its SHA-256. Do not edit by hand.
 //
 // A key is \`<platform>/<name>\` (lib/inbox/helper_store.dart, HelperStore.here): 'mac-arm64/signal'. Empty until the
 // helpers are first published apart from the app: with no pin for a helper, the app looks for it beside itself, as it
@@ -55,7 +55,7 @@ export const officeSources = (name) => [
   'lib/platform_info.dart', 'lib/platform_info_io.dart', 'lib/files/received_file.dart', 'lib/files/file_kinds.dart', 'pubspec.lock',
 ];
 export const officeAdapter = name => ['teams','googlechat'].includes(name);
-export const sourceOf = (name) => officeAdapter(name) ? 'apps/uplink/tool/adapters' : `sidecar/${{ gm: 'gmessages', tdjson: 'telegram' }[name] ?? name}`;
+export const sourceOf = (name) => officeAdapter(name) ? 'apps/uplink/tool/adapters' : `native/bridges/${{ gm: 'gmessages', tdjson: 'telegram' }[name] ?? name}`;
 
 /**
  * The version of [name]'s source in the checkout at [root]: what its folder holds, as git names it (the folder's tree,
@@ -71,7 +71,7 @@ export function sourceVersion(root, name) {
       if (!existsSync(join(root, 'apps/uplink', path))) return null;
       hash.update(path).update('\0').update(readFileSync(join(root, 'apps/uplink', path), 'utf8').replace(/\r\n/g, '\n')
         // Hash workspace paths as they appeared before the Flutter project moved.
-        .replace('      path: ../../relay\n', '      path: relay\n')
+        .replace('      path: ../../services/relay\n', '      path: relay\n')
         .replace(/^      path: "\.\.\/\.\.\/(packages|native)\//gm, '      path: "$1/')).update('\0');
     }
     return hash.digest('hex').slice(0,12);

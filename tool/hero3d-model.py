@@ -5,7 +5,7 @@
 
 The model is NOT in this repository and must never be: it is a real phone's, its maker's own, and Uplink may show
 it but not pass it on. So the folder it is read from lives outside the repository, what this writes is ignored by
-git (apps/website/public/model/), and tool/deploy-site.mjs lays it over the site from ~/.config/mattssoftware/uplink-site-private/
+git (apps/website/public/model/), and tool/release/deploy-site.mjs lays it over the site from ~/.config/mattssoftware/uplink-site-private/
 as it ships. Without the file the hero draws a plain foldable of our own (apps/website/src/hero3d/phone.js), which is what
 anyone building the site from the public source gets.
 

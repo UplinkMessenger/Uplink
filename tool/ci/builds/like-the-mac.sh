@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes an Ubuntu runner look enough like the Mac the phone's app is released from that the release's own scripts run
-# on it as they are (tool/build-p2p.sh, tool/build-*sidecar.sh, sidecar/telegram/build-tdlib.sh), so what is tried is
+# on it as they are (tool/build/build-p2p.sh, tool/build-*sidecar.sh, native/bridges/telegram/build-tdlib.sh), so what is tried is
 # what a release runs:
 #
 #   - the Android SDK at ~/Library/Android/sdk, with the one NDK a release uses (the scripts that take "the newest" would

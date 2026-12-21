@@ -20,7 +20,7 @@ export 'update_download.dart' show UpdateProblem;
 
 /// The Mac app's own updates, so a copy that is installed is never installed again by hand.
 ///
-/// - **What it reads** is `https://satellite.im/mac.json`, which tool/release-mac.mjs puts beside the phone app's
+/// - **What it reads** is `https://satellite.im/mac.json`, which tool/release/release-mac.mjs puts beside the phone app's
 ///   `apk.json`: `{ version, versionCode, sha256, bytes, url }`, the url being the zip of the app beside it. A newer
 ///   one is one whose `versionCode` (the app's `CFBundleVersion`) is above this app's.
 /// - **What it does** is download that zip into the app's own cache and hand it to the Mac's half
@@ -49,7 +49,7 @@ export 'update_download.dart' show UpdateProblem;
 /// Where an installed Mac app reads of a newer one.
 const macFeed = '$backendUrl/mac.json';
 
-/// Where an installed Windows app reads of a newer one: tool/release-windows.mjs's description of the installer
+/// Where an installed Windows app reads of a newer one: tool/release/release-windows.mjs's description of the installer
 /// beside it.
 const windowsFeed = '$backendUrl/windows.json';
 
@@ -57,7 +57,7 @@ const windowsFeed = '$backendUrl/windows.json';
 /// .github/workflows/messaging-windows.yml); 0 for a build made any other way, which never updates itself.
 const windowsBuild = int.fromEnvironment('GHOST_BUILD');
 
-/// Where an installed Linux app reads of a newer one: tool/release-linux.mjs's linux.json (GMFB-32, from the Uplink gap
+/// Where an installed Linux app reads of a newer one: tool/release/release-linux.mjs's linux.json (GMFB-32, from the Uplink gap
 /// review: "Linux auto-update"). It describes the .deb at its top and the folder's .tar.gz under `tar`; which one this
 /// copy takes is [LinuxUpdateHost.part]'s to say. The workflow builds with the same `GHOST_BUILD` as Windows'.
 const linuxFeed = '$backendUrl/linux.json';
@@ -130,8 +130,8 @@ class MacRelease {
 
 /// The release key's signature on a Windows or Linux update (the Stage 1 security baseline, 2026-12-01: Windows and
 /// Linux took whatever installer matched a SHA-256 the same server gave beside it, so whoever could change the server's
-/// files could have every copy install their program, the .deb's as root). tool/release-windows.mjs and
-/// tool/release-linux.mjs sign each file's [statement] on the Mac that publishes them, with a key that never leaves it
+/// files could have every copy install their program, the .deb's as root). tool/release/release-windows.mjs and
+/// tool/release/release-linux.mjs sign each file's [statement] on the Mac that publishes them, with a key that never leaves it
 /// (`node tool/update-key.mjs`), and the app holds the key's public half ([updateKeys]): what the server says is
 /// believed only as far as that key vouches for it.
 class UpdateSignature {

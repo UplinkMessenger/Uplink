@@ -1,7 +1,7 @@
 # Uplink Admin (apps/admin) for Windows and Linux (Matt, 2026-12-11: "offer uplink admin through the docs pages ...
 # and offer downloads for all systems"): the Windows installer, signed as Uplink's is where the repository has the Azure
 # Artifact Signing account (windows.yml says how), and the Linux .deb and .tar.gz, as linux.yml makes Uplink's. The Mac's
-# is made on a Mac (tool/release-admin-mac.mjs). tool/release-admin.mjs fetches the two runs' files and publishes them
+# is made on a Mac (tool/release/release-admin-mac.mjs). tool/release/release-admin.mjs fetches the two runs' files and publishes them
 # beside the Mac's, at satellite.im/docs/uplink-admin/#download.
 #
 # Until Uplink's own runners work, the developing repository keeps a copy at its root (messaging-admin.yml), the same

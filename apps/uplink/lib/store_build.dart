@@ -1,6 +1,6 @@
 /// The App Store build of the iPhone and iPad app.
 ///
-/// Built with `--dart-define=GHOST_STORE=appstore` (tool/build-ios-store.sh). Everything else the app is stays as it
+/// Built with `--dart-define=GHOST_STORE=appstore` (tool/build/build-ios-store.sh). Everything else the app is stays as it
 /// was: Android, the computers, the browser and an iPhone built without it (TestFlight from a developer's own Mac, the
 /// Simulator) are unchanged. What the flag takes out, and why, is listed in docs/app-store.md, one line per thing, with
 /// the App Review guideline it would fail; every place that asks names [StoreBuild.on].

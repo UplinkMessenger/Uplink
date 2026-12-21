@@ -341,7 +341,7 @@ measurement this page does not have.
 
 ```sh
 # A relay of this branch, and a stand-in for the call relay (below).
-(cd relay && GHOST_TURN_SECRET=x GHOST_TURN_URLS=stun:10.0.2.2:34780 dart run bin/relay.dart --port 8787 --data <a new folder>)
+(cd services/relay && GHOST_TURN_SECRET=x GHOST_TURN_URLS=stun:10.0.2.2:34780 dart run bin/relay.dart --port 8787 --data <a new folder>)
 # Two emulators; on each: the build, the relay's port, and the relay's address as the app's own choice.
 flutter build apk --profile --target-platform android-arm64
 adb -s <emulator> install -r build/app/outputs/flutter-apk/app-profile.apk

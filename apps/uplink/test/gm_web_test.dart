@@ -7,7 +7,7 @@ import 'package:ghost_messaging/sms.dart';
 
 /// Google Messages on the computer (lib/desktop/gm_web.dart): its
 /// conversations folded into the desktop's, and what is asked of one answered by it. The sidecar itself is stood in
-/// for here; it is run for real by hand (sidecar/gmessages/README.md).
+/// for here; it is run for real by hand (native/bridges/gmessages/README.md).
 void main() {
   final gm = GmWeb.instance;
   final asked = <String>[];
@@ -161,7 +161,7 @@ void main() {
     expect(gm.conversations['c1']!['unread'], isFalse);
   });
 
-  // The real sidecar (tool/build-gmsidecar.sh), asked how it stands and for a QR code: only where
+  // The real sidecar (tool/build/build-gmsidecar.sh), asked how it stands and for a QR code: only where
   // GHOST_GMSIDECAR_LIVE names the built binary, since it speaks to Google.
   test('the real sidecar starts, says it is not paired, and gives a QR code to scan', () async {
     final binary = Platform.environment['GHOST_GMSIDECAR_LIVE'];

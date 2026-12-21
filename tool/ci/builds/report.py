@@ -46,7 +46,7 @@ DOWNLOADS = {
 MB = 1048576
 GREW, CREPT, CREPT_OVER = 2 * MB, 10 * MB, 20
 GREW_WEB = 150 * 1024
-# "it's okay as long as our app bundle stays under 200mb" (Matt, 2026-11-16); tool/release.mjs sends nothing over it.
+# "it's okay as long as our app bundle stays under 200mb" (Matt, 2026-11-16); tool/release/release.mjs sends nothing over it.
 MOST = {'android': 200 * MB}
 MORE, MORE_LEAST = 0.10, 25
 

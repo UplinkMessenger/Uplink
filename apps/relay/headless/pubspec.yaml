@@ -13,7 +13,7 @@ dependencies:
   ghost_messaging:
     path: ../../uplink
   ghost_relay:
-    path: ../../../relay
+    path: ../../../services/relay
   # The pairing code as a QR code in the terminal.
   qr: ^4.0.1
 

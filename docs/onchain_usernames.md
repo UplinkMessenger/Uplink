@@ -6,7 +6,7 @@ owner without trusting the relay." Ticket: Uplink Feedback & Bugs, https://app.n
 ## Where it stands
 
 A username lives in one place: `handles.json` on uplink-main, the box every official relay sends username messages to
-(docs/USERNAME_DIRECTORY.md). `relay/lib/handles.dart` keeps `nameKey(name)` (SHA-256 of `ghost-name v1|<name>`) →
+(docs/USERNAME_DIRECTORY.md). `services/relay/lib/handles.dart` keeps `nameKey(name)` (SHA-256 of `ghost-name v1|<name>`) →
 `{id, key, at}`. The letters are kept apart, for the admin page only. `claim` gives a free name to whoever asks over a
 connection, `release` gives it up, and `whois` hands back the holder's hub id and P-256 key, 120 lookups an hour.
 A move to new keys (docs/COMPROMISE_RECOVERY.md, section 4) passes the name to the new id. A contested move freezes it

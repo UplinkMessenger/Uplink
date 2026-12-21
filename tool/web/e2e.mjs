@@ -3,20 +3,20 @@
  * Uplink in a browser, tried end to end as two people would use it (Matt: "the full web client"): a relay
  * on this machine serving the built app, and real browser engines driving the page itself.
  *
- *   node tool/build-web.mjs                 first: build/web
+ *   node tool/build/build-web.mjs                 first: build/web
  *   node tool/web/e2e.mjs                   Chromium, then WebKit
  *   node tool/web/e2e.mjs --engine webkit   one of them
  *   node tool/web/e2e.mjs --web <folder> --shots <folder> --headed
  *                                           every build has calls and Files spaces (GMFB-30), and so the steps
  *                                           marked (calls) and (files) are run unless left out as the build was:
- *   node tool/build-web.mjs --no-calls --out build/web-nocalls && node tool/web/e2e.mjs --web build/web-nocalls --no-calls
+ *   node tool/build/build-web.mjs --no-calls --out build/web-nocalls && node tool/web/e2e.mjs --web build/web-nocalls --no-calls
  *                                           a build without calls, and the "no calls" checks in place of (calls)
- *   node tool/build-web.mjs --no-files --out build/web-nofiles && node tool/web/e2e.mjs --web build/web-nofiles --no-files
+ *   node tool/build/build-web.mjs --no-files --out build/web-nofiles && node tool/web/e2e.mjs --web build/web-nofiles --no-files
  *                                           a build without Files spaces, and no (files) steps
  *                                           (--calls and --files are still taken, and change nothing)
  *
  * WHAT IT DOES, in each engine
- *   1. Starts the relay (relay/bin/relay.dart, with Flutter's own Dart) on a free port of this machine, with a new
+ *   1. Starts the relay (services/relay/bin/relay.dart, with Flutter's own Dart) on a free port of this machine, with a new
  *      empty folder for what it keeps and `--web` at the built app. Never the live relay, never a real account: the
  *      two people are made here, with names nobody has.
  *   2. Two browsers (two contexts: nothing shared) open the page and sign up, each with a username and a password.
@@ -96,18 +96,18 @@ const webDir = resolve(option('web', join(root, 'build', 'web')));
 const shots = option('shots', null);
 const headed = args.includes('--headed');
 const engines = option('engine', 'both') === 'both' ? ['chromium', 'webkit'] : [option('engine', 'chromium')];
-// A build that names its hub (tool/build-web.mjs --hub ws://127.0.0.1:<port>/hub), as app.satellite.im's names satellite.im's:
+// A build that names its hub (tool/build/build-web.mjs --hub ws://127.0.0.1:<port>/hub), as app.satellite.im's names satellite.im's:
 // the hub is a relay of its own on that port, and the page comes from another, so the two are different addresses.
 const hubPort = option('hub-port', null);
 // The people's first steps only: signing up, a friend, a message each way.
 const quick = args.includes('--quick');
-// A build with calls (every one but tool/build-web.mjs --no-calls): the calls' steps, and none of the "no calls" checks.
+// A build with calls (every one but tool/build/build-web.mjs --no-calls): the calls' steps, and none of the "no calls" checks.
 const calls = !args.includes('--no-calls');
-// A build with Files spaces (every one but tool/build-web.mjs --no-files): the files' steps.
+// A build with Files spaces (every one but tool/build/build-web.mjs --no-files): the files' steps.
 const withFiles = !args.includes('--no-files');
 
 if (!existsSync(join(webDir, 'index.html'))) {
-  console.error(`e2e: no built app at ${webDir}: run node tool/build-web.mjs first.`);
+  console.error(`e2e: no built app at ${webDir}: run node tool/build/build-web.mjs first.`);
   process.exit(2);
 }
 
@@ -152,7 +152,7 @@ const dart = findDart();
 async function startRelay({ port: asked = '0', web = true, env = {} } = {}) {
   const data = mkdtempSync(join(tmpdir(), 'ghost-web-e2e-'));
   const child = spawn(dart, ['run', 'bin/relay.dart', '--host', '127.0.0.1', '--port', String(asked), '--data', data, ...(web ? ['--web', webDir] : [])], {
-    cwd: join(root, 'relay'),
+    cwd: join(root, 'services/relay'),
     // Nothing of this computer's settings: the relay as anyone would first run it.
     env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
   });
@@ -1094,7 +1094,7 @@ async function run(engine) {
       await elsewhere.shot(`${engine}-Maya-16-devices`);
     });
     await step('the page\'s own Argon2id gives every vector the app\'s other half is held to', async () => {
-      const { vectors } = JSON.parse(readFileSync(join(root, 'test', 'vectors', 'argon2id.json'), 'utf8'));
+      const { vectors } = JSON.parse(readFileSync(join(root, 'apps/uplink/test', 'vectors', 'argon2id.json'), 'utf8'));
       const got = await elsewhere.argon2(vectors);
       vectors.forEach((v, i) => {
         if (got[i].got !== v.key) throw new Problem(`a vector fails in the page (${v.m} KiB, ${v.t} passes, ${v.p} lanes, ${JSON.stringify(v.password)}): ${got[i].got}, not ${v.key}.`);

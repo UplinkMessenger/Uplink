@@ -675,7 +675,7 @@ void main() {
         print('$apkFeed: ${j['version']} (${j['versionCode']}), $file ${head.status}');
       }
     }
-    // The app in a browser (tool/release-web.mjs): Flutter's version.json beside it.
+    // The app in a browser (tool/release/release-web.mjs): Flutter's version.json beside it.
     final web = await _get(Uri.https(siteHost, '/app/version.json'));
     final wj = web.status == 200 ? jsonDecode(web.text) : null;
     if (wj is! Map || wj['version'] is! String) {

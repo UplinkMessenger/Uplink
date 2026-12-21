@@ -11,7 +11,7 @@ import 'inbox_matrix_test.dart' show FakeHelper, dm, me, msg, settle, signedIn;
 import 'inbox_matrix_test.dart' as matrix show group;
 
 /// What is done on Matrix from Uplink once signed in (lib/inbox/matrix.dart), each through the helper as
-/// sidecar/matrix/PROTOCOL.md has it: files sent with the type a Matrix client shows them by, a file brought down once
+/// native/bridges/matrix/PROTOCOL.md has it: files sent with the type a Matrix client shows them by, a file brought down once
 /// however often it is drawn, invites taken or turned down, your own message taken back for everyone, and a room's
 /// drawer, from which a room can only be left (its settings stay in Element). Signing in and messages are
 /// test/inbox_matrix_test.dart's; the helper is stood in for by its [FakeHelper].

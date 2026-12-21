@@ -5,7 +5,7 @@
  * Protomaps builds it each day, cut to zoom 5 (the whole world, about 15 MB), so nobody else is asked for the map.
  *
  * It is written to the site's private folder (~/.config/mattssoftware/uplink-site-private/map/world.pmtiles), which
- * tool/deploy-site.mjs lays over apps/website/public/ as it ships, and to apps/website/public/map/ for looking at the site on this computer (ignored
+ * tool/release/deploy-site.mjs lays over apps/website/public/ as it ships, and to apps/website/public/map/ for looking at the site on this computer (ignored
  * by git, as the models are). Needs the pmtiles command (brew install pmtiles).
  *
  *   node tool/map-tiles.mjs              the newest build

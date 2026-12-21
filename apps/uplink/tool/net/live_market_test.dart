@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 
 /// The Marketplace on the relay that is really there (relay/lib/market.dart, behind satellite.im/market), checked by
-/// hand after tool/deploy-relay.mjs and
-/// tool/deploy-site.mjs --caddy put it there, never in CI:
+/// hand after tool/release/deploy-relay.mjs and
+/// tool/release/deploy-site.mjs --caddy put it there, never in CI:
 ///
 ///     flutter test tool/net/live_market_test.dart --dart-define=MARKET=https://satellite.im/market
 ///

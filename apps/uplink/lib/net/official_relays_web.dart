@@ -1,4 +1,4 @@
-/// In a browser the page may speak only to the names its policy allows (tool/deploy-site.mjs), so the official relays
+/// In a browser the page may speak only to the names its policy allows (tool/release/deploy-site.mjs), so the official relays
 /// are not asked from it (official_relays.dart).
 library;
 
