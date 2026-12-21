@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/own_calls.dart';
@@ -9,6 +10,7 @@ import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
 
 /// A computer paired with a phone, with friends and circles of its own (lib/desktop/own_calls.dart): the phone's
@@ -95,6 +97,30 @@ void main() {
     expect(await own.invokeMethod<int>('send', {'addresses': ['+15550001'], 'body': 'hi'}), 99);
     expect(phone.asked, contains('send'));
   });
+
+  for (final connected in [false, true]) {
+    test('a delayed preview never crosses desktop notification sessions (connected $connected)', () {
+      final original = ChatNotice.onComputer;
+      addTearDown(() => ChatNotice.onComputer = original);
+      final old = <String>[], next = <String>[];
+      ChatNotice.onComputer = connected ? (notice) => old.add(notice['body'] as String) : null;
+      final chats = UsernameChats(save: () {}, buddies: () => const []);
+      final notices = ChatNotice(chats, say: (notice) => ChatNotice.onComputer?.call(notice));
+      fakeAsync((clock) {
+        chats.textIn('@alex', 'Earlier session', 5);
+        notices.soon(chats.threadWith('@alex'), 'Earlier session');
+        ChatNotice.onComputer = (notice) => next.add(notice['body'] as String);
+        clock.elapse(ChatNotice.after);
+        expect(old, isEmpty);
+        expect(next, isEmpty);
+
+        chats.textIn('@riley', 'Current session', 6);
+        notices.soon(chats.threadWith('@riley'), 'Current session');
+        clock.elapse(ChatNotice.after);
+        expect(next, ['Current session']);
+      });
+    });
+  }
 
   // A paired computer keeps its friends'
   // conversations itself, so their notifications are its own to say (lib/desktop/notices.dart), never the phone's:

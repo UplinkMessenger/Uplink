@@ -29,7 +29,15 @@ class ChatNotice {
   /// A computer's own notifications, where it has them (a Mac's: lib/desktop/notices.dart): what says a friend's
   /// notification there, and what takes it away once the conversation is read. Null on a phone, whose own side says
   /// them, and on a computer that has none.
-  static void Function(Map<String, Object?> notice)? onComputer;
+  static void Function(Map<String, Object?> notice)? get onComputer => _onComputer;
+  static set onComputer(void Function(Map<String, Object?> notice)? receiver) {
+    if (identical(_onComputer, receiver)) return;
+    _onComputer = receiver;
+    _session++;
+  }
+
+  static void Function(Map<String, Object?> notice)? _onComputer;
+  static int _session = 0;
   static void Function(int thread)? offComputer;
 
   /// How long a friend's message waits for another before the conversation's notification is said ([soon]), and the
@@ -65,10 +73,13 @@ class ChatNotice {
     final since = had?.since ?? DateTime.now();
     final left = most - DateTime.now().difference(since);
     final wait = left < after ? (left.isNegative ? Duration.zero : left) : after;
+    // A delayed preview belongs to the notification session that received
+    // the message. A new desktop handler must never inherit a queued preview.
+    final session = _session;
     _waiting[t.id] = (
       timer: Timer(wait, () {
         _waiting.remove(t.id);
-        _now(t, body);
+        if (_session == session) _now(t, body);
       }),
       since: since,
     );
