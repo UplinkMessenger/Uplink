@@ -21,10 +21,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          submodules: true
           persist-credentials: false
-          sparse-checkout: |
-            apps/website/public/tests
-            tool/ci
       - name: Read public workflow results and publish SVG and JSON on project-status
         env:
           GH_TOKEN: ${{ github.token }}

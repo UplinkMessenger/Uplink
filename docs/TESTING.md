@@ -1,7 +1,7 @@
 # Testing Uplink
 
 Use the Flutter SDK pinned by the [PR workflow](../.github/workflows/pr-ci.yml) and its bundled Dart SDK.
-Run the following commands in **apps/uplink**. Keep local reports under `build/qa/` so a partial run cannot replace the results bundled with the app.
+Run **make website** at the repository root for cross-project fixtures. Then run the following commands in **apps/uplink**. Keep local reports under `build/qa/` so a partial run cannot replace the results bundled with the app.
 
 ## What counts as evidence
 

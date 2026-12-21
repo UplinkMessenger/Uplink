@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree
 
-from apps.website.ci_badges import latest, refresh, svg
+from tool.ci.ci_badges import latest, refresh, svg
 
 
 def run(number, result, **fields):

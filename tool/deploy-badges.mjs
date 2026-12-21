@@ -8,7 +8,7 @@ import { badges } from './ci/website_badges.mjs';
 const dir = mkdtempSync(join(tmpdir(), 'uplink-badges-'));
 const box = openBox(loadEnv());
 try {
-  copyFileSync(new URL('../apps/website/ci_badges.py', import.meta.url), join(dir, 'ci_badges.py'));
+  copyFileSync(new URL('./ci/ci_badges.py', import.meta.url), join(dir, 'ci_badges.py'));
   writeFileSync(join(dir, 'badges.json'), JSON.stringify(badges));
   writeFileSync(join(dir, 'uplink-badges.service'), `[Unit]
 Description=Refresh Uplink website CI badges

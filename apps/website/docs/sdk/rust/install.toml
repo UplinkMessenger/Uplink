@@ -1,4 +1,0 @@
-# Cargo.toml, or: cargo add uplink-core
-[dependencies]
-uplink-core = "0.1.1"
-tokio = { version = "1", features = ["full"] }

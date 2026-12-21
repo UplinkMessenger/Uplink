@@ -30,7 +30,12 @@ Related features have their own entry points for [emoji](../apps/uplink/lib/emoj
 
 ## Website
 
-The [website](../apps/website/) is separate from the Flutter browser client.
+[UplinkMessenger/website](https://github.com/UplinkMessenger/website) is pinned at **apps/website**.
+Use **make website** to initialize or refresh that checkout before working on documentation, site tooling or integration tests. The app and standalone Flutter web builds work without it.
+
+Make website changes in a branch of that repository. After merging, check out the reviewed revision in **apps/website**, run the site checks, and commit the updated submodule pointer in Uplink. Deployments use the pinned revision. Do not use a moving branch for release builds.
+
+
 Edit documentation in [docs](../apps/website/docs/) and site sources in [src](../apps/website/src/).
 The [public](../apps/website/public/) directory contains the files used by the deployment tools,
 including link verification files, invitation pages, and images referenced by previously sent email.
