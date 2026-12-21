@@ -11,7 +11,7 @@ test('a partial release resumes only the missing platform and publishes one veri
   mkdirSync(join(dir, 'tool/lib'), { recursive: true });
   const put = (path, data) => writeFileSync(join(dir, path), data, { mode: 0o755 });
   mkdirSync(join(dir, 'tool/ci'));
-  for (const file of ['release-all.mjs', 'lib/release_record.mjs', 'lib/release_security.mjs']) {
+  for (const file of ['release-all.mjs', 'lib/release_source.mjs', 'lib/release_record.mjs', 'lib/release_security.mjs']) {
     copyFileSync(new URL('../' + file, import.meta.url), join(dir, 'tool', file));
   }
   put('pubspec.yaml', 'version: 1.2.3+4');
@@ -83,7 +83,7 @@ test('a partial release resumes only the missing platform and publishes one veri
   const start = (...args) => spawnSync(process.execPath, ['--import', './mock.mjs', 'tool/release-all.mjs', ...args], {
     cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: dir + ':' + process.env.PATH },
   });
-  const calls = () => readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n');
+  const calls = () => readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').filter(Boolean);
   put('calls','');
   const blocked = (...args) => {
     const before = calls();
@@ -97,6 +97,11 @@ test('a partial release resumes only the missing platform and publishes one veri
     }
     put('security-mode','passed');
   };
+  put('gh', '#!/bin/sh\necho ' + relay + '\n');
+  const wrong = start('--relay-first');
+  assert.match(wrong.stderr, /Release source differs/);
+  assert.deepEqual(calls(), []);
+  put('gh', '#!/bin/sh\necho ' + source + '\n');
   blocked('--relay-first');
   const first = start('--relay-first');
   assert.match(first.stderr, /Release incomplete/);
@@ -106,7 +111,8 @@ test('a partial release resumes only the missing platform and publishes one veri
   const next = start();
   assert.equal(next.status, 0, next.stderr);
   const count = name => calls().filter(line => line.startsWith(name + ' ')).length;
-  assert.equal(count('publish-source'), 1);
+  assert.equal(count('publish-source'), 0);
+  assert.ok(calls().some(l => l.startsWith('release-windows ') && l.includes('--on uplink --sha ' + source)));
   assert.equal(count('release-mac'), 1);
   assert.equal(count('release-site-versions'), 1);
   assert.equal(count('release-windows'), 2);

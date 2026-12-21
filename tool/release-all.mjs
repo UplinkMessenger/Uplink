@@ -8,10 +8,10 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { checkReleaseSecurity } from './lib/release_security.mjs';
-import { desktopSha } from './lib/built_ref.mjs';
+import { verifyReleaseSource } from './lib/release_source.mjs';
 import { requireNotes } from './lib/notes.mjs';
 import { claimRelease, feeds, readFeed, verifyFeed } from './lib/release_record.mjs';
-import { GLYPH, UPLINK } from './lib/runners.mjs';
+import { UPLINK } from './lib/runners.mjs';
 
 const { values } = parseArgs({ options: {
   status: { type: 'boolean' }, 'relay-first': { type: 'boolean' }, 'rebuild-native': { type: 'boolean' },
@@ -32,7 +32,7 @@ const live = Object.fromEntries(await Promise.all(names.map(async name => [name,
 if (values.status) {
   for (const name of names) {
     const id = record.runs[name];
-    const result = id ? read('gh', 'run', 'view', id, '--repo', GLYPH, '--json', 'status,conclusion', '--jq', 'if .status == "completed" then .conclusion else .status end') : '';
+    const result = id ? read('gh', 'run', 'view', id, '--repo', UPLINK, '--json', 'status,conclusion', '--jq', 'if .status == "completed" then .conclusion else .status end') : '';
     const lag = result === 'success' && live[name].version !== version;
     const stage = record.stages[name]?.step;
     console.log([name, 'live', live[name].version, stage !== 'live' && stage, id, result,
@@ -80,24 +80,17 @@ function script(name, tool, args = []) {
 }
 
 const pending = names.filter(n => !verifyFeed(record, n, live[n]));
-if (pending.some(n => ['windows', 'linux'].includes(n))) {
-  record.desktop ??= desktopSha(root, GLYPH, 'main');
-}
+if (record.public && record.public !== source) throw new Error('Release record points at a different source.');
+if (verifyReleaseSource(root) !== source) throw new Error('The release checkout changed.');
 (record.securityRuns ??= []).push(checkReleaseSecurity(root, source));
-save();
+record.public = source;
+step('source', 'verified');
 if (record.relayFirst && !record.relaysReady) {
   await script('regions', 'deploy-relays', ['--deploy']);
   await script('primary', 'deploy-relays', ['--deploy', '--primary']);
   record.relaysReady = true;
   save();
 }
-if (!record.public) {
-  await script('source', 'publish-source');
-  record.public = read('git', '-C', 'build/public/Uplink', 'rev-parse', 'HEAD');
-  if (record.public !== read('gh', 'api', 'repos/' + UPLINK + '/commits/main', '--jq', '.sha')) throw new Error('Could not verify the published source');
-  step('source', 'published');
-}
-
 const github = ['--record', file, '--target', record.public];
 const common = ['--no-source', '--no-github', '--keep-connection'];
 let draft = Promise.resolve();
@@ -108,7 +101,7 @@ async function release(name) {
     else if (name === 'web') await script(name, 'release-web', ['--keep-connection', '--app-only']);
     else {
       const id = record.runs[name];
-      await script(name, 'release-' + name, [...common, '--on', 'glyph', '--sha', record.desktop,
+      await script(name, 'release-' + name, [...common, '--on', 'uplink', '--sha', record.public,
         ...(id ? ['--run', id] : []), ...(values['rebuild-native'] ? ['--rebuild-native'] : [])]);
     }
     live[name] = await readFeed(name);

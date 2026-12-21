@@ -9,7 +9,7 @@
  * Mac's zip in /opt/ghost-sms-release as ghost-messaging-setup.exe, with windows.json saying its version, size and
  * SHA-256. The site's Windows button reads windows.json.
  *
- * WHERE IT IS BUILT (tool/lib/runners.mjs; --on uplink or --on glyph says outright): in Satellite-im/Uplink, the
+ * WHERE IT IS BUILT (tool/lib/runners.mjs; --on uplink or --on glyph says outright): in UplinkMessenger/Uplink, the
  * app's own repository (.github/workflows/windows.yml, which is published there with the source), once that
  * repository has the Azure Artifact Signing secrets the workflow's header lists. Until it has, in the repository the
  * app is developed in, which has them (its .github/workflows/messaging-windows.yml, at its main): the installer is
@@ -27,6 +27,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { verifyReleaseSource } from './lib/release_source.mjs';
 import { requireNotes } from './lib/notes.mjs';
 import { GLYPH, RUNS_IN, UPLINK, finished, runnerFor, signingLacks, started } from './lib/runners.mjs';
 import { WINDOWS, updateSigner } from './lib/update_sign.mjs';
@@ -61,6 +62,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const pubspec = readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8');
 const [, versionName, versionCode] = pubspec.match(/^version:\s*([0-9.]+)\+(\d+)/m) ?? fail('No version in pubspec.yaml.');
+if (!args.includes('--no-source')) verifyReleaseSource(ROOT);
 requireNotes(ROOT, versionName, args, fail);
 const stale = staleFor(readPins(ROOT), 'windows-x64', ROOT).filter(name => name !== 'gm');
 if (stale.length) say('The build will produce new helper artifacts. Update their pins before publishing the app.');
@@ -83,7 +85,7 @@ async function liveRelease() {
 }
 
 /**
- * Satellite-im/Uplink where an installer built there would be signed, else the repository that signed it until now.
+ * UplinkMessenger/Uplink where an installer built there would be signed, else the repository that signed it until now.
  * An unsigned installer is never released in a signed one's place: Windows would warn everyone who downloads it.
  */
 function whereBuilt() {
@@ -98,7 +100,7 @@ function whereBuilt() {
 // Where it is built: where tool/lib/runners.mjs says a release builds for now, and in the app's own repository only
 // once that has the signing account's secrets. --on uplink or --on glyph says outright.
 const on = flag('on') ?? whereBuilt();
-if (on !== 'uplink' && on !== 'glyph') fail(`--on ${on}: uplink (Satellite-im/Uplink) or glyph (where it was built before).`);
+if (on !== 'uplink' && on !== 'glyph') fail(`--on ${on}: uplink (UplinkMessenger/Uplink) or glyph (where it was built before).`);
 
 // The build: started here for this version, or one that already ran (--run, with --on where it ran elsewhere).
 let run = flag('run');
@@ -107,7 +109,7 @@ const runner = runnerFor(on, 'windows');
 let built = run ? resumed({ root: ROOT, ...runner, run, expected }) : runner;
 if (!run) {
   say(`> Building Uplink for Windows ${versionName} (${versionCode}) on GitHub, in ${built.repo}`);
-  // The runner builds what its repository holds, never what is here: Satellite-im/Uplink's main is brought up to this
+  // The runner builds what its repository holds, never what is here: UplinkMessenger/Uplink's main is brought up to this
   // release first and the build held to that commit; the old repository's main is refused unless it is this release
   // (tool/lib/built_ref.mjs: 0.12.24 and 0.12.25 were 0.12.23's code under their numbers).
   built = await started({ root: ROOT, on, name: 'windows', versionName, versionCode, noP2p: has('no-p2p'), ref: flag('ref'), expected, rebuild: has('rebuild-native'), out, say, fail });
@@ -176,18 +178,11 @@ if (said?.sha256 !== info.sha256) {
 const head = await fetch(`${HOST_URL}/${EXE}`, { method: 'HEAD' });
 say(`ok live: ${HOST_URL}/${FEED} — Uplink for Windows ${info.version} (${info.versionCode}), installer served at ${head.headers.get('content-length')} bytes (${info.bytes} expected)`);
 
-// The source, published as this release has it (tool/publish-source.mjs; Matt, 2026-11-15: "update the notes on claude
-// so that each release runs this automatically"). The release is live either way: a failure here is said, not fatal.
-if (!process.argv.includes('--no-source')) {
-  say('> Publishing the source (github.com/InfamousVague/ghost-messaging and github.com/Satellite-im/Uplink)');
-  const published = spawnSync('node', [join(ROOT, 'tool/publish-source.mjs')], { stdio: 'inherit' });
-  if (published.status !== 0) say('x The source was not published; run node tool/publish-source.mjs');
-}
 // The release on GitHub (tool/release-github.mjs; Matt, 2026-11-27, asked whether every release should publish one:
-// "Yes, every release"): this version's installers at github.com/Satellite-im/Uplink/releases as far as they are out,
+// "Yes, every release"): this version's installers at github.com/UplinkMessenger/Uplink/releases as far as they are out,
 // a draft until every platform is. After the source, whose commit the release's tag stands on. Said, not fatal.
 if (!process.argv.includes('--no-github')) {
-  say('> The release on GitHub (github.com/Satellite-im/Uplink/releases)');
+  say('> The release on GitHub (github.com/UplinkMessenger/Uplink/releases)');
   const onGithub = spawnSync('node', [join(ROOT, 'tool/release-github.mjs')], { stdio: 'inherit' });
   if (onGithub.status !== 0) say('x The release on GitHub was not made or filled; run node tool/release-github.mjs');
 }

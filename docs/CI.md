@@ -129,11 +129,13 @@ the published downloads or container images. Manual dispatch still runs the full
 
 ## Releasing Uplink
 
-Use a clean release checkout with all submodules at the commits pinned by the release. Prepare the release notes,
-helper pins and the matching `messaging/` source on glyph as for a standalone desktop release.
+Merge the release PR on UplinkMessenger/Uplink and use a clean checkout of that exact commit.
+Run `node tool/publish-source.mjs` to verify it against GitHub. This command is read-only.
+Releases no longer replace main with a snapshot from another checkout. The release record, desktop
+workflows and GitHub tag use the verified public commit.
 
 - `node tool/release-all.mjs --status` reads live versions and reports saved desktop runs that finished ahead of their feeds.
-- `node tool/release-all.mjs` publishes the source once, starts the independent platform scripts, and updates one GitHub
+- `node tool/release-all.mjs` verifies the source on each run, starts the independent platform scripts, and updates one GitHub
   draft as results arrive. Repeat the command from the same checkout to resume. Preserve `build/releases/<version>.json`
   across cleanups. It records the source commits, CI runs, step timestamps, feed hashes and build numbers.
 - When an upgrade needs compatible relays first, start with `node tool/release-all.mjs --relay-first`. This rolls the

@@ -6,7 +6,7 @@
  *   node tool/release-linux.mjs [--run <id>] [--sha <commit>] [--rebuild-native] [--ref <branch>] [--keep-connection] [--again] [--no-p2p] [--on uplink|glyph]
  *
  * A Mac cannot build the Linux app: an Ubuntu runner on GitHub does, for the version in pubspec.yaml (this starts it,
- * unless --run names one that already ran), in Satellite-im/Uplink, the app's own repository
+ * unless --run names one that already ran), in UplinkMessenger/Uplink, the app's own repository
  * (.github/workflows/linux.yml, published there with the source; tool/lib/runners.mjs). `--on glyph` builds it where
  * it was built before, in the repository the app is developed in (its messaging-linux.yml, at --ref or its main),
  * for as long as that workflow is kept. Its two packages are fetched with `gh` and
@@ -27,6 +27,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readPins, staleFor } from './lib/helper_pins.mjs';
+import { verifyReleaseSource } from './lib/release_source.mjs';
 import { requireNotes } from './lib/notes.mjs';
 import { RUNS_IN, finished, runnerFor, started } from './lib/runners.mjs';
 import { LINUX_DEB, LINUX_TAR, updateSigner } from './lib/update_sign.mjs';
@@ -62,6 +63,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const pubspec = readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8');
 const [, versionName, versionCode] = pubspec.match(/^version:\s*([0-9.]+)\+(\d+)/m) ?? fail('No version in pubspec.yaml.');
+if (!args.includes('--no-source')) verifyReleaseSource(ROOT);
 requireNotes(ROOT, versionName, args, fail);
 // The helpers it fetches (lib/inbox/helper_pins.g.dart) are for the source this release has, as the Mac's are held to
 // (tool/lib/helper_pins.mjs): a release never fetches a helper older than its source. The Linux app carries none to run
@@ -90,7 +92,7 @@ const whereBuilt = () => RUNS_IN;
 
 // Where it is built: where tool/lib/runners.mjs says a release builds for now, unless --on uplink or --on glyph says.
 const on = flag('on') ?? whereBuilt();
-if (on !== 'uplink' && on !== 'glyph') fail(`--on ${on}: uplink (Satellite-im/Uplink) or glyph (where it was built before).`);
+if (on !== 'uplink' && on !== 'glyph') fail(`--on ${on}: uplink (UplinkMessenger/Uplink) or glyph (where it was built before).`);
 
 // The build: started here for this version, or one that already ran (--run, with --on where it ran elsewhere).
 let run = flag('run');
@@ -99,7 +101,7 @@ const runner = runnerFor(on, 'linux');
 let built = run ? resumed({ root: ROOT, ...runner, run, expected }) : runner;
 if (!run) {
   say(`> Building Uplink for Linux ${versionName} (${versionCode}) on GitHub, in ${built.repo}`);
-  // The runner builds what its repository holds, never what is here: Satellite-im/Uplink's main is brought up to this
+  // The runner builds what its repository holds, never what is here: UplinkMessenger/Uplink's main is brought up to this
   // release first and the build held to that commit; the old repository's main is refused unless it is this release
   // (tool/lib/built_ref.mjs: 0.12.24 and 0.12.25 were 0.12.23's code under their numbers).
   built = await started({ root: ROOT, on, name: 'linux', versionName, versionCode, noP2p: has('no-p2p'), ref: flag('ref'), expected, rebuild: has('rebuild-native'), out, say, fail });
@@ -174,18 +176,11 @@ if (said?.sha256 !== info.sha256) {
 const head = await fetch(`${HOST_URL}/${DEB}`, { method: 'HEAD' });
 say(`ok live: ${HOST_URL}/${FEED} — Uplink for Linux ${info.version} (${info.versionCode}), .deb served at ${head.headers.get('content-length')} bytes (${deb.bytes} expected)`);
 
-// The source, published as this release has it (tool/publish-source.mjs; Matt, 2026-11-15: "update the notes on claude
-// so that each release runs this automatically"). The release is live either way: a failure here is said, not fatal.
-if (!process.argv.includes('--no-source')) {
-  say('> Publishing the source (github.com/InfamousVague/ghost-messaging and github.com/Satellite-im/Uplink)');
-  const published = spawnSync('node', [join(ROOT, 'tool/publish-source.mjs')], { stdio: 'inherit' });
-  if (published.status !== 0) say('x The source was not published; run node tool/publish-source.mjs');
-}
 // The release on GitHub (tool/release-github.mjs; Matt, 2026-11-27, asked whether every release should publish one:
-// "Yes, every release"): this version's installers at github.com/Satellite-im/Uplink/releases as far as they are out,
+// "Yes, every release"): this version's installers at github.com/UplinkMessenger/Uplink/releases as far as they are out,
 // a draft until every platform is. After the source, whose commit the release's tag stands on. Said, not fatal.
 if (!process.argv.includes('--no-github')) {
-  say('> The release on GitHub (github.com/Satellite-im/Uplink/releases)');
+  say('> The release on GitHub (github.com/UplinkMessenger/Uplink/releases)');
   const onGithub = spawnSync('node', [join(ROOT, 'tool/release-github.mjs')], { stdio: 'inherit' });
   if (onGithub.status !== 0) say('x The release on GitHub was not made or filled; run node tool/release-github.mjs');
 }
