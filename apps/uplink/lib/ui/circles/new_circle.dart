@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../agents/agent.dart' show SpaceAgentMode;
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
@@ -24,6 +25,7 @@ import '../../voice/channels.dart';
 import '../../voice/hangout.dart' show HangoutRoom;
 import '../../voice/voice.dart';
 import '../common.dart';
+import '../common/agent_badge.dart' show spaceAgentModeIcon;
 import '../interaction_motion.dart';
 import '../profile_card.dart';
 import '../dialup/bevel.dart';
@@ -496,6 +498,7 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
   final _name = TextEditingController();
   late final _section = TextEditingController(text: widget.section ?? '');
   SpaceKind _kind = SpaceKind.text;
+  SpaceAgentMode _agentMode = SpaceAgentMode.mixed;
   bool _adding = false;
 
   /// An SMS space: people without the app are in it by text from this phone (lib/circles/sms_space.dart).
@@ -524,8 +527,12 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
     setState(() => _adding = true);
     final circle = Circles.instance.bySeed(widget.circle.seed) ?? widget.circle;
     final me = SmsSpaces.instance.me;
-    final sms = _sms && _kind == SpaceKind.text && _canText && me != null;
-    final s = await Circles.instance.addSpace(circle, _name.text.trim().isEmpty ? (sms ? 'Texts' : spaceKindTitle(_kind)) : _name.text, kind: _kind, section: _section.text, extra: sms ? {'sms': {'by': me}} : const {});
+    final sms = _sms && _kind == SpaceKind.text && _agentMode != SpaceAgentMode.agents && _canText && me != null;
+    final extra = <String, Object?>{
+      if (sms) 'sms': {'by': me},
+      if (_kind != SpaceKind.files && _agentMode != SpaceAgentMode.mixed) 'agm': _agentMode.wire,
+    };
+    final s = await Circles.instance.addSpace(circle, _name.text.trim().isEmpty ? (sms ? 'Texts' : spaceKindTitle(_kind)) : _name.text, kind: _kind, section: _section.text, extra: extra);
     if (!mounted) return;
     setState(() => _adding = false);
     if (s == null) {
@@ -552,7 +559,7 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
             SizedBox(height: t.space(2)),
             SpaceKindCards(value: _kind, onChanged: (k) => setState(() => _kind = k)),
             // A texting space may be an SMS space, texted for by this phone.
-            if (_kind == SpaceKind.text && _canText) ...[
+            if (_kind == SpaceKind.text && _agentMode != SpaceAgentMode.agents && _canText) ...[
               gap,
               PaneSection(children: [
                 SettingRow(
@@ -602,6 +609,33 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
                   ),
               ],
             ),
+            if (_kind != SpaceKind.files) ...[
+              gap,
+              PaneSection(
+                title: 'Who can post',
+                description: Text(_agentMode.hint),
+                children: [
+                  SettingRow(
+                    key: const ValueKey('new-space-agent-mode'),
+                    icon: AppIcon(spaceAgentModeIcon(_agentMode), size: 18),
+                    label: 'Participants',
+                    value: Text(_agentMode.label),
+                    onPress: () => showChoices(context, title: 'Who can post in this space?', choices: [
+                      for (final mode in SpaceAgentMode.values)
+                        Choice(
+                          mode.label,
+                          mode == _agentMode ? Lucide.check : spaceAgentModeIcon(mode),
+                          () => setState(() {
+                            _agentMode = mode;
+                            if (mode == SpaceAgentMode.agents) _sms = false;
+                          }),
+                          hint: mode.hint,
+                        ),
+                    ]),
+                  ),
+                ],
+              ),
+            ],
             gap,
             _hued('green', PaneSection(children: [
               SettingRow(key: const ValueKey('circle-space-add'), icon: AppIcon(Lucide.plus, size: 18), label: _adding ? 'Adding…' : 'Add the space', onPress: _adding ? null : _add),

@@ -21,6 +21,7 @@ import '../skeleton.dart' show Bone, Skeleton, SkeletonPicture;
 
 import '../interaction_motion.dart';
 import '../../kit/graphite.dart';
+import '../../agents/agent.dart' show SpaceAgentMode;
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circle.dart';
@@ -711,7 +712,7 @@ class CircleSpaceTile extends StatelessWidget {
       key: ValueKey('circle-space-${space.seed}'),
       onPressed: onPress,
       onLongPress: onLongPress,
-      semanticLabel: [space.name, spaceKindTitle(space.kind), if (space.blend) 'blend', if (space.space.adminsOnly && !space.blend) 'admins only', if (space.space.webOpen) 'open to websites', if (space.unread > 0) '${space.unread} unread', ?sub].join(', '),
+      semanticLabel: [space.name, spaceKindTitle(space.kind), if (space.blend) 'blend', if (space.space.adminsOnly && !space.blend) 'admins only', if (space.space.agentMode != SpaceAgentMode.mixed && !space.blend) space.space.agentMode.label.toLowerCase(), if (space.space.webOpen) 'open to websites', if (space.unread > 0) '${space.unread} unread', ?sub].join(', '),
       builder: (context, state) => Container(
         // Reserve the full two-line height for Files and shared-space previews
         // even when the font's line metrics round down by a pixel.
@@ -739,6 +740,13 @@ class CircleSpaceTile extends StatelessWidget {
                 if (space.space.adminsOnly && !space.blend) ...[
                   SizedBox(width: t.space(1) + 2),
                   AppIcon(Lucide.lock, key: ValueKey('circle-space-locked-${space.seed}'), size: 13, color: highlit ? d.onHighlight : t.color('app-ink-3'), wash: false),
+                ],
+                if (space.space.agentMode == SpaceAgentMode.agents && !space.blend) ...[
+                  SizedBox(width: t.space(1) + 2),
+                  AppIcon(LucideMore.cpu, key: ValueKey('circle-space-agents-${space.seed}'), size: 13, color: highlit ? d.onHighlight : t.hueSwatch('purple'), wash: false),
+                ] else if (space.space.agentMode == SpaceAgentMode.human && !space.blend) ...[
+                  SizedBox(width: t.space(1) + 2),
+                  AppIcon(Lucide.userCheck, key: ValueKey('circle-space-human-${space.seed}'), size: 13, color: highlit ? d.onHighlight : t.color('app-ink-3'), wash: false),
                 ],
                 // Anyone on the web can read it and write in it (CircleSpace.web): shown to everyone.
                 if (space.space.webOpen) ...[

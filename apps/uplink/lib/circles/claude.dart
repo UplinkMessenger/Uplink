@@ -440,6 +440,7 @@ class ClaudeHost extends ChangeNotifier {
     final c = Circles.instance.circleOf(room.channel);
     final me = Circles.instance.signer?.id;
     if (c == null || me == null || config.hostOf(c) != me) return;
+    if (!Circles.instance.agentModeOf(room.channel).allowsAgents) return;
     final at = now().millisecondsSinceEpoch;
     final claude = config.idOf(c);
     for (final m in fresh) {
@@ -470,6 +471,7 @@ class ClaudeHost extends ChangeNotifier {
     final key = await keyFor(c.seed);
     if (key == null) return;
     final circle = Circles.instance.bySeed(c.seed) ?? c;
+    if (!Circles.instance.agentModeOf(room.channel).allowsAgents) return;
     // "@Claude fix …" from the owner in the space set for it: Uplink's code changed on this computer (claude_fix.dart).
     if (await (fixer ?? ClaudeFixer.of(assistant)).take(room, circle, m, me: Circles.instance.signer?.id ?? '', say: (words) => say(room, circle, m, words))) return;
     final String words;

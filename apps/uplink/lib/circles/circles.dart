@@ -21,6 +21,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../agents/agents.dart' show AgentAttribution, AgentsManager, SpaceAgentMode;
 import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../me/me.dart';
@@ -757,13 +758,45 @@ class Circles extends ChangeNotifier {
   // --- welcome, read-only and system spaces (lib/circles/welcome.dart)
 
   /// Makes [seed] read-only in [c] ([on]), or open to everyone again: only the owner and admins write there. The system
-  /// space stops being one when it is opened again.
+  /// space stops being one when it is opened again. Refuses turning on read-only for an `agents`-only space (which
+  /// would block both humans and agents).
   Future<bool> setReadOnly(Circle c, String seed, bool on) {
     final space = c.space(seed);
     if (space == null || !can(c, CirclePerm.spaces)) return Future.value(false);
+    if (on && space.agentMode == SpaceAgentMode.agents) return Future.value(false);
     return _publish(c, (m) => m.next(
           spaces: [for (final s in m.spaces) s.seed == seed ? s.copyWith(extra: {...s.extra}..remove('rdo')..addAll({if (on) 'rdo': true})) : s],
           extra: !on && m.systemSpace == seed ? m.withSystemSpace(null) : null,
+        ));
+  }
+
+  /// Sets who may write in [seed] of [c]: [SpaceAgentMode.human],
+  /// [SpaceAgentMode.mixed] (default), or [SpaceAgentMode.agents].
+  ///
+  /// Switching to `agents` clears `readOnly` (refused for the circle's system
+  /// space) and permanently closes any open web link (`web: 0`) so returning
+  /// to `mixed` later never silently reactivates an old public link.
+  Future<bool> setAgentMode(Circle c, String seed, SpaceAgentMode mode) {
+    final space = c.space(seed);
+    if (space == null || space.isBlend || space.kind == SpaceKind.files || !can(c, CirclePerm.spaces)) return Future.value(false);
+    if (mode == SpaceAgentMode.agents && c.manifest.systemSpace == seed) return Future.value(false);
+    return _publish(c, (m) => m.next(
+          spaces: [
+            for (final s in m.spaces)
+              if (s.seed == seed)
+                s.copyWith(extra: () {
+                  final next = {...s.extra}..remove('agm');
+                  if (mode != SpaceAgentMode.mixed) next['agm'] = mode.wire;
+                  if (mode == SpaceAgentMode.agents) {
+                    next.remove('rdo');
+                    // A read-only space can still carry a dormant web link.
+                    if ((s.web ?? 0) > 0) next['web'] = 0;
+                  }
+                  return next;
+                }())
+              else
+                s,
+          ],
         ));
   }
 
@@ -775,7 +808,8 @@ class Circles extends ChangeNotifier {
 
   /// Makes [seed] [c]'s system space (null: none), read-only as it becomes one.
   Future<bool> setSystemSpace(Circle c, String? seed) {
-    if (!can(c, CirclePerm.circle) || !can(c, CirclePerm.spaces) || (seed != null && c.space(seed) == null)) return Future.value(false);
+    if (!can(c, CirclePerm.circle) || !can(c, CirclePerm.spaces)) return Future.value(false);
+    if (seed != null && c.space(seed)?.agentMode.allowsHumans != true) return Future.value(false);
     return _publish(c, (m) => m.next(
           spaces: seed == null ? null : [for (final s in m.spaces) s.seed == seed ? s.copyWith(extra: {...s.extra, 'rdo': true}) : s],
           extra: m.withSystemSpace(seed),
@@ -867,15 +901,78 @@ class Circles extends ChangeNotifier {
     return s != null && !space.blend && readOnlyOf(s);
   }
 
-  /// Whether [id] may post in [space]: anyone its roles let write there (CirclePerm.write, with the space's overrides),
-  /// and inside a read-only space only the circle's owner and admins. Held on every device that hears them, as the
-  /// writer's own app holds to it (lib/ui/space_chat_files.dart spaceMayWrite): what anyone else says is dropped.
-  bool mayPostIn(VoiceChannel space, String id) {
+  /// The participation mode of [space] (`human`, `mixed`, or `agents`).
+  SpaceAgentMode agentModeOf(VoiceChannel space) {
+    final s = circleOf(space)?.space(space.seed);
+    return s == null || space.blend ? SpaceAgentMode.mixed : s.agentMode;
+  }
+
+  bool _isCircleAssistantId(Circle c, String id) {
+    if (id.isEmpty) return false;
+    for (final pluginId in const ['claude', 'codex']) {
+      final p = c.manifest.plugins[pluginId];
+      if (p != null && p['on'] == true && p['ci'] == id) return true;
+    }
+    return false;
+  }
+
+  /// Whether [id] may post in [space]:
+  /// - Enforces [SpaceAgentMode]: `human` rejects all agents; `agents` rejects
+  ///   all humans; `mixed` allows both.
+  /// - For a delegated agent ([agent] != null), verifies the signed delegation,
+  ///   message binding (`chatRoom` + `messageId`), revocation state (current for
+  ///   live posts, at `messageAt` for history replay), and that the delegating
+  ///   human has both [CirclePerm.write] and [CirclePerm.delegate] in [space].
+  /// - For humans, enforces [CirclePerm.write] and [readOnlyOf].
+  bool mayPostIn(
+    VoiceChannel space,
+    String id, {
+    AgentAttribution? agent,
+    int? messageAt,
+    String? chatRoom,
+    String? messageId,
+    bool isHistory = false,
+    bool isCircleAssistant = false,
+  }) {
     final c = circleOf(space);
     final s = c?.space(space.seed);
     // A blend is never read-only: whose admins would it be bound to? (lib/circles/blend.dart) Nor do one circle's roles
     // say who writes in it.
     if (c == null || s == null || space.blend) return true;
+    final mode = s.agentMode;
+    final circleAssistant = isCircleAssistant || _isCircleAssistantId(c, id);
+    final isAgent = agent != null || circleAssistant;
+    if (isAgent) {
+      if (!mode.allowsAgents || readOnlyOf(s)) return false;
+      if (agent != null) {
+        if (c.manifest.extra['pay'] != null) return false;
+        final validAt = isHistory ? messageAt : null;
+        if (!agent.verifiedFor(
+          id,
+          circleSeed: c.seed,
+          spaceSeed: s.seed,
+          at: messageAt,
+          chatRoom: chatRoom ?? space.chatRoom,
+          messageId: messageId,
+        )) {
+          return false;
+        }
+        // For live posts, also enforce current validity window against wall clock
+        // so a revoked/expired agent cannot bypass checks by backdating `messageAt`.
+        if (!isHistory && !agent.delegation.verify()) return false;
+        if (AgentsManager.instance.isRevoked(id, principalId: agent.principalId, at: validAt)) return false;
+        if (isOut(c, id) || isOut(c, agent.principalId)) return false;
+        final principal = sameAs(agent.principalId);
+        final perms = c.manifest.permsIn(agent.principalId, s.seed);
+        final permsSame = c.manifest.permsIn(principal, s.seed);
+        final canWrite = perms.contains(CirclePerm.write) || permsSame.contains(CirclePerm.write);
+        final canDelegate = perms.contains(CirclePerm.delegate) || permsSame.contains(CirclePerm.delegate);
+        return canWrite && canDelegate;
+      }
+      return true;
+    }
+    // Human sender.
+    if (!mode.allowsHumans) return false;
     final who = sameAs(id);
     if (!c.manifest.permsIn(id, s.seed).contains(CirclePerm.write) && !c.manifest.permsIn(who, s.seed).contains(CirclePerm.write)) return false;
     if (!readOnlyOf(s)) return true;

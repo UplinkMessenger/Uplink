@@ -37,6 +37,9 @@ const _groupNames = {
   'friends': 'Friends by username',
   'net': 'Routes and the relay server',
   'ui': 'The screen',
+  'agent': 'Delegated agent gateway',
+  'agents': 'Agent management',
+  'circles': 'Circles & spaces',
 };
 
 /// Settings › API's sections: serving on this phone, serving through the relay, the recent calls, and every method

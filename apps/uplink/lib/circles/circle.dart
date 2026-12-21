@@ -18,6 +18,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../agents/agent.dart';
 import '../net/crypto.dart';
 import '../net/move_statement.dart';
 import '../voice/voice.dart';
@@ -62,7 +63,10 @@ enum CirclePerm {
   /// Mention @Claude for an answer, where the circle has Claude on (lib/circles/claude.dart). A build from before
   /// doesn't know the letter and keeps it as it came.
   claude('a', 'Ask Claude', 'Mention @Claude in chat for an answer, where the circle has Claude'),
-  codex('x', 'Ask Codex', 'Mention @Codex in chat for an answer, where the circle has Codex');
+  codex('x', 'Ask Codex', 'Mention @Codex in chat for an answer, where the circle has Codex'),
+
+  /// Allow a member's delegated agents to write in mixed and agents-only spaces (lib/agents/agent.dart).
+  delegate('d', 'Use delegated agents', 'Let your delegated agents write in mixed and agents-only spaces');
 
   const CirclePerm(this.wire, this.label, this.blurb);
 
@@ -79,12 +83,12 @@ enum CirclePerm {
   static CirclePerm? of(Object? wire) => values.where((p) => p.wire == wire).firstOrNull;
 
   /// What everyone in a circle may do where its owner has said nothing else.
-  static const everyoneDefault = {invite, write, voice, files, claude, codex};
+  static const everyoneDefault = {invite, write, voice, files, claude, codex, delegate};
 
   /// How the role editor groups them, as Discord's role page does: the circle's own, then each kind of space's.
   static const groups = [
     ('General', [circle, spaces, roles, invite]),
-    ('Text', [write, claude, codex]),
+    ('Text', [write, claude, codex, delegate]),
     ('Voice', [voice]),
     ('Files', [files]),
   ];
@@ -95,9 +99,9 @@ enum CirclePerm {
   /// space's messages (lib/ui/space_chat_files.dart asks for both).
   /// Never one that [signs]: whoever may change the circle can sign a manifest without the override anyway.
   static List<CirclePerm> inSpace(SpaceKind kind) => switch (kind) {
-        SpaceKind.text => const [write, files, invite, claude, codex],
-        SpaceKind.voice || SpaceKind.open => const [voice, write, invite, claude, codex],
-        SpaceKind.files => const [files, write, invite, claude, codex],
+        SpaceKind.text => const [write, files, invite, claude, codex, delegate],
+        SpaceKind.voice || SpaceKind.open => const [voice, write, invite, claude, codex, delegate],
+        SpaceKind.files => const [files, write, invite, claude, codex, delegate],
       };
 
   /// Letters for [perms], in the enum's order: how roles and overrides write a set.
@@ -256,9 +260,13 @@ class CircleSpace {
   /// Whether it is open to websites now: marked so, and still of a kind that may be ([webMay]).
   bool get webOpen => (web ?? 0) > 0 && webMay;
 
+  /// Who may write in this space (`extra['agm']`): `human` (humans only),
+  /// `mixed` (both humans and agents; default), or `agents` (agents only).
+  SpaceAgentMode get agentMode => SpaceAgentMode.of(extra['agm']);
+
   /// Whether this space may be opened to websites: a texting space everyone writes in, with no call, nor a phone that
   /// texts what is said there (lib/circles/sms_space.dart).
-  bool get webMay => kind == SpaceKind.text && kindWire == null && extra['rdo'] != true && extra['sms'] == null && blendHost == null && blendGuest == null;
+  bool get webMay => kind == SpaceKind.text && kindWire == null && extra['rdo'] != true && extra['sms'] == null && agentMode != SpaceAgentMode.agents && blendHost == null && blendGuest == null;
 
   /// The keys this build reads; whatever else a space carries is kept in [extra].
   static const _known = {'s', 'n', 'k', 'o', 'g'};
