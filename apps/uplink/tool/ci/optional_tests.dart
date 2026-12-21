@@ -30,6 +30,8 @@ const macSuites = [
   'test/host_relay_screens_test.dart',
   'test/recording_actions_test.dart',
   'test/recording_timeline_actions_test.dart',
+  // Rewind playback executes on Mac. Linux covers the unsupported layout.
+  'test/tldr_visuals_test.dart',
   'test/inbox_telegram_test.dart',
   'test/td_shutdown_test.dart',
   'test/web_no_ffi_test.dart',

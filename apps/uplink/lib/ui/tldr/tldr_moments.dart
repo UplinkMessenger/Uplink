@@ -14,6 +14,27 @@ class _PlanChangesState extends State<_PlanChanges> {
   final accounts = FollowedTopics.accounts;
   Object? input;
   Future<Map<String, TopicSource?>>? read;
+  final _callChanges = Listenable.merge([CallRecorder.instance, CallScribe.instance, Buddies.instance]);
+  bool _usesCalls = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _callChanges.addListener(_callChanged);
+  }
+
+  // Removing a recording, forgetting its transcript or blocking a person
+  // can invalidate a saved correction without changing the chat timeline.
+  void _callChanged() {
+    if (_usesCalls) setState(() => input = null);
+  }
+
+  @override
+  void dispose() {
+    _callChanges.removeListener(_callChanged);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     AppState.of(context);
@@ -24,6 +45,7 @@ class _PlanChangesState extends State<_PlanChanges> {
         final store = FollowedTopics(widget.day.app);
         final topics = store.all.where((t) => t.change != null).toList();
         if (widget.day.scope != null || topics.isEmpty || widget.items.isEmpty) {
+          _usesCalls = false;
           input = read = null;
           return _Plots(const [], empty);
         }
@@ -44,8 +66,9 @@ class _PlanChangesState extends State<_PlanChanges> {
                   ('text', '${chat.id}', id),
           };
           final spaces = widget.items.map((m) => m.event.space?.seed).whereType<String>().toSet();
+          _usesCalls = spaces.isNotEmpty && CallRecorder.supported && topics.any((topic) => topic.refs.any((ref) => ref.provider == 'call'));
           final calls = {
-            if (spaces.isNotEmpty && CallRecorder.supported)
+            if (_usesCalls)
               for (final r in CallRecorder.instance.kept)
                 if (spaces.contains(r.seed)) r.id,
           };
