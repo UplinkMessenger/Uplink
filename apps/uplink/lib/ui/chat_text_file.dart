@@ -332,7 +332,7 @@ class _ChatTextPageState extends State<_ChatTextPage> {
               try {
                 await FilePlatform.share(widget.path, name, f.mime ?? FileKind.mimeOf(name));
               } catch (_) {
-                if (mounted) toast(context, "Couldn't share the file".t);
+                if (context.mounted) toast(context, "Couldn't share the file".t);
               }
             },
           ),

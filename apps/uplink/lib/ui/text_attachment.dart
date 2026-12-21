@@ -124,7 +124,7 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
     final t = context.tokens;
     final kind = textFileKind(_a.type);
     final name = textFileName(_a);
-    final text = kIsWeb ? null : ChatTextKind.of(name, _a.type);
+    final text = Sms.browser ? null : ChatTextKind.of(name, _a.type);
     if (text != null) {
       return MenuTarget(
         open: _press,

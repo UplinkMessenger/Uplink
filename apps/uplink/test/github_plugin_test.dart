@@ -1,20 +1,24 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/services.dart' show FontLoader, MethodChannel, rootBundle;
+import 'package:flutter/services.dart' show FontLoader, MethodChannel, PlatformException, SystemChannels, rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/github/github.dart';
 import 'package:ghost_messaging/github/link.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart' show PaneSection, SettingsFinder, SettingsPaneScope;
 import 'package:ghost_messaging/plugins/embeds.dart';
 import 'package:ghost_messaging/plugins/github.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/composer_box.dart';
 import 'package:ghost_messaging/ui/github_card.dart';
 import 'package:ghost_messaging/ui/github_settings.dart';
 import 'package:ghost_messaging/ui/github_suggestion.dart';
 import 'package:ghost_messaging/ui/link_cards.dart';
+import 'package:ghost_messaging/ui/me.dart' show NetworkMark;
+import 'package:ghost_messaging/ui/plugins_page/plugin_art.dart' show pluginSymbol;
 
 import 'support/list_harness.dart';
 
@@ -412,6 +416,214 @@ void main() {
     expect(f.saved, isNot(contains(_work)));
   });
 
+  testWidgets('repository settings open in the active plugin session and stop after removal', (tester) async {
+    const plugin = GitHubPlugin();
+    final registry = PluginRegistry(const [plugin]);
+    final app = AppState();
+    final store = AppStore(app);
+    registry.setOn(plugin, store, true);
+    final session = registry.prefsOf(plugin, store);
+    const tint = Color(0xff224466);
+    final mark = pluginSymbol(plugin, 20, tint) as NetworkMark;
+    expect(mark.network.id, 'github');
+    expect(mark.tint, tint);
+    addTearDown(() => GitHub.leave(''));
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      SettingsPaneScope(
+        finder: SettingsFinder(),
+        child: Center(
+          child: PaneSection(children: [GitHubAccountsRow(session: session)]),
+        ),
+      ),
+      app,
+    );
+    await tester.tap(_key('github-accounts'));
+    await settle(tester);
+    expect(find.text('Sign in with GitHub'), findsOneWidget);
+    registry.setOn(plugin, store, false);
+    await GitHub.leave('');
+    await settle(tester);
+    expect(find.text('GitHub previews are off.'), findsOneWidget);
+    expect(find.text('Sign in with GitHub'), findsNothing);
+  });
+
+  testWidgets('a failed clipboard copy leaves the code visible and cancellation stops polling', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') throw PlatformException(code: 'unavailable');
+      return null;
+    });
+    final urls = <String>[];
+    messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method != 'openLink') return null;
+      urls.add((call.arguments as Map)['url'] as String);
+      throw PlatformException(code: 'no_browser');
+    });
+    final requests = <String>[];
+    final github = GitHub(
+      read: () async => null,
+      write: (_) async => fail('A cancelled request must not save an account'),
+      send: (uri, _, _) async {
+        requests.add(uri.path);
+        return (status: 200, data: {'user_code': 'TEST-1234', 'device_code': 'fixture', 'interval': 5});
+      },
+    );
+    await pumpScreen(tester, await loadSheet(tester), GitHubAccountsPage(github: github, active: _yes), AppState());
+    await tester.tap(find.text('Sign in with GitHub'));
+    await settle(tester);
+    expect(find.text('TEST-1234'), findsOneWidget);
+    expect(urls, isEmpty);
+    expect(find.text('Couldn’t copy the code. Enter it manually.'), findsOneWidget);
+    await tester.tap(find.text('Copy code'));
+    await settle(tester);
+    expect(find.text('TEST-1234'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final copies = <String>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copies.add((call.arguments as Map)['text'] as String);
+      return null;
+    });
+    await tester.tap(find.text('Copy code'));
+    await settle(tester);
+    expect(copies, ['TEST-1234']);
+    await tester.tap(find.text('Open GitHub again'));
+    await settle(tester);
+    expect(find.text('Open https://github.com/login/device in your browser.'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 6));
+    expect(requests, ['/login/device/code']);
+    expect(find.text('TEST-1234'), findsNothing);
+    expect(find.text('Sign in with GitHub'), findsOneWidget);
+    expect(github.accounts, isEmpty);
+  });
+
+  testWidgets('other sign-in options report invalid input and erase the field when hidden', (tester) async {
+    final f = _Fixture();
+    final urls = <Uri>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method != 'openLink') return null;
+      urls.add(Uri.parse((call.arguments as Map)['url'] as String));
+      return true;
+    });
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      GitHubAccountsPage(github: f.client(), active: _yes),
+      AppState(),
+      size: const Size(500, 1100),
+    );
+    await tester.tap(find.text('Other sign-in options'));
+    await settle(tester);
+    await tester.tap(find.text('Create a token on GitHub'));
+    await settle(tester);
+    expect(urls.single.path, '/settings/personal-access-tokens/new');
+    await tester.enterText(find.byType(EditableText), 'invalid');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text(GitHubProblem.refused.message), findsOneWidget);
+    expect(f.calls, isEmpty);
+    await tester.tap(find.text('Hide other sign-in options'));
+    await settle(tester);
+    expect(find.byType(EditableText), findsNothing);
+    await tester.tap(find.text('Other sign-in options'));
+    await settle(tester);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, isEmpty);
+  });
+
+  testWidgets('retry replaces a missing preview and each issue opens its own link', (tester) async {
+    final f = _Fixture();
+    final github = f.client();
+    final urls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method != 'openLink') return null;
+      urls.add((call.arguments as Map)['url'] as String);
+      return true;
+    });
+    final first = GitHubLink.parse('$_url/issues/1')!;
+    final second = GitHubLink.parse('$_url/issues/2')!;
+    final link = ValueNotifier(first);
+    addTearDown(link.dispose);
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Center(
+        child: ValueListenableBuilder(
+          valueListenable: link,
+          builder: (_, value, _) => GitHubCard(github: github, link: value),
+        ),
+      ),
+      AppState(),
+    );
+    expect(find.text(GitHubProblem.missing.message), findsOneWidget);
+    f.respond = (path, _) async => (
+      status: 200,
+      data: path == first.repoPath
+          ? {..._repo, 'private': false}
+          : {'title': 'Issue ${path.split('/').last}', 'state': path == first.path ? 'open' : 'closed'},
+    );
+    await tester.tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Retry GitHub preview'));
+    await settle(tester);
+    expect(find.text('Open'), findsOneWidget);
+    expect(find.text(GitHubProblem.missing.message), findsNothing);
+    expect(urls, isEmpty);
+    await tester.tap(find.text('Issue 1'));
+    await settle(tester);
+    link.value = second;
+    await settle(tester);
+    expect(find.text('Closed'), findsOneWidget);
+    expect(find.text('Issue 1'), findsNothing);
+    await tester.tap(find.text('Issue 2'));
+    await settle(tester);
+    expect(urls, [first.url, second.url]);
+  });
+
+  testWidgets('changing drafts clears the suggestion and removes the old listener', (tester) async {
+    final first = TextEditingController();
+    final second = TextEditingController();
+    final focus = FocusNode();
+    final draft = ValueNotifier(first);
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    addTearDown(focus.dispose);
+    addTearDown(draft.dispose);
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Focus(
+        focusNode: focus,
+        autofocus: true,
+        child: ValueListenableBuilder(
+          valueListenable: draft,
+          builder: (_, value, _) => GitHubSuggestion(controller: value, focus: focus),
+        ),
+      ),
+      AppState(),
+    );
+    void paste(TextEditingController c) {
+      c.value = TextEditingValue(
+        text: _url,
+        selection: TextSelection.collapsed(offset: _url.length),
+      );
+    }
+
+    paste(first);
+    await tester.pump();
+    expect(_key('github-suggestion'), findsOneWidget);
+    draft.value = second;
+    await tester.pump();
+    expect(_key('github-suggestion'), findsNothing);
+    first.clear();
+    paste(first);
+    await tester.pump();
+    expect(_key('github-suggestion'), findsNothing);
+    paste(second);
+    await tester.pump();
+    expect(_key('github-suggestion'), findsOneWidget);
+  });
+
   testWidgets('link routing respects both switches, deduplicates and skips existing provider cards', (tester) async {
     final app = AppState();
     final registry = PluginRegistry(const [GitHubPlugin(), EmbedsPlugin()]);
@@ -425,7 +637,10 @@ void main() {
       padded: false,
       skip: (s) => s.endsWith('/issues/1'),
     );
+    expect(linkCardsUnder(context, _url).single, isA<Padding>());
     expect(cards().whereType<EmbedCard>(), hasLength(2));
+    registry.prefsOf(const EmbedsPlugin(), store).setFlag('others', false);
+    expect(linkCardsUnder(context, 'https://unknown.example/article', registry: registry), isEmpty);
     registry.setOn(const GitHubPlugin(), store, true);
     expect(cards().whereType<GitHubCard>(), hasLength(2));
     expect(cards().whereType<EmbedCard>(), isEmpty);
@@ -481,6 +696,14 @@ void main() {
       expect(app.flag('plugin_github', fallback: false), install);
       expect(app.flag(GitHubSuggestion.dismissed, fallback: false), !install);
       expect(suggestion, findsNothing);
+      if (install) {
+        await tester.tap(find.text('Sign in'));
+        await settle(tester);
+        expect(find.byType(GitHubAccountsPage), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await settle(tester);
+        expect(controller.text, _url);
+      }
       await enter('');
       await enter('$_url/issues/4');
       expect(suggestion, findsNothing);
