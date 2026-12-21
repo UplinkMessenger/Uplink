@@ -117,17 +117,17 @@ class InboxAlerts {
     // The first look only takes the counts down: what was unread already is not news.
     if (before == null) return;
     for (final c in chats) {
-      final key = '${n.id}:${c.id}';
-      assert(() {
-        debugKeys++;
-        return true;
-      }());
+      // Its key is written out only for a chat there is something to say of: most looks find none.
       final was = before[c.id] ?? 0;
       if (c.unread == 0) {
-        if (was > 0) cancel(_targets.remove(key) ?? key);
+        if (was > 0) {
+          final key = _keyOf(n, c);
+          cancel(_targets.remove(key) ?? key);
+        }
         continue;
       }
       if (c.unread <= was || c.muted) continue;
+      final key = _keyOf(n, c);
       final event = n is AccountHelper ? n.latestEvent(c.id) : null;
       if ((event?.mine ?? c.lastFromMe) || !(event?.date ?? c.date).isAfter(since)) continue;
       if (event != null && (n.isBlocked(event.senderId) || !n.shownMessages(c.id).any((m) => m.id == event.id))) continue;
@@ -144,6 +144,14 @@ class InboxAlerts {
       final body = event == null ? c.snippet : event.text.isNotEmpty ? event.text : 'A picture or file';
       notify(InboxAlert(key: target, network: n.name, title: c.title, body: body, group: c.group, count: c.unread));
     }
+  }
+
+  static String _keyOf(InboxNetwork n, InboxChat c) {
+    assert(() {
+      debugKeys++;
+      return true;
+    }());
+    return '${n.id}:${c.id}';
   }
 
   /// [c] as it is now is not news: what it holds is not told when it next comes into the list. For a chat the person

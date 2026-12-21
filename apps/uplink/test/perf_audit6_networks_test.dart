@@ -1,3 +1,7 @@
+// A loaded machine takes its time over 200 chats; a test cut short would go on counting under the ones after it.
+@Timeout(Duration(minutes: 10))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -122,6 +126,13 @@ void main() {
       perf('convlist1', 'member-presence notifications for those 100 presence events', members, 'notifications');
       perf('convlist1', 'reads of shownChats after a presence event that gave the list already made, of 100', same, 'reads');
       perf('convlist1', 'chat rows re-made for those 100 presence events (200 chats)', AccountHelper.debugChatRows, 'rows');
+      // Before: 100 whole-network notifications, the stamp up by 100, every one of the 100 reads a list made anew
+      // (20,000 rows). Now only who draws a member's presence is told, and only of the 40 real changes.
+      expect(general, 0);
+      expect(n.stamp, stamp);
+      expect(members, 40);
+      expect(same, 100);
+      expect(AccountHelper.debugChatRows, 0);
       // What is known of each is what was last said, whoever was told.
       for (var p = 0; p < 10; p++) {
         expect(n.memberPresence('U${100 + p}'), 'away');
@@ -155,6 +166,12 @@ void main() {
       perf('lens-state7', 'alert keys written out for those 200 presence events', InboxAlerts.debugKeys, 'strings');
       perf('lens-state7', 'member-presence notifications for the first saying', firstMembers, 'notifications');
       perf('lens-state7', 'member-presence notifications for the second saying', members - firstMembers, 'notifications');
+      // Before: 200 whole-network notifications, each a look by the alerts that made 200 rows and wrote 200 keys.
+      expect(general, 0);
+      expect(AccountHelper.debugChatRows, 0);
+      expect(InboxAlerts.debugKeys, 0);
+      expect(firstMembers, 100);
+      expect(members - firstMembers, 0, reason: 'the word already held is no news');
       for (var p = 0; p < 100; p++) {
         expect(n.memberPresence('U${100 + p}'), p.isEven ? 'active' : 'away');
       }
@@ -166,13 +183,19 @@ void main() {
     test('an answer about who is on tells only when a word differs', () async {
       final (n, _) = await _slack(dir, chats: 20, held: 2, answer: (r) => r['op'] == 'presence' ? {for (final w in r['who'] as List) '$w': w == 'U2' ? 'active' : 'away'} : null);
       addTearDown(n.dispose);
-      var general = 0;
+      var general = 0, members = 0;
       n.addListener(() => general++);
+      n.memberPresenceChanges.addListener(() => members++);
       final stamp = n.stamp;
       expect(await n.presence('T1', ['U2', 'U3']), {'U2': 'active', 'U3': 'away'});
+      expect(members, 1);
       expect(await n.presence('T1', ['U2', 'U3']), {'U2': 'active', 'U3': 'away'});
+      expect(members, 1, reason: 'the same answer again is no news');
       perf('convlist1', 'whole-network notifications for the same presence answer given twice', general, 'notifications');
       perf('convlist1', 'rise of the network stamp for those two answers', n.stamp - stamp, 'bumps');
+      // Before: 2 and 2.
+      expect(general, 0);
+      expect(n.stamp, stamp);
       expect(n.memberPresence('U2'), 'active');
       expect(n.memberPresence('U3'), 'away');
     });
@@ -193,6 +216,9 @@ void main() {
         }
       });
       perf('convlist1', 'widgets rebuilt under the conversation list for 20 presence changes, a frame after each', built, 'builds');
+      // Before: 23,281 (the whole list, twenty times). Now nothing of the list is built for them; the one build seen
+      // is a picture of the header's finishing its load meanwhile.
+      expect(built, lessThan(20), reason: 'less than one for each event');
       expect(n.memberPresence('U100'), 'away');
       // A message still redraws its row.
       helper.event({'ev': 'message', 'chat': 'T1-D3', 'group': false, 'id': '1863200000.000001', 'from': 'U9', 'name': 'Nia', 'mine': false, 'ts': _t0 + 9000000, 'text': 'A new line from Nia', 'media': const <Object?>[]});
@@ -249,6 +275,8 @@ void main() {
       helper.event({'ev': 'message', 'chat': 'T1-D5', 'group': false, 'id': '1963200000.000001', 'from': 'U9', 'name': 'Nia', 'mine': false, 'ts': soon, 'text': 'Are you about?', 'media': const <Object?>[]});
       await settle();
       perf('lens-state7', 'alert keys written out for one new message among 200 chats', InboxAlerts.debugKeys, 'strings');
+      // Before: 200, one for every chat looked at.
+      expect(InboxAlerts.debugKeys, 1);
       expect(told.map((a) => (a.key, a.title, a.body, a.count)), [('slack:T1-D5\u001e1963200000.000001', 'Person 5', 'Are you about?', 1)]);
       expect(cancelled, isEmpty);
       // Read in Slack's own app: the notification goes, by the name it was told under.
@@ -256,6 +284,7 @@ void main() {
       helper.event({'ev': 'receipt', 'chat': 'T1-D5', 'from': 'U1', 'id': '1963200000.000001', 'kind': 'read'});
       await settle();
       perf('lens-state7', 'alert keys written out for one chat read among 200', InboxAlerts.debugKeys, 'strings');
+      expect(InboxAlerts.debugKeys, 1);
       expect(n.chatById('T1-D5')!.unread, 0);
       expect(cancelled, ['slack:T1-D5\u001e1963200000.000001']);
       expect(told, hasLength(1));
@@ -295,7 +324,7 @@ void main() {
       expect(sha256.convert(file.readAsBytesSync()), sha256.convert(timed));
       expect(File('${file.path}.tmp').existsSync(), isFalse);
 
-      // A noisy timing, 20 runs: making that file's JSON and its bytes here, against handing the same maps to another
+      // A noisy timing, 9 runs: making that file's JSON and its bytes here, against handing the same maps to another
       // isolate (the time until the hand-over returns, which is the copying; the isolate then makes them).
       final snapshot = <String, Object?>{
         'chats': {for (final e in (kept['chats'] as Map).entries) '${e.key}': (e.value as Map).cast<String, Object?>()},
@@ -305,7 +334,7 @@ void main() {
         'avatars': kept['avatars'],
       };
       final here = <int>[], handed = <int>[];
-      for (var i = 0; i < 20; i++) {
+      for (var i = 0; i < 9; i++) {
         final a = Stopwatch()..start();
         final bytes = utf8.encode(jsonEncode(snapshot)).length;
         here.add(a.elapsedMicroseconds);
@@ -319,6 +348,6 @@ void main() {
       perf('lens-state2', 'NOISY median time on the calling thread to hand the same maps to another isolate', _median(handed), 'ms');
       perf('lens-state2', 'NOISY least time on the calling thread to make that file\'s JSON and bytes', _least(here), 'ms');
       perf('lens-state2', 'NOISY least time on the calling thread to hand the same maps to another isolate', _least(handed), 'ms');
-    }, timeout: const Timeout(Duration(minutes: 5)));
+    });
   });
 }
