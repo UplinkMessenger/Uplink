@@ -8,7 +8,6 @@ import '../art/app_icon.dart';
 import '../github/github.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../me/me.dart' show networkOf;
 import '../sms.dart';
 import 'common.dart';
