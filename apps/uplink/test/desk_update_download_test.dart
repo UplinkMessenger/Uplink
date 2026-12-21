@@ -109,5 +109,22 @@ void main() {
       }),
       throwsA(isA<UpdateProblem>()),
     );
+    expect(requests, ['bytes=0-${block - 1}', null]);
+  });
+
+  test('a bad later range discards staged blocks and retries once without Range', () async {
+    await fetch((request, range) async {
+      final response = request.response;
+      if (range == null) {
+        response.add(data);
+        return;
+      }
+      final bounds = range.substring('bytes='.length).split('-').map(int.parse);
+      response.statusCode = HttpStatus.partialContent;
+      response.headers.set(HttpHeaders.contentRangeHeader, 'bytes 0-${bounds.last}/$size');
+      if (bounds.first == 0) response.add(Uint8List(block));
+    });
+    expect(requests.where((range) => range == null), hasLength(1));
+    expect(requests.last, isNull);
   });
 }

@@ -163,6 +163,16 @@ void main() {
     expect(File(path).lengthSync(), deb.length);
     expect(u.installCommand, "sudo apt install '$path'");
     expect(u.problem, contains(u.installCommand!));
+    // A later launch without pkexec must keep only the package named by the new command.
+    said = signed(linuxJson(build: 143, debBytes: deb.length)..['sha256'] = sha(file));
+    final next = MacUpdates(feed: feed, host: host, part: host.part, every: const Duration(days: 1), keys: keys);
+    addTearDown(next.dispose);
+    await next.startChecking();
+    final nextPath = path.replaceFirst('142.deb', '143.deb');
+    expect(next.phase, MacUpdatePhase.manual);
+    expect(next.installCommand, "sudo apt install '$nextPath'");
+    expect(File(path).parent.listSync().map((entry) => entry.path), [nextPath]);
+    expect(sha(File(nextPath)), sha(file));
     expect(LinuxUpdateHost.aptCommand('/home/riley/.cache/x.deb'), 'sudo apt install /home/riley/.cache/x.deb');
     expect(LinuxUpdateHost.aptCommand("/home/o'neil/x.deb"), "sudo apt install '/home/o'\\''neil/x.deb'");
   });
