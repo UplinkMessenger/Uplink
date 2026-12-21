@@ -1300,7 +1300,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
             onPress: edit
                 ? () => showChoices(context, title: 'Who can post in ${s.name}?', choices: [
                       for (final mode in SpaceAgentMode.values)
-                        if (mode != SpaceAgentMode.agents || m.systemSpace != s.seed)
+                        if (circles.canSetAgentMode(c, s.seed, mode))
                           Choice(
                             mode.label,
                             mode == s.agentMode ? Lucide.check : spaceAgentModeIcon(mode),

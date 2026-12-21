@@ -47,6 +47,7 @@ import 'circle_keys.dart';
 import 'invite_word.dart';
 import 'paid_circle.dart';
 import 'slow_mode.dart';
+import 'sms_space.dart' show smsTexterOf;
 import 'welcome.dart';
 import '../invites/link_relay.dart';
 import '../analytics/analytics.dart';
@@ -761,25 +762,33 @@ class Circles extends ChangeNotifier {
   /// space stops being one when it is opened again. Refuses turning on read-only for an `agents`-only space (which
   /// would block both humans and agents).
   Future<bool> setReadOnly(Circle c, String seed, bool on) {
-    final space = c.space(seed);
-    if (space == null || !can(c, CirclePerm.spaces)) return Future.value(false);
+    final current = bySeed(c.seed) ?? c;
+    final space = current.space(seed);
+    if (space == null || !can(current, CirclePerm.spaces)) return Future.value(false);
     if (on && space.agentMode == SpaceAgentMode.agents) return Future.value(false);
-    return _publish(c, (m) => m.next(
+    return _publish(current, (m) => m.next(
           spaces: [for (final s in m.spaces) s.seed == seed ? s.copyWith(extra: {...s.extra}..remove('rdo')..addAll({if (on) 'rdo': true})) : s],
           extra: !on && m.systemSpace == seed ? m.withSystemSpace(null) : null,
         ));
+  }
+
+  /// System notices and texts relayed by a phone require a human writer.
+  /// Check the current manifest even when the picker opened on an older one.
+  bool canSetAgentMode(Circle c, String seed, SpaceAgentMode mode) {
+    final current = bySeed(c.seed) ?? c;
+    final space = current.space(seed);
+    if (space == null || space.isBlend || space.kind == SpaceKind.files || !can(current, CirclePerm.spaces)) return false;
+    return mode.allowsHumans || (current.manifest.systemSpace != seed && smsTexterOf(space) == null);
   }
 
   /// Sets who may write in [seed] of [c]: [SpaceAgentMode.human],
   /// [SpaceAgentMode.mixed] (default), or [SpaceAgentMode.agents].
   ///
   /// Switching to `agents` clears `readOnly` (refused for the circle's system
-  /// space) and permanently closes any open web link (`web: 0`) so returning
+  /// space or an SMS bridge) and permanently closes any open web link (`web: 0`) so returning
   /// to `mixed` later never silently reactivates an old public link.
   Future<bool> setAgentMode(Circle c, String seed, SpaceAgentMode mode) {
-    final space = c.space(seed);
-    if (space == null || space.isBlend || space.kind == SpaceKind.files || !can(c, CirclePerm.spaces)) return Future.value(false);
-    if (mode == SpaceAgentMode.agents && c.manifest.systemSpace == seed) return Future.value(false);
+    if (!canSetAgentMode(c, seed, mode)) return Future.value(false);
     return _publish(c, (m) => m.next(
           spaces: [
             for (final s in m.spaces)
@@ -808,9 +817,10 @@ class Circles extends ChangeNotifier {
 
   /// Makes [seed] [c]'s system space (null: none), read-only as it becomes one.
   Future<bool> setSystemSpace(Circle c, String? seed) {
-    if (!can(c, CirclePerm.circle) || !can(c, CirclePerm.spaces)) return Future.value(false);
-    if (seed != null && c.space(seed)?.agentMode.allowsHumans != true) return Future.value(false);
-    return _publish(c, (m) => m.next(
+    final current = bySeed(c.seed) ?? c;
+    if (!can(current, CirclePerm.circle) || !can(current, CirclePerm.spaces)) return Future.value(false);
+    if (seed != null && current.space(seed)?.agentMode.allowsHumans != true) return Future.value(false);
+    return _publish(current, (m) => m.next(
           spaces: seed == null ? null : [for (final s in m.spaces) s.seed == seed ? s.copyWith(extra: {...s.extra, 'rdo': true}) : s],
           extra: m.withSystemSpace(seed),
         ));

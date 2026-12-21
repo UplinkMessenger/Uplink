@@ -22,7 +22,7 @@ import '../../l10n/words.dart';
 import '../../sms.dart' show Person;
 import '../../voice/hangout.dart';
 import '../../voice/voice.dart' show VoiceChannel;
-import '../common.dart' show Avatar, copyWithFeedback, messageWhen, showPanel, toast;
+import '../common.dart' show Avatar, copyWithFeedback, messageWhen, panelAlignment, showPanel, toast;
 import '../flat_line.dart' show pictureOfSpace;
 import '../hangout_screen.dart' show SpacePicture;
 import 'assistant_badge.dart' show ClaudeMark, claudeClay, codexBlue;
@@ -207,86 +207,91 @@ Future<void> showAgentAttributionSheet(
 
   return showPanel<void>(
     context,
-    (ctx) => Padding(
-      padding: EdgeInsets.all(t.space(4)),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: t.lenOf('28rem')),
-        child: Container(
-          padding: EdgeInsets.all(t.space(4)),
-          decoration: BoxDecoration(
-            color: t.color('app-paper'),
-            borderRadius: BorderRadius.circular(t.radius('xl')),
-            border: Border.all(color: t.color('app-rule')),
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              AgentFace(agent: agent, room: room, size: 40),
-              SizedBox(width: t.space(3)),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Row(children: [
-                    Flexible(child: Text(agent.agentName, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink')))),
-                    AgentTag(agent: agent),
-                  ]),
-                  SizedBox(height: 2),
-                  Text(mine ? 'Delegated on your behalf' : 'Delegated on behalf of $principalName', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
+    (ctx) => SafeArea(
+      minimum: EdgeInsets.all(t.space(4)),
+      child: Align(
+        alignment: panelAlignment(ctx),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: t.lenOf('28rem')),
+          child: SingleChildScrollView(
+            child: Container(
+              padding: EdgeInsets.all(t.space(4)),
+              decoration: BoxDecoration(
+                color: t.color('app-paper'),
+                borderRadius: BorderRadius.circular(t.radius('xl')),
+                border: Border.all(color: t.color('app-rule')),
+              ),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  AgentFace(agent: agent, room: room, size: 40),
+                  SizedBox(width: t.space(3)),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Row(children: [
+                        Flexible(child: Text(agent.agentName, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink')))),
+                        AgentTag(agent: agent),
+                      ]),
+                      SizedBox(height: 2),
+                      Text(mine ? 'Delegated on your behalf' : 'Delegated on behalf of $principalName', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
+                    ]),
+                  ),
                 ]),
-              ),
-            ]),
-            SizedBox(height: t.space(4)),
-            PaneSection(children: [
-              SettingRow(
-                icon: AppIcon(verifiedWhenSent ? Lucide.shieldCheck : Lucide.info, size: 18),
-                label: 'Message signature',
-                value: Text(verifiedWhenSent ? 'Verified when sent' : 'Unverified'),
-              ),
-              SettingRow(
-                icon: AppIcon(revokedNow || expiredNow ? Lucide.shield : Lucide.shieldCheck, size: 18),
-                label: 'Current delegation status',
-                value: Text(currentStatus),
-              ),
-              SettingRow(
-                icon: AppIcon(Lucide.userRound, size: 18),
-                label: 'Delegated by',
-                value: Text(principalName),
-                onPress: !mine && onPerson != null
-                    ? () {
-                        Navigator.of(ctx).pop();
-                        onPerson(agent.principalId);
-                      }
-                    : null,
-              ),
-              SettingRow(
-                icon: AppIcon(Lucide.layoutGrid, size: 18),
-                label: 'Scope',
-                value: Text(scopeLabel),
-              ),
-              SettingRow(
-                icon: AppIcon(Lucide.clock, size: 18),
-                label: 'Expires',
-                value: Text(expiryLabel),
-              ),
-              SettingRow(
-                icon: AppIcon(Lucide.keyRound, size: 18),
-                label: 'Agent ID',
-                value: Text(agent.agentId.length > 14 ? '${agent.agentId.substring(0, 14)}…' : agent.agentId),
-                onPress: () => copyWithFeedback(ctx, agent.agentId, 'Agent ID copied'),
-              ),
-              if (mine && local != null && !local.revoked)
-                SettingRow(
-                  icon: AppIcon(Lucide.trash2, size: 18),
-                  label: 'Revoke this agent',
-                  hint: const Tr('Stops this agent from posting in any space immediately.'),
-                  onPress: () async {
-                    await AgentsManager.instance.revoke(agent.agentId);
-                    if (ctx.mounted) {
-                      toast(ctx, '${agent.agentName} revoked');
-                      Navigator.of(ctx).pop();
-                    }
-                  },
-                ),
-            ]),
-          ]),
+                SizedBox(height: t.space(4)),
+                PaneSection(children: [
+                  SettingRow(
+                    icon: AppIcon(verifiedWhenSent ? Lucide.shieldCheck : Lucide.info, size: 18),
+                    label: 'Message signature',
+                    value: Text(verifiedWhenSent ? 'Verified when sent' : 'Unverified'),
+                  ),
+                  SettingRow(
+                    icon: AppIcon(revokedNow || expiredNow ? Lucide.shield : Lucide.shieldCheck, size: 18),
+                    label: 'Current delegation status',
+                    value: Text(currentStatus),
+                  ),
+                  SettingRow(
+                    icon: AppIcon(Lucide.userRound, size: 18),
+                    label: 'Delegated by',
+                    value: Text(principalName),
+                    onPress: !mine && onPerson != null
+                        ? () {
+                            Navigator.of(ctx).pop();
+                            onPerson(agent.principalId);
+                          }
+                        : null,
+                  ),
+                  SettingRow(
+                    icon: AppIcon(Lucide.layoutGrid, size: 18),
+                    label: 'Scope',
+                    value: Text(scopeLabel),
+                  ),
+                  SettingRow(
+                    icon: AppIcon(Lucide.clock, size: 18),
+                    label: 'Expires',
+                    value: Text(expiryLabel),
+                  ),
+                  SettingRow(
+                    icon: AppIcon(Lucide.keyRound, size: 18),
+                    label: 'Agent ID',
+                    value: Text(agent.agentId.length > 14 ? '${agent.agentId.substring(0, 14)}…' : agent.agentId),
+                    onPress: () => copyWithFeedback(ctx, agent.agentId, 'Agent ID copied'),
+                  ),
+                  if (mine && local != null && !local.revoked)
+                    SettingRow(
+                      icon: AppIcon(Lucide.trash2, size: 18),
+                      label: 'Revoke this agent',
+                      hint: const Tr('Stops this agent from posting in any space immediately.'),
+                      onPress: () async {
+                        await AgentsManager.instance.revoke(agent.agentId);
+                        if (ctx.mounted) {
+                          toast(ctx, '${agent.agentName} revoked');
+                          Navigator.of(ctx).pop();
+                        }
+                      },
+                    ),
+                ]),
+              ]),
+            ),
+          ),
         ),
       ),
     ),
