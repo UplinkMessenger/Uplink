@@ -268,6 +268,7 @@ void main() {
         _perf('cosmetics3', 'times the rest of its row was painted again in that second, one $id name in it', m.beside, 'paints');
         expect(m.tickers, 1);
         expect(m.frames, 60);
+        expect(m.beside, 0, reason: 'was 60: the name repaints itself, not the row it is in');
         // It is seen to move: the row's picture a quarter of a second on is another.
         final a = await shot(tester, key);
         await tester.pump(const Duration(milliseconds: 250));
@@ -278,7 +279,13 @@ void main() {
         final still = await measure(tester, name(id), still: true, key: stillKey);
         expect(still.tickers, 0);
         expect(still.frames, 0);
-        debugPrint('PIXELS|$id still|${_digest(await shot(tester, stillKey))}');
+        final stood = await shot(tester, stillKey);
+        debugPrint('PIXELS|$id still|${_digest(stood)}');
+        // On its own layer it is the same picture: at its first moment, moving, it is the still one pixel for pixel.
+        final firstKey = GlobalKey();
+        await tester.pumpWidget(await host(tester, row(firstKey, _Probe(), name(id))));
+        expect(tester.binding.transientCallbackCount, 1);
+        expect(listEquals(await shot(tester, firstKey), stood), isTrue, reason: '$id drawn on its own layer as it was without one');
         await tester.pumpWidget(const SizedBox());
       });
     }
@@ -351,6 +358,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 42));
       }
       _perf('cosmetics3', 'times the rest of the row was painted again in one second of a Crystal Valley decoration (24 frames)', probe.paints - before, 'paints');
+      expect(probe.paints - before, 0, reason: 'was 24: the art repaints itself, not the row it is in');
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -362,6 +370,7 @@ void main() {
         key: key,
       );
       _perf('cosmetics3', 'times the rest of the row was painted again in one second at 60 Hz beside a decoration\'s stand-in', m.beside, 'paints');
+      expect(m.beside, 0, reason: 'was 60: the sparks repaint themselves, not the row they are in');
       expect(m.tickers, 1);
       expect(m.frames, 60);
       expect(find.descendant(of: find.byKey(const ValueKey('decoration-space-station')), matching: find.byType(CustomPaint)), findsOneWidget);

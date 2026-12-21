@@ -57,8 +57,10 @@ class DressedFace extends StatelessWidget {
         } else if (d != null) {
           final side = size * 512 / 360;
           final file = art.artOf(d, moving: !MediaQuery.disableAnimationsOf(context));
+          // On a layer of its own, as the coded decorations are: the art's frames (24 a second) repaint it alone, not
+          // the message or card it is on.
           around = file != null
-              ? Image.asset(file, width: side, height: side, gaplessPlayback: true, key: ValueKey('decoration-${d.id}'))
+              ? RepaintBoundary(child: Image.asset(file, width: side, height: side, gaplessPlayback: true, key: ValueKey('decoration-${d.id}')))
               : _DecorationStandIn(key: ValueKey('decoration-${d.id}'), piece: d, size: size);
         }
         return SizedBox.square(
@@ -124,9 +126,12 @@ class _DecorationStandInState extends State<_DecorationStandIn> with SingleTicke
   @override
   Widget build(BuildContext context) {
     final side = widget.size * 512 / 360;
-    return AnimatedBuilder(
-      animation: _turn,
-      builder: (context, _) => CustomPaint(size: Size.square(side), painter: _SparksPainter(widget.piece, widget.size, _turn.value)),
+    // On a layer of its own: the sparks turning repaint it alone.
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _turn,
+        builder: (context, _) => CustomPaint(size: Size.square(side), painter: _SparksPainter(widget.piece, widget.size, _turn.value)),
+      ),
     );
   }
 }
@@ -354,11 +359,15 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
     final letters = Text(widget.text, maxLines: widget.maxLines, overflow: TextOverflow.ellipsis, style: widget.style.copyWith(color: const Color(0xFFFFFFFF)));
     // Standing still (a gradient, a texture with no art, reduced motion): the one picture, built again by nothing.
     if (move == null || !move.isAnimating) return masked(letters, key: ValueKey('name-${p.id}'));
-    return AnimatedBuilder(
-      key: ValueKey('name-${p.id}'),
-      animation: move,
-      builder: (context, child) => masked(child),
-      child: letters,
+    // Moving, on a layer of its own (as the Ion and shader names are): each frame repaints the name alone, not the
+    // message or card it is on.
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        key: ValueKey('name-${p.id}'),
+        animation: move,
+        builder: (context, child) => masked(child),
+        child: letters,
+      ),
     );
   }
 }
