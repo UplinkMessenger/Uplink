@@ -417,6 +417,14 @@ class _TldrDashboardState extends State<TldrDashboard> {
     _browseMentions = true;
   });
 
+  void _pickConversation(TldrCard card) {
+    setState(() {
+      if (_source != card.kind) _source = null;
+      if (!card.missed) _unreadOnly = false;
+    });
+    _pick(card, reveal: true);
+  }
+
   Widget _panels(BuildContext context, List<TldrCard> cards, TldrLayout layout) {
     final t = context.tokens;
     final day = _day!;
@@ -566,13 +574,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
         TldrWidget.dms || TldrWidget.circles || TldrWidget.chats || TldrWidget.missed || TldrWidget.recent => _ConversationList(
           id: id,
           cards: filtered(id),
-          onPick: (card) {
-            setState(() {
-              if (_source != card.kind) _source = null;
-              if (!card.missed) _unreadOnly = false;
-            });
-            _pick(card, reveal: true);
-          },
+          onPick: _pickConversation,
         ),
         TldrWidget.live => _Live(day, editing),
         TldrWidget.favorites => _favoritesPanel(day, filter, options, () => _configure(slot)),

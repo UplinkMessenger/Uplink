@@ -141,6 +141,25 @@ class _Telegram extends InboxNetwork {
   Future<void> signOut() async {}
 }
 
+/// New messages delivered individually over an already open inbox.
+class _BusyChat extends _Telegram {
+  final messages = <InboxMessage>[];
+
+  void receive() {
+    final n = messages.length + 1;
+    messages.add(InboxMessage(id: '$n', text: 'Dispatch $n', mine: false, date: _now.subtract(Duration(seconds: 90 - n))));
+    notifyListeners();
+  }
+
+  @override
+  List<InboxChat> get chats => [
+    InboxChat(network: id, id: 'ana', title: 'Dispatches', date: messages.last.date, snippet: messages.last.text, unread: messages.length, group: true),
+  ];
+
+  @override
+  List<InboxMessage> messagesOf(String chatId) => messages;
+}
+
 /// A Discord with the server Book Club (its #general, and #mods in a category) and a direct message with Ann. What is
 /// muted there is set by the test, which then has it said ([said]).
 class _Discord extends _Telegram implements InboxWorkspaces {
@@ -1812,6 +1831,73 @@ void main() {
     await tester.pump(TldrSummingCard.sweep);
     expect(tester.hasRunningAnimations, isFalse, reason: 'the dashboard rests between summary results');
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a busy Home chat refreshes at the deadline and once after the final message', (tester) async {
+    final chat = _BusyChat()..receive();
+    Inbox.instance = Inbox.of([chat]);
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      const TldrDashboard(),
+      AppState()..set('summaries', 'off'),
+      size: const Size(1280, 860),
+      platform: 'desktop',
+    );
+    const id = 'net:telegram:ana';
+    TldrCardView view() => tester.widget<TldrCardView>(find.byKey(const ValueKey(id)));
+    final first = view();
+    expect(first.card.unread, 1);
+    final unrelated = tester.widget(_tile('circle'));
+    final direct = find.byKey(const ValueKey('tldr-dms-text:1'));
+    final originalDirect = tester.widget(direct);
+    // Ten messages 200 ms apart, with no quiet period long enough to settle.
+    for (var n = 2; n <= 11; n++) {
+      chat.receive();
+      await tester.pump(const Duration(milliseconds: 200));
+      if (n < 11) expect(view(), same(first));
+    }
+    expect(view().card.unread, 11);
+    expect(find.descendant(of: _card(id), matching: find.textContaining('Dispatch 11')), findsOneWidget);
+    final atDeadline = view();
+    chat.receive();
+    await tester.pump(const Duration(milliseconds: 400));
+    chat.receive();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(view(), same(atDeadline));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(view().card.unread, 13);
+    expect(view().card.count, 13);
+    expect(find.descendant(of: _card(id), matching: find.textContaining('Dispatch 13')), findsOneWidget);
+    expect(tester.widget(_tile('circle')), same(unrelated));
+    expect(tester.widget(direct), same(originalDirect));
+    final settled = view();
+    await tester.pump(const Duration(seconds: 2));
+    expect(view(), same(settled));
+    chat.receive();
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('focusing a reply when no model can run does not republish the same dashboard', (tester) async {
+    final q = Qwen.instance;
+    q.debugReset(state: QwenState.absent);
+    addTearDown(q.debugReset);
+    LocalAi.debugCalls = (method, args) async => method == 'status' ? 'unavailable' : null;
+    final day = TldrDay(app: AppState())..start();
+    try {
+      await tester.pump();
+      final card = day.cards.firstWhere((c) => c.key == 'text:1');
+      var updates = 0;
+      day.addListener(() => updates++);
+      day.focusReplies(card);
+      await tester.pump();
+      expect(day.thinking, isNull);
+      expect(day.repliesOf(card), isNull);
+      expect(updates, 0);
+    } finally {
+      day.dispose();
+    }
   });
 
   testWidgets('a new text comes into a conversation: its card says so', (tester) async {

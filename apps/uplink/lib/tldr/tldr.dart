@@ -266,6 +266,9 @@ class TldrDay extends ChangeNotifier {
   /// A run of changes is waited out this long before the cards are counted again.
   static const settle = Duration(milliseconds: 600);
 
+  /// A busy room must still advance the visible queue while messages keep arriving.
+  static const _burstLimit = Duration(seconds: 2);
+
   /// How often the day moves on by itself, so what grows older than it goes.
   static const every = Duration(minutes: 1);
 
@@ -440,7 +443,7 @@ class TldrDay extends ChangeNotifier {
   Listenable? _inbox;
   Buddies? _buddies;
   String _blocked = '';
-  Timer? _soonTimer, _textTimer, _tick;
+  Timer? _soonTimer, _burstDeadline, _textTimer, _tick;
   Future<void> _textWork = Future.value();
   String? _sign;
   bool? _model;
@@ -507,7 +510,7 @@ class TldrDay extends ChangeNotifier {
     }
     _inbox?.removeListener(_soon);
     _buddies?.removeListener(_friendsChanged);
-    _soonTimer?.cancel();
+    _cancelRecount();
     _textTimer?.cancel();
     _tick?.cancel();
     super.dispose();
@@ -556,10 +559,19 @@ class TldrDay extends ChangeNotifier {
     }).catchError((Object _) {});
   }
 
-  /// The cards are counted again a moment after a run of changes begins: a space's chat, a circle, another network.
+  /// A burst of messages should produce a single recap of the latest state.
+  /// Reset the quiet period on each arrival, keeping the first deadline.
   void _soon() {
-    if (_gone || (_soonTimer?.isActive ?? false)) return;
+    if (_gone) return;
+    _soonTimer?.cancel();
     _soonTimer = Timer(settle, _count);
+    _burstDeadline ??= Timer(_burstLimit, _count);
+  }
+
+  void _cancelRecount() {
+    _soonTimer?.cancel();
+    _burstDeadline?.cancel();
+    _soonTimer = _burstDeadline = null;
   }
 
   String _blockedNow() => [for (final b in _buddies?.blocked ?? const []) b.id].join(',');
@@ -1006,6 +1018,8 @@ class TldrDay extends ChangeNotifier {
   /// The cards counted again from what is held; the dashboard is told only where something it shows changed.
   void _count({bool force = false}) {
     if (_gone) return;
+    // A read, source change or periodic refresh also consumes queued updates.
+    _cancelRecount();
     _destinations = null;
     final refresh = ProfileSession.begin(ProfileTask.dashboardRefresh);
     final from = _clock().subtract(span);
@@ -1071,6 +1085,9 @@ class TldrDay extends ChangeNotifier {
   /// get suggestions after the summary queue drains.
   Future<void> _sum() async {
     if (_summing || _gone || !Summaries.chosen(app)) return;
+    // Focusing a new message schedules reply work after the frame. When
+    // neither model is available, there is no progress change to publish.
+    if (_model == false && !Qwen.instance.ready) return;
     _summing = true;
     try {
       while (!_gone && Summaries.chosen(app)) {
