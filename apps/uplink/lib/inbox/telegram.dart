@@ -633,11 +633,12 @@ class Telegram extends InboxNetwork {
         final c = (m['chat'] as Map).cast<String, Object?>();
         final id = (c['id'] as num).toInt();
         _chatsById[id] = c;
-        if ((c['block_list'] as Map?)?['@type'] == 'blockListMain' && !isBlocked('$id')) keepBlocked('$id', name: '${c['title'] ?? ''}');
+        final blocked = (c['block_list'] as Map?)?['@type'] == 'blockListMain' && !isBlocked('$id');
+        if (blocked) keepBlocked('$id', name: '${c['title'] ?? ''}');
         for (final p in (c['positions'] as List? ?? const [])) {
           _position(id, p as Map);
         }
-        _rebuild();
+        _rebuild(blocked ? null : id);
       case 'updateChatTitle':
         _patch(m, {'title': m['title']});
       case 'updateChatPhoto':
@@ -661,20 +662,26 @@ class Telegram extends InboxNetwork {
         for (final p in (m['positions'] as List? ?? const [])) {
           if (_position(id, p as Map)) news = true;
         }
-        if (news) _rebuild();
+        if (news) _rebuild(id);
       case 'updateChatPosition':
-        if (_position((m['chat_id'] as num).toInt(), m['position'] as Map)) _rebuild();
+        final id = (m['chat_id'] as num).toInt();
+        if (_position(id, m['position'] as Map)) _rebuild(id);
       case 'updateChatReadInbox':
         _patch(m, {'unread_count': m['unread_count']});
       case 'updateUserStatus':
         _setStatus((m['user_id'] as num).toInt(), m['status'] as Map?);
       case 'updateNewMessage':
         final msg = (m['message'] as Map).cast<String, Object?>();
-        _add('${msg['chat_id']}', [_message(msg)]);
+        final chat = '${msg['chat_id']}';
+        // A channel is in no list here: a post in one that has not been opened ([load]) is shown nowhere, and is not
+        // kept. Every post of every channel followed was, for as long as the app ran.
+        if (_isChannel((msg['chat_id'] as num).toInt()) && chat != _watching && !_messages.containsKey(chat)) break;
+        _add(chat, [_message(msg)]);
       case 'updateMessageSendSucceeded':
         final msg = (m['message'] as Map).cast<String, Object?>();
         final chat = '${msg['chat_id']}';
         final old = '${m['old_message_id']}';
+        _raw.remove('$chat/$old');
         _messages[chat] = [for (final x in messagesOf(chat)) if (x.id != old) x];
         _add(chat, [_message(msg)]);
       case 'updateMessageSendFailed':
@@ -703,6 +710,7 @@ class Telegram extends InboxNetwork {
         if (m['is_permanent'] == true) {
           final chat = '${m['chat_id']}';
           final gone = {for (final i in (m['message_ids'] as List? ?? const [])) '$i'};
+          gone.map((id) => '$chat/$id').forEach(_raw.remove);
           if (!messagesOf(chat).any((x) => gone.contains(x.id))) break;
           _messages[chat] = [for (final x in messagesOf(chat)) if (!gone.contains(x.id)) x];
           notifyChat(chat);
@@ -712,7 +720,8 @@ class Telegram extends InboxNetwork {
 
   /// Sets [fields] on the chat an update [m] is about (its `chat_id`), where it is held, and makes the list again.
   void _patch(Map<String, Object?> m, Map<String, Object?> fields) {
-    if (_set((m['chat_id'] as num).toInt(), fields)) _rebuild();
+    final id = (m['chat_id'] as num).toInt();
+    if (_set(id, fields)) _rebuild(id);
   }
 
   /// Sets [fields] on the chat [id], where it is held. Whether they say anything not held already: TDLib says again
@@ -799,10 +808,11 @@ class Telegram extends InboxNetwork {
   }
 
   /// Whether [id] is a chat to write in: anything held but a channel.
-  bool _writable(int id) {
-    final type = (_chatsById[id]?['type'] as Map?);
-    if (type == null) return false;
-    return !(type['@type'] == 'chatTypeSupergroup' && type['is_channel'] == true);
+  bool _writable(int id) => _chatsById[id]?['type'] != null && !_isChannel(id);
+
+  bool _isChannel(int id) {
+    final type = _chatsById[id]?['type'] as Map?;
+    return type?['@type'] == 'chatTypeSupergroup' && type?['is_channel'] == true;
   }
 
   /// Into Telegram's archive, or back to the main list, as Telegram's own Archive does.
@@ -865,6 +875,7 @@ class Telegram extends InboxNetwork {
       _order.remove(id);
       _archOrder.remove(id);
       _messages.remove(chatId);
+      _raw.removeWhere((key, _) => key.startsWith('$chatId/'));
       _rebuild();
     }
     notifyListeners();
@@ -890,13 +901,19 @@ class Telegram extends InboxNetwork {
   /// The lists are stale: made again when next asked for ([_settle]), and the listeners told. TDLib says thousands of
   /// things as it starts and signs in, each of which used to make and sort every chat here; now each only says so,
   /// and the lists are made once for whoever next reads them (docs/performance-audit.md, finding 2).
-  void _rebuild() {
+  ///
+  /// With [chat], it is that chat's row alone that changed: an open page of another chat is not drawn again for it
+  /// ([notifyChat]), and a channel's, which has no row ([_writable]), is told to no one.
+  void _rebuild([int? chat]) {
+    if (chat != null && _isChannel(chat)) return;
     _stale = true;
     // Alert and sidebar listeners read the sorted list synchronously. While
     // importing the initial pages, publish a batch at most once per 40 ms.
     // A direct read still sees every update, as do per-message listeners.
     if (_loadingList && !_disposed) {
       _listTick ??= Timer(const Duration(milliseconds: 40), _publishList);
+    } else if (chat != null) {
+      notifyChat('$chat');
     } else {
       notifyListeners();
     }
@@ -1018,7 +1035,7 @@ class Telegram extends InboxNetwork {
     }
     final event = _event(m);
     final key = '${m['chat_id']}/${m['id']}';
-    _raw[key] = m;
+    _raw[key] = {for (final k in _readAgain) k: ?m[k]};
     final versions = _versions[key] ?? const <String>[];
     // A picture's or a file's words are its caption alone: the picture itself is drawn.
     final text = event ?? (media.isEmpty ? _text(m) : ((((m['content'] as Map?)?['caption'] as Map?)?['text'] as String?) ?? '').trim());
@@ -1067,8 +1084,16 @@ class Telegram extends InboxNetwork {
   // kept here as each edit comes, the first first, in a file of its own beside TDLib's, so the original is still there
   // after a restart. A message edited before this device saw it is marked edited, with no earlier words to show.
 
-  /// Each message as Telegram last gave it, by "chat/id": what an edit's new content is put into.
+  /// Each message held as Telegram last gave it, by "chat/id": what an edit's new content is put into.
   final Map<String, Map<String, Object?>> _raw = {};
+
+  /// The fields of a message read again after it has come, for an edit ([_message]) and for [topicAccountFor]: all that
+  /// [_raw] keeps of the thirty or so TDLib sends of each. One read in either from now on belongs here too, or an edit
+  /// would lose it (test/perf_audit6_telegram_test.dart looks).
+  static const _readAgain = [
+    'id', 'chat_id', 'sender_id', 'is_outgoing', 'date', 'edit_date', 'content', 'reply_to', 'interaction_info', 'sending_state', 'can_be_deleted_for_all_users',
+    'self_destruct_type', 'self_destruct_in', 'auto_delete_in', 'ttl', 'has_protected_content',
+  ];
 
   /// [_raw], counted in a test (test/perf_audit6_telegram_test.dart).
   @visibleForTesting
@@ -1603,7 +1628,7 @@ class Telegram extends InboxNetwork {
   @override
   Future<void> load(String chatId, {bool older = false}) async {
     if (_state != InboxState.ready) return;
-    final held = messagesOf(chatId);
+    final held = _messages.putIfAbsent(chatId, () => const []);
     if (older && _exhausted.contains(chatId)) return;
     var from = older && held.isNotEmpty ? int.tryParse(held.first.id) ?? 0 : 0;
     // TDLib may answer with fewer than asked (often one, the first time): asked again from the oldest got, a few
@@ -1778,7 +1803,7 @@ class Telegram extends InboxNetwork {
     final c = _chatsById[id];
     if (c != null && (c['unread_count'] as num? ?? 0) > 0) {
       _chatsById[id] = {...c, 'unread_count': 0};
-      _rebuild();
+      _rebuild(id);
     }
   }
 

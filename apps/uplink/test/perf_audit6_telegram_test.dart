@@ -2,6 +2,7 @@
 @Timeout(Duration(minutes: 10))
 library;
 
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -233,6 +234,21 @@ Iterable<Json> _arriving({int people = 120, int groups = 80, int archived = 0, i
   for (var i = 0; i < channels; i++) {
     yield* chat(_channelAt(i), 'Channel $i', _channel(_channelAt(i)));
   }
+}
+
+/// A message that notes which of its fields are read.
+class _Read extends MapView<String, Object?> {
+  _Read(super.map);
+  final read = <String>{};
+
+  @override
+  Object? operator [](Object? key) {
+    read.add('$key');
+    return super[key];
+  }
+
+  @override
+  Map<K, V> cast<K, V>() => Map.castFrom<String, Object?, K, V>(this);
 }
 
 /// Everything a row says, to be compared.
@@ -693,10 +709,12 @@ void main() {
       await settle();
       perf('tg3', 'tellings of the whole network for the 1,000 steps of a file coming down', told, 'notifications');
       perf('tg3', 'chats and people walked through for those steps', Telegram.debugFileLooks, 'looks');
+      expect((told, Telegram.debugFileLooks), (0, 0));
       td.say({'@type': 'updateFile', 'file': _file(501, path: '/tg/photos/501.jpg')});
       await settle();
       perf('tg3', 'tellings of the whole network for the file whole', told, 'notifications');
       perf('tg3', 'chats and people walked through for the file whole (200 chats, 120 people)', Telegram.debugFileLooks, 'looks');
+      expect(told, 1);
       expect(tg.messagesOf('${_groupAt(0)}').single.media.single.path, '/tg/photos/501.jpg');
     });
 
@@ -711,6 +729,7 @@ void main() {
       await settle();
       perf('tg3', 'tellings of the whole network for 5,000 statuses', told, 'notifications');
       perf('tg3', 'tellings of the presence listeners for them', faces, 'notifications');
+      expect(told, 0);
     });
 
     // The start as every computer but a Mac has it, and every phone: each thing said is told at once.
@@ -727,6 +746,8 @@ void main() {
       perf('tg3', 'tellings of the whole network as 200 chats, 60 channels and 120 people come at the start, where they are told one by one (not a Mac)', told, 'notifications');
       perf('tg3', 'chats\' rows made for that start', Telegram.debugRows, 'rows');
       perf('tg3', 'times the list was made for that start', Telegram.debugLists, 'lists');
+      expect(told, lessThanOrEqualTo(520), reason: 'a person, a chat and its last message, once each; a channel, never');
+      expect(Telegram.debugRows, lessThanOrEqualTo(200), reason: 'each chat\'s once');
       expect(tg.chats, hasLength(200));
     });
 
@@ -753,6 +774,7 @@ void main() {
       perf('tg3', 'tellings of the whole network for the same start on a Mac, where they are told together', told, 'notifications');
       perf('tg3', 'chats\' rows made for that start on a Mac', Telegram.debugRows, 'rows');
       perf('tg3', 'times the list was made for that start on a Mac', Telegram.debugLists, 'lists');
+      expect(Telegram.debugRows, lessThanOrEqualTo(200), reason: 'each chat\'s once');
       for (var page = 0; page < 2; page++) {
         td.say({'@type': 'error', 'code': 404, '@extra': td.sent.lastWhere((r) => r['@type'] == 'loadChats')['@extra']});
         await tester.pump();
@@ -775,6 +797,7 @@ void main() {
       perf('tg3', 'tellings of the whole network for 100 posts in channels, each said in 3 updates', told, 'notifications');
       perf('tg3', 'chats\' rows made for those posts', Telegram.debugRows, 'rows');
       perf('tg3', 'posts kept as TDLib gave them, though nothing shows them', tg.debugRaw.length, 'messages');
+      expect((told, Telegram.debugRows, tg.debugRaw.length), (0, 0, 0));
       expect(tg.chats, hasLength(200));
       expect(tg.chats.map((c) => c.title), isNot(contains(startsWith('Channel'))));
     });
@@ -791,6 +814,7 @@ void main() {
         }
       }
       perf('tg3', 'tellings of an open chat\'s page (InboxNetwork.changesFor) for 100 messages come to another chat, each said in 3 updates', page, 'notifications');
+      expect(page, 0);
       // What changes in the open chat itself still reaches its page, and what is said of a person does: a face there
       // may be theirs.
       for (final e in <Json>[
@@ -814,10 +838,108 @@ void main() {
       await settle();
       expect(tg.messagesOf('${_groupAt(0)}'), hasLength(200));
       perf('tg3', 'fields kept of each message as TDLib gave it', tg.debugRaw.values.map((m) => m.length).reduce((a, b) => a + b) / tg.debugRaw.length, 'fields');
+      expect(tg.debugRaw.values.first.length, lessThanOrEqualTo(10));
       td.say({'@type': 'updateDeleteMessages', 'chat_id': _groupAt(0), 'message_ids': [for (var i = 0; i < 100; i++) 10 + i], 'is_permanent': true, 'from_cache': false});
       await settle();
       expect(tg.messagesOf('${_groupAt(0)}'), hasLength(100));
       perf('tg3', 'messages still kept as TDLib gave them once 100 of 200 are deleted', tg.debugRaw.length, 'messages');
+      expect(tg.debugRaw, hasLength(100));
+    });
+
+    // A channel is in no list here, and can still be opened (a profile card's, the API's): from then on its posts are
+    // kept and told of as they come, are edited and go.
+    test('a channel opened hears of its posts as any chat does', () async {
+      final (tg, td) = await signedIn(channels: 2);
+      final id = _channelAt(0), other = _channelAt(1);
+      final before = td.answer;
+      td.answer = (r) => r['@type'] == 'getChatHistory' && r['from_message_id'] == 0 ? {'@type': 'messages', 'messages': [_message(5, id, at: soon, text: 'there before')]} : before(r);
+      await tg.load('$id');
+      expect(tg.messagesOf('$id').map((m) => m.text), ['there before']);
+      var page = 0;
+      tg.changesFor('$id').addListener(() => page++);
+      for (final chat in [id, other]) {
+        td.say({'@type': 'updateNewMessage', 'message': _message(6, chat, at: soon + 1, text: 'come since')});
+        td.say({'@type': 'updateMessageContent', 'chat_id': chat, 'message_id': 6, 'new_content': _words('come since, edited')});
+      }
+      await settle();
+      expect(tg.messagesOf('$id').map((m) => m.text), ['there before', 'come since, edited']);
+      expect(tg.messagesOf('$other'), isEmpty);
+      expect(page, 2);
+      td.say({'@type': 'updateDeleteMessages', 'chat_id': id, 'message_ids': [6], 'is_permanent': true, 'from_cache': false});
+      await settle();
+      expect((page, tg.messagesOf('$id').length), (3, 1));
+    });
+
+    // Whatever is read of a message as it comes is read again when it is edited: every field read must be one kept
+    // (Telegram._readAgain), or an edit would lose it.
+    test('every field read of a message is kept for its edit', () async {
+      final (tg, td) = await signedIn();
+      final chat = _groupAt(0);
+      final said = <Json>[
+        _words('words'),
+        _picture(501),
+        {'@type': 'messageDocument', 'document': {'@type': 'document', 'file_name': 'a.pdf', 'document': _file(503)}, 'caption': {'@type': 'formattedText', 'text': 'a file', 'entities': <Object?>[]}},
+        {'@type': 'messageChatAddMembers', 'member_user_ids': [_person(1)]},
+        {'@type': 'messagePoll'},
+      ];
+      final missed = <String>{};
+      for (final (i, content) in said.indexed) {
+        final message = _Read({
+          ..._message(100 + i, chat, from: i.isEven ? _person(2) : null, at: soon + i, content: content, seen: _seen(likes: 1)),
+          'reply_to': {'@type': 'messageReplyToMessage', 'chat_id': chat, 'message_id': 100},
+          'sending_state': {'@type': 'messageSendingStatePending', 'sending_id': 1},
+          'can_be_deleted_for_all_users': true,
+          'edit_date': 5,
+        });
+        td.say({'@type': 'updateNewMessage', 'message': message});
+        await settle();
+        missed.addAll({for (final k in message.read) if (message.containsKey(k)) k}.difference(tg.debugRaw['$chat/${100 + i}']!.keys.toSet()));
+      }
+      expect(missed, isEmpty);
+      expect(tg.messagesOf('$chat'), hasLength(said.length));
+    });
+
+    test('a message edited, answered, reacted to, sent and followed is as it was', () async {
+      final (tg, td) = await signedIn();
+      final chat = _groupAt(0);
+      InboxMessage held(int id) => tg.messagesOf('$chat').singleWhere((m) => m.id == '$id');
+      td.say({'@type': 'updateUser', 'user': _user(_person(1), name: 'Ann', contact: true)});
+      td.say({'@type': 'updateNewMessage', 'message': _message(10, chat, from: _person(1), at: soon, text: 'as first said', seen: _seen(likes: 2))});
+      td.say({'@type': 'updateNewMessage', 'message': {..._message(11, chat, from: _person(1), at: soon + 1, content: _picture(501)), 'reply_to': {'@type': 'messageReplyToMessage', 'chat_id': chat, 'message_id': 10}}});
+      td.say({'@type': 'updateMessageInteractionInfo', 'chat_id': chat, 'message_id': 10, 'interaction_info': _seen(likes: 3)});
+      td.say({'@type': 'updateMessageContent', 'chat_id': chat, 'message_id': 10, 'new_content': _words('as said since')});
+      td.say({'@type': 'updateMessageEdited', 'chat_id': chat, 'message_id': 10, 'edit_date': _t0 + soon + 60});
+      td.say({'@type': 'updateFile', 'file': _file(501, path: '/tg/photos/501.jpg')});
+      td.say({'@type': 'updateMessageEdited', 'chat_id': chat, 'message_id': 11, 'edit_date': _t0 + soon + 60});
+      await settle();
+      final words = held(10), picture = held(11);
+      expect((words.text, words.edited, words.sender, words.senderId, words.reactions.single.count, words.mine), ('as said since', true, 'Ann', '${_person(1)}', 3, false));
+      expect(words.versions, ['as first said']);
+      expect(words.date, DateTime.fromMillisecondsSinceEpoch((_t0 + soon) * 1000));
+      expect((picture.media.single.path, picture.edited, picture.replyTo, picture.replyText, picture.replySender), ('/tg/photos/501.jpg', true, '10', 'as said since', 'Ann'));
+      // A message of this account's own, under the id it is sent with and then its real one.
+      td.say({'@type': 'updateNewMessage', 'message': {..._message(20, chat, from: 0, at: soon + 2, text: 'my answer'), 'sending_state': {'@type': 'messageSendingStatePending', 'sending_id': 1}}});
+      td.say({'@type': 'updateMessageSendSucceeded', 'old_message_id': 20, 'message': _message(21, chat, from: 0, at: soon + 2, text: 'my answer')});
+      await settle();
+      expect((held(21).text, held(21).mine, held(21).state), ('my answer', true, 'sent'));
+      expect(tg.debugRaw.keys, unorderedEquals(['$chat/10', '$chat/11', '$chat/21']), reason: 'what is held, and nothing else');
+      // Followed in a topic, but not one that goes by itself or may not be copied.
+      expect(tg.topicAccountFor('$chat', '10'), '1');
+      for (final (i, field) in <Json>[
+        {'self_destruct_type': {'@type': 'messageSelfDestructTypeTimer', 'self_destruct_time': 9}},
+        {'self_destruct_in': 9.0},
+        {'auto_delete_in': 9.0},
+        {'ttl': 9},
+        {'has_protected_content': true},
+      ].indexed) {
+        td.say({'@type': 'updateNewMessage', 'message': {..._message(30 + i, chat, from: _person(1), at: soon + 3), ...field}});
+        await settle();
+        expect(tg.topicAccountFor('$chat', '${30 + i}'), isNull, reason: '$field');
+      }
+      // The chat deleted, nothing of it is left.
+      await tg.deleteChat('$chat');
+      expect(tg.messagesOf('$chat'), isEmpty);
+      expect(tg.debugRaw, isEmpty);
     });
 
     test('a noisy timing: one message more in a chat that holds 1,000', () async {
