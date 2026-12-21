@@ -22,9 +22,11 @@ import '../art/app_icon.dart';
 import 'chat_rail.dart';
 import 'chat_rows.dart';
 import 'notion_card.dart';
+import '../agents/agents.dart' show AgentAttribution, SpaceAgentMode;
 import '../claude/assistant.dart';
 import '../circles/claude.dart' show AssistantCircle;
 import 'claude_ui.dart' show ClaudeFace, ClaudeTag, assistantColor;
+import 'common/agent_badge.dart' show AgentDelegationChip, AgentFace, AgentTag, AgentsOnlyFoot, SpaceAgentModePill, agentColor, showAgentAttributionSheet;
 import 'link_cards.dart';
 import '../notion/notion.dart' show NotionLink;
 import '../kit/settings_kit.dart';
@@ -290,6 +292,10 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
           child: name,
         ))
       else ...[SizedBox(width: t.space(2)), Expanded(child: name)],
+      if (c.circle != null && Circles.instance.agentModeOf(c) != SpaceAgentMode.mixed) ...[
+        SizedBox(width: t.space(2)),
+        SpaceAgentModePill(mode: Circles.instance.agentModeOf(c), compact: true),
+      ],
     ]);
     return GhostPage(
       title: c.name,
@@ -536,6 +542,11 @@ class _HangoutStageState extends State<HangoutStage> with HoldsSpace<HangoutStag
           title: 'Chat',
           back: false,
           actions: [
+            if (widget.channel.circle != null && Circles.instance.agentModeOf(widget.channel) != SpaceAgentMode.mixed)
+              Padding(
+                padding: EdgeInsetsDirectional.only(end: t.space(2)),
+                child: Center(child: SpaceAgentModePill(mode: Circles.instance.agentModeOf(widget.channel), compact: true)),
+              ),
             // Members: in a circle's space where the shield for its settings was (Matt, 2026-11-20: "remove the shield icon for
           // the quick space settings, instead show a members icon there and list the memebers in a given space within the
           // circle"), the circle's settings having the space's own; outside a circle beside the shield as before.
@@ -1994,6 +2005,14 @@ class _Message extends StatelessWidget {
   Assistant? get _author => Assistant.hosted.where((a) => AssistantCircle(a).isAnswer(message, room.channel)).firstOrNull;
   bool get _assistant => _author != null;
 
+  /// Delegated agent attribution (lib/agents/agent.dart), verified for this space.
+  AgentAttribution? get _agent {
+    final ag = message.agent;
+    if (ag == null) return null;
+    final circle = room.channel.circle ?? '';
+    return ag.verifiedFor(message.from, circleSeed: circle, spaceSeed: room.channel.seed, at: message.at) ? ag : null;
+  }
+
   /// Someone else's message that mentions you: drawn so it stands out, as other chat apps draw one.
   bool get mentionsMe => message.from != room.me && room.mentionsMe(message);
 
@@ -2117,26 +2136,41 @@ extension on _Message {
     final mine = m.from == room.me;
     // Your own line is under the name the others read, in the name effect you wear, as theirs are in theirs. It said You.
     final own = room.name.isNotEmpty ? room.name : Me.instance.shownName;
-    final name = mine ? (own.isEmpty ? 'You' : own) : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name);
+    final agent = _agent;
+    final name = agent != null ? agent.agentName : (mine ? (own.isEmpty ? 'You' : own) : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name));
+    final agentInk = agent == null ? null : agentColor(t, agent.hue, kind: agent.kind);
+    void openAgent() {
+      if (agent != null) showAgentAttributionSheet(context, agent: agent, room: room, onPerson: onPerson);
+    }
+
     return FlatLine(
       name: name,
       hasPhotos: m.files.any(drawsPicture),
-      nameEffect: mine ? Me.instance.cosmetics.name : room.wornBy(m.from).name,
-      nameplate: _assistant ? '' : (mine ? Me.instance.cosmetics.nameplate : (room.wornBy(m.from).nameplate)),
+      nameEffect: agent != null ? '' : (mine ? Me.instance.cosmetics.name : room.wornBy(m.from).name),
+      nameplate: _assistant || agent != null ? '' : (mine ? Me.instance.cosmetics.nameplate : (room.wornBy(m.from).nameplate)),
       at: DateTime.fromMillisecondsSinceEpoch(m.at),
       first: first,
-      face: (size) => _assistant ? ClaudeFace(size: size, assistant: _author!) : ChatFace(room: room, id: m.from, name: name, size: size),
-      nameInk: _assistant ? assistantColor(_author!) : spaceNameInk(t, room, m.from),
+      face: (size) => agent != null
+          ? AgentFace(agent: agent, room: room, size: size)
+          : (_assistant ? ClaudeFace(size: size, assistant: _author!) : ChatFace(room: room, id: m.from, name: name, size: size)),
+      nameInk: agentInk ?? (_assistant ? assistantColor(_author!) : spaceNameInk(t, room, m.from)),
+      accentTint: agentInk,
       badge: (size) => Row(mainAxisSize: MainAxisSize.min, children: [
-        if (_assistant) ClaudeTag(assistant: _author!) else VerifiedBadge(id: m.from, username: room.usernames[m.from], me: m.from == room.me, size: size),
+        if (agent != null) ...[
+          AgentTag(agent: agent),
+          AgentDelegationChip(agent: agent, room: room, onTap: openAgent),
+        ] else if (_assistant)
+          ClaudeTag(assistant: _author!)
+        else
+          VerifiedBadge(id: m.from, username: room.usernames[m.from], me: m.from == room.me, size: size),
         // In a blend, the circle they write from (lib/circles/blend.dart).
         if (_tag case final tag?) ...[SizedBox(width: t.space(2)), CircleTagChip(tag: tag, small: true)],
         if (!room.fromCircle(m)) ...[SizedBox(width: t.space(2)), _FromWebsite(id: m.id)],
       ]),
       mentionsMe: mentionsMe,
       onMenu: menu,
-      onPerson: onPerson == null || _assistant ? null : () => onPerson!(m.from),
-      onPersonMenu: onPerson == null || _assistant || room.channel.circle == null ? null : () => _personMenu(context),
+      onPerson: agent != null ? openAgent : (onPerson == null || _assistant ? null : () => onPerson!(m.from)),
+      onPersonMenu: agent != null || onPerson == null || _assistant || room.channel.circle == null ? null : () => _personMenu(context),
       reactions: [for (final r in reacted) (emoji: r.emoji, count: r.count, mine: r.mine)],
       reactionsKey: ValueKey('reactions-${m.id}'),
       reactionWho: _whoReacted(reacted),
@@ -3812,8 +3846,10 @@ class SpaceComposerState extends State<SpaceComposer> {
     if (room.outOfBlend) return BlendOutFoot(channel: room.channel, circles: widget.circles);
     // The space's own roles, and in a circle its roles too (lib/circles: CirclePerm.write; spaceMayWrite).
     final readOnly = circles.isReadOnly(room.channel);
+    final agentMode = circles.agentModeOf(room.channel);
     if (!spaceMayWrite(room, circles: widget.circles, thread: widget.thread)) {
       final circle = circles.circleOf(room.channel);
+      if (agentMode == SpaceAgentMode.agents) return AgentsOnlyFoot(space: room.channel);
       if (readOnly) return ReadOnlyFoot(space: room.channel, system: circle != null && circle.manifest.systemSpace == room.channel.seed);
       final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'));
       // A feed's member: they comment, in a post's thread, and only its leaders post (Perm.comment; the SDK's

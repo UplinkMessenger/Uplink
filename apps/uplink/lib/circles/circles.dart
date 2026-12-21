@@ -21,6 +21,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../agents/agents.dart' show AgentAttribution, AgentsManager, SpaceAgentMode;
 import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../me/me.dart';
@@ -767,6 +768,21 @@ class Circles extends ChangeNotifier {
         ));
   }
 
+  /// Sets who may write in [seed] of [c]: [SpaceAgentMode.human],
+  /// [SpaceAgentMode.mixed] (default), or [SpaceAgentMode.agents].
+  Future<bool> setAgentMode(Circle c, String seed, SpaceAgentMode mode) {
+    final space = c.space(seed);
+    if (space == null || space.isBlend || !can(c, CirclePerm.spaces)) return Future.value(false);
+    return _publish(c, (m) => m.next(
+          spaces: [
+            for (final s in m.spaces)
+              s.seed == seed
+                  ? s.copyWith(extra: {...s.extra}..remove('agm')..addAll({if (mode != SpaceAgentMode.mixed) 'agm': mode.wire}))
+                  : s,
+          ],
+        ));
+  }
+
   /// Sets [c]'s welcome: its words ([text], '' for none) and the space newcomers land in ([space], null for none).
   Future<bool> setWelcome(Circle c, {required String text, required String? space}) {
     if (!can(c, CirclePerm.circle) || (space != null && c.space(space) == null)) return Future.value(false);
@@ -867,15 +883,54 @@ class Circles extends ChangeNotifier {
     return s != null && !space.blend && readOnlyOf(s);
   }
 
-  /// Whether [id] may post in [space]: anyone its roles let write there (CirclePerm.write, with the space's overrides),
-  /// and inside a read-only space only the circle's owner and admins. Held on every device that hears them, as the
-  /// writer's own app holds to it (lib/ui/space_chat_files.dart spaceMayWrite): what anyone else says is dropped.
-  bool mayPostIn(VoiceChannel space, String id) {
+  /// The participation mode of [space] (`human`, `mixed`, or `agents`).
+  SpaceAgentMode agentModeOf(VoiceChannel space) {
+    final s = circleOf(space)?.space(space.seed);
+    return s == null || space.blend ? SpaceAgentMode.mixed : s.agentMode;
+  }
+
+  bool _isCircleAssistantId(Circle c, String id) {
+    if (id.isEmpty) return false;
+    for (final pluginId in const ['claude', 'codex']) {
+      final p = c.manifest.plugins[pluginId];
+      if (p != null && p['on'] == true && p['ci'] == id) return true;
+    }
+    return false;
+  }
+
+  /// Whether [id] may post in [space]:
+  /// - Enforces [SpaceAgentMode]: `human` rejects all agents; `agents` rejects
+  ///   all humans; `mixed` allows both.
+  /// - For a delegated agent ([agent] != null), verifies the signed delegation,
+  ///   revocation state, and that the delegating human has both [CirclePerm.write]
+  ///   and [CirclePerm.delegate] in [space].
+  /// - For humans, enforces [CirclePerm.write] and [readOnlyOf].
+  bool mayPostIn(VoiceChannel space, String id, {AgentAttribution? agent, int? messageAt, bool isCircleAssistant = false}) {
     final c = circleOf(space);
     final s = c?.space(space.seed);
     // A blend is never read-only: whose admins would it be bound to? (lib/circles/blend.dart) Nor do one circle's roles
     // say who writes in it.
     if (c == null || s == null || space.blend) return true;
+    final mode = s.agentMode;
+    final circleAssistant = isCircleAssistant || _isCircleAssistantId(c, id);
+    final isAgent = agent != null || circleAssistant;
+    if (isAgent) {
+      if (!mode.allowsAgents || readOnlyOf(s)) return false;
+      if (agent != null) {
+        if (!agent.verifiedFor(id, circleSeed: c.seed, spaceSeed: s.seed, at: messageAt)) return false;
+        if (AgentsManager.instance.isRevoked(id, principalId: agent.principalId)) return false;
+        if (isOut(c, id) || isOut(c, agent.principalId)) return false;
+        final principal = sameAs(agent.principalId);
+        final perms = c.manifest.permsIn(agent.principalId, s.seed);
+        final permsSame = c.manifest.permsIn(principal, s.seed);
+        final canWrite = perms.contains(CirclePerm.write) || permsSame.contains(CirclePerm.write);
+        final canDelegate = perms.contains(CirclePerm.delegate) || permsSame.contains(CirclePerm.delegate);
+        return canWrite && canDelegate;
+      }
+      return true;
+    }
+    // Human sender.
+    if (!mode.allowsHumans) return false;
     final who = sameAs(id);
     if (!c.manifest.permsIn(id, s.seed).contains(CirclePerm.write) && !c.manifest.permsIn(who, s.seed).contains(CirclePerm.write)) return false;
     if (!readOnlyOf(s)) return true;

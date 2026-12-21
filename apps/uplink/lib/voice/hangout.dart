@@ -33,6 +33,7 @@ import 'space_votes.dart';
 import 'hangout_outbox.dart';
 import 'initial_replay.dart';
 import 'space_moderation.dart';
+import '../agents/agents.dart' show AgentAttribution, AgentRevocation, AgentsManager;
 import '../analytics/analytics.dart';
 import '../chat/typing.dart';
 import '../automod/automod.dart';
@@ -66,6 +67,11 @@ class HangoutRoom extends ChangeNotifier {
   /// Who may post here, where not everyone may: a circle's read-only space lets its owner and admins alone
   /// (lib/circles/welcome.dart). Null: everyone the roster lets. What anyone else says is dropped.
   bool Function(String id)? mayPost;
+
+  /// Message-level posting policy (lib/agents/agents.dart): checked for both
+  /// live messages and history entries so delegated agent attribution and
+  /// `human` / `mixed` / `agents` space modes are enforced uniformly.
+  bool Function(HangoutMessage m)? mayPostMessage;
 
   /// In a paid circle where posts cost (lib/circles/paid_circle.dart): this device's post with its receipt, signed as it
   /// goes; null where its balance doesn't hold one more, and it doesn't go. Null: posts go as they are.
@@ -1159,6 +1165,10 @@ class HangoutRoom extends ChangeNotifier {
   /// Whether [id] may post here (the roster aside): everyone but where [mayPost] says otherwise.
   bool _posts(String id) => mayPost?.call(id) ?? true;
 
+  /// Whether [m] may be posted here, taking delegated [AgentAttribution] and
+  /// space agent mode into account when [mayPostMessage] is wired.
+  bool _postsMessage(HangoutMessage m) => mayPostMessage != null ? mayPostMessage!(m) : _posts(m.from);
+
   @visibleForTesting
   int Function()? debugMessageClock;
 
@@ -1177,17 +1187,19 @@ class HangoutRoom extends ChangeNotifier {
   /// [reply]: the message this answers (GMFB-13), shown over it as a quote.
   /// [thread]: the message whose thread this goes in (GMFB-36); it quotes that message where nothing else is answered.
   /// [byName]: the name it is written under, where not this device's own (Claude's answers: lib/circles/claude.dart).
-  bool sendWith({String text = '', List<SpaceFile> files = const [], String? sticker, bool voice = false, String? id, List<Mention> mentions = const [], PluginChatNote? note, SpaceReply? reply, String? thread, String? byName}) {
+  /// [agent]: signed delegation attribution when writing as a delegated agent (lib/agents/agent.dart).
+  bool sendWith({String text = '', List<SpaceFile> files = const [], String? sticker, bool voice = false, String? id, List<Mention> mentions = const [], PluginChatNote? note, SpaceReply? reply, String? thread, String? byName, AgentAttribution? agent, List<MessageCard> cards = const []}) {
     var words = text.trim();
     if (sticker != null && !HangoutMessage.stickerPattern.hasMatch(sticker)) return false;
-    final extra = files.isNotEmpty || sticker != null;
-    if ((words.isEmpty && !extra) || !mayWriteIn(thread)) return false;
-    final most = extra ? HangoutMessage.mostWordsWith : 4000;
+    final extra = files.isNotEmpty || sticker != null || cards.isNotEmpty;
+    if ((words.isEmpty && !extra) || (agent == null && !mayWriteIn(thread))) return false;
+    if (agent != null && (putOut != null || outOfBlend || !can(Perm.toWrite(thread)))) return false;
+    final most = extra && cards.isEmpty ? HangoutMessage.mostWordsWith : 4000;
     if (words.length > most) words = words.substring(0, most);
     var m = fitted(HangoutMessage(
       id: id ?? NetCrypto.hex(NetCrypto.randomBytes(8)),
       from: me,
-      name: byName ?? name,
+      name: byName ?? (agent != null ? AgentAttribution.fallbackDisplayName(agent.agentName, agent.principalName) : name),
       text: words,
       at: _messageTime(),
       files: sticker != null ? const [] : files.take(HangoutMessage.mostFiles).toList(),
@@ -1199,9 +1211,12 @@ class HangoutRoom extends ChangeNotifier {
       reply: reply ?? (thread == null ? null : _quoteOf(thread)),
       thread: thread,
       circle: channel.blend ? blendTag?.call() : null,
+      cards: sticker == null && files.isEmpty ? cards : const [],
+      agent: agent,
     ));
     // As every other device will read it, and this one after a restart: what its seal covers is what they make of it.
     m = HangoutMessage.fromJson(m.toJson(), me) ?? m;
+    if (agent != null && !_postsMessage(m)) return false;
     // What the automod would block isn't sent at all (the composer asks [automodRefuses] first, to say why); what it
     // would hold goes, shown here marked, and waits for a moderator everywhere else.
     final verdict = _ownVerdict(automodTextOf(m));
@@ -1884,7 +1899,18 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Whether [by] may delete [m]: its writer, the owner, someone above its writer with Manage messages, or in a blend
   /// whoever moderates its writer's circle.
-  bool _mayDelete(String by, HangoutMessage m) => _mayDeleteOf(by, m.from, m.circle);
+  /// Broadcasts a signed [AgentRevocation] so room members stop accepting
+  /// messages from the revoked agent immediately.
+  void sendAgentRevocation(AgentRevocation revocation) {
+    if (!opened || !revocation.verify()) return;
+    _say({'t': 'agrev', 'r': revocation.toJson()}, keep: true);
+  }
+
+  /// Whether [by] is the verified human principal who delegated [m]'s agent.
+  bool _isPrincipalOf(String by, HangoutMessage m) =>
+      m.agent != null && samePerson(m.agent!.principalId, by) && m.agent!.delegation.verify(checkExpiry: false);
+
+  bool _mayDelete(String by, HangoutMessage m) => _mayDeleteOf(by, m.from, m.circle) || _isPrincipalOf(by, m);
   bool _mayDeleteOf(String by, String writer, BlendTag? circle) =>
       writer == by || roster.isOwner(by) || (roster.can(by, Perm.manageMessages) && roster.outranks(by, writer)) || (channel.blend && (mayModerate?.call(by, writer, circle ?? blendTags[writer]) ?? false));
 
@@ -1902,8 +1928,8 @@ class HangoutRoom extends ChangeNotifier {
     return x.sealedWords ?? given ?? (x.edited == null ? SpaceSeals.packHash(SpaceSeals.wordsHash(x.text, x.mentions)) : null);
   }
 
-  /// Whether this device may delete [m]: its own, or anyone's with Manage messages.
-  bool canDelete(HangoutMessage m) => m.from == me || (can(Perm.manageMessages) && roster.outranks(me, m.from)) || roster.isOwner(me) || _webMod(me, m.from) || (channel.blend && (mayModerate?.call(me, m.from, m.circle ?? blendTags[m.from]) ?? false));
+  /// Whether this device may delete [m]: its own, its delegated agent's, or anyone's with Manage messages.
+  bool canDelete(HangoutMessage m) => m.from == me || _isPrincipalOf(me, m) || (can(Perm.manageMessages) && roster.outranks(me, m.from)) || roster.isOwner(me) || _webMod(me, m.from) || (channel.blend && (mayModerate?.call(me, m.from, m.circle ?? blendTags[m.from]) ?? false));
 
   /// Deletes [m] here and for everyone (kept by the hub for whoever is away), where this device may; signed, so that a
   /// device catching up after the relay's month is past takes it away too ([_tombs]).
@@ -2829,7 +2855,7 @@ class HangoutRoom extends ChangeNotifier {
       if (j is! Map || j['f'] is! String) continue;
       final raw = j.cast<String, dynamic>();
       final x = HangoutMessage.fromJson(raw, raw['f'] as String);
-      if (x == null || !roster.can(x.from, Perm.toWrite(x.thread)) || roster.banned.contains(x.from) || (shut?.call(x.from) ?? false) || !_posts(x.from)) continue;
+      if (x == null || !roster.can(x.from, Perm.toWrite(x.thread)) || roster.banned.contains(x.from) || (shut?.call(x.from) ?? false) || !_postsMessage(x)) continue;
       // Refused before, or taken away here: nothing to check.
       if (_refused.contains('${x.id}|${x.from}') || _gone[x.id] == x.from) continue;
       final held = _moderation.heldMessage(x.id) ?? messages.where((h) => h.id == x.id).firstOrNull;
@@ -2873,7 +2899,7 @@ class HangoutRoom extends ChangeNotifier {
         final good = ok.sublist(i, i + jobs.length).every((y) => y);
         i += jobs.length;
         // Its writer's checks again, as they are now: a ban said meanwhile holds.
-        if (good && roster.can(x.from, Perm.toWrite(x.thread)) && !roster.banned.contains(x.from) && !(shut?.call(x.from) ?? false) && _posts(x.from)) got.add(x);
+        if (good && roster.can(x.from, Perm.toWrite(x.thread)) && !roster.banned.contains(x.from) && !(shut?.call(x.from) ?? false) && _postsMessage(x)) got.add(x);
       }
       if (got.isNotEmpty) take(got);
     }));
@@ -3126,7 +3152,7 @@ class HangoutRoom extends ChangeNotifier {
           }
         }
         // A message in a thread takes Comment, which a feed's members have, and one in the chat Send messages.
-        if (msg != null && roster.can(from, Perm.toWrite(msg.thread)) && _posts(from)) {
+        if (msg != null && roster.can(from, Perm.toWrite(msg.thread)) && _postsMessage(msg)) {
           // Taken on the relay's word who sent it, as ever (an app from before signs nothing); signed, its seal checked
           // after, and the message taken out where it isn't its writer's. One that can't be is never taken.
           final jobs = m['sl'] == null ? null : _messageJobs(m, msg);
@@ -3195,6 +3221,11 @@ class HangoutRoom extends ChangeNotifier {
         }
       case 'automod':
         _heardAutomod(m['a']);
+      case 'agrev':
+        final rev = AgentRevocation.fromJson(m['r']);
+        if (rev != null && rev.principalId == from && AgentsManager.instance.hearRevocation(rev)) {
+          notifyListeners();
+        }
       case 'amok':
         final a = AutomodApproval.fromJson(m['a']);
         if (a != null && a.by == from && a.signedIn(channel.chatRoom)) _takeApproval(a);
@@ -3361,7 +3392,7 @@ class HangoutPerson {
 /// (lib/files/files_store.dart, [ChatUploads]), but never written in its list: only the message knows of them.
 @immutable
 class HangoutMessage {
-  const HangoutMessage({required this.id, required this.from, required this.name, required this.text, required this.at, this.files = const [], this.sticker, this.voice = false, this.mentions = const [], this.poll, this.note, this.edited, this.reply, this.thread, this.circle, this.paid, this.cards = const [], this.seal, this.sealedWords, this.editSeal});
+  const HangoutMessage({required this.id, required this.from, required this.name, required this.text, required this.at, this.files = const [], this.sticker, this.voice = false, this.mentions = const [], this.poll, this.note, this.edited, this.reply, this.thread, this.circle, this.paid, this.cards = const [], this.agent, this.seal, this.sealedWords, this.editSeal});
   final String id;
 
   /// Its writer's seal on it (`sl`, lib/voice/space_seals.dart: their key and signature, in base64), so that any device
@@ -3431,6 +3462,11 @@ class HangoutMessage {
   /// trade, an order. Never with files, a sticker or a poll. A build from before shows a line for each, from `x`.
   final List<MessageCard> cards;
 
+  /// Signed delegation attribution (`ag`, lib/agents/agent.dart) when written by
+  /// a delegated agent on behalf of a human principal. Older builds ignore it
+  /// and display the fallback `n` ("Agent (via Human)").
+  final AgentAttribution? agent;
+
   /// Whether it may be edited at all: words, or files with words; not a poll, a sticker or a plugin's note.
   bool get editable => poll == null && sticker == null && note == null && !voice;
 
@@ -3487,6 +3523,7 @@ class HangoutMessage {
         circle: circle,
         paid: paid,
         cards: cards,
+        agent: agent,
         seal: unsealed ? null : (seal ?? this.seal),
         sealedWords: unsealed ? null : (sealedWords ?? this.sealedWords),
         editSeal: unsealed ? null : (editSeal ?? this.editSeal),
@@ -3512,6 +3549,7 @@ class HangoutMessage {
         circle: circle,
         paid: paid,
         cards: cards,
+        agent: agent,
         seal: seal,
         sealedWords: seal == null ? null : sealedWords,
         editSeal: editSeal,
@@ -3538,6 +3576,7 @@ class HangoutMessage {
         circle: circle,
         paid: paid,
         cards: cards,
+        agent: agent,
       );
 
   /// The same message with its receipt ([paid]).
@@ -3559,6 +3598,7 @@ class HangoutMessage {
         circle: circle,
         paid: receipt,
         cards: cards,
+        agent: agent,
       );
 
   /// As said in the room (the class comment has the fields). Who wrote it is not in it: the hub says who sent it.
@@ -3581,6 +3621,7 @@ class HangoutMessage {
         if (circle != null) 'cb': circle!.toJson(),
         if (paid != null) 'pr': {for (final e in paid!.entries) if (e.value != null) e.key: e.value!},
         if (cards.isNotEmpty) 'em': [for (final c in cards) c.toJson()],
+        if (agent != null) 'ag': agent!.toJson(),
         'sl': ?seal,
         'sh': ?sealedWords,
         'se': ?editSeal,
@@ -3631,6 +3672,7 @@ class HangoutMessage {
       circle: BlendTag.fromJson(j['cb']),
       paid: j['pr'] is Map && (j['pr'] as Map).length <= 4 ? (j['pr'] as Map).map((k, v) => MapEntry('$k', v)) : null,
       cards: cards,
+      agent: AgentAttribution.fromJson(j['ag']),
       // As they came, to be checked where it matters (HangoutRoom): a seal that isn't one is not one of its writer's.
       seal: _sealField(j['sl'], 200),
       sealedWords: _sealField(j['sh'], 64),

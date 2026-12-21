@@ -1,5 +1,6 @@
 import 'topics/chat_map_warmup.dart';
 import 'ui/username_prompt.dart' show usernamePromptLive;
+import 'agents/agents.dart' show AgentsManager;
 import 'api/api.dart';
 import 'api/methods.dart';
 import 'api/remote.dart';
@@ -288,7 +289,9 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // 0.12.3: "If we dont have a specific kind of message enabled like political messages we shouldn't get notified via
   // sms for those messages"): written now, and again as the choices it comes from change.
   NotifyHush.start(state);
-  // The app's API (lib/api), each way in started where Settings › API has it on.
+  // Delegated agents (lib/agents): load locally issued delegations and revocations before starting the API gateway.
+  AgentsManager.instance.start(state);
+  // The app's API (lib/api), each way in started where Settings › API or Settings › Agents has it on.
   Api.instance.registerAll(appMethods(state));
   unawaited(ApiServer.instance.apply(state));
   unawaited(ApiRemote.instance.apply(state));

@@ -14,6 +14,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../agents/agents.dart' show AgentsManager, LocalAgentRecord;
 import '../app_state.dart';
 import '../net/net.dart';
 import 'api.dart';
@@ -140,7 +141,17 @@ class ApiRemote {
     Map<String, Object?> answer;
     try {
       final request = (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>();
-      answer = await Api.instance.answer(request, via: 'relay');
+      final tok = request['agentToken'];
+      LocalAgentRecord? agent;
+      if (tok is String && tok.trim().isNotEmpty) {
+        agent = AgentsManager.instance.byToken(tok.trim());
+        if (agent == null) {
+          answer = {'id': ?request['id'], 'ok': false, 'error': const ApiError('unauthorized', 'Invalid or revoked agent token.').toJson()};
+          if (identical(_ws, ws)) ws.add(seal.seal(Uint8List.fromList(utf8.encode(jsonEncode(answer)))));
+          return;
+        }
+      }
+      answer = await Api.instance.answer(request, via: agent != null ? 'agent-relay' : 'relay', agent: agent);
     } catch (_) {
       answer = {'ok': false, 'error': const ApiError('bad_params', 'The request is not JSON.').toJson()};
     }

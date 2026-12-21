@@ -42,6 +42,7 @@ import '../store_build.dart';
 import '../summaries.dart';
 import '../voice/voice_settings.dart';
 import 'account_screens.dart' show DevicesScreen;
+import 'agents_pane.dart';
 import 'api_pane.dart';
 import 'app_lock_ui.dart' show AppLockPane, appLockSummary;
 import 'background_picker.dart';
@@ -617,6 +618,15 @@ List<SettingsSection> _sectionsEach() => [
     group: 'app',
     summary: (m) => m.waiting('update') ? settingsWaiting : updateSummary(m.update),
     page: _updates,
+  ),
+  SettingsSection(
+    id: 'agents',
+    label: 'Agents',
+    icon: _icon(LucideMore.cpu),
+    hue: 'purple',
+    group: 'app',
+    summary: (m) => agentsSummary(m.app),
+    page: agentsPane,
   ),
   SettingsSection(
     id: 'developer',

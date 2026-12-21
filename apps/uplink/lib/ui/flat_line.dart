@@ -43,6 +43,7 @@ class FlatLine extends StatelessWidget {
     this.nameplate = '',
     this.badge,
     this.mentionsMe = false,
+    this.accentTint,
     this.onMenu,
     this.onPerson,
     this.onPersonMenu,
@@ -85,6 +86,9 @@ class FlatLine extends StatelessWidget {
   /// Someone else's message that mentions you: on a wash of the accent with a bar of it at its edge, as Slack and Discord
   /// mark one.
   final bool mentionsMe;
+
+  /// Optional subtle accent tint/bar (used for delegated agent messages when not already highlighted by [mentionsMe]).
+  final Color? accentTint;
 
   /// Pressed and held, or pressed with a mouse's other button.
   final VoidCallback? onMenu;
@@ -154,10 +158,14 @@ class FlatLine extends StatelessWidget {
       onSecondaryTap: onMenu,
       child: Container(
         // The bar on the side the face and the words are: the right where the app is drawn right to left.
-        decoration: mentionsMe ? BoxDecoration(color: t.color('app-accent').withValues(alpha: 0.10), border: BorderDirectional(start: BorderSide(color: t.color('app-accent'), width: 3))) : null,
+        decoration: mentionsMe
+            ? BoxDecoration(color: t.color('app-accent').withValues(alpha: 0.10), border: BorderDirectional(start: BorderSide(color: t.color('app-accent'), width: 3)))
+            : accentTint != null
+                ? BoxDecoration(color: accentTint!.withValues(alpha: 0.05), border: BorderDirectional(start: BorderSide(color: accentTint!.withValues(alpha: 0.55), width: 2.5)))
+                : null,
         // The gap above a run's first message is outside the wash, so a mention's is as tight above as below.
-        margin: EdgeInsets.only(top: first && mentionsMe ? t.space(2) : 0),
-        padding: mentionsMe
+        margin: EdgeInsets.only(top: first && (mentionsMe || accentTint != null) ? t.space(2) : 0),
+        padding: mentionsMe || accentTint != null
             ? EdgeInsetsDirectional.fromSTEB(t.space(1), first ? t.space(1) : 2, t.space(1), first ? t.space(1) : 2)
             : EdgeInsetsDirectional.only(top: first ? (t.graphite ? t.space(5) : t.space(3)) : 2, start: t.space(1), end: t.space(1)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

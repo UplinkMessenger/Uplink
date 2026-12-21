@@ -1044,6 +1044,13 @@ class Voice extends ChangeNotifier {
     // and its room is the one bound to the owner's key, where the relay holds everyone else to it too
     // (lib/circles/welcome.dart).
     room.mayPost = (id) => Circles.instance.mayPostIn(room.channel, id);
+    room.mayPostMessage = (m) => Circles.instance.mayPostIn(
+          room.channel,
+          m.from,
+          agent: m.agent,
+          messageAt: m.at,
+          isCircleAssistant: m.note?.plugin == 'claude' || m.note?.plugin == 'codex',
+        );
     // The automod (lib/automod/): in a circle's space, the circle's rules and its moderators; outside one, the space's
     // own signed rules. A circle's list changing may change its rules: what is held is looked at again.
     if (c.circle != null) {
