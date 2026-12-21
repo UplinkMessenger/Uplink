@@ -1033,8 +1033,16 @@ class Circle {
     return VoiceChannel(seed: space.seed, name: space.name, kind: space.kind, owner: guest?.hostOwner ?? owner, circle: seed, blend: blend, adminsOnlyBy: only ? manifest.owner : null, web: space.web == null ? null : (space.webOpen && manifest.extra['pay'] == null ? space.web : 0));
   }
 
+  /// How many times a circle's spaces have been made into channels ([channels]) so far: counted for
+  /// test/perf_audit6_shell_test.dart.
+  @visibleForTesting
+  static int channelsMade = 0;
+
   /// Every space of the circle, as spaces.
-  List<VoiceChannel> get channels => [for (final s in spaces) channelOf(s)];
+  List<VoiceChannel> get channels {
+    channelsMade++;
+    return [for (final s in spaces) channelOf(s)];
+  }
 
   /// The space of this circle whose seed is [seed], where it has one.
   CircleSpace? space(String seed) => manifest.spaces.where((s) => s.seed == seed).firstOrNull;

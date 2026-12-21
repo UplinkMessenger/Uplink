@@ -1,0 +1,714 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show FlutterMemoryAllocations, ObjectCreated, ObjectDisposed, ObjectEvent;
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/inbox/account_helper.dart';
+import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
+import 'package:ghost_messaging/ui/nav_bar.dart' show NavPill;
+import 'package:ghost_messaging/ui/nav_rail.dart' show NavRail;
+import 'package:ghost_messaging/ui/nav_style.dart';
+import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/voice_screen.dart' show showPerson;
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+import 'package:glacier/glacier.dart' show GlacierPressable;
+
+import 'inbox_account_helper_test.dart' show FakeHelper;
+import 'inbox_account_helper_test.dart' as helper show settle;
+import 'support/list_harness.dart';
+
+/// What the app's frame costs (the sixth performance audit, batch "shell"): the rail and the pill at every word from a
+/// linked network, the choices a store keeps for itself, the frame's merged listenables, a page's slide, and a circle's
+/// ring counting what is unread. Each number is printed as `PERF|<finding>|<what>|<number>|<unit>`.
+void _perf(String finding, String what, num n, String unit) {
+  // ignore: avoid_print
+  print('PERF|$finding|$what|$n|$unit');
+}
+
+/// A Discord whose every listener coming and going is counted.
+class _Counted extends AccountHelper {
+  _Counted(super.service, {super.link, super.folder});
+  int adds = 0, removes = 0;
+
+  @override
+  void addListener(VoidCallback listener) {
+    adds++;
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    removes++;
+    super.removeListener(listener);
+  }
+}
+
+/// A relay of one process: what one says, everyone else in the room hears (as test/perf_rooms_test.dart has it).
+class _Hub {
+  final Map<String, Map<String, _Route>> rooms = {};
+}
+
+class _Route implements VoiceRoute {
+  _Route(this.hub, this.me);
+  final _Hub hub;
+  @override
+  final String me;
+  final _events = StreamController<RoomEvent>.broadcast(sync: true);
+  final _packets = StreamController<({String room, String from, Uint8List bytes})>.broadcast(sync: true);
+
+  @override
+  Future<List<String>> join(String room, String token) async {
+    final r = hub.rooms[room] ??= {}, others = r.keys.toList();
+    r[me] = this;
+    for (final o in [...r.values]) {
+      if (o != this) scheduleMicrotask(() => o._events.add(RoomEvent(room, came: me)));
+    }
+    return others;
+  }
+
+  @override
+  void leave(String room) {
+    if (hub.rooms[room]?.remove(me) == null) return;
+    for (final o in [...hub.rooms[room]!.values]) {
+      scheduleMicrotask(() => o._events.add(RoomEvent(room, went: me)));
+    }
+  }
+
+  @override
+  void send(String room, Uint8List bytes) {
+    for (final o in [...?hub.rooms[room]?.values]) {
+      if (o != this) scheduleMicrotask(() => o._packets.add((room: room, from: me, bytes: bytes)));
+    }
+  }
+
+  @override
+  void look(String room, String token) {}
+  @override
+  void unlook(String room) {}
+  @override
+  Stream<RoomEvent> get events => _events.stream;
+  @override
+  Stream<({String room, String from, Uint8List bytes})> get packets => _packets.stream;
+  @override
+  Stream<({String room, List<String> members})> get looks => const Stream.empty();
+}
+
+class _NoRoute implements VoiceRoute {
+  @override
+  String get me => 'me-id';
+  @override
+  Future<List<String>> join(String room, String token) async => const [];
+  @override
+  void leave(String room) {}
+  @override
+  void send(String room, Uint8List bytes) {}
+  @override
+  void look(String room, String token) {}
+  @override
+  void unlook(String room) {}
+  @override
+  Stream<RoomEvent> get events => const Stream.empty();
+  @override
+  Stream<({String room, String from, Uint8List bytes})> get packets => const Stream.empty();
+  @override
+  Stream<({String room, List<String> members})> get looks => const Stream.empty();
+}
+
+class _NoMedia implements VoiceMedia {
+  @override
+  final ValueNotifier<Map<String, double>> levels = ValueNotifier(const {});
+  @override
+  Future<void> start() async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  set muted(bool on) {}
+  @override
+  set deafened(bool on) {}
+  @override
+  Future<void> setVideo(bool on) async {}
+  @override
+  VoicePeer peer(String id, {required void Function(Map<String, dynamic> candidate) onCandidate}) => throw UnimplementedError();
+  @override
+  void setPeerVolume(String id, double volume) {}
+  @override
+  void setPeerMuted(String id, bool muted) {}
+}
+
+/// A circle of [spaces] text spaces, its seed made of [digit].
+Circle _circle(String digit, String name, int spaces) => Circle(
+      seed: digit * 64,
+      owner: '',
+      manifest: CircleManifest(owner: '', version: 1, name: name, hue: 'indigo', icon: 'sparkles', spaces: [
+        for (var i = 0; i < spaces; i++) CircleSpace(seed: '$digit${i.toRadixString(16).padLeft(2, '0')}f' * 16, name: 'Space $i', kind: SpaceKind.text, order: i),
+      ]),
+    );
+
+/// What was built while [during] ran: how many widgets, and under which part of the window (as
+/// test/perf_rooms_test.dart counts them).
+Future<Map<String, int>> _built(WidgetTester tester, Future<void> Function() during) async {
+  const parts = {'NavRail', 'NavPill', 'ConversationsScreen', 'ProfilePanel', 'TldrDashboard', 'AppShell'};
+  final out = <String, int>{};
+  debugOnRebuildDirtyWidget = (e, once) {
+    var part = parts.contains('${e.widget.runtimeType}') ? '${e.widget.runtimeType}' : '';
+    if (part.isEmpty) {
+      e.visitAncestorElements((a) {
+        final n = '${a.widget.runtimeType}';
+        if (!parts.contains(n)) return true;
+        part = n;
+        return false;
+      });
+    }
+    out[part] = (out[part] ?? 0) + 1;
+  };
+  try {
+    await during();
+  } finally {
+    debugOnRebuildDirtyWidget = null;
+  }
+  return out;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
+    await loader.load();
+  });
+
+  late Directory dir;
+  late AppState state;
+  late ListPhone phone;
+  setUp(() {
+    phone = ListPhone([for (var i = 1; i < 9; i++) ListPhone.conversation(i, '+1555123000$i', 'See you at $i', name: 'Friend $i')])..install();
+    dir = Directory.systemTemp.createTempSync('ghost-perf-shell');
+    state = AppState();
+  });
+  tearDown(() async {
+    Inbox.instance = null;
+    Voice.instance.session = null;
+    Voice.instance.testApp = null;
+    Voice.instance.clearHangouts();
+    Voice.instance.clearRead();
+    await Circles.instance.clear();
+    dir.deleteSync(recursive: true);
+  });
+
+  const servers = ['100', '200'];
+  const channels = 100;
+  Finder face(String server) => find.byKey(ValueKey('rail-workspace-discord:$server'));
+  Finder unread(String server) => find.byKey(ValueKey('rail-workspace-unread-discord:$server'));
+  Finder countOn(String server, String n) => find.descendant(of: unread(server), matching: find.text(n));
+
+  /// What Discord's helper says its servers are: said again by the test after it changes [names].
+  final names = <String, String>{};
+
+  /// The app's frame with three circles and a Discord of two servers, a hundred channels each, the first three of each
+  /// unread: 200 chats, as someone in two busy servers has.
+  Future<(_Counted, FakeHelper)> shell(WidgetTester tester, {Size size = const Size(1400, 900), String platform = 'desktop', NavStyle? style}) async {
+    names
+      ..clear()
+      ..addAll({'100': 'Book Club', '200': 'Chess'});
+    final link = FakeHelper()..linked = true;
+    link.answer = (r) => switch (r['op']) {
+          'workspaces' => [
+              for (final id in servers) {'id': id, 'name': names[id], 'domain': '', 'url': 'https://discord.com/channels/$id', 'me': '9', 'connected': true},
+            ],
+          'chats' => [
+              for (final id in servers)
+                for (var i = 0; i < channels; i++)
+                  {'id': 'guild:$id:$i', 'title': '${names[id]} › #room-$i', 'group': true, 'team': id, 'kind': 'channel', 'name': 'room-$i', 'unread': i < 3 ? 1 : 0},
+            ],
+          _ => const [],
+        };
+    final n = _Counted(discordService, link: () async => link, folder: dir.path)..listStore = state;
+    Inbox.instance = Inbox.of([n]);
+    await tester.runAsync(() async {
+      await n.start(state);
+      await helper.settle();
+    });
+    for (final (digit, name) in const [('7', 'Night Owls'), ('8', 'Book Circle'), ('9', 'Runners')]) {
+      Circles.instance.join(_circle(digit, name, 3));
+    }
+    if (style != null) state.set(NavStyle.pref, style.name);
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, const AppShell(), state, size: size, platform: platform);
+    await settle(tester);
+    expect(n.shownChats, hasLength(servers.length * channels));
+    return (n, link);
+  }
+
+  /// The helper says [event], and the frame after it is drawn.
+  Future<void> says(WidgetTester tester, FakeHelper link, Map<String, Object?> event) async {
+    await tester.runAsync(() async {
+      link.event(event);
+      await helper.settle();
+    });
+    await tester.pump();
+  }
+
+  /// The frame taken down and the network closed, its writes done.
+  Future<void> down(WidgetTester tester, AccountHelper n) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() async {
+      n.dispose();
+      await helper.settle();
+    });
+  }
+
+  Map<String, Object?> message(String chat, int i) =>
+      {'ev': 'message', 'chat': chat, 'group': true, 'id': 'm-$chat-$i', 'from': 'jo-1', 'name': 'Jo', 'mine': false, 'ts': DateTime.now().millisecondsSinceEpoch + i, 'text': 'Word $i', 'media': const []};
+
+  group('shell1: a linked network\'s news and the rail', () {
+    testWidgets('news that changes nothing the rail draws builds none of it, on a computer', (tester) async {
+      final (n, link) = await shell(tester);
+      expect(countOn('100', '3'), findsOneWidget);
+      expect(countOn('200', '3'), findsOneWidget);
+      const events = 10;
+      final presence = await _built(tester, () async {
+        for (var i = 0; i < events; i++) {
+          await says(tester, link, {'ev': 'presence', 'id': 'user-$i', 'presence': i.isEven ? 'online' : 'idle'});
+        }
+      });
+      _perf('shell1', 'rail widgets built for $events presence events of a linked Discord (2 servers, 200 chats), desktop', presence['NavRail'] ?? 0, 'widget builds');
+      // A busy channel that is unread already: one more word in it changes no count on the rail.
+      final words = await _built(tester, () async {
+        for (var i = 0; i < events; i++) {
+          await says(tester, link, message('guild:100:0', i));
+        }
+      });
+      expect(n.chatById('guild:100:0')!.unread, 1 + events);
+      expect(countOn('100', '3'), findsOneWidget);
+      _perf('shell1', 'rail widgets built for $events messages in an already unread channel, desktop', words['NavRail'] ?? 0, 'widget builds');
+      await down(tester, n);
+    });
+
+    testWidgets('and under a page that covers it on a phone', (tester) async {
+      final (n, link) = await shell(tester, size: const Size(412, 892), platform: 'mobile');
+      AppShellState.live!.show(const SizedBox.expand(key: ValueKey('probe-page')), showing: 'probe');
+      await settle(tester);
+      expect(find.byKey(const ValueKey('probe-page')), findsOneWidget);
+      expect(find.byType(NavRail), findsNothing, reason: 'off the stage under the page');
+      expect(find.byType(NavRail, skipOffstage: false), findsOneWidget);
+      const events = 10;
+      final built = await _built(tester, () async {
+        for (var i = 0; i < events; i++) {
+          await says(tester, link, {'ev': 'presence', 'id': 'user-$i', 'presence': 'online'});
+        }
+      });
+      _perf('shell1', 'rail widgets built for $events presence events while a page covers the rail, phone', built['NavRail'] ?? 0, 'widget builds');
+      // What came meanwhile is there when the page is left.
+      await says(tester, link, message('guild:200:50', 0));
+      AppShellState.live!.close();
+      await settle(tester);
+      expect(countOn('200', '4'), findsOneWidget);
+      await down(tester, n);
+    });
+
+    testWidgets('what the rail does draw is still drawn: a count, a name, a server hidden, a mute, a sign-out', (tester) async {
+      final (n, link) = await shell(tester);
+      String label(String server) => tester.widget<GlacierPressable>(find.descendant(of: face(server), matching: find.byType(GlacierPressable))).semanticLabel!;
+      // A read channel has something new: one more chat unread on its server's ring, in the same frame.
+      final built = await _built(tester, () => says(tester, link, message('guild:100:50', 0)));
+      expect(countOn('100', '4'), findsOneWidget);
+      expect(countOn('200', '3'), findsOneWidget);
+      expect(built['NavRail'] ?? 0, greaterThan(0));
+      // Read there: the count goes back.
+      await tester.runAsync(() async {
+        await n.markRead('guild:100:50');
+        await helper.settle();
+      });
+      await tester.pump();
+      expect(countOn('100', '3'), findsOneWidget);
+      // The server renamed in Discord.
+      expect(label('200'), startsWith('Chess, Discord'));
+      names['200'] = 'Chess Club';
+      await says(tester, link, {'ev': 'workspaces'});
+      expect(label('200'), startsWith('Chess Club, Discord'));
+      // Hidden from the rail, and shown again.
+      n.setHidden('200', true);
+      await tester.pump();
+      await tester.pump();
+      expect(face('200'), findsNothing);
+      expect(face('100'), findsOneWidget);
+      n.setHidden('200', false);
+      await tester.pump();
+      await tester.pump();
+      expect(face('200'), findsOneWidget);
+      // Signed out by the service: its servers leave the rail.
+      await says(tester, link, {'ev': 'unlinked', 'error': 'Signed out'});
+      await tester.pump();
+      expect(face('100'), findsNothing);
+      expect(face('200'), findsNothing);
+      await down(tester, n);
+    });
+
+    testWidgets('the pill\'s Archive ring still counts a network\'s archived chat that is unread', (tester) async {
+      final (n, link) = await shell(tester, size: const Size(412, 892), platform: 'mobile', style: NavStyle.dock);
+      expect(find.byType(NavPill), findsOneWidget);
+      Finder onPill(String words) => find.descendant(of: find.byType(NavPill), matching: find.text(words));
+      const events = 10;
+      final built = await _built(tester, () async {
+        for (var i = 0; i < events; i++) {
+          await says(tester, link, {'ev': 'presence', 'id': 'user-$i', 'presence': 'online'});
+        }
+      });
+      _perf('shell1', 'pill widgets built for $events presence events of a linked Discord, phone with the dock', built['NavPill'] ?? 0, 'widget builds');
+      // An unread channel archived here: the Archive ring counts it, and no longer once it is read.
+      expect(onPill('1'), findsNothing);
+      await tester.runAsync(() async {
+        await n.archive('guild:100:0', true);
+        n.flush();
+        await helper.settle();
+      });
+      await says(tester, link, {'ev': 'presence', 'id': 'user-x', 'presence': 'online'});
+      expect(onPill('1'), findsOneWidget);
+      await tester.runAsync(() async {
+        await n.markRead('guild:100:0');
+        await helper.settle();
+      });
+      await tester.pump();
+      expect(onPill('1'), findsNothing);
+      await down(tester, n);
+    });
+
+    testWidgets('another set of networks put in the app\'s place is followed from the frame\'s next build', (tester) async {
+      final (n, _) = await shell(tester);
+      final link = FakeHelper()..linked = true;
+      link.answer = (r) => switch (r['op']) {
+            'workspaces' => [
+                {'id': '300', 'name': 'Gardening', 'domain': '', 'url': 'https://discord.com/channels/300', 'me': '9', 'connected': true},
+              ],
+            'chats' => [
+                {'id': 'guild:300:1', 'title': 'Gardening › #general', 'group': true, 'team': '300', 'kind': 'channel', 'name': 'general', 'unread': 0},
+              ],
+            _ => const [],
+          };
+      final other = _Counted(discordService, link: () async => link, folder: '${dir.path}/other');
+      await tester.runAsync(() async {
+        await other.start(state);
+        await helper.settle();
+      });
+      Inbox.instance = Inbox.of([other]);
+      // The frame built again (the window a little wider): the rail is the new networks'.
+      tester.view.physicalSize = const Size(1410, 900) * 2.0;
+      await tester.pump();
+      await tester.pump();
+      expect(face('300'), findsOneWidget);
+      expect(face('100'), findsNothing);
+      expect(unread('300'), findsNothing);
+      await says(tester, link, message('guild:300:1', 0));
+      expect(countOn('300', '1'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() async {
+        n.dispose();
+        other.dispose();
+        await helper.settle();
+      });
+    });
+  });
+
+  group('shell2: a person\'s loudness in a call, kept', () {
+    test('tells Voice\'s own listeners and not the whole app', () async {
+      Voice.instance.testApp = state;
+      var app = 0, voice = 0;
+      void heard() => voice++;
+      state.addListener(() => app++);
+      Voice.instance.addListener(heard);
+      addTearDown(() => Voice.instance.removeListener(heard));
+      const ticks = 20;
+      for (var i = 1; i <= ticks; i++) {
+        Voice.instance.setVolume('perf-person', 0.05 * i);
+      }
+      await Future<void>.delayed(Duration.zero);
+      _perf('shell2', 'times the whole app was told for $ticks ticks of one person\'s volume slider', app, 'AppState notifications');
+      expect(voice, ticks, reason: 'the call\'s own screens are told each time');
+      final kept = jsonDecode(state.choice('voice_people', '{}')) as Map;
+      expect(((kept['v'] as Map)['perf-person'] as num).toDouble(), closeTo(1.0, 1e-9));
+      expect(phone.prefs['voice_people'], state.choice('voice_people', ''), reason: 'written through as before');
+      Voice.instance.setVolume('perf-person', 1.0);
+    });
+
+    testWidgets('builds none of the frame for it', (tester) async {
+      Inbox.instance = Inbox.of(const []);
+      for (final (digit, name) in const [('7', 'Night Owls'), ('8', 'Book Circle'), ('9', 'Runners')]) {
+        Circles.instance.join(_circle(digit, name, 3));
+      }
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(1400, 900), platform: 'desktop');
+      await settle(tester);
+      Voice.instance.testApp = state;
+      const ticks = 20;
+      final built = await _built(tester, () async {
+        for (var i = 1; i <= ticks; i++) {
+          Voice.instance.setVolume('perf-person', 0.05 * i);
+          await tester.pump();
+        }
+      });
+      // The frame's own widgets (its stack, the list's and the pane's places): the rail under it hears Voice itself.
+      _perf('shell2', 'widgets of the frame itself built for $ticks ticks of one person\'s volume slider, desktop', built['AppShell'] ?? 0, 'widget builds');
+      _perf('shell2', 'widgets built in all for those $ticks ticks (frame, rail, conversations, profile panel)', built.values.fold<int>(0, (a, b) => a + b), 'widget builds');
+      Voice.instance.setVolume('perf-person', 1.0);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('and the slider\'s own sheet still shows the loudness set, and who is muted for me', (tester) async {
+      final sheet = await loadSheet(tester);
+      final s = VoiceSession(channel: VoiceChannel.make('Friday hang'), route: _NoRoute(), media: _NoMedia(), name: 'Me')..members['c'] = const VoiceMember('c', name: 'Riley');
+      Voice.instance.session = s;
+      Voice.instance.testApp = state;
+      late BuildContext page;
+      await pumpScreen(tester, sheet, Builder(builder: (context) {
+        page = context;
+        return const SizedBox.expand();
+      }), state);
+      showPerson(page, s, 'c', 'Riley');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('100%'), findsOneWidget);
+      Voice.instance.setVolume('c', 0.5);
+      await tester.pump();
+      expect(find.text('50%'), findsOneWidget);
+      expect(find.text('100%'), findsNothing);
+      expect(find.bySemanticsLabel('Mute Riley for me'), findsOneWidget);
+      Voice.instance.setSilenced('c', true);
+      await tester.pump();
+      expect(Voice.instance.silenced('c'), isTrue);
+      expect((jsonDecode(state.choice('voice_people', '{}')) as Map)['m'], ['c']);
+      Voice.instance.setSilenced('c', false);
+      Voice.instance.setVolume('c', 1.0);
+      Navigator.of(page, rootNavigator: true).pop();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('shell3: a choice written that the frame does not draw from', () {
+    // Measured and left as it is (see the batch's notes): the number that stays.
+    testWidgets('builds the frame and its rail again', (tester) async {
+      Inbox.instance = Inbox.of(const []);
+      for (final (digit, name) in const [('7', 'Night Owls'), ('8', 'Book Circle'), ('9', 'Runners')]) {
+        Circles.instance.join(_circle(digit, name, 3));
+      }
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(1400, 900), platform: 'desktop');
+      await settle(tester);
+      const writes = 10;
+      final built = await _built(tester, () async {
+        for (var i = 0; i < writes; i++) {
+          state.set('perf_probe', '$i');
+          await tester.pump();
+        }
+      });
+      _perf('shell3', 'widgets of the frame itself built for $writes writes of an unrelated choice, desktop', built['AppShell'] ?? 0, 'widget builds');
+      _perf('shell3', 'rail widgets built for those $writes writes', built['NavRail'] ?? 0, 'widget builds');
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('shell4: the frame\'s merged listenables', () {
+    testWidgets('are made once, not at every build of the frame', (tester) async {
+      final (n, _) = await shell(tester);
+      const passes = 20;
+      final merges = AppShellState.navMerges, adds = n.adds, removes = n.removes;
+      for (var i = 1; i <= passes; i++) {
+        tester.view.physicalSize = Size(1400.0 + i, 900) * 2.0;
+        await tester.pump();
+      }
+      _perf('shell4', 'merged listenables made for the navigation in $passes builds of the frame (window dragged wider)', AppShellState.navMerges - merges, 'objects');
+      _perf('shell4', 'times a linked network was listened to again in those $passes builds', n.adds - adds, 'addListener calls');
+      _perf('shell4', 'times a linked network was left in those $passes builds', n.removes - removes, 'removeListener calls');
+      await down(tester, n);
+    });
+
+    test('the networks\' own merged listenable is one object until the networks or the helper store change', () {
+      final inbox = Inbox.of(const []);
+      _perf('shell4', 'Inbox.changes asked for twice gives the same object (1 yes, 0 no)', identical(inbox.changes, inbox.changes) ? 1 : 0, 'bool');
+      expect(identical(inbox.changes, Inbox.of(const []).changes), isFalse);
+    });
+  });
+
+  group('shell5: a page slid over the list', () {
+    testWidgets('makes no curved animation at each frame of its slide', (tester) async {
+      Inbox.instance = Inbox.of(const []);
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(412, 892), platform: 'mobile');
+      await settle(tester);
+      final made = <CurvedAnimation>[], disposed = <Object>{};
+      void heard(ObjectEvent e) {
+        if (e is ObjectCreated && e.object is CurvedAnimation) made.add(e.object as CurvedAnimation);
+        if (e is ObjectDisposed) disposed.add(e.object);
+      }
+
+      FlutterMemoryAllocations.instance.addListener(heard);
+      addTearDown(() => FlutterMemoryAllocations.instance.removeListener(heard));
+      const times = 10, frames = 16;
+      var mine = 0, left = 0, positions = 0, slidFrames = 0;
+      for (var i = 0; i < times; i++) {
+        AppShellState.live!.show(SizedBox.expand(key: ValueKey('probe-page-$i')), showing: 'probe');
+        await tester.pump();
+        final route = ModalRoute.of(tester.element(find.byKey(ValueKey('probe-page-$i'))))!;
+        final seen = <Animation<Offset>>{};
+        void look() {
+          final slide = find.ancestor(of: find.byKey(ValueKey('probe-page-$i')), matching: find.byType(SlideTransition));
+          if (slide.evaluate().isEmpty) return;
+          seen.add(tester.widget<SlideTransition>(slide.first).position);
+          slidFrames++;
+        }
+
+        look();
+        for (var f = 0; f < frames; f++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          look();
+        }
+        // Half way in the page is where its curve puts it: seven eighths of the way, not half.
+        AppShellState.live!.close();
+        for (var f = 0; f < frames; f++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          look();
+        }
+        final here = made.where((c) => identical(c.parent, route.animation)).toList();
+        mine += here.length;
+        left += here.where((c) => !disposed.contains(c)).length;
+        positions += seen.length;
+        made.clear();
+      }
+      _perf('shell5', 'curved animations made on a page\'s own animation, $times pages opened and closed ($frames frames each way)', mine, 'objects');
+      _perf('shell5', 'of those, never disposed', left, 'objects');
+      _perf('shell5', 'different position animations handed to the page\'s slide over $slidFrames frames', positions, 'objects');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('and the page is where it was at every frame, coming, going, and turned back half way', (tester) async {
+      Inbox.instance = Inbox.of(const []);
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(412, 892), platform: 'mobile');
+      await settle(tester);
+      const key = ValueKey('probe-page');
+      AppShellState.live!.show(const SizedBox.expand(key: key), showing: 'probe');
+      await tester.pump();
+      final route = ModalRoute.of(tester.element(find.byKey(key)))!;
+      final a = route.animation!;
+      // Where the page stands, as a share of the window's width, against the curve its animation is on now.
+      void check(String when) {
+        final t = a.value;
+        final want = t == 0.0 || t == 1.0 ? t : (a.status == AnimationStatus.reverse ? Curves.easeInCubic : Curves.easeOutCubic).transform(t);
+        final left = tester.getTopLeft(find.byKey(key, skipOffstage: false)).dx;
+        expect(left / 412, closeTo(1 - want, 1e-6), reason: '$when: t=$t ${a.status}');
+      }
+
+      var checked = 0;
+      for (var f = 0; f < 6; f++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        check('coming');
+        checked++;
+      }
+      expect(a.status, AnimationStatus.forward);
+      // Turned back while it is still coming.
+      AppShellState.live!.close();
+      for (var f = 0; f < 30 && find.byKey(key, skipOffstage: false).evaluate().isNotEmpty; f++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        if (find.byKey(key, skipOffstage: false).evaluate().isEmpty) break;
+        check('going');
+        checked++;
+      }
+      expect(checked, greaterThan(10));
+      await settle(tester);
+      expect(find.byKey(key), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('lens-state6: a circle\'s ring counting what is unread', () {
+    const circles = 10, spaces = 20, said = 20;
+
+    testWidgets('makes a circle\'s channels once, not at every message', (tester) async {
+      Inbox.instance = Inbox.of(const []);
+      final all = [for (var d = 0; d < circles; d++) _circle('$d', 'Circle $d', spaces)];
+      for (final c in all) {
+        Circles.instance.join(c);
+      }
+      final hub = _Hub();
+      final me = NetKeys.generate(), other = NetKeys.generate();
+      Voice.instance.testRoute = _Route(hub, me.id);
+      final general = all.first.channels.first;
+      final person = HangoutRoom(channel: general, route: _Route(hub, other.id), name: 'Maya', signer: KeysSigner(other), store: MemoryHangoutStore());
+      addTearDown(() async {
+        await person.close();
+        await Voice.instance.heldHangout(general)?.close();
+        Voice.instance.testRoute = null;
+      });
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(1400, 900), platform: 'desktop');
+      final room = Voice.instance.hangoutFor(general)!;
+      await tester.runAsync(() async {
+        await room.open();
+        await person.open();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      await settle(tester);
+      await settle(tester);
+      final before = Circle.channelsMade;
+      for (var i = 0; i < said; i++) {
+        await tester.runAsync(() async {
+          person.send('Word $i');
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(room.messages, hasLength(said));
+      final made = Circle.channelsMade - before;
+      _perf('lens-state6', 'times a circle\'s spaces were made into channels for $said messages in one space ($circles circles of $spaces spaces on the rail)', made, 'lists of $spaces channels');
+      // The ring counts them all the same.
+      expect(Circles.instance.unread(all.first), said);
+      expect(find.descendant(of: find.byType(NavRail), matching: find.text('$said')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    test('the channels are the same as ever, and a changed circle\'s are its own', () {
+      final c = _circle('3', 'Night Owls', spaces);
+      List<String> words(Circle c) => [for (final v in c.channels) '${v.seed}|${v.name}|${v.kind}|${v.owner}|${v.circle}|${v.blend}|${v.adminsOnlyBy}'];
+      expect(words(c), [for (final s in c.spaces) '${s.seed}|${s.name}|${s.kind}||${c.seed}|false|null']);
+      expect(c.channels.map((v) => v.name).toList(), [for (var i = 0; i < spaces; i++) 'Space $i']);
+      // Another manifest is another circle: one space renamed, one moved to the end.
+      final next = c.copyWith(
+        manifest: CircleManifest(owner: '', version: 2, name: c.name, hue: c.hue, icon: c.icon, spaces: [
+          for (final s in c.manifest.spaces)
+            if (s.order == 0) CircleSpace(seed: s.seed, name: s.name, kind: s.kind, order: 99) else if (s.order == 1) CircleSpace(seed: s.seed, name: 'Renamed', kind: s.kind, order: 1) else s,
+        ]),
+      );
+      expect(next.channels.first.name, 'Renamed');
+      expect(next.channels.last.name, 'Space 0');
+      expect(c.channels.first.name, 'Space 0', reason: 'the circle as it was is as it was');
+      expect(next.channels.map((v) => v.seed).toSet(), c.channels.map((v) => v.seed).toSet());
+    });
+
+    test('counting ten circles of twenty spaces, timed (a noisy number)', () {
+      final all = [for (var d = 0; d < circles; d++) _circle('$d', 'Circle $d', spaces)];
+      final runs = <int>[];
+      var sum = 0;
+      for (var r = 0; r < 21; r++) {
+        final watch = Stopwatch()..start();
+        for (var i = 0; i < 200; i++) {
+          for (final c in all) {
+            sum += c.channels.fold(0, (n, s) => n + (Voice.instance.heldHangout(s) == null ? 0 : 1));
+          }
+        }
+        runs.add(watch.elapsedMicroseconds);
+      }
+      runs.sort();
+      expect(sum, 0);
+      _perf('lens-state6', 'median time to walk the channels of $circles circles of $spaces spaces once (noisy timing, 21 runs of 200)', double.parse((runs[10] / 200).toStringAsFixed(1)), 'microseconds');
+    });
+  });
+}

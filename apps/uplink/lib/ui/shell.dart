@@ -1731,6 +1731,16 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// How the app is got round, as chosen in Settings › Developer (lib/ui/nav_style.dart).
   NavStyle get _style => NavStyle.of(AppState.of(context));
 
+  /// How many merged listenables the navigation (the rail, the pill, the profile panel) has been given so far: each
+  /// one made is every one of its notifiers left and listened to again. Counted for test/perf_audit6_shell_test.dart.
+  @visibleForTesting
+  static int navMerges = 0;
+
+  static Listenable _merged(List<Listenable> all) {
+    navMerges++;
+    return Listenable.merge(all);
+  }
+
   /// The rings the app's own navigation has, in the pill's order: New, Messages, Contacts, Archive and Settings.
   List<NavItem> _appRings(int archivedCount) => [
         // A plain plus that says New: it starts a chat, a group or a space.
@@ -1760,7 +1770,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         valueListenable: archivedUnread,
         builder: (context, _, _) => ListenableBuilder(
           // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/nav_rail.dart).
-          listenable: Listenable.merge([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, Inbox.instance.changes, messagesUnread, Account.instance]),
+          listenable: _merged([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, Inbox.instance.changes, messagesUnread, Account.instance]),
           builder: (context, _) {
             final rings = _appRings(_archiveBadge);
             final files = _railFiles;
@@ -1846,7 +1856,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// (lib/ui/profile_bubble.dart). [call] is the call you
   /// are in, for the island that panel now is to hold (lib/ui/profile_island.dart), while its bar would be shown.
   Widget _profilePanel({Widget? call}) => ListenableBuilder(
-        listenable: Listenable.merge([Me.instance, MarketState.instance]),
+        listenable: _merged([Me.instance, MarketState.instance]),
         builder: (context, _) => ProfilePanel(
           key: const ValueKey('shell-profile-panel'),
           call: call,
@@ -1957,7 +1967,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         valueListenable: archivedUnread,
         builder: (context, _, _) => ListenableBuilder(
           // What is said in the spaces changes nothing here: the Messages ring's count is [messagesUnread].
-          listenable: Listenable.merge([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, Inbox.instance.changes, messagesUnread]),
+          listenable: _merged([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, Inbox.instance.changes, messagesUnread]),
           builder: (context, _) {
             // A circle in the list's place: its own dock, Home first (lib/ui/circles/circle_dock.dart).
             // Not where every page has the same navigation (NavStyle.unified): the app's own rings stay.
