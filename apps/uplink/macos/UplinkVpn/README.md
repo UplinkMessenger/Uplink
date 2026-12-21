@@ -41,13 +41,13 @@ System Settings › General › Login Items & Extensions, and it is only activat
   both sign automatically with team F6ZAL7ANAD. Simulator builds don't need the portal, but the Simulator cannot run
   a packet tunnel.
 - **Mac**: with `NO`, Runner signs with `DebugProfile.entitlements` / `Release.entitlements` as before, and the tunnel
-  is left out, so `tool/release-mac.mjs` needs no change until the switch is turned on. Debug is signed ad hoc ("-"),
+  is left out, so `tool/release/release-mac.mjs` needs no change until the switch is turned on. Debug is signed ad hoc ("-"),
   and Xcode won't sign restricted entitlements that way. A Mac app that claims them without a profile is not allowed
   to open. Once the profiles exist:
   - Set `UPLINK_VPN_SIGNED = YES`. Runner then signs with `DebugProfile+Vpn.entitlements` / `Release+Vpn.entitlements`
     and the tunnel with `UplinkVpn/UplinkVpn.entitlements`.
   - Sign Debug with the team (Apple Development) rather than "-".
-  - In `tool/release-mac.mjs`, copy each Developer ID profile in as `Contents/embedded.provisionprofile` (app and
+  - In `tool/release/release-mac.mjs`, copy each Developer ID profile in as `Contents/embedded.provisionprofile` (app and
     `Contents/Library/SystemExtensions/com.infamousvague.ghostmessaging.mac.vpn.systemextension`). Sign the system
     extension with `macos/UplinkVpn/UplinkVpn.entitlements` before the app, and the app with `Release+Vpn.entitlements`.
     Today the script signs only `Contents/Frameworks` and the helpers, so it would leave the extension with Xcode's

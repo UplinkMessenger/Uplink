@@ -313,7 +313,7 @@ packages:
   ghost_relay:
     dependency: "direct main"
     description:
-      path: "../../relay"
+      path: "../../services/relay"
       relative: true
     source: path
     version: "0.1.0"

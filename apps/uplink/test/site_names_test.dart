@@ -18,7 +18,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 /// Uplink's name moved from gogho.st to satellite.im: every link and address the app makes is satellite.im's, and
 /// what was made under gogho.st before still opens, since builds from before keep making such links and the box keeps
-/// answering for them (tool/deploy-site.mjs).
+/// answering for them (tool/release/deploy-site.mjs).
 void main() {
   final seed = '7' * 64;
   final name = base64Url.encode(utf8.encode('Book Club')).replaceAll('=', '');
@@ -115,7 +115,7 @@ void main() {
   });
 
   test('the box: satellite.im has the whole block, gogho.st keeps what copies and links from before need', () {
-    final deploy = File('../../tool/deploy-site.mjs').readAsStringSync();
+    final deploy = File('../../tool/release/deploy-site.mjs').readAsStringSync();
     expect(deploy, contains("const DOMAIN = 'satellite.im';"));
     expect(deploy, contains("const FORMER = 'gogho.st';"));
     final at = deploy.indexOf('\${FORMER} {'), end = deploy.indexOf('\nwww.\${FORMER} {');

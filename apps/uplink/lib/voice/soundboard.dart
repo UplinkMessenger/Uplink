@@ -4,7 +4,7 @@
 ///
 /// - No sound is sent. Whoever presses a pad says which sound in the call ('sb' in its room, sealed as everything said
 ///   there is), and each device plays its own copy: one of the app's own ([builtInSounds], assets/soundboard, made by
-///   tool/soundboard_sounds.py), or one of the circle's.
+///   tool/generators/soundboard_sounds.py), or one of the circle's.
 /// - A circle's own sounds are clips its owner or admins added. Each is sealed and kept where the circle's banner is
 ///   (Circle.bannerChannel), and named with its key in the circle's signed manifest, among the plugin's choices for the
 ///   circle (`pl.soundboard.snd`). So only what whoever may change the circle put there can be played at anyone: a

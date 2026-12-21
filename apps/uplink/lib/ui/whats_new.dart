@@ -347,7 +347,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['summaries and replies on your device'], Lucide.brain),
   (['one person, one chat'], Lucide.link2),
   (['notes shows your note'], Lucide.fileText),
-  // 0.13.49: online in Uplink is online in Slack (lib/inbox/inbox.dart onlineInUplink; sidecar/slack active.go).
+  // 0.13.49: online in Uplink is online in Slack (lib/inbox/inbox.dart onlineInUplink; native/bridges/slack active.go).
   (['online in slack too'], Lucide.userCheck),
   // 0.13.48: Slack apps' cards (lib/ui/inbox_cards.dart) and workspace chats kept out of Messages.
   (['alert cards from slack'], Lucide.triangleAlert),

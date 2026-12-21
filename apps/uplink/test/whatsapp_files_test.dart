@@ -10,7 +10,7 @@ import 'package:ghost_messaging/inbox/whatsapp.dart';
 import 'inbox_whatsapp_test.dart' show FakeHelper, crew, drain, jo, me, sam;
 
 /// WhatsApp's files, blocks and groups from Uplink (lib/inbox/whatsapp.dart), each through the helper as
-/// sidecar/whatsapp/PROTOCOL.md has it: pictures, voice and documents sent with the type WhatsApp shows them by, a file
+/// native/bridges/whatsapp/PROTOCOL.md has it: pictures, voice and documents sent with the type WhatsApp shows them by, a file
 /// brought down once however often it is drawn, the block list kept the same as WhatsApp's, a group's drawer, and what
 /// the helper says when linking fails or WhatsApp bans the account. Linking and messages are
 /// test/inbox_whatsapp_test.dart's. The helper is stood in for by its [FakeHelper].
@@ -223,7 +223,7 @@ void main() {
   });
 }
 
-/// The helper, answering [op] with an error in [reason]'s words as sidecar/whatsapp does, and the rest as [inner].
+/// The helper, answering [op] with an error in [reason]'s words as native/bridges/whatsapp does, and the rest as [inner].
 class _Refusing extends FakeHelper {
   _Refusing(this.inner, this.op, this.reason) {
     linked = true;

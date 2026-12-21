@@ -100,7 +100,7 @@ The [relay workflow](https://github.com/UplinkMessenger/Uplink/blob/3923f5cddb4d
 
 ### 12. Narrow the responsibilities of the largest files
 
-Of 868 tracked Dart files under `lib` and `relay/lib`, 32 exceeded 1,500 lines. They contained 74,168 of 315,080 lines, including comments. This count excludes paths containing `third_party`, `localizations`, `/test/` and generated `.g.dart` files. Size helped prioritize review areas. It does not measure defects.
+Of 868 tracked Dart files under `lib` and `services/relay/lib`, 32 exceeded 1,500 lines. They contained 74,168 of 315,080 lines, including comments. This count excludes paths containing `third_party`, `localizations`, `/test/` and generated `.g.dart` files. Size helped prioritize review areas. It does not measure defects.
 
 - [HangoutRoom](https://github.com/UplinkMessenger/Uplink/blob/3923f5cddb4dc08772a76c42c036aa1f49cba595/lib/voice/hangout.dart#L61) owns the send queue, votes, moderation and room state. Extract [vote tallying and persistence](https://github.com/UplinkMessenger/Uplink/blob/3923f5cddb4dc08772a76c42c036aa1f49cba595/lib/voice/hangout.dart#L1367) first. Test duplication and reordering and preserve selective notifications.
 - [Federation](https://github.com/UplinkMessenger/Uplink/blob/3923f5cddb4dc08772a76c42c036aa1f49cba595/relay/lib/federation.dart#L3045) handles inter-relay forwarding and room sessions. Separate room connection management from routing and start with disconnect and reconnect tests.

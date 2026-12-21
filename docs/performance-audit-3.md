@@ -314,7 +314,7 @@ flutter test --no-pub --concurrency=2 --timeout 2m \
   test/{desk_link,desk_texts,desk_own,desk_updates,overlay,pack_installed,net,official_relays,official_relays_io,hub_alive,auto_relay,circle_fallback}_test.dart \
   test/{inbox_account_helper,inbox_screens,inbox_matrix,inbox_whatsapp,inbox_signal,inbox_telegram,inbox_thread_ui,inbox_threads,inbox_reactions}_test.dart \
   test/{perf_lists,perf_rooms,perf_rebuilds,perf_verify,notes_doc,hangout,hangout_early_delete,hangout_outbox,space_history,big_rooms,voice,voice_channels,aside}_test.dart
-(cd relay && dart test --concurrency=3 test/{mailbox_totals,held_overhead,held_store,hub_before,hub_socket,hub_v2,audit_fix_A,wire_budget,files,files_hardening,files_limits}_test.dart)
+(cd services/relay && dart test --concurrency=3 test/{mailbox_totals,held_overhead,held_store,hub_before,hub_socket,hub_v2,audit_fix_A,wire_budget,files,files_hardening,files_limits}_test.dart)
 (cd packages/uplink_voice && flutter test --no-pub)
 ```
 

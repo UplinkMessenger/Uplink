@@ -298,7 +298,7 @@ function scoreOf(vector) {
 async function packages(tree, files, findings, whose) {
   const osv = await tool('osv-scanner');
   const out = join(OUT, 'raw/packages.json');
-  // Ends with 1 where it found anything. goolm: the tag the Matrix helper is built with (tool/build-matrixsidecar.sh),
+  // Ends with 1 where it found anything. goolm: the tag the Matrix helper is built with (tool/build/build-matrixsidecar.sh),
   // without which its code can't be read.
   run(osv, ['scan', 'source', '-r', '--no-ignore', '--all-packages', '--licenses', '--x-flag-deprecated-packages', '--format', 'json', '--output-file', out, '.'],
     { cwd: tree, fine: [0, 1], env: { ...process.env, GOFLAGS: '-tags=goolm' } });

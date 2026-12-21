@@ -105,15 +105,15 @@ void _taken() {
   if (calls is StandaloneCalls) calls.close();
 }
 
-/// The hub this build was made for (`node tool/build-web.mjs --hub wss://satellite.im/hub`, `--dart-define=GHOST_WEB_HUB`):
+/// The hub this build was made for (`node tool/build/build-web.mjs --hub wss://satellite.im/hub`, `--dart-define=GHOST_WEB_HUB`):
 /// the build for app.satellite.im names satellite.im's; a relay's own build names none.
 const builtHub = String.fromEnvironment('GHOST_WEB_HUB');
 
 /// Whether this build has Files spaces (Sms.browserFiles; docs/OPEN_NETWORK.md, part 6): on unless left out
-/// (`node tool/build-web.mjs --no-files`, `--dart-define=GHOST_WEB_FILES=false`; GMFB-30, since 2026-11-25).
+/// (`node tool/build/build-web.mjs --no-files`, `--dart-define=GHOST_WEB_FILES=false`; GMFB-30, since 2026-11-25).
 const webFiles = bool.fromEnvironment('GHOST_WEB_FILES', defaultValue: true);
 
-/// Whether this build joins calls (Sms.browserCalls): on unless left out (`node tool/build-web.mjs --no-calls`,
+/// Whether this build joins calls (Sms.browserCalls): on unless left out (`node tool/build/build-web.mjs --no-calls`,
 /// `--dart-define=GHOST_WEB_CALLS=false`; GMFB-30, since 2026-11-25).
 const webCalls = bool.fromEnvironment('GHOST_WEB_CALLS', defaultValue: true);
 
@@ -196,9 +196,9 @@ Future<void> _start(Browser b) async {
   Sms.standalone = true;
   Sms.browser = true;
   Sms.browserName = b.name;
-  // Calls, unless this build left them out (tool/build-web.mjs --no-calls): the page's own WebRTC, the app's own call code.
+  // Calls, unless this build left them out (tool/build/build-web.mjs --no-calls): the page's own WebRTC, the app's own call code.
   Sms.browserCalls = webCalls;
-  // Files spaces, unless this build left them out (tool/build-web.mjs --no-files): the app's own files store, keeping nothing
+  // Files spaces, unless this build left them out (tool/build/build-web.mjs --no-files): the app's own files store, keeping nothing
   // in the browser (FilesStore.browser).
   Sms.browserFiles = webFiles;
   Net.homeHub = hubFor(b.address);

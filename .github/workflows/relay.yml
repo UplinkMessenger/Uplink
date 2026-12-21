@@ -11,13 +11,13 @@
 #
 # What it makes, for the version in pubspec.yaml (the app's, which a relay built from the same source goes with):
 #
-#   ghost-relay-<version>-linux-x64.tar.gz      the program itself (dart compile exe), relay/deploy's sample files
+#   ghost-relay-<version>-linux-x64.tar.gz      the program itself (dart compile exe), services/relay/deploy's sample files
 #   ghost-relay-<version>-linux-arm64.tar.gz    (compose.yaml, a Caddyfile, a systemd unit, relay.env.example), the
 #                                               README and the LICENSE; each with its SHA-256 beside it
 #
 #       attached to the release "relay-<version>" at github.com/<this repository>/releases
 #
-#   ghcr.io/<owner>/ghost-relay:<version> and :latest, for linux/amd64 and linux/arm64, from relay/Dockerfile
+#   ghcr.io/<owner>/ghost-relay:<version> and :latest, for linux/amd64 and linux/arm64, from services/relay/Dockerfile
 #
 # Each machine's program is built on a machine of its own kind (an arm64 runner for arm64), never under emulation, and
 # is run once (--help) before anything is published. A fork that runs this publishes under its own name, not ours.
@@ -31,7 +31,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'relay/**'
+      - 'services/relay/**'
       - '.github/workflows/relay.yml'
   workflow_dispatch:
     inputs:
@@ -94,19 +94,19 @@ jobs:
           fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
       - name: Analyze
-        working-directory: relay
+        working-directory: services/relay
         run: |
           dart pub get --enforce-lockfile
           dart analyze lib bin test
       # Full relay test suite in UTC (including self_host_test.dart with an empty environment),
       # followed by an explicit non-UTC timezone regression check on date/age handling.
       - name: Relay test suite (UTC)
-        working-directory: relay
+        working-directory: services/relay
         env:
           TZ: UTC
         run: dart test -j 2 --timeout 4x
       - name: Relay timezone regression (Europe/Rome)
-        working-directory: relay
+        working-directory: services/relay
         env:
           TZ: Europe/Rome
         run: dart test test/stardust_locks_test.dart test/handles_utc_date_test.dart
@@ -134,7 +134,7 @@ jobs:
         with:
           sdk: '3.11.6'
       - name: Build
-        working-directory: relay
+        working-directory: services/relay
         run: |
           # As the Dockerfile does: without the test package (and the lock file that lists it) there is nothing to fetch.
           sed -i '/^dev_dependencies:/,$d' pubspec.yaml
@@ -152,9 +152,9 @@ jobs:
           test -n "$VERSION"
           name="ghost-relay-$VERSION-linux-$ARCH"
           mkdir -p "out/$name"
-          cp relay/ghost-relay LICENSE "out/$name/"
-          cp relay/README.md "out/$name/README.md"
-          cp -r relay/deploy "out/$name/deploy"
+          cp services/relay/ghost-relay LICENSE "out/$name/"
+          cp services/relay/README.md "out/$name/README.md"
+          cp -r services/relay/deploy "out/$name/deploy"
           tar -C out -czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
           cat "$name.tar.gz.sha256"
@@ -254,9 +254,9 @@ jobs:
         run: |
           name="ghost-relay-$VERSION-linux-$ARCH"
           sha256sum -c "$name.tar.gz.sha256"
-          mkdir -p relay/out/data
-          tar -xzf "$name.tar.gz" -C relay/out --strip-components=1 "$name/ghost-relay"
-          test -x relay/out/ghost-relay
+          mkdir -p services/relay/out/data
+          tar -xzf "$name.tar.gz" -C services/relay/out --strip-components=1 "$name/ghost-relay"
+          test -x services/relay/out/ghost-relay
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
@@ -268,8 +268,8 @@ jobs:
         id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
-          context: relay
-          file: relay/Dockerfile
+          context: services/relay
+          file: services/relay/Dockerfile
           build-args: PROGRAM_SOURCE=prebuilt
           platforms: ${{ matrix.platform }}
           labels: |
@@ -294,7 +294,7 @@ jobs:
           docker run -d --name relay "$REF"
           trap 'docker rm -fv relay' EXIT
           docker exec relay sh -ec 'test "$(id -u)" = 65532 && test -s /etc/ssl/certs/ca-certificates.crt && curl --version | grep -qw HTTP2'
-          test "$(docker exec relay sha256sum /app/ghost-relay | cut -d' ' -f1)" = "$(sha256sum relay/out/ghost-relay | cut -d' ' -f1)"
+          test "$(docker exec relay sha256sum /app/ghost-relay | cut -d' ' -f1)" = "$(sha256sum services/relay/out/ghost-relay | cut -d' ' -f1)"
           docker exec relay curl -fsS --retry 20 --retry-connrefused --retry-delay 1 --max-time 4 http://127.0.0.1:8787/readyz | jq -e '.ready == true'
       - name: Note the digest
         env:

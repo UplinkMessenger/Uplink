@@ -21,7 +21,7 @@
  *   docs/plugins/examples/*.uplinkplugin  the example plugins, copied byte for byte into
  *                                    apps/website/public/docs/examples/ (below)
  *   apps/website/docs/api/app-methods.json    the app's API as its own registry describes it (test/api_reference_test.dart writes it)
- *   apps/website/docs/api/relay-routes.mjs    the relay server's HTTP routes, by hand from relay/lib (a route added there is added here)
+ *   apps/website/docs/api/relay-routes.mjs    the relay server's HTTP routes, by hand from services/relay/lib (a route added there is added here)
  *
  * WHAT ELSE IT WRITES
  *   apps/website/public/docs/api/ghost-messaging.postman_collection.json  both APIs as a Postman collection (v2.1), from the two above

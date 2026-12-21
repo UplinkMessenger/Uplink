@@ -96,7 +96,7 @@ bool isMeasured(String path) => isOurs(path) && !isTest(path) && !_aside.hasMatc
 
 /// Files that are meant to be the same, and what holds them so: not counted as copied.
 final keptTheSame = {
-  RegExp(r'^sidecar/[a-z]+/(guard|seal)\.go$'): 'sidecar/tool/same.sh',
+  RegExp(r'^native/bridges/[a-z]+/(guard|seal)\.go$'): 'native/bridges/tool/same.sh',
   RegExp(r'^(lib|relay/lib)/automod/automod(_lexicon)?\.dart$'): 'test/automod_test.dart',
 };
 

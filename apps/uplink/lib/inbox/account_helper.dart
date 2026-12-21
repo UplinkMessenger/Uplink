@@ -31,7 +31,7 @@ abstract class HelperLink {
   Future<void> close();
 }
 
-/// One of the services reached by an account helper (sidecar/ACCOUNT_HELPERS.md): what it is called, which helper
+/// One of the services reached by an account helper (native/bridges/ACCOUNT_HELPERS.md): what it is called, which helper
 /// runs it, and how the person signs in (the cookies of a browser signed in to it).
 @immutable
 class HelperService {
@@ -56,19 +56,19 @@ class HelperService {
   });
 
   /// What its workspaces offer beyond their channels (lib/inbox/workspaces.dart): Slack's everything; Discord's servers
-  /// their channels alone for now (sidecar/discord/PROTOCOL.md, Servers).
+  /// their channels alone for now (native/bridges/discord/PROTOCOL.md, Servers).
   final List<WorkspaceFeature> workspaceFeatures;
 
   /// Its helper can show the person online in the service while they are online in Uplink ([onlineInUplink];
-  /// sidecar/slack `active`): Slack's.
+  /// native/bridges/slack `active`): Slack's.
   final bool sharesPresence;
 
-  /// Its helper keeps several workspaces at once, and says each chat's (sidecar/slack/PROTOCOL.md, Workspaces): Slack's.
+  /// Its helper keeps several workspaces at once, and says each chat's (native/bridges/slack/PROTOCOL.md, Workspaces): Slack's.
   /// Each is a face on the navigation rail, opened as a circle is (lib/inbox/workspaces.dart).
   final bool workspaces;
 
   /// The service keeps threads, and its helper says a reply in one as a message that quotes the thread's first message
-  /// and nothing else as a quote (Slack's: sidecar/slack/README.md, Threads). So here a message's quote is the thread
+  /// and nothing else as a quote (Slack's: native/bridges/slack/README.md, Threads). So here a message's quote is the thread
   /// it is in ([InboxMessage.thread]), and a reply that quotes a message goes into that message's thread.
   final bool threads;
 
@@ -77,7 +77,7 @@ class HelperService {
   final bool people;
 
   /// Its sign-in asks for a passcode beside the cookies: X's, which opens the keys of its encrypted chats (X Chat;
-  /// sidecar/twitter/README.md). Never kept: the helper keeps the keys it opens.
+  /// native/bridges/twitter/README.md). Never kept: the helper keeps the keys it opens.
   final bool passcode;
 
   /// The network's id in the app ("messenger"), and its name as people know it.
@@ -99,7 +99,7 @@ class HelperService {
   final List<String> optional;
 
   /// The helper uses none of the site's cookies but the [needed] ones (Discord's, whose sign-in is its token alone:
-  /// sidecar/discord/session.go), so no other is taken though [optional] names none.
+  /// native/bridges/discord/session.go), so no other is taken though [optional] names none.
   final bool onlyNeeded;
 
   /// The names of the cookies taken from a sign-in, pasted or held, and so shared with the account's devices: the
@@ -130,7 +130,7 @@ const messengerService = HelperService(
   needed: ['xs', 'c_user', 'datr'],
   optional: ['sb', 'fr', 'wd', 'presence', 'oo', 'dpr'],
   copyFrom: 'any request to www.messenger.com (or www.facebook.com)',
-  // sidecar/messenger: encrypted chats need a device of their own on the account (README, "End-to-end encrypted chats").
+  // native/bridges/messenger: encrypted chats need a device of their own on the account (README, "End-to-end encrypted chats").
   also: 'To read end-to-end encrypted chats Uplink is added to your account as another device, which Messenger lists among your devices; encrypted messages from before you sign in stay in Messenger.',
 );
 const instagramService = HelperService(
@@ -158,8 +158,8 @@ const linkedInService = HelperService(
 );
 
 /// Discord, X and Slack: helpers on mautrix-discord's
-/// discordgo, mautrix-twitter's twittermeow and mautrix-slack's Slack client (sidecar/discord, sidecar/twitter,
-/// sidecar/slack). Discord's and Slack's sign-in is a token, not only cookies: it rides in the cookies as `token`, read
+/// discordgo, mautrix-twitter's twittermeow and mautrix-slack's Slack client (native/bridges/discord, native/bridges/twitter,
+/// native/bridges/slack). Discord's and Slack's sign-in is a token, not only cookies: it rides in the cookies as `token`, read
 /// from a pasted request by [tokenIn] (Discord's authorization header, Slack's xoxc- token) or synced by the extension.
 const discordService = HelperService(
   id: 'discord',
@@ -169,13 +169,13 @@ const discordService = HelperService(
   signInUrl: 'https://discord.com/channels/@me',
   cookieSite: 'discord.com',
   needed: ['token'],
-  // The helper takes the token and uses no cookie (sidecar/discord/session.go).
+  // The helper takes the token and uses no cookie (native/bridges/discord/session.go).
   onlyNeeded: true,
   copyFrom: 'any request to discord.com/api (the one with an authorization header)',
   also: 'Discord\'s terms forbid automating a user account, and Discord can disable an account it finds doing so.',
   // Each server the account is in is a workspace on the rail, its text channels under their categories. Its direct
   // messages are the account's, so they stay among the conversations. The rest of what a Slack
-  // workspace offers is there (sidecar/discord/PROTOCOL.md, Servers), but browsing channels to join (Discord has none)
+  // workspace offers is there (native/bridges/discord/PROTOCOL.md, Servers), but browsing channels to join (Discord has none)
   // and signing in to each server on its own (one token is every server).
   people: true,
   workspaces: true,
@@ -190,7 +190,7 @@ const xService = HelperService(
   signInUrl: 'https://x.com/messages',
   cookieSite: 'x.com',
   needed: ['auth_token', 'ct0'],
-  // What the helper names (sidecar/twitter/session.go): twid names the account, wanted but not needed. Not tried
+  // What the helper names (native/bridges/twitter/session.go): twid names the account, wanted but not needed. Not tried
   // against x.com with the rest of the site's cookies left out (the extension's audit, 2026-12-11, L5).
   optional: ['twid'],
   copyFrom: 'any request to x.com/i/api',
@@ -205,7 +205,7 @@ const slackService = HelperService(
   signInUrl: 'https://app.slack.com/client',
   cookieSite: 'slack.com',
   needed: ['d', 'token'],
-  // What the helper names beside them (sidecar/slack/session.go). Not tried against slack.com with the rest of the
+  // What the helper names beside them (native/bridges/slack/session.go). Not tried against slack.com with the rest of the
   // site's cookies left out (the extension's audit, 2026-12-11, L5).
   optional: ['d-s', 'b'],
   copyFrom: 'any request to your workspace\'s slack.com/api (one with a token in it)',
@@ -221,8 +221,8 @@ const slackService = HelperService(
   sharesPresence: true,
 );
 
-/// A network reached by an account helper: Messenger, Instagram or LinkedIn. The helper (sidecar/messenger,
-/// sidecar/instagram, sidecar/linkedin) runs as a child process and speaks sidecar/ACCOUNT_HELPERS.md; this class is
+/// A network reached by an account helper: Messenger, Instagram or LinkedIn. The helper (native/bridges/messenger,
+/// native/bridges/instagram, native/bridges/linkedin) runs as a child process and speaks native/bridges/ACCOUNT_HELPERS.md; this class is
 /// the same for all three, told apart by [service].
 ///
 /// Signing in is the cookies of a browser signed in to the account, pasted as a copied request ([signIn]), after the
@@ -1166,7 +1166,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       // stays read, and the service is told again, once (GMFB-62, Matt, Android 0.12.26: "Every time i tab back into
       // the app Facebook messenger messages are getting marked as unread". Back in front the helper connects again
       // and the service's list is taken; its count stood over what was read here, and Messenger's is partly a guess,
-      // sidecar/messenger's unreadOf).
+      // native/bridges/messenger's unreadOf).
       final readAt = (c['read_at'] as int?) ?? 0;
       if (unread > 0 && last > 0 && last <= readAt) {
         unread = 0;
@@ -1184,9 +1184,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       c['snippet_mine'] = m['snippet_mine'] == true;
       c['snippet_at'] = last;
     }
-    // What a workspace's chat says of itself (sidecar/slack/PROTOCOL.md, Workspaces): which workspace, what kind of chat,
+    // What a workspace's chat says of itself (native/bridges/slack/PROTOCOL.md, Workspaces): which workspace, what kind of chat,
     // a channel's name, topic and what it is for, whether this account is in it, and how many times it is named.
-    // Discord's say more of a channel (sidecar/discord/PROTOCOL.md, Servers): its category and place, whether this
+    // Discord's say more of a channel (native/bridges/discord/PROTOCOL.md, Servers): its category and place, whether this
     // account may write in it, its slowmode, whether it is muted there.
     for (final k in const ['team', 'kind', 'name', 'topic', 'purpose', 'category', 'category_id', 'parent', 'parent_name']) {
       if (m[k] is String) c[k] = m[k];
@@ -2180,7 +2180,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     notifyListeners();
   }
 
-  /// Tells the helper which workspaces are switched off, so nothing of them is passed on (sidecar/discord/PROTOCOL.md,
+  /// Tells the helper which workspaces are switched off, so nothing of them is passed on (native/bridges/discord/PROTOCOL.md,
   /// servers_off). What it passes on all the same (a helper from before) is left out here.
   Future<void> _tellOff() async {
     if (!offers(WorkspaceFeature.chooseSynced) || _state != InboxState.ready) return;
@@ -3079,7 +3079,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   /// Asks the helper for [op] for the Discord cloner (lib/discord_clone/cloner.dart: `clone_layout`, `clone_messages`,
-  /// `download`; sidecar/discord/PROTOCOL.md, The Discord cloner) and waits for its answer, as [_ask] does.
+  /// `download`; native/bridges/discord/PROTOCOL.md, The Discord cloner) and waits for its answer, as [_ask] does.
   Future<Object?> askForClone(String op, [Map<String, Object?> args = const {}]) => _ask(op, args);
 
   /// What the helper says of the cloner's work as it goes: `clone_wait`, Discord asking it to wait.

@@ -10,7 +10,7 @@ import 'package:ghost_messaging/inbox/signal.dart';
 import 'inbox_signal_test.dart' show FakeHelper, settle;
 
 /// What is done on Signal from Uplink once linked (lib/inbox/signal.dart), each through the helper as
-/// sidecar/signal/PROTOCOL.md has it: a reaction (one a person, as Signal has them), a reply quoting a message, a message
+/// native/bridges/signal/PROTOCOL.md has it: a reaction (one a person, as Signal has them), a reply quoting a message, a message
 /// taken back, and a group's drawer read and changed. Linking, messages and files are
 /// test/inbox_signal_test.dart's. The helper is stood in for by its [FakeHelper].
 void main() {
@@ -33,7 +33,7 @@ void main() {
     await s.start(AppState());
     await settle();
     expect(s.state, InboxState.ready);
-    // Linked as this account: what the helper says as it links (sidecar/signal's "linked" event).
+    // Linked as this account: what the helper says as it links (native/bridges/signal's "linked" event).
     helper.event({'ev': 'linked', 'number': '+15550100199', 'aci': me});
     helper.event({'ev': 'group', 'id': crew, 'title': 'Weekend crew', 'members': [jo, sam, me]});
     await settle();
@@ -182,7 +182,7 @@ void main() {
   });
 }
 
-/// The helper, answering [op] with an error in [reason]'s words as sidecar/signal does, and the rest as [inner].
+/// The helper, answering [op] with an error in [reason]'s words as native/bridges/signal does, and the rest as [inner].
 class _Refusing extends FakeHelper {
   _Refusing(FakeHelper inner, this.op, this.reason) {
     linked = true;

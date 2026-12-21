@@ -14,7 +14,7 @@ import 'package:ghost_messaging/net/p2p/node_ffi.dart';
 /// own tests (`cargo test` in native/p2p) hold it to the rest: a link helper, a peer that speaks wrongly, what an idle
 /// node costs.
 ///
-/// Skipped where the library is not built: `sh tool/build-p2p.sh mac` builds it where these look
+/// Skipped where the library is not built: `sh tool/build/build-p2p.sh mac` builds it where these look
 /// (build/p2p/mac/libghost_p2p.dylib), and GHOST_P2P_LIB names one anywhere else.
 
 /// Waits for [ok], however long the machine takes (half a minute at most: other builds share it), not for a length
@@ -117,7 +117,7 @@ int _find(Uint8List bytes, Uint8List key) {
 }
 
 void main() {
-  final skip = IrohNode.available ? false : 'The direct network\'s core is not built here: sh tool/build-p2p.sh mac';
+  final skip = IrohNode.available ? false : 'The direct network\'s core is not built here: sh tool/build/build-p2p.sh mac';
   const patient = Timeout(Duration(minutes: 3));
 
   test('the factory makes a node of the core, and a node id is worked out with nothing started', () async {

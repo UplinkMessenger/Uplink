@@ -1,7 +1,7 @@
 # The helpers a Windows or Linux computer fetches (apps/uplink/lib/inbox/helper_store.dart; apps/uplink/lib/inbox/helper_pins.g.dart), tried on
 # Windows and on Linux themselves: each one this build pins for them is taken from the backend's address as a copy of
 # the app takes it, held to its size and SHA-256, found signed (Windows), and started as the app starts it. Run after
-# `node tool/release-helpers.mjs ... --publish` and before its pins are committed: the Mac that publishes them cannot
+# `node tool/release/release-helpers.mjs ... --publish` and before its pins are committed: the Mac that publishes them cannot
 # run them (there, test/helper_release_test.dart does the same for the Mac's).
 #
 # Matt, 2026-12-11: "go ahead and break out plugins and integrations as well and make them download into the app";

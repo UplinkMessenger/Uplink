@@ -50,7 +50,7 @@ env:
   COMMIT: ${{ github.sha }}
 
 jobs:
-  # tool/release.mjs, up to where it signs and publishes.
+  # tool/release/release.mjs, up to where it signs and publishes.
   android:
     name: Android
     runs-on: ubuntu-24.04
@@ -79,7 +79,7 @@ jobs:
           path: |
             messaging/build/tdlib/android
             messaging/build/tdlib/.commit-android
-          key: uplink-builds-tdlib-android-${{ hashFiles('messaging/sidecar/telegram/build-tdlib.sh') }}
+          key: uplink-builds-tdlib-android-${{ hashFiles('messaging/native/bridges/telegram/build-tdlib.sh') }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: signal
         if: github.event_name != 'schedule'
@@ -87,17 +87,17 @@ jobs:
           path: |
             messaging/android/app/src/main/jniLibs/arm64-v8a/libsignalsidecar.so
             messaging/android/app/src/main/jniLibs/arm64-v8a/libc++_shared.so
-          key: uplink-builds-signal-android-${{ hashFiles('messaging/sidecar/signal/**', 'messaging/tool/build-signalsidecar.sh') }}
+          key: uplink-builds-signal-android-${{ hashFiles('messaging/native/bridges/signal/**', 'messaging/tool/build/build-signalsidecar.sh') }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: p2p
         if: github.event_name != 'schedule'
         with:
           path: messaging/build/p2p/android
-          key: uplink-builds-p2p-android-${{ hashFiles('messaging/native/p2p/**', 'messaging/tool/build-p2p.sh') }}
+          key: uplink-builds-p2p-android-${{ hashFiles('messaging/native/p2p/**', 'messaging/tool/build/build-p2p.sh') }}
 
       - name: Telegram's library
         if: steps.tdlib.outputs.cache-hit != 'true'
-        run: sh tool/build-tdlib.sh android
+        run: sh tool/build/build-tdlib.sh android
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'schedule' && steps.tdlib.outputs.cache-hit != 'true'
         with:
@@ -107,7 +107,7 @@ jobs:
           key: ${{ steps.tdlib.outputs.cache-primary-key }}
       - name: The Signal helper
         if: steps.signal.outputs.cache-hit != 'true'
-        run: sh tool/build-signalsidecar.sh android --ship
+        run: sh tool/build/build-signalsidecar.sh android --ship
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'schedule' && steps.signal.outputs.cache-hit != 'true'
         with:
@@ -117,7 +117,7 @@ jobs:
           key: ${{ steps.signal.outputs.cache-primary-key }}
       - name: The direct network's core
         if: steps.p2p.outputs.cache-hit != 'true'
-        run: sh tool/build-p2p.sh android
+        run: sh tool/build/build-p2p.sh android
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'schedule' && steps.p2p.outputs.cache-hit != 'true'
         with:
@@ -126,10 +126,10 @@ jobs:
           key: ${{ steps.p2p.outputs.cache-primary-key }}
       - name: The other helpers
         run: |
-          sh tool/build-gmsidecar.sh android
-          sh tool/build-whatsappsidecar.sh android --ship
-          for name in messenger instagram discord twitter slack; do sh tool/build-accountsidecar.sh $name android --ship; done
-          sh tool/build-matrixsidecar.sh android --ship
+          sh tool/build/build-gmsidecar.sh android
+          sh tool/build/build-whatsappsidecar.sh android --ship
+          for name in messenger instagram discord twitter slack; do sh tool/build/build-accountsidecar.sh $name android --ship; done
+          sh tool/build/build-matrixsidecar.sh android --ship
       - name: Build the app
         id: built
         run: |
@@ -173,7 +173,7 @@ jobs:
             ${{ runner.temp }}/android.png
           retention-days: 14
 
-  # tool/release-mac.mjs, up to where it signs, notarises and publishes.
+  # tool/release/release-mac.mjs, up to where it signs, notarises and publishes.
   mac:
     name: Mac
     # macOS 27 and Xcode 27, which the Mac it is released from has.
@@ -197,10 +197,10 @@ jobs:
         if: github.event_name != 'schedule'
         with:
           path: messaging/build/p2p/mac
-          key: uplink-builds-p2p-mac-${{ hashFiles('messaging/native/p2p/**', 'messaging/tool/build-p2p.sh') }}
+          key: uplink-builds-p2p-mac-${{ hashFiles('messaging/native/p2p/**', 'messaging/tool/build/build-p2p.sh') }}
       - name: The direct network's core
         if: steps.p2p.outputs.cache-hit != 'true'
-        run: sh tool/build-p2p.sh mac
+        run: sh tool/build/build-p2p.sh mac
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'schedule' && steps.p2p.outputs.cache-hit != 'true'
         with:
@@ -233,7 +233,7 @@ jobs:
             ${{ runner.temp }}/mac.png
           retention-days: 14
 
-  # tool/build-ios-store.sh, without the archive a signing identity makes: the phone's own build, measured, and the
+  # tool/build/build-ios-store.sh, without the archive a signing identity makes: the phone's own build, measured, and the
   # Simulator's, opened. A phone runs nothing unsigned, so its build can't be opened anywhere but on one of Matt's.
   ios:
     name: iPhone and iPad
@@ -292,12 +292,12 @@ jobs:
           sudo apt-get update -q > /dev/null
           sudo apt-get install -yq pkg-config libgtk-3-dev libx11-dev libxi-dev > /dev/null
           flutter pub get
-          (cd relay && dart pub get)
+          (cd services/relay && dart pub get)
           npm install --silent --prefix "$RUNNER_TEMP/browser" playwright@1
           (cd "$RUNNER_TEMP/browser" && npx playwright install --with-deps chromium)
       - name: Build the web app
         id: web
-        run: node tool/build-web.mjs
+        run: node tool/build/build-web.mjs
       - name: Open the web app
         id: web-open
         env:
@@ -312,7 +312,7 @@ jobs:
         if: always() && steps.web.conclusion != 'skipped'
         run: |
           (cd apps/admin && flutter pub get)
-          node tool/build-web.mjs --admin --base /app/ --hub ws://127.0.0.1:8787/hub --out build/web-admin
+          node tool/build/build-web.mjs --admin --base /app/ --hub ws://127.0.0.1:8787/hub --out build/web-admin
       - name: Open Uplink Admin
         id: admin-open
         env:
@@ -392,7 +392,7 @@ jobs:
         if: always()
         with: { name: record-admin-windows, path: '${{ runner.temp }}/record-*.json', retention-days: 14 }
 
-  # Uplink's two smaller apps for the Mac: tool/release-admin-mac.mjs and tool/release-relay-apps.mjs, built as they are.
+  # Uplink's two smaller apps for the Mac: tool/release/release-admin-mac.mjs and tool/release/release-relay-apps.mjs, built as they are.
   admin-relay-mac:
     name: Uplink Admin and Uplink Relay, Mac
     runs-on: xcode-27

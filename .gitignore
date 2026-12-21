@@ -56,13 +56,13 @@ app.*.map.json
 # Local Go and Rust builds
 /native/link-check/target/
 /native/p2p/target/
-/sidecar/discord/discordsidecar
-/sidecar/instagram/instagramsidecar
-/sidecar/linkedin/linkedinsidecar
-/sidecar/messenger/messengersidecar
-/sidecar/slack/slacksidecar
-/sidecar/twitter/twittersidecar
-/sidecar/whatsapp/whatsapp-sidecar
+/native/bridges/discord/discordsidecar
+/native/bridges/instagram/instagramsidecar
+/native/bridges/linkedin/linkedinsidecar
+/native/bridges/messenger/messengersidecar
+/native/bridges/slack/slacksidecar
+/native/bridges/twitter/twittersidecar
+/native/bridges/whatsapp/whatsapp-sidecar
 
 # Local desktop OAuth pilot registration (public client IDs only).
 /desktop-oauth.local.json

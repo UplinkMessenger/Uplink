@@ -123,12 +123,12 @@ jobs:
 
           root_app_paths = (
               "apps/uplink/", "apps/extension/", "apps/website", ".gitmodules", "apps/admin/",
-              "docs/", "contracts/", "tool/", "relay/", "packages/", "native/", "sidecar/",
+              "docs/", "contracts/", "tool/", "services/relay/", "packages/", "native/",
               ".github/workflows/pr-ci.yml",
           )
 
           run_app = any_prefix(root_app_paths)
-          run_relay = any_prefix(("relay/", ".github/workflows/relay.yml"))
+          run_relay = any_prefix(("services/relay/", ".github/workflows/relay.yml"))
           run_p2p = run_app or any_prefix((
               "native/p2p/",
               "packages/uplink_crypto/test/vectors/",
@@ -136,7 +136,7 @@ jobs:
               ".github/workflows/p2p-core.yml",
           ))
 
-          shared_app_deps = ("apps/uplink/", "native/", "relay/", "packages/")
+          shared_app_deps = ("apps/uplink/", "native/", "services/relay/", "packages/")
 
           all_apps = [
               {
@@ -549,7 +549,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: relay
+        working-directory: services/relay
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

@@ -365,7 +365,7 @@ who never turns Tor on runs none of it, but for one initialiser as the library i
 initialiser (`__mod_init_func` on a Mac, `.init_array` on Android and Linux, `.CRT$XCU` on Windows): it links one
 static record into a static list, an atomic swap of a pointer, with no allocation, file, thread or socket, and runs
 nothing else of Arti. It is the library's only one (without onion services there would be none), and
-`tool/build-p2p.sh android` allows it and no other: see "Building".
+`tool/build/build-p2p.sh android` allows it and no other: see "Building".
 
 | Function | What it does |
 | --- | --- |
@@ -539,16 +539,16 @@ a key pair 11 µs (8.5) against 947; an encapsulation 9 µs (8.5) against 996; a
 
 ## Building
 
-    sh tool/build-p2p.sh mac        build/p2p/mac/libghost_p2p.dylib            both kinds of Mac in one file
-    sh tool/build-p2p.sh android    build/p2p/android/arm64-v8a/libghost_p2p.so
-    sh tool/build-p2p.sh ios        build/p2p/ios/GhostP2p.xcframework          a static library; not yet linked into the app
+    sh tool/build/build-p2p.sh mac        build/p2p/mac/libghost_p2p.dylib            both kinds of Mac in one file
+    sh tool/build/build-p2p.sh android    build/p2p/android/arm64-v8a/libghost_p2p.so
+    sh tool/build/build-p2p.sh ios        build/p2p/ios/GhostP2p.xcframework          a static library; not yet linked into the app
     cargo build --release           Windows (ghost_p2p.dll) and Linux (libghost_p2p.so), on their own runners
 
 `Cargo.lock` is committed and every direct dependency is pinned to the version the tests ran against. Rust is
-pinned too: 1.94.1, in `rust-toolchain.toml`, which rustup installs the first time; `tool/build-p2p.sh` stops on any
+pinned too: 1.94.1, in `rust-toolchain.toml`, which rustup installs the first time; `tool/build/build-p2p.sh` stops on any
 other and adds the targets it needs, and the Windows and Linux workflows install the same.
 
-Since Tor came in (2026-12-04) the library has one initialiser, tor-hsclient's (see "Tor"), and `tool/build-p2p.sh
+Since Tor came in (2026-12-04) the library has one initialiser, tor-hsclient's (see "Tor"), and `tool/build/build-p2p.sh
 android` allows exactly that one (Matt, 2026-12-04, "Allow that one entry"): no `DT_INIT` or `DT_PREINIT_ARRAY`, a
 `DT_INIT_ARRAY` of one entry (8 bytes), and that entry, as the linker's map (`target/aarch64-linux-android/release/
 libghost_p2p.map`, written by the build) names it, `tor_hsclient::keys::_::__CTOR` and nothing else; a second, or

@@ -23,7 +23,7 @@ abstract class MatrixLink {
 }
 
 /// Matrix, signed in to the person's account as a device of its own, as Element is: the helper `matrix-sidecar`
-/// (sidecar/matrix, on mautrix-go, MPL-2.0) runs as a child process and speaks sidecar/matrix/PROTOCOL.md.
+/// (native/bridges/matrix, on mautrix-go, MPL-2.0) runs as a child process and speaks native/bridges/matrix/PROTOCOL.md.
 ///
 /// Signing in is the browser (single sign-on: the helper gives the homeserver's address, the browser comes back to
 /// this device on 127.0.0.1 with a login token: [signInWithBrowser]) or a password where the server takes one
@@ -59,7 +59,7 @@ class Matrix extends InboxNetwork with HelperWatch {
   int _asked = 0;
   final Map<int, Completer<Object?>> _waiting = {};
 
-  /// The rooms as the helper last gave them (sidecar/matrix PROTOCOL.md's room), by id.
+  /// The rooms as the helper last gave them (native/bridges/matrix PROTOCOL.md's room), by id.
   final Map<String, Map<String, Object?>> _rooms = {};
 
   /// Each room's messages held here, oldest first, as the helper gave them, with 'state' and 'reactions' (reaction
@@ -1087,7 +1087,7 @@ class Matrix extends InboxNetwork with HelperWatch {
     final done = Completer<Object?>();
     _waiting[id] = done;
     link.say({'id': id, 'op': op, ...args});
-    // Longer than the helper gives each (sidecar/matrix's do: a minute, three for files and the key backup), so its
+    // Longer than the helper gives each (native/bridges/matrix's do: a minute, three for files and the key backup), so its
     // own reason arrives.
     final wait = switch (op) {
       'download' || 'send_media' || 'verify_recovery_key' => 190,

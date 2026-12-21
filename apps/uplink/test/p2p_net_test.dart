@@ -896,7 +896,7 @@ void main() {
     // These tests run on a computer whose builds carry it.
     expect(p2pCoreHere, isTrue);
     expect(File('lib/net/p2p/node_factory.dart').readAsStringSync(), contains('PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux'));
-    // The iPhone's project links no core (tool/build-p2p.sh ios makes one it does not use yet): no Direct offered there.
+    // The iPhone's project links no core (tool/build/build-p2p.sh ios makes one it does not use yet): no Direct offered there.
     for (final f in Directory('ios').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.pbxproj') || f.path.endsWith('Podfile'))) {
       expect(f.readAsStringSync(), isNot(anyOf(contains('GhostP2p'), contains('ghost_p2p'))), reason: f.path);
     }

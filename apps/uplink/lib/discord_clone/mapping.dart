@@ -1,4 +1,4 @@
-/// A Discord server as a circle: the helper's `clone_layout` (sidecar/discord/PROTOCOL.md, The Discord cloner) read into
+/// A Discord server as a circle: the helper's `clone_layout` (native/bridges/discord/PROTOCOL.md, The Discord cloner) read into
 /// [DiscordLayout], and [mapLayout] turning it into a circle's spaces, groupings, roles, everyone's permissions and
 /// each space's overrides, with a [CloneReport] of what had no place.
 ///
@@ -22,7 +22,7 @@ import '../l10n/words.dart';
 import '../voice/voice.dart' show SpaceKind;
 
 // --- Discord's permission bits (discord.com/developers/docs/topics/permissions; discordgo names the same values, and
-// sidecar/discord/clone_test.go TestPermissionBitsAreDiscords holds them) -----------------------------------------
+// native/bridges/discord/clone_test.go TestPermissionBitsAreDiscords holds them) -----------------------------------------
 
 /// Each permission by its bit's place (the bit is `1 << place`). A bit field is read as a [BigInt]: Discord's go past
 /// 32 bits, which a browser's numbers lose under `&`.

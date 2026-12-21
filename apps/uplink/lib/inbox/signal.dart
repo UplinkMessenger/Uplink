@@ -23,8 +23,8 @@ abstract class SignalLink {
 }
 
 /// Signal, linked to the person's account as another device, as Signal Desktop is: the helper `signal-sidecar`
-/// (sidecar/signal, on mautrix-signal's signalmeow and
-/// Signal's libsignal, GNU AGPL) runs as a child process and speaks sidecar/signal/PROTOCOL.md.
+/// (native/bridges/signal, on mautrix-signal's signalmeow and
+/// Signal's libsignal, GNU AGPL) runs as a child process and speaks native/bridges/signal/PROTOCOL.md.
 ///
 /// Signing in is Signal's own linking: the helper gives a `sgnl://linkdevice` address, drawn as a QR code that Signal
 /// on the person's phone scans (Settings › Linked devices › Link new device). Signal keeps no history for a new linked
@@ -351,7 +351,7 @@ class Signal extends InboxNetwork with HelperWatch {
     }
   }
 
-  /// Someone's name, as the helper found it (contact sync, or their Signal profile: sidecar/signal `who`). An empty
+  /// Someone's name, as the helper found it (contact sync, or their Signal profile: native/bridges/signal `who`). An empty
   /// name is no name: it never stands in for one (Matt, 2026-11-16: "signal messages are not being properly tied to a
   /// username or group name", when a chat showed its ACI).
   void _takeName(Map m) {
@@ -420,7 +420,7 @@ class Signal extends InboxNetwork with HelperWatch {
             InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value, avatar: _avatars[e.key]),
       ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-  /// A Signal group in full (sidecar/signal group_info), for its drawer.
+  /// A Signal group in full (native/bridges/signal group_info), for its drawer.
   @override
   Future<GroupDetails?> groupDetails(String chatId) async {
     if (_state != InboxState.ready || !_groups.contains(chatId)) return null;
@@ -430,7 +430,7 @@ class Signal extends InboxNetwork with HelperWatch {
     return signalGroupDetails(m, names: _names);
   }
 
-  /// Changes a Signal group on Signal (sidecar/signal group_update): everyone in it sees the change.
+  /// Changes a Signal group on Signal (native/bridges/signal group_update): everyone in it sees the change.
   @override
   Future<GroupDetails?> changeGroup(String chatId, GroupChange change) async {
     if (_state != InboxState.ready) throw StateError('Signal isn\'t connected');
@@ -511,7 +511,7 @@ class Signal extends InboxNetwork with HelperWatch {
         _save();
         notifyListeners();
       case 'group':
-        // A group first heard from: its name, as the groups op gives it (sidecar/signal announceGroup).
+        // A group first heard from: its name, as the groups op gives it (native/bridges/signal announceGroup).
         _takeGroup(m);
         notifyListeners();
       case 'connected':
@@ -525,7 +525,7 @@ class Signal extends InboxNetwork with HelperWatch {
       case 'receipt':
         final kind = m['kind'] == 'read' ? 'read' : 'delivered';
         final times = {for (final t in (m['ts'] as List? ?? const [])) '$t'};
-        // A receipt names who read, not the group: the message is found by its time in any chat (sidecar/signal).
+        // A receipt names who read, not the group: the message is found by its time in any chat (native/bridges/signal).
         for (final list in _messages.values) {
           for (final x in list) {
             if (x['mine'] == true && times.contains('${x['ts']}') && x['state'] != 'read') x['state'] = kind;
@@ -600,7 +600,7 @@ class Signal extends InboxNetwork with HelperWatch {
     notifyChat(chat);
   }
 
-  /// A reaction someone put on a message, or took off (sidecar/signal's reaction event): one reaction a person, as
+  /// A reaction someone put on a message, or took off (native/bridges/signal's reaction event): one reaction a person, as
   /// Signal has it, kept on the message as who gave which.
   void _reaction(Map<String, Object?> m) {
     final list = _messages['${m['chat']}'];
@@ -786,7 +786,7 @@ class Signal extends InboxNetwork with HelperWatch {
   /// Profiles asked for, each kept five minutes, so a card opened again asks the helper nothing.
   final Map<String, (DateTime, InboxProfile?)> _profiles = {};
 
-  /// Someone's Signal profile, by their ACI (sidecar/signal `who` with profile: their name, number, picture and the
+  /// Someone's Signal profile, by their ACI (native/bridges/signal `who` with profile: their name, number, picture and the
   /// "About" line they wrote). Signal has no way to look anyone up by a username from here, and keeps no presence.
   @override
   Future<InboxProfile?> profileOf({String user = '', String username = ''}) async {
@@ -1032,7 +1032,7 @@ class Signal extends InboxNetwork with HelperWatch {
   @override
   bool get canBlock => true;
 
-  /// Blocked on Signal itself through the helper (sidecar/signal: the same word Signal Desktop sends the phone), then
+  /// Blocked on Signal itself through the helper (native/bridges/signal: the same word Signal Desktop sends the phone), then
   /// in Uplink's list. A one-to-one chat's id is the person's ACI.
   @override
   Future<void> block(String chatId, {required String name, bool on = true}) async {
@@ -1103,7 +1103,7 @@ class Signal extends InboxNetwork with HelperWatch {
     final done = Completer<Object?>();
     _waiting[id] = done;
     link.say({'id': id, 'op': op, ...args});
-    // Longer than the helper gives each (sidecar/signal's do: a minute, three for files), so its own reason arrives.
+    // Longer than the helper gives each (native/bridges/signal's do: a minute, three for files), so its own reason arrives.
     final wait = switch (op) { 'download' || 'send_media' || 'group_update' => 190, 'send' || 'react' || 'delete' || 'read' || 'groups' || 'group_info' => 75, _ => 30 };
     return done.future.timeout(Duration(seconds: wait), onTimeout: () {
       _waiting.remove(id);
@@ -1155,7 +1155,7 @@ class _ProcessLink implements SignalLink {
     });
     // What was being written to it as it ended fails here, and is answered for by its end.
     unawaited(p.stdin.done.then((_) {}, onError: (_) {}));
-    // The helper's log (sidecar/signal: also signal.log beside its store): what matters goes to the Developer log, so
+    // The helper's log (native/bridges/signal: also signal.log beside its store): what matters goes to the Developer log, so
     // a send that stalls says where. signalmeow logs
     // no message's words at this level, and the helper's own lines name an op, a chat and a time, never the text.
     p.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen(logLine);
@@ -1173,7 +1173,7 @@ class _ProcessLink implements SignalLink {
     final level = '${m['level'] ?? ''}';
     final message = '${m['message'] ?? ''}';
     const ours = {'asked', 'answered', 'send', 'sent', 'send to group', 'sent to group', 'group not described', 'send: not connected to Signal; trying anyway'};
-    // A send's own steps (trace: true, sidecar/signal send): kept whatever their level, with their time, so the
+    // A send's own steps (trace: true, native/bridges/signal send): kept whatever their level, with their time, so the
     // Developer log shows which step a slow send waited on.
     final traced = m['trace'] == true;
     if (!traced && level != 'warn' && level != 'error' && level != 'fatal' && !ours.contains(message)) return null;
@@ -1216,7 +1216,7 @@ extension on String {
   String ifEmpty(String other) => isEmpty ? other : this;
 }
 
-/// A Signal group as the helper's group_info gives it (sidecar/signal groupInfo), in the drawer's words. A member with
+/// A Signal group as the helper's group_info gives it (native/bridges/signal groupInfo), in the drawer's words. A member with
 /// no name in their profile is named as the app names them elsewhere ([names], by ACI), else by their number.
 GroupDetails signalGroupDetails(Map m, {Map<String, String> names = const {}}) {
   GroupPerson person(Object? raw) {
@@ -1276,7 +1276,7 @@ List<InboxReaction> signalReactions(Map? byWho, {String? me}) {
 }
 
 /// A Signal message's words as the app shows them, and its @mentions. Signal sends each mention as the character
-/// U+FFFC with a range saying whose it is ([mentions]: `{"start", "length", "aci"}` from sidecar/signal, UTF-16 units of
+/// U+FFFC with a range saying whose it is ([mentions]: `{"start", "length", "aci"}` from native/bridges/signal, UTF-16 units of
 /// [text]); each is put back as "@Name" ([nameOf], by ACI; "@Someone" where it knows none), and every later place moved
 /// by what that adds. A range that is not over U+FFFC (a newer Signal, or words already named) is kept as it stands,
 /// still a mention. Words from a helper that sends no mentions come back as they are.

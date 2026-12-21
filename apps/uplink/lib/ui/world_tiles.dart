@@ -311,7 +311,7 @@ vtr.Theme _theme(Color land, Color? sea, Color? border) {
   });
 }
 
-// tool/map-overview.py packages the original MVTs. Keep just three paths
+// tool/generators/map-overview.py packages the original MVTs. Keep just three paths
 // per tile after decoding so changing theme or zoom needs no further I/O.
 typedef _Tile = ({int x, int y, int extent, Path land, Path water, Path borders});
 Future<List<_Tile>>? _overview;

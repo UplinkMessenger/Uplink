@@ -1,4 +1,4 @@
-/// The Discord cloner's run: a server the person is in, read through the Discord helper (sidecar/discord, clone.go),
+/// The Discord cloner's run: a server the person is in, read through the Discord helper (native/bridges/discord, clone.go),
 /// made a circle they own (mapping.dart), and its messages in the range chosen kept as the circle's archive
 /// (archive.dart).
 ///

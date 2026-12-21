@@ -14,7 +14,7 @@ import 'package:uplink_crypto/ml_kem_native_io.dart' show corePlaces;
 import '../../platform_info.dart';
 import 'node.dart';
 
-/// The direct network's core (native/p2p: Rust on iroh, built by tool/build-p2p.sh), through its C interface: seven
+/// The direct network's core (native/p2p: Rust on iroh, built by tool/build/build-p2p.sh), through its C interface: seven
 /// functions, commands in as bytes and events out as messages to this isolate's port. native/p2p/README.md lays out
 /// every one of them; this file is the other end of that page and nothing here is laid out twice.
 ///

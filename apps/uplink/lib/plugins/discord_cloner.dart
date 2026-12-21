@@ -2,7 +2,7 @@
 /// roles and permissions, and its messages from a time they pick kept as the circle's archive.
 ///
 /// The work is lib/discord_clone/ (the run, the mapping, the archive), the screens lib/ui/discord_cloner_screen.dart
-/// and lib/ui/discord_archive_view.dart, and the Discord helper's two ops (sidecar/discord/clone.go). It needs the
+/// and lib/ui/discord_archive_view.dart, and the Discord helper's two ops (native/bridges/discord/clone.go). It needs the
 /// Discord plugin signed in, and says so where it isn't. Off until added: it reads a whole server through an account
 /// Discord doesn't allow other apps on.
 ///

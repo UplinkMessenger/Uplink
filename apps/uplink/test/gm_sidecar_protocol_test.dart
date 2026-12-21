@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/gm_web.dart';
 
-/// The computer's own Google Messages helper as a process (lib/desktop/gm_web.dart; sidecar/gmessages): found where
+/// The computer's own Google Messages helper as a process (lib/desktop/gm_web.dart; native/bridges/gmessages): found where
 /// it is named, started with its folder, asked one JSON line at a time and answered by the id each ask went under, and
 /// what it says of itself (a QR code, paired, another session taking over, the phone not answering) shown. When it
 /// stops, whatever waited on it fails rather than waiting forever. test/gm_web_test.dart has the conversations folded
@@ -15,7 +15,7 @@ void main() {
   late Directory dir;
   late File helper;
 
-  /// The helper's lines: each ask answered as sidecar/gmessages does, and "die" makes it stop as a crash would.
+  /// The helper's lines: each ask answered as native/bridges/gmessages does, and "die" makes it stop as a crash would.
   const script = r'''#!/bin/sh
 printf '%s' "$*" > "$HERE/args"
 __START__

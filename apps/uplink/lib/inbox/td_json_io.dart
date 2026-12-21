@@ -14,7 +14,7 @@ bool _clientClosed(Map<String, Object?> event) =>
     event['@type'] == 'updateAuthorizationState' &&
     (event['authorization_state'] as Map?)?['@type'] == 'authorizationStateClosed';
 
-/// TDLib's JSON client (libtdjson, built by tool/build-tdlib.sh), through its four C functions.
+/// TDLib's JSON client (libtdjson, built by tool/build/build-tdlib.sh), through its four C functions.
 ///
 /// `td_receive` blocks, and TDLib aborts the whole process if it is ever called from two threads at once, so it is
 /// called from ONE isolate for the life of the app ([_Receiver]), whatever clients come and go: each client takes

@@ -374,7 +374,7 @@ class _RenderHeaderMark extends RenderBox {
 }
 
 /// The app's logo: the white speech bubble with UP LINK cut out of it, on black, as the icon on the home screen has
-/// it (assets/art/ghost-mark.png, cut from the icon by tool/app_icon.py, and named for the ghost the mark was until
+/// it (assets/art/ghost-mark.png, cut from the icon by tool/generators/app_icon.py, and named for the ghost the mark was until
 /// 2026-11-27). Black in either theme, since the mark is white. The mark is wider than it is tall and fills four
 /// fifths of the tile, as it does of the icon.
 class GhostLogo extends StatelessWidget {

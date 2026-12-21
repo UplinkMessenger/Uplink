@@ -867,12 +867,12 @@ class Sms {
   static bool get callsHere => !browser || browserCalls;
 
   /// Calls in a browser (GMFB-30, GMFB-51): lib/web/app.dart sets this as the page starts, on in every build unless it
-  /// left them out (`tool/build-web.mjs --no-calls`, which says `--dart-define=GHOST_WEB_CALLS=false`). Off, a browser
+  /// left them out (`tool/build/build-web.mjs --no-calls`, which says `--dart-define=GHOST_WEB_CALLS=false`). Off, a browser
   /// offers no way into a call.
   static bool browserCalls = false;
 
   /// Files spaces in a browser (GMFB-30; docs/OPEN_NETWORK.md part 6): lib/web/app.dart sets this as the page starts,
-  /// on in every build unless it left them out (`tool/build-web.mjs --no-files`, which says
+  /// on in every build unless it left them out (`tool/build/build-web.mjs --no-files`, which says
   /// `--dart-define=GHOST_WEB_FILES=false`). Off, a browser offers no Files space.
   static bool browserFiles = false;
 

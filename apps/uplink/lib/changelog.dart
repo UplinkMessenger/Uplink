@@ -1,6 +1,6 @@
 /// What each release brought, as people read it.
 ///
-/// The newest first. Each release adds its entry here before it goes out: tool/release.mjs, release-mac.mjs and
+/// The newest first. Each release adds its entry here before it goes out: tool/release/release.mjs, release-mac.mjs and
 /// release-windows.mjs refuse a version with no entry (tool/lib/notes.mjs). Write for the people using the app: what
 /// they can now do or what now works, a line each, in plain words, no file names. The first time the app opens after
 /// updating, the entries it has not shown yet come up in What's new (lib/ui/whats_new.dart); Settings › About shows

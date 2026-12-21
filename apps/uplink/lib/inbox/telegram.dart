@@ -22,7 +22,7 @@ import 'td_json.dart';
 ///
 /// A Telegram app needs an app id and hash of its own, registered at my.telegram.org (Telegram's API terms: one per
 /// developer; never the sample ones). They are given to the build (`--dart-define=TELEGRAM_API_ID=…` and
-/// `TELEGRAM_API_HASH`, which tool/release.mjs and tool/release-mac.mjs read from ~/.config/ghostmessaging/telegram.env)
+/// `TELEGRAM_API_HASH`, which tool/release/release.mjs and tool/release/release-mac.mjs read from ~/.config/ghostmessaging/telegram.env)
 /// and are never in the repository. Without them, or without the library in the app, Telegram is [InboxState.unavailable].
 class Telegram extends InboxNetwork {
   // TDLib, where a computer fetches it rather than carrying it (lib/inbox/helper_store.dart).

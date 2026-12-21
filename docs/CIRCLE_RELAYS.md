@@ -79,7 +79,7 @@ Five steps, each one screen, back and next:
 
 ## 2. Limits in the relay
 
-What the hub needs that it doesn't have today (`relay/lib/hub.dart`, `ws_door.dart`, `files.dart`):
+What the hub needs that it doesn't have today (`services/relay/lib/hub.dart`, `ws_door.dart`, `files.dart`):
 
 - **Disk:** history (`keepHeld`, `roomKeepBytes`) and Files (`FilesConfig`) on disk under the relay's folder, their
   sizes split from the one figure the host chose (history 20%, Files 70%, held DMs 10%, rebalanced as each fills),
@@ -96,11 +96,11 @@ What the hub needs that it doesn't have today (`relay/lib/hub.dart`, `ws_door.da
 A circle relay is known only to its circles and to the official relays it links to.
 
 - **The offer.** The host's app posts a signed offer in each chosen circle's own room, sealed with the circle's key:
-  the relay's name (its key, `relay/lib/federation.dart`), its limits, and how to reach it (section 4).
+  the relay's name (its key, `services/relay/lib/federation.dart`), its limits, and how to reach it (section 4).
 - **The grant.** The owner or an admin who accepts signs a grant: the relay's name, the hash of the circle's room, the
   limits accepted, and an expiry (90 days, renewed by itself while both stay). It goes back in the circle's room and
   to the relay. A grant whose signer the circle's roster doesn't vouch for is refused, as a Files delete is
-  (`relay/lib/files_roster.dart`).
+  (`services/relay/lib/files_roster.dart`).
 - **The link.** The relay dials out to the official relays and asks to stay (federation's standing), showing its
   grants. An official relay keeps a link with a relay that holds at least one live grant and drops it when the last
   expires or is withdrawn. This replaces `GHOST_FED_STANDING`'s list for circle relays; the official relays need a
@@ -112,7 +112,7 @@ A circle relay is known only to its circles and to the official relays it links 
 
 Every connection to a circle relay goes through a hop kept by someone else, so neither end sees the other's address.
 
-- **Hops between members.** Each circle relay also carries hops (`relay/lib/hop.dart`), for its circles' members, to
+- **Hops between members.** Each circle relay also carries hops (`services/relay/lib/hop.dart`), for its circles' members, to
   other circle relays of the same circles. A member's app picks a hop at random among the circle's relays other than
   the one it is going to; where the circle has fewer than two, an official relay is the hop.
 - **No inbound address needed.** Most home computers can't be dialled. A circle relay keeps outbound links open to the
@@ -248,22 +248,22 @@ by the signer's hub key (`NetKeys`), base64.
 - **Grant** (stage 2): `{"t":"relay-grant","v":1,"relay":"<relay name>","room":"<roomHash>","owner":"<circle owner
   hub id>","disk":…,"up":…,"down":…,"until":…,"by":"<signer hub id>","roster":"<base64 signed roster, where the signer
   is an admin>","sig":…}`. Valid when `by` is `owner`, or an admin the roster's owner-signed chain names
-  (`Roster.trustedFor`, `relay/lib/files_roster.dart`), and `until` is ahead. 90 days, renewed by the signer's app
+  (`Roster.trustedFor`, `services/relay/lib/files_roster.dart`), and `until` is ahead. 90 days, renewed by the signer's app
   when under 30 are left while both stay.
 - **Withdraw** (stage 2): `{"t":"relay-withdraw","v":1,"relay":…,"room":…,"by":…,"at":…,"sig":…}`, by the host, the
   owner or an admin.
 - **Circle relay list** (stage 2, read by stages 4 and 5): `Circles.relaysOf(circle)`, the live grants of a circle with
-  each relay's name and how it is reached (`ghost-relay://` address, `relay/lib/federation.dart` name).
+  each relay's name and how it is reached (`ghost-relay://` address, `services/relay/lib/federation.dart` name).
 - **The link** (stage 3): the circle relay's federation hello to an official relay adds `"grants":[<grant>,…]`; the
   official relay answers `"stay":true` while one is valid, and `"standing":"circle"`. Over the link, besides what
   federation carries: `hop-open`/`hop-data`/`hop-close` frames for hops reaching a relay with no address (section 4).
-  As built (stage 3, `relay/lib/hop_link.dart`): `{"t":"hop-open","h":n}` (to the relay at the other end's own hub), with
+  As built (stage 3, `services/relay/lib/hop_link.dart`): `{"t":"hop-open","h":n}` (to the relay at the other end's own hub), with
   `"to":"<relay name>"` from a circle relay to an official one (carry it on to that circle relay, where the two share a
   circle); `[43][h, 4 bytes][bytes]` hop-data; `[44][h, 4][n, 4]` hop-ack (256 KB unanswered per hop at most);
   `{"t":"hop-close","h":n}`. A hop's number has its top bit set where its opener dialled the link. Also on the link:
   `{"t":"grants","grants":[…]}` from the circle relay when its grants change, and `{"t":"withdrawn","room":…}` to it
   when an app gave the official relay a withdraw (`{"dir":"relay-withdraw","w":<withdraw>}`). Apps reach a circle relay
-  at an official relay's `/hop?relay=<relay name>`. Managing (`relay/lib/manage_link.dart`): the device's app gives an
+  at an official relay's `/hop?relay=<relay name>`. Managing (`services/relay/lib/manage_link.dart`): the device's app gives an
   official relay `{"dir":"relay-manage","relay":<name>,"m":<request>}`, passed over the link as
   `{"t":"manage","q":n,"m":…}` and answered `{"t":"manage-back","q":n,"a":…,"rkey":<relay key hex>,"rsig":…}`, to the
   app as `{"dir":"relay-manage","relay":…,"a":…,"rkey":…,"rsig":…}` (`ok:false, err:"down"` after 15 s or where it isn't
@@ -280,7 +280,7 @@ by the signer's hub key (`NetKeys`), base64.
   adds `"public":true`; the official relay answers `"standing":"public"` once admitted (or `"public":"waiting"` with
   how long), and gives it work over the link with stage 4's chunk frames, `room` naming the space (or `"*"` for
   history and held messages), and stage 3's hop frames for second hops.
-  As built (stage 7, `relay/lib/public_relays.dart`): the answer carries `"public":"public"|"waiting"|"full"` (with
+  As built (stage 7, `services/relay/lib/public_relays.dart`): the answer carries `"public":"public"|"waiting"|"full"` (with
   `"wait":<ms>` while waiting, `"why":"range"|"all"|"no address"` when full), and `"standing":"public"` too once
   admitted where it isn't a circle relay's link (a circle relay keeps `"standing":"circle"`). Later word goes over the
   link as `{"t":"public","public":"public"|"none","why"?,"wait"?}`. Work is stage 4's frames with an `id`, answered
@@ -314,6 +314,6 @@ Each stage is used and tested before the next:
 5. **Falling back** when the official relays can't be reached, and DMs held on circle relays.
 6. **The relay with a window of its own.**
 
-Tests for each: the hub's limits under load (`relay/test`), the wizard and dashboard in screenshots in light and dark
+Tests for each: the hub's limits under load (`services/relay/test`), the wizard and dashboard in screenshots in light and dark
 and the mirrored languages, offers and grants through the in-memory harness (`test/support/relay_net.dart`), and a live
 check like `test/live_relays_test.dart` with circle relays added, including one run with the official relays cut off.

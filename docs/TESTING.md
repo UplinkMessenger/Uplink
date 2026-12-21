@@ -95,9 +95,9 @@ FFmpeg clip above. The commands below assume Go, Rust, Node and FFmpeg are avail
 set -eu
 : "${QWEN_GGUF:?Set QWEN_GGUF to the absolute path of a supported model}"
 mkdir -p build/adapters build/qa
-sh ../../tool/build-tdlib.sh mac
-sh ../../tool/build-gmsidecar.sh mac
-node ../../tool/release-helpers.mjs --only gm --platform linux-x64 --again
+sh ../../tool/build/build-tdlib.sh mac
+sh ../../tool/build/build-gmsidecar.sh mac
+node ../../tool/release/release-helpers.mjs --only gm --platform linux-x64 --again
 for service in teams googlechat; do
   dart compile exe "tool/adapters/$service.dart" -o "build/adapters/$service-sidecar"
 done

@@ -305,7 +305,7 @@ void main() {
     expect(Net.homeHub, Net.defaultHub);
   });
 
-  // app.gogho.st (tool/build-web.mjs --app): the hub is the one the build names, wherever the page is.
+  // app.gogho.st (tool/build/build-web.mjs --app): the hub is the one the build names, wherever the page is.
   test('a build that names its hub speaks to that one, wherever the page is', () {
     expect(hubFor(Uri.parse('https://app.gogho.st/'), built: 'wss://gogho.st/hub'), 'wss://gogho.st/hub');
     expect(hubFor(Uri.parse('https://app.gogho.st/app/'), built: 'wss://gogho.st/hub'), 'wss://gogho.st/hub');
@@ -527,7 +527,7 @@ void main() {
       expect(circleSpacePage(lounge), isA<HangoutScreen>());
     });
 
-    // GMFB-30, GMFB-51: a build with calls (every one but tool/build-web.mjs --no-calls) joins them through the page's own WebRTC.
+    // GMFB-30, GMFB-51: a build with calls (every one but tool/build/build-web.mjs --no-calls) joins them through the page's own WebRTC.
     test('with calls in its build, a browser offers them: the spaces\' calls, their keys, Voice and video, and says what a call leaves out', () async {
       asAPage();
       expect(webCalls, isTrue, reason: 'on unless the build leaves them out (--no-calls)');

@@ -1,7 +1,7 @@
-// What tool/release-helpers.mjs made is what a copy of the app would take, and it runs: each file in
+// What tool/release/release-helpers.mjs made is what a copy of the app would take, and it runs: each file in
 // build/release-helpers (pins.json, helpers/<name>/<sha256>/<file>) is served from this computer as satellite.im
 // would serve it, fetched by HelperStore against the pin the tool wrote for it, and, where it is this computer's own
-// kind, started as the app starts a helper and asked for its first line. Run after `node tool/release-helpers.mjs`
+// kind, started as the app starts a helper and asked for its first line. Run after `node tool/release/release-helpers.mjs`
 // and before `--publish --built`; with nothing built it has nothing to check and says so.
 //
 // After a publish, `UPLINK_HELPERS_LIVE=1 flutter test test/helper_release_test.dart` asks the site itself: every pin
@@ -52,7 +52,7 @@ void main() {
 
   test('each helper the tool built is fetched against its pin, kept, and runs on this kind of computer', () async {
     if (here.isEmpty) {
-      markTestSkipped('nothing in build/release-helpers: node tool/release-helpers.mjs first');
+      markTestSkipped('nothing in build/release-helpers: node tool/release/release-helpers.mjs first');
       return;
     }
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

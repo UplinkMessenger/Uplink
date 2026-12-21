@@ -48,7 +48,7 @@ dependencies:
     path: ../../native/media/media_kit_libs_android_video
   media_kit_libs_linux: ^1.2.1
   ghost_relay:
-    path: ../../relay
+    path: ../../services/relay
   llamadart: 0.26.2
   flutter_map: ^7.0.2
   vector_map_tiles: ^8.0.0

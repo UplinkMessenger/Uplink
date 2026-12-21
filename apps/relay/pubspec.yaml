@@ -15,7 +15,7 @@ dependencies:
   ghost_messaging:
     path: ../uplink
   ghost_relay:
-    path: ../../relay
+    path: ../../services/relay
   glacier:
     path: ../../packages/glacier
   # The half with no window (headless/): its choices file and one-copy lock are the window's too.

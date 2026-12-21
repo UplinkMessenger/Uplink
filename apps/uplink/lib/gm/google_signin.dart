@@ -2,7 +2,7 @@ import 'dart:convert';
 
 /// Pairing Google Messages by the person's Google account (Matt, 2026-11-15, of Device pairing on his Fold: "it seems
 /// they removed the ability to do it with the QR code"; mautrix-gmessages' docs agree, "it appears Google has killed
-/// it"). The helper (sidecar/gmessages, `pair_google`) needs the cookies of a browser signed in to that account at
+/// it"). The helper (native/bridges/gmessages, `pair_google`) needs the cookies of a browser signed in to that account at
 /// messages.google.com/web/config; the person signs in there in a private window (so the browser does not go on
 /// changing them) and copies that request from the browser's developer tools ("Copy as cURL").
 

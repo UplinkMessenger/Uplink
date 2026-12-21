@@ -242,7 +242,7 @@ const _durations = <ScreenEffect, int>{
 /// How long [effect] runs.
 Duration effectDuration(ScreenEffect effect) => Duration(milliseconds: _durations[effect]!);
 
-/// An effect's own pictures: the ghost characters and the small props cut from its sheet by tool/effect_sprites.py into
+/// An effect's own pictures: the ghost characters and the small props cut from its sheet by tool/generators/effect_sprites.py into
 /// `assets/effects/<effect>-h1.webp…` and `<effect>-p1.webp…`. Where an effect has them, the app moves them in place
 /// of the emoji and plain shapes it drew; the light and the message's own words (fireworks, lasers, the spotlight,
 /// echo) are still drawn, under them.
@@ -280,7 +280,7 @@ class EffectSprites {
   static Future<EffectSprites?> _load(ScreenEffect effect) async {
     try {
       final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-      // -h1… the characters, -p1… the props, and -a1… a character's six drawings in a row (tool/effect_anims.py),
+      // -h1… the characters, -p1… the props, and -a1… a character's six drawings in a row (tool/generators/effect_anims.py),
       // played where there is one in place of its still.
       final mine = RegExp('^assets/effects/${effect.name}-([hpa])(\\d+)\\.webp\$');
       final found = [for (final a in manifest.listAssets()) (a, mine.firstMatch(a))].where((f) => f.$2 != null).toList()

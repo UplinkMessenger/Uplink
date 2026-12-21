@@ -537,7 +537,7 @@ void main() {
     expect(telegramPlain({'message': 'SOMETHING_NEW'}), 'SOMETHING_NEW');
   });
 
-  // The real library (tool/build-tdlib.sh mac), where it has been built: TDLib starts in this process and asks for
+  // The real library (tool/build/build-tdlib.sh mac), where it has been built: TDLib starts in this process and asks for
   // its parameters, which is the first thing a new client always says.
   final lib = File('build/tdlib/mac/libtdjson.dylib');
   test('TDLib itself answers through td_json.dart', () async {
@@ -548,7 +548,7 @@ void main() {
     final state = await first.timeout(const Duration(seconds: 20));
     expect((state['authorization_state'] as Map)['@type'], 'authorizationStateWaitTdlibParameters');
     td.close();
-  }, skip: Platform.isMacOS && lib.existsSync() ? false : 'TDLib is not built on this computer (sh tool/build-tdlib.sh mac)');
+  }, skip: Platform.isMacOS && lib.existsSync() ? false : 'TDLib is not built on this computer (sh tool/build/build-tdlib.sh mac)');
 
   // Two clients at once (a sign-out and a new sign-in overlap): TDLib aborts the process if td_receive is ever called
   // from two threads, so both must be served by the one receiving isolate, each getting only its own.
@@ -563,7 +563,7 @@ void main() {
     expect(await Future.wait([stateOf(a, 'a'), stateOf(b, 'b')]), ['authorizationStateWaitTdlibParameters', 'authorizationStateWaitTdlibParameters']);
     a.close();
     b.close();
-  }, skip: Platform.isMacOS && lib.existsSync() ? false : 'TDLib is not built on this computer (sh tool/build-tdlib.sh mac)');
+  }, skip: Platform.isMacOS && lib.existsSync() ? false : 'TDLib is not built on this computer (sh tool/build/build-tdlib.sh mac)');
 
   test('explicit public search returns people outside Telegram contacts and excludes bots, self and groups', () async {
     final td = FakeTd();

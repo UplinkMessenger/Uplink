@@ -13,7 +13,7 @@ device signed in by QR), `lib/friends/handover.dart` and `lib/desktop/link/` (th
 `lib/friends/buddies.dart` (friends by id and key), `lib/circles/circles.dart` and `lib/circles/circle_keys.dart`
 (`carryOver`, `sameAs`, epochs and inboxes), `lib/net/forward_secrecy.dart` (prekeys), `lib/files/drive.dart` and
 `lib/me/me.dart` (`mineKey`), `lib/account/strangers.dart` and `lib/friends/friend_devices.dart` (A1, A2),
-`relay/lib/hub.dart` (the hello), `relay/lib/accounts.dart` (accounts), `relay/lib/handles.dart` (usernames),
+`services/relay/lib/hub.dart` (the hello), `services/relay/lib/accounts.dart` (accounts), `services/relay/lib/handles.dart` (usernames),
 `lib/net/home_record.dart` and the relay's federation (where an account lives).
 
 ## Why only a new identity heals
@@ -150,7 +150,7 @@ the old id (4), friends stop sealing to it (5), circles stop handing it keys (6)
 
 ## 4. The relay: retiring the old id, moving the username and the account
 
-All of this is new relay code (`relay/lib/hub.dart`, `accounts.dart`, `handles.dart`, federation), and **every
+All of this is new relay code (`services/relay/lib/hub.dart`, `accounts.dart`, `handles.dart`, federation), and **every
 official relay** (the box and every relay listed in `~/.config/uplink`, more than eight since 2026-12-06) must run it before step 3 of the rollout,
 since a thief could otherwise sign in through one that doesn't.
 
@@ -404,7 +404,7 @@ The read side costs nothing until someone moves, so it can ship early and wait.
 - `drive_move_test.dart`: files and folders copied, resumable, old drive emptied.
 - Own devices: a device seeing its identity moved keeps its history, stops, and signs in again by QR.
 
-**Relay** (`relay/test/`): `moves_test.dart`, the old id refused and its connections closed; packets to it not kept
+**Relay** (`services/relay/test/`): `moves_test.dart`, the old id refused and its connections closed; packets to it not kept
 and the sender told; username, claimed day, `_was`, handles, phone, souls, items moved; contested freezes the username;
 the window takes a listed device's "This wasn't me" and refuses an unlisted one; `acct-move` tombstones and deletes
 both blobs; sign-in to the old account says it moved; a move learnt by federation retires the id on a second relay.
@@ -468,9 +468,9 @@ Tests: `test/move_statement_test.dart`, `test/friends_move_test.dart`, `test/own
 
 Relay 490d1dc (stage 2 on top of a04e230), prepared at Matt's "go ahead and prep stage 2 as well, we'll deploy it
 after we fix the missing messages issue" and deployed the same day to uplink-main and every listed relay (Matt: "ship
-the relay part"). relay/lib/move.dart checks statements
-against the same vectors (relay/test/vectors/move_v1.json, a copy of test/vectors/move_v1.json: copy it again when the
-app's changes); relay/lib/moves.dart keeps them (`moves.json`).
+the relay part"). services/relay/lib/move.dart checks statements
+against the same vectors (services/relay/test/vectors/move_v1.json, a copy of test/vectors/move_v1.json: copy it again when the
+app's changes); services/relay/lib/moves.dart keeps them (`moves.json`).
 
 What the relay says, and the app reads:
 

@@ -8,7 +8,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('two native TDLib clients close and final events are drained without a sign-in', () async {
     if (!Platform.isMacOS || !File('build/tdlib/mac/libtdjson.dylib').existsSync()) {
-      markTestSkipped('TDLib is not built on this computer (sh tool/build-tdlib.sh mac)');
+      markTestSkipped('TDLib is not built on this computer (sh tool/build/build-tdlib.sh mac)');
       return;
     }
     final clients = [for (var i = 0; i < 2; i++) (await TdJson.start())!];

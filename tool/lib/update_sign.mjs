@@ -3,8 +3,8 @@
  * Stage 1 security baseline, 2026-12-01: "the client trusts a co-hosted artifact and hash").
  *
  * The private half is this Mac's alone, at ~/.config/uplink/update-signing-key.pem (made by `node tool/update-key.mjs`,
- * readable by this account only), and never goes to a runner or the box: tool/release-windows.mjs and
- * tool/release-linux.mjs sign windows.json and linux.json here, after the build is downloaded and before anything is
+ * readable by this account only), and never goes to a runner or the box: tool/release/release-windows.mjs and
+ * tool/release/release-linux.mjs sign windows.json and linux.json here, after the build is downloaded and before anything is
  * uploaded. The public half is listed in lib/desktop/update_keys.dart, which is what the app believes.
  *
  * A signature is P-256 ECDSA over SHA-256, r then s (64 bytes, hex), as the app's NetCrypto.verify reads it; a public

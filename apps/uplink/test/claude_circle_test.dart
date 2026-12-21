@@ -935,7 +935,7 @@ void main() {
       final job = ran.firstWhere((r) => r.exe == '/opt/homebrew/bin/claude');
       expect(job.dir, '/code/uplink/.claude/worktrees/claude-release-0.12.95');
       String flag(String f) => job.args[job.args.indexOf(f) + 1];
-      expect(flag('--allowedTools'), allOf(contains('Bash(node tool/release.mjs:*)'), contains('Bash(node tool/release-mac.mjs:*)'), contains('Bash(gh workflow run:*)')));
+      expect(flag('--allowedTools'), allOf(contains('Bash(node tool/release/release.mjs:*)'), contains('Bash(node tool/release/release-mac.mjs:*)'), contains('Bash(gh workflow run:*)')));
       expect(flag('--disallowedTools'), allOf(contains('Bash(git push:*)'), contains('Bash(node tool/deploy-:*)')));
       expect(flag('--max-budget-usd'), '50.00', reason: 'a release costs more than a fix');
       expect(flag('--append-system-prompt'), allOf(contains('Never push to the checkout\'s origin'), isNot(contains('Never run anything in tool/ that releases'))));

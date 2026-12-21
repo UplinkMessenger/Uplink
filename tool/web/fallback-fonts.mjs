@@ -10,7 +10,7 @@
  *   node tool/web/fallback-fonts.mjs --fetch    fetches the missing ones from fonts.gstatic.com, ONCE, into
  *                                               build/fallback-fonts, and writes their SHA-256s beside them
  *
- * tool/build-web.mjs copies them into the build (fallback-fonts/) where every one the engine names is here, and says
+ * tool/build/build-web.mjs copies them into the build (fallback-fonts/) where every one the engine names is here, and says
  * where they aren't. The list is the engine's own (bin/cache/flutter_web_sdk/.../font_fallback_data.dart in the
  * Flutter SDK), so a newer Flutter names other files, and they are fetched again.
  *
@@ -108,6 +108,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const size = have.reduce((n, p) => n + statSync(join(dir, p)).size, 0);
   console.log(`The engine names ${paths.length} fallback fonts; ${have.length} are in ${dir} (${(size / 1048576).toFixed(1)} MB), ${missing.length} are not.${missing.length ? ' node tool/web/fallback-fonts.mjs --fetch fetches them.' : ''}`);
   // Their licence goes beside them wherever they are served: the SIL Open Font License 1.1's own text, as any Noto
-  // release carries it (OFL.txt). Put there by hand, once: tool/build-web.mjs serves none of them without it.
-  if (!existsSync(join(dir, 'OFL.txt'))) console.log(`Their licence is not in ${join(dir, 'OFL.txt')}: put the SIL Open Font License 1.1's text there (any Noto release has it as OFL.txt), and tool/build-web.mjs serves them with it.`);
+  // release carries it (OFL.txt). Put there by hand, once: tool/build/build-web.mjs serves none of them without it.
+  if (!existsSync(join(dir, 'OFL.txt'))) console.log(`Their licence is not in ${join(dir, 'OFL.txt')}: put the SIL Open Font License 1.1's text there (any Noto release has it as OFL.txt), and tool/build/build-web.mjs serves them with it.`);
 }

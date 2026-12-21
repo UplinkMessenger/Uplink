@@ -11,7 +11,7 @@ import 'package:flutter/foundation.dart';
 /// Google Messages on this computer, the way messages.google.com reaches it.
 ///
 /// Paired once by a QR code scanned in Google Messages on the phone, the computer has the person's Google Messages
-/// conversations whole: RCS and texts, history, pictures and reactions. It is done by the sidecar (sidecar/gmessages,
+/// conversations whole: RCS and texts, history, pictures and reactions. It is done by the sidecar (native/bridges/gmessages,
 /// a separate program under the AGPL, built on mautrix-gmessages' libgm), which this starts and talks to over its
 /// standard input and output, one JSON object a line. Nothing of it is linked into Uplink.
 ///

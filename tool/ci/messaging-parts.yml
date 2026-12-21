@@ -59,10 +59,10 @@ jobs:
         # of Dart, the one the repository's own workflow names.
         include:
           - { repo: glacier-flutter, at: packages/glacier, flutter: 3.47.6 }
-          - { repo: relay, at: relay, dart: 3.11.6 }
+          - { repo: relay, at: services/relay, dart: 3.11.6 }
           - { repo: p2p, at: native/p2p, beside: packages/uplink_crypto }
           - { repo: voicefx, at: native/voicefx, os: macos-26 }
-          - { repo: bridges, at: sidecar }
+          - { repo: bridges, at: native/bridges }
           - { repo: keys-extension, at: apps/extension }
           - { repo: icons, at: packages/uplink_icons, flutter: 3.47.6 }
           - { repo: notes, at: packages/uplink_notes, flutter: 3.47.6, os: macos-26, beside: packages/glacier packages/uplink_icons }
@@ -72,7 +72,7 @@ jobs:
           - { repo: plugin-kit, at: packages/uplink_plugin_kit, dart: stable }
           - { repo: voice, at: packages/uplink_voice, flutter: 3.47.6, os: macos-26, brew: ffmpeg }
           - { repo: plugins, at: docs/plugins, dart: stable, beside: packages/uplink_plugin_kit }
-          - { repo: sdk, dart: stable, sdk: true, beside: relay }
+          - { repo: sdk, dart: stable, sdk: true, beside: services/relay }
     runs-on: ${{ matrix.os || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:

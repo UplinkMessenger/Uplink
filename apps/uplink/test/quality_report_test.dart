@@ -50,7 +50,7 @@ void main() {
     for (final f in ['third_party/x/lib/a.dart', 'native/p2p/vendor/x/src/lib.rs', 'native/voicefx/rnnoise/rnn.c', 'apps/website/public/hero3d.js', 'lib/a.g.dart', 'macos/Flutter/GeneratedPluginRegistrant.swift']) {
       expect(isOurs(f), isFalse, reason: f);
     }
-    for (final f in ['test/a_test.dart', 'relay/test/a.dart', 'sidecar/slack/main_test.go', 'apps/extension/test/a.test.ts', 'native/p2p/src/vpn/tests.rs', 'apps/website/docs/sdk/go/main.go', 'windows/runner/win32_window.cpp']) {
+    for (final f in ['test/a_test.dart', 'relay/test/a.dart', 'native/bridges/slack/main_test.go', 'apps/extension/test/a.test.ts', 'native/p2p/src/vpn/tests.rs', 'apps/website/docs/sdk/go/main.go', 'windows/runner/win32_window.cpp']) {
       expect(isOurs(f), isTrue, reason: f);
       expect(isMeasured(f), isFalse, reason: f);
     }
@@ -119,14 +119,14 @@ void main() {
     });
 
     test('go vet: the objects among its other lines, and a package it could not read is an error', () {
-      const text = '# example/a\n{\n\t"example/a": {\n\t\t"printf": [\n\t\t\t{"posn": "/w/sidecar/a/m.go:3:2", "message": "wrong {verb"}\n\t\t]\n\t}\n}\n# example/b\n{}\n';
-      final found = readGoVet(text, 'sidecar/a', _repos, '/w');
-      expect('${found.single.file}:${found.single.line} ${found.single.rule} ${found.single.says}', 'sidecar/a/m.go:3 printf wrong {verb');
-      expect(() => readGoVet('{"example/a": {"buildtag": {"error": "no"}}}', 'sidecar/a', _repos, '/w'), throwsFormatException);
+      const text = '# example/a\n{\n\t"example/a": {\n\t\t"printf": [\n\t\t\t{"posn": "/w/native/bridges/a/m.go:3:2", "message": "wrong {verb"}\n\t\t]\n\t}\n}\n# example/b\n{}\n';
+      final found = readGoVet(text, 'native/bridges/a', _repos, '/w');
+      expect('${found.single.file}:${found.single.line} ${found.single.rule} ${found.single.says}', 'native/bridges/a/m.go:3 printf wrong {verb');
+      expect(() => readGoVet('{"example/a": {"buildtag": {"error": "no"}}}', 'native/bridges/a', _repos, '/w'), throwsFormatException);
     });
 
     test('staticcheck, oxlint and shellcheck', () {
-      expect(readStaticcheck('{"code":"U1000","location":{"file":"/w/sidecar/a/m.go","line":9},"message":"func x is unused"}\n', _repos, '/w').single.rule, 'U1000');
+      expect(readStaticcheck('{"code":"U1000","location":{"file":"/w/native/bridges/a/m.go","line":9},"message":"func x is unused"}\n', _repos, '/w').single.rule, 'U1000');
       expect(readStaticcheck('', _repos, '/w'), isEmpty);
       final ox = readOxlint('{"diagnostics":[{"message":"unused","code":"eslint(no-unused-vars)","severity":"warning","filename":"tool/a.mjs","labels":[{"span":{"line":4}}]},{"message":"broken","severity":"error","filename":"tool/b.mjs","labels":[]}]}', _repos, '/w');
       expect([for (final f in ox) '${f.file}:${f.line} ${f.rule}'], ['tool/a.mjs:4 eslint(no-unused-vars)', 'tool/b.mjs:0 syntax']);
@@ -172,9 +172,9 @@ void main() {
     test('functions, from dart_code_linter and lizard', () {
       final dart = readDartFunctions('[{"path":"lib/a.dart","functions":{"A.b":{"line":10,"end":30,"ways":5}}},{"path":"test/a_test.dart","functions":{"main":{"line":1,"end":900,"ways":1}}}]', _repos).single;
       expect((dart.name, dart.line, dart.lines, dart.ways), ('A.b', 10, 21, 5));
-      const csv = '20,7,99,2,25,"f( a , b )@10-34@./sidecar/a/m.go","./sidecar/a/m.go","f","f( a , ""b"" )",10,34\n';
+      const csv = '20,7,99,2,25,"f( a , b )@10-34@./native/bridges/a/m.go","./native/bridges/a/m.go","f","f( a , ""b"" )",10,34\n';
       final go = readLizard(csv, _repos, '/w').single;
-      expect((go.file, go.name, go.line, go.lines, go.ways), ('sidecar/a/m.go', 'f', 10, 25, 7));
+      expect((go.file, go.name, go.line, go.lines, go.ways), ('native/bridges/a/m.go', 'f', 10, 25, 7));
       expect(csvRow('a,"b, ""c""",'), ['a', 'b, "c"', '']);
     });
 
@@ -203,9 +203,9 @@ void main() {
             },
           ],
         });
-    const known = {'sidecar/slack/guard.go', 'sidecar/signal/guard.go', 'sidecar/slack/main.go', 'sidecar/signal/main.go'};
-    expect(readCopies(copy('/w/sidecar/slack/guard.go', '/w/sidecar/signal/guard.go'), '/w', known), isEmpty);
-    expect(readCopies(copy('/w/sidecar/slack/main.go', '/w/sidecar/signal/main.go'), '/w', known), hasLength(1));
+    const known = {'native/bridges/slack/guard.go', 'native/bridges/signal/guard.go', 'native/bridges/slack/main.go', 'native/bridges/signal/main.go'};
+    expect(readCopies(copy('/w/native/bridges/slack/guard.go', '/w/native/bridges/signal/guard.go'), '/w', known), isEmpty);
+    expect(readCopies(copy('/w/native/bridges/slack/main.go', '/w/native/bridges/signal/main.go'), '/w', known), hasLength(1));
     // Given files one by one, jscpd names them without their folders: not read, rather than counted to the wrong part.
     expect(() => readCopies(copy('main.go', 'main.go'), '/w', known), throwsFormatException);
   });

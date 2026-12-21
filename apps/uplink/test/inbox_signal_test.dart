@@ -8,7 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 
-/// A stand-in for the Signal helper (sidecar/signal/PROTOCOL.md): answers what it is asked, and says what Signal would.
+/// A stand-in for the Signal helper (native/bridges/signal/PROTOCOL.md): answers what it is asked, and says what Signal would.
 class FakeHelper implements SignalLink {
   final asked = <Map<String, Object?>>[];
   final _out = StreamController<Map<String, Object?>>.broadcast();

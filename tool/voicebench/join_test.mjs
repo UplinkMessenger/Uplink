@@ -20,7 +20,7 @@ const site = join(here, '../../apps/website/public');
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 
 const port = 18000 + Math.floor(Math.random() * 900);
-const relay = spawn('dart', ['run', 'bin/relay.dart', '--port', String(port), '--data', mkdtempSync(join(tmpdir(), 'jointest-'))], { cwd: join(here, '../../relay'), stdio: ['ignore', 'pipe', 'inherit'] });
+const relay = spawn('dart', ['run', 'bin/relay.dart', '--port', String(port), '--data', mkdtempSync(join(tmpdir(), 'jointest-'))], { cwd: join(here, '../../services/relay'), stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((done) => relay.stdout.on('data', (d) => { if (String(d).includes('listening')) done(); }));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png' };
 const server = createServer((req, res) => {

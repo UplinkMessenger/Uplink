@@ -50,10 +50,10 @@ Compiled tools can check for [WorkspaceActions](../lib/plugins/workspace_access.
 
 The app retains the connection controls, provider-specific UI and host bridges. All eleven connections have separate runtimes. Opening the catalog or receiving a synced preference alone should download nothing. A device with an existing local session can resume it. Disconnect stops the runtime and removes its managed desktop download. Android manages installed packages separately.
 
-- **Desktop.** Release clients use the platform pins in [helper_pins.g.dart](../lib/inbox/helper_pins.g.dart). The store verifies size and SHA-256, handles cancellation and retry and reuses a verified local copy offline. The [publisher](../tool/release-helpers.mjs) builds or imports the artifacts separately. Unsupported platform and provider combinations remain unavailable.
+- **Desktop.** Release clients use the platform pins in [helper_pins.g.dart](../lib/inbox/helper_pins.g.dart). The store verifies size and SHA-256, handles cancellation and retry and reuses a verified local copy offline. The [publisher](../tool/release/release-helpers.mjs) builds or imports the artifacts separately. Unsupported platform and provider combinations remain unavailable.
 - **Windows.** The workflow signs the helpers alongside the app, then removes them from the installer and uploads the helper artifact with a source and digest record. If a pin is stale, the workflow can still produce this artifact. Use the publisher's `--take windows-x64=<folder>` path to verify the signed files. Publish the helpers and rebuild the app with the resulting pins before releasing the installer.
 - **Teams and Google Chat.** The app launches each desktop client as a separate process. Release builds need published pins and the corresponding installed-app configuration through `GHOST_TEAMS_CLIENT_ID`, `GHOST_GCHAT_CLIENT_ID` and `GHOST_GCHAT_CLIENT_SECRET`. Local compilation and fixture tests do not publish these clients or exercise live OAuth.
-- **Android ARM64.** The [release builder](../tool/release.mjs) builds Telegram, Signal, WhatsApp, Matrix, Messenger, Instagram, Discord, X and Slack with every release, publishes them beside the desktop helpers and names each one's SHA-256 and size to the app. The app downloads one when its network is connected, verifies it and keeps it in its own storage. Android refuses to run a program from there directly, so the app starts it through the system linker. Builds are reproducible, so an update fetches a helper again only when it changed. Teams and Google Chat have desktop clients only. Web and restricted store builds retain their exclusions.
+- **Android ARM64.** The [release builder](../tool/release/release.mjs) builds Telegram, Signal, WhatsApp, Matrix, Messenger, Instagram, Discord, X and Slack with every release, publishes them beside the desktop helpers and names each one's SHA-256 and size to the app. The app downloads one when its network is connected, verifies it and keeps it in its own storage. Android refuses to run a program from there directly, so the app starts it through the system linker. Builds are reproducible, so an update fetches a helper again only when it changed. Teams and Google Chat have desktop clients only. Web and restricted store builds retain their exclusions.
 
 ## Reproduce the local checks
 
@@ -68,8 +68,8 @@ flutter test test/plugin_release_test.dart test/human_check_test.dart test/plugi
 flutter test test/workspace_capabilities_test.dart test/slack_workspaces_test.dart test/discord_servers_test.dart
 flutter test test/inbox_teams_test.dart test/inbox_google_chat_test.dart test/helper_publish_test.dart
 (cd packages/uplink_plugin_kit && dart test)
-(cd relay && dart test test/market*_test.dart)
-cmp packages/uplink_plugin_kit/lib/forms.dart relay/lib/market_form.dart
+(cd services/relay && dart test test/market*_test.dart)
+cmp packages/uplink_plugin_kit/lib/forms.dart services/relay/lib/market_form.dart
 node tool/build-docs.mjs --check
 ```
 

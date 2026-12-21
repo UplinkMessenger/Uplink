@@ -12,7 +12,7 @@
 //                                        version of the book focused on the technical side of things ... shorter ...
 //                                        heavier on the tech"): apps/website/docs/book-tech/chapters into
 //                                        apps/website/public/docs/under_the_hood/, in the same reader, its own progress kept apart
-// Source: apps/website/docs/book/ (and apps/website/docs/book-tech/). Then deploy the site as usual (tool/deploy-site.mjs).
+// Source: apps/website/docs/book/ (and apps/website/docs/book-tech/). Then deploy the site as usual (tool/release/deploy-site.mjs).
 //
 // Markdown read: '# ' title (one per file), '## ', '### ', paragraphs, '- ' and '1. ' lists, '> ' asides ('> **Tip.** …'),
 // '| tables |', **bold**, *italic*, `code`, '---'. A figure is raw HTML from a line '<figure>' to a line '</figure>',

@@ -5,7 +5,7 @@ suffixed and all users can be on different relays and still part of the same ove
 
 ## Where it stands
 
-Each relay keeps its own usernames (relay/lib/handles.dart: `_names`, hash of the name → install id, key and the day
+Each relay keeps its own usernames (services/relay/lib/handles.dart: `_names`, hash of the name → install id, key and the day
 it was claimed). So today:
 
 - `claim` on New Jersey takes `matt` on New Jersey only. Someone else can hold `matt` on the box, Frankfurt and the

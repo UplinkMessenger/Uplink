@@ -10,7 +10,7 @@
  * - apps/website/public/sdk/uplink-chat.js is the same file under the name that moves on.
  * - apps/website/public/sdk/integrity.json supplies the filename and hash to every generated widget example.
  *
- * A page elsewhere that names the hash needs the header tool/deploy-sdk-route.mjs has the box send.
+ * A page elsewhere that names the hash needs the header tool/release/deploy-sdk-route.mjs has the box send.
  */
 import { readWidget, scriptTag } from './lib/widget_script.mjs';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

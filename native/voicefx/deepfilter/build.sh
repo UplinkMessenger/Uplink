@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds DeepFilterNet (this crate) for the Mac, both kinds of Mac, as build/VoiceFxDeepFilter.xcframework, which
-# native/voicefx/Package.swift links where it is there. Run by tool/release-mac.mjs; about a minute the first time.
+# native/voicefx/Package.swift links where it is there. Run by tool/release/release-mac.mjs; about a minute the first time.
 set -e
 cd "$(dirname "$0")"
 cargo build --locked --release --target aarch64-apple-darwin

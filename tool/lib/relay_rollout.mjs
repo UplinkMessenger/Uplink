@@ -8,7 +8,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function relayProgram(root, arch) {
   if (!['x64', 'arm64'].includes(arch)) throw new Error('Unsupported relay architecture');
-  const cwd = join(root, 'relay');
+  const cwd = join(root, 'services/relay');
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   if (git('status', '--porcelain', '--', '.')) throw new Error('Commit the relay inputs before a fleet build');
   const source = git('rev-parse', 'HEAD:./');

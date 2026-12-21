@@ -2,7 +2,7 @@
  * app.satellite.im: the app in a browser at an address of its own, apart from satellite.im's pages and the relay's
  * own answers there (/link, /files, /market), so nothing slipped into one of those can read what the app keeps in the
  * browser (docs/OPEN_NETWORK.md, part 6); until that name has a DNS record, the app is at satellite.im/app.
- * tool/build-web.mjs --app builds it, naming satellite.im's hub; tool/deploy-site.mjs --app ships it, with the block
+ * tool/build/build-web.mjs --app builds it, naming satellite.im's hub; tool/release/deploy-site.mjs --app ships it, with the block
  * that serves it. (gogho.st until 2026-12-04, Matt: "we should migrate everything through our satellite.im domain".)
  */
 import { readFileSync } from 'node:fs';
@@ -30,17 +30,17 @@ export const policyOf = (html) => META.exec(html)?.[1] ?? null;
  * marketIsOwn, marketUrlFor; lib/ui/report_sheet.dart reportsGoFromHere: a page made for another relay sends none),
  * and a Files space's files, from a build with them (lib/files/files_http_web.dart; FilesApi.baseFor: the hub's
  * server, `/files/`). A build without Files spaces never asks there; the one policy serves both, so the site's block
- * needn't change with the build. And a deal room's links (relay/lib/shares.dart): `/share` to make one or list them,
+ * needn't change with the build. And a deal room's links (services/relay/lib/shares.dart): `/share` to make one or list them,
  * `/share/` for one's views, taking it back and its time to run out. And Stardust for running a relay, always from
- * Uplink's own relay, which keeps Stardust (lib/net/relay_rewards.dart, relay/lib/rewards.dart). And usage events, through
- * the hub's relay (`/usage`). The relay must also let the page's address read the answers (relay/lib/relay.dart,
+ * Uplink's own relay, which keeps Stardust (lib/net/relay_rewards.dart, services/relay/lib/rewards.dart). And usage events, through
+ * the hub's relay (`/usage`). The relay must also let the page's address read the answers (services/relay/lib/relay.dart,
  * GHOST_APP_ORIGIN).
  */
 export function sentBeside(hub) {
   const u = new URL(hub);
   const at = `${u.protocol === 'wss:' ? 'https:' : 'http:'}//${u.host}${u.pathname.replace(/\/hub$/, '').replace(/\/$/, '')}`;
   const own = ['satellite.im', 'gogho.st', 'ghost-sms.com'].includes(u.hostname);
-  // Usage events go through the hub's relay (lib/analytics/analytics.dart, Analytics.usageUrl; relay/lib/usage_pass.dart),
+  // Usage events go through the hub's relay (lib/analytics/analytics.dart, Analytics.usageUrl; services/relay/lib/usage_pass.dart),
   // never to PostHog straight. PostHog's own address stays for the marketing site's visits (apps/website/public/stats.js), which are
   // held to this policy too. Stardust sent to a friend and its receipts go to the page's own relay (lib/souls/souls_send.dart,
   // sharedHubHere), as Files and feedback do.

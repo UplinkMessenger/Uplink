@@ -79,7 +79,7 @@ The protocol between the relay and the app, with the shared test vectors, is in 
 
 ## 1. What Stardust is today
 
-- An integer balance per install on the main relay (`relay/lib/handles.dart`). Nothing is on a chain.
+- An integer balance per install on the main relay (`services/relay/lib/handles.dart`). Nothing is on a chain.
 - **Earned** from:
   - a welcome gift of 1,000 per new install or account;
   - bounties (feedback);
@@ -117,7 +117,7 @@ Prices are as of 7–8 December 2026: SOL ≈ $60, ETH ≈ $1,450, MON ≈ $0.01
 - It is the cheapest per person by about 400×. The holder rent is what makes Solana expensive for a token that many
   people hold in small amounts.
 - It is the least new work. The wallet already speaks EVM, and the relay already recovers secp256k1 signatures with
-  Keccak (`relay/lib/secp256k1.dart`, `keccak.dart`).
+  Keccak (`services/relay/lib/secp256k1.dart`, `keccak.dart`).
 - Solidity and ERC-20 are the best-audited token stack there is.
 - **The hedge:** the same two contracts deploy unchanged to Base. If Monad falters, the bridge can be deployed there and
   withdrawals switched. Balances in the app never depend on a chain.
@@ -484,5 +484,5 @@ features declaration if it applies.
 - **Base:** docs.base.org, *Network fees*.
 - **Apple:** App Store Review Guidelines 3.1.1 and 3.1.5(b).
 - **EIP-712:** eips.ethereum.org/EIPS/eip-712, whose "Mail" example `test/stardust_voucher_test.dart` reproduces.
-- **Uplink's own code:** `relay/lib/handles.dart`, `rewards.dart`, `invites.dart`, `secp256k1.dart`, `souls_send.dart`;
+- **Uplink's own code:** `services/relay/lib/handles.dart`, `rewards.dart`, `invites.dart`, `secp256k1.dart`, `souls_send.dart`;
   `lib/wallet/chains.dart`.

@@ -8,7 +8,7 @@ import 'package:ghost_messaging/discord_clone/mapping.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 
 // Stand-ins for the Discord cloner's ends (lib/discord_clone/cloner.dart): a Discord helper answering `clone_layout`
-// and `clone_messages` as sidecar/discord/clone.go does, from a made-up server, and the person's circles.
+// and `clone_messages` as native/bridges/discord/clone.go does, from a made-up server, and the person's circles.
 
 String permBits(List<int> places) => places.fold(BigInt.zero, (BigInt b, p) => b | (BigInt.one << p)).toString();
 

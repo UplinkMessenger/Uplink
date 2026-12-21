@@ -16,7 +16,7 @@ import 'inbox_account_helper_test.dart' show FakeHelper, settle;
 import 'support/space_call_harness.dart';
 
 /// Discord's servers as workspaces (lib/inbox/workspaces.dart), tried against a stand-in for the Discord helper speaking
-/// sidecar/discord/PROTOCOL.md's Servers.
+/// native/bridges/discord/PROTOCOL.md's Servers.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
@@ -233,7 +233,7 @@ void main() {
       // Run out, though the helper has not said so yet.
       expect(chat(n, 'guild:100:1').muted, isFalse);
       expect(n.channelOf('guild:100:1')!.muted, isFalse);
-      // The helper says it again as the mute ends (sidecar/discord, armMutes): counted again.
+      // The helper says it again as the mute ends (native/bridges/discord, armMutes): counted again.
       helper.event(general());
       await settle();
       expect(workspaceCounts(n, bookClub(n)), (unread: 1, mentions: 2));

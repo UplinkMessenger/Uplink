@@ -19,7 +19,7 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/network.dart';
 
 /// Direct end to end, the computer's half (Matt's brief, 2026-11-23): account A on this Mac, a computer of its own, with
-/// the real core (build/p2p/mac/libghost_p2p.dylib: `sh tool/build-p2p.sh mac`) under the app's own routes
+/// the real core (build/p2p/mac/libghost_p2p.dylib: `sh tool/build/build-p2p.sh mac`) under the app's own routes
 /// (lib/net/net.dart); and account C, nobody's friend, which asks both A and the phone for their cards and to meet,
 /// through the relay. The phone's half is integration_test/direct_e2e_test.dart (account B, on the Android emulator), and
 /// how to run the two, the relay and the keys is said there:

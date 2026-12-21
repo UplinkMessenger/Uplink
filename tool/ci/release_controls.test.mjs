@@ -70,7 +70,7 @@ test('relay CI uses both native programs in the production runtime and gates pro
   assert.deepEqual(image.strategy.matrix.include.map(x=>x.platform).sort(),['linux/amd64','linux/arm64']);
   assert.deepEqual(image.strategy.matrix.include.map(x=>x.arch),program.strategy.matrix.include.map(x=>x.arch));
   const build = image.steps.find(s=>s.id === 'build');
-  assert.equal(build.with.file,'relay/Dockerfile');
+  assert.equal(build.with.file,'services/relay/Dockerfile');
   assert.equal(build.with['build-args'],'PROGRAM_SOURCE=prebuilt');
   assert.match(build.with.outputs,/push-by-digest=true/);
   const smoke = image.steps.findIndex(s=>s.run?.includes('/readyz'));
@@ -97,15 +97,15 @@ test('relay CI uses both native programs in the production runtime and gates pro
     }
   }
   // A checkout without submodules still checks the complete publishing workflow.
-  if (!existsSync(join(root, 'relay/Dockerfile'))) {
-    const entry = execFileSync('git', ['ls-tree','HEAD','relay'], { cwd:root, encoding:'utf8' });
-    assert.match(entry, /^160000 commit [a-f0-9]{40}\trelay\s*$/);
+  if (!existsSync(join(root, 'services/relay/Dockerfile'))) {
+    const entry = execFileSync('git', ['ls-tree','HEAD','services/relay'], { cwd:root, encoding:'utf8' });
+    assert.match(entry, /^160000 commit [a-f0-9]{40}\tservices\/relay\s*$/);
     return;
   }
-  const dockerfile = read('relay/Dockerfile');
+  const dockerfile = read('services/relay/Dockerfile');
   assert.match(dockerfile,/ARG PROGRAM_SOURCE=build[\s\S]+FROM scratch AS prebuilt\s+COPY out \/out\s+FROM \$\{PROGRAM_SOURCE\} AS program/);
   assert.match(dockerfile,/FROM debian:[^\n]+\nRUN .*ca-certificates curl[\s\S]+COPY --from=program \/out\/ghost-relay \/app\/ghost-relay[\s\S]+USER 65532:65532/);
-  assert.match(read('relay/deploy/compose.yaml'),/image: \$\{UPLINK_RELAY_IMAGE/);
+  assert.match(read('services/relay/deploy/compose.yaml'),/image: \$\{UPLINK_RELAY_IMAGE/);
 });
 
 test('build and badge jobs run from trusted refs and avoid workflow completion payloads', () => {

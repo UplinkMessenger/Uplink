@@ -9,14 +9,21 @@ uses the same Flutter package and the host page in [web](../apps/uplink/web/).
 | [lib](../apps/uplink/lib/) | Application logic, screens in `ui/` and shared controls in `kit/` |
 | [assets](../apps/uplink/assets/) and [shaders](../apps/uplink/shaders/) | Runtime files declared in [pubspec.yaml](../apps/uplink/pubspec.yaml) |
 | [packages](../packages/) | Local Dart packages including Glacier, icons, notes, crypto, routing, plugin APIs and voice |
-| [native](../native/) and [sidecar](../sidecar/) | Native libraries and network helpers, built by the scripts in [tool](../tool/) |
-| [relay](../relay/) | Dart relay server, also used when hosting inside the app |
+| [native](../native/) including [bridges](../native/bridges/) | Native libraries and network helpers, built by the scripts in [tool](../tool/) |
+| [services/relay](../services/relay/) | Dart relay server, also used when hosting inside the app |
 | [apps/admin](../apps/admin/) and [apps/relay](../apps/relay/) | Companion apps with separate dependency manifests |
 | [apps/extension](../apps/extension/) | Browser extension and the dependency pin used to build the web client's Argon2 worker |
 | [contracts](../contracts/) | Stardust contracts and deployment records used in compatibility tests |
 | [docs/plugins](plugins/) | Installable examples for the [plugin SDK](plugin-sdk.md) |
+| [tool/build](../tool/build/) | Native bridge, client and relay build scripts |
+| [tool/release](../tool/release/) | Packaging, release and deployment entry points |
+| [tool/ci](../tool/ci/) | Workspace checks, status reporting and release tests |
+| [apps/uplink/tool](../apps/uplink/tool/) | Dart tools that use the Flutter package and its tests |
+| [tool/generators](../tool/generators/) | Icon, animation and sound generators |
 | [tool/art](../tool/art/) | Source images and animation inputs for asset generators |
 | [test](../apps/uplink/test/) and [integration_test](../apps/uplink/integration_test/) | Automated checks, fixtures and golden images. See [Testing](TESTING.md) |
+
+Build native helpers from the repository root using the scripts under **tool/build**. Use **tool/release/release-helpers.mjs** for packaging. The source tree for each individual bridge is versioned by its Git tree ID, including its upstream README.
 
 ## Flutter imports
 

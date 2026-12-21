@@ -179,7 +179,7 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: ${{ env.GO }}
-          cache-dependency-path: messaging/sidecar/*/go.sum
+          cache-dependency-path: messaging/native/bridges/*/go.sum
 
       - run: go install "honnef.co/go/tools/cmd/staticcheck@$STATICCHECK"
 
@@ -190,9 +190,9 @@ jobs:
           for manifest in $(git ls-files '*go.mod'); do
             module=$(dirname "$manifest")
             name=${module//\//-}
-            # As tool/build-matrixsidecar.sh builds it: encryption in Go, no C.
+            # As tool/build/build-matrixsidecar.sh builds it: encryption in Go, no C.
             tags='' cgo=1
-            [ "$module" = sidecar/matrix ] && tags=goolm cgo=0
+            [ "$module" = native/bridges/matrix ] && tags=goolm cgo=0
             (
               cd "$module"
               export CGO_ENABLED=$cgo

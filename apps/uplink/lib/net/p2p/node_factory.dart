@@ -18,7 +18,7 @@ void letP2pNodeGo(P2pNode node) {
 }
 
 /// Whether the app's builds for this platform carry the core, so that Direct is offered (Net.p2pNode, set where the app
-/// starts): Android's (tool/release.mjs), the Mac's (tool/release-mac.mjs), Windows' and Linux's (their workflows,
+/// starts): Android's (tool/release/release.mjs), the Mac's (tool/release/release-mac.mjs), Windows' and Linux's (their workflows,
 /// .github/workflows/messaging-{windows,linux}.yml). Not an iPhone's, which carries none yet (ios/), nor a browser's.
 /// Worked out from the platform alone: nothing of the core is looked for or opened to say so.
 bool get p2pCoreHere => PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux;

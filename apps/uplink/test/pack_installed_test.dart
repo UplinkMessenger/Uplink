@@ -103,7 +103,7 @@ void main() {
       mutate(pack);
       expect(parsePackJson(pack, appVersion: '1.0.0').ok, isFalse);
     }
-    expect(File('../../packages/uplink_plugin_kit/lib/effects.dart').readAsStringSync(), File('../../relay/lib/market_effects.dart').readAsStringSync());
+    expect(File('../../packages/uplink_plugin_kit/lib/effects.dart').readAsStringSync(), File('../../services/relay/lib/market_effects.dart').readAsStringSync());
   });
 
   test('a signature alone cannot grant new effects or broaden approved scopes', () async {

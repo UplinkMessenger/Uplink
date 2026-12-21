@@ -11,7 +11,8 @@ test('a partial release resumes only the missing platform and publishes one veri
   mkdirSync(join(dir, 'tool/lib'), { recursive: true });
   const put = (path, data) => writeFileSync(join(dir, path), data, { mode: 0o755 });
   mkdirSync(join(dir, 'tool/ci'));
-  for (const file of ['release-all.mjs', 'lib/release_source.mjs', 'lib/release_record.mjs', 'lib/release_security.mjs']) {
+  mkdirSync(join(dir, 'tool/release'));
+  for (const file of ['release/release-all.mjs', 'lib/release_source.mjs', 'lib/release_record.mjs', 'lib/release_security.mjs']) {
     copyFileSync(new URL('../' + file, import.meta.url), join(dir, 'tool', file));
   }
   mkdirSync(join(dir, 'apps/uplink'), { recursive: true });
@@ -24,7 +25,7 @@ test('a partial release resumes only the missing platform and publishes one veri
     case "$1" in
       status) ;;
       ls-tree) if [ -f flat ]; then
-        printf '100644 blob ${source}\\trelay/pubspec.yaml\\000100644 blob ${relay}\\tapps/extension/package.json\\000'
+        printf '100644 blob ${source}\\tservices/relay/pubspec.yaml\\000100644 blob ${relay}\\tapps/extension/package.json\\000'
         exit 0
       fi
       printf '160000 commit ${relay}\\trelay\\000' ;;
@@ -79,9 +80,9 @@ test('a partial release resumes only the missing platform and publishes one veri
     }
   `;
   for (const tool of ['publish-source', 'release', 'release-mac', 'release-linux', 'release-windows', 'release-web', 'release-github', 'deploy-relays', 'release-site-versions']) {
-    put('tool/' + tool + '.mjs', script);
+    put('tool/release/' + tool + '.mjs', script);
   }
-  const start = (...args) => spawnSync(process.execPath, ['--import', './mock.mjs', 'tool/release-all.mjs', ...args], {
+  const start = (...args) => spawnSync(process.execPath, ['--import', './mock.mjs', 'tool/release/release-all.mjs', ...args], {
     cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: dir + ':' + process.env.PATH },
   });
   const calls = () => readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').filter(Boolean);

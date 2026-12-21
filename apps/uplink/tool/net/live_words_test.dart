@@ -13,7 +13,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 ///
 ///     flutter test tool/net/live_words_test.dart --dart-define=HUB=wss://satellite.im/hub
 ///
-/// The check run after tool/deploy-relay.mjs. A throwaway word, made up for each run, is claimed by one new install,
+/// The check run after tool/release/deploy-relay.mjs. A throwaway word, made up for each run, is claimed by one new install,
 /// refused to another, looked up over the hub and, where the site is deployed with its /word/ route, over HTTP, and
 /// dropped again: it leaves nothing behind.
 const hub = String.fromEnvironment('HUB');

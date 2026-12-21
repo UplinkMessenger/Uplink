@@ -18,7 +18,7 @@ Android's "Remove animations". The other person sees an effect only if their own
 A sheet is a square picture named for its effect (`balloons.png`) with about twelve sprites on a clear background:
 ghost characters in the top row, props under them.
 
-    python3 tool/effect_sprites.py ~/Desktop/ghost_messages_assets
+    python3 tool/generators/effect_sprites.py ~/Desktop/ghost_messages_assets
 
 keeps each sheet in `tool/art/effects/` (a WebP that loses nothing drawn, with the background remover's faint halo
 cleared, a quarter of the PNG's weight) and cuts it into `assets/effects/<effect>-h1.webp…` (characters, 300 px) and
@@ -35,7 +35,7 @@ Each character uses a six-frame animation strip.
 down, on a clear background. `r1c<n>` is the character's place on the effect's still sheet, which is cut as
 `<effect>-h<n>.webp`.
 
-    python3 tool/effect_anims.py ~/Desktop/Animated
+    python3 tool/generators/effect_anims.py ~/Desktop/Animated
 
 finds each drawing by its shape (`effect_sprites.cut_grid`) and lays the six side by side as they stood in their
 places: `assets/effects/<effect>-a<n>.webp`, with a picture of each strip in `build/effect-anims/` to look over. As

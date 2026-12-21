@@ -198,7 +198,7 @@ void main() {
       expect(built.hasMatch(f.readAsStringSync()), isFalse, reason: f.path);
     }
     // The layer is only ever read where things are drawn: nothing under lib/net or the relay's code asks it.
-    for (final dir in ['lib/net', '../../relay/lib']) {
+    for (final dir in ['lib/net', '../../services/relay/lib']) {
       for (final f in Directory(dir).listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
         expect(f.readAsStringSync().contains('l10n/words.dart'), isFalse, reason: f.path);
       }

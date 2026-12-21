@@ -2,12 +2,12 @@
 /// carried in every copy of the app. The nine bridge helpers were 164 MB of a 523 MB Mac app.
 ///
 /// - **What is believed** is the file's SHA-256 and size, pinned in this build (lib/inbox/helper_pins.g.dart, written
-///   by tool/release-helpers.mjs), as the on-device model's is (lib/ai/qwen.dart). Where the file comes from is never
+///   by tool/release/release-helpers.mjs), as the on-device model's is (lib/ai/qwen.dart). Where the file comes from is never
 ///   believed: a server that answers with anything else is answered with a refusal, and nothing of it is run.
 /// - **Where it is kept** is the app's own folder on the computer (`helpers/<name>/<sha256>/`), so an update of the app
 ///   leaves it in place, and a helper that did not change between two releases is not fetched again.
 /// - **Computers and Android.** An Android phone fetches them too, into the app, with nothing installed beside it. Its pins are those of the helpers
-///   built with the release ([androidPins], tool/release.mjs), and it runs them through the system's linker
+///   built with the release ([androidPins], tool/release/release.mjs), and it runs them through the system's linker
 ///   ([helperCommand], lib/inbox/helper_start.dart). An iPhone runs none, and a browser has no files: [here] is null
 ///   on both, and nothing is offered.
 /// - Release adapters must have a pin. Local development builds can use a sibling binary.
@@ -42,7 +42,7 @@ class HelperPin {
   final int bytes;
 }
 
-/// The helpers built with this Android release, as tool/release.mjs names them to the build:
+/// The helpers built with this Android release, as tool/release/release.mjs names them to the build:
 /// `<name>:<file>:<version>:<sha256>:<bytes>`, one after another with commas. Anything else in it is left out.
 Map<String, HelperPin> androidPins([String words = const String.fromEnvironment('UPLINK_ANDROID_HELPERS')]) {
   final one = RegExp(r'^([a-z]+):(lib[a-z]+\.so):([0-9a-f]{12}):([0-9a-f]{64}):([1-9][0-9]*)$');

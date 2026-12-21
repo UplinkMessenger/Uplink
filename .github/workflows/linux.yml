@@ -4,13 +4,13 @@
 # (which runs the workflow as that commit has it, before it is on the default branch). What it makes, as one artifact:
 #   ghost-messaging_<version>_amd64.deb   for Ubuntu, Debian, Mint, Pop!_OS and the rest of the Debian family
 #   ghost-messaging-linux-x64.tar.gz      the app's folder, for any other distribution (run ./ghost-messaging)
-# tool/release-linux.mjs fetches it and puts both on gogho.st with linux.json describing them.
+# tool/release/release-linux.mjs fetches it and puts both on gogho.st with linux.json describing them.
 #
 # Where this runs. This file is messaging/.github/workflows/linux.yml in the repository the app is developed in, where it
 # does nothing: a repository runs only the workflows at its own root. Each release publishes messaging/ as the whole
 # of github.com/Satellite-im/Uplink (tool/publish-source.mjs), and there it is .github/workflows/linux.yml and runs,
 # building what was published beside it (Matt, 2026-11-27, asked "Move the Windows, Linux and relay builds onto
-# Satellite-im/Uplink?": "Yes, move them"). tool/release-linux.mjs starts it there, at main, once the source
+# Satellite-im/Uplink?": "Yes, move them"). tool/release/release-linux.mjs starts it there, at main, once the source
 # is published, and holds the build to that commit (tool/lib/runners.mjs).
 name: Uplink for Linux
 
@@ -86,7 +86,7 @@ jobs:
           fi
           sudo apt-get "${options[@]}" install -y "${packages[@]}"
 
-      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release.mjs).
+      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release/release.mjs).
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: 3.47.6

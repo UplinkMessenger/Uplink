@@ -8,7 +8,7 @@ const names = ['signal', 'whatsapp', 'matrix', 'messenger', 'instagram', 'discor
 
 /** Each helper built in [root]'s build folder: its file, and what the app is to hold it to. */
 export function androidHelpers(root) {
-  return names.filter((name) => name === 'tdjson' || existsSync(join(root, 'sidecar', name, 'SOURCE_URL'))).map((name) => {
+  return names.filter((name) => name === 'tdjson' || existsSync(join(root, 'native/bridges', name, 'SOURCE_URL'))).map((name) => {
     const file = name === 'tdjson' ? 'libtdjson.so' : `lib${name}sidecar.so`;
     const path = join(root, 'build', name === 'tdjson' ? 'tdlib/android/arm64-v8a' : `${name}-sidecar/android`, file);
     const data = readFileSync(path);
