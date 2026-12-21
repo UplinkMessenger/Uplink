@@ -40,6 +40,10 @@ class ContactSearch extends ChangeNotifier {
 
   final _local = <InboxNetwork, (int, List<InboxContact>)>{};
 
+  /// How many times the list has been put together ([gather]), for a test to count.
+  @visibleForTesting
+  static int gathered = 0;
+
   void _changed() {
     final now = _linked();
     final removed = filter != 'all' && (!showFilters || !{'friends', if (hasPhone) 'phone', for (final n in networks) n.id}.contains(filter));
@@ -153,6 +157,7 @@ class ContactSearch extends ChangeNotifier {
       }
       contacts.addAll(unique.values);
     }
+    gathered++;
     final people = gather(phone, contacts);
     final listed = {for (final s in people) if (s.number != null) s.number!.toLowerCase()};
     for (final b in Buddies.instance.shownFriends) {
