@@ -5,6 +5,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/friends.dart' show Friends;
 import 'package:ghost_messaging/sms.dart' show Person, Sms, gmGroupOf, gmGroupUnavailable;
 import 'package:ghost_messaging/ui/background_picker.dart';
+import 'package:ghost_messaging/ui/chat_rows.dart' show SendBubble;
 import 'package:ghost_messaging/ui/common.dart' show messageWhen;
 import 'package:ghost_messaging/ui/thread.dart';
 
@@ -156,6 +157,30 @@ void main() {
     await _send(tester, 'video');
     expect(photos, isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an identical recent message cannot confirm a new send and its actual confirmation keeps the row', (tester) async {
+    var count = 1;
+    final at = DateTime.now().millisecondsSinceEpoch;
+    final sent = _phone(madeThread: 9, messages: (t) => [
+      for (var id = count; id > 0; id--)
+        {'id': id, 'kind': 'sms', 'address': maya.address, 'body': 'OK', 'date': at + id,
+         'outgoing': true, 'state': 'sent', 'read': true, 'thread': t},
+    ]);
+    await pumpScreen(tester, await loadSheet(tester), const ThreadScreen(thread: 9, people: [maya]), AppState());
+    await _send(tester, 'OK');
+    expect(sent, ['OK']);
+    expect(find.text('OK'), findsNWidgets(2));
+    final newest = find.byWidgetPredicate((w) => w is SendBubble && w.newest);
+    final row = tester.element(newest);
+    final faint = find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0.6);
+    expect(find.descendant(of: newest, matching: faint), findsOneWidget);
+    count++;
+    Sms.instance.changes.add(9);
+    await settle(tester);
+    expect(find.text('OK'), findsNWidgets(2));
+    expect(find.descendant(of: newest, matching: faint), findsNothing);
+    expect(tester.element(newest), same(row));
   });
 
   for (final kind in ['sms', 'net']) {

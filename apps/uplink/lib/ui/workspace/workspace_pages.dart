@@ -83,6 +83,8 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
   if (w == null || ch == null) return;
   final ws = w.workspaceOf(chatId);
   showChoices(context, anchor: anchor, title: '#${ch.name}', choices: [
+    if (n is AccountHelper && n.id == 'slack' && ch.member && !ch.archived && ch.unread > 0)
+      Choice('Mark as read', Lucide.checkCheck, () => n.markSlackChatRead(chatId)),
     if (n is AccountHelper && n.discordThreadActions && !ch.thread && ch.member && !ch.archived) ...[
       if (n.canStartThread(chatId) && !ch.announce)
         Choice('Start thread', Lucide.messageSquare, () => _askDiscordThread(context, n, chatId)),

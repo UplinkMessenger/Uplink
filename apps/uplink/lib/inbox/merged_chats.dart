@@ -371,6 +371,7 @@ class MergedChats extends InboxNetwork {
 
   InboxMessage _as(InboxMessage x, {required String id, required String via, required String address, bool renumber = true}) => InboxMessage(
         id: id,
+        localId: x.localId == null ? null : '$address$_sep${x.localId}',
         text: x.text,
         date: x.date,
         mine: x.mine,
@@ -381,6 +382,7 @@ class MergedChats extends InboxNetwork {
             InboxMedia(
                 kind: f.kind,
                 fileId: renumber ? _fileOf(address, f.fileId) : f.fileId,
+                mime: f.mime,
                 path: f.path,
                 name: f.name,
                 size: f.size,
@@ -408,10 +410,10 @@ class MergedChats extends InboxNetwork {
   /// card of files ([FileCard]) as the files it names.
   InboxMessage fromText(String address, Message m) {
     final card = m.attachments.isEmpty ? FileCard.of(m.body, by: m.outgoing ? 'me' : m.address, at: m.date.millisecondsSinceEpoch) : null;
-    InboxMedia media(int key, Object source, {required String kind, String? name, int size = 0, int width = 0, int height = 0}) {
+    InboxMedia media(int key, Object source, {required String kind, String? mime, String? name, int size = 0, int width = 0, int height = 0}) {
       final id = _fileOf(address, key);
       _textFiles[id] = source;
-      return InboxMedia(kind: kind, fileId: id, path: _textPaths[id], name: name, size: size, width: width, height: height);
+      return InboxMedia(kind: kind, fileId: id, mime: mime, path: _textPaths[id], name: name, size: size, width: width, height: height);
     }
 
     return InboxMessage(
@@ -428,11 +430,11 @@ class MergedChats extends InboxNetwork {
               for (final (i, f) in card.files.indexed)
                 // Kept apart from the phone's parts, whose ids are never below zero.
                 media(-(m.id * FileCard.mostFiles + i) - 1, (FileCard.channelOf(card.seed), f),
-                    kind: InboxMedia.kindOf(f.mime), name: f.name, size: f.size, width: f.width, height: f.height),
+                    kind: InboxMedia.kindOf(f.mime), mime: f.mime, name: f.name, size: f.size, width: f.width, height: f.height),
             ]
           : [
               for (final a in m.attachments)
-                media(a.id, a.id, kind: a.isImage ? (a.isSticker ? 'sticker' : 'photo') : a.isVideo ? 'video' : a.isAudio ? 'audio' : 'file', name: a.name),
+                media(a.id, a.id, kind: a.isImage ? (a.isSticker ? 'sticker' : 'photo') : a.isVideo ? 'video' : a.isAudio ? 'audio' : 'file', mime: a.type, name: a.name),
             ],
     );
   }

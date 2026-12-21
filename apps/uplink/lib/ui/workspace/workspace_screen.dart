@@ -219,7 +219,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       final current = _w.channelOf(ch.chatId) ?? ch;
       if (!current.member || current.archived) continue;
       final muted = current.muted || ws.mutedNow;
-      channels.add((id: ch.chatId, name: ch.name, private: ch.private, unread: ch.unread, mentions: ch.mentions, muted: muted, ch: ch));
+      channels.add((id: ch.chatId, name: ch.name, private: ch.private, unread: current.unread, mentions: current.mentions, muted: muted, ch: current));
     }
     final categorised = WorkspaceChannel.categorised([for (final c in channels) if (c.ch != null) c.ch!]);
     if (categorised) {
@@ -318,9 +318,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           children: [
             SizedBox(height: t.space(1)),
             CommunityDashboardRow(scope: TldrScope.workspace(_n, ws)),
-            if (_n case final AccountHelper helper when helper.workspaceMessaging)
-              WorkspaceQuickRow(key:const ValueKey('workspace-activity'),icon:Lucide.messageSquare,label:'Mentions & replies',
-                onPress:()=>openWorkspacePage(context,WorkspaceActivity(network:helper,team:ws),'activity:${ws.key}')),
             if (!t.spaceTree && _w.offers(WorkspaceFeature.search))
               WorkspaceQuickRow(key: const ValueKey('workspace-search'), icon: Lucide.search, label: 'Search'.t, onPress: () => openWorkspacePage(context, WorkspaceSearchPage(network: _n, workspace: ws.id), 'search:${ws.key}')),
             if (!t.spaceTree && _w.offers(WorkspaceFeature.browse))
@@ -792,6 +789,8 @@ void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws, 
   final reg = PluginRegistry.instance;
   final shell = AppShell.maybeOf(context);
   showChoices(context, title: ws.name, choices: [
+    if (n is AccountHelper && n.id == 'slack')
+      Choice('Mark all as read', Lucide.checkCheck, () => n.markWorkspaceRead(ws.id)),
     ?dashboardChoice(context, TldrScope.workspace(n, ws)),
     if (w.offers(WorkspaceFeature.browse)) Choice('Browse channels', Lucide.hash, () => openWorkspacePage(context, WorkspaceChannelsPage(network: n, workspace: ws.id), 'channels:${ws.key}')),
     if (w.offers(WorkspaceFeature.newChannel)) Choice('New channel', Lucide.plus, () => askNewChannel(context, n, ws.id)),

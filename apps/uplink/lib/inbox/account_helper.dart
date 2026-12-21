@@ -344,7 +344,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// Chats whose older messages have all come, and those being asked for now.
   final Set<String> _exhausted = {};
-  final Set<String> _loading = {};
+  final _loading = <(String, bool, int), Future<void>>{};
 
   /// Attachments by the number the screens know them by, and their files once brought down.
   final Map<int, Map<String, Object?>> _pointers = {};
@@ -716,11 +716,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _clearTyping();
     _chats.clear();
     _messages.clear();
+    _outgoing.clear();
     _deleted.clear();
     _revokedThreads.clear();
     _threadActions = false;
     _removedTeams.clear();
     _news.clear();
+    _retold.clear();
+    _arrivedOpen.clear();
     _pages.clear();
     _names.clear();
     _avatars.clear();
@@ -888,6 +891,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           }
           final c = _chats[chat];
           if (c != null && (c['unread'] as int? ?? 0) != 0) {
+            // A receipt for a previous read can arrive after a newer message.
+            if (m['ts'] case final num at when id == 'slack') {
+              final latest = _slackLatest(chat);
+              if (at < (c['listed_at'] as int? ?? 0) || at < (latest?['ts'] as int? ?? 0)) break;
+            }
             c['unread'] = 0;
             c['mentions'] = 0;
             _readTo(chat, c);
@@ -1162,8 +1170,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final last = (m['last'] as num?)?.toInt() ?? 0;
     // The newest activity the service itself has named, apart from `last`, which a message sent from here moves by
     // this device's clock.
-    if (last > ((c['listed_at'] as int?) ?? 0)) c['listed_at'] = last;
-    if (m['unread'] is num && chat != _watching) {
+    final newer = last > (c['listed_at'] as int? ?? 0);
+    if (newer) c['listed_at'] = last;
+    if (m['unread'] is num && (chat != _watching || id == 'slack')) {
       var unread = (m['unread'] as num).toInt();
       // Read here, and the service says something waits though nothing in the chat is newer than what was read: it
       // stays read, and the service is told again, once (GMFB-62, Matt, Android 0.12.26: "Every time i tab back into
@@ -1173,12 +1182,17 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       final readAt = (c['read_at'] as int?) ?? 0;
       if (unread > 0 && last > 0 && last <= readAt) {
         unread = 0;
-        if (_retold[chat] != readAt) {
+        if (_retold[chat] != readAt && (id != 'slack' || _slackReadTarget(chat) != null)) {
           _retold[chat] = readAt;
           unawaited(_tellRead(chat));
         }
       }
       c['unread'] = unread;
+      // Reconnecting can deliver a new unread count without a message event.
+      // Fetch the missing page once for each newer listing of the open chat.
+      if (id == 'slack' && newer && unread > 0 && chat == _watching && _slackReadTarget(chat) == null) {
+        unawaited(load(chat));
+      }
     }
     if (last > ((c['last'] as int?) ?? 0)) c['last'] = last;
     final snippet = (m['snippet'] as String?)?.trim() ?? '';
@@ -1217,7 +1231,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     for (final k in const ['category_position', 'position', 'slowmode']) {
       if (m[k] is num) c[k] = (m[k] as num).toInt();
     }
-    if (m['mentions'] is num && chat != _watching) c['mentions'] = (m['mentions'] as num).toInt();
+    if (m['mentions'] is num && (chat != _watching || id == 'slack')) {
+      c['mentions'] = id == 'slack' && c['unread'] == 0 ? 0 : (m['mentions'] as num).toInt();
+    }
     final members = <Map<String, Object?>>[];
     for (final p in (m['members'] as List? ?? const [])) {
       if (p is! Map) continue;
@@ -1302,6 +1318,15 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         return false;
       }
       // This account's own, sent from here a moment ago and now said back by the service: the one bubble, confirmed.
+      // The event can arrive before the send response. Keep its metadata
+      // immediately, but wait for the response ID to assign it to a row.
+      // Matching on text alone loses identical sends or transformed mentions.
+      final sending = _outgoing[chat];
+      if (sending != null && m['mine'] == true && (m['media'] as List? ?? const []).isEmpty &&
+          sending.pending.any((p) => _threadOf(p) == _threadOf(m) &&
+              (page == null || p['text'] == m['text']))) {
+        sending.echoes.add(mid);
+      }
       if (!workspaceMessaging && m['mine'] == true) {
         final pending = (page?.sending ?? list).where((x) => x['state'] == 'sending' && x['text'] == (m['text'] ?? '')).firstOrNull;
         if (pending != null) {
@@ -1720,6 +1745,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (broadcast) 'broadcast': true,
   };
 
+  final _outgoing = <String, ({Set<Map<String, Object?>> pending, Set<String> echoes})>{};
+
   Future<void> _send(
     String chatId,
     String text, {
@@ -1747,6 +1774,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       'state': 'sending',
       'quote': ?quote,
     };
+    local['local_id'] = local['id'];
+    final sending = workspaceMessaging ? _outgoing.putIfAbsent(chatId, () => (pending: {}, echoes: {})) : null;
+    sending?.pending.add(local);
     _messages.putIfAbsent(chatId, () => []).add(local);
     final c = _chats.putIfAbsent(chatId, () => {'unread': 0, 'last': 0});
     if (!_inThread(local)) c['last'] = now;
@@ -1757,14 +1787,15 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       // Said back by the service already (its `message` event came first): that took this bubble's place.
       if (local['state'] == 'sending') {
         final sent = '${r['id'] ?? ''}';
-        // The same message twice, once from here and once said back: the one from here goes.
-        if (sent.isNotEmpty && _messages[chatId]!.any((x) => !identical(x, local) && x['id'] == sent)) {
-          _messages[chatId]!.remove(local);
-        } else {
-          if (sent.isNotEmpty) local['id'] = sent;
-          local['ts'] = (r['ts'] as num?)?.toInt() ?? local['ts'];
-          local['state'] = 'sent';
+        final echo = sent.isEmpty ? null : _find(chatId, sent);
+        if (echo != null && !identical(echo, local)) {
+          local.addAll(echo);
+          _messages[chatId]!.remove(echo);
+          sending?.echoes.remove(sent);
         }
+        if (sent.isNotEmpty) local['id'] = sent;
+        local['ts'] = (r['ts'] as num?)?.toInt() ?? local['ts'];
+        local['state'] = 'sent';
       }
       if (workspaceMessaging) _messages[chatId]?.sort(_byTime);
       _error = null;
@@ -1772,9 +1803,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       sendFailed();
       local['state'] = 'failed';
       _error = _words(e);
+    } finally {
+      if (sending != null && identical(sending, _outgoing[chatId])) {
+        sending.pending.remove(local);
+        if (sending.pending.isEmpty) _outgoing.remove(chatId);
+      }
     }
     _save();
-    notifyListeners();
+    notifyChat(chatId);
   }
 
   @override
@@ -2016,7 +2052,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   @override
-  List<InboxMessage> messagesOf(String chatId) => [for (final m in _messages[chatId] ?? const <Map<String, Object?>>[]) _inboxOf(chatId, m)];
+  List<InboxMessage> messagesOf(String chatId) {
+    final echoes = _outgoing[chatId]?.echoes;
+    return [
+      for (final m in _messages[chatId] ?? const <Map<String, Object?>>[])
+        if (echoes?.contains(m['id']) != true) _inboxOf(chatId, m),
+    ];
+  }
 
   Iterable<Map<String, Object?>> _unreadReplies(String chat) =>
       id != 'slack' ? const [] : (_messages[chat] ?? const <Map<String, Object?>>[]).where((m) => m['unread_reply'] == true);
@@ -2051,6 +2093,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// A message kept here as the screens have it.
   InboxMessage _inboxOf(String chatId, Map<String, Object?> m) => InboxMessage(
+            localId: m['local_id'] as String?,
             id: '${m['id']}',
             text: '${m['text'] ?? ''}',
             date: DateTime.fromMillisecondsSinceEpoch(m['ts'] as int),
@@ -2284,6 +2327,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _removedTeams.add(team);
     _typing.removeWhere((chat, _) => _teamOf(chat) == team);
     _news.removeWhere((chat, _) => _teamOf(chat) == team);
+    _retold.removeWhere((chat, _) => _teamOf(chat) == team);
+    _arrivedOpen.removeWhere((chat) => _teamOf(chat) == team);
     _exhausted.removeWhere((chat) => _teamOf(chat) == team);
     sources.purge(team: team);
     _workspaces.remove(team);
@@ -2402,6 +2447,21 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       for (final c in (await _ask('channels', {'team': workspace, 'all': all}) as List? ?? const []))
         if (c is Map) WorkspaceChannel.of(c),
     ];
+    // Slack's recent chats can omit joined channels. Give unread channels a live
+    // chat row so history, the sidebar, the rail and read receipts share a count.
+    if (id == 'slack' && !_disposed && _workspaces.containsKey(workspace)) {
+      for (final ch in list) {
+        final chat = ch.chatId;
+        if (!ch.member || ch.archived || _teamOf(chat) != workspace || accessRevoked(chat)) continue;
+        final c = _chats[chat];
+        if (c?['kind'] != null || c?['member'] == false || (ch.unread == 0 && c == null)) continue;
+        _takeChat({
+          'id': chat, 'team': workspace, 'kind': ch.private ? 'private' : 'channel',
+          'name': ch.name, 'title': '#${ch.name}', 'member': true, 'group': true,
+          'unread': ch.unread, 'mentions': ch.mentions, 'last': ch.last?.millisecondsSinceEpoch,
+        });
+      }
+    }
     _channelList[workspace] = (list: list, at: DateTime.now(), all: all);
     notifyListeners();
     return all ? list : [for (final c in list) if (c.member) c];
@@ -2762,6 +2822,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return InboxMedia(
       kind: InboxMedia.kindOf(mime, sticker: a['sticker'] == true),
       fileId: key,
+      mime: mime.isEmpty ? null : mime,
       path: _files[key],
       name: a['name'] as String?,
       size: (a['size'] as num?)?.toInt() ?? 0,
@@ -2809,7 +2870,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return '${r['next'] ?? ''}';
   }
 
-  void _readThread(String chat, String root, String upto) {
+  void _readThread(String chat, String root, String upto, {bool notify = true}) {
     var changed = false;
     for (final m in _unreadReplies(chat)) {
       if (_threadOf(m) == root && '${m['id']}'.compareTo(upto) <= 0) {
@@ -2817,7 +2878,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         changed = true;
       }
     }
-    if (changed) {
+    if (changed && notify) {
       _save();
       notifyChat(chat);
     }
@@ -2826,6 +2887,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   Future<void> readThread(String chat, String root, String upto) async {
     if (id != 'slack' || upto.isEmpty || upto.startsWith('local-')) return;
     _readThread(chat, root, upto);
+    await _tellThreadRead(chat, root, upto);
+  }
+
+  Future<void> _tellThreadRead(String chat, String root, String upto) async {
     try {
       await _ask('thread_read', {'to': chat, 'target': root, 'upto': upto});
     } catch (_) {}
@@ -2838,15 +2903,23 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// oldest kept.
   @override
   Future<void> load(String chatId, {bool older = false}) async {
-    if (_state != InboxState.ready || _loading.contains(chatId) || accessRevoked(chatId)) return;
-    final epoch = accessEpoch;
+    if (_state != InboxState.ready || accessRevoked(chatId)) return;
+    // A background warmup may already be fetching this page. Opening the chat
+    // must wait for that history before choosing the read target.
+    final key = (chatId, older, accessEpoch);
+    return _loading.putIfAbsent(key, () => _loadHistory(chatId, older, accessEpoch).whenComplete(() {
+      _loading.remove(key);
+    }));
+  }
+
+  Future<void> _loadHistory(String chatId, bool older, int epoch) async {
     final held = _messages[chatId] ?? const <Map<String, Object?>>[];
     final timeline = held.where((m) => !_inThread(m));
-    if (!older && timeline.length >= 20) return;
+    final refresh = id == 'slack' && (_chats[chatId]?['unread'] as int? ?? 0) > 0 && _slackReadTarget(chatId) == null;
+    if (!older && !refresh && timeline.length >= 20) return;
     if (older && _exhausted.contains(chatId)) return;
     // Older than the oldest the service itself named (one sent from here and not yet said back has no id of its).
     final oldest = timeline.where((m) => !'${m['id']}'.startsWith('local-') && !'${m['id']}'.startsWith('in-')).firstOrNull;
-    _loading.add(chatId);
     try {
       // The oldest kept, by its id and by its time: a helper pages by whichever its service does.
       final r = (await _ask('history', {'chat': chatId, if(id=='slack') 'paged':true, if (older && oldest != null) ...{'before': '${oldest['id']}', 'before_ts': oldest['ts']}}) as Map?) ?? const {};
@@ -2869,8 +2942,6 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     } catch (e) {
       _error = _words(e);
       notifyListeners();
-    } finally {
-      _loading.remove(chatId);
     }
   }
 
@@ -2937,20 +3008,91 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     }
   }
 
+  Iterable<String> unreadInWorkspace(String team) sync* {
+    if (id != 'slack' || !_workspaces.containsKey(team) || !synced(team)) return;
+    for (final chat in shownChats) {
+      final c = _chats[chat.id];
+      if (chat.unread > 0 && _teamOf(chat.id, c) == team && c?['member'] != false &&
+          c?['archived'] != true && !accessRevoked(chat.id)) {
+        yield chat.id;
+      }
+    }
+  }
+
+  /// Explicit read actions include threads. Merely opening a channel only
+  /// reads the timeline and replies displayed there without a parent.
+  Future<void> markWorkspaceRead(String team) => _markSlackChats(unreadInWorkspace(team).toList());
+
+  Future<void> markSlackChatRead(String chat) => _markSlackChats([chat]);
+
+  Future<void> _markSlackChats(List<String> chats) async {
+    if (id != 'slack' || _state != InboxState.ready || _disposed) return;
+    final epoch = accessEpoch;
+    final requests = <Future<void> Function()>[];
+    for (final chat in chats) {
+      final c = _chats[chat];
+      if (c == null || accessRevoked(chat) || c['member'] == false || c['archived'] == true) continue;
+      if (_clearUnread(chat, c)) {
+        final target = _slackReadTarget(chat);
+        requests.add(() => _sendRead(chat, target));
+      }
+      for (final entry in _replyTargets(chat).entries) {
+        _readThread(chat, entry.key, entry.value, notify: false);
+        requests.add(() => _tellThreadRead(chat, entry.key, entry.value));
+      }
+    }
+    if (requests.isEmpty) return;
+    _save();
+    notifyListeners();
+    // Snapshot the targets before yielding. A message arriving while the
+    // workspace is being cleared must still appear as new.
+    final queue = requests.iterator;
+    Future<void> worker() async {
+      while (!_disposed && epoch == accessEpoch && queue.moveNext()) {
+        await queue.current();
+      }
+    }
+    await Future.wait([for (var i = 0; i < 4; i++) worker()]);
+  }
+
+  Map<String, String> _replyTargets(String chat, {bool visibleOnly = false}) {
+    final targets = <String, String>{};
+    for (final m in _unreadReplies(chat)) {
+      final root = _threadOf(m);
+      if (root == null || (visibleOnly && _find(chat, root) != null)) continue;
+      final upto = '${m['id']}';
+      if (upto.compareTo(targets[root] ?? '') > 0) targets[root] = upto;
+    }
+    return targets;
+  }
+
+  /// A reply whose parent isn't loaded is shown directly in the channel.
+  Future<void> markSlackTimelineRead(String chat) async {
+    final replies = _replyTargets(chat, visibleOnly: true);
+    await Future.wait([
+      if (_slackReadTarget(chat) != null) markRead(chat),
+      for (final e in replies.entries) readThread(chat, e.key, e.value),
+    ]);
+  }
+
   @override
   Future<void> markRead(String chatId) async {
     final c = _chats[chatId];
-    if (c == null) return;
-    // What came while the chat was on screen was never counted, so nothing said it was still to be read on the
-    // service: it stayed unread there, and came back unread here with the service's next list (GMFB-62).
-    final cameOpen = _arrivedOpen.remove(chatId);
-    if ((c['unread'] as int? ?? 0) == 0 && !cameOpen) return;
-    c['unread'] = 0;
-    c['mentions'] = 0;
-    _readTo(chatId, c);
+    if (c == null || !_clearUnread(chatId, c)) return;
     _save();
     notifyChat(chatId);
     await _tellRead(chatId);
+  }
+
+  bool _clearUnread(String chatId, Map<String, Object?> c) {
+    // What came while the chat was on screen was never counted, so nothing said it was still to be read on the
+    // service: it stayed unread there, and came back unread here with the service's next list (GMFB-62).
+    final cameOpen = _arrivedOpen.remove(chatId);
+    if ((c['unread'] as int? ?? 0) == 0 && !cameOpen) return false;
+    c['unread'] = 0;
+    c['mentions'] = 0;
+    _readTo(chatId, c);
+    return true;
   }
 
   /// Chats a message came in while they were on screen, not yet said to the service as read.
@@ -2977,12 +3119,39 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     c['read_at'] = at;
   }
 
-  /// Tells the service [chatId] is read, up to the newest message of someone else's kept here.
-  Future<void> _tellRead(String chatId) async {
+  // Slack's read cursor may point to our own message, but never to a
+  // provisional ID, a hidden reply, or a page older than the sidebar.
+  Map<String, Object?>? _slackLatest(String chat) {
+    for (final m in (_messages[chat] ?? const <Map<String, Object?>>[]).reversed) {
+      final mid = '${m['id']}';
+      if (_inThread(m) || mid.startsWith('local-') || mid.startsWith('in-')) continue;
+      return m;
+    }
+    return null;
+  }
+
+  String? _slackReadTarget(String chat) {
+    final latest = _slackLatest(chat);
+    final listed = _chats[chat]?['listed_at'] as int? ?? 0;
+    if (latest == null || (latest['ts'] as int) < listed) return null;
+    return latest['id'] as String;
+  }
+
+  bool slackTimelineNeedsRead(String chat) => id == 'slack' &&
+      (_arrivedOpen.contains(chat) || (_chats[chat]?['unread'] as int? ?? 0) > 0) &&
+      _slackReadTarget(chat) != null;
+
+  Future<void> _tellRead(String chatId) {
+    if (id == 'slack') return _sendRead(chatId, _slackReadTarget(chatId));
     final newest = (_messages[chatId] ?? const <Map<String, Object?>>[]).where((m) => m['mine'] != true && !_inThread(m)).lastOrNull;
-    if (id=='slack' && newest==null) return;
+    return _sendRead(chatId, newest?['id'] as String?);
+  }
+
+  Future<void> _sendRead(String chatId, String? upto) async {
     try {
-      await _ask('read', {'to': chatId, if(id=='slack') 'paged':true, 'upto': ?newest?['id']});
+      // Without a local cursor the unpaged Slack operation resolves the
+      // latest channel message. Paged reads with no cursor do nothing.
+      await _ask('read', {'to': chatId, if (id == 'slack' && upto != null) 'paged': true, 'upto': ?upto});
     } catch (_) {}
   }
 

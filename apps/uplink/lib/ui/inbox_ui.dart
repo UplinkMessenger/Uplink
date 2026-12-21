@@ -11,6 +11,7 @@ import 'blocking.dart';
 import '../chat/composer_handoff.dart';
 import '../analytics/analytics.dart';
 import '../app_seen.dart';
+import '../effects.dart' show emojiOnly;
 import 'dart:io';
 
 import 'package:flutter/services.dart' show HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
@@ -59,6 +60,7 @@ import 'chat_rail.dart';
 import 'chat_rows.dart';
 import 'watched.dart' show DrawnFor;
 import 'boned.dart';
+import 'chat_text_file.dart';
 import 'common.dart';
 import 'inbox_link_code.dart';
 import 'followed_topics.dart';
@@ -324,7 +326,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     // to a chat by the system, not by a press), it is read on coming back ([didChangeAppLifecycleState]).
     final epoch = _epoch;
     _n.load(widget.chatId).then((_) {
-      if (_active && epoch == _epoch && AppSeen.inFront) _markRead(_n.messagesOf(widget.chatId).length);
+      if (_active && epoch == _epoch && AppSeen.inFront) _markRead(_n.messagesOf(widget.chatId));
     }).catchError((Object e) {
       if (mounted && _active && epoch == _epoch) toast(context, 'Couldn\'t load messages: $e', tone: GlacierToastTone.danger);
     }).whenComplete(() {
@@ -415,22 +417,30 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     if (mounted) setState(() => _poofing.remove(id));
   }
 
-  int _seen = -1;
-  Future<void> _markRead(int count) async {
-    _seen = count;
+  (int, String?)? _seen;
+  Future<void> _markRead(List<InboxMessage> messages) async {
+    final seen = (messages.length, messages.lastOrNull?.id);
+    _seen = seen;
     try {
-      await _n.markRead(widget.chatId);
+      if (_n case final AccountHelper helper when helper.id == 'slack') {
+        await helper.markSlackTimelineRead(widget.chatId);
+      } else {
+        await _n.markRead(widget.chatId);
+      }
     } catch (e) {
-      if (!mounted || _seen != count) return;
-      _seen = -1;
+      if (!mounted || _seen != seen) return;
+      _seen = null;
       toast(context, 'Couldn\'t mark as read: $e', tone: GlacierToastTone.danger);
     }
   }
   void _changed() {
     // Read as it arrives, while the chat is open.
-    final count = _n.messagesOf(widget.chatId).length;
-    // Only in front of the person (lib/app_seen.dart): what comes with the app behind another is read on coming back.
-    if (_asked && count != _seen && AppSeen.inFront && _active) _markRead(count);
+    if (!_asked || !_active || !AppSeen.inFront) return;
+    final messages = _n.messagesOf(widget.chatId);
+    final n = _n;
+    if (_seen != (messages.length, messages.lastOrNull?.id) || (n is AccountHelper && n.slackTimelineNeedsRead(widget.chatId))) {
+      _markRead(messages);
+    }
   }
 
   /// Scrolled to within 400 px of the oldest message held: asks the network for older ones, where it has any.
@@ -574,7 +584,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         final list = threads.timeline.reversed.toList();
         // A prepend shifts every visible index. Match by message ID so a
         // running animation, selection or image stays with its own row.
-        late final places = {for (final (i, m) in list.indexed) m.id: i};
+        late final places = {for (final (i, m) in list.indexed) m.rowId: i};
         late final quick = _n.canReact ? ReactionUsage.quick(app, _n.reactionChoices, any: _n.anyReaction) : const <String>[];
         // The thread open beside the chat, by the message it hangs from: in the shell's aside, or in the chat's own
         // panel where there is no shell.
@@ -798,7 +808,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   reverse: true,
                   padding: ChatRail.listPadding(t, list.length),
                   chat: _spot,
-                  idOf: (i) => i < list.length ? list[i].id : 'earlier',
+                  idOf: (i) => i < list.length ? list[i].rowId : 'earlier',
                   findChildIndexCallback: (key) => key is ValueKey<(String, String)> && key.value.$1 == 'inbox-row' ? places[key.value.$2] : null,
                   itemCount: list.length + (_loadingOlder ? 1 : 0),
                   itemBuilder: (context, i) {
@@ -834,7 +844,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         )
                       else ...[
                       ColoredBox(color:_focusMessage==m.id?t.color('app-accent').withValues(alpha:.12):const Color(0x00000000),child:Poof(
-                        key: ValueKey('poof-${m.id}'),
+                        key: ValueKey('poof-${m.rowId}'),
                         gone: _poofing.containsKey(m.id),
                         side: m.mine && !asLine ? AxisDirection.right : AxisDirection.left,
                         onDone: () => _deleteMessage(m.id),
@@ -847,11 +857,11 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                             else ...[firstOfRun, lastOfRun, mineBg, mineInk, if (lastOfRun) messageWhen(m.date)],
                           ],
                           builder: (context) => asLine
-                              ? InboxLine(key: ValueKey(m.id), network: _n, chatId: widget.chatId, message: m, first: newRun, myId: myId, unnamed: group ? null : chat?.title, onMenu: () => _messageMenu(m), onReact: (emoji) => _react(m, emoji), onEditedTap: () => _showOriginal(m))
+                              ? InboxLine(key: ValueKey(m.rowId), network: _n, chatId: widget.chatId, message: m, first: newRun, myId: myId, unnamed: group ? null : chat?.title, onMenu: () => _messageMenu(m), onReact: (emoji) => _react(m, emoji), onEditedTap: () => _showOriginal(m))
                               : GestureDetector(
                                   onLongPress: () => _messageMenu(m),
                                   onSecondaryTap: () => _messageMenu(m),
-                                  child: _InboxBubble(key: ValueKey(m.id), network: _n, chatId: widget.chatId, message: m, first: firstOfRun, last: lastOfRun, mineBg: mineBg, mineInk: mineInk, onReactionsTap: () => _messageMenu(m), onEditedTap: () => _showOriginal(m)),
+                                  child: _InboxBubble(key: ValueKey(m.rowId), network: _n, chatId: widget.chatId, message: m, first: firstOfRun, last: lastOfRun, mineBg: mineBg, mineInk: mineInk, onReactionsTap: () => _messageMenu(m), onEditedTap: () => _showOriginal(m)),
                                 ),
                         ), quick: quick),
                       )),
@@ -880,7 +890,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         ),
                       ],
                     ]);
-                    return SendBubble(key: ValueKey(('inbox-row', m.id)), newest: i == 0, child: row);
+                    return SendBubble(key: ValueKey(('inbox-row', m.rowId)), newest: i == 0, child: row);
                   },
                 ),
                 ),
@@ -928,12 +938,12 @@ extension on _InboxChatScreenState {
             if (newDay) HostLine.day(m.date),
             if (m.event) HostLine('*** ${m.text} ***') else
             Poof(
-              key: ValueKey('poof-${m.id}'),
+              key: ValueKey('poof-${m.rowId}'),
               gone: _poofing.containsKey(m.id),
               side: m.mine ? AxisDirection.right : AxisDirection.left,
               onDone: () => _deleteMessage(m.id),
               child: ShownWords(
-                key: ValueKey(m.id),
+                key: ValueKey(m.rowId),
                 facts: inboxFacts(_n, widget.chatId, m),
                 builder: (_, shown) => MessageLine(
                 name: who,
@@ -1271,6 +1281,8 @@ class InboxLine extends StatelessWidget {
     final m = message;
     final ink = t.color('app-ink');
     final text = shown?.bubble ?? m.shownText;
+    final emojiCount = (m.via ?? network.id) == 'slack' && m.media.isEmpty && m.cards.isEmpty &&
+        AppState.of(context).bigEmoji ? emojiOnly(text) : 0;
     final style = pageText(t, t.chatTextSize, color: ink, height: 1.4);
     final edited = m.edited ? editedMark(style, ink, key: ValueKey('edited-${m.id}'), onTap: onEditedTap) : null;
     final quoted = (m.replyText ?? '').trim();
@@ -1286,7 +1298,10 @@ class InboxLine extends StatelessWidget {
           padding: EdgeInsets.only(bottom: i + 1 < media.length || text.isNotEmpty ? t.space(1) : 0),
           child: item,
         ),
-      if (text.isNotEmpty)
+      if (emojiCount >= 1 && emojiCount <= 3) ...[
+        Text(text.trim(), style: pageText(t, t.lenOf(emojiCount == 1 ? '5rem' : '4rem'), color: ink, height: 1.2)),
+        if (edited != null) Text.rich(TextSpan(children: [edited]), style: style),
+      ] else if (text.isNotEmpty)
         _InboxWords(chatId:chatId,network: network, message: m, text: text, ink: ink, style: style, after: [?edited, if (shown != null) translationMark(shown, ink)])
       else if (edited != null)
         Text.rich(TextSpan(children: [edited]), style: style),
@@ -2150,7 +2165,7 @@ List<Widget> _inboxMedia(InboxNetwork network, InboxMessage m, Color ink, {bool 
       if (item.kind != 'photo')
         InboxMediaView(network: network, media: item, mine: m.mine, ink: ink, card: card)
       else if (item == photos.first)
-        PhotoStack(key: ValueKey(m.id), photos: [
+        PhotoStack(key: ValueKey(m.rowId), photos: [
           for (final photo in photos)
             ChatPhoto(
               name: photo.name, width: photo.width, height: photo.height,
@@ -2254,14 +2269,20 @@ class InboxMediaView extends StatelessWidget {
     final photo = media.kind == 'photo' || media.kind == 'sticker';
     final playable = media.kind == 'video' || media.kind == 'audio';
     final canOpen = photo || playable || FilePlatform.canOpen;
+    final name = media.name ?? 'File';
+    final text = media.kind == 'file' ? ChatTextKind.of(name, media.mime ?? '') : null;
     return MenuTarget(
       open: () => mediaMenu(context,
-        name: media.name ?? (photo ? 'Picture.jpg' : media.kind),
+        name: media.name ?? (photo ? 'Picture.jpg' : media.kind), mime: media.mime,
         local: media.path, picture: photo, playable: playable, received: !mine,
         resolve: () => network.fileOf(media.fileId),
         open: canOpen ? () => _open(context) : null,
       ),
-      child: GlacierPressable(
+      child: text != null ? ChatTextFile(
+        key: ValueKey((network, media.fileId, name)),
+        name: name, kind: text, mime: media.mime, size: media.size,
+        local: media.path, received: !mine, resolve: () => network.fileOf(media.fileId),
+      ) : GlacierPressable(
         onPressed: () => _open(context),
         semanticLabel: 'Open ${media.name ?? media.kind}',
         builder: (context, state) => Opacity(opacity: state.buttonOpacity(), child: body),
@@ -2825,7 +2846,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     Sms.instance.cancelVoice().catchError((_) {});
     setState(() => _recording = null);
   }
+  // A newer draft may already have been sent or erased when a failure arrives.
+  int _draftRevision = 0;
   void _typed() {
+    if (_text.text.isNotEmpty) _draftRevision++;
     _suggest();
     final typing = _text.text.isNotEmpty;
     if (!typing) _starterPrefix = null;
@@ -2882,6 +2906,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   void _startReply(InboxMessage m) {
     if (_editing != null) _finishEdit();
     if (_sendingFiles || _recording != null) return;
+    _draftRevision++;
     _notify=false;
     _bind(m.id);
     setState(() => _replying = m);
@@ -3036,143 +3061,116 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       if (bound.$1 case final AccountHelper helper) helper.checkDestination(bound.$2, bound.$3);
     }
 
-    if (target != null || _helper != null || (_n is AccountHelper && _files.isNotEmpty)) {
-      final pending = List.of(_files);
-      if (pending.isEmpty && text.trim().isEmpty) return;
-      var done = 0;
-      setState(() => _sendingFiles = true);
+    final files = List.of(_files);
+    if (files.isEmpty && text.trim().isEmpty) return;
+    if (target != null) {
       try {
-        if (target != null) verify();
-        final (network, chat, _) = target == null ? (_n, widget.chatId, '') : bound!;
-        final original = target == null ? '' : destination!;
-        if (pending.isNotEmpty) {
-          await _submit(
-            () async {
-              if (network is AccountHelper) {
-                await network.sendFiles(
-                  chat,
-                  pending,
-                  caption: network.workspaceMessaging ? text.trim() : text,
-                  entities: entities,
-                  notify: _notify && replying != null,
-                  target: target == null ? null : original,
-                  verify: target == null ? null : verify,
-                  acceptedFile: () => done++,
-                );
-              } else if (widget.thread != null) {
-                await network.sendFilesInThread(chat, original, pending, caption: text);
-              } else {
-                throw UnsupportedError('Files cannot be sent with this reply');
-              }
-            },
-            files: pending.length,
-            thread: widget.thread != null,
-            reply: target != null,
-          );
-          done = pending.length;
-        } else {
-          await _submit(
-            () => network is AccountHelper && network.workspaceMessaging
-                ? network.compose(
-                    chat,
-                    text,
-                    target: target == null ? null : original,
-                    entities: entities,
-                    notify: _notify && replying != null,
-                    broadcast: _broadcast,
-                  )
-                : widget.thread != null
-                ? network.replyInThread(chat, original, text)
-                : network.reply(chat, original, text),
-            thread: widget.thread != null,
-            reply: target != null,
-          );
-        }
-        if (mounted && _text.text == text) {
-          _text.clear();
-          _broadcast = false;
-          if (replying != null) _endReply();
-        }
+        verify();
       } catch (e) {
-        if (mounted) {
-          toast(
-            context,
-            'Couldn\'t send: ${'$e'.replaceFirst(RegExp(r'^(Bad state|Unsupported operation|Exception): '), '')}',
-            tone: GlacierToastTone.danger,
-          );
-        }
-      } finally {
-        if (mounted) {
-          setState(() {
-            for (final path in pending.take(done)) {
-              _files.remove(path);
-            }
-            _sendingFiles = false;
-          });
-        }
+        toast(context, "Couldn't send: ${'$e'.replaceFirst('Bad state: ', '')}", tone: GlacierToastTone.danger);
+        return;
       }
-      return;
     }
-    if (_files.isNotEmpty) {
-      if (_sendingFiles) return;
-      final files = List<String>.of(_files);
-      final destination = _mediaDestination;
-      setState(() {
-        _files.clear();
-        _sendingFiles = true;
-      });
-      _text.clear();
-      try {
-        // Replies and thread attachments have already returned through
-        // the verified original destination above.
-        await _submit(
-          () => _n.sendFiles(widget.chatId, files, caption: text),
-          files: files.length,
-        );
-      } catch (e) {
-        if (mounted) {
-          // A linked chat may have switched to a different destination
-          // while the file card and its separate caption were in flight.
-          final delivered = e is LinkedCaptionFailed;
-          final restore = destination == _mediaDestination && _editing == null && _replying == null &&
-              _files.isEmpty && _text.text.isEmpty;
-          if (restore) {
-            if (!delivered) setState(() => _files.addAll(files));
-            _text.text = text;
-          }
-          toast(
-            context,
-            delivered
-                ? 'Files sent. The caption could not be sent.'
-                : 'Couldn\'t send: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '')}',
-            tone: GlacierToastTone.danger,
-            action: restore || text.isEmpty ? null : GlacierToastAction(
-              label: 'Copy unsent text',
-              onPress: () => copyWithFeedback(context, text, null),
-            ),
-          );
-        }
-      } finally {
-        if (mounted) setState(() => _sendingFiles = false);
-      }
-      return;
-    }
-    if (text.trim().isEmpty) return;
+
+    // Capture the outgoing draft once. The next keystroke belongs to a new
+    // message, even when it happens to have exactly the same text.
+    final (network, chat, _) = target == null ? (_n, widget.chatId, '') : bound!;
+    final original = target == null ? null : destination!;
+    final inThread = widget.thread != null;
+    final tags = _text.mentions;
+    final notify = _notify, broadcast = _broadcast;
+    final revision = _draftRevision;
+    final composer = (_n, widget.chatId, widget.thread);
     final sentTo = _mediaDestination;
+    final trackFiles = network is AccountHelper || target != null;
+    var done = 0;
     _text.clear();
+    _broadcast = _notify = false;
+    if (files.isEmpty) {
+      if (replying != null) _endReply();
+    } else {
+      // File batches recheck their original reply before every upload.
+      setState(() {
+        _sendingFiles = true;
+        if (!trackFiles) _files.clear();
+      });
+    }
+
     try {
-      await _submit(() => _n.send(widget.chatId, text));
-    } catch (_) {
-      if (!mounted) return;
-      // A second draft, edit or reply can start while the network decides.
-      final restore = sentTo == _mediaDestination && _text.text.isEmpty && _editing == null && _replying == null && _files.isEmpty;
-      if (restore) _text.text = text;
-      toast(context, 'Couldn\'t send the message.', tone: GlacierToastTone.danger,
-        action: restore ? null : GlacierToastAction(
+      await _submit(
+        () async {
+          if (files.isEmpty) {
+            if (network is AccountHelper && network.workspaceMessaging) {
+              return network.compose(chat, text, target: original, entities: entities,
+                  notify: notify && replying != null, broadcast: broadcast);
+            }
+            if (original == null) return network.send(chat, text);
+            return inThread ? network.replyInThread(chat, original, text) : network.reply(chat, original, text);
+          }
+          if (network is AccountHelper) {
+            return network.sendFiles(
+              chat,
+              files,
+              caption: network.workspaceMessaging ? text.trim() : text,
+              entities: entities,
+              notify: notify && replying != null,
+              target: original,
+              verify: target == null ? null : verify,
+              acceptedFile: () => done++,
+            );
+          }
+          if (original == null) return network.sendFiles(chat, files, caption: text);
+          if (inThread) return network.sendFilesInThread(chat, original, files, caption: text);
+          throw UnsupportedError('Files cannot be sent with this reply');
+        },
+        files: files.length,
+        thread: inThread,
+        reply: target != null,
+      );
+      done = files.length;
+      if (mounted && files.isNotEmpty && replying != null && _replying == replying) _endReply();
+    } catch (e) {
+      if (!mounted || composer != (_n, widget.chatId, widget.thread)) return;
+      // A linked file can arrive before the separate caption fails. Retrying
+      // that caption must not send a second copy of the attachment.
+      final delivered = e is LinkedCaptionFailed;
+      // Restore only into the untouched composer for this destination. Never
+      // overwrite a later draft, edit, reply or explicit choice to clear it.
+      final restore = _draftRevision == revision && _text.text.isEmpty && _editing == null &&
+          _replying == (files.isEmpty ? null : replying) &&
+          (trackFiles ? listEquals(_files, files) : _files.isEmpty) &&
+          _recording == null && !_broadcast && !_notify &&
+          (target == null ? sentTo == _mediaDestination : _source(target) == bound && _accountOf(bound) == identity);
+      if (restore) {
+        setState(() {
+          if (!trackFiles && !delivered) _files.addAll(files);
+          _replying = replying;
+          _notify = notify;
+          _broadcast = broadcast;
+        });
+        _text.load(text, tags);
+        if (replying != null && _n is MergedChats) _n.notifyChat(widget.chatId);
+      }
+      final reason = '$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '');
+      final generic = files.isEmpty && target == null && _helper == null;
+      toast(context, delivered ? 'Files sent. The caption could not be sent.' : generic ? "Couldn't send the message." : "Couldn't send: $reason",
+        tone: GlacierToastTone.danger,
+        action: restore || text.isEmpty ? null : GlacierToastAction(
           label: 'Copy unsent text',
           onPress: () => copyWithFeedback(context, text, null),
         ),
       );
+    } finally {
+      if (mounted && files.isNotEmpty) {
+        setState(() {
+          if (trackFiles) {
+            for (final path in files.take(done)) {
+              _files.remove(path);
+            }
+          }
+          _sendingFiles = false;
+        });
+      }
     }
   }
 

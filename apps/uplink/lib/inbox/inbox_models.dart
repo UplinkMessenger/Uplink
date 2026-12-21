@@ -103,6 +103,7 @@ class InboxMedia {
   const InboxMedia({
     required this.kind,
     required this.fileId,
+    this.mime,
     this.path,
     this.name,
     this.size = 0,
@@ -125,6 +126,7 @@ class InboxMedia {
       ? 'audio'
       : 'file';
   final int fileId;
+  final String? mime;
   final String? path;
   final String? name;
   final int size, width, height;
@@ -139,6 +141,7 @@ class InboxMedia {
   InboxMedia withPath(int file, String path) => InboxMedia(
     kind: kind,
     fileId: fileId,
+    mime: mime,
     path: file == fileId ? path : this.path,
     name: name,
     size: size,
@@ -227,6 +230,7 @@ class InboxProfile {
 class InboxMessage {
   const InboxMessage({
     required this.id,
+    this.localId,
     required this.text,
     required this.date,
     required this.mine,
@@ -256,6 +260,10 @@ class InboxMessage {
     this.via,
   });
   final String id;
+
+  /// Stable identity of an optimistic row while its network ID changes.
+  final String? localId;
+  String get rowId => localId ?? id;
 
   /// In a chat of one person's chats put together (lib/inbox/merged_chats.dart), where it came or went: the network's
   /// id ('telegram'), 'uplink' for an Uplink friend's, 'sms' for a text. Null in a network's own chat.

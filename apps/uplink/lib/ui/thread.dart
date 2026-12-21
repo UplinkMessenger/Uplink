@@ -264,6 +264,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Messages sent from here and not yet back from the phone, drawn at once as sending; each goes once the phone's
   /// own copy is read ([_settlePending]), or once it fails, or after two minutes.
   final List<Message> _pending = [];
+
+  // Keep the mounted row through confirmation. Actions still use the phone's message key.
+  final _confirmedRows = <String, String>{};
+  String _rowKey(Message message) => _confirmedRows[message.key] ?? message.key;
   Set<String> _corrected = const {};
 
   /// The message being edited in the composer, and what the composer held before.
@@ -827,10 +831,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final tipped = _foldOn && _byName ? foldTips(edits.messages) : (messages: edits.messages, tips: const <String, List<TipSaid>>{});
     final folded = _foldOn ? foldReactions(tipped.messages) : Folded(messages: tipped.messages, reactions: const {});
     setState(() {
+      _settlePending(list);
       _messages = list;
       // As many as were asked for: there may be more behind them.
       _older = list.length >= asked;
-      _settlePending(list);
       final shown = _withMoveLines(_withDeviceLines(folded.messages, whole: !_older), whole: !_older);
       _folded = _pending.isEmpty ? Folded(messages: shown, reactions: folded.reactions) : Folded(messages: [..._pending, ...shown], reactions: folded.reactions);
       _corrected = edits.corrected;
@@ -869,18 +873,26 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     return d(a).isNotEmpty ? d(a) == d(b) : a == b;
   }
 
-  /// Drops from [_pending] each message the phone's [list] now has (your own, the same words, from a minute before it
-  /// on), and any two minutes old.
+  /// Only a newly arrived outgoing message can confirm a pending send.
+  /// Pair them oldest first so two identical texts keep their own rows.
   void _settlePending(List<Message> list) {
+    if (_pending.isEmpty) return;
     final now = DateTime.now();
-    _pending.removeWhere((p) =>
-        // A picture message takes longer than words to reach the phone's list.
-        now.difference(p.date) > Duration(minutes: p.attachments.isEmpty ? 2 : 5) ||
-        list.any((m) =>
-            m.outgoing &&
-            m.body.trim() == p.body &&
-            (p.attachments.isEmpty || m.attachments.isNotEmpty) &&
-            !m.date.isBefore(p.date.subtract(const Duration(minutes: 1)))));
+    final known = {for (final m in _messages ?? const <Message>[]) m.key};
+    final fresh = [for (final m in list.reversed) if (m.outgoing && !known.contains(m.key)) m];
+    for (final p in _pending.reversed.toList()) {
+      final sent = fresh.where((m) =>
+          m.body.trim() == p.body &&
+          (p.attachments.isEmpty || m.attachments.isNotEmpty) &&
+          !m.date.isBefore(p.date.subtract(const Duration(minutes: 1)))).firstOrNull;
+      if (sent != null) {
+        _confirmedRows[sent.key] = p.key;
+        fresh.remove(sent);
+        _pending.remove(p);
+      } else if (now.difference(p.date) > Duration(minutes: p.attachments.isEmpty ? 2 : 5)) {
+        _pending.remove(p);
+      }
+    }
   }
 
   /// [body], and the pictures [files], drawn at once as your newest message, sending.
@@ -2114,7 +2126,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     ];
     // Each message's place by its key, so a row keeps what it holds (a bubble leaving, words shown) when a newer
     // message moves it down the list.
-    final places = <String, int>{for (var i = 0; i < msgs.length; i++) msgs[i].key: i};
+    final places = <String, int>{for (var i = 0; i < msgs.length; i++) _rowKey(msgs[i]): i};
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         // Drawn bottom up, so what lies after is the older end.
@@ -2151,7 +2163,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: ChatRail.listPadding(t, msgs.length),
           chat: _spot,
-          idOf: (i) => i < msgs.length ? msgs[i].key : null,
+          idOf: (i) => i < msgs.length ? _rowKey(msgs[i]) : null,
           itemCount: msgs.length + tail.length,
           findChildIndexCallback: (key) => key is ValueKey<String> && key.value.startsWith('row-') ? places[key.value.substring(4)] : null,
           itemBuilder: (context, i) {
@@ -2159,7 +2171,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             final parts = _row(t, background, msgs, i, lastOutgoingKey);
             // Bottom up in the list, so the first part made is the lowest on the page.
             final row = SendBubble(
-              key: ValueKey('row-${msgs[i].key}'),
+              key: ValueKey('row-${_rowKey(msgs[i])}'),
               newest: i == 0,
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: parts.reversed.toList()),
             );
@@ -2269,7 +2281,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         ));
       }
       items.add(Poof(
-        key: ValueKey('poof-${m.key}'),
+        key: ValueKey('poof-${_rowKey(m)}'),
         gone: _poofing.contains(m.key),
         side: m.outgoing && !flat ? AxisDirection.right : AxisDirection.left,
         onDone: () => _gone(m),
@@ -2439,7 +2451,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       ];
       final reactions = _folded.reactions[m.key] ?? const <Reaction>[];
       items.add(Poof(
-        key: ValueKey('poof-${m.key}'),
+        key: ValueKey('poof-${_rowKey(m)}'),
         gone: _poofing.contains(m.key),
         side: m.outgoing ? AxisDirection.right : AxisDirection.left,
         onDone: () => _gone(m),

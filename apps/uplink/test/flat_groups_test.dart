@@ -335,6 +335,19 @@ void main() {
     expect(image.center.dx, closeTo(frame.center.dx, 0.01));
   });
 
+  testWidgets('Slack DMs follow Large emoji and count composed emoji as one', (tester) async {
+    await load(tester);
+    for (final enabled in [true, false]) {
+      final net = _slack(group: false, said: [
+        InboxMessage(id: '1', text: 'Nice 👋🏽', date: _at(1), mine: false),
+        InboxMessage(id: '2', text: '👋🏽', date: _at(2), mine: true),
+      ]);
+      await _show(tester, InboxChatScreen(network: net, chatId: 'c'), prefs: {'big_emoji': enabled ? 'on' : 'off'});
+      final normal = tester.getSize(find.text('Nice 👋🏽')).height;
+      expect(tester.getSize(find.text('👋🏽')).height, enabled ? greaterThan(normal * 2) : closeTo(normal, 1));
+    }
+  });
+
   testWidgets('sending fades the message without moving it or its neighbours in groups and direct chats', (tester) async {
     await load(tester);
     for (final (network, group) in [('slack', true), ('slack', false), ('sms', false)]) {
@@ -354,12 +367,15 @@ void main() {
       final before = [tester.getRect(previous), tester.getRect(pending)];
 
       final m = said.last;
-      said.last = InboxMessage(id: m.id, text: m.text, date: m.date, mine: true);
+      final row = find.ancestor(of: pending, matching: find.byType(InboxLine));
+      final beforeRow = network == 'slack' ? tester.element(row) : null;
+      said.last = InboxMessage(id: 'confirmed-${m.id}', localId: m.id, text: m.text, date: m.date, mine: true);
       net.notifyChat('c');
       await _settle(tester);
       expect(faint, findsNothing);
       expect(announcement, findsNothing);
       expect([tester.getRect(previous), tester.getRect(pending)], before);
+      if (beforeRow != null) expect(tester.element(row), same(beforeRow));
     }
   });
 
