@@ -2,8 +2,8 @@ name: Site discovery
 on:
   pull_request:
     paths:
-      - site/**
-      - docs-src
+      - apps/website/**
+      - docs/plugins/examples/**
       - tool/build-docs.mjs
       - tool/sdk-chat.mjs
       - apps/admin/lib/ui/widget_script.g.dart
@@ -29,11 +29,11 @@ jobs:
         with:
           node-version: 24
       - name: Check sitemap, direct links, widget integrity and analytics
-        run: node --test test/site_*test.mjs
+        run: node --test test/site_*test.mjs apps/website/src/redesigns/*.test.mjs
       - name: Type-check the first program exactly as served to agents
         run: |
           mkdir "$RUNNER_TEMP/example"
-          awk '/^```ts$/ {copy=1; next} copy && /^```$/ {exit} copy' site/docs/sdk.md > "$RUNNER_TEMP/example/hello.mts"
+          awk '/^```ts$/ {copy=1; next} copy && /^```$/ {exit} copy' apps/website/public/docs/sdk.md > "$RUNNER_TEMP/example/hello.mts"
           cd "$RUNNER_TEMP/example"
           test -s hello.mts
           npm install --ignore-scripts --no-fund --no-audit typescript@5.9.3 @uplinkmessenger/uplink-sdk@0.1.0

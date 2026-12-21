@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { draw, totals } from '../../site/tests/banner.mjs';
+import { draw, totals } from '../../apps/website/public/tests/banner.mjs';
 
 const labels = {
   relays:'Relay mesh', live_relays:'Fleet delivery', relay_journey:'Friend journeys',
@@ -62,7 +62,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const report = summarize(json(inventory), json(resultPath), process.env.GITHUB_RUN_ID, process.env.GITHUB_SHA);
   mkdirSync(out,{recursive:true});
   for (const suffix of ['', '-mobile']) {
-    const bg = readFileSync('site/tests/sky'+suffix+'.webp').toString('base64');
+    const bg = readFileSync('apps/website/public/tests/sky'+suffix+'.webp').toString('base64');
     writeFileSync(join(out,'uplink'+suffix+'.svg'),draw(report,'data:image/webp;base64,'+bg,!!suffix));
   }
   writeFileSync(join(out,'latest.json'), JSON.stringify(report)+'\n');

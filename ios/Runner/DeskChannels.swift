@@ -331,7 +331,7 @@ func videoFramePNG(_ path: String) -> Data? {
 /// Apple makes the client data itself (with the challenge in it), so the `clientDataHash` Dart passes is not used, and
 /// `clientData` goes back for Dart to hash. Apple lets the app ask for satellite.im's credentials only where its
 /// entitlements name `webcredentials:satellite.im` and satellite.im's apple-app-site-association names the app
-/// (site/.well-known). Cancelled, timed out, refused or failed: nil.
+/// (apps/website/public/.well-known). Cancelled, timed out, refused or failed: nil.
 final class DeskSecurityKey: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
   /// The one asking, kept until the key has answered: the controller does not keep its delegate.
   private static var asking: DeskSecurityKey?

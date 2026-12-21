@@ -1,53 +1,38 @@
-# Uplink's parts that are repositories of their own
+# Uplink source layout
 
-Matt, 2026-12-05: "audit the whole repo and figure out where we can split things out into more managable repos that
-work together like glacier UI, the encryption libraries we use and made, voice and video helpers etc and publish them
-all to satellite.im repo", then "Fully split them". Eight parts became public repositories under Satellite-im (now UplinkMessenger), four more on 2026-12-10, each where
-that part is written from then on. This repository holds each as a git submodule at the folder it always had, so every
-build script, CMake file, Swift package and path dependency reads it where it did:
+This checkout includes the source for local dependencies. Run `flutter pub get` at the root.
+The native entry point is [lib/main.dart](../lib/main.dart). The [browser entry point](../lib/web/main.dart)
+uses the same Flutter package and the host page in [web](../web/).
 
-| Folder | Repository | What it is |
-| --- | --- | --- |
-| `packages/glacier` | Satellite-im/glacier-flutter | The Glacier UI kit (its home now; it came from Ghost.md, `VENDORED.md`) |
-| `packages/uplink_icons` | UplinkMessenger/icons | The icon sets and `AppIcon`; `lib/art/*.dart` re-export them so imports stand |
-| `relay` | UplinkMessenger/relay | The relay (`ghost_relay`) |
-| `native/p2p` | UplinkMessenger/p2p | Rust: iroh, Arti (Tor), libcrux ML-KEM |
-| `native/voicefx` | UplinkMessenger/voicefx | C: RNNoise / DeepFilterNet and gain |
-| `sidecar` | UplinkMessenger/bridges | The Go helpers for other chat networks, and how Telegram's library is built (`telegram/`, 2026-12-11) |
-| `extension` | UplinkMessenger/keys-extension | The browser extension that syncs sign-ins |
-| `packages/uplink_crypto` | UplinkMessenger/crypto | The message cryptography in plain Dart: the seal, forward secrecy, ML-KEM-768, AES-GCM, file sealing, packets, the account's keys, `NetSigner` (2026-12-10) |
-| `packages/uplink_routes` | UplinkMessenger/routes | The carrier interface and the routes that need no internet: the local network and LoRa (2026-12-10) |
-| `packages/uplink_plugin_kit` | UplinkMessenger/plugin-kit | Portable SDK, CLI, programs, phrase rules, validation, canonical bytes and review signatures |
-| `packages/uplink_voice` | UplinkMessenger/voice | The voice and video engine: WebRTC, voice settings and effects, a screen's sound, the leveller's arithmetic, recordings' mix and picture (2026-12-10) |
-| `plugins` | UplinkMessenger/plugins | Installable `uplink-plugin/1` examples for tools, forms and messages. The trusted Flutter contract lives in the app repo under `packages/uplink_plugin_sdk`. See the [SDK guide](plugin-sdk.md). |
-| `docs-src` | UplinkMessenger/docs | The docs' pages and the book (Matt, 2026-12-08); built by `tool/build-docs.mjs` and `tool/build-book.mjs` here |
+| Location | Purpose |
+| --- | --- |
+| [lib](../lib/) | Application logic, screens in `ui/` and shared controls in `kit/` |
+| [assets](../assets/) and [shaders](../shaders/) | Runtime files declared in [pubspec.yaml](../pubspec.yaml) |
+| [packages](../packages/) | Local Dart packages including Glacier, icons, notes, crypto, routing, plugin APIs and voice |
+| [native](../native/) and [sidecar](../sidecar/) | Native libraries and network helpers, built by the scripts in [tool](../tool/) |
+| [relay](../relay/) | Dart relay server, also used when hosting inside the app |
+| [apps/admin](../apps/admin/) and [apps/relay](../apps/relay/) | Companion apps with separate dependency manifests |
+| [apps/extension](../apps/extension/) | Browser extension and the dependency pin used to build the web client's Argon2 worker |
+| [contracts](../contracts/) | Stardust contracts and deployment records used in compatibility tests |
+| [docs/plugins](plugins/) | Installable examples for the [plugin SDK](plugin-sdk.md) |
+| [tool/art](../tool/art/) | Source images and animation inputs for asset generators |
+| [test](../test/) and [integration_test](../integration_test/) | Automated checks, fixtures and golden images. See [Testing](TESTING.md) |
 
-The standalone [team-plugins](https://github.com/UplinkMessenger/team-plugins) repository holds the five team-maintained marketplace packages. It is independent of the app build and is never vendored into releases.
+## Website
 
-## Working on one
+The [website](../apps/website/) is separate from the Flutter browser client.
+Edit documentation in [docs](../apps/website/docs/) and site sources in [src](../apps/website/src/).
+The [public](../apps/website/public/) directory contains the files used by the deployment tools,
+including link verification files, invitation pages, and images referenced by previously sent email.
 
-1. A fresh checkout or worktree: `git submodule update --init` (a clean release copy too).
-2. Change it inside its folder, commit there, and push that repository's main. It is public the moment it is pushed
-   (Matt said so for the split).
-3. Commit the new pointer here (`git add relay`), with the app's change that needs it, in one commit.
+Run these commands at the repository root after changing documentation or plugin examples.
 
-A pointer committed here must name a commit already pushed to the part's repository: a build, a release and glyph
-fetch it from there.
+```sh
+node tool/build-docs.mjs
+node tool/build-docs.mjs --check
+node --test test/site_*test.mjs apps/website/src/redesigns/*.test.mjs
+```
 
-## Releasing
-
-`tool/publish-source.mjs` writes each part into the public snapshot as plain files at the commit pinned here, and
-leaves `.gitmodules` out, so Satellite-im/Uplink and InfamousVague/ghost-messaging still hold the whole app, buildable
-as it is. Anything else that copies the source with `git archive` (the glyph push for Windows and Linux) must add each
-part the same way: `git -C <folder> archive <pinned commit>` into its folder.
-
-## Split on 2026-12-10
-
-Matt: "split up the remaining parts designed to be in their own repo and make them their own repo as the book suggests
-they are designed to be, secondly remove the discord server voice bot". The four parts above dated 2026-12-10 were cut
-free of the app first; each old path in `lib/` is now a one-line export of the package's file, so the app's imports
-stand. What each needs of the app is handed in: the voice engine's `VoiceChoices` (AppState) and `CallSeen`
-(`AppSeen.lendToCalls`); the plugin kit keeps the shipped plugins' names and the Lucide icon names as lists, held to the
-app's by `test/plugin_kit_lists_test.dart`. The app keeps the call, the recorder, captions, the voice changer, installed
-plugins and what a plugin may do. The Discord voice bot (`discord`, uplink-discord-bridge) is no longer part of Uplink:
-Discord is the Discord plugin's alone.
+The [Uplink organization](https://github.com/UplinkMessenger) also maintains standalone repositories
+for components. The [team plugins](https://github.com/UplinkMessenger/team-plugins) and
+[external SDK](https://github.com/UplinkMessenger/sdk) are developed separately.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cuts the app's own screenshots into the pictures satellite.im uses (site/shots/).
+"""Cuts the app's own screenshots into the pictures satellite.im uses (apps/website/public/shots/).
 
 Matt, 2026-11-15: "the phone isn't using a real screenshot from the app, i'd like it to be composed of an "exploded"
 view of the app". The screen tests draw the app pixel for pixel (test/shots/*-light.png, at twice size), so the site
@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = ROOT / "test" / "shots"
-OUT = ROOT / "site" / "shots"
+OUT = ROOT / "apps/website/public" / "shots"
 
 # Each theme's background in the app, and how near a pixel must be to count as it (a bubble's grey is not). The site
 # is dark by default (Matt: "want to have a dark mode that's used by default"), light as a choice: both are cut, the
@@ -77,12 +77,12 @@ def pill(image, box, radius):
     return piece
 
 
-# Writes a piece to site/shots as a WebP: under `name` in the light theme, `name`-dark in the dark.
+# Writes a piece to apps/website/public/shots as a WebP: under `name` in the light theme, `name`-dark in the dark.
 def save(piece, name, theme="light"):
     name = name if theme == "light" else f"{name}-dark"
     OUT.mkdir(parents=True, exist_ok=True)
     piece.save(OUT / f"{name}.webp", "WEBP", quality=88, method=6)
-    print(f"ok site/shots/{name}.webp {piece.size[0]}x{piece.size[1]}")
+    print(f"ok apps/website/public/shots/{name}.webp {piece.size[0]}x{piece.size[1]}")
 
 
 # Where each piece of the conversation sits in each theme (dark draws the top bubbles a few pixels lower).
@@ -119,7 +119,7 @@ SCREEN = (824, 1784)
 
 def stack_markup():
     """The hero's layers as HTML, each placed where its piece sits on the screen, in both themes (data-light,
-    data-dark: left, top and width in percent), for site/index.html between its STACK markers."""
+    data-dark: left, top and width in percent), for apps/website/public/index.html between its STACK markers."""
     lines = []
     for name, plane in PLANE.items():
         spots = {}
@@ -134,16 +134,16 @@ def stack_markup():
     return "\n".join(lines)
 
 
-# Puts stack_markup() between the STACK markers of site/index.html; nothing where the page has no markers.
+# Puts stack_markup() between the STACK markers of apps/website/public/index.html; nothing where the page has no markers.
 def write_stack():
-    page = ROOT / "site" / "index.html"
+    page = ROOT / "apps/website/public" / "index.html"
     html = page.read_text()
     a, b = "<!-- STACK -->", "<!-- /STACK -->"
     if a in html and b in html:
         head, rest = html.split(a, 1)
         _, tail = rest.split(b, 1)
         page.write_text(f"{head}{a}\n{stack_markup()}\n          {b}{tail}")
-        print("ok site/index.html: the exploded view's layers")
+        print("ok apps/website/public/index.html: the exploded view's layers")
 
 
 def main():

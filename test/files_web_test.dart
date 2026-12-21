@@ -157,7 +157,7 @@ void main() {
       final (a, _) = page(maya, 'Maya');
       final (b, _) = page(sam, 'Sam');
       await a.start();
-      final bytes = File('art/banners/alpha-testers.apng').readAsBytesSync();
+      final bytes = File('test/fixtures/alpha-testers.apng').readAsBytesSync();
       final f = OutgoingFile(path: '', name: 'banner.apng', size: bytes.length, mime: 'image/apng');
       final up = await a.uploadForChat(space, f, byName: 'Maya', thumbMost: 0, moved: () {}, source: BytesSource(f.name, bytes));
       expect(a.of(space).files, isEmpty);

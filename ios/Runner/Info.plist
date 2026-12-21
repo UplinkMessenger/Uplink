@@ -4,8 +4,8 @@
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Use your location once to preview a pin you can send to a friend.</string>
-	<!-- The app's own links (GMFB-34): someone's add-me link opened from its page (site/add: ghostmsg://add/NAME#KEY),
-	     a circle's invite (site/join: ghostmsg://join/#c.…), a relay's; handed to the app by SceneDelegate.swift. -->
+	<!-- The app's own links (GMFB-34): someone's add-me link opened from its page (apps/website/public/add: ghostmsg://add/NAME#KEY),
+	     a circle's invite (apps/website/public/join: ghostmsg://join/#c.…), a relay's; handed to the app by SceneDelegate.swift. -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -401,7 +401,7 @@ void main() {
     });
 
     testWidgets('the Alpha Testers APNG uploads intact with a still manifest preview', (tester) async {
-      final source = File('art/banners/alpha-testers.apng');
+      final source = File('test/fixtures/alpha-testers.apng');
       final original = source.readAsBytesSync();
       Uint8List? uploaded;
       String? poster;

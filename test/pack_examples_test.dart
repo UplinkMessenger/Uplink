@@ -13,7 +13,7 @@ void main() {
       (call) async => null,
     );
   });
-  final examples = Directory('plugins/examples');
+  final examples = Directory('docs/plugins/examples');
   PackParse parse(String path) => parsePack(File(path).readAsBytesSync(), appVersion: '0.14.4');
 
   group('SDK examples', () {
@@ -38,8 +38,8 @@ void main() {
     for (final name in ['bills', 'parcels', 'myturn']) {
       test('$name preserves every legacy rule and setting, and adds a computed card', () {
         final file = '$name.uplinkplugin';
-        final legacy = parse(name == 'myturn' ? 'docs/audit/$file' : 'test/fixtures/packs/$file').pack!;
-        final upgraded = parse('plugins/examples/$file').pack!;
+        final legacy = parse('test/fixtures/packs/$file').pack!;
+        final upgraded = parse('docs/plugins/examples/$file').pack!;
         final expected = migratePack(legacy);
         final messages = (upgraded.json['rules'] as Map)['messages'] as Map;
         expect(upgraded.json, {
@@ -61,7 +61,7 @@ void main() {
       });
     }
     test('cards run code on message details, separately from filing', () {
-      String? card(String id, String text) => tryPack(parse('plugins/examples/$id.uplinkplugin').pack!, text: text).card;
+      String? card(String id, String text) => tryPack(parse('docs/plugins/examples/$id.uplinkplugin').pack!, text: text).card;
       expect(card('parcels', 'Your parcel has shipped! Tracking number: abcd12345678'), 'Tracking · ABCD12345678');
       expect(card('bills', r'Your bill is ready. Amount due: $45.20'), r'Amount due · $45.20');
       expect(card('myturn', 'Your table is ready. Return within 10 minutes.'), 'Hold time · 10 min');

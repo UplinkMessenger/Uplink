@@ -1,8 +1,8 @@
-// The browser's roster check (site/join/voice.js) against rosters the app signed (test/roster_cross_test.dart):
+// The browser's roster check (apps/website/public/join/voice.js) against rosters the app signed (test/roster_cross_test.dart):
 // the good ones believed, the forged and the altered not.
 //   flutter test test/roster_cross_test.dart && node tool/voicebench/roster_check.mjs
 import { readFileSync } from 'node:fs';
-import { Roster } from '../../site/join/voice.js';
+import { Roster } from '../../apps/website/public/join/voice.js';
 import { createHash } from 'node:crypto';
 
 const all = JSON.parse(readFileSync(new URL('../../build/rosters.json', import.meta.url)));

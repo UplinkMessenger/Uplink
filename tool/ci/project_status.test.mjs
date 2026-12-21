@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { projects, drawProject, status, projectAsset, projectName } from '../../site/tests/projects.mjs';
+import { projects, drawProject, status, projectAsset, projectName } from '../../apps/website/public/tests/projects.mjs';
 import { latest, summarize, render, previousReport } from './project_status.mjs';
 
 const repo = 'sdk';
@@ -26,7 +26,7 @@ test('the site and publisher render the same image for every project', t => {
     assert.deepEqual(report.rows[0].cases, [{ name:'npm test', state:'passed' }]);
     render(out, report);
     const data = JSON.parse(readFileSync(join(out, name + '.json')));
-    const bytes = readFileSync(new URL('../../site/tests/projects/' + projectAsset(name) + '.webp', import.meta.url));
+    const bytes = readFileSync(new URL('../../apps/website/public/tests/projects/' + projectAsset(name) + '.webp', import.meta.url));
     assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
     const original = projectAsset(name);
     assert.equal(projectName(name), name);

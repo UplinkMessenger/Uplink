@@ -54,7 +54,7 @@ def encode(path):
 assets = project / 'studio_assets'
 assets.mkdir(exist_ok=True)
 images = {p.stem:encode(p) for p in Path('tool/design-studio/faces').glob('*.jpg')}
-images['cover'] = encode(Path('site/art/space/hero.webp'))
+images['cover'] = encode(Path('apps/website/public/art/space/hero.webp'))
 (assets / 'images.json').write_text(json.dumps(images))
 
 if motion:

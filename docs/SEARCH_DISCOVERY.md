@@ -6,10 +6,10 @@ The public guide is [Add live chat to your website](https://uplinkmessenger.com/
 
 1. Save the previous 28 days of search, referral and engagement counts below. Record the launch date for each property. New events have no pre-launch baseline.
 2. Release the SDK repository examples and README changes before the website links to them. The SDK's live workflow checks HTML, React and Next.js with two Chrome visitors per example, then checks a bot and message card against the exact npm release. Use a local relay for test messages. The widget itself requires no npm install.
-3. Land the documents in the `docs-src` repository and update the app's submodule reference. Build the site and run the checks from the app root.
+3. Land the documents in the `apps/website/docs` repository and update the app's submodule reference. Build the site and run the checks from the app root.
 
 ```sh
-node docs-src/sdk/check.mjs ../sdk ts
+node apps/website/docs/sdk/check.mjs ../sdk ts
 node tool/build-docs.mjs
 node tool/build-docs.mjs --check
 node --test test/site_*test.mjs

@@ -5,9 +5,9 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {cardImage,cardPath,redirects} from '../tool/lib/share_images.mjs';
-import {cards} from '../site-src/share/catalog.mjs';
+import {cards} from '../apps/website/src/share/catalog.mjs';
 
-const site=fileURLToPath(new URL('../site/',import.meta.url));
+const site=fileURLToPath(new URL('../apps/website/public/',import.meta.url));
 const pages=new Map(readdirSync(site,{recursive:true})
   .filter(file=>file==='index.html'||file.endsWith('/index.html'))
   .map(file=>['/'+file.slice(0,-'index.html'.length),join(site,file)]));

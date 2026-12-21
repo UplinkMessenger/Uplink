@@ -11,13 +11,13 @@ const asset = (name) =>
 const styles = read('index.html')
   .replace(/<link rel="stylesheet" href="([^"]+)"\s*\/?>/g, (_, name) => '<style>' + read(name) + '</style>')
   .replace(/<script defer src="[^"]+"><\/script>/g, '')
-  .replaceAll('../../site/icon.png', asset('../../site/icon.png'))
-  .replaceAll('../../site/art/uplink-logo.webp', asset('../../site/art/uplink-logo.webp'))
+  .replaceAll('../../apps/website/public/icon.png', asset('../../apps/website/public/icon.png'))
+  .replaceAll('../../apps/website/public/art/uplink-logo.webp', asset('../../apps/website/public/art/uplink-logo.webp'))
   .replace(/\.\.\/\.\.\/assets\/fonts\/[a-zA-Z-]+\.ttf/g, asset);
 const js = read('lab.js').replace(
   /const images = .*;/,
   () =>
-    'const images = ' + JSON.stringify(['hero', 'desktop', 'calls'].map((n) => asset('../../site/art/space/' + n + '.webp'))) + ';',
+    'const images = ' + JSON.stringify(['hero', 'desktop', 'calls'].map((n) => asset('../../apps/website/public/art/space/' + n + '.webp'))) + ';',
 );
 const licenses = [
   '../../LICENSE',

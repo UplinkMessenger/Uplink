@@ -1,6 +1,6 @@
 # Uplink plugins, workspace actions and connections
 
-17 December 2026 · [Decisions](audit/plugin-release-plan.md) · [Feature catalog](plugin-catalog.md) · [Plugin SDK](plugin-sdk.md) · [Marketplace review](marketplace.md)
+[Feature catalog](plugin-catalog.md) · [Plugin SDK](plugin-sdk.md) · [Marketplace review](marketplace.md)
 
 This is the implementation guide for the selected fixes, settings migration and six workspace capabilities. No pilot plugin is included. Channel Forms remains on hold. The other nine ideas remain in the backlog.
 
@@ -15,7 +15,7 @@ This is the implementation guide for the selected fixes, settings migration and 
 
 Before sending or retrying an automated challenge, Human check verifies the destination. Workspace channels, threads and forums are ineligible. Discord uses local review even for direct requests. Secondary inbox views can include an item already filed elsewhere, preserving its primary category and unread count. Scope hints cover device, circle, administrator, connection and availability requirements.
 
-The [catalog test](../test/plugin_release_test.dart) compares the registry with the checked-in inventory and help. Run `flutter test --dart-define=UPDATE_PLUGIN_CATALOG=true test/plugin_release_test.dart` after an intentional inventory change and review the diff. The [audit fixtures](audit/plugin_checks_test.dart) cover overlapping views and the disclosure comparison.
+The [catalog test](../test/plugin_release_test.dart) compares the registry with the checked-in inventory and help. Run `flutter test --dart-define=UPDATE_PLUGIN_CATALOG=true test/plugin_release_test.dart` after an intentional inventory change and review the diff. The [audit fixtures](../test/plugin_checks_test.dart) cover overlapping views and the disclosure comparison.
 
 ## Slack and Discord
 
@@ -42,7 +42,7 @@ Choose **Save source on this device** or **Follow changes on this device** on an
 | P5 · Reviewed forms | The SDK form module and legacy `ghost-plugin/2` packs request only `write`. One template uses one to eight text, number or choice fields exactly once each. The kit and app validate the form. The relay checks the envelope and retains its legacy form validator. The host renders literal text and reviewers can preview it. A form gets no history, SMS rules, provider handles, new network access or send action. |
 | P6 · Selected changes | The host records status for explicitly followed items from events already received, including edits, reactions, Slack thread replies, Discord quotes and replies in accessible Discord threads with known starters. It remembers up to eight revision hashes. Deletion is terminal. A restart or interrupted stream can leave gaps, shown as **Updates may be missing**. Following respects mutes and access. |
 
-Compiled tools can check for [WorkspaceActions](../lib/plugins/workspace_access.dart) on the [workspace host](../lib/ui/workspace/workspace_pages.dart). The [form UI](../lib/ui/workspace/workspace_tools.dart) keeps form packs separate from those compiled tools. Use the [author guide](../docs-src/pages/build-a-plugin.html) and **Developer → Plugins in development** for local review. Existing text packs use `ghost-plugin/1`.
+Compiled tools can check for [WorkspaceActions](../lib/plugins/workspace_access.dart) on the [workspace host](../lib/ui/workspace/workspace_pages.dart). The [form UI](../lib/ui/workspace/workspace_tools.dart) keeps form packs separate from those compiled tools. Use the [author guide](../apps/website/docs/pages/build-a-plugin.html) and **Developer → Plugins in development** for local review. Existing text packs use `ghost-plugin/1`.
 
 **F2 remains open.** The general policy for expanded permissions during updates and restores is unchanged. Review that policy before distributing forms with broader effects. Keep any pilot decision separate.
 
@@ -64,7 +64,7 @@ mkdir -p build/adapters
 dart compile exe tool/adapters/teams.dart -o build/adapters/teams-sidecar
 dart compile exe tool/adapters/googlechat.dart -o build/adapters/googlechat-sidecar
 flutter test --dart-define=CHECK_ADAPTER_BINARIES=true test/adapter_delivery_test.dart
-flutter test test/plugin_release_test.dart test/human_check_test.dart docs/audit/plugin_checks_test.dart
+flutter test test/plugin_release_test.dart test/human_check_test.dart test/plugin_checks_test.dart
 flutter test test/workspace_capabilities_test.dart test/slack_workspaces_test.dart test/discord_servers_test.dart
 flutter test test/inbox_teams_test.dart test/inbox_google_chat_test.dart test/helper_publish_test.dart
 (cd packages/uplink_plugin_kit && dart test)

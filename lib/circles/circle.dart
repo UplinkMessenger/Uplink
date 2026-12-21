@@ -1064,7 +1064,7 @@ class Circle {
     return Circle(seed: seed, owner: incoming.owner, manifest: incoming, mine: mine);
   }
 
-  /// A link to the circle, for anyone to open in the app (site/join explains it in a browser). The `c.` tells it from a
+  /// A link to the circle, for anyone to open in the app (apps/website/public/join explains it in a browser). The `c.` tells it from a
   /// space's link; the seed is after the #, which a browser never sends to any server. The owner's key follows the
   /// name, so whoever opens it knows whose list of spaces to believe.
   ///

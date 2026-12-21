@@ -37,7 +37,7 @@ void main() {
     ].join('\n');
     if (const bool.fromEnvironment('UPDATE_PLUGIN_CATALOG')) doc.writeAsStringSync(content);
     expect(doc.readAsStringSync(), content);
-    final guide = File('docs-src/pages/plugins.html');
+    final guide = File('apps/website/docs/pages/plugins.html');
     if (guide.existsSync()) {
       final rows = guide.readAsLinesSync().where((s) => s.contains('data-feature='));
       expect(rows, hasLength(features.length));
@@ -94,7 +94,7 @@ void main() {
       const MethodChannel('ghost_messaging/sms'),
       (call) async => null,
     );
-    final pack = parsePack(File('docs/audit/myturn.uplinkplugin').readAsBytesSync(), appVersion: '0.14.1').pack!;
+    final pack = parsePack(File('test/fixtures/packs/myturn.uplinkplugin').readAsBytesSync(), appVersion: '0.14.1').pack!;
     final plugin = PackPlugin(pack, source: PluginSource.dev);
     final r = PluginRegistry([...shippedPlugins, plugin]);
     final list = ListPlugins(changed: () {}, open: (_) {}, refresh: () async {}, registry: r);

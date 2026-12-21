@@ -10,7 +10,7 @@ import '../net/home_record.dart' show goodRelayHost;
 ///     https://satellite.im/join/#c.<seed>.<name>.<owner>@relay.example.com
 ///     https://satellite.im/join/#<seed>.<name>.<owner>.text@relay.example.com:8443
 ///
-/// Still after `#`, so no server is told it, and still under satellite.im's address, whose page reads it (site/join). A
+/// Still after `#`, so no server is told it, and still under satellite.im's address, whose page reads it (apps/website/public/join). A
 /// link made on Uplink's relay names none, as every link did before, so an older build reads those as it
 /// always has; one that names a relay is no link at all to a build from before, which would only have joined an empty
 /// room with it.

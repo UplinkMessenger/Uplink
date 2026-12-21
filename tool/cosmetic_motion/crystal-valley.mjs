@@ -8,12 +8,12 @@ import { strict as assert } from 'node:assert';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const work = join(root, 'build/cosmetic_motion');
-const art = join(root, 'art/cosmetics/crystal-valley');
+const art = join(root, 'tool/art/cosmetics/crystal-valley');
 const { createCanvas, loadImage, Path2D, DOMMatrix } = createRequire(join(work, 'package.json'))('@napi-rs/canvas');
 // Use the website's actual tiles and wind field in an offline canvas.
 globalThis.Path2D = Path2D;
 globalThis.document = {createElement: () => createCanvas(1, 1)};
-const { starTile, wind } = await import('../../site-src/redesigns/public/valley.js');
+const { starTile, wind } = await import('../../apps/website/src/redesigns/public/valley.js');
 const [original, clean] = await Promise.all(['design', 'underlay'].map(name => loadImage(join(art, name+'.png'))));
 const tau = 2 * Math.PI, {sin, cos, pow} = Math;
 const clamp = n => Math.min(1, Math.max(0, n));

@@ -210,9 +210,9 @@ void main() {
     // reads it back (VoiceChannel.fromJson).
     final desk = File('lib/voice/channels.dart').readAsStringSync();
     expect(desk, contains("if (c.kind != SpaceKind.voice) 'k': c.kind.wire};"));
-    // The browser's join page reads it too (site/voice.js), and offers its call.
-    expect(File('site/voice.js').readAsStringSync(), contains('(voice|text|files|open)'));
-    expect(File('site/join/index.html').readAsStringSync(), contains("link.kind !== 'voice' && link.kind !== 'open'"));
+    // The browser's join page reads it too (apps/website/public/voice.js), and offers its call.
+    expect(File('apps/website/public/voice.js').readAsStringSync(), contains('(voice|text|files|open)'));
+    expect(File('apps/website/public/join/index.html').readAsStringSync(), contains("link.kind !== 'voice' && link.kind !== 'open'"));
   });
 
   test('Voice.join follows the floor as soon as the call is made, before anything it waits on', () {

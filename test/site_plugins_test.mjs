@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createPublicKey, ECDH, verify} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {canonical, listing, permissionLabel, readFile, sha256, signedRequest, submission} from '../site-src/redesigns/public/plugin-market.mjs';
+import {canonical, listing, permissionLabel, readFile, sha256, signedRequest, submission} from '../apps/website/src/redesigns/public/plugin-market.mjs';
 
 const plugin = {
   format:'ghost-plugin/1', id:'tickets', name:'Tickets', version:'1.0.0',
@@ -13,7 +13,7 @@ const options = {...plugin,notes:'Test note',list:false,webCode:'0'.repeat(32)};
 
 test('the viewer represents the app’s optional built-in plugins', () => {
   const source = readFileSync(new URL('../docs/plugin-catalog.md',import.meta.url),'utf8');
-  const viewer = readFileSync(new URL('../site-src/redesigns/public/plugins.js',import.meta.url),'utf8');
+  const viewer = readFileSync(new URL('../apps/website/src/redesigns/public/plugins.js',import.meta.url),'utf8');
   const optional = Array.from(source.matchAll(/^\| (\w+) \| [^|]+ \| Plugins \|/gm),m => m[1]);
   assert.ok(optional.length);
   assert.deepEqual(Array.from(viewer.matchAll(/^  \['(\w+)',/gm),m => m[1]).sort(),optional.sort());

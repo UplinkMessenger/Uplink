@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-Uplink's app icon from one square picture (art/app-icon.png), as Ghost Keyboard's tool/app_icon.py makes its.
+Uplink's app icon from one square picture (tool/art/app-icon.png), as Ghost Keyboard's tool/app_icon.py makes its.
 
 Matt, 2026-11-27: "update the logo to the uplink logo on the desktop" (~/Desktop/UplinkLogo.png: a white speech
 bubble with UP LINK cut out of it, on black). Until then it was the white ghost that is a speech bubble (Matt,
 2026-11-13: "update the icon to use the one from the desktop", ~/Desktop/ghost_messenger.png), which is why the
 files this writes are still named for a ghost: the app's code names them, and a name is not what anyone sees.
 
-    python3 tool/app_icon.py ~/Desktop/UplinkLogo.png         copies it to art/app-icon.png, then writes every icon
-    python3 tool/app_icon.py                                  writes every icon from art/app-icon.png
+    python3 tool/app_icon.py ~/Desktop/UplinkLogo.png         copies it to tool/art/app-icon.png, then writes every icon
+    python3 tool/app_icon.py                                  writes every icon from tool/art/app-icon.png
     python3 tool/app_icon.py --check <the built Mac app>      says whether macOS will draw its icon whole (mac_icon)
 
 The picture is cleaned first (clean): its black made black and its white white.
@@ -20,7 +20,7 @@ notification's small icon is the same shape, white on nothing, cut to its own ed
 square, and so are the icons of the app in a browser (web/), but for the two a home screen may cut to a shape of its
 own (web_icons). The Mac's is the picture in macOS's own outline (mac_icon), and Linux's is that one again; Windows'
 and the iPhone's are the full square at the sizes each asks for, and the browser extension's is the square with its
-corners rounded (extension/icons).
+corners rounded (apps/extension/icons).
 """
 
 import os
@@ -30,9 +30,9 @@ import sys
 from PIL import Image, ImageChops
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ART = os.path.join(ROOT, 'art', 'app-icon.png')
+ART = os.path.join(ROOT, 'tool', 'art', 'app-icon.png')
 RES = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'res')
-SITE = os.path.join(ROOT, 'site')
+SITE = os.path.join(ROOT, 'apps/website/public')
 MAC = os.path.join(ROOT, 'macos', 'Runner', 'Assets.xcassets', 'AppIcon.appiconset')
 WEB = os.path.join(ROOT, 'web')
 # The mark's farthest point (the bubble's lower left corner) is 48.1% of the picture from its centre: 52dp of the
@@ -247,10 +247,10 @@ def ios_icons(picture):
 
 
 def extension_icons(picture):
-    """The browser extension's icon (extension/icons, and the copy its store page shows): the square with its
+    """The browser extension's icon (apps/extension/icons, and the copy its store page shows): the square with its
     corners rounded, as a browser's toolbar and its extensions page draw nothing round an icon themselves."""
     from PIL import ImageDraw
-    folder = os.path.join(ROOT, 'extension', 'icons')
+    folder = os.path.join(ROOT, 'apps/extension', 'icons')
     big = 4
     for size in (16, 48, 128):
         mask = Image.new('L', (size * big, size * big), 0)
@@ -258,7 +258,7 @@ def extension_icons(picture):
         icon = picture.resize((size, size), LANCZOS).convert('RGBA')
         icon.putalpha(mask.resize((size, size), LANCZOS))
         icon.save(os.path.join(folder, f'{size}.png'), optimize=True)
-    shutil.copyfile(os.path.join(folder, '128.png'), os.path.join(ROOT, 'extension', 'store', 'promo', 'icon-128.png'))
+    shutil.copyfile(os.path.join(folder, '128.png'), os.path.join(ROOT, 'apps/extension', 'store', 'promo', 'icon-128.png'))
 
 
 def main():

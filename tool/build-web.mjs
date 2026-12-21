@@ -109,11 +109,11 @@ try {
 } catch (e) {
   fail(`${e.message} Nothing was built.`);
 }
-if (existsSync(join(ROOT, 'extension', 'node_modules', '@noble', 'hashes'))) {
+if (existsSync(join(ROOT, 'apps/extension', 'node_modules', '@noble', 'hashes'))) {
   const checked = spawnSync('node', [join(ROOT, 'tool', 'web', 'build-argon2.mjs'), '--check'], { cwd: ROOT, stdio: 'inherit' });
   if (checked.status !== 0) fail('web/argon2id.js is not what its script builds. Run node tool/web/build-argon2.mjs and commit the file.');
 } else {
-  console.log('web/argon2id.js not checked against its script: the extension\'s packages are not installed (npm ci in extension/). Its answers are checked above all the same.');
+  console.log('web/argon2id.js not checked against its script: the extension\'s packages are not installed (npm ci in apps/extension/). Its answers are checked above all the same.');
 }
 
 // 3. The bootstrap in web/ and apps/admin/web/ opts out of service

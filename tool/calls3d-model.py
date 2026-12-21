@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Packs a model the landing page's 3D pictures show (the calls section's, and the computer section's) into one file
-for the web: site/model/laptop.bin, mic.bin or phone.bin.
+for the web: apps/website/public/model/laptop.bin, mic.bin or phone.bin.
 
     python3 tool/calls3d-model.py laptop "<the model's folder, or its .obj>" [out.bin]
     python3 tool/calls3d-model.py mic "<the model's folder, or its .obj>" [out.bin]
@@ -10,9 +10,9 @@ None of the models is in this repository: they are Matt's to have (2026-11-28: "
 you to use", "the microphone 3d model is also on the desktop now", and "I put a model of "nothing phone 2" on the
 desktop for you to use on the QR scanning section"), each downloaded with no licence beside it, so until their terms
 are known they are treated as the hero's phone is (tool/hero3d-model.py): read from outside the repository, written
-where git ignores it (site/model/), and laid over the site as it ships from
+where git ignores it (apps/website/public/model/), and laid over the site as it ships from
 ~/.config/mattssoftware/uplink-site-private/. Without the laptop's file a section draws a plain laptop of our own
-(site-src/calls3d/laptop.js); without the microphone's or the phone's, a plain one of each (mic.js, handset.js).
+(apps/website/src/calls3d/laptop.js); without the microphone's or the phone's, a plain one of each (mic.js, handset.js).
 That is what anyone building the site from the source gets.
 
 THE LAPTOP's folder holds `source/thin_laptop.obj`: two objects, the deck (`Plane`) and the lid (`Plane.001`),
@@ -21,13 +21,13 @@ spells it), with `thin_laptop.fbx` beside it and its pictures in `textures/`. Th
 each material is (its colour, how rough, how much metal, which picture it wears) is read from the FBX, where the
 model's maker left it. The keys wear their picture (a photograph of a keyboard, written into the file as WebP); the
 display's wallpaper is left out, since the display shows the app's own page, laid over it by the script. It is
-written as site-src/calls3d/thin.js reads it, in the stage's own lengths and directions: 780 across, the hinge's middle at the
+written as apps/website/src/calls3d/thin.js reads it, in the stage's own lengths and directions: 780 across, the hinge's middle at the
 origin, the deck toward the camera, the lid up.
 
 THE MICROPHONE's folder holds `Shure.obj`: a singer's microphone standing on its handle, the middle of its ball at
 the origin. Two things of it are left out. Its grille is 303,360 faces of wire (`steel_lines`), a hundred times the
 rest of it together and far more than a page should fetch: only how large the ball is is written, and
-site-src/calls3d/mic.js draws the grille as a pattern on a ball of that size. And its label carries its maker's
+apps/website/src/calls3d/mic.js draws the grille as a pattern on a ball of that size. And its label carries its maker's
 name as a picture, which is their mark and not ours to show: the label is written as plain metal. It is written
 400 high.
 
@@ -58,9 +58,9 @@ if len(sys.argv) < 3 or sys.argv[1] not in ('laptop', 'mic', 'phone'):
 KIND = sys.argv[1]
 SRC = Path(sys.argv[2]).expanduser()
 OBJ = SRC if SRC.suffix == '.obj' else SRC / {'laptop': 'source/thin_laptop.obj', 'mic': 'Shure.obj', 'phone': 'source/NothingPhone2.obj'}[KIND]
-OUT = Path(sys.argv[3]).expanduser() if len(sys.argv) > 3 else Path(__file__).resolve().parent.parent / 'site' / 'model' / f'{KIND}.bin'
+OUT = Path(sys.argv[3]).expanduser() if len(sys.argv) > 3 else Path(__file__).resolve().parent.parent / 'apps/website/public' / 'model' / f'{KIND}.bin'
 
-WIDTH = 780.0  # the laptop: across, in the stage's lengths (site-src/calls3d/laptop.js has the same)
+WIDTH = 780.0  # the laptop: across, in the stage's lengths (apps/website/src/calls3d/laptop.js has the same)
 LID = 'Plane.001'
 DISPLAY = 'wallpeper'
 TALL = 400.0  # the microphone: from the foot of its handle to the top of its ball

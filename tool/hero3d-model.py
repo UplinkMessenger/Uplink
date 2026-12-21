@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Packs the phone the landing page's hero shows into one file for the web: site/model/duo.bin, a gzipped GLB.
+"""Packs the phone the landing page's hero shows into one file for the web: apps/website/public/model/duo.bin, a gzipped GLB.
 
     python3 tool/hero3d-model.py "<folder of the prepared model>" [out.bin]
 
 The model is NOT in this repository and must never be: it is a real phone's, its maker's own, and Uplink may show
 it but not pass it on. So the folder it is read from lives outside the repository, what this writes is ignored by
-git (site/model/), and tool/deploy-site.mjs lays it over the site from ~/.config/mattssoftware/uplink-site-private/
-as it ships. Without the file the hero draws a plain foldable of our own (site-src/hero3d/phone.js), which is what
+git (apps/website/public/model/), and tool/deploy-site.mjs lays it over the site from ~/.config/mattssoftware/uplink-site-private/
+as it ships. Without the file the hero draws a plain foldable of our own (apps/website/src/hero3d/phone.js), which is what
 anyone building the site from the public source gets.
 
 The folder holds, for each of two finishes (Star White, and Night Sky with `NightSky_` before each material's name),
@@ -16,7 +16,7 @@ the phone open and shut as two OBJ files of the same 66 parts and the same verti
   - R and L: the parts of the right half and of the left, each a rigid body turning 90 degrees about its own
     hinge line as the phone shuts, merged by material;
   - D_<part>: the few parts that bend instead (the inner display and its bezel, the hinge's cover and seal), each
-    with where every vertex is when shut (_CLOSED), for site-src/hero3d/duo.js to carry it between the two;
+    with where every vertex is when shut (_CLOSED), for apps/website/src/hero3d/duo.js to carry it between the two;
   - the materials of both finishes (each mesh's `extras.night` is its Night Sky material), with the model's own
     roughness, metal, colour and normal pictures, as WebP;
   - in the scene's extras: the two hinge lines and the screens' rectangles.
@@ -39,7 +39,7 @@ import numpy as np
 from PIL import Image
 
 SRC = Path(sys.argv[1]).expanduser()
-OUT = Path(sys.argv[2]).expanduser() if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / 'site' / 'model' / 'duo.bin'
+OUT = Path(sys.argv[2]).expanduser() if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / 'apps/website/public' / 'model' / 'duo.bin'
 
 BENDS = {'Display_Inner_Flexible', 'Inner_Display_Bezel', 'Hinge_Titanium_Cover', 'Hinge_Flexible_Seal'}
 SCREENS = {'Outer_OLED', 'Inner_OLED_Nano_Texture'}  # drawn dark, with no picture: the app is laid over them

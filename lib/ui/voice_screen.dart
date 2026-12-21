@@ -216,7 +216,7 @@ class _ChannelRow extends StatelessWidget implements PaneRow {
   }
 }
 
-/// Puts [c]'s link on the clipboard: anyone with it can join from a browser (site/join).
+/// Puts [c]'s link on the clipboard: anyone with it can join from a browser (apps/website/public/join).
 void copyInvite(BuildContext context, VoiceChannel c) {
   Clipboard.setData(ClipboardData(text: c.link));
   toast(context, 'Invite link copied. Anyone with it can join ${c.name} from a browser.');

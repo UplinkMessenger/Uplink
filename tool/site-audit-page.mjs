@@ -1,10 +1,10 @@
-// Writes site/audit/index.html: the audits of 2026-12-11 for the people who use Uplink, as a timeline they can
+// Writes apps/website/public/audit/index.html: the audits of 2026-12-11 for the people who use Uplink, as a timeline they can
 // follow (Matt, 2026-12-12, of the PDF report: "its a LOT to read, help me get an "audit" page on the website that
 // condenses this data down into readable chunks on a timeline so users can watch what was fixed").
 //
 //   node tool/site-audit-page.mjs
 //
-// The page's bar, footer and scripts are the Security page's as it stands (site/security/index.html), so run this
+// The page's bar, footer and scripts are the Security page's as it stands (apps/website/public/security/index.html), so run this
 // again after the bar changes. What the page says is below: STEPS is the timeline, PARTS what was found and fixed
 // in each part. Change a step's state (done, now, next) as the fixes go out, and run it again.
 // The facts are those of the reports in UplinkMessenger/audits, as they stood on 2026-12-12.
@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const shell = readFileSync(join(ROOT, 'site/security/index.html'), 'utf8');
+const shell = readFileSync(join(ROOT, 'apps/website/public/security/index.html'), 'utf8');
 
 // The day 0.13.62 went out, in UTC as the page's other dates are (the evening of the 11th in New York).
 const UPDATED = '12 December 2026';
@@ -289,6 +289,6 @@ was(/<body class="pv v12 pg-security" style="--ac:[^"]*">/, '<body class="pv v12
 was(/<a href="\/security\/" aria-current="page">/g, '<a href="/security/">');
 was(/<a href="\/audit\/">/g, '<a href="/audit/" aria-current="page">');
 
-mkdirSync(join(ROOT, 'site/audit'), { recursive: true });
-writeFileSync(join(ROOT, 'site/audit/index.html'), page);
-console.log('site/audit/index.html', page.length);
+mkdirSync(join(ROOT, 'apps/website/public/audit'), { recursive: true });
+writeFileSync(join(ROOT, 'apps/website/public/audit/index.html'), page);
+console.log('apps/website/public/audit/index.html', page.length);

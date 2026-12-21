@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { draw, totals } from '../../site/tests/banner.mjs';
+import { draw, totals } from '../../apps/website/public/tests/banner.mjs';
 import { summarize } from './readme_header.mjs';
 
 const manifest = JSON.parse(readFileSync(new URL('./live_cases.json', import.meta.url)));

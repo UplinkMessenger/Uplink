@@ -6,7 +6,7 @@
 ///   than its own, and whoever has one says it; a change is said to everyone there. Each device keeps the newest one
 ///   that checks out (signed by the owner or an admin the owner granted).
 /// - **Shared** with friends (an envelope of kind `voice`, `t: circle`, as a space is: lib/voice/channels.dart) or by
-///   a link (Circle.link; site/join explains it in a browser).
+///   a link (Circle.link; apps/website/public/join explains it in a browser).
 /// - **The phone and its computer** keep the same circles: the phone's list goes with its spaces when the computer
 ///   asks (Voice.syncNow), and a circle made or changed on the computer goes to the phone (`op: circle`).
 ///

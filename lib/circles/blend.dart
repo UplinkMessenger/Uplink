@@ -242,7 +242,7 @@ extension SpaceBlend on CircleSpace {
 ///     [1: 2][32: seed][32: secret][33: the host owner's key][4: made, seconds since 1970][kind 0 hue 0 host's name 0 name]
 ///
 /// (the words in UTF-8, a zero byte between them; the kind as its wire word, empty for a voice space). Until 0.12.63 it
-/// was base64url of a JSON object (`{"s":…}`), which is still read. site/join/voice.js reads both, the same way.
+/// was base64url of a JSON object (`{"s":…}`), which is still read. apps/website/public/join/voice.js reads both, the same way.
 @immutable
 class BlendInvite {
   const BlendInvite({required this.seed, required this.secret, required this.hostOwner, required this.hostName, required this.hostHue, required this.name, required this.kind, this.made = 0});

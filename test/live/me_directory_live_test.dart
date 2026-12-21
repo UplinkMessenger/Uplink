@@ -678,7 +678,7 @@ void main() {
       expect(await timed('found from Frankfurt', () => theirs.resolve(word)), link);
       await expectLater(theirs.claim(word, link), throwsA(isA<InviteRelayError>()));
       await expectLater(theirs.drop(word), throwsA(isA<InviteRelayError>()));
-      // The site's /c/ page asks its own address (site/c/index.html), and the box answers it too.
+      // The site's /c/ page asks its own address (apps/website/public/c/index.html), and the box answers it too.
       for (final host in [siteHost, backendHost]) {
         final got = await _getJson(host, '/word/${inviteWordHash(word)}');
         expect(got.status, 200, reason: 'GET https://$host/word/…');

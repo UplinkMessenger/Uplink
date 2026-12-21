@@ -96,8 +96,8 @@ void main() {
   // the file says where it came from, and that it is still the extension's pin.
   test('the Argon2id the page carries is the extension\'s pinned one, and says so', () {
     final worker = File('web/argon2id.js').readAsStringSync();
-    final pin = ((jsonDecode(File('extension/package.json').readAsStringSync()) as Map)['dependencies'] as Map)['@noble/hashes'] as String;
-    final lock = ((jsonDecode(File('extension/package-lock.json').readAsStringSync()) as Map)['packages'] as Map)['node_modules/@noble/hashes'] as Map;
+    final pin = ((jsonDecode(File('apps/extension/package.json').readAsStringSync()) as Map)['dependencies'] as Map)['@noble/hashes'] as String;
+    final lock = ((jsonDecode(File('apps/extension/package-lock.json').readAsStringSync()) as Map)['packages'] as Map)['node_modules/@noble/hashes'] as Map;
     expect(pin, matches(RegExp(r'^\d+\.\d+\.\d+$')), reason: 'one version, not a range');
     expect(lock['version'], pin);
     expect(worker, startsWith('/* Argon2id for Uplink in a browser'));
@@ -233,12 +233,12 @@ void main() {
     }
   });
 
-  // The site's visits (site/stats.js; Matt, 2026-12-03: "Set up PostHog analytics on Uplink's marketing website"):
+  // The site's visits (apps/website/public/stats.js; Matt, 2026-12-03: "Set up PostHog analytics on Uplink's marketing website"):
   // every page of satellite.im reports, to the one PostHog address the app's own policy already lets it speak to (so
   // /app/ and the pages around it are held to one place), and from the site's own script, never a CDN's; nothing
   // typed, no #fragment (a deal room's or an invite's key), and nothing from a browser that asks not to be tracked.
   test('the site\'s pages report their visits to PostHog\'s address in the app\'s policy, and nothing more', () {
-    final stats = File('site/stats.js').readAsStringSync();
+    final stats = File('apps/website/public/stats.js').readAsStringSync();
     final csp = RegExp(r'const APP_CSP = "([^"]+)";').firstMatch(File('tool/deploy-site.mjs').readAsStringSync())!.group(1)!;
     final connect = csp.split(';').map((p) => p.trim()).firstWhere((p) => p.startsWith('connect-src ')).split(' ');
     final sent = RegExp(r'''https://[a-z0-9.-]+/[A-Za-z0-9/_.-]*''').allMatches(stats).map((m) => m.group(0)!).toSet();
@@ -254,15 +254,11 @@ void main() {
     expect(stats, contains("nav.doNotTrack === '1'"));
     expect(stats, contains('nav.globalPrivacyControl === true'));
     expect(stats, contains(r'$process_person_profile: false'));
-    // The pages: every one under site/ that isn't a redirect or an email, and the docs' template. An email's HTML
-    // (site/email/, hosted beside its pictures for EmailOctopus) is sent to inboxes, where no script runs.
-    final pages = Directory('site').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.html') && !f.path.startsWith('site/email/'));
+    final pages = Directory('apps/website/public').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.html'));
     for (final page in pages) {
       final html = page.readAsStringSync();
       if (html.contains('http-equiv="refresh"')) continue;
-      // An email's own body, hosted beside its pictures (site/email/<issue>/emailoctopus.html): mail runs no scripts.
-      if (page.path.startsWith('site/email/')) continue;
-      expect(html, contains('<script src="/stats.js" defer></script>'), reason: '${page.path} doesn\'t report its visits');
+      expect(html, contains('<script src="/stats.js" defer></script>'), reason: page.path);
       expect(html, isNot(contains('posthog.com')), reason: '${page.path} loads PostHog from elsewhere');
     }
     expect(File('tool/build-docs.mjs').readAsStringSync(), contains('<script src="/stats.js" defer></script>'));

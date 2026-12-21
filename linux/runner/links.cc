@@ -1,5 +1,5 @@
 // Links opened into the app on Linux (GMFB-34: "A gogho.st/add/<username> link and QR code that opens a friend
-// request"). The add-me page (site/add) and the invite page (site/join) open ghostmsg:… links, which the desktop runs
+// request"). The add-me page (apps/website/public/add) and the invite page (apps/website/public/join) open ghostmsg:… links, which the desktop runs
 // this app with (linux/packaging/ghost-messaging.desktop: MimeType=x-scheme-handler/ghostmsg, Exec … %u). The app is
 // one of its kind (my_application_new, GMFB-47): a second start hands its link to the copy already running through
 // the "open-link" action, over the session's bus, and goes. The copy that has the link keeps it until the app asks

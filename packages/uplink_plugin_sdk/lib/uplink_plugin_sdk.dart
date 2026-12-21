@@ -710,8 +710,7 @@ final class MoveToSection extends IncomingAction {
 }
 
 /// Asked once for each unread conversation as its newest message is first seen: its facts, its tags, the section it
-/// is in (null: the main list) and the plugin's choices. It is decided here, in Dart, while the app is open: see
-/// docs/RECORD.md for what Android's side would have to do for it to hold while the app is closed.
+/// is in (null: the main list) and the plugin's choices. Rules run in Dart while the app is open.
 typedef IncomingRule = List<IncomingAction> Function(MessageFacts facts, TagSet tags, String? section, PluginPrefs prefs);
 
 // --- (e) what a message's words are shown as -----------------------------------------------------------------------

@@ -73,7 +73,7 @@ with `--enforce-lockfile` where supported.
 
 ### README test results
 
-The [test page](https://uplinkmessenger.com/tests/) and the README use [one renderer](../site/tests/banner.mjs).
+The [test page](https://uplinkmessenger.com/tests/) and the README use [one renderer](../apps/website/public/tests/banner.mjs).
 The read-only fleet job uploads `result.json`. The publisher matches each test by file and name against
 `tool/ci/live_cases.json` at the tested commit. It publishes two self-contained SVGs and a filtered
 `latest.json` together on the [readme-status branch](https://github.com/UplinkMessenger/Uplink/tree/readme-status).
@@ -84,7 +84,7 @@ leaves the last dated image in place. The page checks once a minute while visibl
 To preview a run locally, set `GITHUB_RUN_ID` and `GITHUB_SHA` to its numeric run ID and full commit,
 then run `node tool/ci/readme_header.mjs result.json build/readme-status path/to/live_cases.json`.
 Use the inventory from that commit. Run `node tool/serve-site.mjs` and open `/tests/` to see the page
-against the published data. Include `site/tests/` in site deployments when changing the renderer.
+against the published data. Include `apps/website/public/tests/` in site deployments when changing the renderer.
 
 ### Project matrix
 
@@ -168,12 +168,12 @@ git ls-remote --tags https://github.com/<owner>/<repo>.git "refs/tags/<tag>" "re
 
 ## Companion project graphics
 
-[Project README graphics](../.github/workflows/project-status.yml) runs twice an hour and on manual dispatch from main. The catalog in [projects.mjs](../site/tests/projects.mjs) lists the public projects, workflows, docs and Orbit artwork. The publisher reads each workflow’s latest completed push on main and the corresponding jobs through the GitHub API. It never fetches project code, logs or artifacts.
+[Project README graphics](../.github/workflows/project-status.yml) runs twice an hour and on manual dispatch from main. The catalog in [projects.mjs](../apps/website/public/tests/projects.mjs) lists the public projects, workflows, docs and Orbit artwork. The publisher reads each workflow’s latest completed push on main and the corresponding jobs through the GitHub API. It never fetches project code, logs or artifacts.
 
 A step count excludes runner setup, post steps and successful unnamed actions. The badge color follows the full workflow conclusion. Each SVG identifies the run date and commit. If a fetch fails the publisher keeps the previous dated result, updates other projects and reports the error. Unchanged results produce no commit.
 
 The [results page](https://uplinkmessenger.com/tests/?repo=sdk) reads the generated JSON and draws the SVG with the same renderer. GitHub displays that SVG from the separate `project-status` branch. Scheduling and image caches can delay updates.
 
 - Preview locally with `node tool/ci/project_status.mjs build/project-status`. Use `GH_TOKEN` for higher API limits.
-- To change artwork, follow the [link artwork setup](../site-src/share/README.md), install `cwebp`, then run `node site-src/share/projects.mjs sdk`. Omit the repository name to redraw every background.
-- Deploy changed website files under `site/tests/` and run the workflow on main to republish the repository graphics.
+- To change artwork, follow the [link artwork setup](../apps/website/src/share/README.md), install `cwebp`, then run `node apps/website/src/share/projects.mjs sdk`. Omit the repository name to redraw every background.
+- Deploy changed website files under `apps/website/public/tests/` and run the workflow on main to republish the repository graphics.

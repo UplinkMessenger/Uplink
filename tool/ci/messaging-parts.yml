@@ -63,15 +63,15 @@ jobs:
           - { repo: p2p, at: native/p2p, beside: packages/uplink_crypto }
           - { repo: voicefx, at: native/voicefx, os: macos-26 }
           - { repo: bridges, at: sidecar }
-          - { repo: keys-extension, at: extension }
+          - { repo: keys-extension, at: apps/extension }
           - { repo: icons, at: packages/uplink_icons, flutter: 3.47.6 }
           - { repo: notes, at: packages/uplink_notes, flutter: 3.47.6, os: macos-26, beside: packages/glacier packages/uplink_icons }
-          - { repo: docs, at: docs-src, dart: stable, sdk: true }
+          - { repo: docs, at: apps/website/docs, dart: stable, sdk: true }
           - { repo: crypto, at: packages/uplink_crypto, dart: stable }
           - { repo: routes, at: packages/uplink_routes, flutter: 3.47.6 }
           - { repo: plugin-kit, at: packages/uplink_plugin_kit, dart: stable }
           - { repo: voice, at: packages/uplink_voice, flutter: 3.47.6, os: macos-26, brew: ffmpeg }
-          - { repo: plugins, at: plugins, dart: stable, beside: packages/uplink_plugin_kit }
+          - { repo: plugins, at: docs/plugins, dart: stable, beside: packages/uplink_plugin_kit }
           - { repo: sdk, dart: stable, sdk: true, beside: relay }
     runs-on: ${{ matrix.os || 'ubuntu-24.04' }}
     timeout-minutes: 60

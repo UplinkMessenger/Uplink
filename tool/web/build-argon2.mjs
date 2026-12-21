@@ -3,7 +3,7 @@
  * Builds web/argon2id.js: the one piece of JavaScript the app in a browser carries beside itself (Matt: "the full web
  * client"). Signing in stretches the password with Argon2id (64 MiB, 3 passes). In Dart compiled to JavaScript that
  * took 37 seconds, on the page's own thread, with the page frozen; @noble/hashes' takes about a second. It is the one
- * the browser extension already uses for the same accounts (extension/src/ghost/crypto.ts), built from the extension's
+ * the browser extension already uses for the same accounts (apps/extension/src/ghost/crypto.ts), built from the extension's
  * own pinned copy, so nothing new is trusted.
  *
  *   (cd extension && npm ci)             once: the extension's packages, each checked against package-lock.json
@@ -19,12 +19,12 @@
  *   lanes, length)` and does nothing.
  *
  * WHAT IS CHECKED, every time
- *   - The package found is the version extension/package.json pins, with the integrity package-lock.json has for it
+ *   - The package found is the version apps/extension/package.json pins, with the integrity package-lock.json has for it
  *     (`npm ci` held the download to that when it was installed).
  *   - What was built gives every vector in test/vectors/argon2id.json, the same file the Dart half is held to
  *     (test/argon2_test.dart). A file that fails one is not written.
  *
- * Nothing is fetched: not here (the packages are already in extension/node_modules), and not by the page, which
+ * Nothing is fetched: not here (the packages are already in apps/extension/node_modules), and not by the page, which
  * loads the file from where it came from itself.
  */
 import { createHash } from 'node:crypto';
@@ -34,7 +34,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const extension = join(root, 'extension');
+const extension = join(root, 'apps/extension');
 const target = join(root, 'web', 'argon2id.js');
 const check = process.argv.includes('--check');
 const stop = (words) => {
@@ -44,12 +44,12 @@ const stop = (words) => {
 
 const modules = join(extension, 'node_modules');
 if (!existsSync(join(modules, '@noble', 'hashes', 'package.json')) || !existsSync(join(modules, 'esbuild', 'package.json'))) {
-  stop('the extension\'s packages are not installed: run `npm ci` in extension/ first.');
+  stop('the extension\'s packages are not installed: run `npm ci` in apps/extension/ first.');
 }
 const pinned = JSON.parse(readFileSync(join(extension, 'package.json'), 'utf8')).dependencies['@noble/hashes'];
 const locked = JSON.parse(readFileSync(join(extension, 'package-lock.json'), 'utf8')).packages['node_modules/@noble/hashes'];
 const found = JSON.parse(readFileSync(join(modules, '@noble', 'hashes', 'package.json'), 'utf8'));
-if (!/^\d+\.\d+\.\d+$/.test(pinned)) stop(`extension/package.json does not pin @noble/hashes to one version (${pinned}).`);
+if (!/^\d+\.\d+\.\d+$/.test(pinned)) stop(`apps/extension/package.json does not pin @noble/hashes to one version (${pinned}).`);
 if (found.version !== pinned || locked.version !== pinned) stop(`@noble/hashes is ${found.version} in node_modules and ${locked.version} in the lock, and ${pinned} is pinned.`);
 
 const { build, version: esbuildVersion } = createRequire(join(extension, 'package.json'))('esbuild');

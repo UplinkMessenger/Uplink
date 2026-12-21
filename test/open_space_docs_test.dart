@@ -5,13 +5,13 @@ import 'package:ghost_messaging/ui/open_space_chat.dart';
 import 'package:ghost_messaging/voice/open_space.dart';
 
 /// The open-space docs say what the app does (Matt, 2026-11-23: "please add docs with components from open spaces that
-/// explains how they work"): every number the user's page (docs-src/pages/open-spaces.html) and the developers' flow
-/// (docs-src/pages/developer/flows.html#open-space) give is read here from the code that decides it, so changing one
+/// explains how they work"): every number the user's page (apps/website/docs/pages/open-spaces.html) and the developers' flow
+/// (apps/website/docs/pages/developer/flows.html#open-space) give is read here from the code that decides it, so changing one
 /// without the other fails. The page's drawings use the open-space mock tags, each listed in tool/build-docs.mjs's own
-/// words, and the built page is the one docs-src makes (test/docs_slugs_test.dart, `node tool/build-docs.mjs --check`).
+/// words, and the built page is the one apps/website/docs makes (test/docs_slugs_test.dart, `node tool/build-docs.mjs --check`).
 void main() {
-  final page = File('docs-src/pages/open-spaces.html').readAsStringSync();
-  final flows = File('docs-src/pages/developer/flows.html').readAsStringSync();
+  final page = File('apps/website/docs/pages/open-spaces.html').readAsStringSync();
+  final flows = File('apps/website/docs/pages/developer/flows.html').readAsStringSync();
   final builder = File('tool/build-docs.mjs').readAsStringSync();
   const words = {3: 'three', 4: 'four', 8: 'eight', 10: 'ten', 13: 'thirteen'};
   // A face on the floor is about this many of its units across (OpenWorld.width's own words).

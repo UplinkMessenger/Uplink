@@ -5,7 +5,7 @@
 	<key>aps-environment</key>
 	<string>development</string>
 	<!-- A security key as the app lock's second step (DeskSecurityKey in DeskChannels.swift): Apple lets the app ask a
-	     key for satellite.im's credentials only where satellite.im's apple-app-site-association (site/.well-known)
+	     key for satellite.im's credentials only where satellite.im's apple-app-site-association (apps/website/public/.well-known)
 	     names it. -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>

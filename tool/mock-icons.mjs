@@ -1,6 +1,6 @@
-// Writes site/mock/icons.svg: the app's own icons (lib/art/lucide.g.dart, lib/art/lucide_more.dart: Phosphor's
+// Writes apps/website/public/mock/icons.svg: the app's own icons (lib/art/lucide.g.dart, lib/art/lucide_more.dart: Phosphor's
 // duotone paths on its 256 grid, under Lucide's names) as one sprite of <symbol>s for the website's HTML mocks of
-// the app (site/mock/mock.css). The body is the wash, a fifth of the ink as the app paints it (icon_wash.dart
+// the app (apps/website/public/mock/mock.css). The body is the wash, a fifth of the ink as the app paints it (icon_wash.dart
 // phosphorWash), the outline the ink; `--gm-wash: 0` on an icon drops the wash (AppIcon's wash: false).
 //
 //   node tool/mock-icons.mjs            the names below
@@ -19,7 +19,7 @@ const names = new Set([
   'waves-horizontal', 'audio-lines', 'music', 'sliders-horizontal', 'send', 'image', 'file', 'file-text', 'smile',
   'reply', 'copy', 'ellipsis', 'trash-2', 'bell', 'globe', 'screen-share', 'sparkles', 'map-pin', 'circle-check',
   'smartphone', 'laptop', 'monitor', 'download', 'play', 'pause', 'minimize', 'maximize',
-  // The feature walkthroughs' own (site/mock/features.js): files and folders, a recording, the Marketplace, captions.
+  // The feature walkthroughs' own (apps/website/public/mock/features.js): files and folders, a recording, the Marketplace, captions.
   'folder', 'folder-open', 'folder-input', 'film', 'hard-drive-upload', 'circle-dot', 'circle-stop', 'type',
   'refresh-cw', 'languages', 'landmark', 'megaphone', 'package',
   // Pairing with a computer, as the app's own pages draw it (lib/ui/computers.dart, lib/desktop/ui/wizard.dart).
@@ -45,7 +45,7 @@ for (const name of [...names].sort()) {
     `<path d="${icon.outline}"/></symbol>`);
 }
 out.push('</svg>\n');
-const target = join(root, 'site/mock/icons.svg');
+const target = join(root, 'apps/website/public/mock/icons.svg');
 mkdirSync(dirname(target), { recursive: true });
 writeFileSync(target, out.join('\n'));
-console.log(`${names.size - missing.length} icons -> site/mock/icons.svg` + (missing.length ? `; not in the app: ${missing.join(', ')}` : ''));
+console.log(`${names.size - missing.length} icons -> apps/website/public/mock/icons.svg` + (missing.length ? `; not in the app: ${missing.join(', ')}` : ''));

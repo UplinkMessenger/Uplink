@@ -16,7 +16,7 @@ const designs = [
   ...icons.map(({ svg, ...icon }) => ({ ...icon, src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) })),
 ];
 const current = designs.findIndex((design) => design.name === 'Jewel');
-if (designs[current].src !== data(root + 'site/art/stardust.webp')) {
+if (designs[current].src !== data(root + 'apps/website/public/art/stardust.webp')) {
   throw Error('The app and the website must use the same Stardust artwork.');
 }
 const lib = root + 'packages/uplink_icons/';
@@ -35,14 +35,14 @@ const symbols = 'download eye rotateCcw play pause feather sparkles atom wandSpa
   })
   .join('');
 const parts = {
-  logo: data(root + 'site/icon.png', 'image/png'),
+  logo: data(root + 'apps/website/public/icon.png', 'image/png'),
   symbols,
   licenses: [lib + 'PHOSPHOR_LICENSE', root + 'assets/fonts/OFL.txt'].map(text).join('\n'),
-  css: text(root + 'site/stardust.css') + text('studio.css')
+  css: text(root + 'apps/website/public/stardust.css') + text('studio.css')
     .replace('Inter.ttf', () => data(root + 'assets/fonts/InterVariable-latin.ttf', 'font/ttf'))
     .replace('sky.webp', () => data(art + 'stardust-sky.webp')),
   assets: JSON.stringify({ layouts, designs, current }),
-  script: text(root + 'site/stardust.js') + '\n' + text('motion.js') + '\n' + text('studio.js'),
+  script: text(root + 'apps/website/public/stardust.js') + '\n' + text('motion.js') + '\n' + text('studio.js'),
 };
 const html = text('template.html').replace(/{{(\w+)}}/g, (_, key) => parts[key]);
 mkdirSync(file(out), { recursive: true });

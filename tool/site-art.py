@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Puts Matt's pictures for the site (satellite.im, gogho.st when they were made) into site/art/ (and the site's icons), sized for the web.
+"""Puts Matt's pictures for the site (satellite.im, gogho.st when they were made) into apps/website/public/art/ (and the site's icons), sized for the web.
 
 Matt, 2026-11-15: "gogho.st assets has been added to desktop wire them and redeploy". The pictures were made from
 ~/Desktop/ghost-messaging-art-prompts.md; their originals stay where Matt keeps them (2048 px PNGs, megabytes each),
@@ -16,7 +16,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
-SITE = ROOT / "site"
+SITE = ROOT / "apps/website/public"
 ART = SITE / "art"
 
 # Each picture by the start of its name, where it goes, and the longest side it is kept at.
@@ -100,17 +100,17 @@ def main():
         for start, name, longest in SPOTS:
             image = fitted(trim(Image.open(find(spots, start)).convert("RGBA")), longest)
             image.save(ART / name, "WEBP", quality=86, method=6)
-            print(f"ok site/art/{name} {image.size[0]}x{image.size[1]} {(ART / name).stat().st_size // 1024} KB")
+            print(f"ok apps/website/public/art/{name} {image.size[0]}x{image.size[1]} {(ART / name).stat().st_size // 1024} KB")
         # The wisps: faint, wide, behind everything; not trimmed (their emptiness is the point).
         wisps = Image.open(find(spots, "Wisps texture")).convert("RGBA")
         wisps.thumbnail((1600, 1600), Image.LANCZOS)
         wisps.save(ART / "wisps.webp", "WEBP", quality=80, method=6)
-        print(f"ok site/art/wisps.webp {wisps.size[0]}x{wisps.size[1]} {(ART / 'wisps.webp').stat().st_size // 1024} KB")
+        print(f"ok apps/website/public/art/wisps.webp {wisps.size[0]}x{wisps.size[1]} {(ART / 'wisps.webp').stat().st_size // 1024} KB")
     ART.mkdir(parents=True, exist_ok=True)
     for start, name, longest in PICTURES:
         image = fitted(trim(Image.open(find(folder, start)).convert("RGBA")), longest)
         image.save(ART / name, "WEBP", quality=86, method=6)
-        print(f"ok site/art/{name} {image.size[0]}x{image.size[1]} {(ART / name).stat().st_size // 1024} KB")
+        print(f"ok apps/website/public/art/{name} {image.size[0]}x{image.size[1]} {(ART / name).stat().st_size // 1024} KB")
 
     # The share card: 1200 x 630, with the title on its calm left half (the prompt left it for the words).
     card = Image.open(find(folder, "Ghost Messaging share card")).convert("RGB")
@@ -129,9 +129,9 @@ def main():
     draw.text((74, 340), "In full quality.", font=font(34, bold=False), fill=(225, 250, 246))
     draw.text((74, 470), "satellite.im", font=font(30), fill=(190, 240, 232))
     card.save(ART / "og.jpg", "JPEG", quality=88, optimize=True, progressive=True)
-    print(f"ok site/art/og.jpg 1200x630 {(ART / 'og.jpg').stat().st_size // 1024} KB")
+    print(f"ok apps/website/public/art/og.jpg 1200x630 {(ART / 'og.jpg').stat().st_size // 1024} KB")
 
-    # The site's icons are the app's own black-and-white one (tool/app_icon.py writes them from art/app-icon.png; Matt,
+    # The site's icons are the app's own black-and-white one (tool/app_icon.py writes them from tool/art/app-icon.png; Matt,
     # 2026-11-16: "the ghost messaging logo on the website should be using the black and white logo the app uses for
     # everything"), so none are made here.
 
