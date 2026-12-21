@@ -701,12 +701,13 @@ void main() {
       told = 0;
       final clock = Stopwatch()..start();
       for (var i = 0; i < 100; i++) {
-        // As a friend's packet brings it: the same words in a new string.
+        // As a friend's packet brings it: the same words in a new string (making it is part of the time below).
         pictures.keep('f1', String.fromCharCodes(picture.codeUnits));
       }
       clock.stop();
       _perf('lens-images6', 'SHA-256 runs for 100 friend packets with the same 48,000-character picture', ProfilePictures.hashesMade, 'hashes');
       _perf('lens-images6', 'time for those 100 packets (noisy timing)', clock.elapsedMilliseconds, 'ms');
+      expect(ProfilePictures.hashesMade, 0, reason: 'the picture kept already, under its own mark (100 before)');
       expect(told, 0, reason: 'nothing changed, nobody told');
 
       // A changed picture: hashed once, told once, and named by its own mark.
@@ -755,6 +756,27 @@ void main() {
       expect(told, 5);
     });
 
+    test('this person\'s own picture\'s mark is kept from one greeting to the next', () {
+      final mine = _weight(14000, 21), newer = _weight(14000, 22);
+      final mark = ProfilePictures.hashOf(mine);
+      ProfilePictures.hashesMade = 0;
+      for (var i = 0; i < 50; i++) {
+        expect(ProfilePictures.ownHashOf(String.fromCharCodes(mine.codeUnits)), mark);
+      }
+      _perf('lens-images6', 'SHA-256 runs for 50 marks of this person\'s own unchanged picture (14,000 characters)', ProfilePictures.hashesMade, 'hashes');
+      expect(ProfilePictures.hashesMade, 1);
+      // Changed, changed back, and none: each as hashOf says.
+      expect(ProfilePictures.ownHashOf(newer), ProfilePictures.hashOf(newer));
+      expect(ProfilePictures.ownHashOf(mine), mark);
+      expect(ProfilePictures.ownHashOf(''), '');
+      expect(ProfilePictures.ownHashOf(mine), mark);
+      // Someone else's picture kept meanwhile does not disturb it.
+      ProfilePictures.instance.keep('f1', _weight(4000, 23));
+      ProfilePictures.hashesMade = 0;
+      expect(ProfilePictures.ownHashOf(mine), mark);
+      expect(ProfilePictures.hashesMade, 0);
+    });
+
     test('30 rooms greeted with one picture', () async {
       final mine = _weight(14000, 9);
       final store = MemoryMeStore()..set('me_picture', mine);
@@ -780,6 +802,7 @@ void main() {
       clock.stop();
       final greetings = [for (final r in routes) ...r.said.where((m) => m['t'] == 'hi')];
       _perf('lens-images6', 'SHA-256 runs for ${greetings.length} greetings from 30 rooms with one 14,000-character picture', ProfilePictures.hashesMade, 'hashes');
+      expect(ProfilePictures.hashesMade, 1, reason: 'one picture, marked once (30 before)');
       expect(greetings.length, greaterThanOrEqualTo(30));
       expect(greetings.every((m) => m['ph'] == mark), isTrue, reason: 'each greeting names the picture by its mark');
 
