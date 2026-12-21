@@ -515,7 +515,7 @@ jobs:
       - name: Fail on a missing layout or timing regression
         run: |
           set -o pipefail
-          dart tool/perf/compare.dart --blocks build/qa \
+          dart tool/perf/compare.dart --ci-blocks build/qa \
             | tee build/qa/timings.md >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

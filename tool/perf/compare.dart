@@ -43,8 +43,37 @@ Map<String, Timing> blockTimings(List<Report> reports) {
   return pooled;
 }
 
-Comparison compareBlocks(List<Report> current, List<Report> baseline) {
+// Compare complete tracked trees from the two Actions checkouts. Ignore only
+// documentation and reporting files outside the measured Flutter programs.
+// New paths, dependencies, fixtures and asset changes count by default.
+String benchmarkInputs(String tree) {
+  final inputs = <String>[];
+  for (final entry in const LineSplitter().convert(tree)) {
+    final tab = entry.indexOf('\t');
+    if (tab <= 0) throw const FormatException('Invalid git tree');
+    final path = entry.substring(tab + 1);
+    if (path.startsWith('.github/readme/') ||
+        const {'README.md', 'docs/CI.md', '.github/workflows/pr-ci.yml', 'tool/perf/compare.dart', 'test/release_perf_compare_test.dart'}.contains(path)) {
+      continue;
+    }
+    inputs.add(entry);
+  }
+  if (inputs.isEmpty) throw const FormatException('Empty benchmark input tree');
+  return inputs.join('\n');
+}
+
+String _checkoutInputs(String dir) {
+  if (!Directory('$dir/.git').existsSync() && !File('$dir/.git').existsSync()) throw StateError('Missing checkout at $dir');
+  final tree = Process.runSync('git', ['-C', dir, 'ls-tree', '--full-tree', '-r', 'HEAD']);
+  if (tree.exitCode != 0) throw StateError('Cannot read the benchmark inputs at $dir');
+  return benchmarkInputs(tree.stdout as String);
+}
+
+Comparison compareBlocks(List<Report> current, List<Report> baseline, {bool control = false}) {
   final now = blockTimings(current), before = blockTimings(baseline);
+  if (control && (current.first['version'] != baseline.first['version'] || now.length != before.length || !now.keys.every(before.containsKey))) {
+    throw const FormatException('Identical benchmark inputs must have matching versions and layouts');
+  }
   final counts = <String, Timing>{};
   final details = StringBuffer()
     ..writeln()
@@ -64,7 +93,7 @@ Comparison compareBlocks(List<Report> current, List<Report> baseline) {
     }
     details.writeln('- Block ${i + 1} · ${alerts.isEmpty ? 'none' : alerts.join(', ')}');
   }
-  final summary = _compare(current.first, baseline.first, now, before, pairs: counts);
+  final summary = _compare(current.first, baseline.first, now, before, pairs: counts, control: control);
   return (markdown: '${summary.markdown}$details', failed: summary.failed);
 }
 
@@ -73,12 +102,18 @@ bool _tailSlower(Timing a, Timing b) => a.p90 > b.p90 * 1.40 && a.p90 - b.p90 > 
 
 Comparison compare(Report current, Report? baseline) => _compare(current, baseline, timings(current), baseline == null ? {} : timings(baseline));
 
-Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, Map<String, Timing> before, {Map<String, Timing>? pairs}) {
+Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, Map<String, Timing> before, {Map<String, Timing>? pairs, bool control = false}) {
   if (baseline != null && current['runner'] != baseline['runner']) {
     throw ArgumentError('Different benchmark runners: ${current['runner']} and ${baseline['runner']}');
   }
   final out = StringBuffer('### Screen performance · ${current['version']}\n\n')
-    ..writeln(baseline == null ? 'First measurement. No earlier release to compare.' : 'Compared with ${baseline['version']}.')
+    ..writeln(
+      control
+          ? '**A/A control.** Identical benchmark inputs. Timing alerts show runner variation. All measurements and layout checks still apply.'
+          : baseline == null
+          ? 'First measurement. No earlier release to compare.'
+          : 'Compared with ${baseline['version']}.',
+    )
     ..writeln()
     ..writeln('| Screen | Median ms | Prior ms | p90 ms | Prior ms | Result |')
     ..writeln('|---|---:|---:|---:|---:|---|');
@@ -95,8 +130,13 @@ Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, M
     } else if (pairs != null) {
       final count = pairs[name] ?? (median: 0, p90: 0);
       final slower = count.median >= 2 || count.p90 >= 2;
-      result = '${slower ? 'slower' : 'OK'} (median ${count.median}/3, p90 ${count.p90}/3)';
-      if (slower) failed = true;
+      final label = !slower
+          ? 'OK'
+          : control
+          ? 'control drift'
+          : 'slower';
+      result = '$label (median ${count.median}/3, p90 ${count.p90}/3)';
+      if (slower && !control) failed = true;
     } else if (_medianSlower(a, b) || _tailSlower(a, b)) {
       result = 'slower';
       failed = true;
@@ -107,14 +147,19 @@ Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, M
 }
 
 void main(List<String> args) {
-  if (args.isEmpty || args.length > 2 || (args.first == '--blocks' && args.length != 2)) {
-    throw ArgumentError('compare.dart CURRENT.json [PREVIOUS.json] or compare.dart --blocks DIRECTORY');
+  final blocks = args.isNotEmpty && const {'--blocks', '--ci-blocks'}.contains(args.first);
+  if (args.isEmpty || args.length > 2 || (blocks && args.length != 2)) {
+    throw ArgumentError('compare.dart CURRENT.json [PREVIOUS.json] or compare.dart (--blocks|--ci-blocks) DIRECTORY');
   }
   Report read(String path) => jsonDecode(File(path).readAsStringSync()) as Report;
   List<Report> series(String prefix) => [for (var i = 1; i <= 3; i++) read('${args.last}/$prefix-$i.json')];
-  final result = args.first == '--blocks'
-      ? compareBlocks(series('current'), series('base'))
+  final control = args.first == '--ci-blocks' && _checkoutInputs('.') == _checkoutInputs('build/previous');
+  final result = blocks
+      ? compareBlocks(series('current'), series('base'), control: control)
       : compare(read(args.first), args.length == 2 ? read(args.last) : null);
+  if (control && result.markdown.contains('| control drift ')) {
+    stderr.writeln('::warning::Repeated timing differences on identical inputs. See the A/A control report.');
+  }
   stdout.writeln(result.markdown);
   if (result.failed) exitCode = 1;
 }

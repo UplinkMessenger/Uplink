@@ -72,6 +72,39 @@ void main() {
     expect(split.markdown, contains('median 1/3, p90 1/3'));
   });
 
+  test('controls require identical tracked app, dependencies, fixtures and assets', () {
+    String blob(String path, {String id = 'abc'}) => '100644 blob $id\t$path\n';
+    final tree = blob('lib/main.dart') + blob('test/themes_test.dart') + blob('pubspec.lock');
+    expect(benchmarkInputs(tree + blob('README.md') + blob('.github/readme/screen.webp')), benchmarkInputs(tree));
+    for (final path in ['lib/main.dart', 'test/themes_test.dart', 'pubspec.lock']) {
+      expect(benchmarkInputs(tree.replaceFirst(blob(path), blob(path, id: 'def'))), isNot(benchmarkInputs(tree)));
+    }
+    for (final path in ['assets/button.png', 'packages/ui/lib/button.dart', 'test/support/ci_benchmark.dart', 'new-input']) {
+      expect(benchmarkInputs(tree + blob(path)), isNot(benchmarkInputs(tree)));
+    }
+    expect(benchmarkInputs(tree.replaceFirst('100644', '100755')), isNot(benchmarkInputs(tree)));
+    expect(() => benchmarkInputs(''), throwsFormatException);
+    expect(() => benchmarkInputs('bad'), throwsFormatException);
+  });
+
+  test('controls report drift but reject missing, partial, extra or incompatible data', () {
+    final base = List.filled(3, report());
+    final slow = List.filled(3, report(us: 20000));
+    expect(compareBlocks(slow, base).failed, isTrue);
+    final control = compareBlocks(slow, base, control: true);
+    expect(control.failed, isFalse);
+    expect(control.markdown, contains('A/A control'));
+    expect(control.markdown, contains('control drift (median 3/3, p90 3/3)'));
+    final extra = report();
+    extra['samplesUs']['files'] = List.filled(15, 8000);
+    final both = List.filled(3, extra);
+    expect(() => compareBlocks(base, both, control: true), throwsFormatException);
+    expect(() => compareBlocks(both, base, control: true), throwsFormatException);
+    expect(() => compareBlocks(base.take(2).toList(), base, control: true), throwsFormatException);
+    expect(() => compareBlocks(List.filled(3, {...report(), 'version': '2'}), base, control: true), throwsFormatException);
+    expect(() => compareBlocks(List.filled(3, report(runner: 'other')), base, control: true), throwsArgumentError);
+  });
+
   test('the three-block table reports the 23rd and 41st of all 45 mounts', () {
     final blocks = [
       for (var block = 0; block < 3; block++)
