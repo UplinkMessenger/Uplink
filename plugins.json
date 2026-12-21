@@ -1,0 +1,19 @@
+{
+  "repo": "plugins",
+  "run": "50703317336",
+  "sha": "6e78dfa1ef3ebb30b7f6dfef571b31d769f0eb12",
+  "ended": "2026-12-21T00:49:10.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "Validate every portable example with the SDK",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

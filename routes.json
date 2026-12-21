@@ -1,0 +1,31 @@
+{
+  "repo": "routes",
+  "run": "50703314131",
+  "sha": "b9ac97badf4e4717e59bb747065d2c1ed97e5c1e",
+  "ended": "2026-12-21T00:50:39.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "flutter pub get",
+          "state": "passed"
+        },
+        {
+          "name": "flutter analyze",
+          "state": "passed"
+        },
+        {
+          "name": "flutter test --no-pub --coverage -j 1",
+          "state": "passed"
+        },
+        {
+          "name": "Save Flutter line coverage",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

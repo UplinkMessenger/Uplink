@@ -1,0 +1,27 @@
+{
+  "repo": "notes",
+  "run": "50699631590",
+  "sha": "98965005d742ad632498a1faaf62891b7c5e3e4b",
+  "ended": "2026-12-21T00:26:49.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "flutter pub get",
+          "state": "passed"
+        },
+        {
+          "name": "flutter test --no-pub --coverage",
+          "state": "passed"
+        },
+        {
+          "name": "Save Flutter line coverage",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

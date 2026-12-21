@@ -1,0 +1,31 @@
+{
+  "repo": "crypto",
+  "run": "50703213404",
+  "sha": "c6da4ad7c3982ae5d8f13724091b736d190c8fbc",
+  "ended": "2026-12-21T00:48:32.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "dart pub get",
+          "state": "passed"
+        },
+        {
+          "name": "dart analyze --fatal-infos",
+          "state": "passed"
+        },
+        {
+          "name": "dart test --file-reporter=json:results.jsonl",
+          "state": "passed"
+        },
+        {
+          "name": "Save test events",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "repo": "docs",
+  "run": "50703314454",
+  "sha": "d4076f69e0479e627e90e2c499a6449e055121aa",
+  "ended": "2026-12-21T00:50:28.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "Render and verify the documentation and both book readers",
+          "state": "passed"
+        },
+        {
+          "name": "Populate the package cache used by the offline Dart example builder",
+          "state": "passed"
+        },
+        {
+          "name": "Compile the published TypeScript, Rust, Go and Dart examples",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

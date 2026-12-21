@@ -1,0 +1,35 @@
+{
+  "repo": "voice",
+  "run": "50703315892",
+  "sha": "f74b6154c7710f70fbaae49d77068bf61e282a80",
+  "ended": "2026-12-21T00:51:46.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "flutter pub get",
+          "state": "passed"
+        },
+        {
+          "name": "flutter analyze",
+          "state": "passed"
+        },
+        {
+          "name": "Require recording fixtures and system codecs",
+          "state": "passed"
+        },
+        {
+          "name": "flutter test --no-pub --coverage",
+          "state": "passed"
+        },
+        {
+          "name": "Save Flutter line coverage",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

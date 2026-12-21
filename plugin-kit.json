@@ -1,0 +1,31 @@
+{
+  "repo": "plugin-kit",
+  "run": "50703212924",
+  "sha": "b02105c316e431304438f20dddd924044a8ce806",
+  "ended": "2026-12-21T00:48:32.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "test",
+      "cases": [
+        {
+          "name": "dart pub get",
+          "state": "passed"
+        },
+        {
+          "name": "dart analyze",
+          "state": "passed"
+        },
+        {
+          "name": "dart test --file-reporter=json:results.jsonl",
+          "state": "passed"
+        },
+        {
+          "name": "Save test events",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}

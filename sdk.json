@@ -1,0 +1,117 @@
+{
+  "repo": "sdk",
+  "run": "50699638317",
+  "sha": "f42519ca26c7315ee7ccb2f9f62eb3398f23b553",
+  "ended": "2026-12-21T00:20:26.000Z",
+  "conclusion": "success",
+  "rows": [
+    {
+      "label": "dart",
+      "cases": [
+        {
+          "name": "dart pub get && dart analyze && dart test",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "go",
+      "cases": [
+        {
+          "name": "test -z \"$(gofmt -l .)\" && go vet ./... && go test -count=1 -cover ./...",
+          "state": "passed"
+        },
+        {
+          "name": "No known vulnerability the library reaches",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "js",
+      "cases": [
+        {
+          "name": "npm ci --ignore-scripts && npm test && npx tsc -p . --noEmit && npx tsc -p examples && npm audit",
+          "state": "passed"
+        },
+        {
+          "name": "The web chat and the dashboard",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "key-files",
+      "cases": [
+        {
+          "name": "cargo test --locked -p uplink-cli",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "live",
+      "cases": [
+        {
+          "name": "A relay of our own, offering the sign-in that names the hub",
+          "state": "passed"
+        },
+        {
+          "name": "cargo build --locked -p uplink-core --example chat && cargo test --workspace --locked",
+          "state": "passed"
+        },
+        {
+          "name": "npm ci --ignore-scripts && npm test",
+          "state": "passed"
+        },
+        {
+          "name": "go test -count=1 -cover ./...",
+          "state": "passed"
+        },
+        {
+          "name": "dart pub get && dart test",
+          "state": "passed"
+        },
+        {
+          "name": "npm ci && npm run test:browser",
+          "state": "passed"
+        },
+        {
+          "name": "HTML, React and Next.js examples using the published chat widget",
+          "state": "passed"
+        },
+        {
+          "name": "Welcome bot and interactive cards using the npm release",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    },
+    {
+      "label": "rust",
+      "cases": [
+        {
+          "name": "cargo test --workspace --locked",
+          "state": "passed"
+        },
+        {
+          "name": "The vectors are what the Rust core writes",
+          "state": "passed"
+        },
+        {
+          "name": "The push vectors are what the Rust core writes",
+          "state": "passed"
+        },
+        {
+          "name": "No crate with a known vulnerability",
+          "state": "passed"
+        }
+      ],
+      "state": "passed"
+    }
+  ]
+}
