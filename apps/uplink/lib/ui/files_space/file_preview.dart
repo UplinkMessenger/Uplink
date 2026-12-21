@@ -199,10 +199,23 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
   /// The call's recording this file turned out to be ([FilePreviewScreen.mixer]).
   Recording? _recording;
 
+  /// What Flutter's picture cache keeps this page's picture under, for each width it was decoded at ([_whole]).
+  final Set<Object> _wholes = {};
+
   @override
   void initState() {
     super.initState();
     _bring();
+  }
+
+  @override
+  void dispose() {
+    // Let go of with the page, where the cache would keep each, tens of megabytes, until 100 MB of newer pictures
+    // pushed it out. One a widget still draws stays that widget's.
+    for (final key in _wholes) {
+      PaintingBinding.instance.imageCache.evict(key, includeLive: false);
+    }
+    super.dispose();
   }
 
   /// Gets the file to show: the copy on this device where there is one, sound as a stream, and anything else brought
@@ -364,8 +377,8 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
               // Reading even a small file synchronously stalls the UI and used
               // to stat the file again on every transfer notification.
               child: Image(
-                image: ResizeImage.resizeIfNeeded(_decodeWidth(context), null,
-                  _bytes != null ? MemoryImage(_bytes!) : FileImage(File(path))),
+                image: _whole(ResizeImage.resizeIfNeeded(_decodeWidth(context), null,
+                  _bytes != null ? MemoryImage(_bytes!) : FileImage(File(path)))),
                 fit: BoxFit.contain,
                 frameBuilder: (_, child, frame, _) => frame == null
                     ? AspectRatio(aspectRatio: 4 / 3, child: f.thumb == null ? const SkeletonPicture() : FileTilePicture(file: f, fit: BoxFit.contain))
@@ -384,6 +397,13 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
       default:
         return _other(t, f, path);
     }
+  }
+
+  /// [picture] as this page draws it, noted for [dispose]: decoded this large for this page alone, at each width the
+  /// window had.
+  ImageProvider _whole(ImageProvider picture) {
+    unawaited(picture.obtainKey(ImageConfiguration.empty).then(_wholes.add));
+    return picture;
   }
 
   /// How wide a picture is decoded, in pixels: twice the screen's width, so zooming in stays sharp, and never the

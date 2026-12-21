@@ -307,6 +307,9 @@ void main() {
       await close(tester);
       _perf('lens-images2', 'decoded bytes left in the image cache after the full-screen picture closed (1000x1000, from bytes)', imageCache.currentSizeBytes, 'bytes');
       _perf('lens-images2', 'the picture still in the image cache after it closed (from bytes)', imageCache.containsKey(MemoryImage(big)) ? 1 : 0, 'entries');
+      expect(imageCache.currentSizeBytes, 0, reason: 'let go of with the page (4,000,000 before)');
+      expect(imageCache.containsKey(MemoryImage(big)), isFalse);
+      expect(imageCache.liveImageCount, 0, reason: 'and nothing holds it any more');
     });
 
     testWidgets('from its file', (tester) async {
@@ -323,6 +326,9 @@ void main() {
       await close(tester);
       _perf('lens-images2', 'decoded bytes left in the image cache after the full-screen picture closed (1000x1000, from a file)', imageCache.currentSizeBytes, 'bytes');
       _perf('lens-images2', 'the picture still in the image cache after it closed (from a file)', imageCache.containsKey(FileImage(File(path))) ? 1 : 0, 'entries');
+      expect(imageCache.currentSizeBytes, 0, reason: 'let go of with the page (4,000,000 before)');
+      expect(imageCache.containsKey(FileImage(File(path))), isFalse);
+      expect(imageCache.liveImageCount, 0);
     });
 
     testWidgets('from a file that comes while it is open', (tester) async {
@@ -338,6 +344,8 @@ void main() {
       expect(imageCache.currentSizeBytes, 4000000);
       await close(tester);
       _perf('lens-images2', 'decoded bytes left in the image cache after the full-screen picture closed (1000x1000, its file came late)', imageCache.currentSizeBytes, 'bytes');
+      expect(imageCache.currentSizeBytes, 0, reason: 'the file it turned out to be, not the one it was opened with (4,000,000 before)');
+      expect(imageCache.containsKey(FileImage(File(path))), isFalse);
     });
 
     testWidgets('the row it was opened from keeps its own small picture', (tester) async {
@@ -360,6 +368,8 @@ void main() {
       expect(after, isNotNull);
       expect(after!.isCloneOf(before), isTrue, reason: 'the row never let go of its picture');
       _perf('lens-images2', 'decoded bytes left in the image cache after the overlay closed over a row drawing the same picture small', imageCache.currentSizeBytes, 'bytes');
+      expect(imageCache.currentSizeBytes, 200 * 200 * 4, reason: 'the row\'s alone (4,160,000 before)');
+      expect(imageCache.containsKey(MemoryImage(big)), isFalse);
     });
 
     testWidgets('opened again after closing, it is shown again', (tester) async {
@@ -391,6 +401,9 @@ void main() {
       expect(got, isA<Rect>(), reason: 'the square chosen is still given back');
       _perf('lens-images2', 'decoded bytes left in the image cache after the crop card closed (1000x1000)', imageCache.currentSizeBytes, 'bytes');
       _perf('lens-images2', 'the picked picture still in the image cache after the crop card closed', imageCache.containsKey(MemoryImage(big)) ? 1 : 0, 'entries');
+      expect(imageCache.currentSizeBytes, 0, reason: 'let go of with the card (4,000,000 before)');
+      expect(imageCache.containsKey(MemoryImage(big)), isFalse);
+      expect(imageCache.liveImageCount, 0);
     });
 
     testWidgets('a picture in a Files space, once its page is gone', (tester) async {
@@ -424,6 +437,64 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await settle(tester);
       _perf('lens-images2', 'decoded bytes left in the image cache after a Files picture\'s page closed (1000x1000, two widths)', imageCache.currentSizeBytes, 'bytes');
+      expect(narrow, 8000000, reason: 'while the page is open, each width it had is kept, as before');
+      expect(imageCache.currentSizeBytes, 0, reason: 'every width let go of with the page (8,000,000 before)');
+      expect(imageCache.liveImageCount, 0);
+    });
+
+    testWidgets('a picture drawn at one size by a widget that stays is still that widget\'s when another page closes', (tester) async {
+      // Two overlays could not be open on one picture, but a picture can be drawn whole elsewhere under the same name
+      // in the cache: letting go of the page's must not take it from under a widget still drawing it.
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, _presser((context) => showPictureOverlay(context, bytes: big), under: Image.memory(big, key: const ValueKey('whole'), width: 100, height: 100)), AppState(), size: const Size(1100, 760), platform: 'desktop');
+      await _until(tester, () => imageCache.currentSizeBytes > 0);
+      final whole = find.descendant(of: find.byKey(const ValueKey('whole')), matching: find.byType(RawImage));
+      final before = tester.widget<RawImage>(whole).image!;
+      await tester.tap(find.byKey(const ValueKey('open')));
+      await settle(tester);
+      await close(tester);
+      expect(tester.widget<RawImage>(whole).image!.isCloneOf(before), isTrue, reason: 'still drawn, from the same decoding');
+      // Asked for again (as a rebuild under a changed screen asks), it is found, not decoded a second time.
+      final stream = MemoryImage(big).resolve(ImageConfiguration.empty);
+      ImageInfo? got;
+      final listener = ImageStreamListener((info, _) => got = info);
+      stream.addListener(listener);
+      expect(got, isNotNull, reason: 'there at once');
+      expect(got!.image.isCloneOf(before), isTrue);
+      got!.dispose();
+      stream.removeListener(listener);
+    });
+
+    testWidgets('a Files picture drawn again at a width it had before is there at once', (tester) async {
+      const space = VoiceChannel(seed: '9292929292929292929292929292929292929292929292929292929292929292', name: 'Drop box', kind: SpaceKind.files);
+      final dir = Directory.systemTemp.createTempSync('perf-pictures-files');
+      final store = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: dir);
+      addTearDown(() async {
+        await tester.runAsync(store.clear);
+        dir.deleteSync(recursive: true);
+      });
+      // Wider than any window here, so each window width decodes it at a size of its own.
+      final wide = _png(2400);
+      final f = SpaceFile(id: '2'.padLeft(32, '0'), name: 'wide.png', size: wide.length, mime: 'image/png', sha: '', key: Uint8List(32), prefix: Uint8List(8), by: 'maya', byName: 'Maya', at: 3);
+      File(store.cachedPath(f))
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync(wide);
+      store.put(space, [f]);
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, FilePreviewScreen(channel: space, file: f, store: store), AppState());
+      bool drawn(int width) => tester.widgetList<RawImage>(find.byType(RawImage)).any((r) => r.image?.width == width);
+      await _until(tester, () => drawn(1648));
+      tester.view.physicalSize = const Size(700, 1784);
+      await tester.pump();
+      await _until(tester, () => drawn(1400));
+      tester.view.physicalSize = const Size(824, 1784);
+      // No time given to decode anything: a frame, and it is drawn from what was kept.
+      await tester.pump();
+      await tester.pump();
+      expect(drawn(1648), isTrue, reason: 'kept while the page is open, as before');
+      await tester.pumpWidget(const SizedBox());
+      await settle(tester);
+      expect(imageCache.currentSizeBytes, 0, reason: 'both widths let go of with the page');
     });
   });
 
