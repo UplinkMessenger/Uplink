@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart' as time;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -161,7 +162,7 @@ void main() {
 
   testWidgets('an identical recent message cannot confirm a new send and its actual confirmation keeps the row', (tester) async {
     var count = 1;
-    final at = DateTime.now().millisecondsSinceEpoch;
+    final at = time.clock.now().millisecondsSinceEpoch;
     final sent = _phone(madeThread: 9, messages: (t) => [
       for (var id = count; id > 0; id--)
         {'id': id, 'kind': 'sms', 'address': maya.address, 'body': 'OK', 'date': at + id,
@@ -181,6 +182,65 @@ void main() {
     expect(find.text('OK'), findsNWidgets(2));
     expect(find.descendant(of: newest, matching: faint), findsNothing);
     expect(tester.element(newest), same(row));
+  });
+
+  testWidgets('two identical sends confirm oldest first and each keeps its own row', (tester) async {
+    var confirmed = 0;
+    final sent = _phone(madeThread: 9, messages: (thread) => [
+      for (var id = confirmed; id > 0; id--)
+        {
+          'thread': thread,
+          'kind': 'sms',
+          'id': id,
+          'address': maya.address,
+          'body': 'Same words',
+          'date': time.clock.now().millisecondsSinceEpoch + id,
+          'outgoing': true,
+          'state': 'sent',
+          'read': true,
+        },
+    ]);
+    await pumpScreen(tester, await loadSheet(tester), const ThreadScreen(thread: 9, people: [maya]), AppState());
+    final newest = find.byWidgetPredicate((w) => w is SendBubble && w.newest);
+    final sending = find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0.6);
+    await _send(tester, 'Same words');
+    final first = tester.element(newest);
+    await _send(tester, 'Same words');
+    final second = tester.element(newest);
+    expect(first, isNot(same(second)));
+    expect(sent, ['Same words', 'Same words']);
+    for (confirmed = 1; confirmed <= 2; confirmed++) {
+      Sms.instance.changes.add(9);
+      await settle(tester);
+      expect(find.text('Same words'), findsNWidgets(2));
+      expect(tester.element(newest), same(second));
+      final older = find.byWidgetPredicate((w) => w is SendBubble && !w.newest);
+      expect(tester.element(older), same(first));
+      expect(find.descendant(of: older, matching: sending), findsNothing);
+      expect(find.descendant(of: newest, matching: sending), confirmed == 1 ? findsOneWidget : findsNothing);
+    }
+  });
+
+  testWidgets('unconfirmed text expires after two minutes while a video gets five', (tester) async {
+    final sent = _phone(madeThread: 9, picks: ['/missing/late.mp4']);
+    await pumpScreen(tester, await loadSheet(tester), const ThreadScreen(thread: 9, people: [maya]), AppState());
+    await _send(tester, 'Waiting for SMS');
+    await tester.tap(find.byKey(const ValueKey('composer-plus')));
+    await settle(tester);
+    await _send(tester, 'Waiting for MMS');
+    expect(sent, ['Waiting for SMS', 'Waiting for MMS']);
+    expect(find.byType(SendBubble), findsNWidgets(2));
+    await tester.pump(const Duration(minutes: 2, seconds: 1));
+    Sms.instance.changes.add(9);
+    await settle(tester);
+    expect(find.text('Waiting for SMS'), findsNothing);
+    expect(find.byType(SendBubble), findsOneWidget);
+    expect(find.text('Waiting for MMS'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 3));
+    Sms.instance.changes.add(9);
+    await settle(tester);
+    expect(find.byType(SendBubble), findsNothing);
+    expect(sent, hasLength(2));
   });
 
   for (final kind in ['sms', 'net']) {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert' show base64Decode;
 import 'dart:io';
 
+import 'package:clock/clock.dart' as time;
 import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -20,7 +21,7 @@ import 'package:ghost_messaging/friends/groups.dart' show Group;
 import 'package:ghost_messaging/net/moves.dart';
 import 'package:ghost_messaging/native_client.dart';
 import 'package:ghost_messaging/platform_info.dart';
-import 'package:ghost_messaging/sms.dart' show Person, Sms, SmsCalls, VoicePlayback, gmGroupUnavailable;
+import 'package:ghost_messaging/sms.dart' show Person, Sms, SmsCalls, VideoPreview, VoicePlayback, gmGroupUnavailable;
 import 'package:ghost_messaging/stickers.dart';
 import 'package:ghost_messaging/ui/chat_settings.dart';
 import 'package:ghost_messaging/ui/chat_rail.dart';
@@ -149,6 +150,8 @@ class _Phone {
   final errors = <String>{};
   final messages = <Map<String, Object?>>[];
   final picks = <String>[];
+  final pickedCopies = <String, File>{};
+  Uint8List? videoFrame;
   String? kept;
   Completer<bool>? microphone;
   Completer<void>? sending;
@@ -227,6 +230,13 @@ class _Phone {
           return {'thread': 9};
         case 'pickImages':
           return picks;
+        case 'videoFrame':
+          return videoFrame;
+        case 'pickFiles':
+          return pickedCopies.keys.toList();
+        case 'keepFile':
+          final file = pickedCopies[a['uri']]!;
+          return {'path': file.path, 'name': file.uri.pathSegments.last, 'size': file.lengthSync()};
       }
       return null;
     });
@@ -1435,7 +1445,7 @@ void main() {
     final sending = phone.sending = Completer<void>();
     await tap(t, _key('send'));
     expect(find.text(body), findsOneWidget);
-    phone.messages.add({..._line(body), 'date': DateTime.now().millisecondsSinceEpoch});
+    phone.messages.add({..._line(body), 'date': time.clock.now().millisecondsSinceEpoch});
     sending.complete();
     await settle(t);
     expect(find.text(body), findsOneWidget);
@@ -1477,12 +1487,12 @@ void main() {
     await close(t);
   });
 
+  const framePng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
   testWidgets('Changing the caption reuses the video preview and removing it keeps the caption', (t) async {
     await open(t);
     var frames = 0;
-    final bytes = base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-    );
+    final bytes = base64Decode(framePng);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('ghost_desktop/system'),
       (call) async {
@@ -1517,6 +1527,48 @@ void main() {
     expect(_press('Remove video'), findsNothing);
     expect(words(t), 'Still writing the caption');
     expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('a phone video reuses its thumbnail when the draft becomes a pending message', (t) async {
+    final previous = NativeClient.overrideForTest;
+    NativeClient.overrideForTest = NativeClient.android;
+    addTearDown(() => NativeClient.overrideForTest = previous);
+    await open(t);
+    const path = 'test/fixtures/media/true.mp4';
+    phone.videoFrame = base64Decode(framePng);
+    phone.picks.add(path);
+    await tap(t, _key('plus'));
+    expect(phone.args('videoFrame').single['path'], path);
+    final tile = find.byType(FutureBuilder<VideoPreview>);
+    final draft = t.widget<FutureBuilder<VideoPreview>>(tile).future!;
+    // The codec completes on the engine thread. Drain its callbacks and the
+    // test microtasks until the same future the preview uses has resolved.
+    VideoPreview? frame;
+    unawaited(draft.then<void>((value) {
+      frame = value;
+    }));
+    final watch = Stopwatch()..start();
+    while (frame == null && watch.elapsed < const Duration(seconds: 10)) {
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await t.pump();
+    }
+    expect(frame?.picture, isNotNull);
+    await t.pump();
+    final play = find.descendant(
+      of: tile,
+      matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.play),
+    );
+    expect(play, findsOneWidget);
+    expect(find.descendant(of: tile, matching: find.byType(Image)), findsOneWidget);
+    await t.enterText(find.byType(EditableText), 'A short clip');
+    await settle(t);
+    await tap(t, _key('send'));
+    expect(phone.args('send').single['attachments'], [path]);
+    expect(_press('Remove video'), findsNothing);
+    expect(phone.args('videoFrame'), hasLength(1));
+    expect(phone.args('videoPreview'), isEmpty);
+    expect(phone.args('photo'), isEmpty);
     await close(t);
   });
 
@@ -1950,6 +2002,45 @@ void main() {
     expect(_press('Remove picture'), findsNothing);
     expect(phone.args('send'), isEmpty);
     await close(t);
+  });
+
+  testWidgets('the Android picker keeps five Notes copies and discards only the overflow and removed drafts', (t) async {
+    final previous = NativeClient.overrideForTest;
+    NativeClient.overrideForTest = NativeClient.android;
+    addTearDown(() => NativeClient.overrideForTest = previous);
+    final dir = Directory.systemTemp.createTempSync('thread-picks-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    const self = Person(address: notesAddress, name: 'Notes');
+    await open(t, person: self, draft: 'Keep the draft');
+    final copies = [
+      for (var i = 0; i < FileCard.mostFiles + 2; i++)
+        File('${dir.path}/note-$i.txt')..writeAsStringSync('Local copy $i'),
+    ];
+    for (final (i, file) in copies.indexed) {
+      phone.pickedCopies['content://picked/$i'] = file;
+    }
+    Future<void> waitForDeletion(Iterable<File> files) async {
+      for (var i = 0; i < 100 && files.any((f) => f.existsSync()); i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await t.pump();
+      }
+      expect(files.where((f) => f.existsSync()), isEmpty);
+    }
+    await tap(t, _key('plus'));
+    await tap(t, find.text('Files'));
+    expect(phone.args('keepFile'), hasLength(copies.length));
+    expect(find.textContaining('Up to 5 files'), findsOneWidget);
+    expect(_press('Remove picture'), findsNWidgets(FileCard.mostFiles));
+    await waitForDeletion(copies.skip(FileCard.mostFiles));
+    final kept = copies.take(FileCard.mostFiles);
+    expect(kept.every((file) => file.existsSync()), isTrue);
+    await tap(t, _press('Remove picture').first);
+    await waitForDeletion([copies.first]);
+    expect(kept.skip(1).every((file) => file.existsSync()), isTrue);
+    expect(words(t), 'Keep the draft');
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+    await waitForDeletion(kept);
   });
 
   testWidgets('the file chooser caps Notes attachments even when a desktop picker returns more than five', (t) async {

@@ -3,6 +3,7 @@ import 'dart:convert' show utf8;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:clock/clock.dart' as time;
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderProxyBox;
@@ -877,7 +878,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Pair them oldest first so two identical texts keep their own rows.
   void _settlePending(List<Message> list) {
     if (_pending.isEmpty) return;
-    final now = DateTime.now();
+    final now = time.clock.now();
     final known = {for (final m in _messages ?? const <Message>[]) m.key};
     final fresh = [for (final m in list.reversed) if (m.outgoing && !known.contains(m.key)) m];
     for (final p in _pending.reversed.toList()) {
@@ -897,7 +898,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// [body], and the pictures [files], drawn at once as your newest message, sending.
   Message _showPending(String body, {List<String> files = const []}) {
-    final now = DateTime.now();
+    final now = time.clock.now();
     final held = <Attachment>[];
     // Keep the same preview when a draft becomes a pending message.
     for (final (i, uri) in files.indexed) {
