@@ -1,3 +1,4 @@
+import { badges } from './website_badges.mjs';
 import { projects } from '../../apps/website/public/tests/projects.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -35,10 +36,12 @@ test('every public project has a main-branch badge linked to its own workflow', 
   const seen = [];
   for (const [, image, target] of section.matchAll(/\[!\[[^\]]+\]\(([^)]+)\)\]\(([^)]+)\)/g)) {
     const { pathname, origin, search } = new URL(image);
-    assert.equal(origin, 'https://github.com');
-    assert.equal(search, '?branch=main');
-    const [, repo, file] = pathname.match(/^\/UplinkMessenger\/([\w-]+)\/actions\/workflows\/([\w-]+\.yml)\/badge\.svg$/);
-    assert.equal(target, origin + pathname.slice(0, -'/badge.svg'.length) + '?query=branch%3Amain');
+    assert.equal(origin, 'https://uplinkmessenger.com');
+    assert.equal(search, '');
+    const [, key] = pathname.match(/^\/ci-badges\/([\w-]+)\.svg$/);
+    const { repo, workflow: file, label } = badges[key];
+    assert.ok(section.includes('![' + label + '](' + image + ')'));
+    assert.equal(target, 'https://github.com/UplinkMessenger/' + repo + '/actions/workflows/' + file + '?query=branch%3Amain');
     if (repo === 'Uplink') assert.ok(read('.github/workflows/' + file));
     seen.push(repo + '/' + file);
   }

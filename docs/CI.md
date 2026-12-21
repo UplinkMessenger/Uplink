@@ -6,6 +6,25 @@ least-privilege security model, pinned toolchains, and PR verification gates.
 For the separate code-quality, unit-coverage, and security-scanner reporting pipelines published from `InfamousVague/glyph`,
 see [`docs/QUALITY.md`](QUALITY.md) and [`tool/ci/`](../tool/ci).
 
+## Website CI badges
+
+The README links to each workflow and embeds its SVG from
+[Uplink](https://uplinkmessenger.com/ci-badges/uplink.svg). The site checks completed
+runs on main in GitHub's newest-first order, skipping cancellations and pull requests.
+A failed run replaces an earlier success. Neutral and skipped runs have separate labels.
+
+Run `node tool/deploy-badges.mjs` from a deployment checkout after changing the
+generator or inventory. The server reads public metadata without a token. Its
+`uplink-badges.timer` checks every minute for due updates. Uplink refreshes every
+4 minutes, live relays every 12, and companion repos every 45 to stay within the
+public API budget. On API errors the last result remains for up to two hours
+since the last good check, then shows stale. An initial outage shows unknown.
+Inspect `journalctl -u uplink-badges.service` and `/var/lib/uplink-badges/state.json`
+for the source run IDs. GitHub's image proxy may cache previews.
+
+Test with `python3 -B -m unittest tool.ci.test_badges` and
+`node --test tool/ci/workflow_inventory.test.mjs`.
+
 ## Security model
 
 Every workflow in `.github/workflows/` follows four baseline rules aligned with
