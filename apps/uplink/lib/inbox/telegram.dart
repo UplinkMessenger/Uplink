@@ -561,6 +561,10 @@ class Telegram extends InboxNetwork {
   void _fileUpdated(Map file) {
     final fileId = (file['id'] as num?)?.toInt();
     if (fileId == null || (file['local'] as Map?)?['is_downloading_completed'] != true) return;
+    assert(() {
+      debugFileLooks += _chatsById.length + _people.length;
+      return true;
+    }());
     var changed = false;
     for (final e in _chatsById.entries.toList()) {
       final photo = e.value['photo'] as Map?;
@@ -880,10 +884,20 @@ class Telegram extends InboxNetwork {
 
   bool _stale = false;
 
+  /// How many chats' rows have been made ([_chat]) and how many times the lists ([_settle]), and how many chats and
+  /// people have been walked through for a file brought down ([_fileUpdated]): counted in a test
+  /// (test/perf_audit6_telegram_test.dart).
+  @visibleForTesting
+  static int debugRows = 0, debugLists = 0, debugFileLooks = 0;
+
   /// Makes the list and the archive again where they are stale: called by whatever reads them.
   void _settle() {
     if (!_stale) return;
     _stale = false;
+    assert(() {
+      debugLists++;
+      return true;
+    }());
     final ids = _order.keys.where(_writable).toList();
     _chats = [for (final id in ids) _chat(_chatsById[id]!)]..sort((a, b) => b.date.compareTo(a.date));
     _archived = [for (final id in _archOrder.keys.where((id) => _writable(id) && !_order.containsKey(id))) _chat(_chatsById[id]!)]..sort((a, b) => b.date.compareTo(a.date));
@@ -891,6 +905,10 @@ class Telegram extends InboxNetwork {
 
   /// A chat as TDLib holds it, as the list shows it.
   InboxChat _chat(Map<String, Object?> c) {
+    assert(() {
+      debugRows++;
+      return true;
+    }());
     final last = c['last_message'] as Map?;
     final type = (c['type'] as Map?)?['@type'];
     return InboxChat(
@@ -991,6 +1009,10 @@ class Telegram extends InboxNetwork {
 
   /// Each message as Telegram last gave it, by "chat/id": what an edit's new content is put into.
   final Map<String, Map<String, Object?>> _raw = {};
+
+  /// [_raw], counted in a test (test/perf_audit6_telegram_test.dart).
+  @visibleForTesting
+  Map<String, Map<String, Object?>> get debugRaw => _raw;
 
   Map<String, List<String>>? _versionsHeld;
 
