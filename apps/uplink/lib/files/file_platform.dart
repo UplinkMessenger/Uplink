@@ -64,14 +64,29 @@ class FilePlatform {
   static Future<List<PickedFile>> pick({int most = 50}) async {
     if (most < 1) return const [];
     if (_photos) return [for (final p in await MacPlatform.pickPictures(most: most)) (path: p, owned: true)];
-    if (_phone) {
-      final out = <PickedFile>[];
-      for (final uri in (await Sms.instance.pickFiles()).take(most)) {
-        out.add((path: (await Sms.instance.keepFile(uri)).path, owned: true));
-      }
-      return out;
-    }
+    if (_phone) return keepPicked((await Sms.instance.pickFiles()).take(most));
     return [for (final p in await pickPaths(most: most)) (path: p, owned: false)];
+  }
+
+  /// A selection belongs to the caller only after every Android copy succeeds.
+  /// If a later item fails, remove only the temporary copies made here.
+  static Future<List<PickedFile>> keepPicked(Iterable<String> uris) async {
+    final copies = <PickedFile>[];
+    try {
+      for (final uri in uris) {
+        copies.add((path: (await Sms.instance.keepFile(uri)).path, owned: true));
+      }
+      return copies;
+    } catch (_) {
+      for (final copy in copies) {
+        try {
+          await File(copy.path).delete();
+        } on FileSystemException {
+          // Keep cleaning up the rest and preserve the original picker error.
+        }
+      }
+      rethrow;
+    }
   }
 
   @visibleForTesting

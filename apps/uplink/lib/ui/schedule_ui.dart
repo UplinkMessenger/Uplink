@@ -190,9 +190,9 @@ Future<void> showScheduledMessage(BuildContext context, ScheduledMessage message
         Choice('Change the time', Lucide.clock, () async {
           final at = await pickScheduleTime(context, from: message.when);
           if (at == null) return;
-          // A new time is the old one cancelled and the same words scheduled again.
-          Scheduled.instance.cancel(message.id);
-          Scheduled.instance.add((kind: message.kind, target: message.target, who: message.who), message.text, at);
+          if (!Scheduled.instance.reschedule(message, at) && context.mounted) {
+            toast(context, 'That message is already sending or no longer scheduled.');
+          }
         }),
         Choice('Cancel', Lucide.x, () => Scheduled.instance.cancel(message.id), danger: true),
       ]);

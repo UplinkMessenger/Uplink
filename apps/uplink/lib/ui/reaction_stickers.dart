@@ -94,6 +94,8 @@ class ReactionStickers extends StatelessWidget {
                   child: FractionalTranslation(
                     translation: Offset(p.out, p.down),
                     child: ReactionWhoHover(
+                      // A recycled bubble must leave its pending name lookups behind.
+                      key: ValueKey((seed, k.emoji)),
                       loadWho: loadWho,
                       who: [
                         for (final kind in kinds)

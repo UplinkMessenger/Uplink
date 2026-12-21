@@ -1,28 +1,40 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
+import 'package:ghost_messaging/ai/summary_pacer.dart';
+import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/composer_handoff.dart';
 import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/perf/profile.dart' show ProfileTask;
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/tldr/tldr.dart' show TldrScope;
 import 'package:ghost_messaging/tldr/tldr_layout.dart';
+import 'package:ghost_messaging/ui/circles/circle_screen.dart' show joinPressedSpace, resetJoinPressedSpace;
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
+import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import 'inbox_account_helper_test.dart' as helper show FakeHelper, settle;
 import 'inbox_screens_test.dart' show FakeNetwork;
 import 'support/list_harness.dart';
 import 'support/spotify_stand_ins.dart' show FakeHub, FakeRoute;
@@ -31,11 +43,17 @@ class _Phone implements SmsCalls, PhoneSide {
   _Phone(this.phone);
   final ListPhone phone;
   final original = Sms.calls;
+  final parts = <int, Uint8List>{};
   bool failDiscard = false;
   bool failRead = false;
+  Completer<void>? pauseHistory;
   String draft = 'Finish my note';
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
+    if (method == 'conversationsPage' && pauseHistory != null) {
+      await pauseHistory!.future;
+    }
+    if (method == 'part') return parts[arguments['id']] as T?;
     if (method == 'draft') return draft as T?;
     if (method == 'setDraft') {
       if (failDiscard) throw StateError('read only');
@@ -443,6 +461,356 @@ void main() {
     final page = t.widget<InboxChatScreen>(find.byType(InboxChatScreen));
     expect(page.chatId, 'hotel');
     expect(page.showMessage, 'entry');
+    await close(t);
+  });
+
+  testWidgets('A compact needs-reply selection opens the exact SMS thread and closes the message drawer', (t) async {
+    await open(t, '[["needsReply",0,0,3,3,{"sources":["text:1"]}]]', shell: true);
+    await tap(t, inside('needsReply', 'Open threads'));
+    await tap(t, find.textContaining('Join us for coffee?').last);
+    expect(t.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 1);
+    expect(phone.asked, isNot(contains('markRead 2')));
+    await close(t);
+  });
+
+  testWidgets('Older space reminders can reopen their space without showing deleted text on the dashboard', (t) async {
+    Voice.instance.own = [room];
+    final store = MemoryHangoutStore()
+      ..keepMessages(room.chatRoom, [
+        HangoutMessage(id: 'today', from: 'ava', name: 'Ava', text: 'Morning!', at: now.millisecondsSinceEpoch),
+      ]);
+    Voice.instance.putHangout(HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: store));
+    final chat = Snoozed.space(room.room);
+    Snoozed.instance.snoozeMessage(chat, 'deleted', now.add(const Duration(hours: 3)), words: 'Expired message');
+    await open(t, '[["followUps",0,0,12,6]]', shell: true);
+    expect(inside('followUps', 'Expired message'), findsNothing);
+    await tap(t, inside('followUps', 'Open thread'));
+    expect(t.widget<HangoutScreen>(find.byType(HangoutScreen)).channel.room, room.room);
+    expect(Snoozed.instance.followUpAt(chat, 'deleted'), isNotNull);
+    await close(t);
+  });
+
+  testWidgets('A medium live tile joins its Circle voice space once and opens the same room', (t) async {
+    final circle = Circle(
+      seed: 'ca' * 32,
+      owner: '',
+      manifest: CircleManifest(owner: '', version: 1, name: 'Drawing', spaces: [CircleSpace.make('Lounge')]),
+    );
+    Circles.instance.join(circle);
+    room = circle.channels.single;
+    Voice.instance.putLook(room.room, ['ava']);
+    Voice.instance.putHangout(
+      HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: MemoryHangoutStore()),
+    );
+    final joined = <String>[];
+    joinPressedSpace = (target) async => joined.add(target.room);
+    addTearDown(resetJoinPressedSpace);
+    await open(t, '[["live",0,0,5,5]]', shell: true);
+    expect(inside('live', 'Drawing · Lounge'), findsOneWidget);
+    await tap(
+      t,
+      find.descendant(
+        of: by('widget-live'),
+        matching: find.byWidgetPredicate((w) => w is IconTap && w.label == 'Join'),
+      ),
+    );
+    expect(joined, [room.room]);
+    expect(t.widget<HangoutScreen>(find.byType(HangoutScreen)).channel.room, room.room);
+    await close(t);
+  });
+
+  testWidgets('A full Discord room on the live tile explains its limit before attempting a connection', (t) async {
+    final dir = Directory.systemTemp.createTempSync('dashboard-discord');
+    final link = helper.FakeHelper()
+      ..linked = true
+      ..answer = (request) => switch (request['op']) {
+        'workspaces' => [
+          {'id': '100', 'name': 'Book Club', 'me': '9', 'connected': true},
+        ],
+        'voice_channels' => [
+          {
+            'id': '300',
+            'name': 'Duo',
+            'limit': 2,
+            'people': [
+              {'id': '11', 'name': 'Ann'},
+              {'id': '12', 'name': 'Ben'},
+            ],
+          },
+        ],
+        _ => null,
+      };
+    final discord = AccountHelper(discordService, link: () async => link, folder: dir.path);
+    addTearDown(() {
+      discord.dispose();
+      dir.deleteSync(recursive: true);
+    });
+    await t.runAsync(() async {
+      await discord.start(app);
+      await helper.settle();
+    });
+    Inbox.instance = Inbox.of([discord]);
+    await open(t, '[["live",0,0,12,6]]');
+    expect(inside('live', 'Ann, Ben'), findsOneWidget);
+    await tap(t, inside('live', 'Book Club · Duo'));
+    expect(find.textContaining('This voice channel is full'), findsOneWidget);
+    expect(link.ops.where((op) => op == 'voice_channels'), hasLength(1));
+    expect(link.ops, isNot(contains('voice_join')));
+    await close(t);
+  });
+
+  testWidgets('A shared MMS picture renders from local bytes and goes back to its matching thread', (t) async {
+    calls.parts[8321] = File('assets/art/ghost-mark.png').readAsBytesSync();
+    phone.messages[1]!.single.addAll({
+      'kind': 'mms',
+      'parts': [
+        {'id': 8321, 'type': 'image/png', 'name': 'receipt.png'},
+      ],
+    });
+    await open(t, '[["media",0,0,12,6]]', shell: true);
+    final image = find.descendant(of: by('widget-media'), matching: find.byType(Image));
+    final source = t.widget<Image>(image).image as ResizeImage;
+    expect((source.imageProvider as MemoryImage).bytes, calls.parts[8321]);
+    await tap(t, image);
+    expect(t.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 1);
+    await close(t);
+  });
+
+  testWidgets('The shared media tile uses a local video thumbnail and opens the linked message', (t) async {
+    const source = 'assets/art/ghost-mark.png';
+    final hotel = network.chats.single;
+    final message = InboxMessage(
+      id: 'clip',
+      text: 'Travel update',
+      mine: false,
+      date: now,
+      media: const [InboxMedia(kind: 'video', fileId: 53, name: 'train.mp4', thumbPath: source)],
+    );
+    network = FakeNetwork(
+      'telegram',
+      'Telegram',
+      [hotel],
+      {
+        'hotel': [message],
+      },
+    );
+    Inbox.instance = Inbox.of([network]);
+    await open(t, '[["media",0,0,12,6]]');
+    final preview = find.descendant(of: by('widget-media'), matching: find.byType(Image));
+    final picture = t.widget<Image>(preview).image as ResizeImage;
+    expect((picture.imageProvider as FileImage).file.path, source);
+    expect(network.wanted, isEmpty);
+    await tap(t, preview);
+    final page = t.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+    expect(page.chatId, 'hotel');
+    expect(page.showMessage, 'clip');
+    await close(t);
+  });
+
+  testWidgets('The brief and favorites empty states respect different filters and offer source settings', (t) async {
+    await open(t, '[["brief",0,0,12,5,{"sources":["text:8"]}],["favorites",0,5,12,5]]');
+    expect(inside('brief', 'No matching messages'), findsOneWidget);
+    await tap(t, inside('favorites', 'Choose favorites'));
+    expect(find.text('Widget settings'), findsOneWidget);
+    expect(by('widget-source-text:1'), findsOneWidget);
+    expect(phone.conversations.first['unread'], isTrue);
+    await close(t);
+  });
+
+  testWidgets('Right-clicking the highlighted message resumes its edited draft once', (t) async {
+    await open(t, drafts, ai: true);
+    await draft(t);
+    final field = find.descendant(of: by('draft'), matching: find.byType(EditableText));
+    await t.enterText(field, 'After lunch');
+    await settle(t);
+    await t.tap(inside('brief', 'Join us for coffee?').first, buttons: kSecondaryButton);
+    await settle(t);
+    await tap(t, find.text('Continue draft'));
+    expect(ComposerHandoff.take('text:1'), 'After lunch');
+    expect(ComposerHandoff.take('text:1'), isNull);
+    await close(t);
+  });
+
+  testWidgets('A no-match source search keeps previous edits and saves only the selected Circle room', (t) async {
+    final circle = Circle(
+      seed: 'c9' * 32,
+      owner: '',
+      manifest: CircleManifest(
+        owner: '',
+        version: 1,
+        name: 'Book Club',
+        spaces: [for (var i = 0; i < 10; i++) CircleSpace.make('Chapter $i', kind: SpaceKind.text, order: i)],
+      ),
+    );
+    Circles.instance.join(circle);
+    final scope = TldrScope.circle(circle);
+    scope.setEnabled(app, true);
+    app.setFlag('summaries', true);
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      TldrDashboard.forScope(scope),
+      app,
+      size: const Size(1150, 980),
+      platform: 'desktop',
+    );
+    final answer = Completer<String?>();
+    final run = SummaryPacer.instance.run(ProfileTask.trial, () => answer.future);
+    await settle(t);
+    final active = t.widget<TldrSummingCard>(by('ai-thinking'));
+    expect(active.count, 'Benchmark');
+    expect(by('week'), findsNothing);
+    answer.complete('completed');
+    await t.pump();
+    expect(await run, 'completed');
+    await tap(t, by('sources'));
+    final target = circle.channels.first;
+    final input = find.byType(EditableText);
+    await tap(t, by('source-${target.room}'));
+    await t.enterText(input, 'Missing chapter');
+    await settle(t);
+    expect(find.text('Nothing found'), findsOneWidget);
+    expect(find.text('Deselect all'), findsNothing);
+    await tap(t, by('sources-save'));
+    final hidden = app.choice('tldr_hidden_v1:${scope.key}', '');
+    expect(hidden, '["${target.room}"]');
+    expect(hidden, isNot(contains(target.seed)));
+    await close(t);
+  });
+
+  testWidgets('The progress control distinguishes a manual summary from weekly catch-up', (t) async {
+    await open(t, drafts, ai: true);
+    final answer = Completer<String?>();
+    final run = SummaryPacer.instance.run(ProfileTask.manual, () => answer.future);
+    await settle(t);
+    expect(t.widget<TldrSummingCard>(by('ai-thinking')).count, 'Summarize');
+    await tap(t, by('week'));
+    expect(find.text('Start weekly catch-up'), findsOneWidget);
+    expect(find.byKey(const ValueKey('week-inspector')), findsNothing);
+    answer.complete(null);
+    await t.pump();
+    expect(await run, isNull);
+    app.setFlag('summaries', false);
+    await tap(t, find.text('Start weekly catch-up'));
+    expect(find.textContaining('Turn on summaries in Settings'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('A partial weekly result counts only messages from successful batches', (t) async {
+    final original = phone.messages[1]!.single;
+    phone.messages[1] = [
+      for (var i = 23; i > 0; i--)
+        {
+          ...original,
+          'id': i + 100,
+          'body': 'Note $i',
+          'date': now.subtract(Duration(minutes: 25 - i)).millisecondsSinceEpoch,
+        },
+    ];
+    LocalAi.debugCalls = (method, args) async {
+      if (method == 'status') return 'available';
+      if (method == 'summarize' && (args['text'] as String).contains('Note 23')) return 'The last three plans';
+      return null;
+    };
+    await open(t, drafts, ai: true);
+    await tap(t, by('week'));
+    await tap(t, find.text('Start weekly catch-up'));
+    await t.pump(SummaryPacer.maxBackgroundRest);
+    await settle(t);
+    final row = find.byKey(const ValueKey('week-row-text:1'));
+    expect(find.descendant(of: row, matching: find.text('The last three plans')), findsOneWidget);
+    await tap(t, row);
+    expect(find.textContaining('3 of 23 summarized'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('The brief discloses when desktop summaries are shared with a paired device', (t) async {
+    app
+      ..setFlag('summaries', true)
+      ..setFlag(SummarySync.sendKey, true);
+    final sync = SummarySync(desktop: true, account: () => 'offline', send: (_) async => true)..start(app);
+    SummarySync.debugInstance = sync;
+    addTearDown(() {
+      SummarySync.debugInstance = null;
+      sync.dispose();
+    });
+    final original = phone.messages[1]!.single;
+    phone.messages[1]!.add({
+      ...original,
+      'id': 9,
+      'body': 'My train is early',
+      'date': now.subtract(const Duration(minutes: 3)).millisecondsSinceEpoch,
+    });
+    LocalAi.debugCalls = (method, args) async => switch (method) {
+      'status' => 'available',
+      'summarize' => 'Kai would like to meet for coffee.',
+      _ => null,
+    };
+    await open(t, drafts, ai: true);
+    expect(inside('brief', 'Kai would like to meet for coffee.'), findsOneWidget);
+    expect(find.text('Summaries from your devices'), findsOneWidget);
+    expect(find.text('Summaries stay on this device'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('The daily brief waits for a paired desktop before falling back to local summaries', (t) async {
+    app
+      ..setFlag('summaries', true)
+      ..setFlag(SummarySync.receiveKey, true);
+    final sync = SummarySync(desktop: false, account: () => 'offline', send: (_) async => fail('unexpected upload'))
+      ..start(app);
+    SummarySync.debugInstance = sync;
+    addTearDown(() {
+      SummarySync.debugInstance = null;
+      sync.dispose();
+    });
+    final original = phone.messages[1]!.single;
+    phone.messages[1]!.add({
+      ...original,
+      'id': 9,
+      'body': 'My train is early',
+      'date': now.subtract(const Duration(minutes: 3)).millisecondsSinceEpoch,
+    });
+    var local = 0;
+    LocalAi.debugCalls = (method, args) async {
+      if (method == 'status') return 'available';
+      if (method != 'summarize') return null;
+      local++;
+      return 'Kai would like to meet for coffee.';
+    };
+    await open(t, drafts, ai: true);
+    final card = t.widget<TldrSummingCard>(by('ai-thinking'));
+    expect(card.words, 'Daily brief');
+    expect(card.count, '1 of 1');
+    expect(local, 0);
+    await t.pump(SummarySync.desktopGrace);
+    await settle(t);
+    expect(local, 1);
+    expect(inside('brief', 'Kai would like to meet for coffee.'), findsOneWidget);
+    expect(by('ai-thinking'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('Closing the weekly inspector keeps a waiting history scan visible until the phone responds', (t) async {
+    await open(t, drafts, ai: true);
+    calls.pauseHistory = Completer<void>();
+    await tap(t, by('week'));
+    await tap(t, find.text('Start weekly catch-up'));
+    expect(find.byKey(const ValueKey('week-inspector')), findsOneWidget);
+    await t.tapAt(const Offset(20, 20));
+    await settle(t);
+    expect(find.byKey(const ValueKey('week-inspector')), findsNothing);
+    final card = t.widget<TldrSummingCard>(by('ai-thinking'));
+    expect(card.words, 'Weekly catch-up');
+    expect(card.count, isNull);
+    expect(card.share, 0);
+    calls.pauseHistory!.complete();
+    await t.pump(SummaryPacer.maxBackgroundRest);
+    await settle(t);
+    expect(by('ai-thinking'), findsNothing);
+    await tap(t, by('week'));
+    expect(find.text('Start weekly catch-up'), findsNothing);
+    expect(find.text('Weekly catch-up'), findsOneWidget);
     await close(t);
   });
 }

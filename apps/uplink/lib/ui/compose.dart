@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -41,6 +42,7 @@ class ComposeScreen extends StatefulWidget implements UsagePage {
 
 class _ComposeScreenState extends State<ComposeScreen> {
   final List<Person> _to = [];
+  List<String>? _opening;
   final _field = TextEditingController();
   final _focus = FocusNode();
   // The contacts found for what is typed, as the phone answers them.
@@ -62,10 +64,29 @@ class _ComposeScreenState extends State<ComposeScreen> {
   void initState() {
     super.initState();
     for (final a in widget.addresses) {
-      _to.add(Person(address: a));
-      Sms.instance.contact(a).then((p) { if (mounted) setState(() => _to[_to.indexWhere((x) => x.address == a)] = p); });
+      if (_to.any((p) => p.address == a)) continue;
+      final recipient = Person(address: a);
+      _to.add(recipient);
+      unawaited(_label(recipient));
     }
     _search('');
+  }
+
+  /// Contact names arrive after the chips. Never relabel a removed or
+  /// re-added recipient, and keep the supplied address if lookup fails.
+  Future<void> _label(Person recipient) async {
+    final Person contact;
+    try {
+      contact = await Sms.instance.contact(recipient.address);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    final index = _to.indexOf(recipient);
+    if (index == -1) return;
+    setState(() => _to[index] = Person(
+      address: recipient.address, name: contact.name, photo: contact.photo, business: contact.business,
+    ));
   }
 
   @override
@@ -126,7 +147,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
   /// email address.
   bool get _typedNumber {
     final q = _field.text.trim();
-    return RegExp(r'^[+()\-\s0-9.]{3,}$').hasMatch(q) || RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(q);
+    return (RegExp(r'^[+()\-\s0-9.]+$').hasMatch(q) && RegExp(r'\d').allMatches(q).length >= 3) ||
+        RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(q);
   }
 
   /// Adds [p] to who it is to (once), and clears the field for the next.
@@ -142,14 +164,29 @@ class _ComposeScreenState extends State<ComposeScreen> {
     if (_typedNumber) _add(Person(address: _field.text.trim()));
     if (_to.isEmpty) return;
     final addresses = _to.map((p) => p.address).toList();
-    final thread = await Sms.instance.threadFor(addresses);
+    if (listEquals(_opening, addresses)) return;
+    _opening = addresses;
+    final query = _field.text;
+    bool current() => identical(_opening, addresses) && _field.text == query &&
+        listEquals(addresses, [for (final p in _to) p.address]);
+    final int thread;
+    try {
+      thread = await Sms.instance.threadFor(addresses);
+      if (!mounted || !current()) return;
+    } catch (_) {
+      if (mounted && current()) toast(context, "Couldn't open the conversation. Try again.", tone: GlacierToastTone.danger);
+      return;
+    } finally {
+      if (identical(_opening, addresses)) _opening = null;
+    }
     if (!mounted) return;
+    final recipients = List<Person>.of(_to);
     // In the app's frame the conversation takes this page's place in the pane, and the list marks it.
     final shell = AppShell.maybeOf(context);
-    if (shell != null) return shell.openThread(thread, List.of(_to), draft: widget.body);
+    if (shell != null) return shell.openThread(thread, recipients, draft: widget.body);
     Navigator.of(context).pushReplacement(PageRouteBuilder<void>(
       transitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (context, _, _) => ThreadScreen(thread: thread, people: List.of(_to), draft: widget.body),
+      pageBuilder: (context, _, _) => ThreadScreen(thread: thread, people: recipients, draft: widget.body),
       transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a, child: child),
     ));
   }

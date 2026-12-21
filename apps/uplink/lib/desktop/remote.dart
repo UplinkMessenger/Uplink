@@ -45,6 +45,14 @@ class LinkCalls implements SmsCalls, CapableCalls {
   final DeskStore store;
 
   Map<String, String> _prefs = {};
+  void Function()? _stopHandover;
+
+  /// The paired session owns its handover timer, capability listener, and
+  /// retry action. Only the current watcher may exchange account changes.
+  void attachHandover(void Function() stop) {
+    _stopHandover?.call();
+    _stopHandover = stop;
+  }
 
   /// What the phone does for a computer beyond the first few (android DeskCalls.CAPS): asked each time it is reached,
   /// since it may have been updated since. A phone from before there were any does none of them, and the screens
@@ -496,6 +504,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
   }
 
   void dispose() {
+    _stopHandover?.call();
+    _stopHandover = null;
     _events?.cancel();
     _connected?.cancel();
     _listSaving?.cancel();

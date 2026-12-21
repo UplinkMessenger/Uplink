@@ -36,7 +36,7 @@ void main() {
     final now = DateTime.now();
     final phone = ListPhone([
       ListPhone.conversation(1, '@ava', 'Coffee?', name: 'Ava', minutes: 1),
-      {...ListPhone.conversation(2, '@max', 'Packing list', name: 'Hikers', minutes: 3), 'groupId': 'hikers'},
+      {...ListPhone.conversation(2, '@max', 'Packing list', name: 'Hikers', minutes: 3), 'group': 'hikers'},
     ])..install();
     for (final (index, c) in phone.conversations.indexed) {
       phone.messages[index + 1] = [
@@ -153,9 +153,14 @@ void main() {
     final friend = Typing.friendChat('@ava');
     expect(sync.saveDraft(friend, 'My reply'), isNotNull);
     expect(sync.saveDraft(space, 'Garden reply'), isNotNull);
+    final group = Typing.groupChat('hikers');
+    expect(sync.saveDraft(group, 'Bring a tent'), isNotNull);
     await pumpScreen(t, sheet, const TldrDashboard(), app, size: const Size(1000, 880));
     await settle(t);
     expect(find.text('My reply'), findsOneWidget);
+    await choose('Bring a tent');
+    expect(ComposerHandoff.take('text:2'), 'Bring a tent');
+    expect(sync.draftsFor(group).single.text, 'Bring a tent');
     await choose('Garden reply');
     expect(ComposerHandoff.take('space:${room.seed}'), 'Garden reply');
     expect(sync.draftsFor(space).single.text, 'Garden reply');

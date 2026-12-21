@@ -331,6 +331,27 @@ void main() {
       expect(tester.getSize(find.byType(ConnectingBanner)).height, 0, reason: 'and no room kept for it');
     });
 
+    testWidgets('ending a call dismisses the Connected banner without waiting for the success timeout', (tester) async {
+      coming(seen: const ['a', 'b', 'c']);
+      addTearDown(() => v.putLook(lounge.room, []));
+      expect(CallWaitBuilder.coming(), 3);
+      expect(CallWaitBuilder.coming(v, 2), 2);
+      await draw(tester, const Align(alignment: Alignment.topCenter, child: SizedBox(width: 380, child: ConnectingBanner())));
+      await tester.runAsync(joined);
+      media.micLive.value = true;
+      await settle(tester);
+      expect(CallWaitBuilder.coming(), 0);
+      expect(find.byKey(const ValueKey('call-connected')), findsOneWidget);
+      v
+        ..session = null
+        ..media = null
+        ..notifyListeners();
+      // Allow the switcher to finish fading, still before the flash would end.
+      await settle(tester);
+      expect(find.byKey(const ValueKey('call-connected')), findsNothing);
+      expect(find.byKey(const ValueKey('call-connecting')), findsNothing);
+    });
+
     testWidgets('the microphone is given a while, and then the line goes by itself', (tester) async {
       coming();
       await draw(tester, Align(alignment: Alignment.topCenter, child: SizedBox(width: 380, child: ConnectingBanner(voice: Voice.instance))));

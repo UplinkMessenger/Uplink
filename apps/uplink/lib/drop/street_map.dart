@@ -59,8 +59,15 @@ class StreetClient extends http.BaseClient {
   static Future<void> _sweep(Directory dir, DateTime now) async {
     try {
       await for (final f in dir.list(followLinks: false)) {
-        if (f is File && now.difference(await f.lastModified()) > retention) {
-          await f.delete();
+        if (f is! File) continue;
+        try {
+          if (now.difference(await f.lastModified()) > retention) {
+            await f.delete();
+          }
+        } on FileSystemException {
+          // The OS can evict a listed file while we are scanning. Other
+          // expired tiles in the folder still need to be removed.
+          continue;
         }
       }
     } on FileSystemException {
@@ -87,18 +94,22 @@ class StreetClient extends http.BaseClient {
         headers: {'content-type': 'image/png'},
       );
     }
-    final dir = await _cache();
-    final file = File(
-      '${dir.path}/${sha256.convert(utf8.encode(request.url.toString()))}',
-    );
+
+    File? file;
     try {
+      final dir = await _cache();
+      file = File(
+        '${dir.path}/${sha256.convert(utf8.encode(request.url.toString()))}',
+      );
       if (await file.exists() &&
           DateTime.now().difference(await file.lastModified()) < retention) {
         final data = await file.readAsBytes();
         if (data.isNotEmpty) return png(data);
       }
     } on FileSystemException {
-      /* Fetch a missing tile. */
+      // Cache creation and reads are optional, as are the writes below.
+    } on MissingPlatformDirectoryException {
+      // The platform has no cache directory. Display the tile from memory.
     }
     if (_closed || !allowed()) throw http.ClientException('Map closed');
     request.followRedirects = false;
@@ -115,9 +126,12 @@ class StreetClient extends http.BaseClient {
     final data = await response.stream.toBytes().timeout(
       const Duration(seconds: 12),
     );
-    if (!_closed &&
+    if (file != null &&
+        !_closed &&
         allowed() &&
-        !(response.headers['cache-control'] ?? '').contains('no-store')) {
+        !(response.headers['cache-control'] ?? '').toLowerCase().contains(
+          'no-store',
+        )) {
       try {
         await file.writeAsBytes(data, flush: true);
       } on FileSystemException {

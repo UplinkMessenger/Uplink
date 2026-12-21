@@ -288,7 +288,8 @@ Future<void> _startDesktop({
 Future<VoidCallback> startDesktopServices(
   DesktopLaunch launch, {
   Future<void> Function(Directory)? startMessages,
-  Future<void> Function(AppState) connectPeople = startPeople,
+  Future<void> Function(AppState)? connectPeople,
+  Future<void> Function(AppState)? connectPairedSpaces,
   void Function(AppState)? syncPlugins,
   Future<void> Function()? pullSignIns,
   VoidCallback? syncFolders,
@@ -331,19 +332,20 @@ Future<VoidCallback> startDesktopServices(
   if (firstSync) step.value = (words: 'Syncing your account…', progress: null);
   final local = <Future<void>>[];
   if (alone) {
-    local.add(Future<void>.sync(() => connectPeople(state)));
+    local.add(Future<void>.sync(() => (connectPeople ?? startPeople)(state)));
     // A phone linked for its texts: which account it is on, for Settings › Your phone to set beside this computer's.
     if (Sms.phoneTexts) DeskPhoneAccount.watch(link, calls);
   } else {
-    local.add(Voice.instance.start(state).then((_) => Circles.instance.start(state)));
+    local.add(Future<void>.sync(() => connectPairedSpaces?.call(state) ??
+        Voice.instance.start(state).then((_) => Circles.instance.start(state))));
     if (own != null) {
       // Friends by username here, on this computer's own connection, phone or no phone.
-      local.add(startOwnFriends(state));
+      local.add(Future<void>.sync(() => (connectPeople ?? startOwnFriends)(state)));
     } else {
       // Until the phone hands over its identity: the phone's friends, listed and added through it (buddies.dart).
       local.add(Buddies.instance.start());
     }
-    watchDeskHandover(link, calls, own, ownDir, store.keychain, state);
+    calls.attachHandover(watchDeskHandover(link, calls, own, ownDir, store.keychain, state));
   }
   final peopleUp = Future.wait<void>(local).then<void>((_) {}, onError: (Object error) {
     debugPrint('Desktop conversation startup failed: $error');

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,32 +9,47 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/file_card.dart';
+import 'package:ghost_messaging/friends/friend_devices.dart';
+import 'package:ghost_messaging/friends/friend_files.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/safety_number.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/platform_info.dart';
+import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:ghost_messaging/plugins/wallet.dart';
 import 'package:ghost_messaging/souls/souls_send.dart' show SoulsCard;
+import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/net/moves.dart' show Moves;
 import 'package:ghost_messaging/stardust/pay_to_dm.dart';
 import 'package:ghost_messaging/sms.dart' show Message, Person;
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/stardust/tips.dart';
+import 'package:ghost_messaging/ui/common.dart' show RightClick;
+import 'package:ghost_messaging/ui/report_sheet.dart' show ReportForm;
+import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/souls_send.dart';
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/ui/tips_ui.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_cards.dart' show WalletRequestCard;
+import 'package:ghost_messaging/ui/wallet/wallet_panel.dart' show WalletPanelScreen;
 import 'package:ghost_messaging/vault/exchange.dart' show VaultCard;
 import 'package:ghost_messaging/vault/vault_screen.dart' show VaultScreen;
 import 'package:ghost_messaging/voice/friend_calls.dart';
 import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
+import 'package:ghost_messaging/wallet/chains.dart';
+import 'package:ghost_messaging/wallet/pay_card.dart';
+import 'package:ghost_messaging/wallet/wallet.dart' show Wallet;
 import 'package:glacier/glacier.dart' show TokenSheet;
 
 import 'support/chat_vault.dart';
 import 'support/list_harness.dart';
 import 'support/profile_actions.dart';
+import 'support/wallet_harness.dart' show mayaAddress;
 
 const _person = Person(address: '@maya', name: 'Maya');
 final _recipient = NetKeys.generate();
@@ -42,6 +57,10 @@ final _maya = Buddy(username: 'maya', id: _recipient.id, key: base64Encode(_reci
 final _me = 'd4' * 16;
 
 class _Directory extends ProfileFriends {
+  String localId = _me;
+  @override
+  ({String id, String key}) get me => (id: localId, key: 'local');
+
   bool elsewhereNow = false;
   @override
   bool apart(Buddy b) => elsewhereNow;
@@ -55,6 +74,8 @@ class _Port extends Fake implements FriendsPort {}
 
 class _Uploads extends Fake implements FilesStore {
   final sent = <OutgoingFile>[];
+  int? failAt;
+  VoidCallback? uploaded;
 
   @override
   Future<SpaceFile> uploadForChat(
@@ -66,6 +87,8 @@ class _Uploads extends Fake implements FilesStore {
     Object? source,
   }) async {
     sent.add(f);
+    uploaded?.call();
+    if (sent.length == failAt) throw StateError('Upload interrupted');
     return SpaceFile(
       id: '15' * 16,
       name: f.name,
@@ -85,9 +108,11 @@ class _Messages extends Friends {
   _Messages() : super(_Port());
   final sent = <(String, String)>[];
   int? refuseAt;
+  Completer<bool>? waiting;
   @override
   Future<bool> sendText(String address, String words) async {
     sent.add((address, words));
+    if (waiting != null) return waiting!.future;
     return sent.length != refuseAt;
   }
 
@@ -101,6 +126,28 @@ class _Messages extends Friends {
   bool isFriend(String address) => address == _person.address;
 }
 
+class _ConversationHistory extends _Messages {
+  @override
+  String? idOf(String address) => address == _person.address ? _maya.id : null;
+}
+
+class _DeviceHistory extends FriendDevices {
+  _DeviceHistory(this.at) : super(MemoryMeStore());
+  final DateTime at;
+  @override
+  List<NewDeviceNote> notesFor(String peer) => [
+    NewDeviceNote(peer: peer, at: at.millisecondsSinceEpoch),
+    NewDeviceNote(peer: peer, at: at.subtract(const Duration(days: 30)).millisecondsSinceEpoch, count: 2),
+  ];
+}
+
+class _MoveHistory extends Moves {
+  _MoveHistory(this.at);
+  final DateTime at;
+  @override
+  DateTime? heardAt(String old) => old == 'older' ? at.subtract(const Duration(days: 30)) : at;
+}
+
 class _Calls extends FriendCalls {
   final rang = <(String, bool)>[];
   bool fail = false;
@@ -110,6 +157,11 @@ class _Calls extends FriendCalls {
     if (fail) throw StateError('No microphone');
     return true;
   }
+}
+
+class _OfflineWallet extends Wallet {
+  @override
+  Future<bool> wake() async => false;
 }
 
 class _NoBridge extends Fake implements StardustBridgeApi {
@@ -185,7 +237,13 @@ void main() {
     });
   });
 
-  Future<void> open(WidgetTester t, {List<Map<String, Object?>>? lines, AppState? app, bool flat = false}) async {
+  Future<void> open(
+    WidgetTester t, {
+    List<Map<String, Object?>>? lines,
+    AppState? app,
+    bool flat = false,
+    Future<bool> Function()? validate,
+  }) async {
     final phone = ListPhone([ListPhone.conversation(9, _person.address, 'See you', name: 'Maya')]);
     phone.messages[9] = lines ?? [_line(1, 'See you')];
     phone.install();
@@ -196,11 +254,11 @@ void main() {
     await pumpScreen(
       t,
       tokens,
-      const ThreadScreen(thread: 9, people: [_person]),
+      ThreadScreen(thread: 9, people: const [_person], validateDraft: validate),
       app ?? AppState(),
       size: const Size(540, 1000),
     );
-    expect(callableFriend([_person]), same(_maya));
+    expect(callableFriend([_person]), same(directory.all.single));
   }
 
   Future<void> tap(WidgetTester t, Finder target) async {
@@ -214,6 +272,126 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
   }
+
+  testWidgets('A friend call started in a desktop conversation opens the voice pane', (t) async {
+    final phone = ListPhone([ListPhone.conversation(9, _person.address, 'Hello', name: 'Maya')]);
+    phone.messages[9] = [_line(1, 'Hello')];
+    phone.install();
+    Inbox.instance = Inbox.of([]);
+    addTearDown(() => Inbox.instance = null);
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      const AppShell(),
+      classicListState(),
+      size: const Size(1420, 970),
+      platform: 'desktop',
+    );
+    final shell = t.state<AppShellState>(find.byType(AppShell));
+    shell.openThread(9, [_person]);
+    await settle(t);
+    await tap(t, key('call-friend'));
+    expect(calls.rang, [(_maya.id, false)]);
+    expect(shell.paneShowing, 'voice');
+    expect(messages.sent, isEmpty);
+    await close(t);
+  });
+
+  for (final source in ['title', 'mention']) {
+    testWidgets('Opening a friend profile from a $source shows the current friend and sends no message', (t) async {
+      await open(t, lines: [_line(1, '@maya')]);
+      if (source == 'title') {
+        RightClick.watch();
+        await t.tapAt(t.getCenter(find.text('Maya').first), kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
+        await settle(t);
+        await tap(t, find.text('View profile'));
+      } else {
+        await t.tapAt(t.getTopLeft(find.byType(LinkedText).first) + const Offset(8, 8));
+        await settle(t);
+      }
+      expect(key('profile-dm'), findsOneWidget);
+      expect(find.textContaining('Maya'), findsWidgets);
+      expect(messages.sent, isEmpty);
+      await close(t);
+    });
+  }
+
+  testWidgets('Reporting a known username identifies the current friend without submitting the form', (t) async {
+    await open(t, lines: [_line(1, 'Suspicious message')]);
+    await t.longPress(find.text('Suspicious message').first);
+    await settle(t);
+    await tap(t, find.text('Report').last);
+    final target = t.widget<ReportForm>(find.byType(ReportForm)).target;
+    expect(target.id, _maya.id);
+    expect(target.username, _maya.username);
+    expect(target.messages.single.reported, isTrue);
+    expect(messages.sent, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('The friend wallet panel lists the incoming request and routes replies to the same chat', (t) async {
+    final oldWallet = Wallet.instance;
+    final oldPlugins = PluginRegistry.instance;
+    Wallet.instance = _OfflineWallet();
+    const plugin = WalletPlugin();
+    PluginRegistry.instance = PluginRegistry([plugin]);
+    addTearDown(() {
+      Wallet.instance.dispose();
+      Wallet.instance = oldWallet;
+      PluginRegistry.instance = oldPlugins;
+    });
+    final app = AppState()..setFlag(PluginRegistry.switchKey(plugin), true);
+    final request = WalletRequest(
+      asset: WalletAsset.usdcMonad,
+      value: BigInt.from(12000000),
+      to: mayaAddress,
+      id: '0011223344556677',
+      note: 'Lunch',
+    );
+    await open(t, app: app, lines: [_line(1, request.words)]);
+    final card = t.widget<WalletRequestCard>(find.byType(WalletRequestCard));
+    expect(card.friend.id, _maya.id);
+    expect(card.mine, isFalse);
+    expect(card.paid, isFalse);
+    expect(messages.sent, isEmpty);
+    await tap(t, key('composer-wallet'));
+    final panel = t.widget<WalletPanelScreen>(find.byType(WalletPanelScreen));
+    expect(panel.payments, isEmpty);
+    expect(panel.requests.single.card.id, request.id);
+    expect(panel.requests.single.paid, isFalse);
+    expect(await panel.friend.write('Checking the lunch receipt'), isTrue);
+    await settle(t);
+    expect(messages.sent, [(_person.address, 'Checking the lunch receipt')]);
+    await close(t);
+    // Let the disconnected test wallet finish its idle release timer.
+    await t.pump(const Duration(seconds: 45));
+  });
+
+  testWidgets('A partial thread places recent account notices above the latest message', (t) async {
+    final previousDevices = FriendDevices.instance;
+    final previousMoves = Moves.instance;
+    final devices = _DeviceHistory(DateTime(2026, 12, 12, 12, 1));
+    final moves = _MoveHistory(DateTime(2026, 12, 12, 12, 2));
+    FriendDevices.instance = devices;
+    Moves.instance = moves;
+    addTearDown(() {
+      FriendDevices.instance = previousDevices;
+      Moves.instance = previousMoves;
+      devices.dispose();
+      moves.dispose();
+    });
+    Friends.instance = messages = _ConversationHistory();
+    directory.all = [_maya.copyWith(was: ['older', 'recent'])];
+    await open(t, lines: [for (var i = 120; i > 0; i--) _line(i, 'Update $i')]);
+    final device = key('device-line-${devices.at.millisecondsSinceEpoch}');
+    final move = key('moved-line-${moves.at.millisecondsSinceEpoch}');
+    expect(device, findsOneWidget);
+    expect(move, findsOneWidget);
+    expect(t.getCenter(device).dy, lessThan(t.getCenter(move).dy));
+    expect(find.textContaining('2 new devices'), findsNothing);
+    expect(messages.sent, isEmpty);
+    await close(t);
+  });
 
   for (final name in ['drop', 'sharelocation']) {
     testWidgets('A $name shortcut requires a signed-in host before sharing with the friend', (t) async {
@@ -241,6 +419,134 @@ void main() {
       await settle(t);
       expect(find.text('Copy text'), findsOneWidget);
       expect(messages.sent, isEmpty);
+      await close(t);
+    });
+  }
+
+  testWidgets('A topic draft approved after a friend changed stays unsent', (t) async {
+    final ready = Completer<bool>();
+    await open(t, validate: () => ready.future);
+    final field = find.byType(EditableText);
+    await t.enterText(field, 'Local appointment details');
+    await settle(t);
+    await tap(t, key('composer-send'));
+    expect(messages.sent, isEmpty);
+    directory.all = [Buddy(username: 'maya', id: '40' * 16, key: 'different', name: 'Another Maya')];
+    ready.complete(true);
+    await settle(t);
+    expect(messages.sent, isEmpty);
+    expect(find.textContaining('The destination changed'), findsOneWidget);
+    expect(t.widget<EditableText>(field).controller.text, 'Local appointment details');
+    await close(t);
+  });
+
+  for (final change in ['account', 'recipient', 'recipient after file', 'account during upload']) {
+    testWidgets('A delayed username send cannot cross a changed $change', (t) async {
+      final withFile = change != 'recipient';
+      final uploads = _Uploads();
+      final previous = FilesStore.instance;
+      FilesStore.instance = uploads;
+      addTearDown(() => FilesStore.instance = previous);
+      final during = change == 'account during upload';
+      if (during) uploads.uploaded = () => directory.localId = 'a7' * 16;
+      messages.waiting = Completer<bool>();
+      await open(t);
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final asked = <String>[];
+      final copied = <String>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+        if (c.method == 'Clipboard.setData') copied.add(c.arguments['text'] as String);
+        return null;
+      });
+      messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (c) async {
+        asked.add(c.method);
+        return switch (c.method) {
+          'pickImages' => ['content://photos/private-$change/note.txt'],
+          'keepFile' => {'path': 'temporary/note.txt', 'name': 'note.txt', 'size': 5},
+          'secretRead' when c.arguments['name'] == Me.mineSecret => '52' * 32,
+          'messages' => [_line(1, 'See you')],
+          _ => null,
+        };
+      });
+      if (withFile) {
+        await tap(t, key('composer-plus'));
+        await tap(t, find.text('Photos'));
+        expect(find.text('note.txt'), findsOneWidget);
+      }
+      final field = find.byType(EditableText);
+      const words = 'Private plan';
+      await t.enterText(field, words);
+      await settle(t);
+      await tap(t, key('composer-send'));
+      if (!during) {
+        expect(messages.sent, hasLength(1));
+        if (change == 'account') {
+          directory.localId = 'a9' * 16;
+        } else {
+          directory.all = [Buddy(username: 'maya', id: '40' * 16, key: 'different', name: 'Another Maya')];
+        }
+        messages.waiting!.complete(change == 'recipient after file');
+        await settle(t);
+      }
+      expect(messages.sent, hasLength(during ? 0 : 1));
+      expect(find.text('note.txt'), findsNothing);
+      expect(t.widget<EditableText>(field).controller.text, isEmpty);
+      await tap(t, find.text('Copy unsent text'));
+      expect(copied, [words]);
+      expect(asked, isNot(contains('send')));
+      await close(t);
+    });
+  }
+
+  for (final failure in ['overflow', 'second upload']) {
+    testWidgets('A file card never reports partial delivery after $failure', (t) async {
+      final uploads = _Uploads();
+      final previous = FilesStore.instance;
+      FilesStore.instance = uploads;
+      addTearDown(() => FilesStore.instance = previous);
+      final overflow = failure == 'overflow';
+      if (!overflow) uploads.failAt = 2;
+      await open(t);
+      final files = List.generate(
+        overflow ? FileCard.mostFiles + 1 : 2,
+        (i) => 'content://photos/${overflow ? 'many' : 'pair'}/$i.txt',
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('ghost_messaging/sms'),
+        (c) async {
+          if (c.method == 'keepFile') {
+            final name = Uri.parse(c.arguments['uri'] as String).pathSegments.last;
+            return {'path': 'temporary/$name', 'name': name, 'size': 5};
+          }
+          if (c.method == 'secretRead' && c.arguments['name'] == Me.mineSecret) return '52' * 32;
+          if (c.method == 'pickImages') return files;
+          if (c.method == 'messages') return [_line(1, 'See you')];
+          return null;
+        },
+      );
+      if (overflow) {
+        await expectLater(
+          sendFilesToFriend(_person.address, files),
+          throwsA(isA<FriendFilesRefused>().having((e) => e.why, 'reason', contains('5 files'))),
+        );
+        expect(uploads.sent, isEmpty);
+        expect(messages.sent, isEmpty);
+      } else {
+        await tap(t, key('composer-plus'));
+        await tap(t, find.text('Photos'));
+        await t.enterText(find.byType(EditableText), 'Here are the plans');
+        await settle(t);
+        await tap(t, key('composer-send'));
+        expect(uploads.sent.map((f) => f.name), ['0.txt', '1.txt']);
+        expect(messages.sent, isEmpty);
+        expect(find.text('0.txt'), findsOneWidget);
+        expect(find.text('1.txt'), findsOneWidget);
+        expect(t.widget<EditableText>(find.byType(EditableText)).controller.text, 'Here are the plans');
+        await tap(t, key('composer-send'));
+        expect(messages.sent, hasLength(2));
+        expect(FileCard.of(messages.sent.first.$2)!.files.map((f) => f.name), ['0.txt', '1.txt']);
+        expect(messages.sent.last.$2, 'Here are the plans');
+      }
       await close(t);
     });
   }

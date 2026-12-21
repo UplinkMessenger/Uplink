@@ -60,7 +60,7 @@ typedef ChatRequest = ({WalletRequest card, bool mine, bool paid});
 /// "25 USDC on Monad · 0.05 MON on Monad", in the order the assets are offered; [none] for nothing.
 String totalsWords(Map<WalletAsset, BigInt> totals, {String none = 'Nothing yet'}) {
   final parts = [
-    for (final a in WalletAsset.all)
+    for (final a in WalletAsset.known)
       if ((totals[a] ?? BigInt.zero) > BigInt.zero) a.amount(totals[a]!),
   ];
   return parts.isEmpty ? none : parts.join(' · ');
@@ -260,7 +260,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
 
   Widget _tile(Tokens t, {required Key key, required LucideIcon icon, required Color color, required String title, required Map<WalletAsset, BigInt> totals}) {
     final shown = [
-      for (final a in WalletAsset.all)
+      for (final a in WalletAsset.known)
         if ((totals[a] ?? BigInt.zero) > BigInt.zero) a,
     ];
     return Expanded(

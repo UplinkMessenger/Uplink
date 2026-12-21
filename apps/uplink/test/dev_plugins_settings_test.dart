@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/plugins/codes.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
@@ -140,6 +141,75 @@ void main() {
     await developer(tester);
     expect(find.text('Developer mode'), findsOneWidget);
     expect(_key('dev-plugins'), findsNothing);
+  });
+
+  testWidgets('a developer link loads the chosen pack behind consent and its row opens that pack', (tester) async {
+    final source = _Served(() => packBytes(billsPack()));
+    await ready(http: () => source);
+    await developer(tester);
+    await tester.tap(_key('dev-plugin-link'));
+    await settle(tester);
+    const url = 'https://plugins.invalid/bills.uplinkplugin';
+    await tester.enterText(find.byType(EditableText).last, url);
+    await tester.tap(_key('words-save'));
+    await settle(tester);
+    expect(source.asked, [Uri.parse(url)]);
+    expect(installed.devOf('bills')!.source.kind, 'link');
+    expect(tester.widget<GlacierSwitch>(_key('dev-plugin-switch-bills')).checked, isFalse);
+    await tester.pump(const Duration(seconds: 7));
+    await tester.tap(find.descendant(of: _key('dev-plugin-bills'), matching: find.text('Bills')));
+    await settle(tester);
+    expect(_key('dev-plugin-screen-bills'), findsOneWidget);
+    expect(_key('dev-plugin-reload-bills'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the developer file picker cancels, reports an unreadable selection and opens a valid local file', (tester) async {
+    await ready();
+    final source = File('${dir.path}/bills.uplinkplugin')..writeAsBytesSync(packBytes(billsPack()));
+    var selection = 'cancel';
+    final oldPicker = FilePlatform.runPicker;
+    FilePlatform.runPicker = (program, args) async {
+      if (selection == 'unavailable') throw const FileSystemException('Unreadable selection');
+      return ProcessResult(0, selection == 'cancel' ? 1 : 0, source.path, '');
+    };
+    addTearDown(() => FilePlatform.runPicker = oldPicker);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/system'), (call) async {
+      if (call.method != 'pickFiles') return null;
+      return switch (selection) {
+        'cancel' => <String>[],
+        'unavailable' => ['${dir.path}/absent.uplinkplugin'],
+        _ => [source.path],
+      };
+    });
+    await developer(tester);
+    Future<void> choose() async {
+      await tester.tap(_key('dev-plugin-file'));
+      await settle(tester);
+    }
+    await choose();
+    expect(installed.dev, isEmpty);
+    selection = 'unavailable';
+    await choose();
+    for (var i = 0; i < 100 && find.textContaining("Couldn't open that file").evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(find.textContaining("Couldn't open that file"), findsOneWidget);
+    expect(installed.dev, isEmpty);
+    await tester.pump(const Duration(seconds: 7));
+    selection = 'bills';
+    await choose();
+    for (var i = 0; i < 100 && installed.devOf('bills') == null; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    await settle(tester);
+    expect(installed.devOf('bills')!.source.path, source.path);
+    expect(source.existsSync(), isTrue);
+    expect(tester.widget<GlacierSwitch>(_key('dev-plugin-switch-bills')).checked, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 7));
   });
 
   testWidgets('Paste adds its row with its switch; the first switch-on asks, and agreeing switches it on', (tester) async {

@@ -203,16 +203,18 @@ class MacPlatform {
   }
 
   /// The Keychain: what is kept under [account], or null; and [value] kept there, true where the Keychain took it.
-  static Future<String?> keyRead(String account) async {
+  static Future<String?> keyRead(String account, {bool strict = false}) async {
     // Windows and Linux: the computer's own vault (system_vault.dart), where the Keychain's calls have nothing to answer.
     if (_vaulted) {
       try {
+        if (strict && !await SystemVault.usable()) throw const KeychainUnavailable();
         return await SystemVault.read(account);
       } catch (_) {
+        if (strict) rethrow;
         return null;
       }
     }
-    return _keychain<String>('keyRead', account);
+    return _keychain<String>('keyRead', account, strict: strict);
   }
 
   static Future<bool> keyWrite(String account, String value) async {

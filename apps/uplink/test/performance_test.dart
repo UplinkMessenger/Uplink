@@ -1,10 +1,14 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/feedback/feedback_api.dart';
+import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/perf/app_usage.dart';
+import 'package:ghost_messaging/perf/profile.dart';
 import 'package:ghost_messaging/perf/cpu_reading.dart';
 import 'package:ghost_messaging/plugins/performance.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
@@ -233,6 +237,39 @@ void main() {
       expect(registry.isOn(plugin, store), isFalse);
     });
 
+    testWidgets('benchmarking summaries reports an unavailable local model without recording indefinitely', (tester) async {
+      final previous = LocalAi.debugCalls;
+      final methods = <String>[];
+      LocalAi.debugCalls = (method, args) async {
+        methods.add(method);
+        return 'unavailable';
+      };
+      addTearDown(() => LocalAi.debugCalls = previous);
+      await draw(tester, on: true, home: PerformanceLogPage(usage: usage));
+      expect(tester.widget<PerformanceLogPage>(find.byType(PerformanceLogPage)).usagePage, 'settings/performance-log');
+      final start = find.text('Benchmark summaries');
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(methods, ['status']);
+      expect(usage.profile!.benchmark, isTrue);
+      expect(usage.profile!.end, ProfileEnd.unavailable);
+      expect(find.text('Review report'), findsOneWidget);
+    });
+
+    testWidgets('an inaccessible clipboard cannot report a copied performance log', (tester) async {
+      await draw(tester, on: true);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') throw PlatformException(code: 'denied');
+        return null;
+      });
+      await tester.tap(find.byKey(const ValueKey('perf-Copy')));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't copy to the clipboard"), findsOneWidget);
+      expect(find.text('Performance log copied'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
     testWidgets('recording survives leaving the page and only a reviewed snapshot can be sent', (tester) async {
       final sent = <FeedbackReport>[];
       final home = PerformanceLogPage(usage: usage, send: (report) async {
@@ -265,10 +302,31 @@ void main() {
       await tester.scrollUntilVisible(raw, 180, scrollable: scroll);
       await tester.pumpAndSettle();
       final preview = tester.widget<Text>(raw).data;
+      expect(tester.widget<PerformanceReportPage>(find.byType(PerformanceReportPage)).usagePage, 'settings/performance-report');
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = call.arguments['text'] as String;
+        return null;
+      });
+      await tester.tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Copy report'));
+      await tester.pumpAndSettle();
+      expect(copied, preview);
+      expect(find.text('Performance report copied'), findsOneWidget);
+      expect(sent, isEmpty);
+      await tester.pump(const Duration(seconds: 6));
       await tester.scrollUntilVisible(find.textContaining('App CPU · peak 40%'), -180, scrollable: scroll);
       await tester.pumpAndSettle();
       final chart = tester.getRect(find.byKey(const ValueKey('profile-chart')));
       await tester.tapAt(chart.centerRight - const Offset(8, 0));
+      await tester.pump();
+      expect(find.textContaining('40% CPU'), findsOneWidget);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      await mouse.moveTo(chart.centerLeft + const Offset(2, 0));
+      await tester.pump();
+      expect(find.textContaining('40% CPU'), findsNothing);
+      await mouse.removePointer();
+      await tester.dragFrom(chart.centerLeft + const Offset(3, 0), Offset(chart.width - 10, 0));
       await tester.pump();
       expect(find.textContaining('40% CPU'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Send report'), -180, scrollable: scroll);

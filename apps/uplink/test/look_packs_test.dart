@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
+import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/packs/resource_pack.dart';
 import 'package:ghost_messaging/ui/look_picker.dart';
@@ -40,6 +41,40 @@ void main() {
   /// The words on [id]'s row.
   List<String> words(WidgetTester tester, String id) =>
       [for (final e in find.descendant(of: row(id), matching: find.byType(Text)).evaluate()) (e.widget as Text).data ?? ''];
+
+  testWidgets('a saved look offers its menu without applying on hold, applies on tap and can be removed', (tester) async {
+    const dusk = CustomTheme(
+      name: 'Dusk',
+      dark: true,
+      paper: Color(0xFF101418),
+      surface: Color(0xFF1C222B),
+      ink: Color(0xFFE6EAF0),
+      accent: Color(0xFF7AA2F7),
+    );
+    final app = AppState()..setLook(Look.ghost);
+    CustomTheme.save(app, dusk);
+    CustomTheme.chooseLook(app, Look.ghost);
+    await appearance(tester, app);
+    final tile = find.byKey(ValueKey('own-look-${dusk.code}'));
+    expect(tester.widget<GlacierPressable>(tile).semanticLabel, 'Dusk');
+    await tester.ensureVisible(tile);
+    await tester.longPress(tile);
+    await settle(tester);
+    expect(find.text('Copy its code to share'), findsOneWidget);
+    expect(CustomTheme.used(app), isNull);
+    Navigator.of(tester.element(find.text('Copy its code to share'))).pop();
+    await settle(tester);
+    await press(tester, tile);
+    expect(CustomTheme.used(app), dusk);
+    expect(tester.widget<GlacierPressable>(tile).semanticLabel, 'Dusk, chosen');
+    await press(tester, tile);
+    await press(tester, find.text('Remove').last);
+    expect(CustomTheme.saved(app), isEmpty);
+    expect(CustomTheme.used(app), isNull);
+    expect(tile, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 7));
+  });
 
   testWidgets('the picker offers the colour themes and rings Uplink while its pack is in use', (tester) async {
     final app = await appearance(tester, AppState()..setLook(Look.ghost));

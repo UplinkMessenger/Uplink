@@ -29,6 +29,27 @@ class _WaitingLock extends AppLock {
   Duration wait = const Duration(seconds: 2);
 }
 
+class _SecondStep extends AppLock {
+  _SecondStep() : super(timers: false);
+
+  final devicePrompt = Completer<bool>();
+  int prompts = 0;
+
+  @override
+  bool get second => true;
+  @override
+  Duration wait = Duration.zero;
+
+  @override
+  Future<bool> unlockWithKey() {
+    prompts++;
+    return devicePrompt.future;
+  }
+
+  @override
+  Future<bool> turnOnCode(String secret, String typed) async => throw StateError('Storage is read only');
+}
+
 class _Settings extends MemoryStore {
   bool writable = true;
   @override
@@ -98,6 +119,47 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(find.text('Enter your PIN now'), findsOneWidget);
     expect(t.widget<PinPad>(find.byType(PinPad)).enabled, isTrue);
+    await close(t);
+  });
+
+  testWidgets('a delayed device prompt shows one pending action and handles cancellation', (t) async {
+    final fixture = _SecondStep()..canKey = true;
+    addTearDown(fixture.dispose);
+    await mount(t, AppLockScreen(lock: fixture));
+    await press(t, 'lock-key-again');
+    expect(find.text('Waiting for your security key…'), findsOneWidget);
+    await press(t, 'lock-key-again');
+    expect(fixture.prompts, 1);
+    fixture.devicePrompt.complete(false);
+    await settle(t);
+    expect(find.text('Touch your security key'), findsOneWidget);
+    expect(find.byKey(const ValueKey('lock-second')), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('an unavailable device and a wait have distinct messages and disable the action', (t) async {
+    final fixture = _SecondStep()..wait = const Duration(seconds: 2);
+    addTearDown(fixture.dispose);
+    await mount(t, AppLockScreen(lock: fixture));
+    expect(find.textContaining('Too many wrong tries'), findsOneWidget);
+    await press(t, 'lock-key-again');
+    fixture.wait = Duration.zero;
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining("can't reach a security key right now"), findsOneWidget);
+    await press(t, 'lock-key-again');
+    expect(fixture.prompts, 0);
+    await close(t);
+  });
+
+  testWidgets('a storage failure leaves the setup form usable', (t) async {
+    final fixture = _SecondStep();
+    addTearDown(fixture.dispose);
+    await mount(t, AuthenticatorSetupScreen(lock: fixture, who: 'Test device'));
+    t.widget<PinPad>(find.byType(PinPad)).onSubmit('000000');
+    await settle(t);
+    expect(find.text("That couldn't be kept on this device. Nothing changed."), findsOneWidget);
+    expect(t.widget<PinPad>(find.byType(PinPad)).enabled, isTrue);
+    expect(fixture.hasCode, isFalse);
     await close(t);
   });
 

@@ -24,6 +24,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'inbox_screens_test.dart' show FakeNetwork;
 
 import 'support/list_harness.dart';
+import 'support/profile_actions.dart';
 
 class _TestAccount extends Account {
   _TestAccount(Account original) : super(relay: original.relay, port: original.port, store: original.store, profiles: original.profiles);
@@ -323,6 +324,22 @@ void main() {
       expect(AppShellState.live!.thread, isNull);
       expect(AppShellState.live!.paneShowing, isNull);
     }
+    await _close(tester);
+  });
+
+  testWidgets('an existing standalone profile opens the app shell without the welcome or phone permission requests', (tester) async {
+    final profile = await startProfile(ProfileFriends());
+    final previous = Sms.standalone;
+    Sms.standalone = true;
+    addTearDown(() {
+      Sms.standalone = previous;
+      profile.set('me_username', '');
+    });
+    await phone.mount(tester, state);
+    expect(find.byType(AppShell), findsOneWidget);
+    expect(find.byType(StandaloneWelcome), findsNothing);
+    expect(phone.permissionRequests, 0);
+    expect(phone.services, [state]);
     await _close(tester);
   });
 

@@ -12,8 +12,26 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/files_space/file_preview.dart';
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:glacier/glacier.dart' show GlacierProgressBar, TokenSheet;
 
 import 'support/list_harness.dart';
+
+class _Downloads extends Fake implements FilesStore {
+  _Downloads(this.current);
+  Transfer? current;
+  @override
+  Transfer? downloading(SpaceFile f) => current;
+
+  @override
+  String? cached(SpaceFile f) => current == null ? 'cache/${f.name}' : null;
+}
+
+class _Roles extends OwnerRules {
+  _Roles() : super(null);
+  bool canAdd = true;
+  @override
+  bool mayAdd(String by) => canAdd;
+}
 
 void main() {
   late Directory root;
@@ -193,6 +211,72 @@ void main() {
     }
   }
 
+  for (final outcome in ['accepted', 'denied', 'lost permission', 'folder changed', 'cancelled', 'failure']) {
+    testWidgets('the browser picker handles $outcome without uploading to another destination', (t) async {
+      await t.runAsync(store.clear);
+      final roles = _Roles();
+      store = FilesStore.forTest(base: null, signer: me, data: root, browser: true, rules: (_) => roles);
+      store.put(team, [notes, proposal], folders: {'Work'});
+      final pending = Completer<List<FileSource>>();
+      var picks = 0;
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        FilesSpaceScreen(
+          channel: team,
+          store: store,
+          pickSources: () {
+            picks++;
+            return pending.future;
+          },
+        ),
+        state,
+        size: const Size(410, 850),
+      );
+      await press(t, 'folder-Work');
+      if (outcome == 'denied') roles.canAdd = false;
+      final button = find.byKey(const ValueKey('files-upload')).first;
+      await t.tap(button);
+      if (outcome == 'accepted') await t.tap(button);
+      await settle(t);
+      if (outcome == 'denied') {
+        expect(picks, 0);
+        expect(find.textContaining("can't add files"), findsOneWidget);
+        expect(store.transfers, isEmpty);
+        await t.pumpWidget(const SizedBox());
+        return;
+      }
+      expect(picks, 1);
+      if (outcome == 'lost permission') roles.canAdd = false;
+      if (outcome == 'folder changed') await press(t, 'folder-all');
+      if (outcome == 'failure') {
+        pending.completeError(StateError('No file chooser'));
+      } else {
+        pending.complete([
+          if (outcome != 'cancelled') BytesSource('selected.txt', Uint8List.fromList([1, 2, 3])),
+        ]);
+      }
+      await settle(t);
+      switch (outcome) {
+        case 'accepted':
+          final transfer = store.transfers.single;
+          expect(transfer.folder, 'Work');
+          expect(transfer.name, 'selected.txt');
+          expect(transfer.space.seed, team.seed);
+          await t.runAsync(() => store.cancel(transfer));
+        case 'lost permission':
+          expect(find.textContaining('You can no longer add files'), findsOneWidget);
+        case 'folder changed':
+          expect(find.textContaining('Upload cancelled'), findsOneWidget);
+        case 'failure':
+          expect(find.textContaining('No file chooser'), findsOneWidget);
+      }
+      if (outcome != 'accepted') expect(store.transfers, isEmpty);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+    });
+  }
+
   testWidgets('a file opens its own preview and a failed fetch offers recovery', (t) async {
     await show(t);
     await press(t, 'file-${notes.id}');
@@ -213,6 +297,93 @@ void main() {
     await choose(t, 'Delete folder');
     expect(store.of(team).folders, contains('Empty'));
     expect(find.textContaining("Couldn't delete Empty"), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('download progress stays in sync in the grid and the list, then changes to cached', (t) async {
+    final transfer = Transfer.shown(space: team, name: notes.name, size: 100, done: 25, up: false);
+    final downloads = _Downloads(transfer);
+    final base = await loadSheet(t);
+    final bevel = TokenSheet.parse(':root { --app-chrome-style: bevel; }');
+    final sheet = TokenSheet.kept([...base.rules, ...bevel.rules]);
+    final progress = ValueNotifier(25);
+    addTearDown(progress.dispose);
+    await pumpScreen(
+      t,
+      sheet,
+      ValueListenableBuilder(
+        valueListenable: progress,
+        builder: (_, n, _) {
+          transfer.done = n;
+          if (n == 100) downloads.current = null;
+          return Column(
+            children: [
+              FileRow(file: notes, store: downloads, onPressed: () {}, onMenu: () {}),
+              SizedBox(
+                width: 180,
+                height: 180,
+                child: FileTile(file: notes, store: downloads, onPressed: () {}, onMenu: () {}),
+              ),
+            ],
+          );
+        },
+      ),
+      state,
+    );
+    final bars = find.byType(GlacierProgressBar);
+    expect(t.widgetList<GlacierProgressBar>(bars).map((b) => b.value), [25, 25]);
+    progress.value = 60;
+    await settle(t);
+    expect(t.widgetList<GlacierProgressBar>(bars).map((b) => b.value), [60, 60]);
+    progress.value = 100;
+    await settle(t);
+    expect(bars, findsNothing);
+    expect(find.bySemanticsLabel(RegExp('on this device', caseSensitive: false)), findsWidgets);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a populated folder warns before moving its files up or removing its contents', (t) async {
+    await show(t);
+    await press(t, 'folder-Work');
+    await t.longPress(find.byKey(const ValueKey('crumb-Work')));
+    await settle(t);
+    await choose(t, 'Delete');
+    expect(find.textContaining('It all moves up to the top of the space'), findsOneWidget);
+    await choose(t, 'Delete it and everything in it');
+    expect(find.textContaining('Delete Work and 1 file in it?'), findsOneWidget);
+    expect(store.of(team).files[proposal.id], isNotNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the deepest folder refuses another level and keeps its contents visible', (t) async {
+    var path = '';
+    final paths = <String>{};
+    for (var i = 1; i <= SpaceFile.maxDepth; i++) {
+      path = path.isEmpty ? 'D$i' : '$path/D$i';
+      paths.add(path);
+    }
+    final deepest = file(6, 'bottom.txt', folder: path);
+    store.put(team, [deepest], folders: paths);
+    await show(t);
+    for (final folder in paths) {
+      await press(t, 'folder-$folder');
+    }
+    expect(find.byKey(const ValueKey('folder-new')), findsNothing);
+    expect(store.of(team).folders, hasLength(SpaceFile.maxDepth));
+    expect(find.byKey(ValueKey('file-${deepest.id}')), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a failed file removal leaves its row and reports the error', (t) async {
+    await show(t);
+    final row = find.byKey(ValueKey('file-${notes.id}'));
+    await t.longPress(row);
+    await settle(t);
+    await choose(t, 'Delete');
+    expect(find.textContaining('Delete notes.txt?'), findsOneWidget);
+    await choose(t, 'Delete');
+    expect(row, findsOneWidget);
+    expect(find.text("Couldn't delete it."), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

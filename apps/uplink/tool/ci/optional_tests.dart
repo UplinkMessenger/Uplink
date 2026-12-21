@@ -19,6 +19,7 @@ const optionalSuites = [
 ];
 
 const macSuites = [
+  'test/chat_media_actions_test.dart',
   'test/custom_theme_actions_test.dart',
   'test/drop_interactions_test.dart',
   'test/file_platform_test.dart',
@@ -32,6 +33,8 @@ const macSuites = [
   'test/td_shutdown_test.dart',
   'test/web_no_ffi_test.dart',
   'test/media_player_test.dart',
+  'test/messaging_tool_actions_test.dart',
+  'test/paste_images_test.dart',
 ];
 
 List<String> checkOptional(List<String> lines, {required String root, List<String> expected = optionalSuites}) {

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -32,7 +33,13 @@ Future<void> showFriendSafetyNumber(BuildContext context, Buddy friend, {VoidCal
   }
 
   Future<void> scan() async {
-    final r = await Sms.instance.scanPairingCode();
+    final ({String? text, bool denied}) r;
+    try {
+      r = await Sms.instance.scanPairingCode();
+    } on PlatformException {
+      if (context.mounted) toast(context, "Couldn't open the camera. Compare the digits instead.".t, tone: GlacierToastTone.danger);
+      return;
+    }
     if (!context.mounted) return;
     if (r.denied) {
       toast(context, 'The camera was refused. Compare the digits instead, or allow the camera on Android\'s page for the app.'.t, tone: GlacierToastTone.danger);

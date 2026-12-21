@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
+import 'package:ghost_messaging/ui/app_lock_ui.dart' show PinSetScreen;
 import 'package:ghost_messaging/ui/hide_from_relay.dart';
 import 'package:ghost_messaging/ui/ip_mask.dart';
 import 'package:ghost_messaging/ui/security_page.dart';
@@ -45,6 +46,62 @@ void main() {
     });
     await tester.pump();
   }
+
+  testWidgets('the security overview routes each row to its own detail page without changing settings', (t) async {
+    final visits = <(String, String?)>[];
+    await show(
+      t,
+      Builder(
+        builder: (context) => Column(children: securityPage(context, open: (id, {seek}) => visits.add((id, seek)))),
+      ),
+    );
+    for (final (row, page, anchor) in <(String, String, String?)>[
+      ('lock', 'app-lock', null),
+      ('pq', 'encryption-method', null),
+      ('ip-mask', 'ip-mask', null),
+      ('tor', 'ip-mask', 'Through Tor'),
+      ('hop', 'ip-mask', 'Through another relay'),
+    ]) {
+      final setting = find.byKey(ValueKey('security-$row'));
+      await t.ensureVisible(setting);
+      await settle(t);
+      await t.tap(setting);
+      await settle(t);
+      expect(visits.last, (page, anchor));
+    }
+    expect(visits, hasLength(5));
+    expect(Tunnel.instance.on, isFalse);
+    final control = find.descendant(
+      of: find.byKey(const ValueKey('security-hop')),
+      matching: find.byType(GlacierSwitch),
+    );
+    await t.tap(control);
+    await settle(t);
+    expect(visits, hasLength(6));
+    expect(visits.last, ('ip-mask', 'Through another relay'));
+    expect(Tunnel.instance.on, isFalse);
+  });
+
+  testWidgets('the lock switch opens setup and remains off when dismissed', (t) async {
+    await show(
+      t,
+      Builder(
+        builder: (context) =>
+            Column(children: securityPage(context, open: (id, {seek}) => fail('unexpected route: $id'))),
+      ),
+    );
+    final control = find.descendant(
+      of: find.byKey(const ValueKey('security-lock')),
+      matching: find.byType(GlacierSwitch),
+    );
+    expect(t.widget<GlacierSwitch>(control).checked, isFalse);
+    await t.tap(control);
+    await settle(t);
+    expect(find.byType(PinSetScreen), findsOneWidget);
+    Navigator.of(t.element(find.byType(PinSetScreen))).pop();
+    await settle(t);
+    expect(t.widget<GlacierSwitch>(control).checked, isFalse);
+  });
 
   testWidgets('off at first; Through Tor pressed, it is chosen and says it is through', (tester) async {
     await show(tester, const HideFromRelaySection());

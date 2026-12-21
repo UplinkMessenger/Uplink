@@ -39,6 +39,14 @@ class _Network extends FakeNetwork {
     return (words: 'Working ${++checks}', live: true);
   }
 
+  late final pending = Completer<void>();
+  @override
+  Future<void> send(String chatId, String text) async {
+    sent.add((chatId, text));
+    await pending.future;
+    throw StateError('Refused');
+  }
+
   final responses = <(String, String, String)>[];
   @override
   Future<void> replyInThread(String chatId, String rootId, String text) async {
@@ -73,13 +81,19 @@ void main() {
       network.dispose();
     });
   });
-  Future<void> show(WidgetTester t, {AppState? app, String? thread}) async {
+  Future<void> show(WidgetTester t, {AppState? app, String? thread, Future<bool> Function()? validate}) async {
     await pumpScreen(
       t,
       await loadSheet(t),
       Align(
         alignment: Alignment.bottomCenter,
-        child: InboxComposer(network: network, chatId: 'chat', title: 'Workshop', thread: thread),
+        child: InboxComposer(
+          network: network,
+          chatId: 'chat',
+          title: 'Workshop',
+          thread: thread,
+          validateDraft: validate,
+        ),
       ),
       app ?? AppState(),
       size: const Size(600, 960),
@@ -135,6 +149,71 @@ void main() {
     expect(t.widget<EditableText>(field).focusNode.hasFocus, isTrue);
     await close(t);
   });
+
+  testWidgets('A topic draft approved after an account switch stays unsent', (t) async {
+    final ready = Completer<bool>();
+    await show(t, validate: () => ready.future);
+    await t.enterText(field, 'Original account only');
+    await tap(t, key('send'));
+    expect(network.sent, isEmpty);
+    network.identity = 'replacement';
+    ready.complete(true);
+    await settle(t);
+    expect(network.sent, isEmpty);
+    expect(find.textContaining('The destination changed'), findsOneWidget);
+    expect(t.widget<EditableText>(field).controller.text, 'Original account only');
+    await close(t);
+  });
+
+  for (final destination in ['account', 'network', 'original']) {
+    testWidgets('A refused plain message respects the current $destination destination', (t) async {
+      final app = AppState();
+      MergedChats? merged;
+      String? linkedId;
+      if (destination == 'network') {
+        ChatLinks.reset(app);
+        MergedChats.reset();
+        final other = FakeNetwork('discord', 'Discord', [
+          InboxChat(network: 'discord', id: 'office', title: 'Workshop', date: DateTime(2026, 12, 1)),
+        ], {});
+        addTearDown(() {
+          other.dispose();
+          ChatLinks.reset();
+          MergedChats.reset();
+        });
+        network.listStore = other.listStore = app;
+        Inbox.instance = Inbox.of([network, other]);
+        linkedId = ChatLinks.instance.link('telegram:chat', 'discord:office');
+        merged = MergedChats.instance;
+        await pumpScreen(t, await loadSheet(t), InboxChatScreen(network: merged, chatId: linkedId), app);
+        expect(merged.target(linkedId), 'telegram:chat');
+      } else {
+        await show(t, app: app);
+      }
+      await t.enterText(field, 'Personal draft');
+      await tap(t, key('send'));
+      expect(network.sent, [('chat', 'Personal draft')]);
+      expect(t.widget<EditableText>(field).controller.text, isEmpty);
+      if (destination == 'account') network.identity = 'replaced';
+      if (merged != null) {
+        merged.choose(linkedId!, 'discord:office');
+        await settle(t);
+        expect(merged.target(linkedId), 'discord:office');
+      }
+      network.pending.complete();
+      await settle(t);
+      if (destination == 'original') {
+        expect(t.widget<EditableText>(field).controller.text, 'Personal draft');
+        expect(find.text('Copy unsent text'), findsNothing);
+      } else {
+        expect(t.widget<EditableText>(field).controller.text, isEmpty);
+        await tap(t, find.text('Copy unsent text'));
+        expect(phone.copied, ['Personal draft']);
+      }
+      await close(t);
+    });
+  }
+
   testWidgets('Thread replies do not offer a vault handoff to the parent chat', (t) async {
     await show(t, app: chatWithVault(), thread: 'parent');
     await t.enterText(field, 'Still writing');

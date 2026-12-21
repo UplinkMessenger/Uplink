@@ -8,7 +8,6 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -109,10 +108,16 @@ class _PeopleReportsScreenState extends State<PeopleReportsScreen> {
   /// Marks [r] done on the relay and in the list here. Where the relay wants a fresh admin sign-in, asks for it and
   /// tries again once signed in.
   Future<void> _done(PeopleReport r) async {
+    if (_busy.contains(r.row.rid)) return;
     setState(() => _busy.add(r.row.rid));
     try {
-      await _api.resolveSealedReport(r.row.rid);
-      if (!mounted) return;
+      final resolved = await resolveMarketReport(
+        context,
+        resolve: () => _api.resolveSealedReport(r.row.rid),
+        signInKey: const ValueKey('people-reports-signin-sheet'),
+        ask: widget.ask,
+      );
+      if (!mounted || !resolved) return;
       final x = r.row;
       setState(() => _reports = [
             for (final y in _reports ?? const <PeopleReport>[])
@@ -121,13 +126,7 @@ class _PeopleReportsScreenState extends State<PeopleReportsScreen> {
       toast(context, 'Marked done');
     } on MarketError catch (e) {
       if (!mounted) return;
-      if (e.code == 'not_admin') {
-        await pushAdminSignIn(context, words: 'The Marketplace wants a fresh admin sign-in for that.', key: const ValueKey('people-reports-signin-sheet'), ask: widget.ask, signedIn: () {
-          if (mounted) unawaited(_done(r));
-        });
-      } else {
-        toast(context, e.message, tone: GlacierToastTone.danger);
-      }
+      toast(context, e.message, tone: GlacierToastTone.danger);
     } finally {
       if (mounted) setState(() => _busy.remove(r.row.rid));
     }
@@ -232,8 +231,7 @@ class PeopleReportScreen extends StatelessWidget {
     final r = o.report;
     final gap = SizedBox(height: t.space(5));
     void copy(String words) {
-      unawaited(Clipboard.setData(ClipboardData(text: words)));
-      toast(context, 'Copied');
+      unawaited(copyWithFeedback(context, words, 'Copied'));
     }
 
     return GhostPage(

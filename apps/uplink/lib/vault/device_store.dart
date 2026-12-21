@@ -20,7 +20,7 @@ class DeviceStore implements VaultStore {
   final Future<void> Function(String, String) writeKey;
   static Future<String?> _read(String name) => PlatformInfo.isAndroid
       ? Sms.instance.secretRead(name)
-      : MacPlatform.keyRead(name);
+      : MacPlatform.keyRead(name, strict: true);
   static Future<void> _write(String name, String value) async {
     if (PlatformInfo.isAndroid) {
       await Sms.instance.secretKeep(name, value);

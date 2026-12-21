@@ -31,6 +31,15 @@ final class _Storage extends IOOverrides {
   Directory getSystemTempDirectory() => scratch;
 }
 
+class _BusyDirectory extends Fake implements Directory {
+  final deletions = <bool>[];
+  @override
+  Future<Directory> delete({bool recursive = false}) async {
+    deletions.add(recursive);
+    throw const FileSystemException('Directory not empty');
+  }
+}
+
 class _Server extends FakeCloneHelper {
   _Server({super.failChat}) : super(chats: const {});
   late final firstRead = Completer<Map<String, Object?>>();
@@ -211,6 +220,26 @@ void main() {
       }
     });
   }
+
+  testWidgets('leaving during setup never recursively removes a nonempty scratch directory', (t) async {
+    await show(t, allocate: true);
+    await tap(t, keyed('server-100'));
+    final previous = IOOverrides.current;
+    final storage = _Storage();
+    IOOverrides.global = storage;
+    try {
+      await t.tap(keyed('start'));
+      await t.pumpWidget(const SizedBox());
+      final directory = _BusyDirectory();
+      storage.scratch.created.complete(directory);
+      await t.pump();
+      expect(directory.deletions, [false]);
+      expect(circles.circle, isNull);
+      expect(t.takeException(), isNull);
+    } finally {
+      IOOverrides.global = previous;
+    }
+  });
 
   testWidgets('a channel failure is reported without abandoning the other selected spaces', (t) async {
     await helper.waitsOut.close();

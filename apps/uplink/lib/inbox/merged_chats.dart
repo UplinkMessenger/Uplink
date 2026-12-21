@@ -562,8 +562,10 @@ class MergedChats extends InboxNetwork {
     // A conversation kept with the phone's messages: to a friend by username as a card of files, then the words; to a
     // number as a picture message with the words.
     if (UsernameChats.isUsername(m.chatId)) {
+      final destination = friendDestination(m.chatId);
       await sendFriendFiles(m.chatId, paths);
       if (caption.trim().isNotEmpty) {
+        if (friendDestination(m.chatId) != destination) throw const LinkedCaptionFailed();
         try {
           await sendWords(m.chatId, caption);
         } catch (_) {

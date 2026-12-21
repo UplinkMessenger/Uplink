@@ -890,7 +890,8 @@ class EffectPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(EffectPainter old) => old.effect != effect || old.seed != seed;
+  bool shouldRepaint(EffectPainter old) =>
+      old.effect != effect || old.seed != seed || old.text != text || old.style != style || old.sprites != sprites || old.t.value != t.value;
 }
 
 /// A bubble arriving the way the iPhone sent it: slammed down, loud, or gentle. Plays once when [play] is true as it
@@ -918,6 +919,13 @@ class _BubbleEntranceState extends State<BubbleEntrance> with SingleTickerProvid
     } else {
       _c.value = 1;
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Skipping an entrance should leave the bubble at its resting size.
+    if (MediaQuery.disableAnimationsOf(context) && _c.value < 1) _c.value = 1;
   }
 
   @override

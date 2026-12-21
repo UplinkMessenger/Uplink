@@ -66,7 +66,10 @@ part 'files_sidebar.dart';
 /// An account's own drive (My files; lib/files/drive.dart, GMFB-37) is shown by this same page: it has no room, so no
 /// chat, invite or roles, and its words say whose it is.
 class FilesSpaceScreen extends StatelessWidget implements UsagePage {
-  const FilesSpaceScreen({super.key, required this.channel, this.store, this.above, this.sidebar});
+  const FilesSpaceScreen({super.key, required this.channel, this.store, this.above, this.sidebar, this.pickSources});
+
+  /// Supplies browser selections to a Files space. Defaults to the tab's picker.
+  final Future<List<FileSource>> Function()? pickSources;
 
   /// The shell's resizable list, only when My files is beside it.
   final ValueNotifier<Widget?>? sidebar;
@@ -181,8 +184,11 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
 
   FilesSort _sort(AppState? app) => FilesSort.of(app?.choice('files_sort', 'newest'));
 
+  bool _picking = false;
+
   /// Upload: files chosen in the device's picker go up into the folder shown.
   Future<void> _pick() async {
+    if (_picking) return;
     if (!_store.canUpload(_c)) {
       toast(context, 'Your role here can\'t add files.', tone: GlacierToastTone.danger);
       return;
@@ -205,9 +211,10 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       return false;
     }
 
+    _picking = true;
     try {
       if (_inBrowser) {
-        final sources = await BrowserFiles.pick();
+        final sources = await (widget.page.pickSources ?? BrowserFiles.pick)();
         if (sources.isNotEmpty && current()) _addSources(sources);
       } else {
         final files = await FilePlatform.pick();
@@ -220,6 +227,8 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       }
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add that: $e', tone: GlacierToastTone.danger);
+    } finally {
+      _picking = false;
     }
   }
 

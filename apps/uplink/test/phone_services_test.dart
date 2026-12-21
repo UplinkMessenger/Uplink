@@ -6,6 +6,7 @@ import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/sms_space.dart';
 import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/inbox/human_check.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/keys.dart';
 import 'package:ghost_messaging/local_ai.dart';
@@ -28,6 +29,10 @@ void main() {
     ListPhone([]).install();
     Sms.noScreen = true;
     LocalAi.debugCalls = (_, _) async => 'unavailable';
+    final previousCheck = HumanCheck.instance;
+    final previousHolding = InboxNetwork.holding;
+    HumanCheck.instance = null;
+    InboxNetwork.holding = null;
     Inbox.instance = Inbox.of([]);
     FilesStore.instance = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: dir);
     Net.instance.setAway(false);
@@ -38,6 +43,8 @@ void main() {
       LocalAi.debugCalls = oldAi;
       Sms.noScreen = noScreen;
       Inbox.instance = null;
+      HumanCheck.instance = previousCheck;
+      InboxNetwork.holding = previousHolding;
       FilesStore.instance = oldFiles;
       Net.instance.setAway(false);
       dir.deleteSync(recursive: true);
@@ -65,6 +72,8 @@ void main() {
     await t.pump();
     expect(advertisedOnline, isFalse);
     expect(calls, ['people', 'pull sign-ins']);
+    expect(HumanCheck.instance, isNotNull);
+    expect(InboxNetwork.holding, HumanCheck.instance!.held);
     expect(Keys.instance.pushToTalk, isTrue);
     expect(SpaceGroups.instance.byId('work')?.name, 'Work');
     expect(Sms.instance.wakes.hasListener, isTrue);

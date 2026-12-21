@@ -7,7 +7,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -114,8 +113,7 @@ class _PerformanceUnderState extends State<PerformanceUnder> {
 
 /// Copies [usage]'s log, and says so.
 void copyPerformanceLog(BuildContext context, AppUsage usage) {
-  unawaited(Clipboard.setData(ClipboardData(text: usage.text())));
-  toast(context, 'Performance log copied');
+  unawaited(copyWithFeedback(context, usage.text(), 'Performance log copied'));
 }
 
 /// The row itself: the processor, memory and frames now, the graph, the spikes, Log and Copy. A flat bar the whole
@@ -433,10 +431,7 @@ class _PerformanceReportPageState extends State<PerformanceReportPage> {
     }
   }
 
-  Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: _report.text));
-    if (mounted) toast(context, 'Performance report copied');
-  }
+  Future<void> _copy() => copyWithFeedback(context, _report.text, 'Performance report copied');
 
   @override
   Widget build(BuildContext context) {

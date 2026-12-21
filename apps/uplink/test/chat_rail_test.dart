@@ -390,6 +390,52 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('returning to the centre before reaching the end stops automatic scrolling', (tester) async {
+      final c = await open(tester, long(900));
+      c.jumpTo(48.0 * 300);
+      await settle(tester);
+      final box = tester.getRect(rail);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: box.center);
+      addTearDown(mouse.removePointer);
+      await mouse.down(box.center);
+      await settle(tester);
+      final start = painter(tester).place(box.height).at;
+      await mouse.moveTo(Offset(box.center.dx, box.top + 6));
+      for (var frame = 0; frame < 45; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(painter(tester).place(box.height).at, greaterThan(start + ChatRail.pitch));
+      await mouse.moveTo(box.center);
+      await settle(tester);
+      final stopped = c.offset;
+      expect(stopped, inExclusiveRange(0, c.position.maxScrollExtent));
+      await tester.pump(const Duration(seconds: 1));
+      expect(c.offset, closeTo(stopped, 0.1));
+      await mouse.up();
+      await settle(tester);
+    });
+
+    testWidgets('a pointer crossing during a touch leaves no magnification after both leave', (tester) async {
+      final c = await open(tester, long(200));
+      final centre = tester.getCenter(rail);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(100, 300));
+      addTearDown(mouse.removePointer);
+      final finger = await tester.startGesture(centre);
+      await mouse.moveTo(centre);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(painter(tester).growOf(_nearest(painter(tester), 300)), greaterThan(1.5));
+      await finger.cancel();
+      await settle(tester);
+      await mouse.moveTo(const Offset(100, 300));
+      await settle(tester);
+      expect(c.offset, 0);
+      expect([for (var i = 0; i < 200; i += 8) painter(tester).growOf(i)], everyElement(1.0));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('held near the map\'s top or foot, or past it, the map rolls on: one hold goes through the whole chat', (tester) async {
       final c = await open(tester, long(900));
       c.jumpTo(48.0 * 300);

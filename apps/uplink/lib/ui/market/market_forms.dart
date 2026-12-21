@@ -14,7 +14,7 @@ import '../../art/app_icon.dart';
 import '../../art/plugin_icon.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../market/market_api.dart' show marketIsOwn;
+import '../../market/market_api.dart' show MarketError, marketIsOwn;
 import '../../market/market_models.dart';
 import '../../net/net.dart';
 import '../../plugins/pack/pack.dart' show PackIssue, PluginPack, packHere, packIssuesMost;
@@ -126,6 +126,33 @@ Future<void> pushAdminSignIn(BuildContext context, {required String words, requi
         ),
       ),
     );
+
+/// Keep the report busy through the sign-in and the acknowledgement.
+/// Returns false if the reviewer backed out of the sign-in page.
+Future<bool> resolveMarketReport(
+  BuildContext context, {
+  required Future<void> Function() resolve,
+  required Key signInKey,
+  required Future<Map<String, dynamic>> Function(Map<String, Object?> what)? ask,
+}) async {
+  try {
+    await resolve();
+  } on MarketError catch (e) {
+    if (e.code != 'not_admin') rethrow;
+    if (!context.mounted) return false;
+    var signedIn = false;
+    await pushAdminSignIn(
+      context,
+      words: 'The Marketplace wants a fresh admin sign-in for that.',
+      key: signInKey,
+      ask: ask,
+      signedIn: () => signedIn = true,
+    );
+    if (!context.mounted || !signedIn) return false;
+    await resolve();
+  }
+  return true;
+}
 
 /// Keeps a field to [most] UTF-16 code units, which is how the Marketplace counts, never cutting a character in two.
 /// Flutter's own limit counts what shows as one character, so 990 letters and six emoji passed a field of 1,000 and

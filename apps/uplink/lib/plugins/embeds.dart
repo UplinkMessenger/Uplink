@@ -330,10 +330,15 @@ abstract final class Embeds {
       request.followRedirects = false;
       final response = await request.close().timeout(const Duration(seconds: 20));
       // A page's head is near its top: no more than half a megabyte is read.
+      const limit = 512 * 1024;
       final bytes = <int>[];
       await for (final chunk in response.timeout(const Duration(seconds: 8))) {
+        final remaining = limit - bytes.length;
+        if (chunk.length >= remaining) {
+          bytes.addAll(chunk.take(remaining));
+          break;
+        }
         bytes.addAll(chunk);
-        if (bytes.length > 512 * 1024) break;
       }
       return (status: response.statusCode, body: utf8.decode(bytes, allowMalformed: true));
     } finally {

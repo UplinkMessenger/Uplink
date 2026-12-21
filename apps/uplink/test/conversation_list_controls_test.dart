@@ -9,19 +9,22 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/boned.dart' show BonedText;
+import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/compose.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/list_order.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show TokenSheet;
 
 import 'inbox_screens_test.dart' show FakeNetwork;
+import 'support/chat_group.dart';
 import 'support/list_harness.dart';
-import 'support/open_space_fakes.dart' show FakeHub, FakeRoute;
+import 'support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 import 'support/test_plugins.dart' show TicketsPlugin;
 
 class _DevTickets extends TicketsPlugin {
@@ -123,9 +126,9 @@ void main() {
     await settle(t);
   }
 
-  VoiceChannel space() {
+  VoiceChannel space({SpaceKind kind = SpaceKind.text}) {
     final before = Voice.instance.own;
-    final channel = VoiceChannel(seed: '62' * 32, name: 'Painting club', kind: SpaceKind.text);
+    final channel = VoiceChannel(seed: '62' * 32, name: 'Painting club', kind: kind);
     final room = HangoutRoom(
       channel: channel,
       route: FakeRoute(FakeHub(), 'me'),
@@ -144,6 +147,65 @@ void main() {
         ..clearHangouts();
     });
     return channel;
+  }
+
+  VoiceSession connected(VoiceChannel channel) {
+    final voice = Voice.instance;
+    final session = VoiceSession(channel: channel, route: FakeRoute(FakeHub(), 'me'), media: FakeMedia(), name: 'Me')
+      ..joined = true;
+    voice.session = session;
+    addTearDown(() async {
+      voice.session = null;
+      await session.leave();
+    });
+    return session;
+  }
+
+  testWidgets('Selecting a space that just connected opens the existing desktop call', (t) async {
+    final room = space(kind: SpaceKind.voice);
+    await open(t, shell: true);
+    final shell = t.state<AppShellState>(find.byType(AppShell));
+    final running = connected(room);
+    await t.tap(find.text('Painting club').first);
+    await settle(t);
+    expect(shell.paneShowing, 'voice');
+    expect(Voice.instance.session, same(running));
+    await close(t);
+  });
+
+  for (final desktop in [true, false]) {
+    testWidgets('Joining an already connected group brings its current call forward (desktop $desktop)', (t) async {
+      final club = ChatGroup(1).group;
+      final channel = VoiceChannel.ofGroup(club.id, club.name);
+      const people = [Person(address: '+15550000001', name: 'Riley')];
+      AppShellState? shell;
+      if (desktop) {
+        await open(t, shell: true);
+        shell = t.state<AppShellState>(find.byType(AppShell));
+        shell.openThread(1, people);
+      } else {
+        await pumpScreen(
+          t,
+          await loadSheet(t),
+          const ThreadScreen(thread: 1, people: people),
+          app,
+          size: const Size(680, 980),
+        );
+      }
+      await settle(t);
+      final join = find.byWidgetPredicate((w) => w is IconTap && w.label == 'Join voice');
+      expect(join, findsOneWidget);
+      final running = connected(channel);
+      await t.tap(join);
+      await settle(t);
+      expect(Voice.instance.session, same(running));
+      if (shell != null) {
+        expect(shell.paneShowing, 'voice');
+      } else {
+        expect(find.byType(VoiceScreen), findsOneWidget);
+      }
+      await close(t);
+    });
   }
 
   test('The conversation list rejects an unknown row instead of assigning it a text key', () {

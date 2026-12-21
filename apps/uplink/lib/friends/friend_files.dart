@@ -18,23 +18,37 @@ class FriendFilesRefused implements Exception {
   String toString() => why;
 }
 
+Buddy? _friendAt(String address) {
+  final name = address.startsWith('@') ? address.substring(1).toLowerCase() : address.toLowerCase();
+  return Buddies.instance.shownFriends.where((b) => b.username.toLowerCase() == name).firstOrNull;
+}
+
+/// A username can start referring to a different account during an upload.
+({String? sender, String? recipient}) friendDestination(String address) =>
+    (sender: Buddies.instance.me?.id, recipient: _friendAt(address)?.id);
+
 /// Sends the files at [picks] to the friend by username [address] ("@name"), as a conversation with them sends them
 /// (lib/ui/thread.dart; lib/friends/file_card.dart): put up sealed in the account's space of files sent to friends, and
 /// a card sent that says where they are. One person's chats put together send the same way (lib/inbox/merged_chats.dart).
 /// Throws [FriendFilesRefused] with the reason where nothing could go.
 Future<void> sendFilesToFriend(String address, List<String> picks) async {
+  // A linked composer can hold more files than fit on one friend card.
+  // Reject the whole selection before any uploads so nothing disappears.
+  if (picks.length > FileCard.mostFiles) {
+    throw const FriendFilesRefused('Up to ${FileCard.mostFiles} files go with one message.');
+  }
+  final destination = friendDestination(address);
   Analytics.instance.capture(UsageEvent.fileShared, {'chat': 'friend', 'count': picks.length});
   // The files are kept on the box for every one of Uplink's relays (FilesStore, sharedHubFor), so a friend on any of
   // them fetches them there; one on a relay beyond Uplink's would ask their own, which doesn't have them.
-  final name = address.startsWith('@') ? address.substring(1).toLowerCase() : address.toLowerCase();
-  final friend = Buddies.instance.shownFriends.where((b) => b.state == 'yes' && b.username.toLowerCase() == name).firstOrNull;
+  final friend = _friendAt(address);
   if (friend != null && Buddies.instance.beyond(friend)) throw FriendFilesRefused('${friend.shown} is on another relay. Pictures and files can only be sent to friends on yours for now');
   final mineKey = await Me.instance.mineKey();
   if (mineKey == null) throw const FriendFilesRefused('pictures and files to a friend need an Uplink account on this device');
   final seed = FileCard.seedOf(mineKey);
   final channel = FileCard.channelOf(seed);
   final out = <OutgoingFile>[];
-  for (final pick in picks.take(FileCard.mostFiles)) {
+  for (final pick in picks) {
     if (pick.startsWith('content:')) {
       final kept = await Sms.instance.keepFile(pick);
       out.add(OutgoingFile(path: kept.path, name: kept.name, size: kept.size, mime: FileKind.mimeOf(kept.name), owned: true));
@@ -48,6 +62,9 @@ Future<void> sendFilesToFriend(String address, List<String> picks) async {
   final files = <SpaceFile>[];
   for (final f in out) {
     files.add(await FilesStore.instance.uploadForChat(channel, f, byName: Me.instance.username ?? '', thumbMost: FileCard.thumbMost(out.length), moved: () {}));
+  }
+  if (friendDestination(address) != destination) {
+    throw const FriendFilesRefused('The account or friend changed. Choose the files again.');
   }
   final card = FileCard(seed: seed, files: files);
   if (!await Friends.instance.sendText(address, card.words)) {

@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:ui' show PlatformDispatcher;
+import 'dart:ui' show FrameTiming, PlatformDispatcher;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -61,6 +61,18 @@ void main() {
     };
     final calls = <String>[];
     final developerLog = <String>[];
+    final frames = <String>[];
+    final previousPrint = debugPrint;
+    if (const bool.fromEnvironment('GHOST_FRAME_LOG')) {
+      addTearDown(() => debugPrint = previousPrint);
+      debugPrint = (message, {wrapWidth}) {
+        if (message != null && (message.startsWith('GFRAME ') || message.startsWith('GLAUNCH '))) {
+          frames.add(message);
+        } else {
+          previousPrint(message, wrapWidth: wrapWidth);
+        }
+      };
+    }
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/events'), (_) async => null);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
       calls.add(call.method);
@@ -140,6 +152,16 @@ void main() {
     expect(find.byType(GhostMessagingApp), findsOneWidget);
     expect(find.byType(AppShell), findsOneWidget);
     expect(find.byType(PhoneSplash), findsNothing);
+    if (const bool.fromEnvironment('GHOST_FRAME_LOG')) {
+      tester.binding.platformDispatcher.onReportTimings!([
+        FrameTiming(vsyncStart: 0, buildStart: 1000, buildFinish: 3000, rasterStart: 3000, rasterFinish: 7800, rasterFinishWallTime: 7800),
+      ]);
+      expect(frames, contains('GFRAME build=2000 raster=4800 total=7800 at=7'));
+      // LaunchGate's completer is created in the real startup zone.
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      debugPrint = previousPrint;
+      expect(frames.where((line) => line.startsWith('GLAUNCH ')), hasLength(1));
+    }
     expect(starts.single.choice('theme', ''), 'light');
     expect(calls.where((name) => name == 'openRequest'), hasLength(1));
     prefs['theme'] = 'dark';

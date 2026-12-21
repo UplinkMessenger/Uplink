@@ -424,6 +424,7 @@ void main() {
     addTearDown(() => cache.evict(key));
     await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspaceEmojiPage(network: n, workspace: 'T1'), AppState());
     await heard(tester);
+    expect(tester.widget<WorkspaceEmojiPage>(find.byType(WorkspaceEmojiPage)).usagePage, 'workspace/emoji');
     final emoji = find.byKey(const ValueKey('emoji-planet'));
     final rendered = tester.widget<RawImage>(find.descendant(of: emoji, matching: find.byType(RawImage)));
     expect(rendered.image?.width, 72);
@@ -454,6 +455,12 @@ void main() {
         AppState(),
       );
       await heard(tester);
+      // Usage events should identify the page without including any team or conversation IDs.
+      if (fromPin) {
+        expect(tester.widget<WorkspacePinsPage>(find.byType(WorkspacePinsPage)).usagePage, 'workspace/pins');
+      } else {
+        expect(tester.widget<WorkspaceChannelsPage>(find.byType(WorkspaceChannelsPage)).usagePage, 'workspace/channels');
+      }
       await tester.tap(find.byKey(ValueKey(fromPin ? 'pin-1.0' : 'channels-row-T1-C1')));
       await heard(tester);
       final chat = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
@@ -503,6 +510,24 @@ void main() {
     final unpin = helper.asked.lastWhere((r) => r['op'] == 'pin');
     expect([unpin['to'], unpin['target'], unpin['remove']], ['T1-C1', '1.0', true]);
     expect(find.text('Nothing is pinned here. Pin a message from its menu.'), findsOneWidget);
+  });
+
+  testWidgets('a refused presence lookup leaves workspace members visible and searchable', (tester) async {
+    answer = (r) => switch (r['op']) {
+          'people' => [
+              {'id': 'U2', 'name': 'Jo Bloggs', 'handle': 'jo'},
+            ],
+          'presence' => throw StateError('Presence unavailable'),
+          _ => null,
+        };
+    await started(tester);
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspaceMembersPage(network: n, workspace: 'T1'), AppState());
+    await heard(tester);
+    expect(helper.ops, contains('presence'));
+    expect(find.byKey(const ValueKey('people-row-U2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('people-search')), findsWidgets);
+    expect(n.memberPresence('U2'), isEmpty);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a refused unpin leaves the pin available and explains the refusal', (tester) async {

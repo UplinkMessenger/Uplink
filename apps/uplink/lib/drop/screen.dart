@@ -145,7 +145,12 @@ class TransferPanel extends StatefulWidget {
     required this.permit,
     required this.pin,
     this.friend,
+    this.photoPlatform,
   });
+
+  /// Which picker owns its results. Android supplies content URIs, iOS
+  /// supplies temporary copies and a desktop supplies the original files.
+  final String? photoPlatform;
   final Transfers host;
   final Permit permit;
   final bool pin;
@@ -153,6 +158,8 @@ class TransferPanel extends StatefulWidget {
   @override
   State<TransferPanel> createState() => _Panel();
 }
+
+enum _Export { save, share, copy }
 
 class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
   Transfers get host => widget.host;
@@ -355,24 +362,20 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
   }
 
   Future<void> _photos() async {
-    if (PlatformInfo.isAndroid) {
-      final selected = <PickedFile>[];
-      try {
-        for (final uri in (await Sms.instance.pickImages()).take(5)) {
-          selected.add((
-            path: (await Sms.instance.keepFile(uri)).path,
-            owned: true,
-          ));
-        }
-      } catch (_) {
-        _discard(selected);
-        rethrow;
+    final platform = widget.photoPlatform ?? PlatformInfo.operatingSystem;
+    if (platform == 'android') {
+      final photos = await Sms.instance.pickImages();
+      if (photos.length > FileCard.mostFiles) {
+        status = 'Choose up to five files.';
+        return;
       }
-      _stage(selected);
+      _stage(await FilePlatform.keepPicked(photos));
     } else {
       _stage([
-        for (final p in await MacPlatform.pickPictures(most: 5))
-          (path: p, owned: PlatformInfo.isIOS),
+        for (final p in await MacPlatform.pickPictures(
+          most: FileCard.mostFiles,
+        ))
+          (path: p, owned: platform == 'ios'),
       ]);
     }
   }
@@ -381,10 +384,11 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     path.split(PlatformInfo.pathSeparator).last.split('/').last,
   );
   Future<Json?> _files(Permit allowed) async {
-    final seed = NetCrypto.hex(NetCrypto.randomBytes(32));
-    final channel = FileCard.channelOf(seed);
-    final files = <SpaceFile>[];
+    // Validate the whole selection before uploading. An invalid later
+    // attachment should never leave earlier files on the relay.
+    final pending = <OutgoingFile>[];
     for (final pick in picks.toList()) {
+      if (!allowed()) return null;
       final path = pick.path;
       final name = _filename(path);
       final size = await File(path).length();
@@ -392,16 +396,24 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
         status = 'Choose files up to 512 MB each.';
         return null;
       }
+      pending.add(
+        OutgoingFile(
+          path: path,
+          name: name,
+          size: size,
+          mime: FileKind.mimeOf(name),
+        ),
+      );
+    }
+    final seed = NetCrypto.hex(NetCrypto.randomBytes(32));
+    final channel = FileCard.channelOf(seed);
+    final files = <SpaceFile>[];
+    for (final file in pending) {
       if (!allowed()) return null;
       files.add(
         await FilesStore.instance.uploadForChat(
           channel,
-          OutgoingFile(
-            path: path,
-            name: name,
-            size: size,
-            mime: FileKind.mimeOf(name),
-          ),
+          file,
           byName: '',
           thumbMost: 1024,
           moved: () {},
@@ -456,11 +468,11 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _save(
+  Future<void> _export(
     Parcel item,
     FileCard card,
     SpaceFile file,
-    bool copy,
+    _Export action,
   ) async {
     if (!current || !item.active) return;
     final path = await FilesStore.instance.fetch(
@@ -473,18 +485,19 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
       status = 'File expired or could not be verified.';
       return;
     }
-    if (copy) {
-      status = await FilePlatform.copyPicture(path, file.name)
-          ? 'Picture copied'
-          : 'Could not copy picture';
-    } else if (FilePlatform.canSave) {
-      status = await FilePlatform.save(
-        path,
-        file.name,
-        FileKind.mimeOf(file.name),
-      );
-    } else if (FilePlatform.canShare) {
-      await FilePlatform.share(path, file.name, FileKind.mimeOf(file.name));
+    switch (action) {
+      case _Export.copy:
+        status = await FilePlatform.copyPicture(path, file.name)
+            ? 'Picture copied'
+            : 'Could not copy picture';
+      case _Export.save:
+        status = await FilePlatform.save(
+          path,
+          file.name,
+          FileKind.mimeOf(file.name),
+        );
+      case _Export.share:
+        await FilePlatform.share(path, file.name, FileKind.mimeOf(file.name));
     }
   }
 
@@ -649,7 +662,12 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
         _action(
           'Files',
           Lucide.filePlus,
-          () => _run(() async => _stage(await FilePlatform.pick(most: 5))),
+          // Ask for one extra so a picker that truncates the result cannot
+          // silently stage a partial selection for the user to send.
+          () => _run(
+            () async =>
+                _stage(await FilePlatform.pick(most: FileCard.mostFiles + 1)),
+          ),
         ),
     ]),
     gap,
@@ -848,18 +866,30 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
                   children: [
                     Text('${file.name} · ${fileSize(file.size)}'),
                     _buttons([
-                      if (FilePlatform.canSave || FilePlatform.canShare)
+                      if (FilePlatform.canSave)
                         _action(
-                          FilePlatform.canSave ? 'Save' : 'Share',
+                          'Save',
                           Lucide.arrowDownToLine,
-                          () => _run(() => _save(item, card, file, false)),
+                          () => _run(
+                            () => _export(item, card, file, _Export.save),
+                          ),
+                        ),
+                      if (FilePlatform.canShare)
+                        _action(
+                          'Share',
+                          Lucide.share2,
+                          () => _run(
+                            () => _export(item, card, file, _Export.share),
+                          ),
                         ),
                       if (FilePlatform.canCopyPicture &&
                           FileKind.drawsAsPicture(file.name))
                         _action(
                           'Copy picture',
                           Lucide.copy,
-                          () => _run(() => _save(item, card, file, true)),
+                          () => _run(
+                            () => _export(item, card, file, _Export.copy),
+                          ),
                         ),
                     ]),
                   ],

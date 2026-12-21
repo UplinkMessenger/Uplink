@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/plugins/codes.dart';
 import 'package:ghost_messaging/plugins/embeds.dart';
@@ -19,9 +20,11 @@ import 'package:ghost_messaging/plugins/translate.dart';
 import 'package:ghost_messaging/ui/me.dart' show NetworkMark;
 import 'package:ghost_messaging/ui/plugins_page/plugin_cards.dart';
 import 'package:ghost_messaging/ui/plugins_page/plugin_detail.dart';
+import 'package:ghost_messaging/ui/plugins_page/spotlight.dart';
 import 'package:ghost_messaging/ui/translated_card.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 
+import 'inbox_screens_test.dart' show FakeNetwork;
 import 'support/list_harness.dart';
 
 /// The Plugins page (lib/ui/plugins_page/): its shelves, its search and chips, Add on a card, a
@@ -30,6 +33,19 @@ import 'support/list_harness.dart';
 const _plugins = <GhostPlugin>[CodesPlugin(), SpamPlugin(), EmbedsPlugin(), QuietPlugin()];
 
 Finder _key(String key) => find.byKey(ValueKey(key));
+
+class _LinkedTelegram extends FakeNetwork {
+  _LinkedTelegram(this.state) : super('telegram', 'Telegram', const [], const {});
+  int signOuts = 0;
+
+  @override
+  InboxState state;
+  @override
+  Future<void> signOut() async {
+    signOuts++;
+    state = InboxState.signedOut;
+  }
+}
 
 void main() {
   late PluginRegistry registry;
@@ -60,6 +76,51 @@ void main() {
     expect([for (final e in added.evaluate()) (e.widget as PluginCard).plugin.id], ['codes', 'spam']);
     final discover = find.descendant(of: _key('plugins-shelf-discover'), matching: find.byType(PluginCard));
     expect([for (final e in discover.evaluate()) (e.widget as PluginCard).plugin.id], ['embeds', 'quiet']);
+  });
+
+  for (final status in [InboxState.ready, InboxState.signingIn]) {
+    testWidgets('removing Telegram waits for confirmation before signing out ($status)', (tester) async {
+      final telegram = _LinkedTelegram(status)..listStore = state;
+      final before = Inbox.instance;
+      Inbox.instance = Inbox.of([telegram]);
+      addTearDown(() {
+        Inbox.instance = before;
+        telegram.dispose();
+      });
+      registry = PluginRegistry([..._plugins, ...networkPlugins]);
+      await page(tester, size: const Size(1080, 1500), open: 'nettelegram');
+      final remove = _key('plugins-remove-nettelegram');
+      await tester.ensureVisible(remove);
+      await tester.tap(remove);
+      await settle(tester);
+      expect(find.text('Turn off Telegram?'), findsOneWidget);
+      expect(telegram.signOuts, 0);
+      expect(telegram.state, status);
+      await tester.tap(find.text('Turn off and sign out'));
+      await settle(tester);
+      expect(telegram.signOuts, 1);
+      expect(telegram.enabled, isFalse);
+      expect(state.choice(Inbox.offByHandKey('telegram'), ''), 'hand');
+    });
+  }
+
+  testWidgets('hover on a featured plugin highlights it without opening or adding it', (tester) async {
+    var opened = 0, added = 0;
+    final card = PluginCard(plugin: const CodesPlugin(), added: false, onOpen: () => opened++, onAdd: () => added++);
+    await pumpScreen(tester, await loadSheet(tester), Center(child: PluginSpotlight(cards: [card])), state);
+    final surface = _key('plugins-card-codes');
+    final frame = find.descendant(of: surface, matching: find.byType(AnimatedContainer)).first;
+    Decoration? border() => tester.widget<AnimatedContainer>(frame).foregroundDecoration;
+    final rest = border();
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(tester.getTopLeft(surface) + const Offset(15, 15));
+    await settle(tester);
+    expect(border(), isNot(rest));
+    expect((opened, added), (0, 0));
+    await mouse.removePointer();
+    await settle(tester);
+    expect(border(), rest);
   });
 
   testWidgets('the networks are plugins on a Networks shelf, each with its mark and its connection once added', (tester) async {
@@ -206,6 +267,25 @@ void main() {
     await tester.tap(_key('plugins-detail-close'));
     await settle(tester);
     expect(_key('plugins-pane'), findsNothing);
+  });
+
+  testWidgets('pressing the same plugin again on desktop closes its details without turning it off', (tester) async {
+    await page(tester, size: const Size(1180, 860));
+    final card = find.descendant(of: _key('plugins-shelf-added'), matching: _key('plugins-card-codes'));
+    await tester.ensureVisible(card);
+    await settle(tester);
+    await tester.tap(card);
+    await settle(tester);
+    final plugin = find.ancestor(of: card, matching: find.byType(PluginCard));
+    expect(tester.widget<PluginCard>(plugin).selected, isTrue);
+    expect(_key('plugins-detail-codes'), findsOneWidget);
+    await tester.ensureVisible(card);
+    await settle(tester);
+    await tester.tap(card);
+    await settle(tester);
+    expect(tester.widget<PluginCard>(plugin).selected, isFalse);
+    expect(_key('plugins-pane'), findsNothing);
+    expect(registry.isOn(const CodesPlugin(), AppStore(state)), isTrue);
   });
 
   testWidgets('a plugin open from the start is beside the shelves with room', (tester) async {

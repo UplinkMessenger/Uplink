@@ -101,6 +101,7 @@ class _UsernamePromptDrawerState extends State<UsernamePromptDrawer> {
   }
 
   Future<void> _save() async {
+    if (_busy) return;
     final want = tidyHandle(_field.text);
     if (!Me.goodUsername(want)) {
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'username_prompt', 'reason': 'not_a_username'});

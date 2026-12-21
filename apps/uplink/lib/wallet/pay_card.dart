@@ -99,7 +99,7 @@ class WalletAddress {
   /// What it receives, network by network: "MON and USDC on Monad".
   String get receiveWords => [
         for (final c in chains)
-          '${[for (final a in WalletAsset.on(WalletChain.of(c)!)) a.symbol].join(' and ')} on ${WalletChain.of(c)!.name}',
+          '${[for (final a in WalletAsset.known) if (a.chain.id == c) a.symbol].join(' and ')} on ${WalletChain.of(c)!.name}',
       ].join(' · ');
 
   bool goodOn(WalletChain chain) => chains.contains(chain.id);
@@ -155,7 +155,7 @@ class WalletPayment {
   final String note;
 
   static const _mark = 'Wallet payment: ';
-  static final _first = RegExp(r'^I sent you ([0-9]+(?:\.[0-9]+)?) ([A-Z]{2,6}) on ([A-Za-z]{2,20})\.$');
+  static final _first = RegExp(r'^I sent you ([0-9]+(?:\.[0-9]+)?) ([A-Z]{2,6}) on ([A-Za-z][A-Za-z ]{1,19})\.$');
   static final _digits = RegExp(r'^[1-9][0-9]{0,40}$');
 
   /// A note as it is sent: one line, its ends trimmed, [walletNoteMost] characters at most.
@@ -219,7 +219,7 @@ class WalletRequest {
 
   static const opening = 'I\'m asking for ';
   static const _mark = 'Wallet request: ';
-  static final _first = RegExp(r"^I'm asking for ([0-9]+(?:\.[0-9]+)?) ([A-Z]{2,6}) on ([A-Za-z]{2,20})\.$");
+  static final _first = RegExp(r"^I'm asking for ([0-9]+(?:\.[0-9]+)?) ([A-Z]{2,6}) on ([A-Za-z][A-Za-z ]{1,19})\.$");
   static final _id = RegExp(r'^[0-9a-f]{16}$');
   static final _digits = RegExp(r'^[1-9][0-9]{0,40}$');
 

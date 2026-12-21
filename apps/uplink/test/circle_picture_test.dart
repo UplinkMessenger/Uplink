@@ -765,6 +765,65 @@ void main() {
       });
     });
 
+    testWidgets('a picture with a valid header and damaged pixels never saves a blank profile image', (tester) async {
+      final bytes = halves(96, 96);
+      final data = latin1.decode(bytes).indexOf('IDAT');
+      expect(data, greaterThan(0));
+      // Preserve the dimensions, corrupt the compressed image payload.
+      bytes[data + 4] = 0;
+      bool? saved;
+      await ask(tester, (context) async {
+        final made = await pickProfilePicture(context, choose: () async => (name: 'damaged.png', bytes: bytes));
+        saved = made != null;
+      });
+      await until(tester, () => saved != null || _key('picture-crop').evaluate().isNotEmpty, 'read the header');
+      if (saved == null) {
+        await until(tester, () => find.textContaining("couldn't be displayed").evaluate().isNotEmpty, 'decode error');
+        expect(_key('picture-crop-use'), findsNothing);
+        await tester.tap(_key('picture-crop-cancel'));
+        await until(tester, () => saved != null, 'closing the cropper');
+      }
+      expect(saved, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a 601-frame picture explains the animation limit and leaves the original intact', (tester) async {
+      final folder = Directory.systemTemp.createTempSync('circle-animation-limit-');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final frames = img.Image(width: 8, height: 8, numChannels: 4)..frameDuration = 100;
+      frames.clear(img.ColorRgba8(255, 8, 10, 255));
+      for (var i = 1; i <= 600; i++) {
+        final next = frames.addFrame()..frameDuration = 100;
+        next.clear(img.ColorRgba8(i % 255, 30, 255, 255));
+      }
+      final bytes = img.encodePng(frames);
+      final source = File('${folder.path}/animation.apng')..writeAsBytesSync(bytes);
+      bool? saved;
+      var requests = 0;
+      await ask(tester, (context) async {
+        saved = await chooseCirclePicture(
+          context, circle,
+          choose: () async => [source.path],
+          up: (_, _, _) async {
+            requests++;
+            return {};
+          },
+          change: (c, {picture, pictureFile, banner, bannerFile}) async {
+            requests++;
+            return true;
+          },
+        );
+      });
+      await until(tester, () => _key('picture-crop').evaluate().isNotEmpty, 'animation crop');
+      await tester.tap(_key('picture-crop-use'));
+      await until(tester, () => saved != null, 'animation warning');
+      expect(saved, isFalse);
+      expect(requests, 0);
+      expect(find.textContaining('a smaller image or a shorter animation'), findsOneWidget);
+      expect(source.readAsBytesSync(), orderedEquals(bytes));
+      await tester.pump(const Duration(seconds: 8));
+    });
+
     testWidgets('a small Circle APNG uploads intact, stays still at rest and plays on interaction unless motion is off', (tester) async {
       // This icon must already be square so choosing it with the default
       // crop preserves the original animated file byte for byte.

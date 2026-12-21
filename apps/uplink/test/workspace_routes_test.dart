@@ -155,6 +155,42 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  for (final changed in [false, true]) {
+    testWidgets('A workspace header action previews the actual composer and preserves edits (changed $changed)', (
+      t,
+    ) async {
+      await connected(t);
+      final previous = Inbox.instance;
+      Inbox.instance = Inbox.of([n]);
+      addTearDown(() => Inbox.instance = previous);
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        InboxChatScreen(network: n, chatId: channel),
+        app,
+        size: const Size(850, 980),
+      );
+      await frames(t);
+      final field = find.byType(EditableText).first;
+      await t.enterText(field, 'Draft');
+      await frames(t);
+      final controller = t.widget<EditableText>(field).controller;
+      await choose(t, find.byWidgetPredicate((w) => w is IconTap && w.label == 'Inspect channel'));
+      final action = plugin.events.single;
+      expect(action.$1, 'channel');
+      action.$2.write('Second line');
+      await frames(t);
+      expect(find.text('Draft\nSecond line'), findsOneWidget);
+      expect(controller.text, 'Draft');
+      if (changed) controller.text = 'Revised';
+      await choose(t, find.text('Insert draft'));
+      expect(controller.text, changed ? 'Revised' : 'Draft\nSecond line');
+      expect(helper.ops, isNot(contains('send')));
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 4));
+    });
+  }
+
   testWidgets('the workspace menu keeps plugin selection separate from the thread directory', (t) async {
     await showServer(t);
     final title = find.byKey(const ValueKey('workspace-title'));

@@ -89,6 +89,7 @@ class Scheduled extends ChangeNotifier {
   AppState? _app;
   Timer? _timer;
   bool _sending = false;
+  final _inFlight = <String, Future<bool>>{};
 
   /// How many were made in this run: put after the time in an id, so two made in the same instant differ.
   int _made = 0;
@@ -128,6 +129,7 @@ class Scheduled extends ChangeNotifier {
     _app = null;
     _all = [];
     _sending = false;
+    _inFlight.clear();
   }
 
   static List<ScheduledMessage> _read(String raw) {
@@ -161,6 +163,14 @@ class Scheduled extends ChangeNotifier {
     _keep();
   }
 
+  /// Replace only the entry the picker opened. It may have been edited,
+  /// cancelled or sent while the person was choosing a new time.
+  bool reschedule(ScheduledMessage message, DateTime at) {
+    if (_inFlight.containsKey(message.id) || !_all.remove(message)) return false;
+    add((kind: message.kind, target: message.target, who: message.who), message.text, at);
+    return true;
+  }
+
   /// Sends one now, whatever its time; true where it went.
   Future<bool> sendNow(String id) async {
     final m = _all.where((m) => m.id == id).firstOrNull;
@@ -175,16 +185,22 @@ class Scheduled extends ChangeNotifier {
     try {
       final at = now().millisecondsSinceEpoch;
       for (final m in [for (final m in _all) if (m.at <= at && !m.stuck) m]) {
-        await _try(m);
+        // A previous send may have taken long enough for the queue to change.
+        if (_all.contains(m)) await _try(m);
       }
     } finally {
       _sending = false;
     }
   }
 
+  // The background timer and Send now can both select the same message.
+  Future<bool> _try(ScheduledMessage m) => _inFlight.putIfAbsent(
+    m.id, () => _deliver(m).whenComplete(() { _inFlight.remove(m.id); }),
+  );
+
   /// Sends [m]: gone from the list where it went, else kept with one more try against it and why. One cancelled
   /// while it was being sent is left gone.
-  Future<bool> _try(ScheduledMessage m) async {
+  Future<bool> _deliver(ScheduledMessage m) async {
     String? problem;
     var ok = false;
     try {
@@ -214,6 +230,7 @@ Future<bool> sendScheduled(ScheduledMessage m) async {
       // As thread.dart's Send: to a friend by the app's routes where one is up, else as a text.
       final own = !Sms.paired || (Sms.ownNetwork && to.length == 1 && UsernameChats.isUsername(to.first));
       final byRoute = to.length == 1 && own && await Friends.instance.sendText(to.first, m.text);
+      if (!byRoute && to.any(UsernameChats.isUsername)) return false;
       if (!byRoute) await Sms.instance.send(to, m.text);
       return true;
     case 'group':
@@ -223,8 +240,7 @@ Future<bool> sendScheduled(ScheduledMessage m) async {
       if (cut < 0) return false;
       final network = Inbox.instance.named(m.target.substring(0, cut));
       if (network == null) return false;
-      await network.send(m.target.substring(cut + 1), m.text);
-      return true;
+      return InboxNetwork.accepted(() => network.send(m.target.substring(cut + 1), m.text));
     case 'space':
       final channel = Voice.instance.channels.where((c) => c.seed == m.target).firstOrNull;
       final room = channel == null ? null : Voice.instance.hangoutFor(channel);

@@ -134,6 +134,10 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
       Me.instance.soulsNow(done.n);
       HapticFeedback.lightImpact();
       if (!mounted) return;
+      if (widget.to != transfer.$1) {
+        setState(() => _sending = false);
+        return;
+      }
       // The souls went and the message that says so didn't: said as it is, so nobody sends them a second time.
       toast(context, done.written ? 'Sent ${soulsWords(n)} to ${widget.name}' : '${widget.name} got ${soulsWords(n)}, but the card couldn\'t be put in the chat. Tell them yourself.');
       Navigator.of(context).pop();
@@ -153,8 +157,9 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
       if (!mounted) return;
       setState(() {
         _sending = false;
-        _problem = 'That didn\'t work. Nothing was sent.';
-        _id = null;
+        // An unexpected provider error can happen after the transfer.
+        // Keep its ID so a later confirmation cannot debit it twice.
+        _problem = "Couldn't confirm the transfer. Check your balance before trying again.".t;
       });
     }
   }
@@ -325,7 +330,10 @@ class _SoulsSentCardState extends State<SoulsSentCard> {
   @override
   void didUpdateWidget(SoulsSentCard old) {
     super.didUpdateWidget(old);
-    if (old.card.id != widget.card.id || old.from != widget.from || old.to != widget.to) _check();
+    if (old.card.id != widget.card.id || old.card.souls != widget.card.souls || old.from != widget.from || old.to != widget.to ||
+        old.repeat != widget.repeat || old.receipts != widget.receipts || old.api != widget.api) {
+      unawaited(_check());
+    }
   }
 
   /// Asks the relay about this card where that isn't known. One that came and is found true: the count is asked for
@@ -337,7 +345,7 @@ class _SoulsSentCardState extends State<SoulsSentCard> {
     final was = _receipts.stateOf(widget.card, from: widget.from, to: widget.to);
     if (was != SoulsCardState.unknown) return;
     final now = await _receipts.check(widget.card, from: widget.from, to: widget.to, api: widget.api);
-    if (now && !widget.mine) Me.instance.askSouls();
+    if (mounted && now && !widget.mine) Me.instance.askSouls();
   }
 
   @override

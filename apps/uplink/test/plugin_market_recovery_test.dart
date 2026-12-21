@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart';
 import 'package:ghost_messaging/ui/market/my_submissions.dart';
 import 'package:ghost_messaging/ui/market/people_reports_page.dart';
+import 'package:ghost_messaging/ui/market/reports_page.dart';
 import 'package:ghost_messaging/ui/market/review_item.dart';
 import 'package:ghost_messaging/ui/market/review_queue.dart';
 import 'package:ghost_messaging/ui/market/submit_screen.dart';
@@ -243,6 +245,102 @@ void main() {
     await signIn(t);
     expect(relay.store.blocked, isFalse);
     expect(relay.store.decided, hasLength(1));
+  });
+
+  for (final people in [false, true]) {
+    testWidgets('Mark done stays busy through sign-in and a delayed acknowledgement (people $people)', (t) async {
+      const rid = '1234567890abcdef';
+      final section = people ? 'abuse' : 'reports';
+      final prefix = people ? 'people' : 'market';
+      final path = 'POST /market/$section/$rid';
+      relay.answers['GET /market/$section'] = (
+        status: 200,
+        body: {
+          'ok': true,
+          'reports': [
+            if (people)
+              {'rid': rid, 'sealed': 'unavailable', 'at': 1}
+            else
+              {
+                'rid': rid,
+                'plugin': 'mybills',
+                'version': '1.0.0',
+                'reason': 'spam',
+                'text': '',
+                'username': null,
+                'verified': false,
+                'at': 1,
+                'done': false,
+                'doneAt': null,
+              },
+          ],
+        },
+      );
+      relay.answers[path] = (status: 422, body: {'ok': false, 'error': 'stale', 'message': 'Refresh this report'});
+      final pending = Completer<void>();
+      final delayed = MarketApi(
+        hubUrl: 'https://relay.test',
+        signer: devSigner,
+        transport: (method, url, headers, body, {required most}) async {
+          if (method == 'POST' && relay.answers[path]?.status == 200) await pending.future;
+          return relay.call(method, url, headers, body, most: most);
+        },
+      );
+      await show(
+        t,
+        people
+            ? PeopleReportsScreen(api: delayed, ask: ask, keys: () async => reviewKeys)
+            : ReportsScreen(api: delayed, ask: ask),
+      );
+      final done = key('$prefix-report-done-$rid');
+      await tap(t, done);
+      expect(find.text('Refresh this report'), findsOneWidget);
+      await expire(t);
+      relay.answers[path] = (status: 403, body: {'ok': false, 'error': 'not_admin', 'message': 'Session expired'});
+      await tap(t, done);
+      expect(key('$prefix-reports-signin-sheet'), findsOneWidget);
+      await t.enterText(field('admin-user'), 'admin');
+      await t.enterText(field('admin-pass'), 'wrong');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await settle(t);
+      expect(find.text("That isn't right."), findsOneWidget);
+      relay.answers[path] = (status: 200, body: {'ok': true});
+      await signIn(t);
+      expect(find.text('Marking…'), findsOneWidget);
+      expect(find.text('Mark done'), findsNothing);
+      pending.complete();
+      await settle(t);
+      expect(done, findsNothing);
+      expect(find.text('Done'), findsWidgets);
+      expect(relay.asked.where((req) => req.method == 'POST'), hasLength(3));
+      await expire(t);
+    });
+  }
+
+  testWidgets('Reports and the queue distinguish an outage from a refused refresh', (t) async {
+    relay.down = true;
+    await show(t, ReportsScreen(api: api, ask: ask));
+    relay.down = false;
+    relay.answers['GET /market/reports'] = (
+      status: 422,
+      body: {'ok': false, 'error': 'invalid', 'message': 'Invalid report list'},
+    );
+    await tap(t, find.text('Try again'));
+    expect(find.text('Invalid report list'), findsOneWidget);
+    relay.answers.remove('GET /market/reports');
+    await tap(t, find.bySemanticsLabel('Refresh').first);
+    expect(key('market-reports-none'), findsOneWidget);
+    const path = 'GET /market/review';
+    relay.answers[path] = (status: 422, body: {'ok': false, 'error': 'invalid', 'message': 'Invalid queue'});
+    await show(t, ReviewQueueScreen(api: api, ask: ask));
+    expect(find.text('Invalid queue'), findsOneWidget);
+    relay.answers.remove(path);
+    await tap(t, key('market-review-refresh'));
+    expect(key('market-review-empty'), findsOneWidget);
+    relay.down = true;
+    await tap(t, key('market-review-refresh'));
+    expect(key('market-review-empty'), findsOneWidget);
+    expect(find.textContaining("Couldn't reach the Marketplace"), findsOneWidget);
   });
 
   testWidgets('A missing review key is distinguished from a relay outage and a sign-in request', (t) async {

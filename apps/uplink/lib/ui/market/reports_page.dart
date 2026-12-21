@@ -62,23 +62,21 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   /// Marks [r] dealt with; where the relay wants a fresh admin sign-in, signs in over this page and tries again.
   Future<void> _done(ReportView r) async {
+    if (_busy.contains(r.rid)) return;
     setState(() => _busy.add(r.rid));
     try {
-      await _api.resolveReport(r.rid);
-      if (!mounted) return;
+      final resolved = await resolveMarketReport(
+        context,
+        resolve: () => _api.resolveReport(r.rid),
+        signInKey: const ValueKey('market-reports-signin-sheet'),
+        ask: widget.ask,
+      );
+      if (!mounted || !resolved) return;
       setState(() => _reports = [for (final x in _reports ?? const <ReportView>[]) x.rid == r.rid ? ReportView(rid: x.rid, plugin: x.plugin, version: x.version, reason: x.reason, text: x.text, username: x.username, verified: x.verified, at: x.at, done: true, doneAt: DateTime.now().millisecondsSinceEpoch) : x]);
       toast(context, 'Marked done');
     } on MarketError catch (e) {
       if (!mounted) return;
-      if (e.code == 'not_admin') {
-        // Signed in here, on a page over this one whose fields the keyboard leaves in sight, and marked done again: as
-        // the review screens do, never a way out of the Marketplace (D.10; review, 2026-11-20).
-        await pushAdminSignIn(context, words: 'The Marketplace wants a fresh admin sign-in for that.', key: const ValueKey('market-reports-signin-sheet'), ask: widget.ask, signedIn: () {
-          if (mounted) unawaited(_done(r));
-        });
-      } else {
-        toast(context, e.message, tone: GlacierToastTone.danger);
-      }
+      toast(context, e.message, tone: GlacierToastTone.danger);
     } finally {
       if (mounted) setState(() => _busy.remove(r.rid));
     }

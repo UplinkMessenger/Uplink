@@ -77,7 +77,7 @@ void main() {
   late List<String> opened;
   final wallets = <Wallet>[];
 
-  Wallet make({bool phone = false}) {
+  Wallet make({bool phone = false, bool opens = true}) {
     final w = Wallet(
       config: testConfig,
       vault: MemoryVault(),
@@ -85,7 +85,7 @@ void main() {
       phone: phone,
       open: (url) async {
         opened.add(url);
-        return true;
+        return opens;
       },
       rpc: (_) => chain.rpc,
       write: (address, words) async {
@@ -476,6 +476,22 @@ void main() {
     await done(tester);
   });
 
+  testWidgets('declining an external wallet link keeps the pairing visible and offers a copy', (t) async {
+    final w = make(phone: true, opens: false);
+    await pumpScreen(t, await loadSheet(t), WalletScreen(wallet: w), AppState());
+    await settle(t);
+    t.widget<SettingRow>(find.byKey(const ValueKey('wallet-connect'))).onPress!();
+    await settle(t);
+    final uri = w.connectUri;
+    t.widget<SettingRow>(find.byKey(const ValueKey('wallet-open-MetaMask'))).onPress!();
+    await settle(t);
+    expect(find.textContaining("Couldn't open MetaMask. Copy the link"), findsOneWidget);
+    expect(w.connectUri, isNotNull);
+    expect(w.connectUri, uri);
+    expect(opened, hasLength(1));
+    await done(t);
+  });
+
   testWidgets('on a phone a wallet is opened by name, and a pairing left on screen is given up as the page goes', (tester) async {
     final sheet = await loadSheet(tester);
     final w = make(phone: true);
@@ -554,6 +570,66 @@ void main() {
     }
 
     setUp(() => book = WalletBook(app: AppState()));
+
+    testWidgets('a confirmation expires when the recipient replaces their address', (tester) async {
+      final w = await connected(tester);
+      book.learn('maya-id', const WalletAddress(address: mayaAddress, chains: [143]), 100);
+      chain.balances[myAddress.toLowerCase()] = parseCoins('2')!;
+      await pumpScreen(tester, await loadSheet(tester), page(w), AppState(), size: const Size(450, 1600));
+      await settle(tester);
+      await tester.enterText(find.byKey(const ValueKey('send-coins-amount')), '0.010000000000000000001');
+      await settle(tester);
+      expect(send(tester).onPress, isNull);
+      await tester.enterText(find.byKey(const ValueKey('send-coins-amount')), '0.05');
+      await settle(tester);
+      send(tester).onPress!();
+      await settle(tester);
+      expect(find.textContaining(mayaAddress), findsWidgets);
+      book.learn('maya-id', const WalletAddress(address: myAddress, chains: [143]), 200);
+      await tester.tap(find.text('Send 0.05 MON on Monad'));
+      await settle(tester);
+      expect(theirs.requests, isEmpty);
+      expect(written, isEmpty);
+      expect(find.text(myAddress), findsOneWidget);
+      expect(find.textContaining('Review it again'), findsOneWidget);
+      await done(tester);
+    });
+
+    testWidgets('replacing the book unsubscribes from the previous one and follows subsequent updates', (t) async {
+      final w = await connected(t);
+      final previous = book;
+      final next = WalletBook(app: AppState());
+      next.learn('maya-id', WalletAddress.on(OwnChain.chain, mayaAddress), 1);
+      final replacement = ValueNotifier(false);
+      addTearDown(replacement.dispose);
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        ValueListenableBuilder(
+          valueListenable: replacement,
+          builder: (_, updated, _) => SendCoinsScreen(
+            friend: 'maya-id',
+            name: 'Maya',
+            address: '@maya',
+            wallet: w,
+            book: updated ? next : previous,
+            write: (_) async => true,
+          ),
+        ),
+        AppState(),
+        size: const Size(450, 1600),
+      );
+      await settle(t);
+      expect(find.byKey(const ValueKey('send-coins-ask')), findsOneWidget);
+      replacement.value = true;
+      await settle(t);
+      expect(find.textContaining('shared no account'), findsOneWidget);
+      next.learn('maya-id', const WalletAddress(address: myAddress, chains: [143]), 2);
+      await settle(t);
+      expect(find.text(myAddress), findsOneWidget);
+      expect(find.byKey(const ValueKey('send-coins-amount')), findsOneWidget);
+      await done(t);
+    });
 
     testWidgets('with no wallet connected it offers to connect one', (tester) async {
       final sheet = await loadSheet(tester);

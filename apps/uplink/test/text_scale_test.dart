@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind, SemanticsAction;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +66,51 @@ void main() {
       ));
       return got;
     }
+
+    test('equivalent device and app text scalers have matching cache keys and diagnostic values', () {
+      const device = TextScaler.linear(1.2);
+      const scale = ScaledBy(device, 1.5);
+      expect({scale, ScaledBy(device, double.parse('1.5'))}, hasLength(1));
+      expect(scale, isNot(const ScaledBy(device, 1.4)));
+      expect(scale.toString(), '$device × 1.5');
+    });
+
+    testWidgets('keyboard, accessibility actions and pointer dragging adjust text size in five point steps', (tester) async {
+      var percent = 100;
+      final slider = find.byType(TextSizeSlider);
+      await pumpScreen(tester, await loadSheet(tester), Center(
+        child: StatefulBuilder(builder: (context, update) => TextSizeSlider(
+          percent: percent,
+          onChanged: (n) => update(() => percent = n),
+        )),
+      ), AppState());
+      Future<void> change(SemanticsAction action) async {
+        final node = tester.getSemantics(slider);
+        node.owner!.performAction(node.id, action);
+        await tester.pump();
+      }
+      await change(SemanticsAction.increase);
+      expect(percent, 105);
+      await change(SemanticsAction.decrease);
+      expect(percent, 100);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(percent, 105);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      final box = tester.getRect(slider);
+      await mouse.moveTo(box.center);
+      await tester.pump();
+      await mouse.removePointer();
+      await tester.pump();
+      await tester.dragFrom(box.center, Offset(box.width / 2, 0));
+      await tester.pump();
+      expect(percent, AppState.textLargest);
+      await change(SemanticsAction.increase);
+      expect(percent, AppState.textLargest);
+    });
 
     testWidgets('100% includes the 5% larger baseline and respects the device setting', (tester) async {
       const device = TextScaler.linear(1.3);

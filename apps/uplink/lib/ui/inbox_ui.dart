@@ -6,6 +6,7 @@ import 'dart:async';
 import 'command_palette/command_palette.dart' show ChatSearch;
 import 'media_menu.dart';
 import '../files/file_platform.dart' show FilePlatform;
+import '../friends/friend_files.dart' show friendDestination;
 import 'blocking.dart';
 import '../chat/composer_handoff.dart';
 import '../analytics/analytics.dart';
@@ -14,6 +15,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
@@ -2677,7 +2679,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final address = merged?.target(chat);
     final member = merged?.membersOf(chat).where((m) => m.address == address).firstOrNull;
     final source = target != null ? _source(target) : (member?.network ?? network, member?.chatId ?? chat, address ?? '');
-    return (network, chat, target, source, _accountOf(source));
+    final friend = member != null && member.network == null && member.chatId.startsWith('@')
+        ? friendDestination(member.chatId) : null;
+    return (network, chat, target, source, _accountOf(source), friend);
   }
 
   bool _sameMediaDestination(Object destination) {
@@ -2898,6 +2902,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _shortcodes.finishFaces();
     final text = _text.text;
     if (widget.validateDraft case final check?) {
+      final destination = _mediaDestination;
+      final files = List.of(_files);
+      final editing = _editing;
       _checkingDraft = true;
       final bool valid;
       try {
@@ -2908,7 +2915,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       } finally {
         _checkingDraft = false;
       }
-      if (!mounted || text != _text.text) return;
+      if (!mounted || text != _text.text || !listEquals(files, _files) || editing != _editing) return;
+      if (!_sameMediaDestination(destination)) return;
       if (!valid) {
         toast(context, 'This update is out of date. Review the topic again.');
         return;
@@ -3123,13 +3131,14 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       return;
     }
     if (text.trim().isEmpty) return;
+    final sentTo = _mediaDestination;
     _text.clear();
     try {
       await _submit(() => _n.send(widget.chatId, text));
     } catch (_) {
       if (!mounted) return;
       // A second draft, edit or reply can start while the network decides.
-      final restore = _text.text.isEmpty && _editing == null && _replying == null && _files.isEmpty;
+      final restore = sentTo == _mediaDestination && _text.text.isEmpty && _editing == null && _replying == null && _files.isEmpty;
       if (restore) _text.text = text;
       toast(context, 'Couldn\'t send the message.', tone: GlacierToastTone.danger,
         action: restore ? null : GlacierToastAction(

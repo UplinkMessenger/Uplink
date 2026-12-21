@@ -17,6 +17,7 @@ import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart' show SpaceCallPage;
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/ui/space_thread.dart';
+import 'package:ghost_messaging/ui/sync_watch.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
@@ -227,6 +228,67 @@ void main() {
     expect(root.asideOpen, isNull);
     expect(find.byType(SpaceThreadPanel), findsOneWidget);
     expect(find.textContaining('Which movie?', findRichText: true), findsWidgets);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Room replay explains an unavailable route, no subscriptions and a pending connection', (t) async {
+    await prepare(t);
+    addTearDown(() {
+      voice.own = [];
+      voice.testRoute = null;
+    });
+    await openInShell(t);
+    void replay() => chooseSync(t.element(find.byType(HangoutScreen)));
+    replay();
+    await settle(t);
+    expect(find.text('Connect to the relay server first.'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    voice.testRoute = FakeRoute(FakeHub(), room.me);
+    replay();
+    await settle(t);
+    expect(find.text('Join a circle or space first.'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    voice.own = [VoiceChannel.make('Future', kind: SpaceKind.text)];
+    replay();
+    await settle(t);
+    await t.tap(find.text('All circles and spaces'));
+    await settle(t);
+    expect(find.text('Wait for the spaces to connect.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sync-watch')), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Replaying one unavailable circle reports incomplete subscriptions, replacing a previous monitor', (
+    t,
+  ) async {
+    await prepare(t);
+    final circle = Circle(
+      seed: '4a' * 32,
+      owner: '',
+      manifest: CircleManifest(owner: '', name: 'QA lounge', version: 1, spaces: [CircleSpace.make('Studio')]),
+    );
+    Circles.instance.join(circle);
+    voice.testRoute = FakeRoute(FakeHub(), room.me);
+    addTearDown(() async {
+      voice.testRoute = null;
+      await Circles.instance.clear();
+    });
+    final shell = await openInShell(t);
+    final monitor = find.byKey(const ValueKey('sync-watch'));
+    for (var i = 0; i < 2; i++) {
+      final context = t.element(find.byType(HangoutScreen).first);
+      chooseSync(context);
+      await settle(t);
+      await t.tap(find.text('QA lounge').last);
+      await settle(t);
+      expect(shell.circleOpen, isTrue);
+      expect(monitor, findsOneWidget);
+      expect(find.descendant(of: monitor, matching: find.textContaining('Incomplete')), findsOneWidget);
+      expect(find.descendant(of: monitor, matching: find.textContaining('0/2 rooms')), findsOneWidget);
+    }
+    await t.tap(find.bySemanticsLabel('Close sync monitor'));
+    await settle(t);
+    expect(monitor, findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 }

@@ -34,6 +34,7 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
 
   /// Whether the emoji's names were asked for, so they are loaded once.
   bool _asked = false;
+  bool _disposed = false;
 
   ShortcodeQuery? _query;
   List<ShortcodeMatch> _found = const [];
@@ -79,7 +80,9 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
     if (data == null) {
       if (!_asked && cursor > 0 && now.text.substring(0, cursor).contains(':')) {
         _asked = true;
-        EmojiData.load().then((_) => _changed(), onError: (Object _) {});
+        EmojiData.load().then((_) {
+          if (!_disposed) _changed();
+        }, onError: (Object _) {});
       }
       _show(null, const []);
       return;
@@ -168,6 +171,7 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     controller.removeListener(_changed);
     super.dispose();
   }

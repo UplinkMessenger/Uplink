@@ -101,4 +101,106 @@ void main() {
     expect(PasteImages.pastedForTest('/tmp/three.png'), isFalse, reason: 'the field with the cursor holds all it may');
     expect(toB, ['/tmp/two.png']);
   });
+
+  testWidgets('Switching editors while the desktop clipboard is pending keeps the image out of the new conversation', (
+    tester,
+  ) async {
+    final first = FocusNode(), second = FocusNode();
+    final controller = TextEditingController(), other = TextEditingController();
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    addTearDown(controller.dispose);
+    addTearDown(other.dispose);
+    final sent = <String>[];
+    final pending = Completer<String>();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var reads = 0;
+    messenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/system'), (call) async {
+      if (call.method != 'pasteImage') return null;
+      reads++;
+      return pending.future;
+    });
+    late StateSetter update;
+    var replaced = false;
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xFF000000),
+        builder: (_, _) => StatefulBuilder(
+          builder: (context, set) {
+            update = set;
+            final focus = replaced ? second : first;
+            return PasteImages(
+              focusNode: focus,
+              onImage: sent.add,
+              child: EditableText(
+                focusNode: focus,
+                controller: replaced ? other : controller,
+                style: const TextStyle(fontSize: 14),
+                cursorColor: const Color(0xFF000000),
+                backgroundCursorColor: const Color(0xFF888888),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    final field = find.byType(EditableText);
+    await tester.showKeyboard(field);
+    final result = PasteImages.paste(tester.state<EditableTextState>(field));
+    await tester.pump();
+    expect(reads, 1);
+    update(() => replaced = true);
+    await tester.pump();
+    second.requestFocus();
+    await tester.pump();
+    await tester.pump();
+    expect(second.hasFocus, isTrue);
+    pending.complete('/tmp/screenshot.png');
+    await result;
+    expect(sent, isEmpty);
+    if (Platform.isMacOS) {
+      Future<void> native(String method, Object value) => messenger.handlePlatformMessage(
+        'ghost_desktop/paste',
+        const StandardMethodCodec().encodeMethodCall(MethodCall(method, value)),
+        (_) {},
+      );
+      await native('image', {'path': 2});
+      await native('unknown', {'path': '/tmp/unknown.png'});
+      await native('image', {'path': '/tmp/current.png'});
+      expect(sent, ['/tmp/current.png']);
+    }
+  });
+
+  for (final wrapped in [false, true]) {
+    testWidgets('Menu paste falls back to text when the field cannot take another image, wrapped=$wrapped', (
+      tester,
+    ) async {
+      final editor = TextEditingController(), focus = FocusNode();
+      addTearDown(editor.dispose);
+      addTearDown(focus.dispose);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => call.method == 'Clipboard.getData' ? {'text': 'clipboard'} : null,
+      );
+      final field = EditableText(
+        focusNode: focus,
+        controller: editor,
+        style: const TextStyle(fontSize: 14),
+        cursorColor: const Color(0xFF000000),
+        backgroundCursorColor: const Color(0xFF888888),
+      );
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xFF000000),
+          builder: (_, _) => wrapped
+              ? PasteImages(focusNode: focus, enabled: false, onImage: (_) => fail('unexpected image'), child: field)
+              : field,
+        ),
+      );
+      await tester.showKeyboard(find.byType(EditableText));
+      await PasteImages.paste(tester.state<EditableTextState>(find.byType(EditableText)));
+      expect(editor.text, 'clipboard');
+    });
+  }
 }

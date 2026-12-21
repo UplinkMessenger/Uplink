@@ -51,7 +51,7 @@ void main() {
 
   test('journey diagnostics retain only the latest fixed step for each case', () {
     final log = [
-      for (final id in [1, 2])
+      for (final id in [1, 2, 4])
         {
           'type': 'testStart',
           'test': {'id': id, 'name': 'case $id'},
@@ -63,9 +63,16 @@ void main() {
       {'type': 'print', 'testID': 1, 'message': JourneyStep.dial.marker},
       {'type': 'print', 'testID': 1, 'message': '${JourneyStep.decline.marker} private data'},
       {'type': 'print', 'testID': 3, 'message': JourneyStep.decline.marker},
+      {'type': 'print', 'testID': 4, 'message': JourneyStep.filesUpload.marker},
+      {'type': 'print', 'testID': 4, 'message': JourneyStep.filesNotification.marker},
+      {'type': 'print', 'testID': 4, 'message': '${JourneyStep.filesDownload.marker} private data'},
       {'type': 'error', 'testID': 1, 'error': 'private data'},
     ];
-    expect(journeySteps(log.map(jsonEncode)), {'case 1': JourneyStep.dial, 'case 2': JourneyStep.torExitCheck});
+    expect(journeySteps(log.map(jsonEncode)), {
+      'case 1': JourneyStep.dial,
+      'case 2': JourneyStep.torExitCheck,
+      'case 4': JourneyStep.filesNotification,
+    });
   });
 
   test('a successful footer cannot conceal errors, hidden skips or a second run', () {

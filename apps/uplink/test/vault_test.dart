@@ -9,6 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/market/marketplace_screen.dart';
 import 'package:ghost_messaging/vault/device_store.dart';
 import 'package:ghost_messaging/vault/exchange.dart';
 import 'package:ghost_messaging/vault/host.dart';
@@ -665,6 +666,96 @@ void main() {
     expect(find.text('Add an item'), findsNothing);
     await t.tap(find.bySemanticsLabel('Back').first);
     await settle(t);
+    await closeScreen(t, fixture.account);
+  });
+
+  testWidgets('Plugin settings opens a locked Vault and reports unavailable storage without opening an editor', (
+    t,
+  ) async {
+    final fixture = await installVault();
+    fixture.device.accepts = true;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpScreen(t, await loadSheet(t), const MarketplaceScreen(), fixture.app, size: const Size(520, 1050));
+    await t.tap(find.byKey(const ValueKey('market-tools')));
+    await settle(t);
+    await t.tap(find.text('Uplink Vault').first);
+    await settle(t);
+    expect(find.text('Vault locked'), findsOneWidget);
+    SystemVault.readForTest = (_) async => throw StateError('Storage offline');
+    await t.tap(find.text('Unlock Vault'));
+    await waitForEntry(t, 'Could not unlock the vault. Check device key storage and try again.');
+    expect(find.text('Add an item'), findsNothing);
+    SystemVault.readForTest = (_) async => null;
+    await t.tap(find.text('Unlock Vault'));
+    await waitForEntry(t, 'Add an item');
+    await closeScreen(t, fixture.account);
+  });
+
+  testWidgets('A storage permission change during Vault startup releases the local store for a later unlock', (
+    t,
+  ) async {
+    final fixture = await installVault();
+    fixture.device.accepts = true;
+    var allowed = true;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpScreen(t, await loadSheet(t), VaultScreen(grant: () => allowed), fixture.app);
+    SystemVault.readForTest = (_) async {
+      allowed = false;
+      return null;
+    };
+    await t.tap(find.text('Unlock Vault'));
+    await t.pump();
+    await waitForEntry(t, 'Unlock Vault');
+    expect(allowed, isFalse);
+    expect(find.text('Vault locked'), findsOneWidget);
+    allowed = true;
+    SystemVault.readForTest = (_) async => null;
+    await t.tap(find.text('Unlock Vault'));
+    await waitForEntry(t, 'Add an item');
+    await t.tap(find.text('Add an item'));
+    await waitForEntry(t, 'Save item');
+    await t.tap(find.byType(EditableText).first);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    expect(find.text('Save item'), findsOneWidget);
+    await closeScreen(t, fixture.account);
+  });
+
+  testWidgets('An unverified contact cannot open the shared Vault from a profile', (t) async {
+    final fixture = await installVault();
+    const friend = Buddy(username: 'maya', id: 'unknown', key: 'unverified');
+    await pumpScreen(t, await loadSheet(t), const Text('Profile'), fixture.app);
+    await openVault(t.element(find.text('Profile')), friend: friend);
+    await settle(t);
+    expect(find.byType(VaultScreen), findsNothing);
+    expect(find.text('Profile'), findsOneWidget);
+    await closeScreen(t, fixture.account);
+  });
+
+  testWidgets('A changed friend label updates in place and changing contacts relocks the Vault', (t) async {
+    final fixture = await installVault();
+    fixture.device.accepts = true;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final friend = ValueNotifier(Buddy(username: 'maya', id: newVaultId(), key: 'first'));
+    addTearDown(friend.dispose);
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      ValueListenableBuilder(
+        valueListenable: friend,
+        builder: (_, value, _) => VaultScreen(friend: value, grant: () => true),
+      ),
+      fixture.app,
+      size: const Size(480, 900),
+    );
+    await t.tap(find.text('Unlock Vault'));
+    await waitForEntry(t, 'Share with @maya');
+    friend.value = friend.value.copyWith(username: 'may');
+    await settle(t);
+    expect(find.text('Share with @may'), findsOneWidget);
+    friend.value = Buddy(username: 'ben', id: newVaultId(), key: 'second');
+    await settle(t);
+    expect(find.text('Vault locked'), findsOneWidget);
+    expect(find.text('Share with @ben'), findsNothing);
     await closeScreen(t, fixture.account);
   });
 

@@ -12,6 +12,29 @@ import 'package:ghost_messaging/ui/custom_theme_editor.dart';
 import 'support/chat_saves.dart';
 import 'support/list_harness.dart';
 
+// A system indexer can leave its own file in a temporary directory before
+// the editor finishes saving. Cleanup must never erase unrelated files.
+final class _IndexedExport extends IOOverrides {
+  _IndexedExport(this.saves);
+  final ChatSaves saves;
+  File? index;
+
+  @override
+  Directory getSystemTempDirectory() => saves.root;
+
+  @override
+  Directory createDirectory(String path) => saves.createDirectory(path);
+
+  @override
+  File createFile(String path) {
+    final file = super.createFile(path);
+    if (index == null && path.startsWith('${saves.root.path}${Platform.pathSeparator}ghost-export') && path.endsWith('.uplinklook')) {
+      index = super.createFile('${file.parent.path}${Platform.pathSeparator}.index')..writeAsStringSync('indexed');
+    }
+    return file;
+  }
+}
+
 void main() {
   const theme = CustomTheme(
     name: 'Dusk',
@@ -41,6 +64,7 @@ void main() {
         app,
         size: const Size(700, 1860),
       );
+      expect(t.widget<CustomThemeEditor>(find.byType(CustomThemeEditor)).usagePage, 'settings/theme-editor');
       final name = find.descendant(of: find.byKey(const ValueKey('custom-theme-name')), matching: find.byType(EditableText));
       await t.enterText(name, 'Twilight');
       await settle(t);
@@ -62,6 +86,27 @@ void main() {
       await t.pump(const Duration(seconds: 7));
     });
   }
+
+  testWidgets('a saved look remains a success if a temporary directory cannot be removed', (t) async {
+    final saves = ChatSaves()..install();
+    final indexed = _IndexedExport(saves);
+    await pumpScreen(t, await loadSheet(t), const Text('Appearance'), app);
+    final context = t.element(find.text('Appearance'));
+    IOOverrides.global = indexed;
+    try {
+      await t.runAsync(() => exportLook(context, app, theme));
+    } finally {
+      IOOverrides.global = saves;
+    }
+    await settle(t);
+    expect(find.textContaining('Saved to'), findsWidgets);
+    expect(find.textContaining("Couldn't save the look"), findsNothing);
+    expect(LookFile.read(saves.files.single.readAsStringSync()).file!.theme, theme);
+    expect(indexed.index!.readAsStringSync(), 'indexed');
+    expect(indexed.index!.parent.listSync().map((entry) => entry.path), [indexed.index!.path]);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 7));
+  });
 
   for (final oversized in [true, false]) {
     testWidgets('look import refuses an ${oversized ? "oversized" : "unreadable"} file without changing the current appearance', (t) async {

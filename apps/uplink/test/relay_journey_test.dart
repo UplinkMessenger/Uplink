@@ -9,6 +9,21 @@ import 'support/relay_pairs.dart';
 import 'support/request_journey.dart';
 
 void main() {
+  testWidgets('one transfer can wait for both a pending widget refresh and a network callback', (tester) async {
+    var refresh = false;
+    var arrived = false;
+    final pending = Future<void>.delayed(const Duration(milliseconds: 80), () => refresh = true);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      arrived = true;
+    });
+    expect(refresh, isFalse);
+    await waitForUi(tester, 'file notification', () => arrived && refresh, within: const Duration(seconds: 3));
+    await pending;
+    expect(refresh, isTrue);
+    expect(arrived, isTrue);
+  });
+
   test('closing an account while its friends list is being saved does not notify a disposed list', () async {
     final net = RelayNet();
     final port = RelayApp(net, 'alex', net.relay('a.test'));

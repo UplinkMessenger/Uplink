@@ -930,6 +930,15 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _shortcodes.finishFaces();
     final typed = _text.text.trim();
     if ((typed.isEmpty && _attachments.isEmpty) || _sending) return;
+    final to = _people.map((p) => p.address).toList();
+    if (to.isEmpty) return;
+    final files = List<String>.of(_attachments);
+    final thread = widget.thread;
+    final friend = to.length == 1 && UsernameChats.isUsername(to.first) ? to.first : null;
+    final destination = friend == null ? null : friendDestination(friend);
+    bool sameFriend() => friend == null || friendDestination(friend) == destination;
+    bool sameDestination() => thread == widget.thread && sameFriend() &&
+        listEquals(to, [for (final p in _people) p.address]);
     if (widget.validateDraft case final check?) {
       setState(() => _sending = true);
       final bool valid;
@@ -941,15 +950,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       } finally {
         if (mounted) setState(() => _sending = false);
       }
-      if (!mounted || typed != _text.text.trim()) return;
+      if (!mounted || typed != _text.text.trim() || !listEquals(files, _attachments)) return;
+      if (!sameDestination()) {
+        toast(context, 'The destination changed. Please try again.', tone: GlacierToastTone.danger);
+        return;
+      }
       if (!valid) {
         toast(context, 'This update is out of date. Review the topic again.');
         return;
       }
     }
-    final to = _people.map((p) => p.address).toList();
-    if (to.isEmpty) return;
-    final files = List<String>.of(_attachments);
     var filesDelivered = false;
     // An answer (GMFB-93) goes with the start of the message it answers quoted over it; words are needed to answer.
     final replying = _replying;
@@ -985,6 +995,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             await _sendFilesToFriend(to.first, files);
             // The caption goes separately. If it fails, retry only the words.
             filesDelivered = true;
+            if (body.isNotEmpty && !sameFriend()) throw _NotSent('Files sent. The account or friend changed before the caption could be sent.');
             if (body.isNotEmpty && !await Friends.instance.sendText(to.first, body)) throw _NotSent('the files went, the words did not: ${Friends.instance.lastRefusal ?? 'no connection'}');
             if (pending != null && mounted) _dropPending(pending);
           } else if (!byRoute && to.any(UsernameChats.isUsername)) {
@@ -1006,10 +1017,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (mounted) {
         // The keyboard stays up during a send. Never replace a new draft or
         // an edit with the failed one, or attach its quote to the new words.
-        final restore = _editing == null && _text.text.isEmpty && _replying == null;
+        final restore = sameDestination() && _editing == null && _text.text.isEmpty &&
+            _replying == null && _attachments.isEmpty;
         if (restore) _text.text = typed;
         setState(() {
-          if (!filesDelivered) _attachments.addAll(files);
+          if (restore && !filesDelivered) _attachments.addAll(files);
           if (restore) _replying = replying;
         });
         toast(context, 'Couldn\'t send: ${_said(e)}', tone: GlacierToastTone.danger,
