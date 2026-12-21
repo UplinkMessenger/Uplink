@@ -194,15 +194,16 @@ void main() {
     final open = source.indexOf('launch.open(GhostMessagingApp(');
     expect(up, greaterThan(0));
     expect(open, greaterThan(up));
-    for (final read in ['await standaloneSetup()', 'await overlaySetup()', 'state.load()', 'AccentSheets.load()', 'InstalledPlugins.instance.load(', 'AppLock.start(']) {
+    for (final read in ['await openStandalonePhone(StandaloneCalls.defaultDir())', 'await overlaySetup()', 'state.load()', 'AccentSheets.load()', 'InstalledPlugins.instance.load(', 'AppLock.start(']) {
       expect(source.indexOf(read), inExclusiveRange(up, open), reason: '$read is waited for under the splash');
     }
     final between = source.substring(up, open).split('\n').map((line) => line.replaceFirst(RegExp(r'//.*$'), '')).join('\n');
-    final ways = RegExp(r'\breturn\b[^;]*;').allMatches(between).map((m) => m.group(0)!).toList();
-    expect(ways, isNotEmpty);
-    for (final way in ways) {
-      expect(way, startsWith('return runApp('), reason: 'a way out of the start that draws nothing over the splash');
-    }
+    // app_inbox_launch_test exercises both failure notices and checks that the profile is preserved.
+    // Only a failed standalone open may leave before the app replaces the splash.
+    const blocked = 'if (!await openStandalonePhone(StandaloneCalls.defaultDir())) return;';
+    expect(between, contains(blocked));
+    expect(between.replaceFirst(blocked, ''), isNot(matches(RegExp(r'\breturn\b'))),
+        reason: 'a way out of the start that draws nothing over the splash');
     expect(source.contains('runApp(GhostMessagingApp('), isFalse, reason: 'the app goes in under the splash');
     // A computer's start, and an iPhone paired as one, go off to their own splash before this one is put up.
     expect(source.lastIndexOf('return desktopMain();'), lessThan(up));
