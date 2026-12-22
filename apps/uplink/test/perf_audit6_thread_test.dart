@@ -880,6 +880,9 @@ void main() {
         _perf('thread4', 'marks made for the chat map over those builds$look', ThreadScreen.debugMarksMade, 'marks');
         _perf('thread4', 'times the friends list was asked whether they are blocked over those builds$look', buddies.blocksAsked, 'calls');
         _perf('thread4', 'whether the chat map was handed the list of marks it already had$look', identical(marks(), had) ? 1 : 0, '1 = the same list');
+        expect(ThreadScreen.debugMarksMade, 0);
+        expect(buddies.blocksAsked, builds, reason: 'once a build for the one person who writes');
+        expect(marks(), same(had));
         expect(said(marks()), said(had));
 
         // A message comes: every mark is made again, the new one first.
@@ -892,6 +895,7 @@ void main() {
         expect(marks().first.text, _bodyOf(420));
         _perf('thread4', 'marks made as one message comes$look', ThreadScreen.debugMarksMade, 'marks');
         _perf('thread4', 'times the friends list was asked whether they are blocked as one message comes$look', buddies.blocksAsked, 'calls');
+        expect(buddies.blocksAsked, lessThan(10), reason: 'once a person, not once a message');
 
         // They are blocked: at the next build no mark of theirs is given to a summary.
         buddies.all = [const Buddy(username: 'maya', id: '0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a', key: '', name: 'Maya', state: 'blocked')];

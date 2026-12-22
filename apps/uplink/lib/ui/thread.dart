@@ -2041,6 +2041,52 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     );
   }
 
+  /// Each message's place by its key, so a row keeps what it holds (a bubble leaving, words shown) when a newer
+  /// message moves it down the list. Kept for as long as the messages are the same list: any change to them makes a
+  /// new one ([_folded]).
+  Map<String, int> _placesOf(List<Message> msgs) {
+    if (!identical(msgs, _placedIn)) {
+      _placedIn = msgs;
+      _places = {for (var i = 0; i < msgs.length; i++) msgs[i].key: i};
+    }
+    return _places;
+  }
+
+  List<Message>? _placedIn;
+  Map<String, int> _places = const {};
+
+  /// The chat map's marks of [msgs], the same list again while they would say the same, so the map has nothing to
+  /// compare: the messages are the ones they were made from, under the same names (whoever writes in a group for the
+  /// first time is known by name a moment after their message is read, with no build of its own), and nobody who
+  /// writes has been blocked or unblocked, which this screen is not told of and asks once for each at every build.
+  /// Someone with no address is called [nameless].
+  List<RailMark> _marksOf(List<Message> msgs, {String nameless = ''}) {
+    final one = _people.length == 1 ? _people.first.label : null;
+    List<RailMark> make(Map<String, bool> blocked) => [
+          for (final m in msgs)
+            ChatMapData.text(
+              m,
+              _senders[m.address]?.label ?? one ?? (m.address.isEmpty ? nameless : m.address),
+              blocked: m.outgoing ? null : (blocked[m.address] ??= Buddies.instance.isBlockedAddress(m.address)),
+            ),
+        ];
+    final from = (msgs, _senders.length, one, nameless);
+    if (from != _markedFrom || _markedBlocked.entries.any((e) => Buddies.instance.isBlockedAddress(e.key) != e.value)) {
+      ThreadScreen.debugMarksMade += msgs.length;
+      _markedFrom = from;
+      _marks = make(_markedBlocked = {});
+    }
+    assert(listEquals([for (final m in _marks) _markSays(m)], [for (final m in make({..._markedBlocked})) _markSays(m)]), 'the chat map\'s marks are out of date');
+    return _marks;
+  }
+
+  (List<Message>, int, String?, String)? _markedFrom;
+  Map<String, bool> _markedBlocked = const {};
+  List<RailMark> _marks = const [];
+
+  /// All that [m] says, for [_marksOf] to check what it kept against.
+  static Object _markSays(RailMark m) => (m.id, m.at, m.who, m.mine, m.name, m.text, m.attachment, m.quiet, m.summarize);
+
   Widget _list(Tokens t, ChatBackground background) {
     final msgs = _folded.messages;
     final busy = background.busy;
@@ -2060,10 +2106,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (_older)
         SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group || _flatChat, row: _bone),
     ];
-    // Each message's place by its key, so a row keeps what it holds (a bubble leaving, words shown) when a newer
-    // message moves it down the list.
-    final places = <String, int>{for (var i = 0; i < msgs.length; i++) msgs[i].key: i};
-    ThreadScreen.debugMarksMade += msgs.length;
+    final places = _placesOf(msgs);
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         // Drawn bottom up, so what lies after is the older end.
@@ -2085,10 +2128,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           controller: _scroll,
           chat: _spot,
           follow: (id) => followTextChoice(context, widget.thread, msgs.where((m) => m.key == id).firstOrNull),
-          marks: [
-            for (final m in msgs)
-              ChatMapData.text(m, _senders[m.address]?.label ?? (_people.length == 1 ? _people.first.label : m.address)),
-          ],
+          marks: _marksOf(msgs),
           face: (who, name, mine, size) => Avatar(people: [mine ? const Person(address: '', name: 'You') : (_senders[who] ?? _people.where((p) => p.address == who).firstOrNull ?? (_people.length == 1 ? _people.first : Person(address: who)))], size: size, presence: false),
           // The list that can go straight to a row (lib/ui/chat_rows.dart): the map sends it to a message in one frame,
           // and it keeps someone reading far back where they are when a message comes.
@@ -2418,7 +2458,6 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         HostLine('*** You are in "$title". ***'),
       ],
     ];
-    ThreadScreen.debugMarksMade += msgs.length;
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (_older && !_readingOlder && n.metrics.axis == Axis.vertical && n.metrics.extentAfter < 900) _readOlder();
@@ -2433,7 +2472,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         child: ChatRail.timeline(
           controller: _scroll, chat: _spot,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          marks: [for (final m in msgs) ChatMapData.text(m, nameOf(m))],
+          marks: _marksOf(msgs, nameless: 'They'),
           itemCount: msgs.length + tail.length,
           itemBuilder: (_, i) => i < msgs.length ? lineAt(i) : tail[i - msgs.length],
         ),
