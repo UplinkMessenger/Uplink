@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'crypto.dart';
 import 'forward_secrecy.dart' show FsStore;
+import 'save_timer.dart';
 
 /// What became of asking whether an envelope is new ([SeenEnvelopes.take]).
 enum Seen {
@@ -35,9 +36,14 @@ enum Seen {
 /// So anything that can still be opened and came before is still remembered. [oldest] is the relay's longest hold
 /// (30 days) and a day: what a relay kept for a closed phone still arrives in time.
 ///
-/// Kept by the day it came, a file a day ([name]_day), so only today's is written as envelopes come, and a day's is
-/// dropped whole once it is past. Each envelope is a tag of 16 hex digits (the first 8 bytes of the SHA-256 of its
-/// name: who it is from and its id), some 16 bytes kept for each.
+/// Kept by the day it came, a file a day ([name]_day), and a day's is dropped whole once it is past. Each envelope is a
+/// tag of 16 hex digits (the first 8 bytes of the SHA-256 of its name: who it is from and its id), some 16 bytes kept
+/// for each.
+///
+/// The newest of today's, [mostTail] at most, are kept in a short list of their own ([tailName]): as envelopes come only
+/// that is written, two seconds after, where the day's whole file was (up to 150 KB). They go into the file when the
+/// short list is full or the day is over: the file first and the short list emptied after, so that an app that stops
+/// between the two has them twice, never not at all.
 class SeenEnvelopes {
   SeenEnvelopes({required FsStore store, DateTime Function()? now})
       : _store = store,
@@ -53,15 +59,30 @@ class SeenEnvelopes {
   /// The store's name for the list of days kept, and what each day's file's name starts with.
   static const name = 'seen_env';
 
+  /// The store's name for the envelopes today's file hasn't got yet: the day, a colon and their tags. It is no day's
+  /// name, so a build from before passes over it (and doesn't know those few), and it starts as theirs do, by which a
+  /// computer's store knows what changes often (lib/desktop/store.dart in the app), that build's too.
+  static const tailName = '${name}_tail';
+  static const mostTail = 256;
+
   static const _day = 24 * 60 * 60 * 1000;
   // Longer than [oldest], and longer than forward secrecy keeps a prekey (ForwardSecrecy.keepFor, 38 days).
   static const _keptDays = 40;
 
+  /// Each day's tags: those its file has first, then as they came.
   final Map<int, Set<String>> _days = {};
-  final Set<int> _changed = {};
+
+  /// How many of a day's tags its file has, from the first; a day not here has no file.
+  final Map<int, int> _filed = {};
+
+  /// The list of days and the short list, as they stand in the store.
+  String _index = '', _tail = '';
+
   bool _loaded = false;
-  bool _stale = false;
-  Timer? _timer;
+
+  /// Something is to be written as soon as the list is read: an envelope taken before it was, a day that is past.
+  bool _early = false;
+  late final _saves = SaveTimer(() => _write(whole: false));
 
   bool get loaded => _loaded;
 
@@ -76,7 +97,8 @@ class SeenEnvelopes {
     if (_loaded) return;
     final today = _now().millisecondsSinceEpoch ~/ _day;
     try {
-      final days = jsonDecode(await _store.read(name) ?? '[]') as List;
+      _index = await _store.read(name) ?? '';
+      final days = _index.isEmpty ? const [] : jsonDecode(_index) as List;
       for (final d in days.whereType<int>()) {
         // A day ahead of today is kept, however far: a start with the clock set back (a wrong date typed in, a dead
         // clock battery's 1970) must not empty the days since, whose envelopes could then be handed over again once
@@ -87,19 +109,30 @@ class SeenEnvelopes {
         if (today - d > _keptDays) {
           // Past: its file is emptied, and the list of days written again without it.
           await _store.write('${name}_$d', '');
-          _stale = true;
+          _early = true;
           continue;
         }
-        final text = await _store.read('${name}_$d') ?? '';
-        final had = _days[d] ??= {};
-        for (var i = 0; i + 16 <= text.length; i += 16) {
-          had.add(text.substring(i, i + 16));
-        }
+        final had = _tagsIn(await _store.read('${name}_$d') ?? '');
+        _filed[d] = had.length;
+        _days[d] = had..addAll(_days[d] ?? const {});
+      }
+    } catch (_) {}
+    try {
+      _tail = await _store.read(tailName) ?? '';
+      final colon = _tail.indexOf(':'), d = colon < 0 ? null : int.tryParse(_tail.substring(0, colon));
+      if (d != null && today - d <= _keptDays) {
+        (_days[d] ??= {}).addAll(_tagsIn(_tail, colon + 1));
+      } else if (_tail.isNotEmpty) {
+        // Past, as a day's file is.
+        await _store.write(tailName, '');
+        _tail = '';
       }
     } catch (_) {}
     _loaded = true;
-    if (_changed.isNotEmpty || _stale) _saveSoon();
+    if (_early) _saves.arm();
   }
+
+  static Set<String> _tagsIn(String text, [int from = 0]) => {for (var i = from; i + 16 <= text.length; i += 16) text.substring(i, i + 16)};
 
   static String _tag(String name) => NetCrypto.hex(NetCrypto.sha256(utf8.encode(name)).sublist(0, 8));
 
@@ -109,7 +142,10 @@ class SeenEnvelopes {
   /// [aged] false leaves its age out of it: for a forward-secret packet, whose age is already bounded by the prekey it
   /// was sealed to (kept 38 days, less than envelopes are remembered here), and whose envelope may rightly be dated long
   /// ago (a copy of an old message for a new device, something written while offline and sent at last).
-  Seen take(String name, int at, {bool aged = true}) {
+  ///
+  /// [slow]: that it came may be written minutes from now rather than in two seconds ([SaveTimer.later]), for what says
+  /// nothing that lasts (Envelope.passing). It is remembered all the same.
+  Seen take(String name, int at, {bool aged = true, bool slow = false}) {
     final now = _now().millisecondsSinceEpoch;
     final off = aged ? dated(at) : null;
     if (off != null) return off;
@@ -117,10 +153,7 @@ class SeenEnvelopes {
     for (final d in _days.values) {
       if (d.contains(tag)) return Seen.before;
     }
-    final today = now ~/ _day;
-    (_days[today] ??= {}).add(tag);
-    _changed.add(today);
-    _saveSoon();
+    _add(now ~/ _day, tag, slow: slow);
     return Seen.fresh;
   }
 
@@ -140,10 +173,7 @@ class SeenEnvelopes {
   void note(String name) {
     final tag = _tag(name);
     if (_days.values.any((d) => d.contains(tag))) return;
-    final today = _now().millisecondsSinceEpoch ~/ _day;
-    (_days[today] ??= {}).add(tag);
-    _changed.add(today);
-    _saveSoon();
+    _add(_now().millisecondsSinceEpoch ~/ _day, tag);
   }
 
   /// Whether the envelope named [name] was taken before, without taking it.
@@ -152,41 +182,72 @@ class SeenEnvelopes {
     return _days.values.any((d) => d.contains(tag));
   }
 
-  void _saveSoon() {
-    if (_loaded) _timer ??= Timer(const Duration(seconds: 2), () => unawaited(flush()));
+  void _add(int day, String tag, {bool slow = false}) {
+    (_days[day] ??= {}).add(tag);
+    if (_loaded) {
+      _saves.arm(slow: slow);
+    } else {
+      _early = true;
+    }
   }
 
-  /// Writes what is waiting to be written now, and drops the days that are past: for a test and for closing.
-  Future<void> flush() async {
-    _timer?.cancel();
-    _timer = null;
+  /// Writes what is waiting to be written now: the app is put away, and may not come back.
+  Future<void> save() => _saves.now();
+
+  /// The same, and nothing after it: the routes stop, and the next ones read the list again.
+  Future<void> close() => _saves.close();
+
+  /// Writes what is waiting to be written now, each day's file whole and the short list empty, and drops the days that
+  /// are past: for a test.
+  Future<void> flush() => _write(whole: true);
+
+  /// Writes what isn't in the store yet: of today the short list alone, while that has room and unless [whole].
+  Future<void> _write({required bool whole}) async {
+    _saves.cancel();
     if (!_loaded) return;
     final today = _now().millisecondsSinceEpoch ~/ _day;
-    final gone = [for (final d in _days.keys) if (today - d > _keptDays) d];
-    for (final d in gone) {
+    for (final d in _days.keys.where((d) => today - d > _keptDays).toList()) {
       _days.remove(d);
-      _changed.remove(d);
+      _filed.remove(d);
       await _store.write('${name}_$d', '');
     }
-    final changed = _changed.toList();
-    _changed.clear();
-    for (final d in changed) {
-      await _store.write('${name}_$d', _days[d]!.join());
+    final due = _days.keys.where((d) {
+      final left = _days[d]!.length - (_filed[d] ?? 0);
+      return left > 0 && (whole || d != today || left > mostTail);
+    }).toList();
+    // A day is on the list before its file is written, and off the short list after.
+    final listed = {..._filed.keys, ...due}.toList()..sort();
+    final index = listed.isEmpty ? '' : jsonEncode(listed);
+    if (index != _index) {
+      await _store.write(name, index);
+      _index = index;
     }
-    final stale = _stale;
-    _stale = false;
-    if (changed.isNotEmpty || gone.isNotEmpty || stale) await _store.write(name, jsonEncode(_days.keys.toList()..sort()));
+    for (final d in due) {
+      final tags = _days[d];
+      if (tags == null) continue;
+      final n = tags.length;
+      await _store.write('${name}_$d', tags.join());
+      // What came while it was written stays on the short list. (Not where everything was forgotten meanwhile: [wipe].)
+      if (identical(_days[d], tags)) _filed[d] = n;
+    }
+    final left = _days[today]?.skip(_filed[today] ?? 0) ?? const <String>[];
+    final tail = left.isEmpty ? '' : '$today:${left.join()}';
+    if (tail != _tail) {
+      await _store.write(tailName, tail);
+      _tail = tail;
+    }
   }
 
   /// Forgets everything: for signing out.
   Future<void> wipe() async {
-    _timer?.cancel();
-    _timer = null;
-    for (final d in _days.keys) {
+    _saves.cancel();
+    for (final d in _days.keys.toList()) {
       await _store.write('${name}_$d', '');
     }
     _days.clear();
-    _changed.clear();
+    _filed.clear();
     await _store.write(name, '');
+    await _store.write(tailName, '');
+    _index = _tail = '';
   }
 }
