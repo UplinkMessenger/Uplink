@@ -426,8 +426,8 @@ class Telegram extends InboxNetwork {
     }());
     final out = <InboxContact>[];
     for (final id in _contactIds) {
-      final u = _people[id];
-      if (u == null || id == _meId || id == 777000 || _bots.contains(id)) continue;
+      if (!_isContact(id)) continue;
+      final u = _people[id]!;
       final name = [u['first_name'], u['last_name']].whereType<String>().where((s) => s.trim().isNotEmpty).join(' ').trim();
       final phone = '${u['phone_number'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
       final usernames = (u['usernames'] as Map?)?['active_usernames'] as List?;
@@ -442,6 +442,15 @@ class Telegram extends InboxNetwork {
     }
     out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return out;
+  }
+
+  /// Whether user [id] is a contact to show: one Telegram has described, and not oneself, Telegram's own account or a bot.
+  bool _isContact(int id) => _contactIds.contains(id) && _people[id] != null && id != _meId && id != 777000 && !_bots.contains(id);
+
+  @override
+  bool hasContact(String chatId) {
+    final id = int.tryParse(chatId);
+    return id != null && '$id' == chatId && _isContact(id);
   }
 
   @override

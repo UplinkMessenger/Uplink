@@ -715,8 +715,8 @@ void main() {
         }
       }
       expect(told, 300);
-      perf('inbox43', 'Telegram: times the whole list of 300 contacts was made and sorted as the Human check began to watch and 100 messages came to other chats, one chat held', InboxNetwork.debugContactLists, 'lists');
-      perf('inbox43', 'Telegram: pictures asked for by making those lists, of contacts nobody looks at', td.types.where((t) => t == 'downloadFile').length, 'requests');
+      perf('inbox43', 'Telegram: times the whole list of 300 contacts was made and sorted as the Human check began to watch and 100 messages came to other chats, one chat held', InboxNetwork.debugContactLists, 'lists', most: 0);
+      perf('inbox43', 'Telegram: pictures asked for by making those lists, of contacts nobody looks at', td.types.where((t) => t == 'downloadFile').length, 'requests', most: 0);
       expect(check.held(tg), {'9001'});
       expect(tg.shownChats, hasLength(100));
     });
@@ -736,7 +736,7 @@ void main() {
         helper.event(_said('aci-${1 + i % 19}', '', 'More', from: 'aci-${1 + i % 19}', name: 'Person ${1 + i % 19}', ts: _t0 + 1000 + i));
         await settle();
       }
-      perf('inbox43', 'Signal: times the whole list of 200 contacts was made and sorted for 100 messages, one chat begun by a contact and not answered', InboxNetwork.debugContactLists, 'lists');
+      perf('inbox43', 'Signal: times the whole list of 200 contacts was made and sorted for 100 messages, one chat begun by a contact and not answered', InboxNetwork.debugContactLists, 'lists', most: 0);
       expect(check.held(n), isEmpty);
       expect(n.shownChats, hasLength(20));
     });
@@ -759,6 +759,57 @@ void main() {
       expect(may, {
         '1': (true, true), '2001': (false, false), '2002': (true, true), '2003': (false, false), '2004': (false, false), '2005': (false, false), '777000': (false, false), '-2001': (false, false), //
       });
+    });
+
+    test('whether one id is a contact\'s: as the list of contacts has it, whoever it is', () async {
+      final (tg, td) = await _telegram(dir);
+      final (signal, s) = await _signal(dir);
+      final (whatsapp, w) = await _whatsapp(dir);
+      for (final n in <InboxNetwork>[tg, signal, whatsapp]) {
+        addTearDown(n.dispose);
+      }
+      final answer = td.answer;
+      // Contacts by Telegram's own list: 2006 and 2007 are not described yet, the rest are said below.
+      td.answer = (r) => switch (r['@type']) {
+            'getContacts' => {'@type': 'users', 'user_ids': [1, 2001, 2003, 2006, 2007, 777000]},
+            'getUser' => {'@type': 'error', 'code': 404, 'message': 'Not Found'},
+            _ => answer(r),
+          };
+      td.auth('authorizationStateReady');
+      await settle();
+      Map<String, bool> as(InboxNetwork n, List<String> ids) {
+        final listed = {for (final id in ids) id: n.contacts.any((k) => k.id == id)};
+        expect({for (final id in ids) id: n.hasContact(id)}, listed, reason: n.name);
+        return listed;
+      }
+
+      const asked = ['1', '2001', '2002', '2003', '2004', '2006', '777000', '-2001', '-100', '0', '', 'abc', '02001', '+2001', ' 2001', '2001 '];
+      expect(as(tg, asked).values, everyElement(isFalse));
+      for (final u in [_tgUser(1, contact: true), _tgUser(2001, contact: true), _tgUser(2002), _tgUser(2003, contact: true, bot: true), _tgUser(2004, contact: true), _tgUser(777000, contact: true)]) {
+        td.say({'@type': 'updateUser', 'user': u});
+      }
+      await settle();
+      expect(as(tg, asked), {for (final id in asked) id: id == '2001' || id == '2004'});
+      td.say({'@type': 'updateUser', 'user': _tgUser(2006, contact: true)});
+      td.say({'@type': 'updateUser', 'user': _tgUser(2001)});
+      await settle();
+      expect(as(tg, asked), {for (final id in asked) id: id == '2004' || id == '2006'});
+
+      for (final (n, event, key, me, jo, sam) in <(InboxNetwork, void Function(Json), String, String, String, String)>[
+        (signal, s.event, 'aci', 'aci-me', 'aci-jo', 'aci-sam'),
+        (whatsapp, w.event, 'jid', wa.me, wa.jo, wa.sam),
+      ]) {
+        final who = [me, jo, sam, 'g1', '', 'nobody'];
+        event({'ev': 'linked', key: me, 'number': '+15550100'});
+        event(_said(sam, 'a1', 'Hi', from: sam, name: 'Sam'));
+        await settle();
+        expect(as(n, who), {for (final id in who) id: false});
+        event({'ev': 'contacts', 'list': [{key: me, 'name': 'Matt'}, {key: jo, 'name': 'Jo', 'number': '+15550111'}, {key: sam, 'name': 'Sam'}]});
+        await settle();
+        expect(as(n, who), {for (final id in who) id: id == jo || id == sam});
+        await n.signOut();
+        expect(as(n, who), {for (final id in who) id: false});
+      }
     });
 
     test('a stranger held who is made a contact is let in at the same look; one taken out of the contacts may be held', () async {

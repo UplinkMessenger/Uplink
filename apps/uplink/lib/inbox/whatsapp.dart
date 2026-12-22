@@ -441,10 +441,13 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     }());
     return [
       for (final e in _contacts.entries)
-        if (e.key != _jid)
+        if (hasContact(e.key))
           InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value ?? _numberOf(e.key), avatar: _avatars[e.key]),
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
+
+  @override
+  bool hasContact(String chatId) => chatId != _jid && _contacts.containsKey(chatId);
 
   /// A chat with someone on WhatsApp is named by their JID: it is in the list from the first message sent.
   @override

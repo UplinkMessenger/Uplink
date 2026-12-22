@@ -432,10 +432,13 @@ class Signal extends InboxNetwork with HelperWatch {
     }());
     return [
       for (final e in _contacts.entries)
-        if (e.key != _aci)
+        if (hasContact(e.key))
           InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value, avatar: _avatars[e.key]),
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
+
+  @override
+  bool hasContact(String chatId) => chatId != _aci && _contacts.containsKey(chatId);
 
   /// A Signal group in full (native/bridges/signal group_info), for its drawer.
   @override
