@@ -39,7 +39,7 @@ import android.widget.RemoteViewsService
  * All three read the phone's own conversations (Store.conversationsPage: texts, and Google Messages' beside it), so
  * they are right while the app is closed. Chats on other networks and with friends by username are kept by the app's
  * Dart side and are not in them yet. Nothing is read where texts may not be: the widget then says nothing is here.
- * Redrawn when a notification is shown or put away and when the app is left ([refresh]), and every half hour.
+ * Redrawn when a text comes or is read and when the app is left ([refresh]), and every half hour.
  */
 object GhostWidgets {
     data class Chat(val thread: Long, val name: String, val snippet: String, val date: Long, val unread: Boolean, val photo: String?, val many: Boolean)

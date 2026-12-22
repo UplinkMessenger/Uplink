@@ -685,11 +685,11 @@ open class MainActivity : FlutterActivity() {
                 // app's open conversation and the keyboard's colour stay the app's.
                 "setOpenThread" -> if (bubble) {
                     val t = call.argument<Number>("thread")?.toLong() ?: -1
-                    if (t >= 0) io.execute { Notifier.putAway(applicationContext, t) }
+                    if (t >= 0) io.execute { Notifier.putAway(applicationContext, t, redraw = false) }
                     result.success(null)
                 } else {
                     openThread = call.argument<Number>("thread")?.toLong() ?: -1
-                    if (openThread >= 0) { val t = openThread; io.execute { Notifier.putAway(applicationContext, t) } }
+                    if (openThread >= 0) { val t = openThread; io.execute { Notifier.putAway(applicationContext, t, redraw = false) } }
                     // Ghost Keyboard wears the open conversation's colour (AccentSync.now).
                     AccentSync.nowChanged(this)
                     result.success(null)

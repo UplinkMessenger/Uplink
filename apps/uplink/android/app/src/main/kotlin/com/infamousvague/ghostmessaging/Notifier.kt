@@ -482,10 +482,13 @@ object Notifier {
         context.getSystemService(NotificationManager::class.java).cancel(INBOX_TAG, key.hashCode())
     }
 
-    /** Takes down the notification of [thread]'s new messages. */
-    fun cancel(context: Context, thread: Long) {
+    /**
+     * Takes down the notification of [thread]'s new messages, and has the home screen's widgets drawn again ([redraw]) where
+     * it is a conversation they can show: a friend by username's is in none of them.
+     */
+    fun cancel(context: Context, thread: Long, redraw: Boolean = true) {
         context.getSystemService(NotificationManager::class.java).cancel(tagOf(thread), thread.toInt())
-        GhostWidgets.refresh(context)
+        if (redraw && thread < CHAT_BASE) GhostWidgets.refresh(context)
     }
 
     /**
@@ -493,15 +496,18 @@ object Notifier {
      * the side of the screen until the person puts it away, its notification only taken out of the shade
      * (Bubbles.quieten). A conversation deleted is [cancel]led, bubble and all.
      */
-    fun seen(context: Context, thread: Long) {
+    fun seen(context: Context, thread: Long, redraw: Boolean = true) {
         // A friend by username's conversation has no bubble; a text conversation of the same number may ([CHAT_BASE]).
-        if (thread >= CHAT_BASE || !Bubbles.quieten(context, thread)) cancel(context, thread)
+        if (thread >= CHAT_BASE || !Bubbles.quieten(context, thread)) cancel(context, thread, redraw)
     }
 
-    /** The person put [thread]'s notification away: read it here ([seen]) or [deleted] it. One being made just now goes too. */
-    fun putAway(context: Context, thread: Long, deleted: Boolean = false) {
+    /**
+     * The person put [thread]'s notification away: read it here ([seen]) or [deleted] it. One being made just now goes too.
+     * No [redraw] as it is only opened: nothing the widgets show has changed until it is marked read.
+     */
+    fun putAway(context: Context, thread: Long, deleted: Boolean = false, redraw: Boolean = true) {
         val app = context.applicationContext
-        away.put(thread) { if (deleted) cancel(app, thread) else seen(app, thread) }
+        away.put(thread) { if (deleted) cancel(app, thread) else seen(app, thread, redraw) }
     }
 
     /**

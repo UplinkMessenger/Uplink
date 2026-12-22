@@ -143,8 +143,15 @@ void main() {
     test('how often they are read and drawn again as a chat is opened', () {
       // Opening it takes its notification down, and reading it marks it read.
       final calls = _calls();
-      final draws = [calls['setOpenThread']!, calls['markRead']!].where((c) => c.contains(RegExp(r'Notifier\.(seen|putAway)\(applicationContext, t\)')));
+      final draws = [
+        for (final name in ['setOpenThread', 'markRead'])
+          if (calls[name]!.contains(RegExp(r'Notifier\.(seen|putAway)\(applicationContext, t(?!, redraw = false)'))) name,
+      ];
       _perf('android4', 'times every widget is read and drawn again as one chat is opened', draws.length, 'times');
+      // Opened, nothing they show has changed. Read, it has; and whatever else did, they are drawn again as the app is left.
+      expect(draws, ['markRead']);
+      expect(calls['setOpenThread'], isNot(contains('store.')));
+      expect(_between(_code('MainActivity.kt'), 'override fun onPause() {', 'super.onPause()'), contains('GhostWidgets.refresh(this)'));
     });
   });
 }
