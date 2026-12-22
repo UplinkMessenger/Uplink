@@ -470,6 +470,14 @@ void main() {
       expect(file().readAsStringSync() == text, isTrue, reason: 'byte for byte');
       expect(file().lengthSync(), greaterThan(SpaceHistory.asideBytes));
 
+      // Read and made aside as the app starts, before it is asked for: each is what it would be made into here.
+      await AppHangoutStore.readAhead();
+      final asked = SpaceHistory.reads, made = HangoutMessage.parsed;
+      final ahead = store.messages(room);
+      expect((SpaceHistory.reads, HangoutMessage.parsed), (asked, made));
+      expect(rows(ahead), rows(all));
+      expect(ahead[11].agent!.delegation.agentName, 'Claude');
+
       // Read while it is written, and what is said meanwhile is written after it.
       store.keepMessages(room, all);
       final writing = history.flush();

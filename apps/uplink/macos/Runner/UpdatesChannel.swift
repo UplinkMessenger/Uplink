@@ -170,7 +170,8 @@ final class UpdatesChannel: NSObject {
     defer { try? handle.close() }
     var hasher = SHA256()
     while true {
-      let chunk = handle.readData(ofLength: 1 << 20)
+      // A queue has no pool of its own around its work: without one here every piece read stayed until the end.
+      let chunk = autoreleasepool { handle.readData(ofLength: 1 << 20) }
       if chunk.isEmpty { break }
       hasher.update(data: chunk)
     }

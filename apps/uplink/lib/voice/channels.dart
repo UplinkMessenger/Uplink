@@ -163,6 +163,8 @@ class Voice extends ChangeNotifier {
       final held = _hangouts[c.seed];
       if (held != null) unawaited(held.setReadOnly(Circles.instance.readOnlyRoomFor(c)));
     }
+    // The spaces are all joined now, or there are none: what was read ahead for it is let go (AppHangoutStore.readAhead).
+    if (_route != null || channels.isEmpty) SpaceHistory.instance.dropAhead();
   }
 
   /// What this device's spaces stand on, once the relay is connected: the circles' rooms go through it too.
@@ -1654,6 +1656,8 @@ class AppHangoutStore implements HangoutStore, HangoutChangesStore, HangoutVotes
     final files = SpaceHistory.instance;
     final key = 'hangout_${room}_m';
     if (files.on) {
+      final ahead = files.ahead<HangoutMessage>(room);
+      if (ahead != null) return ahead;
       final kept = files.rows(room);
       if (kept != null) return _read(kept);
       final old = app.choice(key, '');
@@ -1664,6 +1668,10 @@ class AppHangoutStore implements HangoutStore, HangoutChangesStore, HangoutVotes
     }
     return _parse(app.choice(key, '[]'));
   }
+
+  /// Has every space's messages read and made aside as the app starts (SpaceHistory.readAhead), for when the relay
+  /// comes up and joins them all.
+  static Future<void> readAhead() => SpaceHistory.instance.readAhead(_read);
 
   static List<HangoutMessage> _parse(String json) {
     try {
