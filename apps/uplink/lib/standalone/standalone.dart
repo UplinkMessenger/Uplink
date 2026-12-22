@@ -265,6 +265,54 @@ class StandaloneCalls implements SmsCalls {
   @visibleForTesting
   static int escaped = 0;
 
+  // A browser keeps its spaces' messages with the choices, a hundred thousand characters for a busy one, and each was
+  // made into JSON again for a word said in another. The long values of the last record made here are held with their
+  // JSON, at most four million characters of it, which is used again while the value is the same.
+  Map<String, ({String of, String json})> _held = const {};
+
+  /// The record, to the letter as jsonEncode writes it: [prefs], [buddies], its [revision] where it says one, and the
+  /// conversations' [fields] as they are.
+  String _compose(Map<String, String> prefs, String buddies, String? revision, String fields) {
+    final had = _held, hold = _held = <String, ({String of, String json})>{};
+    var room = 4 * 1024 * 1024;
+    // `"key":"value"` for every one of [values], with commas between.
+    String fresh(Map<String, String> values) {
+      assert(() {
+        escaped += values.entries.fold(0, (n, e) => n + e.key.length + e.value.length);
+        return true;
+      }());
+      final json = jsonEncode(values);
+      return json.substring(1, json.length - 1);
+    }
+
+    String long(String key, String value) {
+      final was = had[key], json = was != null && was.of == value ? was.json : fresh({key: value});
+      if (json.length <= room) {
+        room -= json.length;
+        hold[key] = (of: value, json: json);
+      }
+      return json;
+    }
+
+    final parts = <String>[], short = <String, String>{};
+    void add() {
+      if (short.isNotEmpty) parts.add(fresh(short));
+      short.clear();
+    }
+
+    for (final MapEntry(:key, :value) in prefs.entries) {
+      if (value.length < 4096) {
+        short[key] = value;
+      } else {
+        add();
+        parts.add(long(key, value));
+      }
+    }
+    add();
+    final friends = long('buddies', buddies), says = revision == null ? '' : '"rev":"$revision",';
+    return '{"prefs":{${parts.join(',')}},$friends,$says$fields}';
+  }
+
   void _queueWrite() {
     _preferences?.cancel();
     _preferences = null;
@@ -283,12 +331,8 @@ class StandaloneCalls implements SmsCalls {
           return;
         }
         final revision = _revised ? NetCrypto.hex(NetCrypto.randomBytes(8)) : null;
-        final header = jsonEncode({'prefs': prefs, 'buddies': buddies, 'rev': ?revision});
-        assert(() {
-          escaped += buddies.length + prefs.entries.fold(0, (n, e) => n + e.key.length + e.value.length);
-          return true;
-        }());
-        final text = '${header.substring(0, header.length - 1)},${await (_historyFields ??= _encodeFields())}}';
+        final fields = await (_historyFields ??= _encodeFields());
+        final text = _compose(prefs, buddies, revision, fields);
         await store.writeState(text);
         _record = _Record(revision, prefs, buddies, text.length);
       } catch (_) {
@@ -322,6 +366,7 @@ class StandaloneCalls implements SmsCalls {
     _preferences?.cancel();
     _preferences = null;
     _historyFields = null;
+    _held = const {};
     store.close();
   }
 
@@ -336,6 +381,7 @@ class StandaloneCalls implements SmsCalls {
     _preferences = null;
     await _last.catchError((_) {});
     _historyFields = null;
+    _held = const {};
     await store.wipe();
     endNote = note;
     chats.forgetPeers();

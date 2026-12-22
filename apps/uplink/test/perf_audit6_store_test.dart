@@ -437,7 +437,7 @@ void main() {
       StandaloneCalls.escaped = 0;
       rooms.keepMessages('3' * 32, [...held[3].skip(1), line(3, 300)]);
       await calls.flushed();
-      _perf('store5', 'browser with ten full rooms, one message in: characters of choices made into JSON again', StandaloneCalls.escaped, 'characters');
+      _perf('store5', 'browser with ten full rooms, one message in: characters of choices made into JSON again', StandaloneCalls.escaped, 'characters', most: 150000);
       final kept = jsonDecode((await profile.store.readSealed(WebStandaloneStore.stateName))!) as Map;
       expect(kept['prefs'], await calls.invokeMethod<Map>('prefs'));
       expect(jsonDecode((kept['prefs'] as Map)['hangout_${'3' * 32}_m'] as String), hasLength(300));

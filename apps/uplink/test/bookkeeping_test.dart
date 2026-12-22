@@ -10,6 +10,7 @@ import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/standalone/bookkeeping.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
+import 'package:ghost_messaging/standalone/store.dart';
 import 'package:ghost_messaging/standalone/store_files.dart';
 
 /// What a computer keeps beside its record (lib/standalone/bookkeeping.dart), in both of its stores: only the app's own
@@ -50,6 +51,25 @@ Map<String, String> _ofPerson(Map prefs) => {
   for (final MapEntry(:key, :value) in prefs.entries)
     if (!Bookkeeping.mark('$key') && !Bookkeeping.activity('$key')) '$key': '$value',
 };
+
+/// A browser's store, as far as this goes: the record alone, in memory, which can be told to fail.
+class _Page implements StandaloneStore {
+  final states = <String>[];
+  bool full = false;
+
+  @override
+  Future<void> open() async {}
+  @override
+  Future<String?> readState() async => states.lastOrNull;
+  @override
+  Future<void> writeState(String text) async => full ? throw StateError('no room') : states.add(text);
+  @override
+  Future<String?> readIdentity() async => '1' * 64;
+  @override
+  void close() {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -549,6 +569,67 @@ void main() {
         expect(_ofPerson(old['prefs'] as Map), _ofPerson(await prefs(calls)), reason: 'step $i');
         expect([old['buddies'], jsonEncode({'next': old['next'], 'threads': old['threads']})], (await all(calls) as List).skip(1), reason: 'step $i');
       }
+    });
+
+    // The long values' JSON is held from one record to the next (StandaloneCalls._compose); what is written stays what
+    // jsonEncode makes of it all.
+    final long = '"quoted" 漢字 \\ \n\t\u2028 \u{1F30D}' * 300;
+    final steps = <Map<String, String>>[
+      {'theme': 'dark', 'room a': long, 'b': 'short', 'room "c"\n': 'q' * 5000, 'last': ''},
+      {'b': 'other'},
+      {'room a': '$long!'},
+      {'room a': 'x'},
+      {'room a': long},
+      {'room "c"\n': 'q' * 4095, 'last': 'z'},
+      {'room "c"\n': 'q' * 4096},
+      // Half a character; and the same words under another name.
+      {'half': 'a\ud800b' * 2000, 'another': long},
+      {'half': '', 'another': ''},
+      {'voice_read': '{"a":1}', 'fs_seen': long},
+    ];
+
+    test('the record is what jsonEncode makes of it, whatever is held of the one before', () async {
+      final page = _Page(), calls = StandaloneCalls.on(page);
+      await calls.load();
+      final now = <String, String>{};
+      var friends = '[]';
+      void same() => expect(page.states.last, jsonEncode({'prefs': now, 'buddies': friends, ...calls.chats.toJson()}));
+      for (final step in steps) {
+        now.addAll(step);
+        await choose(calls, step);
+        same();
+        // Long friends' lists, changed and left as they were, and a conversation.
+        friends = jsonEncode([for (var i = 0; i < 40; i++) {'u': 'friend $i', 'b': '${step.keys} ' * 20}]);
+        await calls.invokeMethod<void>('buddiesKeep', {'json': friends});
+        await calls.flushed();
+        same();
+        calls.chats.textIn('@bee', 'line', 1000 + page.states.length);
+        await calls.flushed();
+        same();
+        // One that fails, and the next: whole, whatever it changes.
+        page.full = true;
+        now['room a'] = '${now['room a']}?';
+        await expectLater(choose(calls, {'room a': now['room a']!}), throwsStateError);
+        page.full = false;
+        now['b'] = 'after ${page.states.length}';
+        await choose(calls, {'b': now['b']!});
+        same();
+      }
+      final again = StandaloneCalls.on(page);
+      await again.load();
+      expect(await prefs(again), now);
+    });
+
+    test('and in a folder, which says its revision', () async {
+      final calls = await open(), now = <String, String>{};
+      for (final step in steps) {
+        now.addAll(step);
+        await choose(calls, step);
+        final rev = record()['rev'];
+        expect(file('standalone.json').readAsBytesSync(), utf8.encode(jsonEncode({'prefs': now, 'buddies': '[]', 'rev': ?rev, ...calls.chats.toJson()})));
+        expect(rev != null, step == steps.last, reason: 'said once there is a mark or a list to keep beside it');
+      }
+      expect(await prefs(await open()), now);
     });
   });
 
