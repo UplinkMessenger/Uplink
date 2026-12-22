@@ -449,6 +449,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         if (dir.existsSync()) dir.deleteSync(recursive: true);
       } catch (_) {}
     }
+    _seen.clear();
   }
 
   // The drives of accounts this device left during this run, by seed ([leaveDrives]).
@@ -603,13 +604,32 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   Timer? _notifySoon;
 
+  /// Told of everything the store's own listeners are but how far a transfer has got ([_moved]: up to eight times a
+  /// second for as long as one goes): for a page that draws much besides.
+  Listenable get changes => _changes;
+  final _Changes _changes = _Changes();
+
+  /// Something else changed and nobody was told: what the relay says of a space, its list begun again, or an upload's id
+  /// there ([unfinished] goes by it). The next [_moved] tells [changes] of it too.
+  bool _untold = false;
+
+  @override
+  void notifyListeners() {
+    _seen.clear();
+    _untold = false;
+    super.notifyListeners();
+    _changes.tell();
+  }
+
   void _changed() => notifyListeners();
 
   /// Told at most every 120 ms while a transfer moves.
   void _moved() {
     _notifySoon ??= Timer(const Duration(milliseconds: 120), () {
       _notifySoon = null;
-      notifyListeners();
+      if (_untold) return notifyListeners();
+      // Only how far it has got: every file is where it was ([cachedSeen]).
+      super.notifyListeners();
     });
   }
 
@@ -1174,6 +1194,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         }
       }
       t.blob ??= await api.newBlob(sealed);
+      _untold = true;
       await _saveQueue();
       // Picking up part way on a file this app doesn't hold its own copy of (a computer's own file, where it lies): the
       // chunks still to go are sealed under the same key and nonces as before, so they must be the same words. A file
@@ -1476,14 +1497,39 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   // --- coming down ---------------------------------------------------------------------------------------------------
 
   /// Where [f] is kept on this device once it has come down: a folder of its own, under its own name.
-  String cachedPath(SpaceFile f) => '${_cache().path}/${f.id}/${f.name.replaceAll(RegExp(r'[/\\:]'), '_')}';
+  String cachedPath(SpaceFile f) => '${_cache().path}/${f.id}/${f.name.replaceAll(_unsafe, '_')}';
+  static final _unsafe = RegExp(r'[/\\:]');
 
   /// Where [f] is written while it comes down ([_runDownload]).
   String _partPath(SpaceFile f) => '${_cache().path}/${f.id}.part';
 
+  /// Where each file a row or tile asked after was found ([cachedSeen]), by its id, with the name it was looked for
+  /// under; null where it isn't here. Kept until the store next tells of a change.
+  final Map<String, (String, String?)> _seen = {};
+
+  /// [cached] for what is drawn: a row or tile asks at each build, on the thread that draws, and the disk is slow to
+  /// ask. Looked for once, and again after the store next tells of a change (a download ended, an upload's own copy
+  /// was kept, the list was read again as it is every [poll]), but not for how far a transfer has got. Whatever opens,
+  /// saves or sends the file asks [cached].
+  String? cachedSeen(SpaceFile f) {
+    if (browser) return cached(f);
+    final seen = _seen[f.id];
+    if (seen != null && seen.$1 == f.name) return seen.$2;
+    final path = cached(f);
+    _seen[f.id] = (f.name, path);
+    return path;
+  }
+
   /// [f]'s file on this device, where it has come down already.
   String? cached(SpaceFile f) {
     if (browser) return _held[f.id];
+    final path = _look(f);
+    // What rows and tiles go by is put right by any later look.
+    if (_seen[f.id]?.$1 == f.name) _seen[f.id] = (f.name, path);
+    return path;
+  }
+
+  String? _look(SpaceFile f) {
     final p = cachedPath(f);
     if (File(p).existsSync()) return p;
     // Renamed since it came down: the one there under its old name.
@@ -1509,6 +1555,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       final dir = Directory('${_cache().path}/${f.id}');
       if (dir.existsSync()) dir.deleteSync(recursive: true);
     } catch (_) {}
+    _seen.remove(f.id);
     _deleteQuietly(_partPath(f));
     _deleteQuietly('${_cache().path}/${f.id}.stream');
     _deleteQuietly('${_cache().path}/${f.id}.chunks');
@@ -2042,6 +2089,11 @@ class RosterRules implements FilesRules {
   bool mayFolder(String by) => mayAdd(by);
 }
 
+/// What [FilesStore.changes] tells through.
+class _Changes extends ChangeNotifier {
+  void tell() => notifyListeners();
+}
+
 /// One space's files on this device.
 class FilesSpace {
   FilesSpace._(this.channel, this._store);
@@ -2191,6 +2243,7 @@ class FilesSpace {
     _strictAfter = null;
     _rosterRefused = -1;
     _reread();
+    _store._untold = true;
     _save();
   }
 
@@ -2222,6 +2275,7 @@ class FilesSpace {
       got = await api.ensure(owner: channel.owner, circle: circleRoom);
     }
     info = got;
+    _store._untold = true;
     // The relay names the owner only from the owner's own request; one that names someone else is not this space's.
     final held = info?.owner ?? '';
     if (held.isNotEmpty && channel.owner.isNotEmpty && held != channel.owner) throw FilesError(HttpStatus.forbidden, 'This space\'s files are held by someone else.');

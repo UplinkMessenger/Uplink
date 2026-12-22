@@ -72,7 +72,7 @@ class _TilePictureState extends State<TilePicture> {
 
   void _find({required bool ask}) {
     final f = widget.file, store = widget.store;
-    final path = store.cached(f);
+    final path = ask ? store.cached(f) : store.cachedSeen(f);
     if (path != null && !store.browser) {
       _picture = FileImage(File(path));
       return;
