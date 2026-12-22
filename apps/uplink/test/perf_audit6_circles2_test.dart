@@ -804,21 +804,151 @@ void _answers() {
       'the key came': ('hist hist votes votes reacts reacts reacts reacts dels dels roster about pin automod amoks', 'a36502c2dd1e5b35'),
     };
 
-    void same(String what, List<({String word, String? to, int turn, List<int> clear})> got) {
+    /// And who it goes to: [to] alone, or everyone in the room where the relay can't do that (null). What little there
+    /// is goes in the turn they ask, and of more a packet a turn after the first, unless it is all to go [atOnce].
+    void same(String what, List<({String word, String? to, int turn, List<int> clear})> got, {String? to = 'zz9', bool atOnce = false}) {
       expect(told(got), answers[what], reason: what);
+      expect([for (final g in got) g.to], everyElement(to), reason: what);
+      if (atOnce) return;
+      final first = [for (final g in got) if (g.turn == 0) g.clear.length];
+      expect(first.take(first.length - 1).fold(0, (a, b) => a + b), lessThan(16 * 1024), reason: what);
+      final later = [for (final g in got) if (g.turn > 0) g.turn];
+      expect(later.toSet(), hasLength(later.length), reason: what);
+    }
+
+    Future<void> revoked() async {
+      for (final by in [owner, ben]) {
+        expect(AgentsManager.instance.hearRevocation(await AgentRevocation.sign(signer: KeysSigner(by), agentId: 'ab' * 16, at: 5)), isTrue);
+      }
     }
 
     for (final one in [true, false]) {
       test('one who has nothing of it is handed all there is${one ? '' : ', at a relay that hands nothing to one alone'}', () async {
-        for (final by in [owner, ben]) {
-          expect(AgentsManager.instance.hearRevocation(await AgentRevocation.sign(signer: KeysSigner(by), agentId: 'ab' * 16, at: 5)), isTrue);
-        }
+        await revoked();
         final f = await scene(ordinary, await kept(ordinary), one: one);
         f.asker.send(ordinary.chatRoom, NetCrypto.seal(ordinary.key, utf8.encode(jsonEncode(lacksAll()))));
         await quiet(f.hub);
-        same('nothing held', said(f.hub, ordinary));
+        same('nothing held', said(f.hub, ordinary), to: one ? 'zz9' : null);
       });
     }
+
+    test('two who come in together are each handed all of it, a packet at a time between them', () async {
+      await revoked();
+      final f = await scene(ordinary, await kept(ordinary));
+      final other = _Route(f.hub, 'zz8');
+      await other.join(ordinary.chatRoom, ordinary.chatToken);
+      await _turns();
+      f.hub.said.clear();
+      f.asker.got.clear();
+      other.got.clear();
+      for (final by in [f.asker, other]) {
+        by.send(ordinary.chatRoom, NetCrypto.seal(ordinary.key, utf8.encode(jsonEncode(lacksAll()))));
+      }
+      await quiet(f.hub);
+      final got = [for (final g in said(f.hub, ordinary)) if (g.to != null) g];
+      same('nothing held', [for (final g in got) if (g.to == 'zz9') g]);
+      same('nothing held', [for (final g in got) if (g.to == 'zz8') (word: g.word, to: 'zz9', turn: g.turn, clear: utf8.encode(utf8.decode(g.clear).replaceFirst('"to":"zz8"', '"to":"zz9"')))]);
+      final later = [for (final g in got) if (g.turn > 0) g.turn];
+      expect(later.toSet(), hasLength(later.length));
+      for (final by in [f.asker, other]) {
+        final heard = [for (final b in by.got) (jsonDecode(utf8.decode(NetCrypto.open(ordinary.key, b)!)) as Map)['to']];
+        expect(heard.whereType<String>(), everyElement(by.me), reason: 'neither is handed what the other is told');
+      }
+    });
+
+    test('an answer begun is said to its end as the room is closed', () async {
+      await revoked();
+      final f = await scene(ordinary, await kept(ordinary));
+      f.asker.send(ordinary.chatRoom, NetCrypto.seal(ordinary.key, utf8.encode(jsonEncode(lacksAll()))));
+      await _turns(1);
+      expect(said(f.hub, ordinary), hasLength(1));
+      await f.room.close();
+      same('nothing held', said(f.hub, ordinary), atOnce: true);
+      final all = f.hub.said.length;
+      await quiet(f.hub);
+      expect(f.hub.said, hasLength(all));
+    });
+
+    for (final (what, space) in [('this device falls out of the room', ordinary), ('they are banned', ordinary), ('they are put out of the circle', ordinary), ('the space is closed to websites, to a page', open)]) {
+      test('no more of an answer is said once $what', () async {
+        var out = false;
+        final f = await scene(space, await kept(space), set: (r) => r.shut = (id) => out && id == 'zz9');
+        final banned = await f.room.roster.next(banned: {...f.room.roster.banned, 'zz9'}).signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b));
+        final by = _Route(f.hub, 'zz3');
+        await by.join(space.chatRoom, space.chatToken);
+        await _turns();
+        f.hub.said.clear();
+        List<String> heard() => [for (final g in said(f.hub, space)) if (g.to == 'zz9') g.word];
+        f.asker.send(space.chatRoom, NetCrypto.seal(space.key, utf8.encode(jsonEncode(space == open ? {'t': 'sync?', 'since': 0, 'e': 0, 'v': 0} : lacksAll()))));
+        await _turns(1);
+        final begun = heard();
+        expect(begun, space == open ? ['roster', 'hist'] : ['hist'], reason: 'and there is more to say');
+        switch (what) {
+          case 'this device falls out of the room':
+            f.mine.drop(space.chatRoom);
+          case 'they are banned':
+            by.send(space.chatRoom, NetCrypto.seal(space.key, utf8.encode(jsonEncode({'t': 'roster', 'r': banned.toJson()}))));
+          case 'they are put out of the circle':
+            out = true;
+          default:
+            f.room.updateChannel(VoiceChannel(seed: space.seed, name: space.name, kind: space.kind, owner: space.owner, circle: space.circle, web: 0));
+        }
+        await quiet(f.hub);
+        if (what == 'they are banned') expect(f.room.roster.banned, contains('zz9'));
+        // What was on its way as the ban was is all there is.
+        expect(heard().length - begun.length, lessThanOrEqualTo(what == 'they are banned' ? 1 : 0));
+        // Back in the room, it is for them to ask again.
+        final before = heard().length;
+        if (what == 'this device falls out of the room') f.mine.back(space.chatRoom, ['zz9']);
+        await quiet(f.hub);
+        expect(heard(), hasLength(before));
+      });
+    }
+
+    test('what is taken away while an answer is said is not handed on after', () async {
+      final f = await scene(ordinary, await kept(ordinary));
+      f.asker.send(ordinary.chatRoom, NetCrypto.seal(ordinary.key, utf8.encode(jsonEncode(lacksAll()))));
+      await _turns(1);
+      List<String> handed() => [
+            for (final g in said(f.hub, ordinary))
+              if (g.word == 'hist') for (final x in (jsonDecode(utf8.decode(g.clear)) as Map)['m'] as List) '${(x as Map)['id']}',
+          ];
+      final first = handed(), all = [for (var i = 0; i < 60; i++) if (i % 10 != 4 && i % 10 != 6) idOf(i)];
+      expect(first.length, lessThan(all.length));
+      // This person's own, in what is still to come.
+      expect(first, isNot(contains(idOf(52))));
+      f.room.delete(f.room.messages.firstWhere((m) => m.id == idOf(52)));
+      await quiet(f.hub);
+      expect(handed(), [for (final id in all) if (id != idOf(52)) id]);
+      expect([for (final g in said(f.hub, ordinary)) if (g.word == 'del') (jsonDecode(utf8.decode(g.clear)) as Map)['id']], [idOf(52)], reason: 'and they hear it said, as everyone does');
+    });
+
+    test('a vote or a reaction changed while an answer is said is still handed on whole, with the seal on it', () async {
+      await revoked();
+      final f = await scene(ordinary, await kept(ordinary));
+      // Two whose words are in what is said last of each.
+      final voter = _Route(f.hub, 'v249'.padRight(32, 'a')), reactor = _Route(f.hub, 'r9'.padRight(32, 'b'));
+      for (final by in [voter, reactor]) {
+        await by.join(ordinary.chatRoom, ordinary.chatToken);
+      }
+      await _turns();
+      f.hub.said.clear();
+      f.asker.send(ordinary.chatRoom, NetCrypto.seal(ordinary.key, utf8.encode(jsonEncode(lacksAll()))));
+      List<({String word, String? to, int turn, List<int> clear})> answer() => [for (final g in said(f.hub, ordinary)) if (g.to == 'zz9') g];
+      Future<void> since(String word, _Route by, Map<String, Object> what) async {
+        while (!answer().any((g) => g.word == word)) {
+          await _turns(1);
+        }
+        by.send(ordinary.chatRoom, NetCrypto.seal(ordinary.key, utf8.encode(jsonEncode(what))));
+      }
+
+      await since('votes', voter, {'t': 'vote', 'p': idOf(8), 'c': [0], 'at': start + 9000000});
+      await since('reacts', reactor, {'t': 'react', 'id': idOf(58), 'e': '👍', 'on': false, 'at': start + 9000000});
+      expect(answer().map((g) => g.word), isNot(contains('dels')), reason: 'and there is more to say');
+      await quiet(f.hub);
+      expect(f.room.reactions.atOf(idOf(58), reactor.me, '👍'), start + 9000000);
+      same('nothing held', answer());
+    });
 
     test('one who lacks little is handed it at once, and what they have not taken away since', () async {
       final f = await scene(ordinary, await kept(ordinary, busy: false));
@@ -827,6 +957,7 @@ void _answers() {
       final got = said(f.hub, ordinary);
       same('little lacked', got);
       expect([for (final g in got) g.turn], everyElement(0), reason: 'in the turn they asked');
+      expect([for (final g in got) g.to], everyElement('zz9'));
     });
 
     test('where only some may post, whoever may answers, and a reader before them keeps nobody from it', () async {
@@ -872,20 +1003,20 @@ void _answers() {
       final f = await scene(ordinary, await kept(ordinary, busy: false), asker: me.id);
       f.asker.send(ordinary.chatRoom, NetCrypto.seal(ordinary.key, utf8.encode(jsonEncode(lacksAll()))));
       await quiet(f.hub);
-      same('the second device', said(f.hub, ordinary));
+      same('the second device', said(f.hub, ordinary), to: me.id);
     });
 
     test('where the circle\'s new key isn\'t here yet, the answer waits for it', () async {
       final keys = _Locked();
       final f = await scene(circled, await kept(circled), set: (r) => r.circleKeys = keys);
       f.asker.send(circled.chatRoom, NetCrypto.seal(circled.key, utf8.encode(jsonEncode(lacksAll()))));
-      await quiet(f.hub);
+      await _turns();
       expect(said(f.hub, circled), isEmpty);
       expect(f.room.waitingForKey, isTrue);
       keys.come(circled.circle!);
       await quiet(f.hub);
-      // Who this is, asked and said as the room was joined, waited too.
-      same('the key came', [for (final g in said(f.hub, circled)) if (_answerWords.contains(g.word)) g]);
+      // Who this is, asked and said as the room was joined, waited too. What waited is said to everyone, as ever.
+      same('the key came', [for (final g in said(f.hub, circled)) if (_answerWords.contains(g.word)) g], to: null, atOnce: true);
     });
 
     for (final one in [true, false]) {
@@ -942,6 +1073,10 @@ void _answers() {
         _perf('circles23', 'packets of the answer handed to the four others, who open each and drop it$where', idle.fold(0, (a, b) => a + b), 'packets');
         _perf('circles23', 'packets of the answer made, sealed and said in the turn the question is heard$where', atOnce.length, 'packets');
         _perf('circles23', 'kilobytes of the answer sealed in the turn the question is heard$where', atOnce.fold(0, (a, s) => a + s.bytes.length) ~/ 1024, 'KB');
+        expect(lots.length, greaterThan(4));
+        expect(lots.map((s) => s.to), everyElement(one ? eve.me : null));
+        expect(idle.fold(0, (a, b) => a + b), one ? 0 : 4 * lots.length);
+        expect(atOnce, hasLength(1), reason: 'the first lot, and the rest a turn each');
 
         // And they have what they came for: the newest that a device here keeps, with every reaction.
         expect([for (final m in eve.messages) m.id], [for (final m in messages.skip(messages.length - HangoutRoom.keep)) m.id]);
