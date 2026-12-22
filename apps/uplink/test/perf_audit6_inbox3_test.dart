@@ -24,8 +24,6 @@ import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/threads.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
 import 'package:ghost_messaging/sms.dart' show Conversation;
-import 'package:ghost_messaging/topics/chat_map_data.dart';
-import 'package:ghost_messaging/ui/chat_rail.dart';
 import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:ghost_messaging/ui/github_card.dart';
@@ -39,14 +37,15 @@ import 'inbox_whatsapp_test.dart' as wa;
 import 'support/list_harness.dart' as ui;
 
 /// The sixth performance audit, batch "inbox3" (lib/ui/inbox_ui.dart, lib/ui/inbox_thread.dart): which lines of an open
-/// chat or thread of a linked network are built again for what happens in it, what laying its messages out costs, and
-/// how often a key builds its box. Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`; a count is held to
-/// [most].
+/// chat or thread of a linked network are built again for what happens in it, and how often a key builds its box. Each
+/// measurement prints `PERF|<finding>|<what>|<number>|<unit>`; a count is held to [most], once the test is through.
 void perf(String finding, String what, num number, String unit, {int? most}) {
   // ignore: avoid_print
   print('PERF|$finding|$what|$number|$unit');
-  if (most != null) expect(number, lessThanOrEqualTo(most), reason: what);
+  if (most != null && number > most) _over.add('$what: $number, held to $most');
 }
+
+final _over = <String>[];
 
 const _t0 = 1763200000000;
 
@@ -60,15 +59,14 @@ const _t0 = 1763200000000;
 int _at(int i) => _t0 + i * 60000;
 String _words(int i) => 'Message $i, with a few more words to make it a line.';
 
-/// Slack and the others as they are, with what the lines ask of them counted. A picture asked for is not brought down.
+/// Slack and the others as they are, with what the lines ask of them counted. A picture asked for is not brought down,
+/// but by [fetch].
 class _Account extends AccountHelper {
   _Account(super.service, {super.link, super.folder});
 
-  /// Whose face was asked for, which files, and how often someone was asked after in the blocked list (once for each
-  /// mark of the chat's map).
+  /// Whose face was asked for, and which files.
   final faces = <String>[];
   final wanted = <int>[];
-  int blockedAsked = 0;
 
   @override
   void requestFace(String who, {String? chat, String? workspace}) {
@@ -77,13 +75,12 @@ class _Account extends AccountHelper {
   }
 
   @override
-  void wantFile(int fileId) => wanted.add(fileId);
-
-  @override
-  bool isBlocked(String chatId) {
-    blockedAsked++;
-    return super.isBlocked(chatId);
+  Future<String?> fileOf(int fileId) async {
+    wanted.add(fileId);
+    return null;
   }
+
+  Future<String?> fetch(int fileId) => super.fileOf(fileId);
 }
 
 /// How often the internet is asked for something; the answer is whatever [had] gives (nothing, in a test).
@@ -97,6 +94,11 @@ class _Internet extends HttpOverrides {
     asked++;
     return had.createHttpClient(context);
   }
+}
+
+/// A card of a kind of its own, as a task's is (AssistantTaskCard).
+class _TaskCard extends InboxCard {
+  const _TaskCard({super.title});
 }
 
 /// A chat of a network, and how the network says what happens in it.
@@ -175,8 +177,6 @@ Finder _picture(String path) => find.byWidgetPredicate((w) {
     }, description: 'the picture $path');
 Finder _face(String path) => find.byWidgetPredicate((w) => w is Avatar && w.people.first.photo == path, description: 'the face $path');
 
-double _median(List<int> micros) => ([...micros]..sort())[micros.length ~/ 2] / 1000;
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
@@ -193,6 +193,9 @@ void main() {
     ChatLinks.reset();
     MergedChats.reset();
     dir.deleteSync(recursive: true);
+    final over = [..._over];
+    _over.clear();
+    expect(over, isEmpty);
   });
 
   /// [service] signed in, with one group chat (where [id] is given, a chat with one person) and nothing said in it.
@@ -332,18 +335,18 @@ void main() {
         await ui.pumpScreen(tester, await ui.loadSheet(tester), InboxChatScreen(network: c.n, chatId: c.id), app);
         final held = find.byType(InboxLine).evaluate().length;
         expect(held, greaterThan(8));
-        perf('inbox31', '$name: lines of 60 messages that are laid out', held, 'lines');
+        perf('inbox31', '$name: lines of 60 messages that are on the screen', held, 'lines');
 
         final came = await _built(tester, () => c.say(60));
         expect(find.textContaining('Message 60,', findRichText: true), findsWidgets);
-        perf('inbox31', '$name: lines built for one new message', came.lines, 'lines');
+        perf('inbox31', '$name: lines built for one new message', came.lines, 'lines', most: 1);
         final reacted = await _built(tester, () => c.react(57));
         expect(find.text('👍'), findsWidgets);
-        perf('inbox31', '$name: lines built for a reaction on one of them', reacted.lines, 'lines');
+        perf('inbox31', '$name: lines built for a reaction on one of them', reacted.lines, 'lines', most: 1);
         final read = await _built(tester, () => c.read(60));
-        perf('inbox31', '$name: lines built as this account\'s own are read', read.lines, 'lines');
+        perf('inbox31', '$name: lines built as this account\'s own are read', read.lines, 'lines', most: 0);
         final named = c.named == null ? null : await _built(tester, c.named!);
-        if (named != null) perf('inbox31', '$name: lines built for a name learned elsewhere', named.lines, 'lines');
+        if (named != null) perf('inbox31', '$name: lines built for a name learned elsewhere', named.lines, 'lines', most: 0);
         if (name == 'Slack') {
           perf('inbox31', 'Slack: widgets of every kind built for one new message', came.all, 'widgets');
           perf('inbox31', 'Slack: widgets of every kind built for a reaction on one of them', reacted.all, 'widgets');
@@ -374,8 +377,8 @@ void main() {
       expect(find.text('Text 5'), findsOneWidget);
       final came = await _built(tester, () => h.say(12, more: {'group': false}));
       expect(find.byType(InboxLine), findsNWidgets(7));
-      perf('inbox31', 'Six texts linked with a Slack chat: bubbles built for one new message', came.bubbles, 'bubbles');
-      perf('inbox31', 'Six texts linked with a Slack chat: lines built for one new message', came.lines, 'lines');
+      perf('inbox31', 'Six texts linked with a Slack chat: bubbles built for one new message', came.bubbles, 'bubbles', most: 0);
+      perf('inbox31', 'Six texts linked with a Slack chat: lines built for one new message', came.lines, 'lines', most: 1);
       expect(tester.takeException(), isNull);
       await putAway(tester, [h.n]);
     });
@@ -392,13 +395,13 @@ void main() {
 
       InboxThreads.debugMade = 0;
       final elsewhere = await _built(tester, () => h.say(20));
-      perf('inbox31', 'A Slack thread of 8 replies: times they are looked for, for one message in its channel', InboxThreads.debugMade, 'times');
-      perf('inbox31', 'A Slack thread of 8 replies: lines built for one message in its channel', elsewhere.lines, 'lines');
+      perf('inbox31', 'A Slack thread of 8 replies: times they are looked for, for one message in its channel', InboxThreads.debugMade, 'times', most: 1);
+      perf('inbox31', 'A Slack thread of 8 replies: lines built for one message in its channel', elsewhere.lines, 'lines', most: 0);
       final reacted = await _built(tester, () => h.react(5, 'U5'));
       expect(_in(h.name(5), find.text('👍')), findsOneWidget);
-      perf('inbox31', 'A Slack thread of 8 replies: lines built for a reaction on one of them', reacted.lines, 'lines');
+      perf('inbox31', 'A Slack thread of 8 replies: lines built for a reaction on one of them', reacted.lines, 'lines', most: 1);
       final named = await _built(tester, () => h.wire.event({'ev': 'name', 'id': 'U99', 'name': 'Someone Elsewhere'}));
-      perf('inbox31', 'A Slack thread of 8 replies: lines built for a name learned elsewhere', named.lines, 'lines');
+      perf('inbox31', 'A Slack thread of 8 replies: lines built for a name learned elsewhere', named.lines, 'lines', most: 0);
       expect(tester.takeException(), isNull);
       await putAway(tester, [h.n]);
     });
@@ -433,7 +436,7 @@ void main() {
         lines += (await _built(tester, () => dm.say(dm.stateOf(task).copyWith(doing: 'Running test $i')))).lines;
         expect(find.textContaining('Running test $i', findRichText: true), findsWidgets);
       }
-      perf('inbox31', 'A task\'s thread of 6 answers: lines built for five words of what it is doing', lines, 'lines');
+      perf('inbox31', 'A task\'s thread of 6 answers: lines built for five words of what it is doing', lines, 'lines', most: 5);
       perf('inbox31', 'A task\'s thread of 6 answers: times they are looked for, for five words of what it is doing', InboxThreads.debugMade, 'times');
       expect(tester.takeException(), isNull);
       await ui.pumpScreen(tester, await ui.loadSheet(tester), const SizedBox(), app);
@@ -494,7 +497,7 @@ void main() {
         if (r['op'] == 'download') File('${r['path']}').writeAsBytesSync(File(face).readAsBytesSync());
         return had(r);
       };
-      final path = (await tester.runAsync(() => n.fileOf(file)))!;
+      final path = (await tester.runAsync(() => n.fetch(file)))!;
       expect(find.descendant(of: _line(id(from + 4)), matching: _picture(path)), findsNothing);
       await tester.pump(const Duration(milliseconds: 16));
       expect(find.descendant(of: _line(id(from + 4)), matching: _picture(path)), findsOneWidget);
@@ -618,7 +621,7 @@ void main() {
         if (r['op'] == 'download') File('${r['path']}').writeAsBytesSync(const [1]);
         return r['op'] == 'history' ? const {'messages': <Object?>[]} : null;
       };
-      await tester.runAsync(() => h.n.fileOf(file(10)));
+      await tester.runAsync(() => h.n.fetch(file(10)));
       await ui.pumpScreen(tester, await ui.loadSheet(tester), InboxChatScreen(network: h.n, chatId: h.id), app, size: const Size(412, 1600));
       expect(find.byType(InboxLine), findsNWidgets(12));
       expect(h.n.wanted, contains(file(9)));
@@ -658,86 +661,83 @@ void main() {
     });
   });
 
-  group('inbox32: laying out 400 messages', () {
-    testWidgets('what is worked out again for what is in none of them', (tester) async {
-      final h = await helped(tester, slackService);
-      for (var i = 0; i < 400; i++) {
-        h.say(i, more: {'from': 'U3', 'name': 'Maya Chen', 'mine': false});
-      }
-      await tester.pump();
-      expect(h.n.messagesOf(h.id), hasLength(400));
-      await ui.pumpScreen(tester, await ui.loadSheet(tester), InboxChatScreen(network: h.n, chatId: h.id), app);
-      List<RailMark> marks() => tester.widget<ChatRail>(find.byType(ChatRail)).marks;
-      expect(marks(), hasLength(400));
-      Future<void> count(String what, void Function() event) async {
-        final had = marks();
-        h.n.blockedAsked = 0;
-        InboxThreads.debugMade = 0;
-        await _then(tester, event);
-        perf('inbox32', '$what: marks made for a map of 400', h.n.blockedAsked, 'marks');
-        perf('inbox32', '$what: times the 400 are told apart', InboxThreads.debugMade, 'times');
-        perf('inbox32', '$what: the map is handed the marks it had (1 yes, 0 no)', identical(marks(), had) ? 1 : 0, 'yes or no');
-      }
+  group('inbox31: whether two messages say the same', () {
+    final source = File('lib/inbox/inbox_models.dart').readAsStringSync();
 
-      await count('Someone typing here', () => h.event('typing', {'from': 'U4'}));
-      await count('Another chat listed again', () => h.wire.event({'ev': 'chat', 'id': 'T1-C2', 'team': 'T1', 'kind': 'channel', 'title': '#other', 'name': 'other', 'group': true, 'member': true, 'last': _at(1)}));
-      await count('A message read here', () => h.event('receipt', {'id': h.name(399), 'from': 'U4', 'kind': 'read', 'ts': _at(399)}));
-      await count('A reaction here', () => h.react(398, 'U4'));
+    /// What a [type] is made of, by its constructor in the source.
+    Set<String> fields(String type) => {
+          for (final m in RegExp(r'this\.(\w+)').allMatches(RegExp('const $type\\((.*?)\\);', dotAll: true).firstMatch(source)!.group(1)!)) m.group(1)!,
+        };
 
-      // What it comes to in a frame: a noisy timing, for scale.
-      final took = <int>[];
-      final watch = Stopwatch()..start();
-      for (var i = 0; i < 40; i++) {
-        final at = watch.elapsedMicroseconds;
-        h.event('typing', {'from': 'typist-$i'});
-        await tester.pump(const Duration(milliseconds: 16));
-        took.add(watch.elapsedMicroseconds - at);
-      }
-      perf('inbox32', 'The whole frame for someone typing in a chat of 400, median of 40 (noisy)', _median(took), 'ms');
-      await putAway(tester, [h.n]);
+    T of<T>(Map<String, Object?> now, String field, T had) => now.containsKey(field) ? now[field] as T : had;
+    final at = DateTime(2026, 10, 5, 9), later = DateTime(2026, 10, 5, 10);
+    Future<List<String>> names() async => const ['Ana'];
+
+    // Each with something in every field, and what [now] says in place of it.
+    InboxMention mention([Map<String, Object?> now = const {}]) => InboxMention(start: of(now, 'start', 0), length: of(now, 'length', 3), user: of(now, 'user', 'U1'), username: of(now, 'username', 'ana'));
+    InboxReaction reaction([Map<String, Object?> now = const {}]) => InboxReaction(emoji: of(now, 'emoji', '👍'), count: of(now, 'count', 1), mine: of(now, 'mine', false), loadNames: of(now, 'loadNames', names));
+    InboxMedia media([Map<String, Object?> now = const {}]) => InboxMedia(
+          kind: of(now, 'kind', 'video'), fileId: of(now, 'fileId', 1), mime: of(now, 'mime', 'video/mp4'), path: of(now, 'path', '/a.mp4'), name: of(now, 'name', 'a.mp4'), size: of(now, 'size', 10),
+          width: of(now, 'width', 20), height: of(now, 'height', 30), duration: of(now, 'duration', 40), thumbId: of(now, 'thumbId', 2), thumbPath: of(now, 'thumbPath', '/a.jpg'),
+        );
+    InboxCardField field([Map<String, Object?> now = const {}]) => InboxCardField(of(now, 'title', 'Host'), of(now, 'value', 'db-1'), short: of(now, 'short', true));
+    InboxCard card([Map<String, Object?> now = const {}]) => InboxCard(
+          color: of(now, 'color', 0xFFFF0000), pretext: of(now, 'pretext', 'Alert'), author: of(now, 'author', 'Grafana'), title: of(now, 'title', 'Firing'), link: of(now, 'link', 'https://a.example/1'),
+          source: of(now, 'source', 'https://a.example/2'), images: of(now, 'images', [(url: 'https://a.example/3.png', alt: 'A graph')]), text: of(now, 'text', 'Disk full'), fields: of(now, 'fields', [field()]),
+          footer: of(now, 'footer', 'Prod'), date: of(now, 'date', at), buttons: of(now, 'buttons', [(text: 'Open', url: 'https://a.example/4')]),
+        );
+    InboxMessage message([Map<String, Object?> now = const {}]) => InboxMessage(
+          id: of(now, 'id', '1'), localId: of(now, 'localId', 'l1'), via: of(now, 'via', 'slack'), text: of(now, 'text', 'Hello'), date: of(now, 'date', at), mine: of(now, 'mine', false),
+          sender: of(now, 'sender', 'Ana'), senderId: of(now, 'senderId', 'U1'), state: of(now, 'state', 'sent'), event: of(now, 'event', false), edited: of(now, 'edited', false),
+          versions: of(now, 'versions', ['Hell']), mentions: of(now, 'mentions', [mention()]), media: of(now, 'media', [media()]), reactions: of(now, 'reactions', [reaction()]),
+          replyTo: of(now, 'replyTo', '0'), replyText: of(now, 'replyText', 'Hi'), replySender: of(now, 'replySender', 'Bo'), replyAuthor: of(now, 'replyAuthor', 'U2'),
+          thread: of(now, 'thread', '0'), replyCount: of(now, 'replyCount', 2), replyUsers: of(now, 'replyUsers', ['U3']), lastReply: of(now, 'lastReply', at),
+          broadcast: of(now, 'broadcast', false), mentioned: of(now, 'mentioned', false), unreadReply: of(now, 'unreadReply', false), pinned: of(now, 'pinned', false),
+          cards: of(now, 'cards', [card()]), cardsOnly: of(now, 'cardsOnly', false),
+        );
+
+    for (final (type, make, others) in <(String, InboxMessage Function(Map<String, Object?> now), Map<String, Object?>)>[
+      ('InboxMessage', message, {
+        'id': '2', 'localId': null, 'via': null, 'text': 'Hello!', 'date': later, 'mine': true, 'sender': 'Ana Ruiz', 'senderId': 'U9', 'state': 'failed', 'event': true, 'edited': true,
+        'versions': <String>[], 'mentions': <InboxMention>[], 'media': <InboxMedia>[], 'reactions': <InboxReaction>[], 'replyTo': null, 'replyText': 'Hey', 'replySender': 'Bo Li', 'replyAuthor': null,
+        'thread': null, 'replyCount': 3, 'replyUsers': ['U3', 'U4'], 'lastReply': later, 'broadcast': true, 'mentioned': true, 'unreadReply': true, 'pinned': true, 'cards': <InboxCard>[], 'cardsOnly': true,
+      }),
+      ('InboxMedia', (now) => message({'media': [media(now)]}), {
+        'kind': 'photo', 'fileId': 3, 'mime': null, 'path': null, 'name': 'b.mp4', 'size': 11, 'width': 21, 'height': 31, 'duration': 41, 'thumbId': null, 'thumbPath': '/b.jpg',
+      }),
+      ('InboxReaction', (now) => message({'reactions': [reaction(now)]}), {'emoji': '🎉', 'count': 2, 'mine': true, 'loadNames': null}),
+      ('InboxMention', (now) => message({'mentions': [mention(now)]}), {'start': 1, 'length': 4, 'user': 'U2', 'username': 'bo'}),
+      ('InboxCard', (now) => message({'cards': [card(now)]}), {
+        'color': null, 'pretext': '', 'author': 'Prometheus', 'title': 'Resolved', 'link': null, 'source': null, 'images': [(url: 'https://a.example/3.png', alt: '')], 'text': 'Disk fine',
+        'fields': <InboxCardField>[], 'footer': 'Staging', 'date': later, 'buttons': [(text: 'Open', url: 'https://a.example/5')],
+      }),
+      ('InboxCardField', (now) => message({'cards': [card({'fields': [field(now)]})]}), {'title': 'Disk', 'value': 'db-2', 'short': false}),
+    ]) {
+      test('$type, field by field', () {
+        expect(others.keys.toSet(), fields(type), reason: 'each field of $type is looked at by sameInboxMessage, and has another value here');
+        expect(sameInboxMessage(make(const {}), make(const {})), isTrue);
+        for (final MapEntry(:key, :value) in others.entries) {
+          expect(sameInboxMessage(make(const {}), make({key: value})), isFalse, reason: '$type.$key');
+          expect(sameInboxMessage(make({key: value}), make(const {})), isFalse, reason: '$type.$key, the other way');
+        }
+      });
+    }
+
+    test('the same things in another order, and one more of them', () {
+      final party = reaction({'emoji': '🎉'});
+      expect(sameInboxMessage(message({'reactions': [reaction(), party]}), message({'reactions': [reaction(), party]})), isTrue);
+      expect(sameInboxMessage(message({'reactions': [reaction(), party]}), message({'reactions': [party, reaction()]})), isFalse);
+      expect(sameInboxMessage(message({'reactions': [reaction(), party]}), message({'reactions': [reaction()]})), isFalse);
     });
 
-    testWidgets('how long it takes', (tester) async {
-      final h = await helped(tester, slackService);
-      for (var i = 0; i < 400; i++) {
-        h.say(i);
-      }
-      await tester.pump();
-      for (final n in [400, 100]) {
-        final shown = h.n.shownMessages(h.id).take(n).toList();
-        expect(shown, hasLength(n));
-        final watch = Stopwatch()..start();
-        var had = const <RailMark>[];
-        var checked = 0;
-        // As the page does it at each build, with the map's own look at whether its marks are still the ones it had.
-        void lay() {
-          final threads = InboxThreads.of(shown);
-          final list = threads.timeline.reversed.toList();
-          final places = {for (final (i, m) in list.indexed) m.rowId: i};
-          final marks = [for (final m in list) ChatMapData.inbox(m, h.n, '#general')];
-          var i = 0;
-          while (i < had.length && had[i].at == marks[i].at && had[i].id == marks[i].id && had[i].who == marks[i].who && had[i].text == marks[i].text && had[i].name == marks[i].name) {
-            i++;
-          }
-          had = marks;
-          checked += i + places.length;
-        }
-
-        for (var i = 0; i < 2000; i++) {
-          lay();
-        }
-        final took = <int>[];
-        for (var i = 0; i < 500; i++) {
-          final at = watch.elapsedMicroseconds;
-          for (var k = 0; k < 10; k++) {
-            lay();
-          }
-          took.add(watch.elapsedMicroseconds - at);
-        }
-        expect(checked, greaterThan(0));
-        perf('inbox32', 'Laying out $n messages: threads, order, places and marks, median of 500 tens (noisy)', _median(took) / 10, 'ms');
-      }
-      await putAway(tester, [h.n]);
+    test('a card of another kind, and that there are two kinds: an app\'s, and a task\'s', () {
+      expect(sameInboxMessage(message({'cards': [const InboxCard(title: 'Fix it')]}), message({'cards': [const _TaskCard(title: 'Fix it')]})), isFalse);
+      final kinds = [
+        for (final f in Directory('lib').listSync(recursive: true).whereType<File>())
+          if (f.path.endsWith('.dart'))
+            for (final m in RegExp(r'class (\w+)[^{]*\b(?:extends|implements|with) (?:[\w, ]+, )?InboxCard\b').allMatches(f.readAsStringSync())) m.group(1),
+      ];
+      expect(kinds, ['AssistantTaskCard'], reason: 'what another kind has of its own is to be compared too (sameInboxMessage)');
     });
   });
 

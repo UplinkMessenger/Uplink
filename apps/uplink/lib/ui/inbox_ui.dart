@@ -819,8 +819,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         // refresh the controls, thread and dividers separately.
                         child: _hover(m, DrawnFor(
                           of: [
-                            _n, widget.chatId, m, asLine, group, chat?.title, t, _n.account, _n.canReact, _n.hasProfiles,
-                            if (asLine) ...[newRun, myId, if (newRun && (m.mine ? myId : m.senderId).isNotEmpty) _n.faceOf(m.mine ? myId : m.senderId)]
+                            _n, widget.chatId, InboxSaid(m), asLine, group, chat?.title, t, _n.account, _n.canReact, _n.hasProfiles,
+                            if (asLine) ...[newRun, myId, if (newRun) ...inboxRunOf(_n, widget.chatId, m, myId)]
                             else ...[firstOfRun, lastOfRun, mineBg, mineInk, if (lastOfRun) messageWhen(m.date)],
                           ],
                           builder: (context) => asLine
@@ -1168,6 +1168,44 @@ void _openMention(BuildContext context, InboxNetwork n, String chat, Mention x, 
   showProfile(context, subjectOfMention(x.id, words: words, network: n));
 }
 
+/// What [m] says, for the list a line of it is held by ([DrawnFor]): most networks make a chat's messages anew at each
+/// event, and a line is drawn again only where its own says something else ([sameInboxMessage]).
+class InboxSaid {
+  InboxSaid(this.m) : _times = [for (final c in m.cards) if (c.date case final at?) messageWhen(at)];
+  final InboxMessage m;
+
+  /// The time on its cards, in the words of the day it was drawn on.
+  final List<String> _times;
+
+  /// Whether something for it is asked for as its line is built, so that one is built at each event as ever: a picture
+  /// still to come, and so asked for again where it failed ([InboxMediaView], [InboxSticker]), or what GitHub says of a
+  /// link, asked for again once that is old (lib/ui/github_card.dart).
+  bool get _asks =>
+      m.text.contains(_github) ||
+      m.media.any((x) => switch (x.kind) {
+        'photo' || 'sticker' => x.path == null,
+        'video' => x.thumbPath == null && x.thumbId != null,
+        _ => false,
+      });
+  static final _github = RegExp('github', caseSensitive: false);
+
+  @override
+  bool operator ==(Object other) =>
+      other is InboxSaid && listEquals(_times, other._times) && (identical(m, other.m) || !_asks && sameInboxMessage(m, other.m));
+
+  @override
+  int get hashCode => m.id.hashCode;
+}
+
+/// What the first line of a run draws besides its message, for the same list: the time over it, in the words of today,
+/// and the face of who wrote it. A face not here yet is asked for, as [InboxFace] does when it is built.
+List<Object?> inboxRunOf(InboxNetwork n, String chat, InboxMessage m, String myId) {
+  final who = m.mine ? myId : m.senderId;
+  final face = who.isEmpty ? null : n.faceOf(who);
+  if (face == null && n is AccountHelper) n.requestFace(who, chat: chat);
+  return [messageWhen(m.date), face];
+}
+
 /// One message of a group on another network, as a channel's line: the same line a circle's chat is drawn with
 /// (lib/ui/flat_line.dart), with what a network's message has in it.
 
@@ -1232,7 +1270,7 @@ class InboxLine extends StatelessWidget {
       onPerson: who == null ? null : () => showProfile(context, who),
       reactions: [for (final r in m.reactions) (emoji: r.emoji, count: r.count, mine: r.mine)],
       reactionsKey: ValueKey('reactions-${m.id}'),
-      loadReactionWho: _reactionLoaders(m),
+      loadReactionWho: _reactionLoaders(network, chatId, m),
       onReact: react ? onReact : null,
       onAddReaction: react ? onMenu : null,
       body: (context, maxWidth) => messageOpacity(sending: going, child: _body(context, shown)),
@@ -1360,7 +1398,7 @@ class _InboxBubble extends StatelessWidget {
         // brings up by its top corner (lib/ui/message_hover_bar.dart).
         MessageHoverAnchor(
           mine: m.mine,
-          child: _withReactions(context, m, onReactionsTap, messageOpacity(sending: m.state == 'sending', child: bubble)),
+          child: _withReactions(context, network, chatId, m, onReactionsTap, messageOpacity(sending: m.state == 'sending', child: bubble)),
         ),
         // An app's cards (Slack's alerts: lib/ui/inbox_cards.dart), under the bubble.
         if (!cardsOnly) ...inboxCards(context, m),
@@ -2302,14 +2340,19 @@ class InboxSticker extends StatelessWidget {
   }
 }
 
-ReactionLoaders _reactionLoaders(InboxMessage m) => {
-  for (final r in m.reactions) if (r.loadNames != null) r.emoji: r.loadNames!,
+/// Who gave each of [m]'s reactions, asked for as the pointer rests on one: of the message as [n] holds it then, since
+/// its line stays as it was where one person's reaction took another's place.
+ReactionLoaders _reactionLoaders(InboxNetwork n, String chat, InboxMessage m) => {
+  for (final r in m.reactions) if (r.loadNames != null) r.emoji: () {
+    final held = n.messagesOf(chat).where((x) => x.id == m.id).firstOrNull;
+    return (held?.reactions.where((x) => x.emoji == r.emoji).firstOrNull?.loadNames ?? r.loadNames!)();
+  },
 };
 
 /// [bubble] with [m]'s reactions stuck on it, as a text's are (lib/ui/reaction_stickers.dart).
-Widget _withReactions(BuildContext context, InboxMessage m, VoidCallback? onTap, Widget bubble) => m.reactions.isEmpty
+Widget _withReactions(BuildContext context, InboxNetwork n, String chat, InboxMessage m, VoidCallback? onTap, Widget bubble) => m.reactions.isEmpty
     ? bubble
-    : ReactionStickers(bubble: bubble, loadWho: _reactionLoaders(m), seed: '${m.date.millisecondsSinceEpoch}:${m.id}', kinds: [for (final r in m.reactions) (emoji: r.emoji, count: r.count)], onTap: inboxMessageSent(m) ? onTap : null);
+    : ReactionStickers(bubble: bubble, loadWho: _reactionLoaders(n, chat, m), seed: '${m.date.millisecondsSinceEpoch}:${m.id}', kinds: [for (final r in m.reactions) (emoji: r.emoji, count: r.count)], onTap: inboxMessageSent(m) ? onTap : null);
 
 /// The reactions offered over a network message's menu; yours ringed, and a press on one takes it off.
 class InboxReactionRow extends MessageReactions {
