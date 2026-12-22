@@ -19,6 +19,7 @@ import '../../plugins/registry.dart';
 import '../../plugins/record_call.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
+import '../../voice/watch_together.dart';
 import '../common.dart';
 
 /// One thing a plugin offers in a call's menu, as the call's page draws it.
@@ -55,6 +56,11 @@ abstract final class CallPlugins {
       ],
     );
   }
+
+  /// What the plugins have for a call goes by this, and the call says none of it: a plugin added or taken away,
+  /// something watched together (the line over the call), and what a pack may play in it. Whether each is on is this
+  /// device's choice (AppState, which [banners] has the page follow), or in a circle's space the circle's (Circles).
+  static Listenable get changes => Listenable.merge([PluginRegistry.instance, WatchTogether.instance, ?CallMediaRuntime.current]);
 
   /// Whether plugin `id` is on in [c] as its circle says, in the shape the registry asks for.
   static bool? Function(String id) _circleOn(VoiceChannel c) => (id) => Circles.instance.pluginOnIn(c, id);

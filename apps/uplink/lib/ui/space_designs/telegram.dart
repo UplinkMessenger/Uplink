@@ -665,14 +665,14 @@ const double _rowLeft = 18;
 const double _faceGap = 18;
 const double _textStart = _rowLeft + _faceSize + _faceGap;
 
-/// What someone is doing now, in the list's words and colour: green talking, red muted, quiet ink listening.
-({String words, Color color, LucideIcon icon}) _status(Tokens t, SpaceCall call, SpacePerson p, Map<String, double> now) {
+/// What someone is doing now, in the list's words and colour: green [talking], red muted, quiet ink listening.
+({String words, Color color, LucideIcon icon}) _status(Tokens t, SpaceCall call, SpacePerson p, bool talking) {
   // The music played to the call: what plays, or that it is paused.
   if (p.music) return (words: p.doing!, color: p.doing == 'paused' ? t.color('app-ink-3') : _green(t), icon: LucideMore.music);
   // Which mute it is (GMFB-49): a moderator's for everyone, this device's own of them, or theirs of themselves.
   if (p.muted && (p.mutedForAll || p.mutedForMe)) return (words: SpaceWords.mutedWords(p), color: _red(t), icon: SpaceWords.mutedIcon(p));
   if (p.muted) return (words: p.me && call.micLocked && !call.micLockedByRole ? 'muted by a moderator' : 'muted', color: _red(t), icon: LucideMore.micOff);
-  if (call.isTalking(p, now)) return (words: 'talking', color: _green(t), icon: Lucide.mic);
+  if (talking) return (words: 'talking', color: _green(t), icon: Lucide.mic);
   return (words: 'listening', color: t.color('app-ink-3'), icon: Lucide.mic);
 }
 
@@ -694,11 +694,12 @@ class _PersonRow extends StatelessWidget {
       onPressed: call.onPerson == null ? null : () => call.onPerson!(context, p),
       onLongPress: call.onPerson == null ? null : () => call.onPerson!(context, p),
       semanticLabel: p.shown,
-      builder: (context, state) => ValueListenableBuilder<Map<String, double>>(
-        valueListenable: call.levels,
-        builder: (context, now, _) {
-          final s = _status(t, call, p, now);
-          final level = p.muted ? 0.0 : (now[p.id] ?? 0);
+      builder: (context, state) => VoiceLevelBuilder(
+        levels: call.levels,
+        id: p.id,
+        builder: (context, loud) {
+          final level = p.muted ? 0.0 : loud;
+          final s = _status(t, call, p, level > SpaceCall.talking);
           return Container(
             decoration: BoxDecoration(
               color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
@@ -839,19 +840,21 @@ class _VideoTile extends StatelessWidget {
       child: GlacierPressable(
       onPressed: call.onPerson == null ? null : () => call.onPerson!(context, p),
       semanticLabel: '${p.shown}, video',
-      builder: (context, state) => ValueListenableBuilder<Map<String, double>>(
-        valueListenable: call.levels,
-        builder: (context, now, _) {
-          final talking = call.isTalking(p, now);
-          final s = _status(t, call, p, now);
+      builder: (context, state) => VoiceLevelBuilder(
+        levels: call.levels,
+        id: p.id,
+        builder: (context, level) {
+          final talking = !p.muted && level > SpaceCall.talking;
+          final s = _status(t, call, p, talking);
           // Rings round the whole tile, where there is a picture in it and so no face to ring.
           return VoiceRipples(
-            level: p.video && p.stream != null ? now[p.id] ?? 0 : 0,
+            level: p.video && p.stream != null ? level : 0,
             muted: p.muted,
             color: _green(t),
             reach: 14,
             corner: t.radius('xl'),
-            builder: (context, _) => Container(
+            isolate: true,
+            child: Container(
             decoration: BoxDecoration(
               color: t.color('app-paper-2'),
               borderRadius: BorderRadius.circular(t.radius('xl')),
@@ -1049,9 +1052,10 @@ class _MicButton extends StatelessWidget {
             child: Stack(alignment: Alignment.center, children: [
               // The app's ripples, the face under them hidden by the button.
               ExcludeSemantics(
-                child: ValueListenableBuilder<Map<String, double>>(
-                  valueListenable: call.levels,
-                  builder: (context, now, _) => RippleAvatar(key: const ValueKey('tg-mic-ripples'), name: ' ', level: live ? (now['me'] ?? 0) : 0, muted: !live, size: ringFace, color: green),
+                child: VoiceLevelBuilder(
+                  levels: call.levels,
+                  id: 'me',
+                  builder: (context, level) => RippleAvatar(key: const ValueKey('tg-mic-ripples'), name: ' ', level: live ? level : 0, muted: !live, size: ringFace, color: green, isolate: true),
                 ),
               ),
               AnimatedScale(

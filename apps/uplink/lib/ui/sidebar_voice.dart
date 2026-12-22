@@ -84,7 +84,7 @@ class SidebarVoicePeople extends StatelessWidget {
         child: Padding(
         padding: padding,
         child: Row(children: [
-          RippleAvatar(name: p.name, size: faceOf(t), level: level, child: p.picture),
+          RippleAvatar(name: p.name, size: faceOf(t), level: level, isolate: true, child: p.picture),
           SizedBox(width: t.space(2) + 3),
           Expanded(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: names,
             style: pageText(t, t.graphite ? t.lenOf('0.8125rem') : t.fontSize('md'), weight: talking ? 'medium' : 'regular', color: t.color(talking ? 'app-ink' : 'app-ink-2')))),
