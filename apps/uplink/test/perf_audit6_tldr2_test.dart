@@ -1541,6 +1541,52 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
 
+    testWidgets('the focus stays with a thread that goes out of the window, and goes on from there', (t) async {
+      final sixty = _Sixty();
+      await home(t, sixty);
+      int unread() => sixty.phone.conversations.where((c) => c['unread'] == true).length;
+      final before = unread();
+      Future<void> focus(String key, Type within) async {
+        Focus.of(t.element(find.descendant(of: _key(key), matching: find.byType(within)).first)).requestFocus();
+        await settle(t);
+      }
+
+      /// The thread the keyboard is on.
+      String? on() => FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TldrCardView>()?.card.key;
+
+      /// The thread [key] is out of the window with the focus still on it, not back on the button that marks them all as
+      /// read, and Enter is its press.
+      Future<void> stays(String key) async {
+        expect(_key('card-$key'), findsNothing);
+        expect(on(), key);
+        expect(_key('spotlight-$key'), findsNothing);
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await settle(t);
+        expect(_key('spotlight-$key'), findsOneWidget);
+        expect(on(), key);
+      }
+
+      await focus('mark-all', RichText);
+      expect(cards.evaluate().length, lessThanOrEqualTo(12));
+      await focus('card-text:1', Row);
+      expect(on(), 'text:1');
+      // On to the brief, which takes its button away as it goes on to the next thread.
+      await focus('open', RichText);
+      expect(on(), isNull);
+      await readElsewhere(t, sixty, 1);
+      await stays('text:1');
+
+      await focus('card-text:5', Row);
+      await wheel(t, 1500);
+      await settle(t);
+      await stays('text:5');
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await settle(t);
+      expect(on(), 'net:telegram:c8');
+      expect(unread(), before - 1);
+      await t.pumpWidget(const SizedBox());
+    });
+
     testWidgets('the tick is drawn in for a thread read at the top, and not for one scrolled back to', (t) async {
       final sixty = _Sixty(missed: false);
       await home(t, sixty);

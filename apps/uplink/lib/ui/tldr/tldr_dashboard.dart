@@ -706,18 +706,42 @@ class _ThreadsState extends State<_Threads> {
 }
 
 class _ThreadRows extends InheritedWidget {
-  const _ThreadRows(this.rows, this.ticked)
-      : super(
-          child: const CustomScrollView(
-            primary: false,
-            slivers: [SliverPadding(padding: EdgeInsets.symmetric(horizontal: 10), sliver: _ThreadList())],
-          ),
-        );
+  const _ThreadRows(this.rows, this.ticked) : super(child: const _ThreadWindow());
   final List<TldrCardView> rows;
   final Set<String> ticked;
 
   @override
   bool updateShouldNotify(_ThreadRows oldWidget) => rows != oldWidget.rows;
+}
+
+class _ThreadWindow extends StatefulWidget {
+  const _ThreadWindow();
+
+  @override
+  State<_ThreadWindow> createState() => _ThreadWindowState();
+}
+
+class _ThreadWindowState extends State<_ThreadWindow> {
+  /// All of the threads are made once the keyboard has been on one: it goes from thread to thread by where they stand,
+  /// in view or not, and the focus comes back to the last it was on. Were that one gone, the focus would fall to what
+  /// had it before, the button that marks them all as read.
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onFocusChange: (on) {
+          if (on && !_all) setState(() => _all = true);
+        },
+        child: CustomScrollView(
+          primary: false,
+          // Further than sixty threads reach.
+          scrollCacheExtent: _all ? const ScrollCacheExtent.pixels(100000) : null,
+          slivers: const [SliverPadding(padding: EdgeInsets.symmetric(horizontal: 10), sliver: _ThreadList())],
+        ),
+      );
 }
 
 class _ThreadList extends StatelessWidget {
