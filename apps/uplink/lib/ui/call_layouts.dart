@@ -983,7 +983,9 @@ class _PersonTile extends StatelessWidget {
         onPressed: open,
         onLongPress: open,
         semanticLabel: p.video ? '${p.shown}, video' : p.shown,
-        builder: (context, state) => call.whisperTarget(p, LayoutBuilder(builder: (context, box) {
+        // A layer of its own round what measures it: anything built below a LayoutBuilder has it laid out again, and that
+        // paints the layer it is in. Without it one person talking painted the call's whole page.
+        builder: (context, state) => call.whisperTarget(p, RepaintBoundary(child: LayoutBuilder(builder: (context, box) {
           final small = box.maxWidth < 132 || box.maxHeight < 100;
           // What the list says after a name, where the tile has room for it: that they are a guest, and what they
           // are when not a person (the music's "Music").
@@ -1008,7 +1010,6 @@ class _PersonTile extends StatelessWidget {
                 color: green,
                 reach: small ? 8 : 14,
                 corner: corner,
-                isolate: true,
                 // The edge warms as they start and cools as they stop.
                 child: AnimatedContainer(
                   duration: Pace.time(context, talking ? Pace.touch : Pace.medium),
@@ -1065,7 +1066,7 @@ class _PersonTile extends StatelessWidget {
               );
             },
           );
-        })),
+        }))),
       ),
     );
     if (shape == null) return tile(whole: whole);
