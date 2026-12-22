@@ -711,8 +711,13 @@ void main() {
       expect(phone.lists, 450);
       _perf('background3', 'whole answers from the phone in an hour with nothing changed', phone.whole, 'answers');
       _perf('background3', 'answered by the phone in that hour, 79 KB of circles', phone.bytes, 'bytes');
+      expect(phone.whole, 1);
+      expect(phone.bytes, lessThan(120000));
       expect(circles.all.map((c) => c.name).toSet(), _clubs);
       expect(voice.channels.map((c) => c.name), contains('Studio'));
+      // And whole again once an hour, whatever the marks say.
+      await ask(10);
+      expect(phone.whole, 2);
     });
 
     test('what is made or taken away here is told the phone again within two minutes, and a change there is taken at the next ask', () async {
@@ -742,6 +747,29 @@ void main() {
       phone.gone.add('e3' * 32);
       await ask();
       expect(voice.channels.map((c) => c.name), isNot(contains('Made there')));
+    });
+
+    test('a space removed here while the phone was away: gone here, and the phone told again within two minutes', () async {
+      phone.channels.add({'s': 'e4' * 32, 'n': 'Attic', 'm': 1});
+      await ask(20);
+      final attic = voice.channels.firstWhere((c) => c.name == 'Attic');
+      phone.away = true;
+      await voice.forget(attic);
+      await pumpEventQueue();
+      expect(phone.toldOf('forget'), isEmpty);
+      await ask(3);
+      phone.away = false;
+      await ask(16);
+      expect(voice.channels.map((c) => c.name), isNot(contains('Attic')));
+      expect(phone.toldOf('forget').map((t) => t['s']).toSet(), {attic.seed});
+      // Heard at last: its list says so at the next ask.
+      phone.channels.removeLast();
+      phone.gone.add(attic.seed);
+      final whole = phone.whole;
+      await ask();
+      phone.told.clear();
+      await ask(40);
+      expect((phone.whole, phone.told.length), (whole + 1, 0));
     });
 
     test('a phone from before marks is asked for the whole list each time, as it was', () async {

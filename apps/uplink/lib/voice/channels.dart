@@ -406,14 +406,18 @@ class Voice extends ChangeNotifier {
     }
   }
 
-  /// On a computer: the mark the phone gave its list last ([stampedFor]), said back so that an unchanged list comes as
-  /// a word; and when the whole list was last had. Null: from a phone that gives no marks, asked in full each time.
-  String? _phoneStamp;
-  DateTime? _phoneFullAt;
+  /// On a computer: the phone's list as it last came whole, when, and the mark the phone gave it ([stampedFor]), said
+  /// back so that an unchanged list comes as a word. Null: from a phone that gives no marks, asked in full each time.
+  ({String stamp, Map<String, dynamic> list, DateTime at})? _phoneSaid;
+  DateTime? _phoneTaken;
 
-  /// The whole list is asked for at least this often whatever the mark says: taking it in is also what hands the
-  /// phone a channel made here that it never heard of, and tells it again of one removed here while it was away.
+  /// The phone's list is taken in at least this often whatever the mark says: that is also what hands the phone a
+  /// channel made here that it never heard of, and tells it again of one removed here while it was away. Where the
+  /// phone says nothing changed it is the list held already: it was sent whole for this, every circle's picture with it.
   static const deskFullEvery = Duration(minutes: 2);
+
+  /// And sent whole this often: the mark is short, so another list could one day have the same.
+  static const deskWholeEvery = Duration(hours: 1);
 
   /// What [syncNow] reads the time from: the device's clock, or a test's.
   @visibleForTesting
@@ -424,12 +428,16 @@ class Voice extends ChangeNotifier {
     if (!Sms.paired) return;
     try {
       final now = deskClock();
-      final full = _phoneStamp == null || _phoneFullAt == null || now.difference(_phoneFullAt!) >= deskFullEvery;
-      final got = await Sms.instance.voiceSync({'op': 'list', if (!full) 'have': _phoneStamp});
-      // Nothing has changed on the phone since the list this computer has.
-      if (got['same'] == 1) return;
-      _phoneStamp = got['stamp'] is String ? got['stamp'] as String : null;
-      _phoneFullAt = now;
+      final said = _phoneSaid;
+      var got = await Sms.instance.voiceSync({'op': 'list', if (said != null && now.difference(said.at) < deskWholeEvery) 'have': said.stamp});
+      if (got['same'] == 1) {
+        // Nothing has changed on the phone since the list this computer has (unless another came meanwhile).
+        if (said == null || said.stamp != _phoneSaid?.stamp || now.difference(_phoneTaken!) < deskFullEvery) return;
+        got = said.list;
+      } else {
+        _phoneSaid = got['stamp'] is String ? (stamp: got['stamp'] as String, list: got, at: now) : null;
+      }
+      _phoneTaken = now;
       // Removed on the phone: removed here too, and never handed back to it.
       final phoneGone = (got['gone'] as List? ?? const []).whereType<String>().toSet();
       var dropped = false;
