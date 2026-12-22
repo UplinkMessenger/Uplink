@@ -259,6 +259,15 @@ void main() {
       });
       _perf('shell21', 'times the circle\'s list of spaces was made again as the window was dragged wider in 20 steps', dragged.list, 'lists of $_spaces rows');
       _perf('shell21', 'times the members beside the chat were worked out in those 20 steps', dragged.members, 'walks of ${_spaces * (_each + 1)} messages');
+      // One opening draws the frame once, and with it the circle's list, for the space it marks; the members beside the
+      // chat are worked out for news of the people alone, and a wider window is told to whoever asks for its width.
+      expect((first.frame, next.frame, spaces.frame), (1, 1, 1));
+      expect((spaces.list, spaces.members), (1, 0), reason: '$spaces');
+      // A circle opened: once for the circle, once more for the space it lands in.
+      for (final n in [circle.frame, circle.list, circle.members]) {
+        expect(n, lessThan(3), reason: '$circle');
+      }
+      expect((dragged.list, dragged.members), (0, 0), reason: '$dragged');
       expect(tester.takeException(), isNull);
     });
 
@@ -326,6 +335,8 @@ void main() {
       await tester.pump();
       expect(listed(), isTrue);
       await settle(tester);
+      // For the page, and to put the list away once it is covered.
+      expect(open.frame, 2, reason: '$open');
       expect(tester.takeException(), isNull);
     });
 
