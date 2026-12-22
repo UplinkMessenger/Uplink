@@ -46,6 +46,7 @@ import '../plugins/conversation.dart';
 import '../plugins/plugin.dart' show MessageFacts;
 import '../plugins/registry.dart' show AppStore;
 import '../plugins/shown_store.dart' show ShownStore;
+import '../presence.dart' show Presence;
 import '../chat/reaction_usage.dart';
 import '../chat/reactions.dart';
 import '../safety/abuse_report.dart' show ReportedMessage, withContext;
@@ -2444,13 +2445,15 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     return items;
   }
 
-  /// What [p]'s face is now that this page is not told of: a friend's picture, and whose profile a press on it opens.
+  /// What [p]'s face is now that this page is not told of: a friend's picture, whose profile a press on it opens, and
+  /// the dot of how they are. The face hears of that itself, but not that a network was signed out of, or that a friend
+  /// is on another relay now ([Presence.of]).
   static Object? _faceNow(Person? p) {
     if (p == null) return null;
-    final photo = p.photo ?? '', who = subjectOfAddress(p.address);
+    final photo = p.photo ?? '', who = subjectOfAddress(p.address), here = Presence.of(p.address);
     return (
       photo.startsWith(UsernameChats.photoPrefix) ? Buddies.instance.byId(photo.substring(UsernameChats.photoPrefix.length))?.picture : null,
-      who?.network, who?.id, who?.username, who?.name,
+      who?.network, who?.id, who?.username, who?.name, here?.network, here?.online, here?.busy, here?.away,
     );
   }
 
