@@ -1089,8 +1089,8 @@ void main() {
           await heard(tester);
         }
       });
-      perf('sources2', 'times the server\'s list was worked out as someone began typing in 5 of its 300 channels, a frame after each', typing.lists, 'lists');
-      perf('sources2', 'channel rows made anew for those 5 (only the rows on the screen are ever made)', typing.rows, 'rows');
+      perf('sources2', 'times the server\'s list was worked out as someone began typing in 5 of its 300 channels, a frame after each', typing.lists, 'lists', most: 0); // 5 before
+      perf('sources2', 'channel rows made anew for those 5 (only the rows on the screen are ever made)', typing.rows, 'rows', most: 0); // 125 before
       for (var i = 0; i < 5; i++) {
         expect(quill(i), findsOneWidget, reason: 'the quill shows on channel $i all the same');
       }
@@ -1099,8 +1099,8 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 6500)));
         await tester.pump();
       });
-      perf('sources2', 'times the list was worked out as those 5 stopped', over.lists, 'lists');
-      perf('sources2', 'channel rows made anew as those 5 stopped', over.rows, 'rows');
+      perf('sources2', 'times the list was worked out as those 5 stopped', over.lists, 'lists', most: 0); // 1 before
+      perf('sources2', 'channel rows made anew as those 5 stopped', over.rows, 'rows', most: 0); // 25 before
       for (var i = 0; i < 5; i++) {
         expect(quill(i), findsNothing, reason: 'and goes from channel $i');
       }
@@ -1113,7 +1113,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 16));
         }
       });
-      perf('sources2', 'channel rows made anew for 5 words from another network and 5 from the helper store, a frame after each', elsewhere.rows, 'rows');
+      perf('sources2', 'channel rows made anew for 5 words from another network and 5 from the helper store, a frame after each', elsewhere.rows, 'rows', most: 0); // 250 before
       expect(elsewhere.lists, 0);
 
       final loud = await paged(() async {
@@ -1122,7 +1122,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 16));
         }
       });
-      perf('sources2', 'channel rows made anew as someone\'s loudness is dragged through 20 steps', loud.rows, 'rows');
+      perf('sources2', 'channel rows made anew as someone\'s loudness is dragged through 20 steps', loud.rows, 'rows', most: 0); // 500 before
       expect(loud.lists, 0);
       await close(tester, [n, other]);
     });
