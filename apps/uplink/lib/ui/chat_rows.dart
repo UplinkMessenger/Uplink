@@ -33,7 +33,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart' show GlacierTheme;
 
 import 'common.dart' show MenuTarget, RightClick;
-import 'interaction_motion.dart';
+import 'motion/motion.dart';
 import '../kit/semantic_colors.dart';
 import '../sms.dart' show Sms;
 
@@ -384,6 +384,9 @@ class _SendTransitionState extends State<_SendTransition> with SingleTickerProvi
   late final clock = AnimationController(vsync: this, duration: const Duration(milliseconds: 250), value: 1);
   late UiMotion _motion;
 
+  /// The newest is someone else's: it comes from their side, and the chat makes room for it more quietly.
+  bool _theirs = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -402,15 +405,17 @@ class _SendTransitionState extends State<_SendTransition> with SingleTickerProvi
     // a pending id, loading older history and delivery updates don't qualify.
     final sent = widget.sentAt;
     if (_motion == UiMotion.off || widget.newest == old.newest) return;
-    if (sent == null) {
+    if (old.newest == null || widget.previous != old.newest) {
       // A reply can arrive before the send has finished.
-      if (clock.isAnimating) clock.value = 1;
+      if (sent == null && clock.isAnimating) clock.value = 1;
       return;
     }
-    if (widget.previous != old.newest) return;
-    if (DateTime.now().difference(sent).abs() > const Duration(seconds: 15)) return;
+    if (sent != null && DateTime.now().difference(sent).abs() > const Duration(seconds: 15)) return;
+    // Someone reading further back is not moved: what is on the screen stays where it is.
     final position = widget.scroll?.positions.singleOrNull;
     if (position == null || !position.hasPixels || position.pixels.abs() > 48) return;
+    _theirs = sent == null;
+    clock.duration = Duration(milliseconds: _theirs ? Pace.large : 250);
     clock.forward(from: 0);
   }
 
@@ -425,7 +430,7 @@ class _SendTransitionState extends State<_SendTransition> with SingleTickerProvi
     animation: clock,
     child: widget.child,
     builder: (context, child) => Transform.translate(
-      offset: Offset(0, (_motion == UiMotion.playful ? 48 : 32) * (1 - Curves.easeOutCubic.transform(clock.value))),
+      offset: Offset(0, (_motion == UiMotion.playful ? 48 : 32) * (1 - (_theirs ? Pace.arrive : Curves.easeOutCubic).transform(clock.value))),
       child: child,
     ),
   ));
@@ -474,9 +479,10 @@ class _SendBubbleState extends State<SendBubble> {
       send?.clock.addListener(_tick);
     }
     final p = send == null ? 1.0 : send._motion.curve.transform(send.clock.value);
+    final theirs = send?._theirs ?? false;
     return Opacity(
       opacity: p.clamp(0, 1),
-      child: Transform.scale(scale: .94 + .06 * p, alignment: AlignmentDirectional.bottomEnd, child: widget.child),
+      child: Transform.scale(scale: .94 + .06 * p, alignment: theirs ? AlignmentDirectional.bottomStart : AlignmentDirectional.bottomEnd, child: widget.child),
     );
   }
 }
