@@ -689,10 +689,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   List<Object?> _networkFacts() => _archiveRing
       ? [_archivedElsewhere]
       : [
-          for (final (n, ws) in railWorkspaces()) ...() {
-            final counts = workspaceCounts(n, ws);
-            return [n, ws, ws.domain, ws.url, ws.me, ws.myName, ws.mutedNow, counts.unread, counts.mentions];
-          }(),
+          for (final (n, ws, counts) in railWorkspaceCounts()) ...[n, ws, ws.domain, ws.url, ws.me, ws.myName, ws.mutedNow, counts],
         ];
 
   /// [_networkNews], following the networks the app has now: asked for as the navigation is built, so other networks
@@ -1843,11 +1840,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               onCircleMenu: (c, folders) => showCircleMenu(context, c, folders: folders),
               // The networks' workspaces after the circles (lib/inbox/workspaces.dart).
               workspaces: [
-                for (final (n, ws) in railWorkspaces())
-                  () {
-                    final counts = workspaceCounts(n, ws);
-                    return RailWorkspace(network: n, workspace: ws, unread: counts.unread, mentions: counts.mentions);
-                  }(),
+                for (final (n, ws, counts) in railWorkspaceCounts())
+                  RailWorkspace(network: n, workspace: ws, unread: counts.unread, mentions: counts.mentions),
               ],
               openWorkspace: _workspace != null ? _workspaceKey : null,
               onWorkspace: _railWorkspace,

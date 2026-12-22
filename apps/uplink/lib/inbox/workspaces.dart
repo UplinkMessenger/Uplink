@@ -428,17 +428,35 @@ int workspaceChatsCounted = 0;
 /// How many of a workspace's chats wait unread, and how many of those name this account. A chat muted in the service
 /// (a Discord channel, its category or its whole server muted there) counts nothing, as its row in the workspace
 /// shows no count either.
-({int unread, int mentions}) workspaceCounts(InboxNetwork n, InboxWorkspace ws) {
+({int unread, int mentions}) workspaceCounts(InboxNetwork n, InboxWorkspace ws) => ws.mutedNow ? _nothingWaits : _waitingIn(n)[ws.id] ?? _nothingWaits;
+
+/// [railWorkspaces], each with its [workspaceCounts]. A network's chats are gone through once for all its workspaces
+/// together: once for each of them was servers times chats at every event of a network (the sixth performance audit,
+/// shell1).
+List<(InboxNetwork, InboxWorkspace, ({int unread, int mentions}))> railWorkspaceCounts() {
+  final waiting = <InboxNetwork, Map<String, ({int unread, int mentions})>>{};
+  return [
+    for (final (n, ws) in railWorkspaces()) (n, ws, ws.mutedNow ? _nothingWaits : (waiting[n] ??= _waitingIn(n))[ws.id] ?? _nothingWaits),
+  ];
+}
+
+const _nothingWaits = (unread: 0, mentions: 0);
+
+/// What waits in each workspace of [n], by the workspace's id: a workspace not muted counts this ([workspaceCounts]).
+Map<String, ({int unread, int mentions})> _waitingIn(InboxNetwork n) {
   final w = workspacesOf(n);
-  if (w == null || ws.mutedNow) return (unread: 0, mentions: 0);
-  var unread = 0, mentions = 0;
+  if (w == null) return const {};
+  final out = <String, ({int unread, int mentions})>{};
   for (final c in n.shownChats) {
     workspaceChatsCounted++;
-    if (c.unread <= 0 || c.muted || w.workspaceOf(c.id)?.id != ws.id) continue;
-    unread++;
+    if (c.unread <= 0 || c.muted) continue;
+    final id = w.workspaceOf(c.id)?.id;
+    if (id == null) continue;
     final kind = w.kindOf(c.id);
     // A direct message is said to this account: each counts as a mention, as in Slack's own sidebar.
-    mentions += kind == WorkspaceChatKind.dm || kind == WorkspaceChatKind.group ? c.unread : (w.channelOf(c.id)?.mentions ?? 0);
+    final mentions = kind == WorkspaceChatKind.dm || kind == WorkspaceChatKind.group ? c.unread : (w.channelOf(c.id)?.mentions ?? 0);
+    final had = out[id] ?? _nothingWaits;
+    out[id] = (unread: had.unread + 1, mentions: had.mentions + mentions);
   }
-  return (unread: unread, mentions: mentions);
+  return out;
 }

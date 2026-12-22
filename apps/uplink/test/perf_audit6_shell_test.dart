@@ -291,6 +291,7 @@ void main() {
       _perf('shell1', 'rail widgets built for $events presence events of a linked Discord (2 servers, 200 chats), desktop', presence['NavRail'] ?? 0, 'widget builds');
       final gone = workspaceChatsCounted - counted;
       _perf('shell1', 'chats gone through to count what waits in the 2 servers for those $events events, desktop', gone, 'chats');
+      expect(gone, lessThanOrEqualTo(events * servers.length * channels));
       // A busy channel that is unread already: one more word in it changes no count on the rail.
       final words = await _built(tester, () async {
         for (var i = 0; i < events; i++) {
