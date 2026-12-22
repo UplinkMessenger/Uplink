@@ -751,6 +751,7 @@ void main() {
       final had = h.wire.answer;
       h.wire.answer = (r) => switch (r['op']) {
             'people' => [{'id': 'U3', 'name': 'Maya Chen', 'handle': 'maya'}, {'id': 'U4', 'name': 'Kevin Moss', 'handle': 'kev'}],
+            'channels' => [{'id': h.id, 'name': 'general', 'member': true}, {'id': 'T1-C2', 'name': 'design', 'member': true}],
             _ => had(r),
           };
       await ui.pumpScreen(tester, await ui.loadSheet(tester), InboxChatScreen(network: h.n, chatId: h.id), app);
@@ -776,7 +777,7 @@ void main() {
           all += b.all;
         }
         final step = await _built(tester, () => put(tester, words, 4));
-        perf('inbox33', '${service.name}: times the box is built for twenty letters and a step of the cursor', boxes + step.boxes, 'builds');
+        perf('inbox33', '${service.name}: times the box is built for twenty letters and a step of the cursor', boxes + step.boxes, 'builds', most: 1);
         perf('inbox33', '${service.name}: widgets of every kind built for twenty letters and a step of the cursor', all + step.all, 'widgets');
         expect(send(tester), isNotNull);
         expect(later, findsOneWidget);
@@ -790,20 +791,24 @@ void main() {
           expect(send(tester), isNull, reason: 'nothing to send yet');
           await _then(tester, () => put(tester, '${lead}a'));
           perf('inbox33', '${service.name}: Send can be pressed once a letter follows $what (1 yes, 0 no)', send(tester) == null ? 0 : 1, 'yes or no');
+          expect(send(tester), isNotNull);
+          expect(later, findsOneWidget);
+          await _then(tester, () => put(tester, lead));
+          expect(send(tester), isNull, reason: 'nothing to send again');
           await _then(tester, () => put(tester, ''));
         }
         await putAway(tester, [h.n]);
       });
     }
 
-    testWidgets('people after an @: offered, put away as the cursor leaves, and put in', (tester) async {
+    testWidgets('people after an @ and channels after a #: offered, put away as the cursor leaves, and put in', (tester) async {
       final h = await open(tester, slackService);
       Future<void> looked() async {
         await tester.pump(const Duration(milliseconds: 200));
         await ui.settle(tester);
       }
 
-      const maya = ValueKey('mention-U3');
+      const maya = ValueKey('mention-U3'), general = ValueKey('mention-channel:C1');
       put(tester, 'Ask');
       await looked();
       expect(find.byKey(const ValueKey('mention-suggestions')), findsNothing);
@@ -826,6 +831,17 @@ void main() {
       await _then(tester, () => put(tester, 'Ask @Maya Che', 13));
       await tester.pump(const Duration(milliseconds: 16));
       expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text.trim(), 'Ask');
+      expect(later, findsOneWidget, reason: 'it names nobody now');
+      put(tester, 'In #gen');
+      await looked();
+      expect(find.byKey(general), findsOneWidget);
+      expect(find.byKey(const ValueKey('mention-channel:C2')), findsNothing);
+      await tester.tap(find.byKey(general));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'In #general ');
+      expect(later, findsNothing);
+      await _then(tester, () => put(tester, ''));
+      expect(send(tester), isNull);
       expect(tester.takeException(), isNull);
       await putAway(tester, [h.n]);
     });

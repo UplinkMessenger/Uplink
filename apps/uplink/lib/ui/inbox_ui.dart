@@ -2530,6 +2530,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         ? MentionQuery.at(value.replaceAll('#', '@'), cursor, mentions: _text.mentions)
         : null;
     final next = channel != null && value[channel.start] == '#' ? channel : q;
+    // No "@" or "#" is being written, nor was one, and nobody is offered: nothing to look for, or to put away.
+    if (next == null && _query == null && _people.isEmpty) {
+      _channelQuery = false;
+      return;
+    }
     final hash = next != null && value[next.start] == '#';
     if (_query == next && _channelQuery == hash && _suggestionScope == _currentScope) return;
     _debounce?.cancel();
@@ -2678,7 +2683,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     }
     // Seed the field before installing the listeners. A draft isn't typing
     // and the shortcode listener needs an initialized inherited context.
-    _wasTyping = _text.text.isNotEmpty;
+    _drawn = _holds;
     _text.addListener(_typed);
     _shortcodes = EmojiShortcodeSuggester(_text, app: () => mounted ? AppState.maybeOf(context) : null);
     if (widget.write) {
@@ -2729,6 +2734,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _editScope=_scope=_currentScope;
     _text.load(m.text,[if (_helper?.conversationV2==true) for(final x in m.mentions) Mention(x.start,x.length,x.user)]);
     _text.selection = TextSelection.collapsed(offset: m.text.length);
+    _look();
     _focus.requestFocus();
   }
 
@@ -2737,7 +2743,17 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _focus.requestFocus();
     _field.currentState?.requestKeyboard();
   }
-  bool _wasTyping = false;
+
+  /// What the box is drawn by of what is written in it: whether there is anything (its hint, the microphone), anything
+  /// but spaces and new lines (Send), and anyone named (a message kept for later names nobody).
+  (bool any, bool words, bool named) get _holds => (_text.text.isNotEmpty, _text.text.trim().isNotEmpty, _text.mentions.isNotEmpty);
+  late (bool, bool, bool) _drawn;
+
+  /// Draws the box again where that is no longer so. Asked at each change of the words, and after
+  /// [MentionController.load], which says who is named in them once they have been heard of.
+  void _look() {
+    if (_holds != _drawn && mounted) setState(() => _drawn = _holds);
+  }
 
   /// Files waiting in the composer, and where the active recording began.
   final List<String> _files = [];
@@ -2876,7 +2892,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     if (!typing) _starterPrefix = null;
     // Said on the network as it is written, where it says who is typing (a workspace's chat; lib/inbox/workspaces.dart).
     if (typing && _editing == null && _replying==null) workspacesOf(_n)?.typing(widget.chatId);
-    if (typing != _wasTyping && mounted) setState(() => _wasTyping = typing);
+    _look();
   }
 
   /// The message being answered, while a reply is being written.
@@ -2920,6 +2936,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     });
     _text.load(_draft?.text ?? '',_draftTags);
     _text.value = _draft ?? TextEditingValue.empty;
+    _look();
     _draftTags=const [];
     _draft = null;
   }
@@ -3163,6 +3180,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           _broadcast = broadcast;
         });
         _text.load(text, tags);
+        _look();
         if (replying != null && _n is MergedChats) _n.notifyChat(widget.chatId);
       }
       final reason = '$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '');
