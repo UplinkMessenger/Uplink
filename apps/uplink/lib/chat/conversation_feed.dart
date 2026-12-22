@@ -90,8 +90,17 @@ class ConversationFeed extends ChangeNotifier {
   }
 
   void _say() {
+    _saidOn = clock().day;
     if (!_gone) notifyListeners();
   }
+
+  /// The day anything was last said. A row says its time by the day ("Yesterday") and nothing tells of midnight, so the
+  /// first reading of a new day is said though nothing in it is new.
+  int _saidOn = 0;
+
+  /// What time it is: the device's clock, but for a test of a new day.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
 
   /// Whether [id] is among the conversations held.
   bool has(int id) => _items?.any((c) => c.id == id) ?? false;
@@ -225,6 +234,7 @@ class ConversationFeed extends ChangeNotifier {
     // Nothing held yet, the archive (asked for all at once), or more changed than is worth reading one by one.
     if (archived || _items == null || _wanted.length > mostAlone) return load();
     final read = _reads;
+    final more = _more;
     final newest = _wantNewest;
     final wanted = _wanted.toSet();
     _wantNewest = false;
@@ -256,6 +266,10 @@ class ConversationFeed extends ChangeNotifier {
           next = mergeConversations(next, [c]);
         }
       }
+      // Read again and nothing in it is new, as at most openings and closings of a page: nobody is told, and the list
+      // held stays the very one it was. Held against what is shown now, which a finger may have changed since the reading
+      // began ([patch], [remove]).
+      if (_error == null && _more == more && _saidOn == clock().day && sameConversations(_items!, next)) return;
       _items = next;
       _error = null;
       _say();

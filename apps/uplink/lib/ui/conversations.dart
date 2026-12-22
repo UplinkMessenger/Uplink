@@ -623,16 +623,17 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 
   /// Reads what the notices over the list go by: the texting app this one replaced, and (on the phone itself) whether
-  /// it stands beside Google Messages.
+  /// it stands beside Google Messages. Asked at every page opened or closed, and hardly ever answered otherwise than the
+  /// last time: the list is drawn again only where what it draws of them is something else.
   Future<void> _look() async {
     try {
       final a = await Sms.instance.arriving();
-      if (mounted) setState(() => _arriving = a);
+      if (mounted && (a.rcsLikely, a.app) != (_arriving.rcsLikely, _arriving.app)) setState(() => _arriving = a);
     } catch (_) {}
     if (Sms.remote) return;
     try {
       final s = await Sms.instance.status();
-      if (mounted) setState(() => _beside = s.beside);
+      if (mounted && s.beside != _beside) setState(() => _beside = s.beside);
     } catch (_) {}
   }
 

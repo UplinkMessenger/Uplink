@@ -1,6 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -206,8 +207,43 @@ int _made(List<EditorLine> before, List<EditorLine> now) {
   return now.where((line) => !had.contains(line)).length;
 }
 
+/// The old texting app's state and this one's, said as an Android phone says them; anything else is asked of [rest].
+class _Android implements SmsCalls, PhoneSide {
+  _Android(this.rest);
+  final SmsCalls rest;
+  Map<String, Object?> arriving = {};
+  Map<String, Object?> status = {'isDefault': true, 'contacts': true, 'notifications': true, 'phone': true};
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async => switch (method) {
+        'arriving' => arriving as T,
+        'status' => status as T,
+        _ => await rest.invokeMethod<T>(method, arguments),
+      };
+}
+
+/// A phone that can't be asked.
+class _Away implements SmsCalls, PhoneSide {
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async => throw 'no answer';
+}
+
+/// The fields class [name] of lib/sms.dart declares, whatever their types: the names at the end of each declaration.
+Set<String> _fieldsOf(String name) {
+  final source = File('lib/sms.dart').readAsStringSync();
+  final from = source.indexOf('\nclass $name {');
+  final body = source.substring(from, source.indexOf('\n}', from));
+  final names = RegExp(r'\w+(?:, \w+)*$');
+  return {for (final m in RegExp(r'^  final ([^;=]+);', multiLine: true).allMatches(body)) ...names.firstMatch(m[1]!)![0]!.split(', ')};
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // One day for each test, so no midnight falls in it: the first reading of a new day is told.
+  setUp(() {
+    final now = DateTime.now();
+    ConversationFeed.clock = () => now;
+  });
+  tearDown(() => ConversationFeed.clock = DateTime.now);
 
   group('list21: the list read again with nothing changed', () {
     testWidgets('how often the feed tells the list', (tester) async {
@@ -226,6 +262,7 @@ void main() {
       }
       _perf('list21', 'times the feed told the list for 20 readings again of 200 conversations with nothing changed', told, 'notifies');
       expect(feed.items, hasLength(200));
+      expect(told, 0);
     });
 
     testWidgets('one conversation opened in place of another, beside the list', (tester) async {
@@ -247,7 +284,8 @@ void main() {
       _perf('list21', 'conversation rows built for those $switches', built.rows, 'row builds');
       _perf('list21', 'times saved searches were woken for those $switches', asked, 'wakes');
       // The row of the conversation open is marked for it: that one is the window's own.
-      expect(built.list, greaterThanOrEqualTo(switches));
+      expect(built.list, switches);
+      expect(asked, 0);
       await _shut(tester);
     });
 
@@ -272,7 +310,7 @@ void main() {
         }
       });
       _perf('list21', 'builds of the whole list for $switches conversations opened one in place of another, each answer a frame late', built.list, 'builds');
-      expect(built.list, greaterThanOrEqualTo(switches));
+      expect(built.list, switches);
       await _shut(tester);
     });
 
@@ -298,6 +336,7 @@ void main() {
       _perf('list21', 'builds of the whole list, out of sight, for $switches spaces of a circle opened one in place of another', built.list, 'builds');
       _perf('list21', 'conversation rows built out of sight for those $switches', built.rows, 'row builds');
       _perf('list21', 'times saved searches were woken for those $switches spaces', ConversationsScreen.searchChanges.value - searches, 'wakes');
+      expect((built.list, built.rows, ConversationsScreen.searchChanges.value - searches), (0, 0, 0));
       await _shut(tester);
     });
 
@@ -362,6 +401,212 @@ void main() {
       }
       _perf('list21', 'builds of the whole list for coming back to it $times times on a phone, nothing changed', list, 'builds');
       _perf('list21', 'conversation rows built for those $times', rows, 'row builds');
+      expect(list, lessThanOrEqualTo(times));
+      await _shut(tester);
+    });
+  });
+
+  group('list21: what has changed is told', () {
+    final at = DateTime(2026, 12, 20, 9).millisecondsSinceEpoch;
+    const maya = {'address': '+15551230003', 'name': 'Maya', 'photo': null};
+    final three = <String, Object?>{'id': 3, 'date': at, 'people': [maya], 'snippet': 'See you there', 'unread': false, 'error': false, 'archived': false};
+
+    // What the phone says of conversation 3, each thing of it said otherwise, by the field it is read into.
+    final otherwise = <String, Map<String, Object?>>{
+      'date': {'date': at + 60000},
+      'people': {
+        'people': [maya, ListPhone.person('+15551230004', 'Sam')]
+      },
+      'snippet': {'snippet': 'Or not'},
+      'unread': {'unread': true},
+      'error': {'error': true},
+      'archived': {'archived': true},
+      'pinned': {'pinned': true},
+      'muted': {'muted': true},
+      'blocked': {'blocked': true},
+      'name': {'name': 'The walk'},
+      'groupId': {'group': 'g1'},
+      'draft': {'draft': 'I was'},
+      'encrypted': {'encrypted': true},
+      'heard': {'heard': 'Is this you?'},
+    };
+    // And of the one person in it.
+    const mayaOtherwise = <String, Object?>{'address': '+15551230009', 'name': 'Maya Ruiz', 'photo': 'content://maya', 'business': 'Maya and Co', 'gmGroup': 'g7'};
+    final changes = {
+      ...otherwise,
+      for (final MapEntry(:key, :value) in mayaOtherwise.entries)
+        'the person\'s $key': {
+          'people': [
+            {...maya, key: value}
+          ]
+        },
+    };
+
+    test('every field of a conversation, and of the people in it, is compared', () {
+      expect(_fieldsOf('Conversation'), {'id', ...otherwise.keys}, reason: 'a field new to Conversation is compared in its `same`, and said otherwise here');
+      expect(_fieldsOf('Person'), {...mayaOtherwise.keys}, reason: 'a field new to Person is compared in its `same`, and said otherwise here');
+      Conversation read([Map<String, Object?> change = const {}]) => Conversation.from({...three, ...change});
+      expect(sameConversations([read()], [read()]), isTrue);
+      expect(sameConversations([read()], [read({'id': 4})]), isFalse);
+      for (final MapEntry(:key, :value) in changes.entries) {
+        expect(sameConversations([read()], [read(value)]), isFalse, reason: key);
+        expect(sameConversations([read(value)], [read(value)]), isTrue, reason: key);
+      }
+      final one = read(), two = read({'id': 4});
+      expect(sameConversations([one, two], [two, one]), isFalse, reason: 'the order');
+      expect(sameConversations([one, two], [one]), isFalse, reason: 'one gone');
+      expect(sameConversations([one], [one, two]), isFalse, reason: 'one more');
+      expect(sameConversations([], []), isTrue);
+    });
+
+    testWidgets('the feed tells of it once, whatever it is, and not again', (tester) async {
+      final phone = ListPhone([for (final id in [1, 2, 3, 4, 5]) {...three, 'id': id, 'date': at - id * 1000}])..install();
+      final feed = ConversationFeed();
+      addTearDown(feed.dispose);
+      unawaited(feed.load());
+      await settle(tester);
+      var told = 0;
+      feed.addListener(() => told++);
+      final had = phone.conversations[2];
+
+      /// How often the feed tells once the phone has conversation 3 [as] this and says it changed.
+      Future<int> after(Map<String, Object?>? as) async {
+        told = 0;
+        phone.conversations.removeWhere((c) => c['id'] == 3);
+        if (as != null) phone.conversations.add(as);
+        feed.changed(3);
+        await settle(tester);
+        return told;
+      }
+
+      final held = feed.items;
+      expect(await after(had), 0);
+      expect(feed.items, same(held), reason: 'the list held is the very one it was');
+      for (final MapEntry(:key, :value) in changes.entries) {
+        final now = {...had, ...value};
+        expect(await after(now), 1, reason: key);
+        expect(feed.items!.firstWhere((c) => c.id == 3).same(Conversation.from(now)), isTrue, reason: key);
+        expect(await after(now), 0, reason: '$key, said already');
+        expect(await after(had), 1, reason: '$key, as it was again');
+      }
+      expect([for (final c in feed.items!) c.id], [1, 2, 3, 4, 5]);
+      expect(await after({...had, 'date': at}), 1);
+      expect([for (final c in feed.items!) c.id], [3, 1, 2, 4, 5], reason: 'the order');
+      expect(await after(null), 1);
+      expect([for (final c in feed.items!) c.id], [1, 2, 4, 5], reason: 'one gone');
+      expect(await after(null), 0);
+    });
+
+    testWidgets('an error that has passed is told, though the rows are the ones there were', (tester) async {
+      _phone();
+      final feed = ConversationFeed();
+      addTearDown(feed.dispose);
+      unawaited(feed.load());
+      await settle(tester);
+      final phone = Sms.calls;
+      addTearDown(() => Sms.calls = phone);
+      Sms.calls = _Away();
+      unawaited(feed.load());
+      await settle(tester);
+      expect((feed.error, feed.items!.length), ('no answer', 200));
+      var told = 0;
+      feed.addListener(() => told++);
+      Sms.calls = phone;
+      feed.changed(1);
+      await settle(tester);
+      expect((feed.error, told), (null, 1));
+      feed.changed(1);
+      await settle(tester);
+      expect(told, 1);
+    });
+
+    testWidgets('the first reading of a new day is told, whose rows say their times by the day', (tester) async {
+      _phone();
+      final feed = ConversationFeed();
+      addTearDown(feed.dispose);
+      unawaited(feed.load());
+      await settle(tester);
+      var told = 0;
+      feed.addListener(() => told++);
+      Future<int> readAgain() async {
+        told = 0;
+        feed.changed(1);
+        await settle(tester);
+        return told;
+      }
+
+      expect(await readAgain(), 0);
+      final today = ConversationFeed.clock();
+      ConversationFeed.clock = () => today.add(const Duration(days: 1));
+      expect(await readAgain(), 1);
+      expect(await readAgain(), 0);
+    });
+
+    testWidgets('a row changed by hand while it was being read: what the phone has is what is shown', (tester) async {
+      final phone = ListPhone([for (final id in [1, 2, 3]) {...three, 'id': id, 'date': at - id * 1000, 'unread': id == 3}])..install();
+      final feed = ConversationFeed();
+      addTearDown(feed.dispose);
+      unawaited(feed.load());
+      await settle(tester);
+      var told = 0;
+      feed.addListener(() => told++);
+      bool unread() => feed.items!.firstWhere((c) => c.id == 3).unread;
+
+      // The phone has not heard of it when it answers.
+      phone.held.add('conversationsPage');
+      feed.changed(3);
+      await settle(tester);
+      feed.patch(3, (c) => c.copyWith(unread: false));
+      expect((told, unread()), (1, false));
+      phone.release();
+      await settle(tester);
+      expect((told, unread()), (2, true));
+
+      // And has.
+      phone.held.add('conversationsPage');
+      feed.changed(3);
+      await settle(tester);
+      feed.patch(3, (c) => c.copyWith(unread: false));
+      phone.conversations[2]['unread'] = false;
+      phone.release();
+      await settle(tester);
+      expect((told, unread()), (3, false));
+    });
+
+    testWidgets('the notice of the old texting app follows what the phone says of it', (tester) async {
+      _phone();
+      final was = Sms.calls, android = _Android(was);
+      Sms.calls = android;
+      addTearDown(() => Sms.calls = was);
+      final shell = await _window(tester);
+      final notice = find.text('Texts from some people not arriving?');
+      Finder of(String app) => find.textContaining('If RCS chats were on in $app,');
+      var id = 0;
+      // One page put in place of another, as the phone is asked at.
+      Future<void> turn() async {
+        id++;
+        shell.openThread(id, _people(id));
+        await _twoSeconds(tester);
+      }
+
+      await turn();
+      await turn();
+      expect(notice, findsNothing);
+      android.arriving = {'oldInstalled': true, 'oldHasRcs': true};
+      await turn();
+      expect((notice.evaluate().length, of('your old texting app').evaluate().length), (1, 1));
+      android.arriving = {'oldInstalled': true, 'oldHasRcs': true, 'oldLabel': 'Messages'};
+      await turn();
+      expect(of('Messages'), findsOneWidget);
+      android.status = {'isDefault': false, 'bridge': true, 'sms': true, 'contacts': true, 'notifications': true, 'phone': true};
+      await turn();
+      expect(notice, findsNothing, reason: 'beside Google Messages');
+      android.status = {...android.status, 'isDefault': true};
+      await turn();
+      expect(of('Messages'), findsOneWidget);
+      android.arriving = {'oldInstalled': false, 'oldHasRcs': true, 'oldLabel': 'Messages'};
+      await turn();
+      expect(notice, findsNothing, reason: 'taken off the phone');
       await _shut(tester);
     });
   });
