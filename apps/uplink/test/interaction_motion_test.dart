@@ -68,7 +68,7 @@ void main() {
     expect(opacity(), 1);
   });
 
-  testWidgets('only new outgoing rows at the foot move, even when a pending id is replaced', (tester) async {
+  testWidgets('only new rows at the foot move, even when a pending id is replaced', (tester) async {
     final scroll = ScrollController();
     addTearDown(scroll.dispose);
     final initial = List.generate(40, (i) => 'old-$i');
@@ -104,7 +104,10 @@ void main() {
     await draw(['confirmed', ...initial]);
     expect(opacity('confirmed'), closeTo(mid, .01));
     await tester.pumpAndSettle();
+    // One that comes in rises too, from its own side (lib/ui/chat_rows.dart, docs/motion.md).
     await draw(['incoming', 'confirmed', ...initial], mine: false);
+    expect(opacity('incoming'), 0);
+    await tester.pumpAndSettle();
     expect(opacity('incoming'), 1);
     scroll.jumpTo(100);
     await tester.pump();
@@ -126,14 +129,15 @@ void main() {
       ),
       AppState(),
     );
-    double y() => tester.widget<Transform>(find.ancestor(of: find.text('$n'), matching: find.byType(Transform)).first).transform.storage[13];
-    expect(y(), 0);
+    // The new digit comes from below where there are more, from above where there are fewer (lib/ui/motion/roll.dart).
     for (final sign in [1, -1]) {
       await tester.tap(find.text('🔥'));
       await tester.pump();
-      expect(y() * sign, greaterThan(0));
+      expect(find.text('$n'), findsOneWidget);
+      expect(find.ancestor(of: find.text('$n'), matching: find.byType(CustomPaint)).first, paints..paragraph(offset: predicate<Offset>((o) => o.dy * sign > 0, 'from the side of the vote')));
       await settle(tester);
-      expect(y(), 0);
+      expect(find.text('$n'), findsOneWidget);
+      expect(tester.binding.hasScheduledFrame, isFalse);
     }
   });
 
