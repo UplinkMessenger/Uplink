@@ -485,7 +485,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   ///
   /// And the day, by which every row says its time ("Yesterday"): nothing tells of midnight, so the first word of a
   /// network in a new day draws the list, as each word did.
+  ///
+  /// With the list to be drawn again already (a helper tells of all its chats one by one), or with no frames (the
+  /// window hidden, the app put away), nothing is looked at: the next frame there is draws the list, as it did for any
+  /// word, and the chats are not made and compared for each one.
   List<Object?> _inboxNow() {
+    if (!_building && ((context as Element).dirty || !WidgetsBinding.instance.framesEnabled)) return [Object()];
     final tab = widget.archived ? null : inboxOfTab(_section);
     return [
       ListHold.clock().day,
