@@ -434,6 +434,23 @@ double _slid(WidgetTester tester, String name) {
   return tester.getTopLeft(row).dx - tester.getTopLeft(find.ancestor(of: row, matching: find.byType(SwipeActions, skipOffstage: false))).dx;
 }
 
+/// A row that says its name.
+class _Named extends StatefulWidget {
+  const _Named(this.name);
+  final String name;
+  static int builds = 0;
+  @override
+  State<_Named> createState() => _NamedState();
+}
+
+class _NamedState extends State<_Named> {
+  @override
+  Widget build(BuildContext context) {
+    _Named.builds++;
+    return SizedBox(height: 50, child: Text(widget.name));
+  }
+}
+
 RefreshableList _list(WidgetTester tester) => tester.widget<RefreshableList>(find.byType(RefreshableList));
 ScrollPosition _scroll() => Scrollable.of(_all<ConversationRow>().first).position;
 
@@ -776,7 +793,7 @@ void main() {
         final after = await _built(() => settle(tester));
         _perf('list34', 'widgets built in the list over the 600 ms after that, as the marks popped: $where', after.widgets, 'widgets');
         expect(next, popping);
-        expect(popping, contains('Friend $i'));
+        expect((remade, popping.join(', ')), (1, 'Friend $i'), reason: 'the one written in, and none that it passed');
         await settle(tester);
         expect(_popping(), isEmpty);
         expect(_row('Friend $i').conversation.snippet, 'New words');
@@ -814,6 +831,7 @@ void main() {
       }
       _perf('list34', 'rows made anew by a message each in the lowest network chat, space and text of a list of seven', remade, 'rows');
       _perf('list34', 'unread marks that popped in at those three messages', popped, 'marks');
+      expect((remade, popped), (3, 3));
       expect(_order(), ['Friend 3', 'Club', 'telegram 2', 'Friend 1', 'Friend 2', 'telegram 0', 'telegram 1']);
       expect(tester.takeException(), isNull);
       await _shut(tester);
@@ -880,7 +898,7 @@ void main() {
       await _shut(tester);
     });
 
-    testWidgets('a row held half way, and one let go on Archive', (tester) async {
+    testWidgets('a row held half way, and one let go on Pin or Archive', (tester) async {
       final phone = _phone(12, unread: 6);
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), AppState());
       final g = await tester.startGesture(tester.getCenter(find.text('Friend 3')));
@@ -892,11 +910,12 @@ void main() {
       _texts(phone, 6, 'New words');
       await _until(tester, () => _order().first == 'Friend 6');
       _perf('list34', 'how far a row slid ${-held.round()} px by a finger still stood from its place once a message moved another chat above it', -_slid(tester, 'Friend 3').round(), 'px');
+      expect(_slid(tester, 'Friend 3'), held);
       await g.up();
       await settle(tester);
       expect(_slid(tester, 'Friend 3'), 0);
 
-      // Let go on Archive: gone at once, and every other row in its own place.
+      // Let go on Pin: at the top at once, and in its place there, as every other row is in its own.
       Future<void> slide(String name, double by) async {
         final s = await tester.startGesture(tester.getCenter(find.text(name)));
         for (var i = 0; i < 6; i++) {
@@ -906,6 +925,14 @@ void main() {
         await s.up();
       }
 
+      // The phone keeps the pin; this one only writes down that it was asked.
+      phone.conversations.firstWhere((c) => c['id'] == 5)['pinned'] = true;
+      await slide('Friend 5', 150);
+      await _until(tester, () => _order().first == 'Friend 5');
+      expect({for (final name in _order()) _slid(tester, name)}, {0.0}, reason: 'pinned');
+      expect(phone.asked, contains('pinned 5 true'));
+      await settle(tester);
+      expect(_order().first, 'Friend 5');
       await slide('Friend 4', -150);
       await _until(tester, () => !_order().contains('Friend 4'));
       expect({for (final name in _order()) _slid(tester, name)}, {0.0}, reason: 'archived');
@@ -999,6 +1026,68 @@ void main() {
       await _shut(tester);
     });
 
+    testWidgets('a place\'s row by its name: kept where it goes, but not where its own news took it, nor out of sight', (tester) async {
+      var rows = [for (var i = 0; i < 60; i++) (name: 'r$i', news: 0)];
+      final draw = ValueNotifier(0);
+      addTearDown(draw.dispose);
+      await pumpScreen(
+          tester,
+          await loadSheet(tester),
+          ListenableBuilder(
+            listenable: draw,
+            builder: (_, _) => RefreshableList(
+              filter: '',
+              itemCount: rows.length,
+              rowOf: (i) => i < rows.length ? (key: rows[i].name, news: rows[i].news) : null,
+              itemBuilder: (_, i) => _Named(rows[i].name),
+              onRefresh: () async {},
+            ),
+          ),
+          AppState());
+      Map<String, State> there() => {for (final e in _all<_Named>()) (e.widget as _Named).name: (e as StatefulElement).state};
+
+      /// The rows as [to] has them now: those on the screen before and after that were made anew for it.
+      Future<List<String>> goes(List<({String name, int news})> to) async {
+        final before = there();
+        rows = to;
+        draw.value++;
+        _Named.builds = 0;
+        await _frame(tester);
+        final now = there();
+        expect(_Named.builds, lessThanOrEqualTo(_all<_Named>().length + 1), reason: 'no row but those there are');
+        expect([for (final e in _all<_Named>()) if ((e.widget as _Named).name != rows[_placeOf(e)].name) _placeOf(e)], isEmpty);
+        return [for (final n in now.keys) if (before.containsKey(n) && !identical(now[n], before[n])) n];
+      }
+
+      expect(await goes([rows[5], ...rows.take(5), ...rows.skip(6)]), isEmpty, reason: 'up');
+      expect(await goes([(name: 'r9', news: 1), ...rows.where((r) => r.name != 'r9')]), ['r9'], reason: 'up by its news');
+      expect(await goes([(name: 'new', news: 0), ...rows]), isEmpty, reason: 'one more');
+      expect(await goes([for (final r in rows) (name: r.name, news: 2)]), isEmpty, reason: 'news of all of them, where they stand');
+      expect(await goes([...rows.where((r) => r.name != 'r3'), (name: 'r3', news: 2)]), isEmpty, reason: 'out of sight');
+      expect(there().keys, isNot(contains('r3')));
+      expect(await goes([rows.last, ...rows.take(rows.length - 1)]), isEmpty, reason: 'and back');
+      expect(there().keys, contains('r3'));
+
+      // Scrolled away: one in sight taken to the top is not looked for there, past every row between.
+      final list = Scrollable.of(_all<_Named>().first).position..jumpTo(1500);
+      await _frame(tester);
+      final seen = there().keys.elementAt(there().length ~/ 2);
+      expect(await goes([(name: seen, news: 2), ...rows.where((r) => r.name != seen)]), isEmpty, reason: 'to the top');
+      expect(there().keys, isNot(contains(seen)));
+      expect(list.pixels, 1500);
+      list.jumpTo(0);
+      await _frame(tester);
+      expect(there().keys.first, seen);
+
+      // The same name twice is two rows still, wherever they go.
+      await goes([rows[4], ...rows]);
+      expect(find.text(rows.first.name), findsNWidgets(2));
+      await goes([rows[2], rows[0], ...rows.skip(1)]);
+      expect(find.text(rows[1].name), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+      await _shut(tester);
+    });
+
     testWidgets('someone coming among a circle\'s members', (tester) async {
       _phone(1);
       final circle = _circle('7', 'Night Owls', {'General': SpaceKind.text});
@@ -1025,12 +1114,14 @@ void main() {
       await says(() => room.present['new'] = const HangoutPerson('new', name: 'Person 55'));
       expect(rows(), hasLength(12));
       _perf('list34', 'members\' rows made anew when someone came into the middle of a circle\'s list of eleven', anew(before), 'rows');
+      expect(anew(before), 0);
       expect([for (final e in _all<CircleMemberRow>()) (e.widget as CircleMemberRow).person.name].join(','), contains('Person 50,Person 55,Person 60'));
       // Gone, they are among the offline, below: a row of their own there.
       before = rows()..remove(const ValueKey('circle-member-new'));
       await says(() => room.present.remove('new'));
       expect(rows(), hasLength(12));
       _perf('list34', 'the others\' rows made anew when they went again', anew(before), 'rows');
+      expect(anew(before), 0);
       // A row whose own person changed says so.
       await says(() => room.present['p5'] = const HangoutPerson('p5', name: 'Person 60', status: 'Out climbing'));
       expect(find.text('Out climbing'), findsOneWidget);

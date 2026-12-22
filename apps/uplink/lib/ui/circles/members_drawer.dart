@@ -341,7 +341,9 @@ class _RosterState extends State<_Roster> {
           // of a verified number (VerifiedBadge): yours as you have one, and anyone else's until it is known, as it is
           // asked for each time they are drawn.
           final verified = p.me ? VerifiedNumbers.instance.mine : (VerifiedNumbers.instance.knows(p.id) ? null : Object());
-          children.add(DrawnFor(of: [p, c, t, background, verified, _micOf(p), ...CircleMemberFace.drawnFrom(p)], builder: (_) => MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
+          // Named on the outside, which is where the list looks for a row that moved: one coming in made every row under
+          // it anew (list34).
+          children.add(DrawnFor(key: ValueKey(('member', g.id, p.id)), of: [p, c, t, background, verified, _micOf(p), ...CircleMemberFace.drawnFrom(p)], builder: (_) => MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
             key: ValueKey('circle-member-${p.id}'),
             person: p,
             background: background,
