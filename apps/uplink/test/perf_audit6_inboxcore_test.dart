@@ -648,6 +648,30 @@ void main() {
       expect(n.shownChats.where((c) => c.unread == 1), hasLength(100));
     });
 
+    test('200 chats said again one after another, as a workspace\'s helper does each time it connects', () async {
+      final (n, helper) = await _slack(dir, held: 2);
+      addTearDown(n.dispose);
+      for (var m = 0; m < 98; m++) {
+        helper.event(_said('T1-D7', '1763200900.${m.toString().padLeft(6, '0')}', 'Message $m', from: 'U1', name: 'Matt', mine: true, ts: _t0 + 900000 + m));
+      }
+      await settle();
+      watching(n);
+      // And the one chat that is open, drawn again each time it is told.
+      void draw() => expect(n.shownMessages('T1-D7'), hasLength(100));
+      final open = n.changesFor('T1-D7')..addListener(draw);
+      addTearDown(() => open.removeListener(draw));
+      AccountHelper.debugChatRows = 0;
+      AccountHelper.debugMade = 0;
+      for (var c = 0; c < 200; c++) {
+        helper.event({'ev': 'chat', 'id': 'T1-D$c', 'title': 'Person $c', 'group': false, 'team': 'T1', 'kind': 'dm', 'unread': 0, 'last': _t0 + 1000000 + c});
+      }
+      await settle();
+      perf('prof3', 'chat rows made while 200 chats are said again one after another (connecting), the Human check and the alerts watching', AccountHelper.debugChatRows, 'rows');
+      perf('prof1', 'messages made for the open chat of 100 meanwhile, drawn again at each of those 200 events', AccountHelper.debugMade, 'messages');
+      expect(n.shownChats, hasLength(200));
+      expect(n.shownChats.first.id, 'T1-D199');
+    });
+
     test('someone new among 200 chats is held before anything is told of them, by whichever hears of them first', () async {
       final (n, helper) = await _slack(dir, held: 1);
       addTearDown(n.dispose);
