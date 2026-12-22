@@ -15,6 +15,7 @@ import 'package:ghost_relay/p256.dart';
 import 'package:ghost_relay/relay.dart';
 import 'package:ghost_relay/sha256.dart';
 import 'package:ghost_relay/traffic.dart';
+import 'package:ghost_relay/windows_drive.dart';
 import 'package:ghost_relay/ws_door.dart';
 import 'package:test/test.dart';
 
@@ -446,6 +447,19 @@ void main() {
       expect(d, isNotNull);
       expect(d!.total, greaterThan(d.free));
       expect(await DriveSpace.all(), isNotEmpty);
+    }, testOn: 'mac-os || linux');
+
+    test('Windows is asked for a drive\'s room itself, and PowerShell only where it doesn\'t say', () async {
+      final before = DriveSpace.debugProcesses;
+      final d = (await DriveSpace.of('${dir.path}\\not there yet'))!;
+      expect(DriveSpace.debugProcesses, before, reason: 'no program started');
+      final said = (await DriveSpace.all()).firstWhere((x) => x.mount == d.mount);
+      expect(d.total, said.total);
+      expect((d.free - said.free).abs(), lessThan(_gb));
+    }, testOn: 'windows');
+
+    test('where there is no Windows to ask, nothing is said, and it is asked as it was', () async {
+      expect(await windowsDriveRoom(dir.path), isNull);
     }, testOn: 'mac-os || linux');
   });
 

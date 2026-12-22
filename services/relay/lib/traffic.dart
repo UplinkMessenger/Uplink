@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'host_limits.dart';
+import 'windows_drive.dart';
 
 /// A circle relay's traffic and disk limits, as the hub, its doors, Files and hops see them (docs/CIRCLE_RELAYS.md,
 /// section 2). Made only for a relay its host gave limits ([HostLimits]); every part of the relay takes a null one and
@@ -53,7 +54,7 @@ class Traffic {
   static const lookEvery = Duration(seconds: 30), saveEvery = Duration(seconds: 10);
 
   /// How often at rest, as a relay hosted in the app is for most of the day: each write waits for the disk on the
-  /// thread that draws the app, and each look starts a process ([DriveSpace]).
+  /// thread that draws the app, and each look starts a process, except on Windows ([DriveSpace]).
   static const restEvery = Duration(minutes: 5);
 
   /// How many bytes are worth a write, or a look, before [restEvery]: more than the pings of a dozen connections come to
@@ -482,9 +483,11 @@ class DriveSpace {
   static Future<DriveSpace?> of(String path) async {
     try {
       if (Platform.isWindows) {
-        final letter = RegExp(r'^([A-Za-z]):').firstMatch(path)?.group(1);
+        final letter = RegExp(r'^([A-Za-z]):').firstMatch(path)?.group(1)?.toUpperCase();
         if (letter == null) return null;
-        return (await _windows()).where((d) => d.mount.toUpperCase().startsWith(letter.toUpperCase())).firstOrNull;
+        final room = await windowsDriveRoom(path);
+        if (room != null) return DriveSpace(mount: '$letter:\\', total: room.total, free: room.free);
+        return (await _windows()).where((d) => d.mount.toUpperCase().startsWith(letter)).firstOrNull;
       }
       var at = Directory(path);
       while (!at.existsSync() && at.parent.path != at.path) {
