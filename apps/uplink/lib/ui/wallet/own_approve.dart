@@ -19,7 +19,7 @@ Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name}
   final amount = q.asset.amount(q.value);
   await showChoices(
     context,
-    title: switch (q.call) {
+    title: switch (q.contractCall) {
       'withdraw' => 'Claim {amount} into your Uplink wallet?'.tf({'amount': amount}),
       'deposit' => 'Deposit {amount} into Uplink?'.tf({'amount': amount}),
       // A paid circle's (lib/ui/circles/circle_paid.dart): letting its pass take the price, paying, and setting the price.
@@ -33,7 +33,7 @@ Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name}
     },
     header: OwnSendSummary(quote: q, name: name),
     choices: [
-      Choice(q.call == null ? 'Approve and send'.t : 'Approve'.t, Lucide.send, () => yes = true, hint: switch (q.call) {
+      Choice(q.contractCall == null ? 'Approve and send'.t : 'Approve'.t, Lucide.send, () => yes = true, hint: switch (q.contractCall) {
           'withdraw' || 'terms' || 'collect' || 'takeback' => 'Your Uplink wallet pays the network\'s fee.'.t,
           'leave' => 'Posting there stops now. In a week the rest comes back to this wallet, less what the owner collects for posts you already made.'.t,
           'allow' => 'Nothing moves yet: this lets the circle\'s pass take it when you pay.'.t,
@@ -66,12 +66,12 @@ class OwnSendSummary extends StatelessWidget {
       padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), t.space(2)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         row('To'.t, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (q.call == 'deposit')
+          if (q.contractCall == 'deposit')
             Text('Your Stardust in Uplink'.t, key: const ValueKey('own-send-to-app'), style: value)
-          else if (q.call == 'withdraw')
+          else if (q.contractCall == 'withdraw')
             Text('Your Uplink wallet'.t, style: value),
           if (name != null) Text(name!, style: value),
-          if (q.call != 'deposit')
+          if (q.contractCall != 'deposit')
           // An address reads left to right in every language.
           Directionality(textDirection: TextDirection.ltr, child: Text(q.to, key: const ValueKey('own-send-to'), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'), mono: true))),
         ])),

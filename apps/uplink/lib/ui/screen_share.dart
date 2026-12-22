@@ -414,13 +414,13 @@ class _SourceTile extends StatelessWidget {
 /// device's alone: nothing of it is said to the call. One call's pin is not the next call's.
 abstract final class CallPin {
   /// The call and who is pinned in it ('me' for this device); null for nobody.
-  static final ValueNotifier<({VoiceSession call, String id})?> who = ValueNotifier(null);
+  static final ValueNotifier<({VoiceSession session, String id})?> who = ValueNotifier(null);
 
   /// Who is pinned in [s]; null for nobody.
-  static String? inCall(VoiceSession s) => identical(who.value?.call, s) ? who.value!.id : null;
+  static String? inCall(VoiceSession s) => identical(who.value?.session, s) ? who.value!.id : null;
 
   /// Pins [id] in [s], or unpins them where they were the one pinned.
-  static void toggle(VoiceSession s, String id) => who.value = inCall(s) == id ? null : (call: s, id: id);
+  static void toggle(VoiceSession s, String id) => who.value = inCall(s) == id ? null : (session: s, id: id);
 
   static void clear() => who.value = null;
 

@@ -25,6 +25,8 @@ void main() {
     test('in the source', () {
       final places = gettersNamedCall();
       perf('web21', 'places that give an object a getter named call', places.length, 'places');
+      // 26 classes and a record, in its type and where it is made: 28 before.
+      expect(places, isEmpty);
     });
 
     test('which places count', () {
@@ -80,6 +82,9 @@ void main() {
         final file = File('${script.path}.$packed');
         if (file.existsSync()) perf('web21', 'the script as .$packed', file.lengthSync(), 'bytes');
       }
+      // 27 classes with 846 each before. The few left are closures that do nothing but call another.
+      expect(many, isEmpty);
+      expect(made, lessThan(100));
     }, skip: build == null ? 'no web build named (UPLINK_WEB_BUILD)' : false);
   });
 }

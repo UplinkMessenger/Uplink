@@ -160,7 +160,7 @@ void main() {
     final v = Voice.instance;
     expect(calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c1', 'v': false, 'n': 'Maya'})), mine: false), isTrue);
     final ring = v.ringing!;
-    expect(ring.call, 'c1');
+    expect(ring.callId, 'c1');
     expect(ring.caller, _maya);
     expect(ring.from, 'Maya Chen', reason: 'the name kept for the friend here');
     expect(ring.channel.room, FriendCalls.channelWith(_me, _maya, '').room);
@@ -186,7 +186,7 @@ void main() {
     calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c3'})), mine: false);
     // Only this account's own devices may say so.
     calls.received(_from(_maya, Envelope(kind: 'voice', body: {'t': 'answered', 'i': 'c3'})), mine: false);
-    expect(v.ringing?.call, 'c3');
+    expect(v.ringing?.callId, 'c3');
     calls.received(_from(_me, Envelope(kind: 'voice', body: {'t': 'answered', 'i': 'c3'})), mine: true);
     expect(v.ringing, isNull);
     expect(notes.lines, isEmpty);

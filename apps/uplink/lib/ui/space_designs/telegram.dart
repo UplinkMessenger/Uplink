@@ -40,8 +40,8 @@ import 'space_design.dart';
 /// one of the layouts that fit a great many people by themselves (the one that picks for itself, where nobody chose),
 /// or the list below as it was.
 class TelegramCall extends StatefulWidget {
-  const TelegramCall({super.key, required this.call, this.stage});
-  final SpaceCall call;
+  const TelegramCall({super.key, required SpaceCall call, this.stage}) : spaceCall = call;
+  final SpaceCall spaceCall;
 
   /// What is shown large in the call now (a shared screen, or whoever was pinned: lib/ui/screen_share.dart's
   /// ScreenStage), for this page to place: over the whole of it, as it always was, or among the people where the
@@ -63,7 +63,7 @@ class _TelegramCallState extends State<TelegramCall> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final call = widget.call;
+    final call = widget.spaceCall;
     final media = MediaQuery.of(context);
     final layout = CallLayout.at(context);
     return SizedBox.expand(
@@ -196,8 +196,8 @@ class _TelegramCallState extends State<TelegramCall> {
 
 /// The voice chat itself: header, the people, the buttons. Holds the header's menu.
 class _VoicePanel extends StatefulWidget {
-  const _VoicePanel({required this.call, required this.chatOpen, required this.onChat, required this.bottom, this.compact = false, this.maxWidth, required this.layout, this.stage});
-  final SpaceCall call;
+  const _VoicePanel({required SpaceCall call, required this.chatOpen, required this.onChat, required this.bottom, this.compact = false, this.maxWidth, required this.layout, this.stage}) : spaceCall = call;
+  final SpaceCall spaceCall;
 
   /// How the people are laid out: the list ([_People]), or one of lib/ui/call_layouts.dart's.
   final CallLayout layout;
@@ -237,7 +237,7 @@ class _VoicePanelState extends State<_VoicePanel> {
 
   @override
   Widget build(BuildContext context) {
-    final call = widget.call;
+    final call = widget.spaceCall;
     final t = context.tokens;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     Widget narrow(Widget child) => widget.maxWidth == null ? child : Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: widget.maxWidth!), child: child));
@@ -283,8 +283,8 @@ class _VoicePanelState extends State<_VoicePanel> {
 /// The space's name and how many are in voice ("Just you" alone); Minimise on the left; on the right the call's view
 /// button and the menu.
 class _Header extends StatelessWidget {
-  const _Header({required this.call, required this.open, required this.onMenu});
-  final SpaceCall call;
+  const _Header({required SpaceCall call, required this.open, required this.onMenu}) : spaceCall = call;
+  final SpaceCall spaceCall;
 
   /// The one of its two menus that is open, and what a press on either's button does.
   final _HeaderMenu? open;
@@ -293,6 +293,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final n = call.count;
     final name = call.channel.name.isEmpty ? 'Space' : call.channel.name;
     final rtl = Directionality.of(context) == TextDirection.rtl;
@@ -389,13 +390,14 @@ class _IconButton extends StatelessWidget {
 
 /// The header's menu: invite, devices, the space's settings, leave.
 class _Menu extends StatelessWidget {
-  const _Menu({required this.call, required this.close});
-  final SpaceCall call;
+  const _Menu({required SpaceCall call, required this.close}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final VoidCallback close;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     void Function()? run(void Function(BuildContext)? action) => action == null
         ? null
         : () {
@@ -457,11 +459,11 @@ class _MenuRow extends StatelessWidget {
 
 /// Video tiles two across, "Invite to space", then everyone in a list.
 class _People extends StatelessWidget {
-  const _People({required this.call, this.compact = false, this.maxWidth});
+  const _People({required SpaceCall call, this.compact = false, this.maxWidth}) : spaceCall = call;
 
   /// How wide the panel is before the people go beside the videos rather than under them, and their column's width.
   static const sideFrom = 760.0, sideWidth = 300.0;
-  final SpaceCall call;
+  final SpaceCall spaceCall;
   final bool compact;
 
   /// The list of people no wider than this, centred (a computer's wide panel). The videos are not held to it.
@@ -470,6 +472,7 @@ class _People extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final videos = call.withVideo;
     final alone = call.others.isEmpty;
     // A face of 38 whose ripples reach 1.85 times its radius (about 35 px) needs rows of about 70 for its rings to
@@ -589,6 +592,7 @@ class _People extends StatelessWidget {
   /// the list leaves above the buttons, so that nothing is cut and nothing scrolls. In turn: the large face with both
   /// lines; a smaller face; the line alone without the face; without the line under it; nothing.
   List<Widget> _waitingFit(Tokens t, double room) {
+    final call = spaceCall;
     final title = onceThrough(call, Text('Waiting for others to join', key: const ValueKey('tg-waiting'), textAlign: TextAlign.center, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))));
     final sub = onceThrough(call, Text('Invite people, and they\'ll show up here as they join.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))));
     // The lines' heights as drawn (a line is about 1.5 times its size), with a little to spare.
@@ -613,15 +617,15 @@ class _People extends StatelessWidget {
 /// Everyone in the call as the list, on a page of its own: what a press on a layout's count of those who don't fit
 /// opens (lib/ui/call_layouts.dart). It follows the call as people come and go.
 class _Everyone extends StatelessWidget {
-  const _Everyone({required this.call});
+  const _Everyone({required SpaceCall call}) : spaceCall = call;
 
   /// The call as it stood when the page was opened: drawn where there is no call to ask (a test's).
-  final SpaceCall call;
+  final SpaceCall spaceCall;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: call.changes,
-        builder: (context, _) => GhostPage(title: 'People', body: _People(call: SpaceCall.live() ?? call, maxWidth: 620)),
+        listenable: spaceCall.changes,
+        builder: (context, _) => GhostPage(title: 'People', body: _People(call: SpaceCall.live() ?? spaceCall, maxWidth: 620)),
       );
 }
 
@@ -679,8 +683,8 @@ const double _textStart = _rowLeft + _faceSize + _faceGap;
 /// One person in the list: the face with its talking rings, the name, and what they are doing now ([_status]).
 /// Pressing or holding the row opens what can be done with them.
 class _PersonRow extends StatelessWidget {
-  const _PersonRow({required this.call, required this.person, this.pad = 16, this.last = false});
-  final SpaceCall call;
+  const _PersonRow({required SpaceCall call, required this.person, this.pad = 16, this.last = false}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final SpacePerson person;
   final double pad;
   final bool last;
@@ -688,6 +692,7 @@ class _PersonRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final p = person;
     final ink = callNameInk(t, call, p) ?? t.color('app-ink');
     return GlacierPressable(
@@ -752,12 +757,12 @@ class _MicMark extends StatelessWidget {
 /// Everyone with video on: on a computer 4:3 tiles as large as fit ([roomy]); on a phone two across (one alone, or the
 /// last of an odd number, across the whole width), each the shape of its own picture once that is known.
 class _VideoGrid extends StatelessWidget {
-  const _VideoGrid({required this.call, required this.people, required this.room, this.roomy = false, this.most = double.infinity});
+  const _VideoGrid({required SpaceCall call, required this.people, required this.room, this.roomy = false, this.most = double.infinity}) : spaceCall = call;
 
   /// On a phone, the tallest a tile shaped as its picture may be (GMFB-71): an upright phone's picture across the
   /// whole width would be taller than the screen, so it is drawn narrower, whole, in the middle.
   final double most;
-  final SpaceCall call;
+  final SpaceCall spaceCall;
   final List<SpacePerson> people;
 
   /// The height the list leaves for the grid; its rows shrink to fit it, to no less than 84 each.
@@ -769,6 +774,7 @@ class _VideoGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final call = spaceCall;
     return LayoutBuilder(builder: (context, box) {
       final gap = context.tokens.space(2);
       if (roomy) {
@@ -820,8 +826,8 @@ class _VideoGrid extends StatelessWidget {
 /// Someone whose camera is on, as a rounded tile: their picture (the face until it comes), edged green while they
 /// talk.
 class _VideoTile extends StatelessWidget {
-  const _VideoTile({required this.call, required this.person, this.whole = false});
-  final SpaceCall call;
+  const _VideoTile({required SpaceCall call, required this.person, this.whole = false}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final SpacePerson person;
 
   /// The tile is the picture's own shape: drawn whole (GMFB-71).
@@ -830,6 +836,7 @@ class _VideoTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final p = person;
     // Over one's own camera's picture: the other camera (GMFB-70), or the choice of cameras (GMFB-68).
     final tools = p.me && p.video && !p.screen
@@ -912,14 +919,15 @@ class _VideoTile extends StatelessWidget {
 
 /// The foot: Video and Deafen, the big microphone, Chat and Leave.
 class _Controls extends StatelessWidget {
-  const _Controls({required this.call, required this.chatOpen, required this.onChat, required this.bottom});
-  final SpaceCall call;
+  const _Controls({required SpaceCall call, required this.chatOpen, required this.onChat, required this.bottom}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final bool chatOpen;
   final VoidCallback onChat;
   final double bottom;
 
   @override
   Widget build(BuildContext context) {
+    final call = spaceCall;
     Widget side(Widget child) => Expanded(child: Center(child: child));
     final leave = _RoundButton(icon: Lucide.x, label: SpaceWords.leave, danger: true, onPressed: call.onLeave);
     // Under the call with the chat below it (SpaceSplit) the buttons are a group in the middle, each in a slot of the
@@ -1014,8 +1022,8 @@ class _RoundButton extends StatelessWidget {
 /// talk (RippleAvatar's rings, driven by levels['me']); quiet paper while muted; a lock when a moderator has muted
 /// you; and what it means under it.
 class _MicButton extends StatelessWidget {
-  const _MicButton({required this.call});
-  final SpaceCall call;
+  const _MicButton({required SpaceCall call}) : spaceCall = call;
+  final SpaceCall spaceCall;
 
   /// Only a little bigger than the buttons beside it (50).
   static const size = 60.0;
@@ -1030,6 +1038,7 @@ class _MicButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final locked = call.micLocked;
     final held = call.whispers?.blocked ?? false;
     final live = !held && !call.muted && !call.deafened && !locked;
@@ -1088,14 +1097,15 @@ class _MicButton extends StatelessWidget {
 /// The space's chat as a sheet of its own (a phone) or a panel docked beside the voice chat (a computer), in the
 /// app's own paper and ink as its bubbles and composer are.
 class _ChatPanel extends StatelessWidget {
-  const _ChatPanel({required this.call, required this.onClose, required this.bottom});
-  final SpaceCall call;
+  const _ChatPanel({required SpaceCall call, required this.onClose, required this.bottom}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final VoidCallback onClose;
   final double bottom;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final name = call.channel.name.isEmpty ? 'Space' : call.channel.name;
     return ColoredBox(
       color: t.color('glacier-bg'),

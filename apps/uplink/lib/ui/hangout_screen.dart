@@ -592,9 +592,9 @@ class _HangoutStageState extends State<HangoutStage> with HoldsSpace<HangoutStag
 /// with the device's choices; a double click puts it back at two thirds. However short the window, the chat keeps room
 /// for its composer and a few lines.
 class SpaceSplit extends StatefulWidget {
-  const SpaceSplit({super.key, required this.call, required this.chat, this.studio = false});
+  const SpaceSplit({super.key, required Widget call, required this.chat, this.studio = false}) : callPage = call;
   final bool studio;
-  final Widget call, chat;
+  final Widget callPage, chat;
 
   /// The call's share of the pane, as dragged, under this name in the device's choices.
   static const pref = 'space_split_call';
@@ -647,7 +647,7 @@ class _SpaceSplitState extends State<SpaceSplit> {
       final grip = SplitHandle.widthOf(context);
       return Stack(children: [
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(key: const ValueKey('space-split-call'), height: top, child: widget.call),
+          SizedBox(key: const ValueKey('space-split-call'), height: top, child: widget.callPage),
           if (shown) Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
           if (shown) Expanded(key: const ValueKey('space-split-chat'), child: widget.chat),
         ]),

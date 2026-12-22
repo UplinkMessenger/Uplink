@@ -31,8 +31,8 @@ enum AutomodAiCall {
 
 /// A model's answer, and why, in a sentence.
 class AutomodAiReview {
-  const AutomodAiReview(this.call, this.why);
-  final AutomodAiCall call;
+  const AutomodAiReview(this.answer, this.why);
+  final AutomodAiCall answer;
   final String why;
 }
 
@@ -261,7 +261,7 @@ class AutomodAssistant extends ChangeNotifier {
     for (final h in room.reviewable) {
       if (_opinions[h.message] != null || asking(h)) continue;
       unawaited(ask(h).then((a) {
-        if (a?.call != AutomodAiCall.fine || room.automod.ai != AutomodAi.act || opinionOf(h) != a || !room.mayReview) return;
+        if (a?.answer != AutomodAiCall.fine || room.automod.ai != AutomodAi.act || opinionOf(h) != a || !room.mayReview) return;
         final still = room.reviewable.where((x) => identical(x.message, h.message)).firstOrNull;
         if (still != null) unawaited(room.approve(still));
       }));
