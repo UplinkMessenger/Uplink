@@ -20,6 +20,10 @@ abstract final class FxCache {
   /// How many pictures have been drawn, for a test.
   static int drawn = 0;
 
+  /// How many are held, and the bytes they take, for a test.
+  static int get held => _held.length;
+  static int get bytes => _held.values.fold(0, (sum, h) => sum + h.image.width * h.image.height * 4);
+
   /// Draws what [draw] paints across [size] onto [canvas], from the picture held for [look] at [tick] where there is
   /// one, else drawn now at [dpr] pixels a point, [bleed] round the box for what reaches past it.
   static void paint(Canvas canvas, Size size, {required Object look, required Object tick, required double dpr, required EdgeInsets bleed, required void Function(Canvas canvas, Size size) draw}) {
