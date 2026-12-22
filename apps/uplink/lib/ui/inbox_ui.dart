@@ -20,6 +20,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
+import 'motion/motion.dart';
 
 import '../voice/voice_changer.dart';
 import '../app_state.dart';
@@ -3266,8 +3267,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                 _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
                 return true;
               }),
-          if (_editing != null)
-            draftBar(context, editing: true, cancel: _finishEdit,
+          // Out from behind the box, and back the way it came.
+          Unfold(child: _editing != null
+            ? draftBar(context, editing: true, cancel: _finishEdit,
               jump: widget.jump == null ? null : () => widget.jump!(_editing!.id),
               child: InboxReplyBar(
               editing: true,
@@ -3275,8 +3277,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
               text: _editing!.text,
               onClose: _finishEdit,
             ))
-          else if (_replying != null)
-            MotionCue(key: ValueKey(_replying!.id), cue: Cue.reply, ms: 220, child: draftBar(context,
+          : _replying != null
+            ? draftBar(context,
                 cancel: _endReply,
                 jump: widget.jump == null ? null : () => widget.jump!(_replying!.id),
                 child: InboxReplyBar(
@@ -3284,7 +3286,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                   if (_bound != null && (_n is MergedChats || _helper!=null)) _bound!.$1.name].join(' · '),
                 text: _replying!.text.isNotEmpty ? _replying!.text : (_replying!.media.isNotEmpty ? 'A picture or file' : ''),
                 onClose: _endReply,
-              ))),
+              )) : null),
           if (_replying!=null && _bound?.$1 is AccountHelper && _bound?.$1.id=='discord' &&
              (_bound!.$1 as AccountHelper).conversationV2 && !_replying!.mine)
             Align(alignment:Alignment.centerLeft,child:WorkspaceButton(small:true,filled:_notify,

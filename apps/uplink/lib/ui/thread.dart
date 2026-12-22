@@ -88,6 +88,8 @@ import 'files_space/file_badge.dart' show FileBadge;
 import 'flat_line.dart' show FlatQuote, FlatLine, faceOfPicture;
 import 'followed_topics.dart';
 import 'interaction_motion.dart';
+import 'motion/motion.dart';
+import 'motion/ticks.dart';
 import 'jump_to_latest.dart';
 import 'markdown_field.dart';
 import 'media_menu.dart';
@@ -2081,8 +2083,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                         count: _folded.messages.length,
                         newestFirst: _folded.messages.where((m) => !_isLine(m)),
                       );
-                if (above.isEmpty) return _composer(t);
-                return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [...above, _composer(t)]);
+                // Written over, the replies go back behind the box and the chat comes down after them; it used to jump.
+                return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Unfold(
+                    key: const ValueKey('thread-above'),
+                    child: above.isEmpty ? null : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: above),
+                  ),
+                  KeyedSubtree(key: const ValueKey('thread-composer'), child: _composer(t)),
+                ]);
               },
             ),
     )));
@@ -2322,7 +2330,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         onReactionsTap: () => _showReactions(_folded.reactions[m.key] ?? const []),
         edited: m.edited ? (_corrected.contains(m.key) ? 'Edited · correction sent' : 'Edited') : null,
         onEditedTap: m.edited ? () => _showOriginal(m) : null,
-        highlighted: _editing?.key == m.key || _shown == m.key,
+        highlighted: _editing?.key == m.key || (_shown == m.key && Pace.still(context)),
+        lit: _shown == m.key,
         playEntrance: _freshKey == m.key && AppState.of(context).effects,
         concealed: !_revealed.contains(m.key),
         onReveal: () => setState(() => _revealed.add(m.key)),
@@ -2689,8 +2698,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                 ]),
               ),
             ),
-          if (_replying != null && !editing)
-            MotionCue(key: ValueKey(_replying!.key), cue: Cue.reply, ms: 220, child: draftBar(context, cancel: _stopReplying, jump: () => _showMessage(_replying!.key), child: Padding(
+          // Out from behind the box, and back the way it came.
+          Unfold(child: _replying != null && !editing ? draftBar(context, cancel: _stopReplying, jump: () => _showMessage(_replying!.key), child: Padding(
                 key: const ValueKey('thread-replying'),
                 padding: EdgeInsetsDirectional.only(start: t.space(3), bottom: t.space(1)),
                 child: Row(children: [
@@ -2704,9 +2713,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                   ),
                   IconTap(key: const ValueKey('thread-replying-stop'), icon: Lucide.x, label: 'Stop replying', size: 16, onPressed: _stopReplying),
                 ]),
-              ))),
-          if (editing)
-            draftBar(context, editing: true, cancel: _cancelEdit, jump: () => _showMessage(_editing!.key), child: Padding(
+              )) : editing ? draftBar(context, editing: true, cancel: _cancelEdit, jump: () => _showMessage(_editing!.key), child: Padding(
               padding: EdgeInsetsDirectional.only(start: t.space(3), bottom: t.space(1)),
               child: Row(children: [
                 AppIcon(Lucide.pencil, size: 14, color: t.color('app-ink-2')),
@@ -2719,7 +2726,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                 ),
                 IconTap(icon: Lucide.x, label: 'Stop editing', size: 16, onPressed: _cancelEdit),
               ]),
-            )),
+            )) : null),
           if (_recordingLimit != null)
             VoiceRecorder(
               limit: _recordingLimit!,
@@ -2989,6 +2996,7 @@ class _Bubble extends StatelessWidget {
     this.edited,
     this.onEditedTap,
     this.highlighted = false,
+    this.lit = false,
     this.playEntrance = false,
     this.concealed = true,
     this.onReveal,
@@ -3031,6 +3039,9 @@ class _Bubble extends StatelessWidget {
 
   /// Being edited in the composer.
   final bool highlighted;
+
+  /// Jumped to: light passes over it once.
+  final bool lit;
 
   /// The message just arrived: its bubble effect (an iPhone's "sent with Slam") plays.
   final bool playEntrance;
@@ -3211,6 +3222,7 @@ class _Bubble extends StatelessWidget {
         child: bubble,
       );
     }
+    if (lit) bubble = LightPass(value: message.key, onInsert: true, shape: radius, color: t.chosen, strength: .34, hold: .7, ms: 1200, child: bubble);
     // When the clock is shown, it already announces the sending state.
     if (out) bubble = messageOpacity(sending: m.state == 'sending', announce: status == null, child: bubble);
     // What a computer's mouse brings up goes by the bubble: its top right where received, its top left where sent.
@@ -3278,19 +3290,7 @@ class _Bubble extends StatelessWidget {
                   const SizedBox(width: 4),
                   Semantics(
                     label: m.state,
-                    child: MotionCue(
-                      cue: Cue.ticks,
-                      value: m.state,
-                      enabled: m.state == 'delivered' || m.state == 'read',
-                      child: AppIcon(
-                        switch (m.state) { 'sending' || 'waiting' => Lucide.clock, 'delivered' || 'read' => Lucide.checkCheck, _ => Lucide.check },
-                        size: 14,
-                        strokeWidth: 2.4,
-                        wash: false,
-                        // Read in the app's accent, the colour chosen for your bubbles.
-                        color: m.state == 'read' ? t.color('app-accent') : t.color('app-ink-3'),
-                      ),
-                    ),
+                    child: MessageTicks(state: m.state, size: 14, stroke: 2.4, ink: t.color('app-ink-3'), read: t.color('app-accent')),
                   ),
                 ],
               ])),

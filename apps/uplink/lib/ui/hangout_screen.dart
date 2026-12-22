@@ -14,7 +14,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback, HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey, TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'interaction_motion.dart';
+import 'motion/motion.dart';
 
 import '../kit/graphite.dart';
 import '../sms.dart' show Sms;
@@ -1517,7 +1517,7 @@ class _HangoutChatState extends State<HangoutChat> {
                                   ),
                                 ]);
                           // A snooze's reminder asked for it: its row is found under this key (scrollToShown).
-                          final found = sought ? KeyedSubtree(key: _shownKey, child: shown) : shown;
+                          final found = sought ? KeyedSubtree(key: _shownKey, child: LightPass(value: m.id, onInsert: true, color: t.chosen, strength: .22, hold: .7, ms: 1200, child: shown)) : shown;
                           if (day == null) return found;
                           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                             DayTurn(day),
@@ -3983,12 +3983,12 @@ class SpaceComposerState extends State<SpaceComposer> {
             _restoringDraft = false;
           }
         }),
-      if (_editing != null) draftBar(context, editing: true, cancel: _stopEditing,
+      // Out from behind the box, and back the way it came.
+      Unfold(child: _editing != null ? draftBar(context, editing: true, cancel: _stopEditing,
         jump: widget.jump == null ? null : () => widget.jump!(_editing!.id),
-        child: _EditingBar(words: _editing!.text, onClose: _stopEditing)),
-      if (_replying != null && _editing == null) MotionCue(key: ValueKey(_replying!.id), cue: Cue.reply, ms: 220, child: draftBar(context,
+        child: _EditingBar(words: _editing!.text, onClose: _stopEditing)) : _replying != null ? draftBar(context,
         cancel: _stopReplying, jump: widget.jump == null ? null : () => widget.jump!(_replying!.id),
-        child: _ReplyBar(reply: _replying!, me: widget.room.me, onClose: _stopReplying))),
+        child: _ReplyBar(reply: _replying!, me: widget.room.me, onClose: _stopReplying)) : null),
       // Who is typing (lib/chat/typing.dart); and in more than one of a blend's circles, which is written as
       // and a press to change it, slid to the line's end while someone types and back after.
       if (_editing == null) TypingLine(chat: room.typingChat, nameOf: _nameOf, me: room.me, trailing: room.channel.blend ? BlendWritingAs(room: room, circles: widget.circles) : null),

@@ -207,3 +207,66 @@ class DrawnTick extends StatelessWidget {
     builder: (_, v, _) => CustomPaint(size: Size.square(size), painter: TickPainter(AlwaysStoppedAnimation(v), color, width: width)),
   );
 }
+
+/// A rounded edge over its own ground, drawn from the middle of its top down both sides at once. [value] from 0 to 1.
+class EdgeDrawn extends CustomPainter {
+  EdgeDrawn(this.value, {required this.line, required this.ground, required this.radius, this.width = 2});
+  final double value, radius, width;
+  final Color line, ground;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).deflate(width / 2);
+    if (rect.isEmpty) return;
+    final r = math.min(radius, rect.shortestSide / 2);
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, Radius.circular(r)), Paint()..color = ground);
+    final m = _Edge._fromTop(rect, r).computeMetrics().first;
+    final half = m.length / 2 * value.clamp(0.0, 1.0);
+    final pen = Paint()
+      ..color = line
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(m.extractPath(0, half), pen);
+    canvas.drawPath(m.extractPath(m.length - half, m.length), pen);
+  }
+
+  @override
+  bool shouldRepaint(EdgeDrawn old) => old.value != value || old.line != line || old.ground != ground || old.radius != radius;
+}
+
+/// Something went through: a ring drawn round, then the tick in it.
+class DrawnSeal extends StatelessWidget {
+  const DrawnSeal({super.key, required this.size, required this.color, this.width = 2});
+  final double size, width;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: Pace.time(context, 560),
+    builder: (_, v, child) {
+      final ring = Pace.arrive.transform((v / .7).clamp(0.0, 1.0)), tick = Pace.arrive.transform(((v - .3) / .7).clamp(0.0, 1.0));
+      return CustomPaint(
+        painter: _Ring(ring, color, width),
+        child: SizedBox.square(dimension: size, child: Center(child: CustomPaint(size: Size.square(size * .54), painter: TickPainter(AlwaysStoppedAnimation(tick), color, width: width)))),
+      );
+    },
+  );
+}
+
+class _Ring extends CustomPainter {
+  _Ring(this.value, this.color, this.width);
+  final double value, width;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = (Offset.zero & size).deflate(width / 2);
+    canvas.drawOval(box, Paint()..color = color.withValues(alpha: .14 * value));
+    canvas.drawArc(box, -math.pi / 2, math.pi * 2 * value, false, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = width..strokeCap = StrokeCap.round);
+  }
+
+  @override
+  bool shouldRepaint(_Ring old) => old.value != value || old.color != color;
+}

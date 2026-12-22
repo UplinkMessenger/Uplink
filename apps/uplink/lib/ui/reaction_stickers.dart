@@ -11,6 +11,7 @@ import 'package:flutter/gestures.dart' show PointerEnterEvent, PointerExitEvent;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
+import 'motion/motion.dart';
 import 'chat_rows.dart' show SendBubble;
 
 import '../art/app_icon.dart';
@@ -83,7 +84,14 @@ class ReactionStickers extends StatelessWidget {
       label: '$total reaction${total == 1 ? '' : 's'}: ${kinds.map((k) => k.emoji).join(' ')}',
       child: Stack(clipBehavior: Clip.none, children: [
         // Room under the bubble for the half of each sticker that hangs below it, and more where they stagger.
-        Padding(padding: EdgeInsets.only(bottom: t.lenOf(shown.length > 7 ? '1.5rem' : '0.95rem')), child: bubble),
+        // It opens as the first one is stuck on; one that was there already has it from the start.
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: SendBubble.alreadyShown(context) ? 0 : null, end: t.lenOf(shown.length > 7 ? '1.5rem' : '0.95rem')),
+          duration: Pace.time(context, Pace.medium),
+          curve: Pace.arrive,
+          builder: (_, room, child) => Padding(padding: EdgeInsets.only(bottom: room), child: child),
+          child: bubble,
+        ),
         Positioned.fill(
           child: Stack(clipBehavior: Clip.none, children: [
             for (final (i, k) in shown.indexed)
@@ -110,7 +118,7 @@ class ReactionStickers extends StatelessWidget {
                           duration: UiMotion.of(context).time(120),
                           child: Transform.rotate(
                             angle: p.turn,
-                            child: Transform.scale(scale: p.scale, child: MotionCue(cue: Cue.pulse, value: (k.emoji, k.count), onInsert: SendBubble.alreadyShown(context), child: _Sticker(emoji: k.emoji, count: k.count))),
+                            child: Transform.scale(scale: p.scale, child: Unfold(onInsert: SendBubble.alreadyShown(context), room: false, from: Alignment.bottomCenter, scale: .4, ms: Pace.large, child: _Sticker(emoji: k.emoji, count: k.count))),
                           ),
                         ),
                       ),
@@ -271,11 +279,7 @@ class ReactionChips extends StatelessWidget {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   MotionCue(cue: Cue.pulse, value: (k.count, k.mine), onInsert: existing, child: Text(k.emoji, style: pageText(t, t.fontSize('md'), height: 1.1))),
                   SizedBox(width: t.space(1) * 1.5),
-                  ClipRect(child: MotionCue(
-                    cue: Cue.count,
-                    value: k.count,
-                    child: Text('${k.count}', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: k.mine ? t.chosen : t.color('app-ink-2'))),
-                  )),
+                  RollText('${k.count}', value: k.count, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: k.mine ? t.chosen : t.color('app-ink-2'))),
                 ]),
               ),
             ),

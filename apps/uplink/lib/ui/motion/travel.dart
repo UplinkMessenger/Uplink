@@ -75,7 +75,8 @@ class _Trip extends ChangeNotifier {
   Rect? _whereIs(_RenderTravelMark? mark) {
     final under = ground;
     if (mark == null || under == null || !mark.attached || !under.attached || !mark.hasSize) return null;
-    return mark.box(mark.localToGlobal(Offset.zero, ancestor: under) & mark.size);
+    // Through any scale it is drawn at (a circle's rows are fitted a little larger).
+    return MatrixUtils.transformRect(mark.getTransformTo(under), mark.box(Offset.zero & mark.size));
   }
 
   /// The mark as it is drawn now, on its way or not.

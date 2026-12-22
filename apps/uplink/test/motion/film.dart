@@ -150,7 +150,8 @@ class Film {
   /// Films [view] (points of the stage) while [act] runs, and hands the frames to tool/motion/film.mjs.
   Future<void> shoot(String name, Rect view, Future<void> Function() act, {String title = ''}) async {
     final out = Directory('$filmOut')..createSync(recursive: true);
-    _view = view;
+    // On whole points: a fraction makes a picture a line taller than it says.
+    _view = view = Rect.fromLTRB(view.left.roundToDouble(), view.top.roundToDouble(), view.right.roundToDouble(), view.bottom.roundToDouble());
     _count = 0;
     // Written synchronously: a sink opened under the test's own clock never flushes.
     _reel = File('${out.path}/$name.rgba').openSync(mode: FileMode.write);

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/thread.dart' show ThreadScreen;
 
 import '../studio/fixtures.dart';
 import 'film.dart';
@@ -19,6 +20,8 @@ void main() {
     await f.open(size: size);
     f.app.openThread(id, [Person.from(person((id - 1) % names.length))]);
     await f.rest();
+    // The sample lists hold no nulls by type; what is said on film does.
+    data.phone.history[id] = [for (final m in data.phone.history[id] ?? const []) <String, Object?>{...m}];
   }
 
   /// Someone says something: it is in their chat, and the chat at the head of the list.
@@ -90,7 +93,7 @@ void main() {
   film('reply-bar', 'Unfold: the message being answered', (f) async {
     await chat(f, size: const Size(1010, 760));
     f.place(const Offset(700, 560));
-    final words = find.textContaining('The desktop version is ready.').last;
+    final words = find.descendant(of: find.byType(ThreadScreen), matching: find.textContaining('The desktop version is ready.')).first;
     await f.shoot('reply-bar', box, () async {
       await f.roll(100);
       await f.moveTo(f.tester.getCenter(words), ms: 300);
@@ -107,7 +110,7 @@ void main() {
     await chat(f, size: const Size(1010, 760));
     f.place(const Offset(760, 600));
     final field = find.byType(EditableText).last;
-    await f.shoot('send-wakes', box, () async {
+    await f.shoot('send-wakes', const Rect.fromLTWH(590, 560, 420, 200), () async {
       await f.roll(200);
       await f.click(field, ms: 300);
       for (final (i, _) in 'On it.'.characters.indexed) {
@@ -174,7 +177,7 @@ void main() {
     ];
     await chat(f, size: const Size(1010, 760));
     f.place(const Offset(700, 470));
-    await f.shoot('jump-light', const Rect.fromLTWH(386, 60, 624, 700), () async {
+    await f.shoot('jump-light', const Rect.fromLTWH(386, 200, 624, 480), () async {
       await f.roll(250);
       Snoozed.instance.showOnOpen(Snoozed.text(1), 'sms:167');
       await f.roll(1900);

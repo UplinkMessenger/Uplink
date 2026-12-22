@@ -8,10 +8,12 @@ import '../interaction_motion.dart';
 export '../interaction_motion.dart' show UiMotion;
 export 'glide.dart';
 export 'light.dart';
+export 'passage.dart';
 export 'roll.dart';
 export 'trace.dart';
 export 'travel.dart';
 export 'unfold.dart';
+export 'wash.dart';
 
 abstract final class Pace {
   /// A touch answered, something small, a row or a bar, a panel or a page: milliseconds.
