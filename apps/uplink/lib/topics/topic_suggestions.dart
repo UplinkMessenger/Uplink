@@ -547,13 +547,14 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _scan() async {
     final epoch = _epoch;
     if (!_current(epoch)) return;
-    // What was told during the last look may have been gone through after it.
-    final groups = {..._dirty, ..._heard.where((g) => !_same(g, _now(g)))};
+    // What was told during the last look may have been gone through after it. What the topics are followed from was asked
+    // for before that, at its start, so it is asked for again whoever told of something.
+    final told = {..._heard}, groups = {..._dirty, ...told.where((g) => !_same(g, _now(g)))};
     _dirty.clear();
     _heard.clear();
     final threads = {..._threads};
     _threads.clear();
-    if (groups.isEmpty && threads.isEmpty) return;
+    if (groups.isEmpty && threads.isEmpty && told.isEmpty) return;
     _busy = true;
     assert(++debugLooks > 0);
     try {
@@ -565,6 +566,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
       };
       final rows = await store.resolveAll(refs.values.toList());
       if (!_current(epoch) || !store.active) return;
+      told.clear();
       for (final t in topics) {
         _edits[t.name] = t.refs.where((r) => rows[r.id] != null && rows[r.id]!.ref.version != r.version).length;
       }
@@ -638,7 +640,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
       final more = _waiting || epoch != _epoch;
       if (epoch == _epoch) {
         // Cut short as the window was left: the rest is gone through on the return.
-        _dirty.addAll(groups);
+        _dirty.addAll(groups.followedBy(told));
         _threads.addAll(threads);
       }
       if (more) _schedule();

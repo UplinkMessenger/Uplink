@@ -883,6 +883,62 @@ void main() {
       });
     });
 
+    testWidgets('what the topic is followed from comes back, goes or is edited while a look goes on: it is asked again', (tester) async {
+      final net = _Chats(app, chats: 6, each: 20, about: _news(10));
+      Inbox.instance = Inbox.of([net]);
+      final room = _spaces(2, 20, about: {'0-10': 'Friday show at the west gate at 6 PM'})[0], c = room.channel;
+      final engine = await follow(tester);
+      expect(await FollowedTopics(app).attach(_name, TopicSource.inSpace(c, room.messages[10])!.ref), isTrue);
+      await _looked(tester, engine);
+      final found = _hits(engine);
+      expect(found, await _afresh(tester, app));
+
+      /// [first], and [then] in the look that follows: after what the topic is followed from was asked, and before its space
+      /// is gone through.
+      Future<void> during(String what, void Function() first, void Function() then) async {
+        net.onAsked = () {
+          net.onAsked = null;
+          then();
+        };
+        first();
+        await _looked(tester, engine);
+        expect(net.onAsked, isNull, reason: '$what: while the network was gone through');
+        expect(_hits(engine), await _afresh(tester, app), reason: what);
+      }
+
+      void archive(bool on) => Voice.instance.archive(c, on);
+      await during('its space brought back', () => archive(true), () => archive(false));
+      expect(_hits(engine), found);
+      await during('its space archived', engine.refresh, () => archive(true));
+      expect(_hits(engine), isNot(found));
+
+      // The window is left as it is asked, with nothing else to go through: that is made up for as well.
+      net.onAsked = () {
+        net.onAsked = null;
+        archive(false);
+        var reads = 0;
+        phone.onRead = (t) {
+          // The first is this look's own, through the texts.
+          if (t != 1 || ++reads < 2) return;
+          phone.onRead = null;
+          _leave(tester);
+        };
+      };
+      engine.refresh();
+      await _looked(tester, engine);
+      expect(phone.onRead, isNull);
+      expect(engine.forTopic(_name), isEmpty);
+      _return(tester);
+      await _looked(tester, engine);
+      expect(_hits(engine), found);
+
+      await during('its words edited', engine.refresh, () {
+        room.messages = [for (final m in room.messages) m.id == 's0-10' ? m.copyWith(text: 'Friday show at the west gate at 5 PM', edited: m.at + 5000) : m];
+        _heard();
+      });
+      expect(engine.changesFor(_name), engine.forTopic(_name).where((h) => h.flag != null).length + 1);
+    });
+
     // A computer keeps a conversation of its phone's once it is opened there, and tells nobody of the first time.
     for (final own in [false, true]) {
       testWidgets('a conversation of the phone\'s opened for the first time on ${own ? 'a computer of its own' : 'a computer that is the phone\'s'}', (tester) async {
