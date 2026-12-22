@@ -921,6 +921,8 @@ void main() {
       }
       perf('cards3', 'requests for ten pull requests of one repository seen at once', api.calls.length, 'requests');
       perf('cards3', "of those, for the repository's own answer", api.asked('/repos/octo/client'), 'requests');
+      expect(api.calls, hasLength(11));
+      expect(api.asked('/repos/octo/client'), 1);
     });
 
     test('for the same ten in a chat opened three times, four minutes apart', () async {
@@ -933,6 +935,7 @@ void main() {
         at = at.add(const Duration(minutes: 4));
       }
       perf('cards3', 'requests for a chat with ten pull requests opened three times, of the 60 an hour GitHub allows', api.calls.length, 'requests');
+      expect(api.calls, hasLength(33));
     });
 
     test("on how many connections one pull request's card comes", () async {
@@ -957,6 +960,7 @@ void main() {
       expect(asked, ['/repos/octo/client', '/repos/octo/client/pulls/7'], reason: 'one after the other');
       perf('cards3', "connections made for one pull request's card", local.connections, 'connections');
       perf('cards3', "web clients made for one pull request's card", local.clients, 'clients');
+      expect([local.connections, local.clients], [1, 1]);
 
       // Signed in to two accounts, the first of which cannot read the repository.
       local.connections = local.clients = 0;
@@ -965,6 +969,96 @@ void main() {
       expect((await HttpOverrides.runWithHttpOverrides(() => both.preview(_link('/pull/7')), local)).title, 'Pull 7');
       expect(asked, ['/repos/octo/client', '/repos/octo/client', '/repos/octo/client/pulls/7']);
       perf('cards3', 'connections made for the card of a pull request that only the second of two accounts can read', local.connections, 'connections');
+      expect([local.connections, local.clients], [1, 1]);
+
+      // Each card has its own, let go of with it: none is held for the next.
+      local.connections = local.clients = 0;
+      asked.clear();
+      final github = GitHub(read: () async => null, write: (_) async {});
+      await HttpOverrides.runWithHttpOverrides(() => github.preview(_link('')), local);
+      await HttpOverrides.runWithHttpOverrides(() => github.preview(_link('/pull/8')), local);
+      await HttpOverrides.runWithHttpOverrides(() => github.preview(_link('/tree/main/lib')), local);
+      expect(asked, ['/repos/octo/client', '/repos/octo/client/pulls/8']);
+      expect([local.connections, local.clients], [2, 2]);
+    });
+
+    test('for a repository once by each account, where it could be read, and no longer than its cards last', () async {
+      final repo = '/repos/octo/client';
+      var answer = _missing;
+      final api = _GitHubApi((path, token) async {
+        await pumpEventQueue(times: 2);
+        if (path.contains('/pulls/')) return _ok(_pullOf(path));
+        return token == null ? answer : _missing;
+      });
+      final github = api.client();
+      var at = DateTime(2026, 12, 21, 9);
+      github.now = () => at;
+      await github.connect(_work, current: () => true);
+      Future<int> asks(Iterable<GitHubLink> links, {bool fail = false}) async {
+        api.calls.clear();
+        await Future.wait([for (final link in links) fail ? expectLater(github.preview(link), throwsA(isA<GitHubProblem>())) : github.preview(link)]);
+        return api.asked(repo);
+      }
+
+      // Refused: shared by those asking at once, once for each account, and asked again by the next.
+      expect(await asks(ten.take(3), fail: true), 2);
+      answer = (status: 429, data: const {});
+      expect(await asks(ten.skip(3).take(2), fail: true), 2);
+      answer = _ok(_public);
+      // This device's own account still can't read it, so it is asked again for it; without one it is known.
+      expect(await asks([ten[5]]), 2);
+      expect(await asks([ten[6]]), 1);
+      expect(api.calls, [(repo, _work), ('$repo/pulls/7', null)]);
+      // The next card goes with the answer it was made from, three minutes after that was asked for and not after its own.
+      at = at.add(const Duration(minutes: 2));
+      expect(await asks([ten[7]]), 1);
+      at = at.add(const Duration(seconds: 59));
+      expect(await asks([ten[7]]), 0);
+      at = at.add(const Duration(seconds: 2));
+      expect(await asks([ten[7]]), 2);
+      expect(await asks([_link(''), _link('/tree/main'), _link('/pull/8')]), 1, reason: 'the repository itself, from the same answer');
+    });
+
+    test('again after a sign-in, a sign-out and a token taken back', () async {
+      final revoked = <String>{};
+      final api = _GitHubApi((path, token) async => revoked.contains(token) ? (status: 401, data: const {}) : _ok(path.contains('/pulls/') ? _pullOf(path) : {..._repo, 'private': token != null}));
+      final github = api.client();
+      Future<List<(String, String?)>> calls(GitHubLink link) async {
+        api.calls.clear();
+        await github.preview(link);
+        return [...api.calls];
+      }
+
+      const repo = '/repos/octo/client';
+      expect(await calls(ten[0]), [(repo, null), ('$repo/pulls/1', null)]);
+      await github.connect(_work, current: () => true);
+      expect(await calls(ten[0]), [(repo, _work), ('$repo/pulls/1', _work)]);
+      expect(await calls(ten[1]), [('$repo/pulls/2', _work)]);
+      revoked.add(_work);
+      // The item is refused, so everything is asked anew, without that account.
+      expect(await calls(ten[2]), [('$repo/pulls/3', _work), (repo, null), ('$repo/pulls/3', null)]);
+      expect(github.accounts.single.expired, isTrue);
+      expect((await github.preview(ten[1])).visibility, 'Public');
+      await github.disconnect(1);
+      expect(await calls(ten[0]), [(repo, null), ('$repo/pulls/1', null)]);
+
+      // And what comes for an account signed out meanwhile is thrown away, for every card that waited for it.
+      await github.connect(_home, current: () => true);
+      final wait = Completer<void>();
+      final respond = api.respond!;
+      api.respond = (path, token) async {
+        await wait.future;
+        return respond(path, token);
+      };
+      final reads = [for (final link in ten.take(4)) expectLater(github.preview(link), throwsA(GitHubProblem.cancelled))];
+      await pumpEventQueue();
+      await github.disconnect(2);
+      wait.complete();
+      await Future.wait(reads);
+      expect(github.shown(ten[0]), isNull);
+      api.calls.clear();
+      expect((await github.preview(ten[0])).visibility, 'Public');
+      expect(api.calls, [(repo, null), ('$repo/pulls/1', null)]);
     });
 
     test('by each account, by a new sign-in, and again after Retry', () async {
