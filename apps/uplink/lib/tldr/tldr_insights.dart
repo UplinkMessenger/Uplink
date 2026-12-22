@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'tldr.dart';
 import 'tldr_layout.dart';
 
@@ -121,7 +123,12 @@ const _stop = {
   'want',
 };
 
+/// How many times messages were gone through for their topics, for a test to count (test/perf_audit6_tldr2_test.dart).
+@visibleForTesting
+int debugTopics = 0;
+
 List<DashboardTopic> dashboardTopics(List<DashboardMessage> messages, {int? limit = 20}) {
+  assert(++debugTopics > 0);
   final groups = <String, List<DashboardMessage>>{};
   for (final item in messages) {
     final seen = <String>{};
