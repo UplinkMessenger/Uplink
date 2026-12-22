@@ -1038,10 +1038,17 @@ class Circle {
   @visibleForTesting
   static int channelsMade = 0;
 
-  /// Every space of the circle, as spaces.
-  List<VoiceChannel> get channels {
+  /// Every space of the circle, as spaces: made once for a circle and kept with it, never to be changed in place. A
+  /// circle that changes is another [Circle], and has its own. The rail asks each circle for them twice at every
+  /// message in any space, to count what is unread, and each asking sorted the spaces and made every channel anew (the
+  /// sixth performance audit, lens-state6).
+  List<VoiceChannel> get channels => _channels[this] ??= _makeChannels();
+
+  static final _channels = Expando<List<VoiceChannel>>();
+
+  List<VoiceChannel> _makeChannels() {
     channelsMade++;
-    return [for (final s in spaces) channelOf(s)];
+    return List.unmodifiable([for (final s in spaces) channelOf(s)]);
   }
 
   /// The space of this circle whose seed is [seed], where it has one.

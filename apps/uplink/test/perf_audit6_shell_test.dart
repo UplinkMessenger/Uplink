@@ -783,6 +783,7 @@ void main() {
       expect(Circles.instance.unread(all.first), said);
       await settle(tester);
       expect(find.descendant(of: find.byType(NavRail), matching: find.text('$said')), findsOneWidget);
+      expect(made, lessThanOrEqualTo(circles));
       await tester.pumpWidget(const SizedBox());
     });
 
