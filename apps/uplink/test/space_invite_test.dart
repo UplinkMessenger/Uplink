@@ -300,6 +300,8 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Not now'));
     await tester.pump();
     expect(v.ringing, isNull);
+    // The card goes back up the way it came.
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Sam is calling the group'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });

@@ -16,6 +16,7 @@ import 'package:ghost_messaging/plugins/settings.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart' show addInboxSettings, inboxSettingsSections;
 import 'package:ghost_messaging/ui/me.dart' show NetworkMark;
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart' show TravelMark;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart';
@@ -229,7 +230,11 @@ void main() {
     final voice = tester.getRect(surface('Voice & video'));
     final selected = tester.getRect(surface('Appearance'));
     expect(selected.top - voice.bottom, 4);
-    expect(tester.widget<SettingsHover>(surface('Appearance')).active, isTrue);
+    // The chosen one's ground is the mark that goes from row to row: solid, on one row alone, wherever it rests.
+    TravelMark mark(String label) => tester.widget(find.descendant(of: row(label), matching: find.byType(TravelMark)));
+    expect(mark('Appearance').on, isTrue);
+    expect(mark('Appearance').color.a, 1);
+    expect(mark('Voice & video').on, isFalse);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
     await mouse.moveTo(voice.centerLeft + const Offset(12, 0));
@@ -243,7 +248,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.getRect(surface('Voice & video')), voice);
     expect(tester.getRect(surface('Appearance')), selected);
-    expect(tester.widget<SettingsHover>(surface('Voice & video')).active, isFalse);
+    expect(mark('Voice & video').on, isFalse);
     if (autoUpdateGoldenFiles) await expectLater(find.byType(AppShell), matchesGoldenFile('../build/settings-hover.png'));
     await mouse.moveTo(Offset.zero);
     await tester.pump();

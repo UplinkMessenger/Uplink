@@ -102,6 +102,7 @@ void main() {
         expect(channel, findsOneWidget);
         await tester.tap(heading);
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
         expect(channel, findsNothing);
         await tester.pumpWidget(const SizedBox());
         await open('200');
@@ -128,6 +129,7 @@ void main() {
         );
         await tester.tap(heading);
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
         expect(channel, findsOneWidget);
         await tester.pumpWidget(const SizedBox());
         app = AppState();
@@ -160,6 +162,7 @@ void main() {
       expect(quiet, findsOneWidget);
       await tester.tap(heading);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(quiet, findsNothing);
       expect(
         find.text('Movie night'),
@@ -176,6 +179,7 @@ void main() {
       expect(quiet, findsNothing);
       await tester.tap(heading);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(quiet, findsOneWidget);
     },
   );

@@ -453,6 +453,7 @@ void main() {
       // Folding a category leaves its channels out.
       await tester.tap(find.text('CLUBS'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('mods'), findsNothing);
       expect(find.text('sci-fi'), findsNothing);
       expect(find.text('What next?'), findsNothing);

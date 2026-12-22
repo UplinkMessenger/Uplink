@@ -148,6 +148,8 @@ void main() {
     receive();
     await settle(tester);
     await tester.pump(const Duration(seconds: 7));
+    // It leaves the way it came.
+    await settle(tester);
     expect(_key('message-banner'), findsNothing);
   });
 
