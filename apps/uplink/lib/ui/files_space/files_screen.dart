@@ -134,6 +134,10 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
   bool get _driveRoot => _mine && _folder == null;
   Object? _sidebarKey;
 
+  /// The uploads under way when this space was opened: their rows are simply there. One that starts after opens its own.
+  final _found = <String>{};
+  String? _foundIn;
+
   StreamSubscription<List<String>>? _drops;
 
   /// Files dropped on the page, in a browser (lib/files/browser_files.dart).
@@ -530,6 +534,12 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       _contentsKey = key;
     }
     final going = [for (final x in _store.transfers) if (x.space.seed == _c.seed && x.up && !x.chat) x];
+    if (_foundIn != _c.seed) {
+      _foundIn = _c.seed;
+      _found
+        ..clear()
+        ..addAll([for (final x in going) x.id]);
+    }
     // Uploads the relay holds part of that nothing here is sending (FilesStore.unfinished): shown at the top of the space
     // wherever its list is, each holding its room until removed.
     final parts = _store.unfinished(_c);
@@ -549,7 +559,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       content = _Empty(canUpload: canUpload, onUpload: _pick, drop: FilePlatform.canDrop, mine: _mine);
     } else {
       final transfers = [
-        for (final x in going) Unfold(key: ValueKey('transfer-${x.id}'), onInsert: true, from: Alignment.topCenter, child: _TransferRow(transfer: x, onCancel: () => _store.cancel(x), onRetry: () => _store.retry(x))),
+        for (final x in going) Unfold(key: ValueKey('transfer-${x.id}'), onInsert: !_found.contains(x.id), from: Alignment.topCenter, child: _TransferRow(transfer: x, onCancel: () => _store.cancel(x), onRetry: () => _store.retry(x))),
         for (final p in parts) _PartRow(key: ValueKey('part-${p.id}'), part: p, by: _store.unfinishedBy(_c, p), onRemove: _store.canRemoveUnfinished(_c, p) ? () => _removePart(p) : null),
       ];
       final body = switch (view) {
