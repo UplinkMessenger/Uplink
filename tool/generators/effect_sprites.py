@@ -18,6 +18,7 @@ sprite (nearly clear pixels of any colour) is cut away first.
 
 Written to assets/effects/: <effect>-h1.webp… for the top row's characters and <effect>-p1.webp… for the props,
 which is how the app tells them apart; and to build/effect-sprites/, one picture of each sheet's cuts to look over.
+A character that moves (<effect>-a1.webp…, tool/generators/effect_anims.py) is given no still: the app never shows it.
 """
 
 import os
@@ -238,7 +239,7 @@ def cut_grid(path, cols, rows):
 
 
 # Cuts one sheet into its sprites and writes each as a WebP, a character no larger than HERO a side and a prop no
-# larger than PROP: the sheet's name, how many of each, and what was written.
+# larger than PROP: the sheet's name, how many of each, and what was cut (written, but for a character that moves).
 def cut(path):
     name, heroes, props, found = sprites_of(path)
     written = []
@@ -248,7 +249,8 @@ def cut(path):
         if scale < 1:
             piece = piece.resize((max(1, round(piece.width * scale)), max(1, round(piece.height * scale))), LANCZOS)
         out = os.path.join(OUT, '%s-%s%d.webp' % (name, kind, i))
-        piece.save(out, 'WEBP', quality=84, method=4)
+        if kind == 'p' or not os.path.exists(os.path.join(OUT, '%s-a%d.webp' % (name, i))):
+            piece.save(out, 'WEBP', quality=84, method=4)
         written.append((out, piece))
     return name, heroes, props, written
 
@@ -291,7 +293,7 @@ def main():
             continue
         name, heroes, props, written = cut(os.path.join(SHEETS, f))
         look(name, written)
-        size = sum(os.path.getsize(p) for p, _ in written)
+        size = sum(os.path.getsize(p) for p, _ in written if os.path.exists(p))
         total += size
         print('%-12s %d characters, %d props, %d KB' % (name, heroes, props, size // 1024))
     print('in all %.1f MB, in %s; to look over: %s' % (total / 1e6, os.path.relpath(OUT, ROOT), os.path.relpath(LOOK, ROOT)))

@@ -51,16 +51,16 @@ class WebStandaloneStore implements StandaloneStore, SplitHistory {
 
   @override
   Future<String?> readState() async {
-    // Kept plain by a build from before every record was sealed: sealed now, in the same place.
-    final plain = await store.readPlain(stateName);
-    if (plain != null) {
-      await store.writeSealed(stateName, plain);
-      _hadState = true;
-      return plain;
+    final ({String text, bool plain})? kept;
+    try {
+      kept = await store.read(stateName);
+    } on BrowserStoreLost {
+      throw StoreLost(stateName);
     }
-    final text = await _sealed(stateName);
-    _hadState = text != null;
-    return text;
+    // Kept plain by a build from before every record was sealed: sealed now, in the same place.
+    if (kept != null && kept.plain) await store.writeSealed(stateName, kept.text);
+    _hadState = kept != null;
+    return kept?.text;
   }
 
   @override

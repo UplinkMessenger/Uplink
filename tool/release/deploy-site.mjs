@@ -54,7 +54,7 @@
  * domain's DNS points at the box. The box counts logins: this spends one.
  */
 import { randomUUID } from 'node:crypto';
-import { stageSite, verifySite } from '../lib/site_delta.mjs';
+import { keepTimes, stageSite, verifySite } from '../lib/site_delta.mjs';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -583,6 +583,7 @@ SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
 STAGE="${stage}"
 trap 'rm -rf "$STAGE"' EXIT
 ${verifySite}
+${keepTimes}
 exec 9>"$HOME/.uplink-site.lock"
 flock -w 120 9
 swap() {
@@ -603,6 +604,7 @@ if [ -d "$SRC" ]; then
 ${pagesOnly ? `  # Start from the live tree under the swap lock. Only the verified pages and design files change.
   [ -f "$SRC/design/core.js" ] && [ -f "$SRC/calls/index.html" ] || exit 1
   $SUDO cp -a ${SITE}/. ${SITE}.next/` : ''}
+  keep_times "$SRC" ${SITE}
   $SUDO cp -a "$SRC"/. ${SITE}.next/
   $SUDO chmod -R a+rX ${SITE}.next
   # Keep generated badges and newsletter counts across site deployments.
@@ -624,9 +626,11 @@ if [ -d "$STAGE/app" ]; then
   [ -f "$STAGE/app/index.html" ] || { echo "x the app arrived without its index.html"; exit 1; }
   $SUDO rm -rf ${APP_DIR}.next
   $SUDO mkdir -p ${APP_DIR}.next
+  keep_times "$STAGE/app" ${APP_DIR}
   $SUDO cp -a "$STAGE/app"/. ${APP_DIR}.next/
   # Uplink Admin, in the app's folder: the one there carried over, where none comes with this.
   if [ -d "$STAGE/admin" ]; then
+    keep_times "$STAGE/admin" ${APP_DIR}/admin
     $SUDO cp -a "$STAGE/admin" ${APP_DIR}.next/admin
   elif [ -d ${APP_DIR}/admin ]; then
     $SUDO cp -a ${APP_DIR}/admin ${APP_DIR}.next/admin
@@ -641,6 +645,7 @@ if [ -d "$STAGE/admin" ] && [ ! -d "$STAGE/app" ]; then
   $SUDO mkdir -p ${APP_DIR}
   $SUDO rm -rf ${APP_DIR}/admin.next
   $SUDO mkdir -p ${APP_DIR}/admin.next
+  keep_times "$STAGE/admin" ${APP_DIR}/admin
   $SUDO cp -a "$STAGE/admin"/. ${APP_DIR}/admin.next/
   $SUDO chmod -R a+rX ${APP_DIR}/admin.next
   swap ${APP_DIR}/admin
