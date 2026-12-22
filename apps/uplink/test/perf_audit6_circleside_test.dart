@@ -972,7 +972,7 @@ void main() {
       await tester.pump();
       expect(elsewhere.messages, hasLength(2));
       _perf('circles6', 'spaces of circles looked into for one message in a space of none (81 held)', LiveChat.reads, 'spaces');
-      expect(LiveChat.reads, greaterThan(0));
+      expect(LiveChat.reads, 1);
       final now = card(tester)!;
       expect(now.chat, isNot(same(before)), reason: 'read again');
       expect(now.chat.channel.seed, busy.seed);

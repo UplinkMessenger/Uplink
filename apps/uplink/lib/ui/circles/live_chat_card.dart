@@ -47,12 +47,23 @@ class _LiveChatsState extends State<LiveChats> {
     return 1;
   }
 
+  /// Whether nothing in [room] could make it a live chat, told without reading who may do what there: nobody in its
+  /// call, nothing written lately and no gathering asked for ([LiveChat.active], [LiveChat.featured]). Nearly every
+  /// space, each time anything is said anywhere.
+  static bool _quiet(Voice voice, HangoutRoom room, int now) {
+    final last = room.messages.lastOrNull, c = room.channel;
+    return (last == null || last.at <= now - LiveChat.recent.inMilliseconds) &&
+        (!c.hasVoice || (voice.session?.channel.room != c.room && voice.inChannel(c).isEmpty)) &&
+        room.gatheringPolls(now).isEmpty;
+  }
+
   @override
   Widget build(BuildContext context) => _Watching(
     room: widget.channel == null ? null : Voice.instance.heldHangout(widget.channel!),
     builder: (context) {
       final target = widget.channel;
       final voice = Voice.instance;
+      final now = DateTime.now().millisecondsSinceEpoch;
       final chats = <LiveChat>[];
       for (final circle in Circles.instance.all) {
         if (widget.circleSeed != null && widget.circleSeed != circle.seed) continue;
@@ -61,7 +72,8 @@ class _LiveChatsState extends State<LiveChats> {
           if (target != null && target.seed != space.seed) continue;
           final room = voice.heldHangout(circle.channelOf(space));
           if (room == null || room.channel.circle != circle.seed) continue;
-          final chat = LiveChat.read(room);
+          if (target == null && _quiet(voice, room, now)) continue;
+          final chat = LiveChat.read(room, now: now);
           if (chat == null) continue;
           if (target == null && (chat.snoozed || !chat.connected || (!chat.active && chat.featured == null))) continue;
           chats.add(chat);
