@@ -1659,6 +1659,14 @@ class Sms {
   /// A picture held here before the phone has it: a message drawn while it is sending (lib/ui/thread.dart).
   void holdPart(int id, Future<Uint8List?> bytes) => _parts[id] = bytes;
 
+  /// How many of [part]'s pictures are kept, and their files' bytes in all, for a test to count
+  /// (test/perf_audit6_memory2_test.dart).
+  @visibleForTesting
+  Future<({int pictures, int bytes})> partsHeld() async {
+    final held = [for (final read in [..._parts.values]) (await read)?.length ?? 0];
+    return (pictures: held.length, bytes: held.fold(0, (sum, bytes) => sum + bytes));
+  }
+
   // --- voice messages (android/.../Voice.kt) -------------------------------------------------------------------
 
   /// Starts recording a voice message with the phone's microphone, asking Android for it the first time. Answers the

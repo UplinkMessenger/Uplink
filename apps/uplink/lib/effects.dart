@@ -271,6 +271,10 @@ class EffectSprites {
   /// How many effects' pictures are kept decoded: the one playing and the ones just played.
   static const _kept = 3;
 
+  /// How many effects' pictures are kept now, for a test to count (test/perf_audit6_memory2_test.dart).
+  @visibleForTesting
+  static int get held => _held.length;
+
   /// [effect]'s pictures, decoded the first time they are asked for; null where it has none.
   static Future<EffectSprites?> of(ScreenEffect effect) {
     final had = _held.remove(effect);
