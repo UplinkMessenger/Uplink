@@ -1077,6 +1077,7 @@ void main() {
         await tester.pump();
       }
       _perf('thread6', 'reads of the friends list (100 friends) for ten letters typed', buddies.shown, 'reads');
+      expect(buddies.shown, words.length, reason: 'once a letter, for all the composer\'s buttons');
       _perf('thread6', 'mark of the composer\'s buttons, to compare runs', _mark([before, controls()]), 'fnv32');
 
       // The + still offers what it offered, for the friend as they are when it is pressed.

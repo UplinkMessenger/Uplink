@@ -1614,9 +1614,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     return Buddies.instance.shownFriends.where((b) => b.state == 'yes' && b.username.toLowerCase() == name).firstOrNull;
   }
 
-  /// What the composer's + offers in a chat with a friend by username: pictures, files where this device can choose
-  /// any, and souls. Where there are none the composer has no + rather than an empty sheet.
-  List<Choice> _friendChoices() {
+  /// What the composer's + offers in a chat with a friend by username ([friend], [_soulsFriend] as the caller read it):
+  /// pictures, files where this device can choose any, and souls. Where there are none the composer has no + rather than
+  /// an empty sheet.
+  List<Choice> _friendChoices(Buddy? friend) {
     final room = _attachments.length < FileCard.mostFiles;
     return [
       // An iPhone or iPad of its own picks from Photos itself (StandaloneCalls `pickImages`); they go as files do.
@@ -1626,21 +1627,22 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       // (lib/stardust/stardust_here.dart). Not to yourself, in Notes to self.
       if (!StoreBuild.on && StardustHere.spends && !_notes) Choice('Send stardust', Lucide.sparkles, _sendSouls, mark: const StardustIcon(), hint: 'A little stardust to say thanks'),
       // With the Wallet plugin added: coins from the person's own wallet, and their address for a friend to send to.
-      if (_walletFriend case final friend? when !_notes) ...walletChoices(context, friend),
-      if (_soulsFriend case final buddy? when !_notes && transferPlugin(AppState.of(context)) != null)
+      if (_walletFriendOf(friend) case final wallet? when !_notes) ...walletChoices(context, wallet),
+      if (friend case final buddy? when !_notes && transferPlugin(AppState.of(context)) != null)
         Choice('Drop', Lucide.send, () => openTransfer(context, friend: buddy), hint: 'Send text, photos or files'),
-      if (_soulsFriend case final buddy? when !_notes && vaultPlugin(AppState.of(context)) != null)
+      if (friend case final buddy? when !_notes && vaultPlugin(AppState.of(context)) != null)
         Choice('Share secret', Lucide.lockKeyhole, () => openVault(context, friend: buddy), hint: 'A locked card from Uplink Vault'),
     ];
   }
 
-  /// The composer's + in a chat with a friend by username ([_friendChoices]).
-  Future<void> _plusForFriend() => showChoices(context, stagger: true, choices: _friendChoices());
+  /// The composer's + in a chat with a friend by username ([_friendChoices]): for the friend as they are when it is
+  /// pressed.
+  Future<void> _plusForFriend() => showChoices(context, stagger: true, choices: _friendChoices(_soulsFriend));
 
   /// The friend the Wallet plugin's pages and cards are for here (lib/ui/wallet/wallet_cards.dart): the one souls can
   /// be sent to ([_soulsFriend]), with the way words are sent into this conversation.
-  WalletFriend? get _walletFriend {
-    final b = _soulsFriend;
+  WalletFriend? get _walletFriend => _walletFriendOf(_soulsFriend);
+  WalletFriend? _walletFriendOf(Buddy? b) {
     if (b == null) return null;
     final address = _people.first.address;
     return (
@@ -2709,7 +2711,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             final group = _gmGroup;
             final canAttach = group == null || (!Sms.remote && group.isNotEmpty && !group.startsWith('gm:'));
             final picker = canAttach && Sms.can('sendPictures') && !_isGhost && !_byName && !editing && _attachments.length < 5;
-            final more = !editing && (_soulsFriend != null || (_notes && Sms.ownNetwork)) && _friendChoices().isNotEmpty;
+            // Read once for all the buttons, which are made again at every letter: a pass over the friends each time.
+            final friend = _soulsFriend;
+            final more = !editing && (friend != null || (_notes && Sms.ownNetwork)) && _friendChoices(friend).isNotEmpty;
             final attach = picker ? _attach : more ? _plusForFriend : null;
             Future<void> emoji() async {
               await showEmojiPicker(context, onPick: (e) => insertEmoji(_text, e));
@@ -2800,11 +2804,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               onSendMenu: editing || _replying != null || _attachments.isNotEmpty || _scheduleTarget == null || _text.text.trim().isEmpty ? null : _sendMenu,
               // The Wallet plugin's wallet, in a chat with a friend: its panel of balances, Send and Request.
               onVault: !editing && !_notes && !_sending && _scheduleTarget != null &&
-                  (_isGhost || !_byName || _soulsFriend != null) && vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
+                  (_isGhost || !_byName || friend != null) && vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
               extra: [
-                if (_soulsFriend case final buddy? when !editing && !_notes && transferPlugin(AppState.of(context), location: true) != null)
+                if (friend case final buddy? when !editing && !_notes && transferPlugin(AppState.of(context), location: true) != null)
                   IconTap(key: const ValueKey('composer-share-location'), icon: Lucide.mapPin, label: 'Share Location', size: 19, box: composerButtonSize(t), color: t.color('app-ink-2'), onPressed: () => openTransfer(context, friend: buddy, pin: true)),
-                if (!editing && _walletFriend != null && walletOn(context))
+                if (!editing && friend != null && walletOn(context))
                   IconTap(key: const ValueKey('composer-wallet'), icon: LucideMore.wallet, label: 'Wallet', size: 19, box: composerButtonSize(t), color: t.color('app-ink-2'), onPressed: _openWallet),
               ],
             );
