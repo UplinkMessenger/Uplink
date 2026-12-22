@@ -276,10 +276,12 @@ void main() {
         await settle();
         made.take(n.messagesOf(wa.crew));
       }
-      perf('inbox41', 'WhatsApp: tellings of the whole network for the 60 receipts of one message in a group of 30', heard.all, 'notifications');
-      perf('inbox41', 'WhatsApp: tellings of the open chat\'s page for them', heard.page, 'notifications');
-      perf('inbox41', 'WhatsApp: messages made again for them, the chat of 200 read after each', made.count - 200, 'messages');
+      perf('inbox41', 'WhatsApp: tellings of the whole network for the 60 receipts of one message in a group of 30', heard.all, 'notifications', most: 0);
+      perf('inbox41', 'WhatsApp: tellings of the open chat\'s page for them', heard.page, 'notifications', most: 0);
+      perf('inbox41', 'WhatsApp: messages made again for them, the chat of 200 read after each', made.count - 200, 'messages', most: 0);
       perf('inbox41', 'WhatsApp: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves');
+      // Once as the first has it, once as the first has read it.
+      expect(KeptWriter.debugSaves, 2);
       expect((n.messagesOf(wa.crew).last.id, n.messagesOf(wa.crew).last.state), ('M199', 'sent'));
     });
 
@@ -305,8 +307,9 @@ void main() {
           receipt(who);
           await settle();
         }
-        perf('inbox41', '${n.name}: tellings of the whole network for two receipts of one message', heard.all, 'notifications');
+        perf('inbox41', '${n.name}: tellings of the whole network for two receipts of one message', heard.all, 'notifications', most: 0);
         perf('inbox41', '${n.name}: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves');
+        expect(KeptWriter.debugSaves, 1);
         expect(n.messagesOf(chat).single.state, 'sent');
       }
     });
@@ -325,8 +328,8 @@ void main() {
         helper.event({'ev': 'receipt', 'room': '!r0:s', 'from': '@p$i:s', 'id': r'$m49'});
         await settle();
       }
-      perf('inbox41', 'Matrix: tellings of the whole network for 30 receipts of someone else\'s message', heard.all, 'notifications');
-      perf('inbox41', 'Matrix: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves');
+      perf('inbox41', 'Matrix: tellings of the whole network for 30 receipts of someone else\'s message', heard.all, 'notifications', most: 0);
+      perf('inbox41', 'Matrix: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves', most: 0);
     });
 
     testWidgets('an open chat, as one of its messages is read', (tester) async {
@@ -350,8 +353,8 @@ void main() {
       } finally {
         debugOnRebuildDirtyWidget = null;
       }
-      perf('inbox41', 'WhatsApp: lines of an open chat drawn again as one message is read', lines, 'builds');
-      perf('inbox41', 'WhatsApp: widgets of an open chat built again as one message is read', all, 'builds');
+      perf('inbox41', 'WhatsApp: lines of an open chat drawn again as one message is read', lines, 'builds', most: 0);
+      perf('inbox41', 'WhatsApp: widgets of an open chat built again as one message is read', all, 'builds', most: 0);
       await tester.pumpWidget(const SizedBox.shrink());
       n.dispose();
     });
@@ -383,7 +386,7 @@ void main() {
           flush();
           final kept = jsonDecode(File('$path/chats.json').readAsStringSync()) as Map;
           states.add([for (final m in (kept['messages'] as Map)[chat] as List) (m as Map)['state']].join(' '));
-          expect([for (final m in n.messagesOf(chat)) m.state].toSet(), {'sent'});
+          expect({for (final m in n.messagesOf(chat)) m.state}, {'sent'});
         }
         expect(states, switch (n.id) { 'matrix' => {'read read'}, 'messenger' => {'delivered delivered', 'read read'}, _ => {'delivered', 'read'} }, reason: n.name);
       }

@@ -527,11 +527,18 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       case 'receipt':
         final kind = m['kind'] == 'read' ? 'read' : 'delivered';
         final ids = {for (final i in (m['ids'] as List? ?? const [])) '$i'};
+        // As Signal's: the screens are given one word, sent, for one brought and one read, so the chat is told only of a
+        // message they still had as going, or as not gone. Whoever draws either tells the chat of it here.
+        var news = false, shown = false;
         for (final x in _messages['${m['chat']}'] ?? const <Map<String, Object?>>[]) {
-          if (x['mine'] == true && ids.contains(x['id']) && x['state'] != 'read') x['state'] = kind;
+          if (x['mine'] == true && ids.contains(x['id']) && x['state'] != 'read' && x['state'] != kind) {
+            if (x['state'] == 'sending' || x['state'] == 'failed') shown = true;
+            x['state'] = kind;
+            news = true;
+          }
         }
-        _save();
-        notifyChat(m['chat'].toString());
+        if (news) _save();
+        if (shown) notifyChat(m['chat'].toString());
       case 'deleted':
         _messages['${m['chat']}']?.removeWhere((x) => x['id'] == '${m['target_id']}');
         _ids.remove('${m['chat']}');

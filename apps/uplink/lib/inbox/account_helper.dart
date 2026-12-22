@@ -910,12 +910,17 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         final list = _messages[chat] ?? const <Map<String, Object?>>[];
         final upTo = (_find(chat, '${m['id'] ?? ''}')?['ts'] as int?) ?? (m['ts'] as num?)?.toInt();
         final kind = m['kind'] == 'read' ? 'read' : 'delivered';
+        var news = false;
         for (final x in list) {
-          if (x['mine'] != true || x['state'] == 'read' || x['state'] == 'sending' || x['state'] == 'failed') continue;
-          if (upTo == null ? x['id'] == '${m['id']}' : (x['ts'] as int) <= upTo) x['state'] = kind;
+          if (x['mine'] != true || x['state'] == kind || x['state'] == 'read' || x['state'] == 'sending' || x['state'] == 'failed') continue;
+          if (upTo == null ? x['id'] == '${m['id']}' : (x['ts'] as int) <= upTo) {
+            x['state'] = kind;
+            news = true;
+          }
         }
-        _save();
-        notifyChat(chat);
+        // Kept, and told to nobody: the screens are given one word, sent, for one brought and one read ([_inboxOf]).
+        // Whoever draws either tells the chat of it here (notifyChat).
+        if (news) _save();
       case 'deleted':
         final route = ('${m['chat']}', '${m['target']}');
         _deleted.add(route);

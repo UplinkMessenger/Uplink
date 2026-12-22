@@ -534,22 +534,21 @@ class Signal extends InboxNetwork with HelperWatch {
         final kind = m['kind'] == 'read' ? 'read' : 'delivered';
         final times = {for (final t in (m['ts'] as List? ?? const [])) '$t'};
         // A receipt names who read, not the group: the message is found by its time in any chat (native/bridges/signal).
+        // The screens are given one word, sent, for one brought and one read ([_shown]), so only a chat whose message
+        // they still had as going, or as not gone, is told. Whoever draws either tells every chat of it here.
         final chats = <String>{};
+        var news = false;
         for (final MapEntry(key: chat, value: list) in _messages.entries) {
           for (final x in list) {
-            if (x['mine'] == true && times.contains('${x['ts']}') && x['state'] != 'read' && x['state'] != kind) {
+            if (x['mine'] == true && x['state'] != 'read' && x['state'] != kind && times.contains('${x['ts']}')) {
+              if (x['state'] == 'sending' || x['state'] == 'failed') chats.add(chat);
               x['state'] = kind;
-              chats.add(chat);
+              news = true;
             }
           }
         }
-        _save();
-        // The next reader in a group says nothing new: all are told as ever, and nothing is made again for it.
-        if (chats.isEmpty) {
-          tellAside(notifyListeners);
-        } else {
-          chats.length == 1 ? notifyChat(chats.single) : notifyListeners();
-        }
+        if (news) _save();
+        if (chats.isNotEmpty) chats.length == 1 ? notifyChat(chats.single) : notifyListeners();
       case 'deleted':
         final chat = '${m['chat']}';
         _messages[chat]?.removeWhere((x) => '${x['ts']}' == '${m['target_ts']}');

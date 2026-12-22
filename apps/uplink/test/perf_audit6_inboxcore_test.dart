@@ -1184,7 +1184,7 @@ void main() {
     expect((n.chatById('T1-D1')!.unread, n.shownChats.first.unread), (0, 0));
   });
 
-  test('prof1: Matrix and Signal tell an open chat of its own room and its own receipts, not of another\'s', () async {
+  test('prof1: Matrix and Signal tell an open chat of its own room, not of another\'s, and of a receipt only where it shows', () async {
     final x = mx.FakeHelper()
       ..status = mx.signedIn
       ..answer = (r) => r['op'] == 'rooms' ? [mx.dm(), mx.group()] : null;
@@ -1217,29 +1217,34 @@ void main() {
     await settle();
     expect(rooms, [0, 1, 1]);
     expect(matrix.chatById(crew)!.title, 'Climbers');
+    // A message brought, or read: every screen shows both as sent, so nobody is told and what is kept stays.
+    final had = matrix.messagesOf(dm);
     x.event({'ev': 'receipt', 'room': dm, 'id': r'$1', 'from': '@jo:matrix.org'});
     await settle();
-    expect(rooms, [1, 1, 2]);
+    expect(rooms, [0, 1, 1]);
+    expect(matrix.messagesOf(dm), same(had));
 
     final people = watch(signal, 'aci-jo', 'aci-sam');
     s.event({'ev': 'receipt', 'from': 'aci-jo', 'kind': 'read', 'ts': [_t0]});
-    await settle();
-    expect(people, [1, 0, 1]);
     s.event({'ev': 'receipt', 'from': 'aci-jo', 'kind': 'delivered', 'ts': [_t0, _t0 + 1]});
     await settle();
-    expect(people, [1, 1, 2], reason: 'read already there, delivered here');
+    expect(people, [0, 0, 0], reason: 'read already there, delivered here');
     s.event({'ev': 'message', 'chat': 'aci-jo', 'group': false, 'from': '', 'mine': true, 'ts': _t0 + 9, 'text': 'Hi', 'media': const <Object?>[]});
     await settle();
-    expect(people, [2, 1, 3]);
-    s.event({'ev': 'receipt', 'from': 'aci-jo', 'kind': 'read', 'ts': [_t0 + 1, _t0 + 9]});
-    await settle();
-    expect(people, [3, 2, 4], reason: 'one in each');
-    // The next reader in a group: all are told as ever, and what is kept stays.
+    expect(people, [1, 0, 1]);
     final list = signal.messagesOf('aci-jo');
+    s.event({'ev': 'receipt', 'from': 'aci-jo', 'kind': 'read', 'ts': [_t0 + 1, _t0 + 9]});
     s.event({'ev': 'receipt', 'from': 'aci-kim', 'kind': 'read', 'ts': [_t0 + 1, _t0 + 9]});
     await settle();
-    expect(people, [4, 3, 5]);
+    expect(people, [1, 0, 1], reason: 'one in each, and the next reader in a group');
     expect(signal.messagesOf('aci-jo'), same(list));
+    // One still going, as far as this device knew, reads as sent from then on: its chat is told.
+    s.answer = (_) => throw StateError('No answer');
+    await signal.send('aci-sam', 'On my way');
+    expect((people[1], signal.messagesOf('aci-sam').last.state), (2, 'failed'));
+    s.event({'ev': 'receipt', 'from': 'aci-sam', 'kind': 'delivered', 'ts': [int.parse(signal.messagesOf('aci-sam').last.id)]});
+    await settle();
+    expect((people[0], people[1], signal.messagesOf('aci-sam').last.state), (2, 3, 'sent'));
   });
 
   test('prof1: no more than 8,000 finished messages are held, and those held are found again each time round', () async {

@@ -477,11 +477,15 @@ class Matrix extends InboxNetwork with HelperWatch {
         if (list == null) return;
         final at = list.indexWhere((x) => x['id'] == m['id']);
         if (at < 0) return;
+        var news = false;
         for (final x in list.take(at + 1)) {
-          if (x['mine'] == true && x['state'] != 'sending' && x['state'] != 'failed') x['state'] = 'read';
+          if (x['mine'] != true || x['state'] == 'read' || x['state'] == 'sending' || x['state'] == 'failed') continue;
+          x['state'] = 'read';
+          news = true;
         }
-        _save();
-        notifyChat('${m['room']}');
+        // Kept, and told to nobody: the screens are given one word, sent, for one sent and one read ([messagesOf]).
+        // Whoever draws the second tells the room of it here (notifyChat).
+        if (news) _save();
       case 'logged_out':
         _rooms.clear();
         _messages.clear();
