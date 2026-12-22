@@ -20,6 +20,27 @@ import 'support/list_harness.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart' show Fold, Posed, RenderFold, RenderPosed;
 
 void main() {
+  testWidgets('the count cue plays when a badge goes up or down', (tester) async {
+    final sheet = await loadSheet(tester);
+    final app = AppState();
+    final number = ValueNotifier(1);
+    addTearDown(number.dispose);
+    await pumpScreen(
+      tester,
+      sheet,
+      ValueListenableBuilder<int>(
+        valueListenable: number,
+        builder: (_, value, _) => MotionCue(cue: Cue.count, value: value, child: Text('$value')),
+      ),
+      app,
+    );
+    for (final n in [2, 1]) {
+      number.value = n;
+      await settle(tester);
+      expect(find.text('$n'), findsOneWidget);
+    }
+  });
+
   testWidgets('Appearance persists the style and Off reaches Glacier without replacing the navigator', (tester) async {
     final phone = ListPhone([])..install();
     final state = AppState();

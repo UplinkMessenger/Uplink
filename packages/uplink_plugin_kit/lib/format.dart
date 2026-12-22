@@ -75,7 +75,7 @@ const List<String> packVerbs = ['say', 'copy', 'write', 'markread', 'move', 'lin
 enum PackPermission {
   sort('sort'), move('move'), markRead('markread'), mute('mute'), copy('copy'), write('write'), links('links'),
   messages('sms.read'), card('ui.card'), tool('ui.tool'),
-  sounds('call.sounds'), music('call.music'), dj('call.dj'), spaces('ui.spaces');
+  sounds('call.sounds'), music('call.music'), dj('call.dj'), spaces('ui.spaces'), mcpImages('mcp.images');
 
   const PackPermission(this.wire);
   final String wire;

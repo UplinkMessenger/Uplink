@@ -9,6 +9,14 @@ import android.provider.Telephony
 import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import java.io.File
+
+internal fun generatedPicture(cacheDir: File, value: String): File {
+    val file = File(value).canonicalFile
+    require(file.parentFile == cacheDir.canonicalFile &&
+        Regex("(?:mcp-image|ghost-sticker-mcp-(?:reaction|sticker))-[0-9a-f]{24}\\.png").matches(file.name))
+    return file
+}
 
 /**
  * Android's own SMS/MMS database (the Telephony provider), read and written as the default SMS app. Every message
@@ -137,8 +145,15 @@ class Store(private val context: Context) {
 
     /** A contact's picture, by the address the contacts gave for it; null where it cannot be read. */
     fun photo(uri: String): ByteArray? = try {
-        resolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() }
+        resolver.openInputStream(pictureUri(uri))?.use { it.readBytes() }
     } catch (_: Exception) { null }
+
+    // Picker results are content URIs. The composer also owns generated PNGs in
+    // cacheDir. Resolve only those local files for Android's ContentResolver.
+    internal fun pictureUri(value: String): Uri {
+        if (!value.startsWith("/")) return Uri.parse(value)
+        return Uri.fromFile(generatedPicture(context.cacheDir, value))
+    }
 
     // --- this phone's own numbers ------------------------------------------------------------------------------------
 

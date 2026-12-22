@@ -11,6 +11,7 @@ import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
 
 import 'boned.dart';
+import 'mcp_image_panel.dart';
 import 'common.dart' show PopoverBody, showPanel;
 import '../analytics/analytics.dart';
 import '../app_state.dart';
@@ -37,20 +38,31 @@ Future<void> showEmojiPicker(BuildContext context, {required ValueChanged<String
 
 /// The picker for one reaction (GMFB-175: the + after the reactions offered): put away as soon as one is picked, which
 /// goes to [onPick].
-Future<void> pickReaction(BuildContext context, {required ValueChanged<String> onPick}) {
+Future<void> pickReaction(BuildContext context, {required ValueChanged<String> onPick, VoidCallback? onCreate}) async {
   final navigator = Navigator.of(context, rootNavigator: context.tokens.desktopMenus);
   var picked = false;
-  return showEmojiPicker(context, onPick: (emoji) {
-    if (picked) return;
-    picked = true;
-    navigator.pop();
-    onPick(emoji);
-  });
+  var create = false;
+  await showPanel<void>(context, (_) => EmojiSheet(
+    onCreate: onCreate == null ? null : () {
+      if (picked) return;
+      picked = true;
+      create = true;
+      navigator.pop();
+    },
+    onPick: (emoji) {
+      if (picked) return;
+      picked = true;
+      navigator.pop();
+      onPick(emoji);
+    },
+  ), popover: true, localOnTouch: true);
+  if (create && context.mounted) onCreate?.call();
 }
 
 /// The picker's sheet: the search, the groups' tabs, the skin tone, and the emoji under their headings.
 class EmojiSheet extends StatefulWidget implements UsagePage {
-  const EmojiSheet({super.key, required this.onPick, this.data});
+  const EmojiSheet({super.key, required this.onPick, this.data, this.onCreate});
+  final VoidCallback? onCreate;
   final ValueChanged<String> onPick;
 
   /// The list, where it is in hand already (a test); read from the app's assets otherwise.
@@ -224,6 +236,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: t.lenOf('30rem'), maxHeight: (screen.height * 0.55).clamp(300.0, 480.0)),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (widget.onCreate case final create?) McpImageEntry(onCreate: create, reaction: true),
                   // The search, and the skin tone: a hand in it, which offers the six.
                   Padding(
                     padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(1)),

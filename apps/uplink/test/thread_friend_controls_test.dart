@@ -6,6 +6,8 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ui/mcp_image_panel.dart';
+import 'support/mcp_images.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/files_store.dart';
@@ -398,6 +400,17 @@ void main() {
     expect(move, findsOneWidget);
     expect(t.getCenter(device).dy, lessThan(t.getCenter(move).dy));
     expect(find.textContaining('2 new devices'), findsNothing);
+    expect(messages.sent, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('image plugin adds a private picture draft to a friend chat', (t) async {
+    final dir = pictureDirectory();
+    await open(t, app: chatWithImagePlugin());
+    await tap(t, key('composer-plus'));
+    await tap(t, find.text('Create with Art Room'));
+    await finishImage(t, McpImageKind.image);
+    expect(dir.listSync(), hasLength(1));
     expect(messages.sent, isEmpty);
     await close(t);
   });

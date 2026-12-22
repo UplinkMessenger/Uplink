@@ -262,7 +262,7 @@ object Sender {
         attachments.forEachIndexed { i, a ->
             // A picture that cannot be made ready stops the message, and says so: it used to be left out without a
             // word, and the message went with nothing in it.
-            val made = try { compressImage(context, Uri.parse(a), budget.coerceAtLeast(40 * 1024)) } catch (e: Throwable) {
+            val made = try { compressImage(context, store.pictureUri(a), budget.coerceAtLeast(40 * 1024)) } catch (e: Throwable) {
                 val why = e.message ?: e.javaClass.simpleName
                 DevLog.add(context, "mms", "picture ${i + 1} of ${attachments.size} couldn't be made ready: $why")
                 throw IllegalStateException("that picture couldn't be read ($why)")

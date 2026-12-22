@@ -14,6 +14,7 @@ import '../files/folder_sync.dart' show FolderSync;
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
 import '../github/github.dart';
+import '../mcp_images/session.dart';
 import '../inbox/account_helper.dart' show AccountHelper;
 import '../inbox/inbox.dart' show Inbox, InboxNetwork;
 import '../me/lookup_budget.dart';
@@ -1040,6 +1041,7 @@ class Account extends ChangeNotifier {
     final drive = p is AccountLeavesDrive ? (p as AccountLeavesDrive).leaveDrive().catchError((_) {}) : null;
     final githubOwner = address ?? '';
     final leavingGitHub = GitHub.leave(githubOwner);
+    final leavingImages = McpImageSession.leave(githubOwner);
     store.set('acct_address', '');
     store.set('inbox_links', '');
     store.set('acct_sealed', '');
@@ -1054,6 +1056,11 @@ class Account extends ChangeNotifier {
     if (store.choice('kept_key', '').isNotEmpty) store.set('kept_key', '');
     await port.secretKeep(_words, '');
     await port.secretKeep(_pwKey, '');
+    try {
+      await leavingImages;
+      final name = McpImageSession.vaultKey(githubOwner);
+      if ((await port.secretRead(name) ?? '').isNotEmpty) await port.secretKeep(name, '');
+    } catch (_) {}
     try {
       await leavingGitHub;
       final name = GitHub.vaultKey(githubOwner);

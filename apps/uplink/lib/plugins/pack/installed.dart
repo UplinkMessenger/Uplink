@@ -946,6 +946,9 @@ class InstalledPlugins extends ChangeNotifier {
       return PackOutcome.failed('invalid', 'This version of Uplink can\'t run it.', issues: parse.issues);
     }
     final pack = parse.pack!;
+    if (pack.mcp != null && (PlatformInfo.isWeb || packAppStoreBuild)) {
+      return const PackOutcome.failed('unsupported', 'This version of Uplink cannot connect to an image provider.');
+    }
     if (pack.icon == null) return PackOutcome.failed('invalid', 'It has no icon, which every plugin from the Marketplace has.', issues: parse.issues);
     if (!_sameBytes(parse.canonical!, bytes)) return const PackOutcome.failed('not_canonical', 'This copy isn\'t written as the Marketplace writes a plugin.');
     if (pack.id != approval.plugin || pack.version != approval.version) return const PackOutcome.failed('bad_approval', 'Its review is for another plugin or another version.');

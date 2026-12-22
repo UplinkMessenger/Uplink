@@ -3,6 +3,7 @@ import 'sidebar_typing.dart';
 import '../vault/host.dart' show vaultPlugin;
 import '../vault/vault_screen.dart' show openVault;
 import 'dart:async';
+import 'mcp_image_panel.dart';
 import 'command_palette/command_palette.dart' show ChatSearch;
 import 'media_menu.dart';
 import '../files/file_platform.dart' show FilePlatform;
@@ -383,6 +384,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         // a reply already in one (shown here because its thread's first message is not held) into the thread it is in.
         onThread: _n.threadsIn(widget.chatId) ? () => _openThread(_rootOf(m), write: true) : null,
         onReply: () => _startReply(m),
+        onCreateReaction: _reactionImage(m),
         onEdit: () => _composer.currentState?.edit(m),
         onDelete: (forEveryone) => setState(() => _poofing[m.id] = forEveryone),
       );
@@ -398,12 +400,20 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
       onMore: () => _messageMenu(m),
       quickNow: _n.canReact && sent ? quick : null,
       onReact: _n.canReact && sent ? (emoji) => _react(m, emoji) : null,
-      onMoreReactions: sent && _n.canReact && _n.anyReaction ? () => pickReaction(context, onPick: (emoji) => _react(m, emoji)) : null,
+      onMoreReactions: sent && _n.canReact && _n.anyReaction ? () => pickReaction(context, onPick: (emoji) => _react(m, emoji), onCreate: _reactionImage(m)) : null,
       onReply: writable && _n.canReply && sent && (!threads || !_n.replyIsThread) ? () => _startReply(m) : null,
       onThread: threads && sent ? () => _openThread(_rootOf(m), write: true) : null,
       onEdit: writable && sent && m.mine && _n.canEdit(widget.chatId, m) ? () => _composer.currentState?.edit(m) : null,
       child: child,
     );
+  }
+
+  VoidCallback? _reactionImage(InboxMessage m) {
+    if (!_n.canSendFiles || !_n.canSendEmoji || !workspaceCanWrite(_n, widget.chatId) || !mcpImagesEnabled(context)) return null;
+    final chat = (_n, widget.chatId);
+    return () {
+      if (mounted && chat == (_n, widget.chatId)) _composer.currentState?._createImage(McpImageKind.reaction, m);
+    };
   }
 
   /// Messages going in a puff, each with whether it goes for everyone; deleted once it has gone off.
@@ -1028,6 +1038,7 @@ void showInboxMessageMenu(
   String chatId,
   InboxMessage m, {
   VoidCallback? onThread,
+  VoidCallback? onCreateReaction,
   VoidCallback? onReply,
   VoidCallback? onEdit,
   required ValueChanged<bool> onDelete,
@@ -1047,7 +1058,7 @@ void showInboxMessageMenu(
           onMore: network.anyReaction
               ? () {
                   Navigator.of(context, rootNavigator: true).pop();
-                  pickReaction(context, onPick: (emoji) => inboxReact(context, network, chatId, m, emoji));
+                  pickReaction(context, onPick: (emoji) => inboxReact(context, network, chatId, m, emoji), onCreate: onCreateReaction);
                 }
               : null,
         )
@@ -2766,6 +2777,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     super.didUpdateWidget(oldWidget);
     if ((oldWidget.network, oldWidget.chatId, oldWidget.thread) != (_n, widget.chatId, widget.thread)) {
       // A reused composer must never show the previous conversation’s files.
+      _discardGenerated(_files);
       _files.clear();
     }
   }
@@ -2800,6 +2812,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
     if (_recording != null) Sms.instance.cancelVoice().catchError((_) {});
+    _discardGenerated(_files);
     _text.removeListener(_typed);
     _undo.dispose();
     _shortcodes.dispose();
@@ -2859,6 +2872,48 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
 
   /// Files waiting in the composer, and where the active recording began.
   final List<String> _files = [];
+  final _generated = <String, ({McpImageKind kind, Object destination})>{};
+  final _uploading = <String>{};
+
+  void _discardGenerated(Iterable<String> files) {
+    for (final path in files) {
+      if (!_uploading.contains(path) && _generated.remove(path) != null) File(path).delete().ignore();
+    }
+  }
+
+  bool get _canCreate {
+    final route = _replying == null ? _n : _bound?.$1;
+    return !_sendingFiles && _editing == null && _recording == null && _files.length < 10 &&
+        route != null && route is! ClaudeNetwork && route.canSendFiles && route.canSendEmoji &&
+        (widget.thread == null || _n.canSendFilesInThreads) &&
+        (_replying == null || route is AccountHelper && route.workspaceMessaging) &&
+        workspaceCanWrite(_n, widget.chatId);
+  }
+
+  void _attachmentMenu() {
+    final destination = _mediaDestination;
+    showChoices(context, choices: [
+      Choice('Photos and files', Lucide.imagePlus, () { if (_sameMediaDestination(destination)) _attach(); }),
+      createImageChoice(context, () { if (_sameMediaDestination(destination)) _createImage(McpImageKind.image); }),
+    ]);
+  }
+
+  Future<void> _createImage(McpImageKind initial, [InboxMessage? reaction]) async {
+    if (!mounted || !_canCreate) return;
+    final destination = _mediaDestination;
+    final quote = reaction != null && _replying == null && _files.isEmpty && widget.thread == null &&
+        _n.canReply && _n is AccountHelper && (_n as AccountHelper).workspaceMessaging && (!_n.threadsIn(widget.chatId) || !_n.replyIsThread);
+    await attachMcpImage(context, initial: initial, attach: (path, kind) {
+      if (!mounted || destination != _mediaDestination || !_canCreate) return false;
+      if (quote && kind == McpImageKind.reaction && _files.isEmpty) _startReply(reaction);
+      setState(() {
+        _files.add(path);
+        _generated[path] = (kind: kind, destination: _mediaDestination);
+      });
+      return true;
+    });
+  }
+
   ({int seconds, Object destination})? _recording;
   bool _sendingFiles = false;
 
@@ -2888,7 +2943,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   /// Signal take any picture.
   Future<void> _sticker() async {
     final destination = _mediaDestination;
-    final asset = await pickSticker(context);
+    final asset = await pickSticker(context,
+        onCreate: _canCreate && mcpImagesEnabled(context) ? () {
+          if (_sameMediaDestination(destination)) _createImage(McpImageKind.sticker);
+        } : null);
     if (asset == null || !_sameMediaDestination(destination)) return;
     HapticFeedback.lightImpact();
     try {
@@ -3224,6 +3282,13 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final revision = _draftRevision;
     final composer = (_n, widget.chatId, widget.thread);
     final sentTo = _mediaDestination;
+    if (files.any((path) => _generated.containsKey(path) && _generated[path]!.destination != sentTo)) {
+      toast(context, 'The destination changed. Return to the original chat or remove the generated picture.');
+      return;
+    }
+    final sticker = files.length == 1 && _generated.containsKey(files.single) &&
+        _generated[files.single]!.kind != McpImageKind.image && target == null && text.trim().isEmpty && network.canSendStickers;
+    _uploading.addAll(files.where(_generated.containsKey));
     final trackFiles = network is AccountHelper || target != null;
     var done = 0;
     _text.clear();
@@ -3254,6 +3319,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
               chat,
               files,
               caption: network.workspaceMessaging ? text.trim() : text,
+              sticker: sticker,
               entities: entities,
               notify: notify && replying != null,
               target: original,
@@ -3261,7 +3327,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
               acceptedFile: () => done++,
             );
           }
-          if (original == null) return network.sendFiles(chat, files, caption: text);
+          if (original == null) return network.sendFiles(chat, files, caption: text, sticker: sticker);
           if (inThread) return network.sendFilesInThread(chat, original, files, caption: text);
           throw UnsupportedError('Files cannot be sent with this reply');
         },
@@ -3317,6 +3383,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           _sendingFiles = false;
         });
       }
+      _uploading.removeAll(files);
+      _discardGenerated(files.where((path) => !mounted || !_files.contains(path)));
     }
   }
 
@@ -3353,12 +3421,14 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           await showEmojiPicker(context, onPick: (e) => insertEmoji(_text, e));
           if (mounted) _focus.requestFocus();
         }
+        final create = files && _canCreate && mcpImagesEnabled(context);
         final buttons = composerButtons(
           t,
           onVault: _editing == null && _replying == null && widget.thread == null && !_sendingFiles && _n is! ClaudeNetwork &&
               vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
           hasSomething: _text.text.isNotEmpty || _files.isNotEmpty,
-          onAttach: files && _files.length < 10 ? _attach : null,
+          onAttach: files && _files.length < 10 ? (create ? _attachmentMenu : _attach) : null,
+          attachmentMenu: create,
           onSticker: files && _replying == null && widget.thread == null && _n.canSendStickers && _files.isEmpty && !_sendingFiles ? _sticker : null,
           onRecord: voice && _files.isEmpty ? _record : null,
           onSend: canSend ? _send : null,
@@ -3439,7 +3509,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           // The network's choices for what is written next (the Claude chat's model and effort).
           if (_n.picksIn(widget.chatId, thread: widget.thread) case final picks when picks.isNotEmpty)
             InboxPicksRow(picks: picks, start: _n is ClaudeNetwork && widget.thread == null && _replying == null && _editing == null ? _startTask : null),
-          Unfold(child: _editing != null || _files.isEmpty ? null : _FilesStrip(files: [..._files], onRemove: (f) => setState(() => _files.remove(f)))),
+          Unfold(child: _editing != null || _files.isEmpty ? null : _FilesStrip(files: [..._files], onRemove: (f) => setState(() {
+            _files.remove(f);
+            _discardGenerated([f]);
+          }))),
           if (widget.thread == null) ScheduledStrip(to: schedule),
           ComposerBox(
           draft: (_text, _focus),

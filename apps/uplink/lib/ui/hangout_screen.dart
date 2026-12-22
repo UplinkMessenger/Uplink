@@ -5,6 +5,7 @@ import '../chat/composer_handoff.dart';
 import '../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, CircleWelcome, SystemNoteKind, slowModeLabel, slowModeLeft;
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'dart:async';
+import 'mcp_image_panel.dart';
 import 'dart:io' show File, FileSystemException;
 import 'dart:math' as math;
 import 'command_palette/command_palette.dart' show ChatSearch;
@@ -1590,7 +1591,10 @@ class _HangoutChatState extends State<HangoutChat> {
                               _poofing.remove(m.id);
                               room.delete(m);
                             },
-                            child: _Message(key: ValueKey(m.id), room: room, message: m, first: first, onDelete: () => setState(() => _poofing.add(m.id)), onEdit: () => _startEdit(m), onReply: () => _startReply(m), onThread: () => _openThread(m, write: true), onMention: _mentionPressed, onPerson: _openPerson),
+                            child: _Message(key: ValueKey(m.id), room: room, message: m, first: first, onDelete: () => setState(() => _poofing.add(m.id)), onEdit: () => _startEdit(m), onReply: () => _startReply(m),
+                              onCreateReaction: spaceMayAttach(room, circles: widget.circles) && mcpImagesEnabled(context)
+                                  ? () => _composer.currentState?._createImage(McpImageKind.reaction, m) : null,
+                              onThread: () => _openThread(m, write: true), onMention: _mentionPressed, onPerson: _openPerson),
                           );
                           final shown = thread == null
                               ? message
@@ -2077,7 +2081,7 @@ class _SpaceGround extends StatelessWidget {
 
 /// One line of a space's chat or a thread in it.
 class _Message extends StatelessWidget {
-  const _Message({super.key, required this.room, required this.message, required this.first, this.onDelete, this.onEdit, this.onReply, this.onThread, this.onMention, this.onPerson, this.inThread = false});
+  const _Message({super.key, required this.room, required this.message, required this.first, this.onDelete, this.onEdit, this.onReply, this.onCreateReaction, this.onThread, this.onMention, this.onPerson, this.inThread = false});
   final HangoutRoom room;
   final HangoutMessage message;
 
@@ -2096,6 +2100,7 @@ class _Message extends StatelessWidget {
 
   /// Answered: the next message quotes it (GMFB-13).
   final VoidCallback? onReply;
+  final VoidCallback? onCreateReaction;
 
   /// Its thread opened: beside the chat in a wide window (GMFB-36). Its page where not given.
   final VoidCallback? onThread;
@@ -2161,7 +2166,7 @@ class _Message extends StatelessWidget {
       room.react(m, emoji);
     }
 
-    void more() => pickReaction(context, onPick: react);
+    void more() => pickReaction(context, onPick: react, onCreate: onCreateReaction);
 
     void menu() {
       HapticFeedback.mediumImpact();
@@ -2198,21 +2203,21 @@ class _Message extends StatelessWidget {
       ]);
     }
 
-    return _hover(context, menu, react, _flat(context, shown, menu, reacted, react));
+    return _hover(context, menu, react, more, _flat(context, shown, menu, reacted, react));
   }
 }
 
 extension on _Message {
   /// [child] with the bar a computer's mouse brings up at its top corner (GMFB-127; lib/ui/message_hover_bar.dart): three
   /// quick reactions, Reply, Reply in thread, and … for [menu].
-  Widget _hover(BuildContext context, VoidCallback menu, ValueChanged<String> react, Widget child) {
+  Widget _hover(BuildContext context, VoidCallback menu, ValueChanged<String> react, VoidCallback more, Widget child) {
     final m = message;
     final app = room.mayReact ? AppState.of(context) : null;
     return MessageHoverBar(
       onMore: menu,
       quickNow: app == null ? null : () => ReactionUsage.quick(app, reactionChoices),
       onReact: room.mayReact ? react : null,
-      onMoreReactions: room.mayReact ? () => pickReaction(context, onPick: react) : null,
+      onMoreReactions: room.mayReact ? more : null,
       onReply: room.mayWrite ? onReply : null,
       onEdit: room.canEdit(m) && onEdit != null ? onEdit : null,
       onThread: m.thread == null && !inThread && room.mayWriteIn(m.id) ? () => onThread != null ? onThread!() : openThread(context, room, m) : null,
@@ -3919,10 +3924,12 @@ class SpaceComposerState extends State<SpaceComposer> {
   Future<void> Function()? _plusAction(bool files, {bool polls = true}) {
     polls = polls && widget.room.mayWrite && _picked.isEmpty;
     if (!files && !polls) return null;
-    if (!polls) return _attach;
+    final create = files && mcpImagesEnabled(context);
+    if (!polls && !create) return _attach;
     return () => showChoices(context, stagger: true, choices: [
           if (files) Choice(FilePlatform.canPick ? 'Photos and files'.t : 'Photos'.t, Lucide.imagePlus, () => unawaited(_attach())),
-          Choice('Poll', LucideMore.chartColumn, () => push(context, (_) => NewPollScreen(room: widget.room))),
+          if (create) createImageChoice(context, () => _createImage(McpImageKind.image)),
+          if (polls) Choice('Poll', LucideMore.chartColumn, () => push(context, (_) => NewPollScreen(room: widget.room))),
         ]);
   }
 
@@ -3955,11 +3962,30 @@ class SpaceComposerState extends State<SpaceComposer> {
     }
   }
 
+  Future<void> _createImage(McpImageKind initial, [HangoutMessage? reaction]) async {
+    if (!mounted || !_mayAttach || _editing != null || _picked.length >= HangoutMessage.mostFiles) return;
+    final room = widget.room;
+    final thread = widget.thread;
+    final reply = _replying;
+    await attachMcpImage(context, initial: initial, attach: (path, kind) {
+      if (!mounted || room != widget.room || thread != widget.thread || !_mayAttach || _editing != null ||
+          room.outOfBlend || _picked.length >= HangoutMessage.mostFiles || _replying != reply) {
+        return false;
+      }
+      if (reaction != null && !room.mayReact) return false;
+      setState(() {
+        if (reaction != null) _replying = SpaceReply.of(reaction);
+        _picked.add((path: path, owned: true));
+      });
+      return true;
+    });
+  }
+
   /// The stickers' sheet; the one tapped is sent straight away, by its name: every app carries the stickers, so nothing
   /// goes up, and it is sealed as any message here is.
   Future<void> _sticker() async {
     if (_slowLeft > Duration.zero) return;
-    final asset = await pickSticker(context);
+    final asset = await pickSticker(context, onCreate: _mayAttach && mcpImagesEnabled(context) ? () => _createImage(McpImageKind.sticker) : null);
     if (asset == null || !mounted) return;
     HapticFeedback.lightImpact();
     if (!_queueMessage(() => widget.room.sendWith(sticker: stickerName(asset), thread: widget.thread), files: 1, kind: 'sticker')) toast(context, 'Couldn\'t send the sticker.', tone: GlacierToastTone.danger);
@@ -4100,7 +4126,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       } : null,
       hasSomething: _text.text.isNotEmpty || _picked.isNotEmpty,
       onAttach: add,
-      attachmentMenu: polls,
+      attachmentMenu: polls || (canPick && mcpImagesEnabled(context)),
       onSticker: _picked.isEmpty && !waiting && _editing == null ? _sticker : null,
       onRecord: attach && Sms.canRecordVoice && _picked.isEmpty && !waiting && _editing == null ? _record : null,
       // An edit is saved whenever, slow mode or not: it is no new message.
