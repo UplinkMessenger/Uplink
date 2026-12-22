@@ -109,12 +109,10 @@ class _Ring extends CustomPainter {
           ..addOval(Rect.fromCircle(center: at, radius: open)))
         ..drawImageRect(before, all, Offset.zero & all.size / ratio, Paint());
     } else {
-      // Drawn in as it closes; the last of it, what it was ended with, goes out as it gets there.
-      final near = .9 + .1 * reach;
+      // In its place to the end, so what both pages have is not seen twice; the last of it, what it was ended with, goes
+      // out as the ring gets there.
       canvas
         ..clipPath(Path()..addOval(Rect.fromCircle(center: at, radius: open)))
-        ..translate(at.dx * (1 - near), at.dy * (1 - near))
-        ..scale(near)
         ..drawImageRect(before, all, Offset.zero & all.size / ratio, Paint()..color = Color.fromRGBO(0, 0, 0, (open / 22).clamp(0.0, 1.0)));
     }
     canvas.restore();
@@ -122,10 +120,13 @@ class _Ring extends CustomPainter {
     final light = math.sin(math.pi * math.sqrt(opens ? reach : 1 - reach).clamp(0.0, 1.0));
     for (final (i, r) in [open, opens ? open * .84 : open * 1.14].indexed) {
       if (light <= .01 || r < 1) continue;
-      canvas.drawCircle(at, r, Paint()
+      final line = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = i == 0 ? 2 : 1.1
-        ..color = Color.fromRGBO(255, 255, 255, light * (i == 0 ? .8 : .28)));
+        ..color = Color.fromRGBO(255, 255, 255, light * (i == 0 ? .8 : .28));
+      canvas.drawCircle(at, r, line);
+      // Its own edge, for where it goes over a light page.
+      if (i == 0) canvas.drawCircle(at, r + 1.5, line..strokeWidth = 1..color = Color.fromRGBO(0, 0, 0, light * .3));
     }
     canvas.restore();
   }
