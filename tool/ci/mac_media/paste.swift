@@ -199,6 +199,7 @@ enum Paste {
         took.append(cpu() - from)
       }
       perf("a screenshot of a whole screen pasted: times the picture is made into another kind of file inside the key press", conversions / 5, "conversions")
+      check(conversions == 0, "a screenshot is pasted as it was copied")
       perf("a screenshot of a whole screen pasted: work done for it inside the key press (a noisy timing, the middle one of five)", Int(took.sorted()[2].rounded()), "milliseconds")
     }
   }
@@ -254,7 +255,12 @@ enum Paste {
         conversions = 0
         let new = pasted(board)
         if itsOwn { (own, made) = (own + 1, made + (conversions > 0 ? 1 : 0)) }
+        check((conversions == 0) == itsOwn, "\(what): converted \(conversions) times")
         guard let new, let was = converted(board) else { return check(false, "\(what) is pasted") }
+        if itsOwn {
+          let copied = items.joined().first { $0.0 == .png }!.1
+          check(new == png(chunks(copied).filter { itself.contains($0.type) }.map(\.whole)), "\(what): every byte of its picture, and nothing else")
+        }
         let a = seen(was), b = seen(new)
         check(a.width == b.width && a.height == b.height && a.density == b.density, "\(what): \(b.width) by \(b.height) at \(b.density), not \(a.width) by \(a.height) at \(a.density)")
         let most = zip(a.pixels, b.pixels).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
