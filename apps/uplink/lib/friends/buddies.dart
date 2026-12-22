@@ -2144,9 +2144,21 @@ class Buddies extends ChangeNotifier {
     if (byId(from)?.state != 'invited') Sounds.instance.play(UiSound.notification);
     // Paid to reach this account (GMFB-161): its payment's id, checked with the relay before it is shown as paid.
     final pay = Buddy.payId(e.body['pay']) ?? had?.pay ?? '';
-    _put(Buddy(username: claimed, id: from, key: key, name: name, bio: bio, state: 'invited', at: DateTime.now().millisecondsSinceEpoch, picture: said.picture ?? '', status: said.status ?? '', links: said.links ?? const {}, cosmetics: said.cosmetics ?? Cosmetics.none, home: home ?? had?.home, check: check, pay: pay));
+    final asks = Buddy(username: claimed, id: from, key: key, name: name, bio: bio, state: 'invited', at: DateTime.now().millisecondsSinceEpoch, picture: said.picture ?? '', status: said.status ?? '', links: said.links ?? const {}, cosmetics: said.cosmetics ?? Cosmetics.none, home: home ?? had?.home, check: check, pay: pay);
+    final held = byId(from);
+    if (held != null && _same(held, asks)) {
+      // The request held here, asked again in the same words ([askAgain], theirs): newer, and nothing else. The whole
+      // list was kept and every screen told for each, a night's worth of them as the app opened.
+      _replace(asks);
+      ProfilePictures.instance.keep(from, asks.picture);
+      return;
+    }
+    _put(asks);
     unawaited(_save());
   }
+
+  /// Whether [a] and [b] say the same of someone, whenever each was heard.
+  static bool _same(Buddy a, Buddy b) => jsonEncode(a.toJsonUndated()) == jsonEncode(b.toJsonUndated());
 
   /// A sealed `buddy` envelope from someone on the list: their yes, no or end, a changed profile, or their game.
   void _sealed(String from, Envelope e) {
@@ -2219,6 +2231,9 @@ class Buddies extends ChangeNotifier {
       default:
         return;
     }
+    // Said again as it is known here already: kept as it is.
+    final now = byId(from);
+    if (now != null && _same(now, had)) return;
     unawaited(_save());
   }
 
@@ -2311,7 +2326,7 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, B
 
   @override
   Future<void> keep(String json) async {
-    await Sms.instance.buddiesKeep(json);
+    await Sms.instance.buddiesKeep(json, quiet: true);
     await Net.instance.refresh();
   }
 

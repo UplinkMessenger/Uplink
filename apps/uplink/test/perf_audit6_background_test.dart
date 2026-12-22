@@ -29,6 +29,7 @@ import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/ui/relay_pill.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -78,9 +79,10 @@ class _Port implements BuddiesPort, BuddiesHeld {
   final hellos = StreamController<({String from, Envelope envelope})>.broadcast();
   final sealed = StreamController<({String from, Envelope envelope})>.broadcast();
 
-  /// The relay's directory, and how often it was asked.
+  /// The relay's directory, how often it was asked, and whether it can't be.
   final directory = <String, ({String id, String key})>{};
   int lookups = 0;
+  bool directoryDown = false;
 
   String list = '[]';
   int keeps = 0;
@@ -107,6 +109,7 @@ class _Port implements BuddiesPort, BuddiesHeld {
   @override
   Future<({String id, String key})?> whois(String username) async {
     lookups++;
+    if (directoryDown) throw MeError('The relay server can\'t be reached right now.');
     return directory[username];
   }
 
@@ -1245,6 +1248,7 @@ void main() {
       }
       _perf('background7', 'whole saves of the list for twelve repeats of a request already held', port.keeps, 'writes');
       _perf('background7', 'listeners told for those twelve repeats', told, 'notifies');
+      expect((port.keeps, told), (0, 0));
       expect(b.requests, hasLength(1));
       expect(b.requests.single.at, greaterThan(first));
       // Another status, and another picture: kept and shown.
@@ -1254,6 +1258,35 @@ void main() {
       await comes({'st': 'Back', 'p': 'B' * 6000});
       expect((port.keeps, told, b.requests.single.picture), (2, 2, 'B' * 6000));
       expect(port.list, contains('B' * 6000));
+      // Every other word a request says.
+      final others = <Map<String, Object?>>[
+        {'n': 'Maya Lin'},
+        {'b': 'Painter'},
+        {'l': {'github': 'maya'}},
+        {'cx': {'np': 'galaxy'}},
+        {'pay': 'ab' * 16},
+      ];
+      var says = <String, Object?>{'st': 'Back', 'p': 'B' * 6000};
+      for (final (i, more) in others.indexed) {
+        says = {...says, ...more};
+        await comes(says);
+        await comes(says);
+        expect((port.keeps, told), (3 + i, 3 + i), reason: 'kept once for $more');
+      }
+    });
+
+    test('a request whose username couldn\'t be checked: the directory asked at each repeat, as it was, and its word kept', () async {
+      port.directoryDown = true;
+      await comes();
+      expect((port.lookups, port.keeps, b.requests.single.check), (1, 1, ''));
+      await comes();
+      await comes();
+      expect((port.lookups, port.keeps), (3, 1));
+      port.directoryDown = false;
+      await comes();
+      expect((port.lookups, port.keeps, b.requests.single.checked), (4, 2, true));
+      await comes();
+      expect((port.lookups, port.keeps), (4, 2), reason: 'checked: not asked again');
     });
 
     test('a friend saying again what they look like, unchanged', () async {
@@ -1270,6 +1303,7 @@ void main() {
         await says({'s': 'me'});
       }
       _perf('background7', 'whole saves of the list for a friend\'s profile said twelve times unchanged', port.keeps, 'writes');
+      expect(port.keeps, 0);
       port.keeps = told = 0;
       await says({'s': 'me', 'st': 'Back'});
       expect((port.keeps, told, b.friends.single.status), (1, 1, 'Back'));
@@ -1297,10 +1331,34 @@ void main() {
       await pumpEventQueue();
       expect(own.buddyJson, contains('friend1'));
       _perf('background7', 'the choices said to have changed for one friend changed, besides the routes read again', events, 'events');
-      events = 0;
+      expect(events, 0);
       own.takeBuddies(jsonEncode([_friend(2).toJson()]));
       await pumpEventQueue();
       expect(events, 1, reason: 'the phone\'s list taken in still says so: nothing else reads the routes again');
+    });
+
+    test('the list kept by Buddies itself, and by anyone else, where the app has its own routes', () async {
+      final dir = Directory.systemTemp.createTempSync('uplink-test-background-'), before = Sms.calls;
+      final calls = StandaloneCalls(dir, keychain: false);
+      await calls.load();
+      Sms.calls = calls;
+      Sms.standalone = true;
+      var events = 0;
+      final heard = Sms.instance.prefsChanged.stream.listen((_) => events++);
+      addTearDown(() async {
+        await heard.cancel();
+        await calls.flushed();
+        Sms.standalone = false;
+        Sms.calls = before;
+        dir.deleteSync(recursive: true);
+      });
+      final list = jsonEncode([_friend(1).toJson()]);
+      await Sms.instance.buddiesKeep(list, quiet: true);
+      await pumpEventQueue();
+      expect((events, await Sms.instance.buddiesKept()), (0, list));
+      await Sms.instance.buddiesKeep(list);
+      await pumpEventQueue();
+      expect(events, 1);
     });
   });
 }

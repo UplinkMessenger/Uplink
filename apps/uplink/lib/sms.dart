@@ -1069,10 +1069,12 @@ class Sms {
   }
 
   /// Friends by username (lib/friends/buddies.dart): the list, kept where the phone works out each one's sealing key
-  /// (android Buddies.kt). Nothing on a computer, which speaks through its phone.
-  Future<void> buddiesKeep(String json) async {
+  /// (android Buddies.kt). Nothing on a computer, which speaks through its phone. [quiet]: whoever keeps it has the
+  /// routes read again and the screens told itself, so the choices aren't said to have changed ([prefsChanged]) too,
+  /// which did both a second time.
+  Future<void> buddiesKeep(String json, {bool quiet = false}) async {
     if (!ownNetwork) return;
-    await _calls.invokeMethod('buddiesKeep', {'json': json});
+    await _calls.invokeMethod('buddiesKeep', {'json': json, if (quiet) 'quiet': true});
   }
 
   /// The list [buddiesKeep] kept, as JSON; an empty list on a computer that speaks through its phone.

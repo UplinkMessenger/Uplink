@@ -348,7 +348,7 @@ class StandaloneCalls implements SmsCalls {
         // A friend no longer labelled by their relay: their conversation under that label joins their own.
         chats.joinRelabelled();
         _save(history: false);
-        Sms.instance.prefsChanged.add(null);
+        if (a['quiet'] != true) Sms.instance.prefsChanged.add(null);
         return null;
       case 'buddiesKept':
         return _buddies;
