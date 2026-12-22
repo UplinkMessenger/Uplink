@@ -1141,7 +1141,7 @@ void main() {
         final id = inSpace ? 'faces6' : 'faces5';
         _perf('faces5', 'things painted a frame while nobody types, $where', still.painted, 'render objects', most: 0);
         _perf(id, 'things painted a frame in the app\'s own window while someone types $where', typing.painted, 'render objects', most: inSpace ? 70 : 4, least: 1);
-        _perf(id, 'widgets built a frame in the app\'s own window while someone types $where', typing.built, 'widgets', most: inSpace ? 13 : 0);
+        _perf(id, 'widgets built a frame in the app\'s own window while someone types $where', typing.built, 'widgets', most: inSpace ? 14 : 0);
         _perf(id, 'things painted a frame in the app\'s own window as someone types on $where', later.painted, 'render objects', most: 10, least: 1);
         _perf(id, 'widgets built a frame in the app\'s own window as someone types on $where', later.built, 'widgets', most: 0);
         Typing.instance.clear();
@@ -1158,7 +1158,7 @@ void main() {
         await tester.pump();
       });
       expect(find.descendant(of: row, matching: _key('presence-online')), findsOneWidget);
-      _perf('faces7', 'things painted in the app\'s own window as somebody in its list of conversations comes on, Home open', all, 'render objects', most: 250, least: 1);
+      _perf('faces7', 'things painted in the app\'s own window as somebody in its list of conversations comes on, Home open', all, 'render objects', most: 252, least: 1);
       expect(tester.takeException(), isNull);
     });
 

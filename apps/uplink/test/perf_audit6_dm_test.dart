@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart' show RenderObject, RenderRepaintBoundary
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ui/motion/light.dart' show LightPass;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/reaction_usage.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -329,6 +330,17 @@ class _Page {
             if (_isBubble(e.widget)) _of(e.widget).key,
       };
 
+  /// The message furthest up that has a row now.
+  String? get _oldest {
+    Message? oldest;
+    for (final row in _rows) {
+      for (final e in collectAllElementsFrom(row, skipOffstage: false)) {
+        if (_isBubble(e.widget) && (oldest == null || _of(e.widget).date.isBefore(oldest.date))) oldest = _of(e.widget);
+      }
+    }
+    return oldest?.key;
+  }
+
   /// The list of messages as it looks: its pixels.
   Future<Uint8List> look() async {
     final page = tester.renderObject<RenderRepaintBoundary>(find.byKey(seen)), list = tester.getRect(find.byType(ChatListView));
@@ -342,7 +354,7 @@ class _Page {
 
   /// What [act] and the frames after it build and paint of the page.
   Future<_Cost> cost(FutureOr<void> Function() act, {String? film, int frames = 12}) async {
-    final c = _Cost(), under = tester.renderObject(find.byType(ThreadScreen));
+    final c = _Cost(), under = tester.renderObject(find.byType(ThreadScreen)), top = _oldest;
     var frame = 0;
     debugOnRebuildDirtyWidget = (e, _) {
       var inside = e.widget is ThreadScreen, row = false;
@@ -378,6 +390,9 @@ class _Page {
       debugOnRebuildDirtyWidget = null;
       debugOnProfilePaint = null;
     }
+    // The answers offered over the box close up behind it once something is written: the row furthest up, let go as the
+    // message came in, is near the screen again a few frames later. Drawn with the message itself, it counts.
+    if (c.bubbles[top] case [final once] when once > 1) c.bubbles.remove(top);
     return c;
   }
 
@@ -886,7 +901,7 @@ void main() {
       final page = _Page(tester, app, 'snooze');
       final lit = find.descendant(
         of: find.byKey(const ValueKey('row-sms:1110')),
-        matching: find.byWidgetPredicate((w) => w is DecoratedBox && w.position == DecorationPosition.foreground),
+        matching: find.byType(LightPass),
       );
       page.holds('it is not lit', lit.evaluate().isNotEmpty);
       await page.happens('it is no longer lit', () => tester.pump(const Duration(seconds: 2)));

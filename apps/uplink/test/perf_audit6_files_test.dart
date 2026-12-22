@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart' show RenderObject, debugOnProfilePaint;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ui/motion/roll.dart' show RollText;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon, Lucide;
 import 'package:ghost_messaging/desktop/ui/qr.dart' show QrView;
@@ -299,6 +300,12 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   }
 
+  /// The row of a file that just began to go up, open to its whole height: the list under it gives it the room meanwhile.
+  Future<void> opened(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 600));
+  }
+
   /// Lets the disk, other isolates and the clock run until [so], the clock [step] at a time.
   Future<void> until(WidgetTester tester, bool Function() so, {Duration step = const Duration(milliseconds: 3)}) async {
     for (var i = 0; i < 1000 && !so(); i++) {
@@ -400,6 +407,7 @@ void main() {
     final backup = File('${dir.path}/Backup.zip')..writeAsBytesSync(Uint8List(12 * FileSeal.chunk));
     store.upload(space, [backup.path]);
     await tester.pump();
+    await opened(tester);
     final row = find.byKey(ValueKey('transfer-${store.transfers.single.id}'));
     expect(row, findsOneWidget);
     await until(tester, () => relay.waiting == 1);
@@ -507,6 +515,7 @@ void main() {
       final up = Transfer.shown(space: space, name: 'Backup.zip', size: 1000000, state: TransferState.queued);
       store.putTransfer(up);
       await tester.pump();
+      await opened(tester);
       final row = find.byKey(ValueKey('transfer-${up.id}'));
       Finder said(String words) => find.descendant(of: row, matching: find.text(words));
       final going = find.descendant(of: row, matching: find.byType(GlacierProgressBar));
@@ -542,7 +551,7 @@ void main() {
       relay.down = true;
       await open(tester, [report, other, ...documents.skip(2)], grid: false);
       final room = find.byKey(const ValueKey('files-quota'));
-      expect(tester.widget<Text>(room).data, '${fileSize(0)} of ${fileSize(1 << 30)}');
+      expect(tester.widget<RollText>(room).text, '${fileSize(0)} of ${fileSize(1 << 30)}');
       relay
         ..down = false
         ..used = 600 << 20;
@@ -559,7 +568,7 @@ void main() {
       store.changes.addListener(() => told++);
       await step(tester);
       expect(told, 1);
-      expect(tester.widget<Text>(room).data, '${fileSize(600 << 20)} of ${fileSize(1 << 30)}');
+      expect(tester.widget<RollText>(room).text, '${fileSize(600 << 20)} of ${fileSize(1 << 30)}');
       await step(tester);
       expect(told, 1, reason: 'it is told of once');
       answer.complete();
@@ -687,7 +696,7 @@ void main() {
       final source = _Steps('Backup.zip', 40 << 20);
       page.uploadSources(space, [source]);
       await until(tester, () => source.waiting != null);
-      await tester.pump(const Duration(milliseconds: 130));
+      await opened(tester);
       final row = find.byKey(ValueKey('transfer-${page.transfers.single.id}'));
       final words = <String>{};
       final drawn = await _Drawn.during(() async {

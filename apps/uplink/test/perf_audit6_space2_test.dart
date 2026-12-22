@@ -843,6 +843,8 @@ void main() {
         expect(said('No room there.'), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('space-outgoing-retry')));
         await _one(tester, () {});
+        // What went wrong closes up.
+        await tester.pump(const Duration(milliseconds: 400));
         expect(said('No room there.'), findsNothing);
         await _one(tester, () => steps.to(.9));
         expect(said('Sending · 90%'), findsOneWidget);

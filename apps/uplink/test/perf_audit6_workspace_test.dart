@@ -387,6 +387,8 @@ void main() {
       // A folded category is folded over the same list, and opened.
       await tester.tap(find.text('CATEGORY 0'));
       await tester.pump();
+      // Its rows close up first.
+      await settle(tester);
       expect(find.byKey(_row(1)), findsNothing);
       await tester.tap(find.text('CATEGORY 0'));
       await tester.pump();

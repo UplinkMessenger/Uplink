@@ -860,7 +860,7 @@ void main() {
         final after = await _built(() => settle(tester));
         _perf('list34', 'widgets built in the list over the 600 ms after that, as the marks popped: $where', after.widgets, 'widgets');
         expect(next, popping);
-        expect((remade, popping.join(', ')), (1, 'Friend $i'), reason: 'the one written in, and none that it passed');
+        expect((remade, popping.join(', ')), (1, ''), reason: 'the one written in, and no mark pops: its number rolls');
         await settle(tester);
         expect(_popping(), isEmpty);
         expect(_row('Friend $i').conversation.snippet, 'New words');
@@ -892,13 +892,12 @@ void main() {
         come();
         await _until(tester, () => _order().first == name);
         remade += _remade(before);
-        expect(_popping(), contains(name));
         popped += _popping().length;
         await settle(tester);
       }
       _perf('list34', 'rows made anew by a message each in the lowest network chat, space and text of a list of seven', remade, 'rows');
       _perf('list34', 'unread marks that popped in at those three messages', popped, 'marks');
-      expect((remade, popped), (3, 3));
+      expect((remade, popped), (3, 0));
       expect(_order(), ['Friend 3', 'Club', 'telegram 2', 'Friend 1', 'Friend 2', 'telegram 0', 'telegram 1']);
       expect(tester.takeException(), isNull);
       await _shut(tester);

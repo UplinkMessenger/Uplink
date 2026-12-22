@@ -371,6 +371,8 @@ void main() {
       mutes['100'] = {'muted': true};
       await says(tester, link, {'ev': 'muted', 'team': '100'});
       expect(label('100'), contains(', muted'));
+      // The mark shrinks away.
+      await tester.pump(const Duration(milliseconds: 400));
       expect(unread('100'), findsNothing);
       mutes.clear();
       await says(tester, link, {'ev': 'muted', 'team': '100'});
@@ -400,6 +402,8 @@ void main() {
       mutes['100'] = {'muted': true, 'muted_until': until.millisecondsSinceEpoch};
       await says(tester, link, {'ev': 'muted', 'team': '100'});
       expect(DateTime.now().isBefore(until), isTrue, reason: 'too slow a machine for this one');
+      // The mark shrinks away.
+      await tester.pump(const Duration(milliseconds: 400));
       expect(unread('100'), findsNothing);
       await tester.runAsync(() => Future<void>.delayed(until.difference(DateTime.now()) + const Duration(milliseconds: 50)));
       // A word of the other server's. (Who is online is none any more: it is told apart, to whoever draws it, and the
@@ -451,6 +455,8 @@ void main() {
         mutes[id] = {'muted': true};
         await says(tester, link, {'ev': 'muted', 'team': id});
       }
+      // The mark shrinks away.
+      await tester.pump(const Duration(milliseconds: 400));
       expect(unread('100'), findsNothing);
       expect(unread('200'), findsNothing);
       final counted = workspaceChatsCounted;

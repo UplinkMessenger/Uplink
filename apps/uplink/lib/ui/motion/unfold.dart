@@ -90,7 +90,8 @@ class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
   }
 
   void _show(bool on, {double? from}) {
-    if (!on) _letGo();
+    // Once the frame is done: while it is built, what holds the focus may be on its way out of the tree.
+    if (!on) WidgetsBinding.instance.addPostFrameCallback((_) => _letGo());
     final time = Pace.time(context, widget.ms);
     _setting = true;
     if (time == Duration.zero) {
@@ -112,6 +113,7 @@ class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
 
   /// What is on its way out holds no focus.
   void _letGo() {
+    if (!mounted || widget.child != null) return;
     final node = FocusManager.instance.primaryFocus;
     final at = node?.context;
     if (at == null || !at.mounted) return;

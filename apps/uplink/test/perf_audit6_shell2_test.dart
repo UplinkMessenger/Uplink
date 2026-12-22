@@ -579,7 +579,8 @@ void main() {
       expect(find.descendant(of: aside(b), matching: find.text('Nina Patel')), findsOneWidget);
       // Put away and brought back, and gone with the circle.
       shell.closeCircleMembers();
-      await tester.pump();
+      // It leaves by the window's end.
+      await settle(tester);
       expect(find.byType(CircleMembersAside), findsNothing);
       shell.toggleCircleMembers(a);
       await tester.pump();
