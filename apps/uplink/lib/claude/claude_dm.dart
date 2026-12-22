@@ -397,11 +397,12 @@ class ClaudeDm extends ChangeNotifier {
 
   /// What another device said: a message or a task's state.
   void heard(Map<String, Object?> body) {
-    var changed = false;
+    // Something to draw, and something to keep: a line of what a task is doing now is the one and not the other.
+    var changed = false, keep = false;
     if (ClaudeMessage.fromJson(body['m']) case final m?) {
       if (!_messages.containsKey(m.id)) {
         _take(m);
-        changed = true;
+        changed = keep = true;
       }
     }
     if (ClaudeTaskState.fromJson(body['s']) case final s?) {
@@ -410,6 +411,7 @@ class ClaudeDm extends ChangeNotifier {
         _states[s.task] = s;
         _seenAt[s.task] = _port.now();
         changed = true;
+        if (had == null || !_onlyDoing(had, s)) keep = true;
       }
     }
     if (body['here'] case {'w': final String w} && final Map<Object?, Object?> here) {
@@ -425,14 +427,24 @@ class ClaudeDm extends ChangeNotifier {
     if (body['a'] case {'k': final String k, 'at': final int at} && final Map<Object?, Object?> a) {
       if (at > (_archived[k]?.at ?? 0)) {
         _archived[k] = (on: a['on'] == 1, at: at);
-        changed = true;
+        changed = keep = true;
       }
     }
     if (body['ask'] == 1) unawaited(_handOver());
-    if (changed) {
-      _save();
-      notifyListeners();
-    }
+    if (keep) _save();
+    if (changed) notifyListeners();
+  }
+
+  /// Whether [s] says no more of its task than [had] did but what it is doing now, and when: all else it says is the
+  /// same. Kept nowhere, on the device that hears it as on the one that says it ([say]'s `live`): each one kept wrote
+  /// the whole chat again, up to every 2.5 seconds of a task. It goes in with the next thing that is kept. Told by
+  /// what is said and never by what it came as: a device asked for what it has ([_handOver]) sends its tasks' states
+  /// as lines are sent.
+  static bool _onlyDoing(ClaudeTaskState had, ClaudeTaskState s) {
+    Map<String, Object?> rest(ClaudeTaskState x) => x.toJson()
+      ..remove('d')
+      ..remove('at');
+    return had.doing.isNotEmpty && s.doing.isNotEmpty && mapEquals(rest(had), rest(s));
   }
 
   /// Asks the account's other devices for what they have (a device that was away, or new).

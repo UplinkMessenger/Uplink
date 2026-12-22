@@ -590,9 +590,70 @@ void main() {
       perf('assistants2', 'whole-chat writes for 50 "doing" lines heard from another device', port.writes, 'writes');
       perf('assistants2', 'characters of JSON made and handed to the store for those 50 lines (a chat of ${port.kept.length ~/ 1000} KB)', port.bytes, 'characters');
       perf('assistants2', 'times the screens are told, for those 50 lines', told, 'notifications');
+      // Before: the whole chat written for every line.
+      expect([port.writes, port.bytes], [0, 0]);
       expect(told, 50, reason: 'each line is drawn, whatever is kept');
       expect(dm.stateOf('m98').doing, 'Running step 49');
       expect(dm.stateOf('m98').at, s.at);
+      // The next thing that is kept takes the newest line in with it, and a device opened again still has the task at work.
+      dm.heard({'m': ClaudeMessage(id: 'new', by: ClaudeBy.claude, text: 'Halfway.', at: s.at, root: 'm98', progress: true).toJson()});
+      expect(port.writes, 1);
+      final again = ClaudeDm(_Kept()..kept = port.kept);
+      expect(again.stateOf('m98').toJson(), s.toJson());
+      expect(again.stateOf('m98').status, ClaudeTaskStatus.running);
+    });
+
+    test('everything else a device says is kept as it comes, once', () {
+      final (:dm, :port) = _chat(messages: 4);
+      var s = const ClaudeTaskState(task: 'm2', status: ClaudeTaskStatus.running, at: 1764850000000, runner: 'Mac', session: 'sess-1', cost: 0.42, doing: 'Starting', heard: 1764800000002);
+      var told = 0;
+      dm.addListener(() => told++);
+      void keeps(int writes, String what, Map<String, Object?> body) {
+        port.writes = told = 0;
+        dm.heard((jsonDecode(jsonEncode(body)) as Map).cast<String, Object?>());
+        expect(port.writes, writes, reason: '$what: written');
+        expect(told, 1, reason: '$what: drawn');
+      }
+
+      void state(int writes, String what, ClaudeTaskState next) {
+        keeps(writes, what, {'s': (s = next).toJson()});
+        expect(dm.stateOf(s.task).toJson(), s.toJson());
+        if (writes > 0) expect(ClaudeDm(_Kept()..kept = port.kept).stateOf(s.task).toJson(), s.toJson(), reason: '$what: on the disk');
+      }
+
+      ClaudeTaskState later() => s.copyWith(at: s.at + 1);
+      state(1, 'a state not known before', s);
+      state(0, 'a line of what it is doing', later().copyWith(doing: 'Running make'));
+      state(0, 'the same line again, the task\'s beat', later());
+      state(1, 'what it has cost', later().copyWith(cost: 0.9));
+      state(1, 'its session', later().copyWith(session: 'sess-2'));
+      state(1, 'the words it has been handed', later().copyWith(heard: 1764800000003));
+      state(1, 'the computer it is on', later().copyWith(runner: 'iMac'));
+      state(1, 'waiting for an answer', later().copyWith(status: ClaudeTaskStatus.asking, doing: ''));
+      state(1, 'the same, said again later', later());
+      state(1, 'at work again', later().copyWith(status: ClaudeTaskStatus.running, doing: 'Starting'));
+      state(1, 'done', later().copyWith(status: ClaudeTaskStatus.done, doing: ''));
+      keeps(1, 'a message', {'m': const ClaudeMessage(id: 'n1', by: ClaudeBy.me, text: 'One more', at: 1764850000100).toJson()});
+      keeps(1, 'a task put away', {'a': {'k': 'm2', 'on': 1, 'at': 1764850000200}});
+      // And what is no newer than what is here is neither written nor drawn.
+      port.writes = told = 0;
+      dm.heard({'s': s.copyWith(at: s.at - 1, status: ClaudeTaskStatus.running, doing: 'Late').toJson()});
+      expect([port.writes, told, dm.stateOf('m2').status], [0, 0, ClaudeTaskStatus.done]);
+    });
+
+    test('what a device is handed because it asked is kept, though it comes as lines do', () async {
+      final (dm: desk, port: deskPort) = _chat(messages: 4);
+      desk.say(desk.stateOf('m2').copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'));
+      desk.say(desk.stateOf('m2').copyWith(doing: 'Running make'), live: true);
+      // A device that is new: it has nothing, asks, and is closed.
+      final port = _Kept();
+      final phone = ClaudeDm(port);
+      deskPort.other = phone;
+      port.other = desk;
+      await phone.ask();
+      await Future<void>.delayed(Duration.zero);
+      expect(ClaudeDm(_Kept()..kept = port.kept).stateOf('m2').doing, 'Running make');
+      expect(ClaudeDm(_Kept()..kept = port.kept).stateOf('m2').status, ClaudeTaskStatus.running);
     });
   });
 
@@ -609,7 +670,7 @@ void main() {
       }
       perf('assistants3', 'whole-chat writes on the phone for 20 lines of the task it follows', phonePort.writes, 'writes');
       perf('assistants3', 'whole-chat writes on the computer that runs it, for the same 20', deskPort.writes, 'writes');
-      expect(deskPort.writes, 0);
+      expect([deskPort.writes, phonePort.writes, phonePort.bytes], [0, 0, 0], reason: 'kept nowhere, on either');
       expect(phone.stateOf('m98').doing, 'Running step 19');
       phonePort.writes = 0;
       desk.say(desk.stateOf('m98').copyWith(status: ClaudeTaskStatus.done, doing: ''));
