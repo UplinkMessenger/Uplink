@@ -161,7 +161,7 @@ class Voice extends ChangeNotifier {
     // A space made read-only or opened again, or its circle's admins changed: its chat follows (into the room bound to
     // the owner's key, or out of it; lib/circles/welcome.dart).
     for (final c in spaces) {
-      final held = _hangouts[c.seed];
+      final held = _made(c.seed);
       if (held != null) unawaited(held.setReadOnly(Circles.instance.readOnlyRoomFor(c)));
     }
     // The spaces are all joined now, or there are none: what was read ahead for it is let go (AppHangoutStore.readAhead).
@@ -641,7 +641,7 @@ class Voice extends ChangeNotifier {
     final route = _route = HubVoiceRoute(hub);
     // Every chat made already, on the new relay too: kept for as long as the app runs ([hangoutFor]), each held the
     // route it was made with, over a relay left behind.
-    for (final room in _hangouts.values) {
+    for (final room in [..._hangouts.values, ..._left.values]) {
       unawaited(room.useRoute(route));
     }
     _subs.add(route.looks.listen((l) => lookAnswered(l.room, l.members, signedInAt: route.hub.signedInAt)));
@@ -777,7 +777,7 @@ class Voice extends ChangeNotifier {
     for (final c in want.values) {
       // A circle's space made another kind (or renamed): its room, held already, follows, so its roles and its
       // call match what it now is (HangoutRoom.updateChannel).
-      final held = _hangouts[c.seed];
+      final held = _made(c.seed);
       if (held != null && (held.channel.kind != c.kind || held.channel.name != c.name || held.channel.blend != c.blend || held.channel.owner != c.owner || held.channel.web != c.web)) held.updateChannel(c);
       if (!_listening.add(c.seed)) continue;
       _letGo.remove(c.seed);
@@ -1129,9 +1129,22 @@ class Voice extends ChangeNotifier {
   /// How many holders each space's chat room has ([hold], [release]): it closes when the last lets go.
   final Map<String, int> _holds = {};
 
-  /// The spaces this device is no longer in (their circle left, or taken away), by seed: the chat room of each goes with
-  /// its last holder ([release]).
+  /// The spaces this device is no longer in (their circle left, or taken away), by seed: the chat room of each is set
+  /// aside ([_left]) once its last holder has let go ([release]).
   final Set<String> _letGo = {};
+
+  /// Those rooms, closed, by seed: no longer among the ones looked at at each change ([_hangouts]), and back there as
+  /// they were if this device joins the space again ([_made]). What was under way in one as it was left (a file going
+  /// up, words waiting for the relay, a post being checked) ends in it: a second room over the same store wouldn't have
+  /// it, and each of the two would write over what the other kept.
+  final Map<String, HangoutRoom> _left = {};
+
+  /// The chat room the space with [seed] has, back from where it was set aside; null where none is made yet.
+  HangoutRoom? _made(String seed) {
+    final left = _left.remove(seed);
+    if (left != null) _hangouts.putIfAbsent(seed, () => left);
+    return _hangouts[seed];
+  }
 
   /// Says who this device is again in every space's chat it holds: its game began or ended (lib/games/game_activity.dart).
   void sayMeEverywhere() {
@@ -1148,11 +1161,10 @@ class Voice extends ChangeNotifier {
       _hangouts[c.seed]?.loadingHistory ?? (_route == null && _app != null && c.hangout && _messagesOf(c).isEmpty);
 
   /// [c]'s chat and roles: made on first need, kept for as long as the app runs (its messages and roster are kept
-  /// with the device's choices between runs), or until this device is no longer in the space ([release]). Null for a
-  /// group's channel, or before the relay is connected.
+  /// with the device's choices between runs). Null for a group's channel, or before the relay is connected.
   HangoutRoom? hangoutFor(VoiceChannel c) {
     if (!c.hangout) return null;
-    final have = _hangouts[c.seed];
+    final have = _made(c.seed);
     if (have != null) {
       // A blend more than one circle of this device's is in: its room is held as the circle it speaks from has it (the
       // one whose list it was last opened from, or chosen beside the composer; CircleBlends.channelAs), whichever
@@ -1290,7 +1302,10 @@ class Voice extends ChangeNotifier {
   void putHangout(HangoutRoom room) => _hangouts[room.channel.seed] = room;
 
   @visibleForTesting
-  void clearHangouts() => _hangouts.clear();
+  void clearHangouts() {
+    _hangouts.clear();
+    _left.clear();
+  }
 
   /// For a test: the way to the relay that joining asks ([join]), as if connected; null for none.
   @visibleForTesting
@@ -1332,10 +1347,10 @@ class Voice extends ChangeNotifier {
     _holds.remove(c.seed);
     final room = _hangouts[c.seed];
     await room?.close();
-    // Of a space this device is no longer in nothing is kept here either, unless it is back in it or still in its call.
-    // Not disposed of: a page on its way out may still draw it.
-    if (_holds.containsKey(c.seed) || session?.channel.seed == c.seed || !identical(_hangouts[c.seed], room) || !_letGo.remove(c.seed)) return;
+    // The room of a space this device is no longer in is set aside, unless it is back in it or still in its call.
+    if (room == null || _holds.containsKey(c.seed) || session?.channel.seed == c.seed || !identical(_hangouts[c.seed], room) || !_letGo.remove(c.seed)) return;
     _hangouts.remove(c.seed);
+    _left[c.seed] = room;
   }
 
   String get _myName => _deskName != null ? bareName(_deskName!) : Me.instance.shownName;

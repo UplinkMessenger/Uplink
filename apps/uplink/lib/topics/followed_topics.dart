@@ -255,6 +255,10 @@ class TopicSource {
   /// do not surface them when a blocked voice cannot be ruled out.
   static TopicSource? moment(Recording r, SaidLine line) => transcriptReader(r)?.call(line);
 
+  /// Whether [line] may be quoted at all: a code said aloud is no one's to read here. Nothing else keeps a line of a
+  /// call that may be read ([transcriptReader]) from having a [moment].
+  static bool quotable(SaidLine line) => _allowed(line.text);
+
   /// Check the file, block list and channel once for a transcript scan.
   static TopicSource? Function(SaidLine)? transcriptReader(Recording r) {
     if (r.seed.isEmpty || r.people.isEmpty || Buddies.instance.blocked.isNotEmpty || !File(r.path).existsSync()) {
@@ -307,10 +311,18 @@ class FollowedTopics {
   String get _key => 'local_topics_v1_$_owner';
   String get snapshot => active ? app.choice(_key, '[]') : '[]';
 
+  // The topics last read, by the words they are kept as: TL;DR asks for them each time it is drawn, and each of their
+  // references works out its hashes once.
+  static (String, List<FollowedTopic>)? _decoded;
+
   List<FollowedTopic> get all {
     if (!active) return [];
+    final saved = snapshot;
+    if (_decoded case (final words, final topics) when words == saved) return topics;
     try {
-      return (jsonDecode(snapshot) as List).map((r) => FollowedTopic.from(r as Map)).toList();
+      final topics = List<FollowedTopic>.unmodifiable((jsonDecode(saved) as List).map((r) => FollowedTopic.from(r as Map)));
+      _decoded = (saved, topics);
+      return topics;
     } catch (_) {
       return [];
     }

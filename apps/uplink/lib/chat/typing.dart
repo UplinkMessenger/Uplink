@@ -16,6 +16,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/resting_ticker.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 
@@ -292,7 +293,7 @@ class TypingQuill extends StatefulWidget {
   State<TypingQuill> createState() => _TypingQuillState();
 }
 
-class _TypingQuillState extends State<TypingQuill> with SingleTickerProviderStateMixin {
+class _TypingQuillState extends State<TypingQuill> with RestingTicker {
   late final AnimationController _beat = AnimationController(vsync: this, duration: TypingQuill.beat);
 
   @override

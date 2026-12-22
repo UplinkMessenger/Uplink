@@ -44,7 +44,7 @@ import '../../tldr.dart';
 import '../../tldr/visual_insights.dart';
 import '../../topics/followed_topics.dart';
 import '../../voice/recorder.dart' show CallRecorder, Recording;
-import '../../voice/scribe.dart' show CallScribe, Transcript;
+import '../../voice/scribe.dart' show CallScribe, SaidLine, Transcript;
 import '../recording_float.dart' show showRecordingPlayback;
 import '../../chat/typing.dart' show Typing;
 import '../../voice/channels.dart' show Voice;
@@ -62,7 +62,7 @@ import '../interaction_motion.dart';
 import '../schedule_ui.dart' show scheduleWhen, showScheduledMessage;
 import '../shell.dart' show AppShell;
 import '../skeleton.dart' show Bone, Skeleton;
-import '../watched.dart' show DrawnFor;
+import '../watched.dart' show DrawnFor, Watched;
 import '../workspace/discord_voice_rows.dart' show joinDiscordVoice;
 
 part 'home_widgets.dart';
@@ -372,9 +372,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
               )),
             ),
           Expanded(
-            child: MediaQuery.removePadding(
-              context: context,
-              removeTop: true,
+            child: _NoTopPadding(
               child: SingleChildScrollView(
                 key: const ValueKey('tldr-scroll'),
                 padding: EdgeInsets.fromLTRB(pad, editing ? 8 : 16, pad, pad + MediaQuery.paddingOf(context).bottom),
@@ -560,9 +558,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
           const SizedBox(height: 6),
           Expanded(child: list.isEmpty
             ? _Quiet(icon: Lucide.atSign, words: 'Nothing missed'.t)
-            : _PanelScroll(
+            : _Threads(
                 key: ValueKey('tldr-inbox-$_source-$_unreadOnly-$onlyMentions'),
-                contents: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Column(children: [
+                rows: [
                   for (final (i, c) in list.indexed)
                     TldrCardView(
                       key: ValueKey(c.key),
@@ -579,7 +577,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       },
                       onMark: _marking ? null : () => mark([c]),
                     ),
-                ])),
+                ],
               )),
         ]),
       );
@@ -677,6 +675,16 @@ class _TldrDashboardState extends State<TldrDashboard> {
   }
 }
 
+/// The page below the room kept for a notch. From a context of its own: taking the room away follows every measure of
+/// the window, and the whole dashboard would be made again at each step of its edge, under an open conversation too.
+class _NoTopPadding extends StatelessWidget {
+  const _NoTopPadding({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.removePadding(context: context, removeTop: true, child: child);
+}
+
 Color _accent(Tokens t, TldrKind kind) => switch (kind) {
   TldrKind.circle => t.graphite ? t.unreadBlue : t.isDark ? const Color(0xff90acff) : t.unread,
   TldrKind.dm => t.isDark ? const Color(0xff70d9bc) : const Color(0xff087765),
@@ -691,7 +699,7 @@ String _messages(int n) => n == 1 ? '1 message'.t : '{n} messages'.tf({'n': n});
 // A new message changes the contents of both panes. Keep the scrolling,
 // keyboard and gesture widgets mounted with the same configuration.
 class _PanelScroll extends InheritedWidget {
-  const _PanelScroll({super.key, required this.contents})
+  const _PanelScroll({required this.contents})
       : super(child: const SingleChildScrollView(primary: false, child: _ScrollBody()));
 
   final Widget contents;
@@ -705,6 +713,91 @@ class _ScrollBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_PanelScroll>()!.contents;
+}
+
+/// The threads, each made as it comes near the window: a day holds up to sixty, and the panel shows five. What scrolls
+/// them stays mounted as it is, as in [_PanelScroll].
+class _Threads extends StatefulWidget {
+  const _Threads({super.key, required this.rows});
+  final List<TldrCardView> rows;
+
+  @override
+  State<_Threads> createState() => _ThreadsState();
+}
+
+class _ThreadsState extends State<_Threads> {
+  /// The threads at the top that are read, and were not, or were not here, in the list before: their ticks are drawn in.
+  /// One made again as it is scrolled back to has had its own.
+  final _ticked = <String>{};
+  Set<String> _read = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _look();
+  }
+
+  @override
+  void didUpdateWidget(_Threads old) {
+    super.didUpdateWidget(old);
+    if (!identical(widget.rows, old.rows)) _look();
+  }
+
+  void _look() {
+    final before = _read;
+    _read = {for (final row in widget.rows) if (!row.card.missed) row.card.key};
+    _ticked.addAll(widget.rows.take(2).map((row) => row.card.key).where((key) => _read.contains(key) && !before.contains(key)));
+    if (_ticked.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _ticked.clear());
+  }
+
+  @override
+  Widget build(BuildContext context) => _ThreadRows(widget.rows, _ticked);
+}
+
+class _ThreadRows extends InheritedWidget {
+  const _ThreadRows(this.rows, this.ticked) : super(child: const _ThreadWindow());
+  final List<TldrCardView> rows;
+  final Set<String> ticked;
+
+  @override
+  bool updateShouldNotify(_ThreadRows oldWidget) => rows != oldWidget.rows;
+}
+
+class _ThreadWindow extends StatefulWidget {
+  const _ThreadWindow();
+
+  @override
+  State<_ThreadWindow> createState() => _ThreadWindowState();
+}
+
+class _ThreadWindowState extends State<_ThreadWindow> {
+  /// All of the threads are made once the keyboard has been on one: it goes from thread to thread by where they stand,
+  /// in view or not, and the focus comes back to the last it was on. Were that one gone, the focus would fall to what
+  /// had it before, the button that marks them all as read.
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onFocusChange: (on) {
+          if (on && !_all) setState(() => _all = true);
+        },
+        child: CustomScrollView(
+          primary: false,
+          // Further than sixty threads reach.
+          scrollCacheExtent: _all ? const ScrollCacheExtent.pixels(100000) : null,
+          slivers: const [SliverPadding(padding: EdgeInsets.symmetric(horizontal: 10), sliver: _ThreadList())],
+        ),
+      );
+}
+
+class _ThreadList extends StatelessWidget {
+  const _ThreadList();
+
+  @override
+  Widget build(BuildContext context) => SliverList.list(children: context.dependOnInheritedWidgetOfExactType<_ThreadRows>()!.rows);
 }
 
 class _Head extends StatelessWidget {
@@ -838,12 +931,15 @@ const _night = Color(0xff0b1321);
 String _line(TldrLine line) => line.who.isEmpty ? line.text : '${line.who}: ${line.text}';
 
 void _cardMenu(BuildContext context, TldrCard card, VoidCallback? mark, VoidCallback? resume) {
+  // What is chosen goes by the dashboard: the thread may be read on another device meanwhile, and be too far down the
+  // list to be there still ([_Threads]).
+  final page = context.findAncestorStateOfType<_TldrDashboardState>()?.context ?? context;
   showChoices(
     context,
     choices: [
-      Choice('Open thread', Lucide.messageSquare, () => openTldrCard(context, card)),
+      Choice('Open thread', Lucide.messageSquare, () => openTldrCard(page, card)),
       if (card.messages.where((m) => m.id != null && m.line == card.replyLines.lastOrNull).lastOrNull case final event?)
-        Choice('Follow up', Lucide.bell, () => _remind(context, (card: card, event: event))),
+        Choice('Follow up', Lucide.bell, () => _remind(page, (card: card, event: event))),
       if (resume != null) Choice('Continue draft', Lucide.penLine, resume),
       if (card.missed && mark != null) Choice('Mark as read', Lucide.checkCheck, mark),
     ],
@@ -1221,7 +1317,8 @@ class TldrCardView extends StatelessWidget {
                 dimension: t.lenOf('2.75rem'),
                 child: Center(
                   child: AppIcon(Lucide.checkCheck, size: 17, wash: false, color: _accent(t, TldrKind.dm))
-                      .controlMotion(context, ControlEffect.markRead, value: c.key, order: index, onInsert: index < 2),
+                      .controlMotion(context, ControlEffect.markRead, value: c.key, order: index,
+                          onInsert: index < 2 && (context.getInheritedWidgetOfExactType<_ThreadRows>()?.ticked.contains(c.key) ?? true)),
                 ),
               ),
           ]),

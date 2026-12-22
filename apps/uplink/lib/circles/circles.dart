@@ -293,15 +293,11 @@ class Circles extends ChangeNotifier {
     final k = keys, s = signer;
     if (k == null || s == null || !CircleKeys.renews) return 0;
     var begun = 0;
-    final checking = <Future<void>>[];
     for (final c in [...all]) {
       final room = _rooms[c.seed];
       if (room == null || !c.manifest.canSign(s.id) || _renewing.contains(c.seed)) continue;
-      // Heard before this device could change the key: how many there are counts, so they are checked first.
-      if (room.unchecked.isNotEmpty) {
-        checking.add(room.checkInboxes());
-        continue;
-      }
+      // Those heard before this device could change the key count too.
+      room.checkInboxesNow();
       final signers = {s.id, ...room.present}.where(c.manifest.canSign).toList()..sort();
       final mine = int.tryParse(k.device.substring(0, 4), radix: 16) ?? 0;
       final wait = renewTurn * signers.indexOf(s.id) + Duration(minutes: mine % 30);
@@ -310,9 +306,6 @@ class Circles extends ChangeNotifier {
       begun++;
       unawaited(rotateKey(c).whenComplete(() => _renewing.remove(c.seed)));
     }
-    // Looked at once more when all are checked. Once between them: a look for each would ask one more of every circle
-    // still being checked, twice as many with each circle.
-    if (checking.isNotEmpty) unawaited(Future.wait(checking).then((_) => lookRenewKeys()));
     return begun;
   }
 
@@ -2090,15 +2083,11 @@ class Circles extends ChangeNotifier {
     // Not made by any device yet (CircleKeys.makes): taken where a device that makes them hands one over.
     if (k == null || s == null || !CircleKeys.makes) return false;
     final room = _rooms[c.seed];
-    // Heard before this device could change the key: checked first, for a key is sealed to none that isn't. One new key
-    // for every change asked for meanwhile (two banned, one after the other): each would make its own, all at once and
-    // under the same number.
-    if (room != null && room.unchecked.isNotEmpty && c.manifest.canSign(s.id)) {
-      return _rotatesOnceChecked[c.seed] ??= room.checkInboxes().then((_) {
-        _rotatesOnceChecked.remove(c.seed);
-        return rotateKey(bySeed(c.seed) ?? c);
-      });
-    }
+    // Heard before this device could change the key, and still being checked: the rest of them here, for a key is sealed
+    // to none that isn't. Never waited for: the app could be closed before there is a key (whoever was put out would go
+    // on holding the newest), the circle left or the device signed out (its key kept all the same), or another change
+    // begun, each with a key of the same number.
+    if (c.manifest.canSign(s.id)) room?.checkInboxesNow();
     final to = [for (final i in room?.inboxes.values ?? const <CircleInbox>[]) if (mayHaveKey(c.seed, i.id)) i];
     final said = await k.rotate(c, s, to);
     if (said == null) return false;
@@ -2112,9 +2101,6 @@ class Circles extends ChangeNotifier {
     await _publish(bySeed(c.seed) ?? c, (m) => m.next(extra: {...m.extra, 'ke': epoch}));
     return true;
   }
-
-  /// The new keys that wait for their circle's inboxes to be checked ([rotateKey]), by its seed.
-  final Map<String, Future<bool>> _rotatesOnceChecked = {};
 
   /// Whether [id] may be handed [seed]'s circle's key: someone the circle has seen openly (its owner, an admin, this
   /// identity's own devices, or someone seen come in or write: [noteSeen], a join heard), not banned, and not kicked
@@ -2897,7 +2883,8 @@ class CircleRoom {
   Circle _circle;
   set circle(Circle c) {
     _circle = c;
-    // This device made an admin's: what it heard till now is checked at once, so that its first new key needn't wait.
+    // This device made an admin's: what it heard till now is checked at once, off the screens' isolate, so that its first
+    // new key finds it done.
     if (unchecked.isNotEmpty && _mayChangeKey) unawaited(checkInboxes());
   }
 
@@ -3177,8 +3164,8 @@ class CircleRoom {
     }
   }
 
-  /// Checks the signatures of all that is [unchecked], and keeps those that hold among the [inboxes]: before a new key
-  /// is sealed to any ([Circles.rotateKey]). One going on already is waited for.
+  /// Checks the signatures of all that is [unchecked], and keeps those that hold among the [inboxes]. One going on
+  /// already is waited for.
   Future<void> checkInboxes() => _checking ??= _checkInboxes().whenComplete(() => _checking = null);
 
   Future<void> _checkInboxes() async {
@@ -3191,6 +3178,14 @@ class CircleRoom {
         unchecked.remove(e.key);
         if (checked[n] case final i?) _keepInbox(i);
       }
+    }
+  }
+
+  /// What [checkInboxes] does, done when it returns: before a new key is sealed to any ([Circles.rotateKey]).
+  void checkInboxesNow() {
+    for (final e in [...unchecked.entries]) {
+      unchecked.remove(e.key);
+      if (CircleKeys.inboxChecked(circle.seed, e.value) case final i?) _keepInbox(i);
     }
   }
 

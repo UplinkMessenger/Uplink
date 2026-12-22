@@ -175,6 +175,14 @@ bool isPng(List<int> b) => b.length > 3 && b[0] == 0x89 && b[1] == 0x50;
 Finder _key(String k) => find.byKey(ValueKey(k));
 
 void main() {
+  test('a held picture is the same one by its address', () {
+    HeldPicture at(int n) => HeldPicture('blob:$n');
+    final one = at(1), again = at(1), other = at(2);
+    expect({one, again, other}, hasLength(2));
+    expect(one, again);
+    expect(one, isNot(other));
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   for (final whole in [false, true]) {

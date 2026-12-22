@@ -18,13 +18,14 @@ import 'package:ghost_messaging/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_signed.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
+import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/friends/groups.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutChat;
 import 'package:ghost_messaging/ui/open_space_view.dart';
 import 'package:ghost_messaging/ui/shell.dart';
-import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/channels.dart' show AppHangoutStore, Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/open_space.dart';
 import 'package:ghost_messaging/voice/roles.dart';
@@ -51,7 +52,7 @@ import 'support/open_space_fakes.dart';
 //   call was told to the whole app, nobody in it the same as nobody before.
 // - circles25: the same few names were checked against the word list at each of their messages, and a circle's rules read
 //   from its list's words at each look at them.
-// - circles26: the spaces of a circle left were kept, and looked at again at every change of any circle, for good.
+// - circles26: the spaces of a circle left were looked at again at every change of any circle, for good.
 //
 // Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`: a count every time, never a time.
 void _perf(String finding, String what, num number, String unit) {
@@ -1024,6 +1025,48 @@ void _answers() {
       expect([for (final g in said(f.hub, ordinary)) if (g.word == 'del') (jsonDecode(utf8.decode(g.clear)) as Map)['id']], [idOf(52)], reason: 'and they hear it said, as everyone does');
     });
 
+    for (final (what, space) in [('the circle\'s', open), ('any other', ordinary)]) {
+      test('what is changed while a page in $what space is answered is there in the words it has now', () async {
+        // Of a hundred messages: more than one packet's worth for a page too.
+        final store = await kept(space);
+        store.keepMessages(space.chatRoom, [for (var i = 0; i < 100; i++) message(i)]);
+        final f = await scene(space, store);
+        f.asker.send(space.chatRoom, NetCrypto.seal(space.key, utf8.encode(jsonEncode({'t': 'sync?', 'since': 0, 'e': 0, 'v': 0}))));
+        await _turns(1);
+        // As the page reads it (uplink-sdk, js/src/chat.ts): of what is handed on, the answerer's own, the first it gets of
+        // each; and a change to one it hasn't got yet is passed over.
+        Map<String, (Object?, Object?)> page() {
+          final held = <String, (Object?, Object?)>{};
+          for (final g in said(f.hub, space)) {
+            final p = jsonDecode(utf8.decode(g.clear)) as Map;
+            if (g.word == 'hist') {
+              for (final x in (p['m'] as List).cast<Map<dynamic, dynamic>>()) {
+                if (x['f'] == me.id) held.putIfAbsent('${x['id']}', () => (x['x'], x['ed']));
+              }
+            } else if (g.word == 'edit' && held.containsKey(p['id'])) {
+              held['${p['id']}'] = (p['x'], p['ed']);
+            }
+          }
+          return held;
+        }
+
+        // Signed, not signed, and changed before.
+        const mine = [92, 93, 97];
+        expect(page(), isNotEmpty);
+        for (final i in mine) {
+          expect(page().keys, isNot(contains(idOf(i))), reason: 'still to come');
+          expect(f.room.edit(f.room.messages.firstWhere((m) => m.id == idOf(i)), 'Other words $i'), isTrue);
+        }
+        await quiet(f.hub);
+        final now = {for (final m in f.room.messages) m.id: m}, got = page();
+        for (final i in mine) {
+          expect(got[idOf(i)], ('Other words $i', now[idOf(i)]!.edited));
+        }
+        // (Those that are the circle's alone are told to no page.)
+        expect(got.keys, unorderedEquals([for (var i = 0; i < 100; i++) if (const {2, 3, 7}.contains(i % 10) && (space == ordinary || i >= 60 || i % 5 != 2)) idOf(i)]));
+      });
+    }
+
     test('a vote or a reaction changed while an answer is said is still handed on whole, with the seal on it', () async {
       await revoked();
       final f = await scene(ordinary, await kept(ordinary));
@@ -1376,15 +1419,30 @@ void _names() {
 
 // --- circles26 -------------------------------------------------------------------------------------------------------
 
+/// The files server: what goes up is there once [done].
+class _Uploads implements ChatUploads {
+  final done = Completer<void>();
+
+  @override
+  Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved}) async {
+    await done.future;
+    return SpaceFile(id: 'ab' * 16, name: f.name, size: f.size, mime: f.mime, sha: '', key: Uint8List(32), prefix: Uint8List(8), by: c.owner, byName: byName, at: 0);
+  }
+
+  @override
+  void drop(OutgoingFile f) {}
+}
+
 void _spacesLeft() {
   group('circles26: a circle\'s spaces', () {
     final circles = Circles.instance, voice = Voice.instance;
     final me = _keys(61), owner = _keys(62);
     final ownerKey = NetCrypto.hex(owner.public);
+    late AppState app;
 
     setUp(() {
       // What a device keeps of its spaces, and its way to the relay, before it is in any.
-      voice.testApp = AppState();
+      voice.testApp = app = AppState();
       voice.testRoute = _Route(_Hub(), me.id);
       circles.signerOverride = KeysSigner(me);
     });
@@ -1433,7 +1491,6 @@ void _spacesLeft() {
       await _turns();
       expect(rooms.where((r) => r.opened), isEmpty, reason: 'none is listened to any more');
       final still = left.channels.where((c) => voice.heldHangout(c) != null).length, again = await looks() - others - 1;
-      _perf('circles26', 'spaces of a left circle, of its five, whose chats are still held', still, 'spaces');
       _perf('circles26', 'times a left circle\'s five spaces have their rules looked at again at each change of any circle', again, 'times');
       expect((others, still, again), (0, 0, 0));
       expect(voice.heldHangout(here.channels.single)!.opened, isTrue);
@@ -1464,6 +1521,37 @@ void _spacesLeft() {
       unawaited(circles.leave(c));
       await _turns();
       expect(voice.heldHangout(c.channels.first)?.opened ?? false, isFalse);
+    });
+
+    test('joined again, what was under way in one as it was left ends in it, and nothing taken away since is back', () async {
+      final up = _Uploads(), file = File('${Directory.systemTemp.createTempSync('circles26').path}/notes.txt')..writeAsBytesSync([1, 2, 3]);
+      addTearDown(() => file.parent.deleteSync(recursive: true));
+      final c = await circle(1), space = c.channels.single;
+      circles.join(c);
+      await _turns();
+      final room = voice.heldHangout(space)!;
+      for (final words in ['One', 'Two']) {
+        expect(room.send(words), isTrue);
+      }
+      expect(room.sendFiles([(path: file.path, owned: false)], up, text: 'A file'), isNotNull);
+      await _turns();
+      await circles.leave(c);
+      await _turns();
+      expect((room.opened, voice.heldHangout(space)), (false, null));
+      circles.join(c);
+      await _turns();
+      final now = voice.heldHangout(space)!;
+      expect(now, same(room), reason: 'two rooms over one store would each write over what the other kept');
+      expect(now.outgoing, hasLength(1), reason: 'it is still on its way');
+      expect(now.send('Three'), isTrue);
+      now.delete(now.messages.firstWhere((m) => m.text == 'One'));
+      await _turns();
+      up.done.complete();
+      await _turns();
+      expect(now.outgoing, isEmpty);
+      expect([for (final m in now.messages) m.text], unorderedEquals(['Two', 'Three', 'A file']));
+      // As the app finds it when it is started again.
+      expect([for (final m in AppHangoutStore(app).messages(space.chatRoom)) m.text], unorderedEquals(['Two', 'Three', 'A file']));
     });
 
     test('a page still open on one keeps it until it is closed', () async {
