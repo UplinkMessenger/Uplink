@@ -748,6 +748,19 @@ class Voice extends ChangeNotifier {
   /// newest first. A thread whose first message isn't held here is left out, having nothing to be named by.
   List<SpaceThreadEntry> threadsIn(VoiceChannel c) {
     final messages = _messagesOf(c);
+    if (_hangouts[c.seed] == null) return _findThreads(messages);
+    final kept = _threads[messages];
+    if (kept != null && kept.length == messages.length) return kept.threads;
+    final threads = List<SpaceThreadEntry>.unmodifiable(_findThreads(messages));
+    _threads[messages] = (length: messages.length, threads: threads);
+    return threads;
+  }
+
+  /// The threads found in each room's messages, by the list of them it holds: it makes a new list for every change. A
+  /// circle's list asks for every space's at each word said anywhere, and went through all their messages for it.
+  static final _threads = Expando<({int length, List<SpaceThreadEntry> threads})>();
+
+  static List<SpaceThreadEntry> _findThreads(List<HangoutMessage> messages) {
     threadMessagesVisited += messages.length;
     final byId = {for (final m in messages) m.id: m};
     final out = <String, SpaceThreadEntry>{};

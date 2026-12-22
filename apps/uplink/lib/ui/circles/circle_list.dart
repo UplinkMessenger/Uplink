@@ -250,6 +250,13 @@ class _CircleBannerState extends State<CircleBanner> {
   ImageProvider? _full;
   String? _asked, _failed;
 
+  /// Followed while it could not be brought down: here all the same once something else that shows it brings it.
+  Look? _late;
+  void _follow(Look? files) {
+    _late?.dispose();
+    _late = files;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -262,6 +269,12 @@ class _CircleBannerState extends State<CircleBanner> {
     _fetch();
   }
 
+  @override
+  void dispose() {
+    _follow(null);
+    super.dispose();
+  }
+
   /// Brings the full picture down once, where the circle has one and it isn't here yet; the stand-in shows meanwhile.
   /// On the web the relay file lives in a tab-local Blob, never a file path.
   void _fetch() {
@@ -269,6 +282,7 @@ class _CircleBannerState extends State<CircleBanner> {
     final j = c.manifest.bannerFile;
     final f = j == null || !Sms.filesHere ? null : SpaceFile.fromJson(j, by: c.manifest.by ?? '');
     if (f == null || f.size > 32 * 1024 * 1024) {
+      _follow(null);
       _asked = null;
       _failed = null;
       _full = null;
@@ -278,6 +292,7 @@ class _CircleBannerState extends State<CircleBanner> {
     final store = FilesStore.instance;
     final have = store.cached(f);
     if (_failed == f.id && have == null) return;
+    _follow(null);
     _asked = f.id;
     _failed = null;
     _full = null;
@@ -302,7 +317,9 @@ class _CircleBannerState extends State<CircleBanner> {
       }
       if (mounted && _asked == f.id) setState(() => _full = provider);
     } catch (_) {
-      if (mounted && _asked == f.id) setState(() => _failed = f.id);
+      if (!mounted || _asked != f.id) return;
+      setState(() => _failed = f.id);
+      _follow(Look(store, () => [store.cached(f)], () => setState(_fetch)));
     }
   }
 

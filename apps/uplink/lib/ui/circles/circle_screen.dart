@@ -165,7 +165,7 @@ class CircleScreen extends StatelessWidget implements UsagePage {
     final voice = Voice.instance;
     return ListenableBuilder(
       // All but what is written in the spaces and their being read, which the list in it follows by itself.
-      listenable: Listenable.merge([circles, voice.people, openCircleSpaceSeed, FilesStore.instance, _musicShown]),
+      listenable: Listenable.merge([circles, voice.people, openCircleSpaceSeed, _musicShown]),
       builder: (context, _) {
         final c = circles.bySeed(seed);
         final back = onBack ?? () => Navigator.of(context).maybePop();
@@ -173,20 +173,36 @@ class CircleScreen extends StatelessWidget implements UsagePage {
           // Left meanwhile (here, or on the phone or computer).
           return GhostPage(title: 'Circle', onBack: back, body: const Center(child: Tr('You left this circle.')));
         }
-        // The window is named for the circle while its list is open (lib/ui/window_title.dart).
-        // One for each time this is drawn: every row is drawn again with it, and until the next only the rows of the
-        // spaces something was said in (CircleView.drawnFor).
-        final drawnFor = Object();
-        CircleView view(BuildContext context) => circleView(context, c, onBack: back, drawnFor: drawnFor);
-        return WindowTitle(
-          name: c.name,
-          circle: true,
-          child: CircleList(
-            view: view(context),
-            // During the first replay the roster listener above already
-            // observes room readiness. Don't rescan every thread per packet.
-            list: circles.loadingPeople(c) ? null : Watched(listenable: voice, of: () => [for (final s in c.spaces) ...spokenIn(c.channelOf(s))], builder: (context) => CircleSpaceList(view: view(context))),
-          ),
+        // Of the files only how many its Files spaces hold, whether that is still being read, and the circle's own
+        // picture where it came late: the store tells of every piece of a file on its way too, and of one that fails.
+        final shelves = [for (final s in c.spaces) if (s.kind == SpaceKind.files) c.channelOf(s)];
+        return Watched(
+          listenable: FilesStore.instance,
+          of: () => [for (final f in shelves) ...[FilesStore.instance.loadingCount(f), FilesStore.instance.heldCount(f)], CircleFulls.cameAfterAll(c)],
+          builder: (context) {
+            // The window is named for the circle while its list is open (lib/ui/window_title.dart).
+            // One for each time this is drawn: every row is drawn again with it, and until the next only the rows of the
+            // spaces something was said in (CircleView.drawnFor).
+            final drawnFor = Object();
+            CircleView view(BuildContext context) => circleView(context, c, onBack: back, drawnFor: drawnFor);
+            // The list in it draws the same view first, and makes one of its own once something was said.
+            final first = view(context);
+            CircleView? fresh = first;
+            return WindowTitle(
+              name: c.name,
+              circle: true,
+              child: CircleList(
+                view: first,
+                // During the first replay the roster listener above already
+                // observes room readiness. Don't rescan every thread per packet.
+                list: circles.loadingPeople(c) ? null : Watched(listenable: voice, of: () => [for (final s in c.spaces) ...spokenIn(c.channelOf(s))], builder: (context) {
+                  final now = fresh ?? view(context);
+                  fresh = null;
+                  return CircleSpaceList(view: now);
+                }),
+              ),
+            );
+          },
         );
       },
     );

@@ -494,7 +494,8 @@ void main() {
       await tester.pump();
       _perf('circles5', 'views of the whole list made for one person coming into another circle', circleViewRuns, 'views');
       _perf('circles5', 'messages gone through for threads for it (20,000 held)', Voice.threadMessagesVisited, 'messages');
-      expect(circleViewRuns, inInclusiveRange(1, 2));
+      expect(circleViewRuns, lessThan(2));
+      expect(Voice.threadMessagesVisited, 0);
 
       reset();
       await _does(tester, () => w.zoe.send('Who is running today?'), heard: () => w.elsewhere.messages.length == 2);
@@ -503,6 +504,7 @@ void main() {
       _perf('circles5', 'views of the whole list made for one message in another circle', circleViewRuns, 'views');
       _perf('circles5', 'messages gone through for threads for that message (20,000 held)', Voice.threadMessagesVisited, 'messages');
       expect(circleViewRuns, 0);
+      expect(Voice.threadMessagesVisited, 0);
 
       reset();
       final built = await _built(_type, () async {
@@ -513,6 +515,7 @@ void main() {
       });
       _perf('circles5', 'times the list was drawn again for 20 ticks of a file going up elsewhere', built['CircleSpaceList'] ?? 0, 'draws');
       _perf('circles5', 'views of the whole list made for those 20 ticks', circleViewRuns, 'views');
+      expect([built['CircleSpaceList'] ?? 0, circleViewRuns], [0, 0]);
       expect(tester.takeException(), isNull);
     });
 
@@ -599,6 +602,7 @@ void main() {
         FlutterError.onError = told;
       }
       _perf('circles5', 'times the list was asked to draw again in the middle of being drawn, opened with its banner still to come', errors, 'errors in a debug build');
+      expect(errors, 0);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
       bool isBanner(ImageProvider of) => switch (of) {
@@ -650,11 +654,14 @@ void main() {
         await pumpScreen(tester, sheet, CircleScreen(seed: circle.seed), AppState());
         expect(await frames(() => relay.asked > 0), isTrue);
         var again = 0;
-        for (var i = 0; i < 10; i++) {
-          final before = relay.asked;
-          if (await frames(() => relay.asked > before)) again++;
-        }
+        final built = await _built(_type, () async {
+          for (var i = 0; i < 10; i++) {
+            final before = relay.asked;
+            if (await frames(() => relay.asked > before)) again++;
+          }
+        });
         _perf('circles5', 'times a picture of the circle that the relay does not have was asked for again by itself, in ten looks', again, 'requests');
+        expect([again, built['CircleSpaceList'] ?? 0], [0, 0]);
 
         // Asked for again as the list is drawn again: someone has come, or the relay is back.
         final before = relay.asked;
@@ -675,6 +682,7 @@ void main() {
       } finally {
         FlutterError.onError = told;
       }
+      expect(errors, 0);
       expect(tester.takeException(), isNull);
     });
   });
