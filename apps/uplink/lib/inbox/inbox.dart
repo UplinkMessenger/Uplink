@@ -219,6 +219,10 @@ class InboxFilter {
   final int count;
 }
 
+/// [m] with its keys as strings: itself where it is that already, as anything read from JSON is. Cast, each look into it
+/// would go through a wrapper.
+Map<String, Object?> stringMap(Map m) => m is Map<String, Object?> ? m : m.cast<String, Object?>();
+
 abstract class InboxNetwork extends ChangeNotifier {
   // Some adapters show a failed bubble instead of throwing. Scope that result to this one
   // async operation, including when a merged chat delegates to another adapter.
@@ -325,14 +329,68 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Goes up each time this network tells its listeners anything: what was worked out from it is worked out again.
   int stamp = 0;
 
-  // Record only histories a reader is caching. Eviction is conservative:
-  // the next lookup returns the current network stamp and may reread once.
-  final _historyStamps = <String, int>{};
-  int stampFor(String chatId) {
-    if (_historyStamps.length >= 32 && !_historyStamps.containsKey(chatId)) {
-      _historyStamps.remove(_historyStamps.keys.first);
+  // When each chat last changed by itself, and when anything last did that may show in every one ([touch]).
+  final _own = <String, int>{};
+  int _wide = 0, _changes = 0;
+
+  /// Moves when [chatId]'s messages or its row may read otherwise than they did.
+  int stampFor(String chatId) => _own[chatId] ?? _wide;
+
+  final _keptMessages = _KeptMessages();
+  final _keptRows = <String, InboxChat>{};
+
+  /// How many finished messages are held to be handed out again, for a test.
+  @visibleForTesting
+  int get debugKeptMessages => _keptMessages.count;
+
+  /// [chatId]'s messages as [make] makes them: made once, and the same list handed to every reader until [touch].
+  @protected
+  List<InboxMessage> keptMessages(String chatId, List<InboxMessage> Function() make) => _keptMessages.of(chatId, make);
+
+  /// [chatId]'s row as [make] makes it, kept as [keptMessages] are, for as long as it still [holds].
+  @protected
+  InboxChat keptRow(String chatId, InboxChat Function() make, {bool Function(InboxChat row)? holds}) {
+    final had = _keptRows[chatId];
+    return had != null && (holds == null || holds(had)) ? had : _keptRows[chatId] = make();
+  }
+
+  /// Something [chatId]'s messages or its row are made from changed; or, with no chat named, something that may show in
+  /// any of them (a name learned, a file brought down): what was kept of them goes, and [stampFor] moves.
+  ///
+  /// Every notification does this by itself. An adapter that keeps what it makes ([keptMessages], [keptRow]) also does
+  /// it at each change its listeners are not told of before anyone can read again: one followed by a wait, one that
+  /// tells nobody, or one that names a single chat and may show in others.
+  @protected
+  void touch([String? chatId]) {
+    _changes++;
+    if (chatId == null) {
+      _own.clear();
+      _wide = _changes;
+      _keptMessages.clear();
+      _keptRows.clear();
+    } else {
+      _own[chatId] = _changes;
+      _keptMessages.drop(chatId);
+      _keptRows.remove(chatId);
     }
-    return _historyStamps.putIfAbsent(chatId, () => stamp);
+  }
+
+  /// The file [fileId] is on this device after all, and nobody is told: what was kept of the messages showing it goes.
+  @protected
+  void touchFile(int fileId) => _keptMessages.showing(fileId).forEach(touch);
+
+  bool _aside = false;
+
+  /// Lets [tell] notify of what is in no message and no row (someone typing), or of what has been [touch]ed already:
+  /// everyone is told, and what is kept of the rest stays.
+  @protected
+  void tellAside(void Function() tell) {
+    _aside = true;
+    try {
+      tell();
+    } finally {
+      _aside = false;
+    }
   }
 
   // List and merged-chat listeners still see every event. Open timelines
@@ -355,11 +413,8 @@ abstract class InboxNetwork extends ChangeNotifier {
     final previous = _notifyingChat;
     _notifyingChat = _nextChat;
     _nextChat = null;
-    if (_notifyingChat == null) {
-      _historyStamps.clear();
-    } else {
-      _historyStamps.remove(_notifyingChat);
-    }
+    if (!_aside) touch(_notifyingChat);
+    _aside = false;
     try {
       super.notifyListeners();
     } finally {
@@ -949,6 +1004,47 @@ class Inbox {
   /// Official networks, then plugins the person switched on.
   List<InboxNetwork> get official => [for (final n in networks) if (n.official) n];
   List<InboxNetwork> get plugins => [for (final n in networks) if (!n.official) n];
+}
+
+/// The finished messages of the chats being read, handed out again until [InboxNetwork.touch] drops them.
+///
+/// At most [_most] messages, so an account's whole history is not held a second time. Once that many are held, one more
+/// chat is made anew at each reading and those held stay: a reader that goes over more chats than fit finds the ones
+/// that did each time round, where dropping the one read longest ago for the next would leave it none. A chat read
+/// twice running (the one that is open) is held whatever has to go for it.
+class _KeptMessages {
+  static const _most = 8000;
+
+  // By chat, the one read longest ago first.
+  final _lists = <String, List<InboxMessage>>{};
+  int count = 0;
+  String? _last;
+
+  List<InboxMessage> of(String chat, List<InboxMessage> Function() make) {
+    final again = chat == _last;
+    _last = chat;
+    final had = _lists.remove(chat);
+    if (had != null) return _lists[chat] = had;
+    final made = List<InboxMessage>.unmodifiable(make());
+    if (made.isEmpty || (!again && count + made.length > _most)) return made;
+    while (_lists.isNotEmpty && count + made.length > _most) {
+      drop(_lists.keys.first);
+    }
+    count += made.length;
+    return _lists[chat] = made;
+  }
+
+  void drop(String chat) => count -= _lists.remove(chat)?.length ?? 0;
+
+  List<String> showing(int fileId) => [
+    for (final e in _lists.entries)
+      if (e.value.any((m) => m.media.any((a) => a.fileId == fileId))) e.key,
+  ];
+
+  void clear() {
+    _lists.clear();
+    count = 0;
+  }
 }
 
 class _ChatChanges extends ChangeNotifier {

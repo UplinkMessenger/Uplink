@@ -420,6 +420,7 @@ class Matrix extends InboxNetwork with HelperWatch {
     _end.clear();
     _media.clear();
     _files.clear();
+    touch();
     // At once, and after a write already begun, which would land on top of it: closed before it is written, the app
     // would find it all again.
     await _writer.settled;
@@ -459,7 +460,7 @@ class Matrix extends InboxNetwork with HelperWatch {
       case 'room':
         _rooms['${m['id']}'] = Map<String, Object?>.from(m)..remove('ev');
         _save();
-        notifyListeners();
+        notifyChat('${m['id']}');
       case 'room_gone':
         _rooms.remove('${m['room']}');
         _messages.remove('${m['room']}');
@@ -480,7 +481,7 @@ class Matrix extends InboxNetwork with HelperWatch {
           if (x['mine'] == true && x['state'] != 'sending' && x['state'] != 'failed') x['state'] = 'read';
         }
         _save();
-        notifyListeners();
+        notifyChat('${m['room']}');
       case 'logged_out':
         _rooms.clear();
         _messages.clear();
@@ -499,7 +500,7 @@ class Matrix extends InboxNetwork with HelperWatch {
   Future<void> _refreshRooms() async {
     try {
       final list = (await _ask('rooms')) as List? ?? const [];
-      final fresh = <String, Map<String, Object?>>{for (final r in list) '${(r as Map)['id']}': r.cast<String, Object?>()};
+      final fresh = <String, Map<String, Object?>>{for (final r in list) '${(r as Map)['id']}': stringMap(r)};
       _rooms
         ..clear()
         ..addAll(fresh);
@@ -663,7 +664,7 @@ class Matrix extends InboxNetwork with HelperWatch {
   InboxChat? chatById(String chatId) {
     final r = _rooms[chatId];
     if (r == null) return null;
-    return _chatRow(r);
+    return keptRow(chatId, () => _chatRow(r));
   }
 
   InboxChat _chatRow(Map<String, Object?> r) {
@@ -685,7 +686,7 @@ class Matrix extends InboxNetwork with HelperWatch {
 
   @override
   List<InboxChat> get chats {
-    final out = <InboxChat>[for (final r in _rooms.values) _chatRow(r)];
+    final out = <InboxChat>[for (final e in _rooms.entries) keptRow(e.key, () => _chatRow(e.value))];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
@@ -703,11 +704,11 @@ class Matrix extends InboxNetwork with HelperWatch {
   static const lockedText = 'This message is encrypted and this device has no key for it yet.';
 
   @override
-  List<InboxMessage> messagesOf(String chatId) {
+  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () {
     final list = _messages[chatId] ?? const <Map<String, Object?>>[];
     final byId = {for (final m in list) '${m['id']}': m};
     return [
-      for (final m in list)
+      for (final (m, to) in [for (final m in list) (m, byId[m['reply_to']])])
         InboxMessage(
           id: '${m['id']}',
           text: m['undecryptable'] == true ? lockedText : '${m['text'] ?? ''}',
@@ -719,12 +720,12 @@ class Matrix extends InboxNetwork with HelperWatch {
           media: [for (final a in (m['media'] as List? ?? const [])) _mediaOf(a as Map, sticker: m['kind'] == 'm.sticker' || a['sticker'] == true)],
           reactions: matrixReactions(m['reactions'] as Map?, me: _me),
           replyTo: m['reply_to'] as String?,
-          replyText: m['reply_to'] == null ? null : (byId[m['reply_to']]?['text'] as String?),
-          replySender: m['reply_to'] == null || byId[m['reply_to']] == null ? null : (byId[m['reply_to']]!['mine'] == true ? 'You' : _nameOf(byId[m['reply_to']]!)),
+          replyText: to?['text'] as String?,
+          replySender: to == null ? null : (to['mine'] == true ? 'You' : _nameOf(to)),
           thread: _threadOf(m),
         ),
     ];
-  }
+  });
 
   /// The message whose thread [m] is in (the helper's `thread`: the event an m.thread relation names), or null for a
   /// message of the room's own.
@@ -743,7 +744,7 @@ class Matrix extends InboxNetwork with HelperWatch {
 
   InboxMedia _mediaOf(Map a, {bool sticker = false}) {
     final key = '${a['mxc'] ?? a['local'] ?? ''}'.hashCode & 0x3fffffff;
-    _media[key] = a.cast<String, Object?>();
+    _media[key] = stringMap(a);
     final mime = '${a['mime'] ?? ''}';
     return InboxMedia(
       // An m.sticker event, or one of Uplink's sent from here: drawn on its own, with no bubble.
@@ -938,6 +939,7 @@ class Matrix extends InboxNetwork with HelperWatch {
           list.add({'id': eventId, 'room': chatId, 'from': _me ?? '', 'mine': true, 'ts': now, 'text': text, 'media': [media], 'state': 'sent'});
         }
         _files['${media['mxc'] ?? kept}'.hashCode & 0x3fffffff] = kept;
+        touch(chatId);
       } catch (e) {
         _error = '$e';
         break;
@@ -979,12 +981,18 @@ class Matrix extends InboxNetwork with HelperWatch {
     });
   }
 
+  /// The file [fileId] is on this device already, at [path]: whoever next reads a message showing it has it.
+  String _foundHere(int fileId, String path) {
+    touchFile(fileId);
+    return _files[fileId] = path;
+  }
+
   /// Brings the file [fileId] down through the helper; its path on this device, or null where it can't be had.
   Future<String?> _fetch(int fileId) async {
     final a = _media[fileId];
     if (a == null) return null;
     final local = a['local'] as String?;
-    if (local != null && File(local).existsSync()) return _files[fileId] = local;
+    if (local != null && File(local).existsSync()) return _foundHere(fileId, local);
     final mxc = a['mxc'] as String?;
     if (mxc == null || mxc.isEmpty) return null;
     final name = '${a['name'] ?? ''}';
@@ -992,7 +1000,7 @@ class Matrix extends InboxNetwork with HelperWatch {
     final path = '$_dir/files/$fileId$ext';
     if (File(path).existsSync()) {
       await markFoundFile(path);
-      return _files[fileId] = path;
+      return _foundHere(fileId, path);
     }
     try {
       await Directory('$_dir/files').create(recursive: true);
@@ -1067,8 +1075,8 @@ class Matrix extends InboxNetwork with HelperWatch {
       _me = all['me'] as String?;
       _account = all['account'] as String?;
       _verified = all['verified'] == true;
-      (all['rooms'] as Map? ?? const {}).forEach((k, v) => _rooms['$k'] = (v as Map).cast<String, Object?>());
-      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) (m as Map).cast<String, Object?>()]);
+      (all['rooms'] as Map? ?? const {}).forEach((k, v) => _rooms['$k'] = stringMap(v as Map));
+      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
       (all['end'] as Map? ?? const {}).forEach((k, v) => _end['$k'] = '$v');
     } catch (_) {}
   }

@@ -742,6 +742,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _typing.clear();
     _account = null;
     _me = null;
+    touch();
   }
 
   // --- what the helper says ---------------------------------------------------------------------------------------
@@ -810,7 +811,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       case 'chat':
         _takeChat(m);
         _save();
-        notifyListeners();
+        tellAside(notifyListeners);
       case 'name':
         _takeName(m);
         _save();
@@ -1242,15 +1243,24 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       final who = '${p['id'] ?? ''}';
       if (who.isEmpty) continue;
       final name = (p['name'] as String?)?.trim() ?? '';
-      if (name.isNotEmpty) _names[who] = name;
+      if (name.isNotEmpty && name != _names[who]) {
+        _names[who] = name;
+        touch();
+      }
       final handle = _handle(p['handle']);
       if (handle != null) _handles[who] = handle;
       members.add({'id': who, if (name.isNotEmpty) 'name': name, 'handle': ?handle});
     }
     if (members.isNotEmpty) c['members'] = members;
     if (service.workspaces && c['group'] != true && members.length == 1 && m['avatar'] is String && (m['avatar'] as String).isNotEmpty) {
-      _avatars['${members.single['id']}'] = m['avatar'] as String;
+      final who = '${members.single['id']}', face = m['avatar'] as String;
+      if (face != _avatars[who]) {
+        _avatars[who] = face;
+        touch();
+      }
     }
+    // Last: listeners told of a purge above may have read it half taken.
+    touch(chat);
   }
 
   /// Someone's name, as the helper found it. An empty name never stands in for one.
@@ -1268,6 +1278,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (m['avatar'] is String && (m['avatar'] as String).isNotEmpty) _avatars[who] = m['avatar'] as String;
   }
 
+  /// Keeps [name] for [who], where none is held yet. It may show in any chat, and nobody is told of it.
+  void _learnName(String who, String name) {
+    if (_names.containsKey(who)) return;
+    _names[who] = name;
+    touch();
+  }
+
   static int _byTime(Map a, Map b) => (a['ts'] as int).compareTo(b['ts'] as int);
 
   /// Keeps a message in its chat; false if it was here already.
@@ -1276,7 +1293,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (chat.isEmpty || accessRevoked(chat)) return false;
     final from = '${m['from'] ?? ''}';
     final name = (m['name'] as String?)?.trim() ?? '';
-    if (name.isNotEmpty && m['mine'] != true && from.isNotEmpty) _names.putIfAbsent(from, () => name);
+    if (name.isNotEmpty && m['mine'] != true && from.isNotEmpty) _learnName(from, name);
     final list = _messages.putIfAbsent(chat, () => []);
     final mid = '${m['id'] ?? ''}';
     final ts = (m['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
@@ -1377,7 +1394,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return true;
   }
 
-  Map<String, Object?>? _find(String chatId, String messageId) => (_messages[chatId] ?? const []).where((x) => x['id'] == messageId).firstOrNull;
+  Map<String, Object?>? _find(String chatId, String messageId) => (_messages[chatId] ?? const []).where((x) {
+    assert(() {
+      debugLooked++;
+      return true;
+    }());
+    return x['id'] == messageId;
+  }).firstOrNull;
 
   bool get _multiReact => workspaceMessaging;
 
@@ -1443,6 +1466,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             final p = await _ask('who', {'who': u, 'team': ?team});
             if (active() && p is Map && p['id'] == u && p['name'] is String) {
               people[u] = _names[u] = p['name'];
+              touch();
             }
           } catch (_) { /* Keep the other names. */ }
         }));
@@ -1645,7 +1669,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final r = await _ask('open', {'who': contact.id, 'team': ?team});
     final chat = r is Map ? '${r['id'] ?? ''}' : '';
     if (chat.isEmpty || _disposed || generation != _faceGeneration || _state != InboxState.ready || hiddenFromDirectory.contains(chat)) return null;
-    if (contact.name.isNotEmpty) _names.putIfAbsent(chat, () => contact.name);
+    if (contact.name.isNotEmpty) _learnName(chat, contact.name);
     return chat;
   }
 
@@ -1809,6 +1833,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       if (sending != null && identical(sending, _outgoing[chatId])) {
         sending.pending.remove(local);
         if (sending.pending.isEmpty) _outgoing.remove(chatId);
+        // What came back for it was left out until now; where it is given up on (above), nobody is told.
+        touch(chatId);
       }
     }
     _save();
@@ -1899,6 +1925,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           _files[jsonEncode(pointer).hashCode & 0x3fffffff] = kept;
         }
         if (!service.threads || quote == null) _chats.putIfAbsent(chatId, () => {'unread': 0, 'last': 0})['last'] = ts;
+        touch(chatId);
         _error = null;
       } catch (e) {
         // The helper's own words: "Instagram files can't be sent from here yet".
@@ -1946,12 +1973,21 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   InboxChat? chatById(String chatId) {
     final c = _chats[chatId];
     if (c == null || (service.workspaces && _off.contains(_teamOf(chatId, c)))) return null;
-    return _chatRow(chatId, c);
+    return _rowOf(chatId, c);
   }
+
+  /// [chatId]'s row, kept until something it is made from changes, or its mute runs out, which nothing tells of.
+  InboxChat _rowOf(String chatId, Map<String, Object?> c) =>
+      keptRow(chatId, () => _chatRow(chatId, c), holds: (row) => row.muted == _mutedThere(chatId, c));
 
   /// How many chat rows have been made ([_chatRow]), counted in a test (test/perf_audit6_networks_test.dart).
   @visibleForTesting
   static int debugChatRows = 0;
+
+  /// How many kept messages have been made into the screens' own ([_inboxOf]), and how many were looked at to find one
+  /// by its id, counted in a test (test/perf_audit6_inboxcore_test.dart).
+  @visibleForTesting
+  static int debugMade = 0, debugLooked = 0;
 
   InboxChat _chatRow(String chatId, Map<String, Object?> c) {
     assert(() {
@@ -1989,7 +2025,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final off = service.workspaces ? _off : const <String>{};
     final out = <InboxChat>[
       for (final e in _chats.entries)
-        if (off.isEmpty || !off.contains(_teamOf(e.key, e.value))) _chatRow(e.key, e.value),
+        if (off.isEmpty || !off.contains(_teamOf(e.key, e.value))) _rowOf(e.key, e.value),
     ];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
@@ -2062,13 +2098,24 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   @override
-  List<InboxMessage> messagesOf(String chatId) {
+  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () {
+    final held = _messages[chatId] ?? const <Map<String, Object?>>[];
     final echoes = _outgoing[chatId]?.echoes;
+    // By id, for what is quoted: made once for all of them, where one quotes another. The first of an id, as [_find].
+    Map<Object?, Map<String, Object?>>? byId;
+    Map<String, Object?>? find(String id) {
+      assert(() {
+        if (byId == null) debugLooked += held.length;
+        return true;
+      }());
+      return (byId ??= {for (final m in held.reversed) m['id']: m})[id];
+    }
+
     return [
-      for (final m in _messages[chatId] ?? const <Map<String, Object?>>[])
-        if (echoes?.contains(m['id']) != true) _inboxOf(chatId, m),
+      for (final m in held)
+        if (echoes?.contains(m['id']) != true) _inboxOf(chatId, m, find),
     ];
-  }
+  });
 
   Iterable<Map<String, Object?>> _unreadReplies(String chat) =>
       id != 'slack' ? const [] : (_messages[chat] ?? const <Map<String, Object?>>[]).where((m) => m['unread_reply'] == true);
@@ -2101,8 +2148,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return out;
   }
 
-  /// A message kept here as the screens have it.
-  InboxMessage _inboxOf(String chatId, Map<String, Object?> m) => InboxMessage(
+  /// A message kept here as the screens have it. [find] finds another of [chatId]'s by its id, where many are made.
+  InboxMessage _inboxOf(String chatId, Map<String, Object?> m, [Map<String, Object?>? Function(String id)? find]) {
+    assert(() {
+      debugMade++;
+      return true;
+    }());
+    final quoted = _quoted(chatId, m['quote'], find);
+    return InboxMessage(
             localId: m['local_id'] as String?,
             id: '${m['id']}',
             text: '${m['text'] ?? ''}',
@@ -2114,8 +2167,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             media: [for (final a in (m['media'] as List? ?? const [])) _media(a as Map)],
             reactions: _reactions(chatId, m),
             replyTo: (m['quote'] as Map?)?['id']?.toString(),
-            replyText: _quoted(chatId, m['quote'])?.text,
-            replySender: _quoted(chatId, m['quote'])?.sender,
+            replyText: quoted?.text,
+            replySender: quoted?.sender,
             edited: m['edited'] == true,
             pinned: m['pinned'] == true,
             broadcast: m['broadcast'] == true,
@@ -2131,12 +2184,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             cards: InboxCard.listOf(m['cards']),
             cardsOnly: m['cards_only'] == true,
           );
+  }
 
   /// A message as a helper's list gives it (`pins`, `search`, `thread`), as the screens have it, kept nowhere.
   InboxMessage _foundOf(String chatId, Map m) {
     final from = '${m['from'] ?? ''}';
     final name = (m['name'] as String?)?.trim() ?? '';
-    if (name.isNotEmpty && from.isNotEmpty) _names.putIfAbsent(from, () => name);
+    if (name.isNotEmpty && from.isNotEmpty) _learnName(from, name);
     return _inboxOf(chatId, {
       'id': '${m['id'] ?? ''}',
       'ts': (m['ts'] as num?)?.toInt() ?? 0,
@@ -2561,6 +2615,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   WorkspaceMember _member(Map p) {
     final m = WorkspaceMember.of(p);
+    if (m.name.isNotEmpty && m.name != _names[m.id] || m.avatar != null && m.avatar != _avatars[m.id]) touch();
     if (m.name.isNotEmpty) _names[m.id] = m.name;
     if (m.avatar != null) _avatars[m.id] = m.avatar!;
     if (m.presence.isNotEmpty) _presence[m.id] = m.presence;
@@ -2716,7 +2771,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     names[who] = DateTime.now();
     if (already) return;
     _typingSweep ??= Timer.periodic(const Duration(seconds: 1), (_) => _sweepTyping());
-    notifyChat(chat);
+    tellAside(() => notifyChat(chat));
   }
 
   void _clearTyping() {
@@ -2739,8 +2794,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       _typingSweep?.cancel();
       _typingSweep = null;
     }
-    if (changed.length == 1) notifyChat(changed.single);
-    if (changed.length > 1) notifyListeners();
+    if (changed.length == 1) tellAside(() => notifyChat(changed.single));
+    if (changed.length > 1) tellAside(notifyListeners);
   }
 
   @override
@@ -2814,9 +2869,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// to a picture had no words to show, and no reply named anyone). Read from the message itself where it is kept
   /// here, as it reads now; else from what the helper sent along (`text`, `from` or `author`, `name`, and `mime` for
   /// one with no words), which is all there is for one older than what is loaded.
-  ({String? text, String? sender})? _quoted(String chatId, Object? quote) {
+  ({String? text, String? sender})? _quoted(String chatId, Object? quote, [Map<String, Object?>? Function(String id)? find]) {
     if (quote is! Map) return null;
-    final held = _find(chatId, '${quote['id'] ?? ''}');
+    final target = '${quote['id'] ?? ''}';
+    final held = find == null ? _find(chatId, target) : find(target);
     var text = '${quote['text'] ?? ''}'.trim();
     if (text.isEmpty && held != null) text = _snippet(held);
     final mime = '${quote['mime'] ?? ''}';
@@ -2833,7 +2889,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// remembered under that number for [fileOf] to bring down.
   InboxMedia _media(Map a) {
     final key = jsonEncode(a['pointer']).hashCode & 0x3fffffff;
-    _pointers[key] = a.cast<String, Object?>();
+    _pointers[key] = stringMap(a);
     final mime = '${a['mime'] ?? ''}';
     return InboxMedia(
       kind: InboxMedia.kindOf(mime, sticker: a['sticker'] == true),
@@ -2987,12 +3043,18 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     });
   }
 
+  /// The file [fileId] is on this device already, at [path]: whoever next reads a message showing it has it.
+  String _foundHere(int fileId, String path) {
+    touchFile(fileId);
+    return _files[fileId] = path;
+  }
+
   /// Brings the file [fileId] down through the helper; its path on this device, or null where it can't be had.
   Future<String?> _fetch(int fileId) async {
     final a = _pointers[fileId];
     if (a == null) return null;
     final local = a['local'] as String?;
-    if (local != null && File(local).existsSync()) return _files[fileId] = local;
+    if (local != null && File(local).existsSync()) return _foundHere(fileId, local);
     final pointer = a['pointer'];
     if (pointer is! Map || pointer.containsKey('local')) return null;
     final ext = switch ('${a['mime'] ?? ''}'.split(';').first) {
@@ -3009,7 +3071,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final path = '$_dir/files/$fileId$ext';
     if (File(path).existsSync()) {
       await markFoundFile(path);
-      return _files[fileId] = path;
+      return _foundHere(fileId, path);
     }
     try {
       await Directory('$_dir/files').create(recursive: true);
@@ -3198,6 +3260,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     await super.deleteChat(chatId);
     sources.purge(chat: chatId);
     _messages.remove(chatId);
+    touch(chatId);
     _save();
   }
 
@@ -3209,8 +3272,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       if (!_file.existsSync()) return;
       final all = jsonDecode(_file.readAsStringSync()) as Map;
       sources.restore(all['localSources'], id);
-      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = (v as Map).cast<String, Object?>());
-      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) (m as Map).cast<String, Object?>()]);
+      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
+      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
       (all['names'] as Map? ?? const {}).forEach((k, v) {
         if (v is String && v.trim().isNotEmpty) _names['$k'] = v;
       });
