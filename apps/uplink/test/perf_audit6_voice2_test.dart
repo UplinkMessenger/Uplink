@@ -652,6 +652,7 @@ void main() {
       final closed = ear.firings(const Duration(milliseconds: 500));
       _perf('voice22', 'timer firings in 0.5 s after the local network route is closed', closed, 'firings');
       expect([ear.heard, closed], [2, 0]);
+      expect([quiet, one], [0, 1], reason: 'only once something is heard: it was 20 whatever was');
     });
 
     test('a flood is heard fifty at a time, and all of it in the end', () async {
