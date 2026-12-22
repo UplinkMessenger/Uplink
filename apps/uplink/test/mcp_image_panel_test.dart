@@ -18,6 +18,9 @@ import 'package:ghost_messaging/ui/common.dart' show showPanel;
 import 'package:ghost_messaging/ui/mcp_image_panel.dart';
 import 'package:http/testing.dart' show MockClient;
 
+import 'package:glacier/glacier.dart' show GlacierContext;
+
+import 'support/hover.dart';
 import 'support/list_harness.dart';
 import 'support/mcp_images.dart';
 import 'support/space_call_harness.dart';
@@ -233,6 +236,8 @@ void main() {
         expect(t.getTopLeft(option).dy, equals(t.getTopLeft(row.first).dy));
         if (!desktop) expect(t.getSize(option).height, greaterThanOrEqualTo(44));
       }
+      final held = t.element(row.last).tokens.color('glacier-hover');
+      expect(await heldFills(t, row.firstWhere((option) => fills(option).isEmpty)), [held]);
       expect(t.getTopLeft(find.byKey(const ValueKey('mcp-image-generate'))).dy, greaterThan(t.getBottomLeft(composer).dy));
       final cover = find.byKey(const ValueKey('mcp-image-cover'));
       await t.tap(find.byKey(const ValueKey('mcp-image-generate')));

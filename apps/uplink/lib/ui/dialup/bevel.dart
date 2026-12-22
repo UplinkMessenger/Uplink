@@ -106,17 +106,13 @@ enum BevelKind { panel, button }
 /// Each ring is at most one logical pixel, and two device pixels on a sharp phone screen (Matt's Fold is about 2.6),
 /// because one logical pixel there is three device pixels and two rings of it read heavy on every field and button
 /// (the design's critique, 2026-11-16). Square, no shadow. The child sits inside the rings, then [padding].
-class Bevel extends StatelessWidget implements HoverShaped {
+class Bevel extends StatelessWidget with HoverShaped {
   const Bevel({super.key, this.style = BevelStyle.raised, this.color, this.rings = 2, this.padding = EdgeInsets.zero, this.child, this.kind = BevelKind.panel, this.small = false, this.ground = false, this.hovered = false});
   final bool hovered;
 
   /// A bevelled piece answers the pointer as its era did, or not at all: never with the shared ground.
   @override
   double? get hoverRadius => null;
-  @override
-  EdgeInsets get hoverInset => EdgeInsets.zero;
-  @override
-  Color? get hoverGround => null;
 
   final BevelStyle style;
 

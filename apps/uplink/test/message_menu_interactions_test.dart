@@ -70,6 +70,8 @@ void main() {
     expect(hoverGround(second), isNotNull);
     expect(decoration(second).color, isNull);
     await mouse.down(t.getCenter(second));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(decoration(second).color, tokens.color('app-paper-3'), reason: 'held');
     await mouse.up();
     await settle(t);
     expect(reactions, ['👋']);

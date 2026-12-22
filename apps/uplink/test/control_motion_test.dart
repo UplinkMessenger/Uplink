@@ -9,6 +9,7 @@ import 'package:ghost_messaging/ui/interaction_motion.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart' show Pose, Posed, RenderPosed;
 import 'package:glacier/glacier.dart';
 
+import 'support/hover.dart';
 import 'support/list_harness.dart';
 
 Widget selector(ValueNotifier<String?> current, {double width = 310}) => Center(
@@ -53,6 +54,10 @@ void main() {
       final finish = tester.getCenter(tab('One'));
       final glyph = find.byKey(const ValueKey('one-glyph'));
       final original = tester.getRect(glyph);
+      final held = tester.element(glyph).tokens.colorOf('var(--app-row-hover, #252528)');
+      expect(fills(tab('One')), isNot(contains(held)));
+      expect(await heldFills(tester, tab('One')), contains(held));
+      expect(current.value, 'codes', reason: 'let go of without a press');
       expect(tester.getCenter(thumb).dx, closeTo(start.dx, .01));
       await tester.tap(tab('One'));
       await tester.pump();
