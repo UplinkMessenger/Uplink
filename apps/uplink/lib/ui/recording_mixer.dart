@@ -99,8 +99,9 @@ class _LevelMeterState extends State<LevelMeter> with SingleTickerProviderStateM
   late final Ticker _ticker = createTicker(_tick);
   Duration _last = Duration.zero;
 
-  /// What is drawn, on the meter's scale (0 to 1).
-  double _peak = 0, _rms = 0, _hold = 0;
+  /// What is drawn, on the meter's scale (0 to 1). The bar's painter follows it: a frame of a bar's fall is that bar
+  /// painted again, and nothing built.
+  final _drawn = ValueNotifier((peak: 0.0, rms: 0.0, hold: 0.0));
   Duration _heldAt = Duration.zero;
 
   /// What the voice last was.
@@ -112,9 +113,7 @@ class _LevelMeterState extends State<LevelMeter> with SingleTickerProviderStateM
     widget.listenable.addListener(_heard);
     _heard();
     // As it stands at once (a picture of it is whole), then moving.
-    _peak = _toPeak;
-    _rms = _toRms;
-    _hold = _toPeak;
+    _drawn.value = (peak: _toPeak, rms: _toRms, hold: _toPeak);
   }
 
   @override
@@ -131,6 +130,7 @@ class _LevelMeterState extends State<LevelMeter> with SingleTickerProviderStateM
   void dispose() {
     widget.listenable.removeListener(_heard);
     _ticker.dispose();
+    _drawn.dispose();
     super.dispose();
   }
 
@@ -140,7 +140,8 @@ class _LevelMeterState extends State<LevelMeter> with SingleTickerProviderStateM
     _toPeak = _onScale(n.peak);
     _toRms = _onScale(n.rms);
     // Moving only while there is somewhere to go.
-    if (!_ticker.isActive && (_toPeak != _peak || _toRms != _rms || _hold > _peak)) {
+    final (:peak, :rms, :hold) = _drawn.value;
+    if (!_ticker.isActive && (_toPeak != peak || _toRms != rms || hold > peak)) {
       _last = Duration.zero;
       _ticker.start();
     }
@@ -152,9 +153,10 @@ class _LevelMeterState extends State<LevelMeter> with SingleTickerProviderStateM
     _last = now;
     // Up at once; down at about 26 dB a second for the peaks, slower for the average, as a desk's meter falls.
     double fall(double at, double to, double perSecond) => to >= at ? to : math.max(to, at - perSecond * dt);
-    final peak = fall(_peak, _toPeak, 26 / -_floorDb);
-    final rms = fall(_rms, _toRms, 16 / -_floorDb);
-    var hold = _hold;
+    final was = _drawn.value;
+    final peak = fall(was.peak, _toPeak, 26 / -_floorDb);
+    final rms = fall(was.rms, _toRms, 16 / -_floorDb);
+    var hold = was.hold;
     if (peak >= hold) {
       hold = peak;
       _heldAt = now;
@@ -162,11 +164,7 @@ class _LevelMeterState extends State<LevelMeter> with SingleTickerProviderStateM
       hold = math.max(peak, hold - 0.6 * dt);
     }
     final still = peak == _toPeak && rms == _toRms && hold <= peak;
-    setState(() {
-      _peak = peak;
-      _rms = rms;
-      _hold = hold;
-    });
+    _drawn.value = (peak: peak, rms: rms, hold: hold);
     if (still) _ticker.stop();
   }
 
@@ -186,9 +184,11 @@ class _LevelMeterState extends State<LevelMeter> with SingleTickerProviderStateM
         ),
       ),
     );
-    final bar = CustomPaint(
-      size: widget.vertical ? Size(widget.thickness, double.infinity) : Size(double.infinity, widget.thickness),
-      painter: _MeterPainter(peak: _peak, rms: _rms, hold: _hold, vertical: widget.vertical),
+    final bar = RepaintBoundary(
+      child: CustomPaint(
+        size: widget.vertical ? Size(widget.thickness, double.infinity) : Size(double.infinity, widget.thickness),
+        painter: _MeterPainter(_drawn, vertical: widget.vertical),
+      ),
     );
     if (!widget.vertical) {
       return Row(children: [Expanded(child: SizedBox(height: widget.thickness, child: bar)), const SizedBox(width: 2), lamp]);
@@ -213,8 +213,8 @@ class _LevelMeterState extends State<LevelMeter> with SingleTickerProviderStateM
 /// The meter's bar: its ground, the peaks light, the average solid, the held peak a line; green to amber to red by
 /// where on the scale each part is, not by how loud the voice is now.
 class _MeterPainter extends CustomPainter {
-  _MeterPainter({required this.peak, required this.rms, required this.hold, required this.vertical});
-  final double peak, rms, hold;
+  _MeterPainter(this.drawn, {required this.vertical}) : super(repaint: drawn);
+  final ValueListenable<({double peak, double rms, double hold})> drawn;
   final bool vertical;
 
   static const _green = Color(0xFF34C759), _amber = Color(0xFFFFCC00), _red = Color(0xFFFF3B30);
@@ -224,6 +224,7 @@ class _MeterPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final (:peak, :rms, :hold) = drawn.value;
     final long = vertical ? size.height : size.width;
     final r = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(2));
     canvas.save();
@@ -249,7 +250,7 @@ class _MeterPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MeterPainter old) => old.peak != peak || old.rms != rms || old.hold != hold;
+  bool shouldRepaint(_MeterPainter old) => old.drawn != drawn || old.vertical != vertical;
 }
 
 /// Decibel marks up a vertical meter: 0, -6, -12, -24, -36, -48.
@@ -422,6 +423,11 @@ class _Strip extends StatelessWidget {
     final colour = _colourOf(t, key);
     final mix = rec.mix;
     final out = !isMix && mix.gain(key) == 0;
+    String peak() {
+      final n = _mixNow(rec);
+      return n.peak <= 0 ? '-∞' : _db(n.peak).toStringAsFixed(0);
+    }
+
     return Container(
       width: width,
       decoration: BoxDecoration(color: isMix ? _Studio.bar : _Studio.lane, border: const Border(right: BorderSide(color: _Studio.edge))),
@@ -431,12 +437,10 @@ class _Strip extends StatelessWidget {
         SizedBox(
           height: 16,
           child: isMix
-              ? ListenableBuilder(
-                  listenable: rec.meter,
-                  builder: (context, _) {
-                    final n = _mixNow(rec);
-                    return Text(n.peak <= 0 ? '-∞' : _db(n.peak).toStringAsFixed(0), style: pageText(t, 10, weight: 'semibold', color: _Studio.ink2, mono: true));
-                  },
+              ? _Following(
+                  moves: _seen(context, _movesOf(rec)),
+                  of: () => [peak()],
+                  builder: (context) => Text(peak(), style: pageText(t, 10, weight: 'semibold', color: _Studio.ink2, mono: true)),
                 )
               : Text(_gainWords(mix.fader(key)), key: ValueKey('recording-gain-$key'), style: pageText(t, 10, weight: 'semibold', color: mix.fader(key) == 1 ? _Studio.ink2 : _Studio.ink, mono: true)),
         ),
@@ -447,7 +451,7 @@ class _Strip extends StatelessWidget {
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               LevelMeter(
                 key: ValueKey('recording-meter-$key'),
-                listenable: Listenable.merge([rec.meter, rec.mix]),
+                listenable: _movesOf(rec),
                 read: () => _trackNow(rec, key, live: track.live),
                 clipped: isMix ? false : rec.meter.clipped.contains(key),
                 onClearClip: () => rec.meter.clearClip(key),

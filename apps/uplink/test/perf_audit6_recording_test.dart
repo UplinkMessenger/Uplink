@@ -43,6 +43,7 @@ double _loud(int s, int i) => 0.08 + 0.7 * ((s * 37 + i * 53) % 97) / 97;
 /// A recording's meter, counting who starts to listen to it.
 class _Meter extends RecordingMeter {
   int listened = 0;
+  bool get heard => hasListeners;
 
   @override
   void addListener(VoidCallback listener) {
@@ -53,7 +54,11 @@ class _Meter extends RecordingMeter {
 
 /// A call of four being recorded for two minutes already, with no call.
 class _Desk extends CallRecorder {
-  _Desk() : super.standing(names: _people, since: DateTime.now()) {
+  /// [steps] of every voice's waveform there already, but for those in [left], who have none yet.
+  _Desk({int steps = 1200, Set<String> left = const {}}) : super.standing(names: _people, since: DateTime.now(), left: left) {
+    for (final (i, k) in _people.keys.indexed) {
+      if (!left.contains(k)) waves[k] = [for (var s = 0; s < steps; s++) _loud(s, i)];
+    }
     meter.seed(waves);
   }
 
@@ -65,7 +70,7 @@ class _Desk extends CallRecorder {
   Duration ran = const Duration(seconds: 120);
   @override
   DateTime? get since => DateTime.now().subtract(ran);
-  final waves = {for (final (i, k) in _people.keys.indexed) k: [for (var s = 0; s < 1200; s++) _loud(s, i)]};
+  final waves = <String, List<double>>{};
   int looks = 0;
 
   /// What the recorder's timer does twenty times a second (CallRecorder's `_metering`): every voice's level has moved,
@@ -81,9 +86,9 @@ class _Desk extends CallRecorder {
     say({for (final (i, k) in _people.keys.indexed) k: 0.1 + 0.8 * ((looks * 29 + i * 17) % 41) / 41});
   }
 
-  /// Every voice as loud as [peaks] has it, with nothing more written.
-  void say(Map<String, double> peaks) =>
-      meter.seed(waves, live: {for (final e in peaks.entries) e.key: (peak: e.value, rms: e.value / 2)}, clipping: {...meter.clipped});
+  /// Every voice as loud as [peaks] has it, with nothing more written; those in [clipping] too loud.
+  void say(Map<String, double> peaks, {Set<String> clipping = const {}}) =>
+      meter.seed(waves, live: {for (final e in peaks.entries) e.key: (peak: e.value, rms: e.value / 2)}, clipping: {...meter.clipped, ...clipping});
 }
 
 /// A kept recording being played, with no player: [follow] does what its clock does twenty-five times a second.
@@ -140,6 +145,14 @@ Future<_Counts> _count(Type under, Future<void> Function() during) async {
   }
   return c;
 }
+
+Finder _part(String name) => find.byKey(ValueKey('recording-$name'));
+
+/// The time as the panel says it, what the lanes' painter was last given, and an M or S (both the library's own, so
+/// asked by name).
+String _time(WidgetTester t) => t.widget<Text>(_part('timecode')).data!;
+dynamic _lanes(WidgetTester t) => t.widget<CustomPaint>(_part('lanes')).painter;
+dynamic _button(WidgetTester t, String name) => t.widget(_part(name));
 
 /// Text painters made while it listens, and how many of those are let go of again.
 class _Painters {
@@ -268,8 +281,8 @@ void main() {
   const frame = Duration(microseconds: 16667);
 
   /// The call's page with the recording's tabs, its Studio in front.
-  Future<_Desk> studio(WidgetTester t) async {
-    final desk = _Desk();
+  Future<_Desk> studio(WidgetTester t, {_Desk? recording}) async {
+    final desk = recording ?? _Desk();
     addTearDown(desk.dispose);
     final h = await SpaceHarness.load(t);
     await pumpScreen(t, h.sheet, RecordingStudio(preview: desk, chat: const Text('Messages here'), child: const Text('Call')), AppState(), size: const Size(1060, 720));
@@ -313,6 +326,8 @@ void main() {
       final c = await _count(RecordingTimeline, () => aSecond(t, desk));
       _perf('calls2', 'the call\'s Chat tab shown, a second of a recording of four voices: widgets of the hidden Studio built', c.built, 'widgets');
       _perf('calls2', 'the call\'s Chat tab shown, a second of a recording of four voices: frames the hidden Studio asked for', _frames - frames, 'frames');
+      expect(c.built, 0, reason: 'nobody sees the Studio');
+      expect(_frames - frames, 0, reason: 'nobody sees the Studio');
       _perf('calls2', 'the call\'s Chat tab shown: the frame after a look at the voices, the median of 100 in a debug build (a noisy timing)', await aFrame(t, desk), 'microseconds');
       await close(t);
     });
@@ -330,6 +345,12 @@ void main() {
       _perf('calls2', '$where: render objects painted', c.painted, 'paintings');
       _perf('calls2', '$where: paintings of the lanes', c.paints('_TimelinePainter'), 'paintings');
       _perf('calls2', '$where: paintings of the meters\' bars', c.paints('_MeterPainter'), 'paintings');
+      expect(_time(t), '00:02:01.0');
+      expect((c.builds('_TrackHeader'), c.builds('LevelMeter'), desk.meter.listened - listened), (0, 0, 0), reason: 'no track came, went or was moved in the mix');
+      expect(c.paints('_TimelinePainter'), 10, reason: 'once a step of the waveforms');
+      expect(c.paints('_MeterPainter'), greaterThan(200), reason: 'the bars move at the screen\'s rate');
+      expect(c.built, lessThan(100));
+      expect(c.painted, lessThan(1500));
       _perf('calls2', 'the Studio shown: the frame after a look at the voices, the median of 100 in a debug build (a noisy timing)', await aFrame(t, desk), 'microseconds');
       await close(t);
     });
@@ -342,6 +363,8 @@ void main() {
       final c = await _count(RecordingTimeline, () => aSecond(t, desk));
       _perf('calls2', 'the Studio\'s mixer shown, a second of a recording of four voices: widgets built', c.built, 'widgets');
       _perf('calls2', 'the Studio\'s mixer shown, a second of a recording of four voices: render objects painted', c.painted, 'paintings');
+      expect(c.built, lessThan(100));
+      expect(c.painted, lessThan(1500));
       await close(t);
     });
 
@@ -360,6 +383,8 @@ void main() {
       _perf('calls2', '$where: widgets built', c.built, 'widgets');
       _perf('calls2', '$where: render objects painted', c.painted, 'paintings');
       _perf('calls2', '$where: paintings of the lanes', c.paints('_TimelinePainter'), 'paintings');
+      expect((c.built, c.paints('_TimelinePainter')), (0, 0));
+      expect(c.painted, c.paints('_MeterPainter'), reason: 'nothing but the bars');
       await close(t);
     });
 
@@ -377,6 +402,7 @@ void main() {
       _perf('calls2', 'one level meter, the second after its voice falls silent: widgets built', c.built, 'widgets');
       _perf('calls2', 'one level meter, the second after its voice falls silent: paintings of its bar', c.paints('_MeterPainter'), 'paintings');
       _perf('calls2', 'one level meter, the second after its voice falls silent: render objects painted', c.painted, 'paintings');
+      expect((c.built, c.paints('_MeterPainter'), c.painted), (0, 60, 60), reason: 'its bar, every frame, and nothing else');
       await close(t);
     });
 
@@ -397,7 +423,159 @@ void main() {
       });
       _perf('calls2', 'a kept recording of four voices played for a second: widgets built', c.built, 'widgets');
       _perf('calls2', 'a kept recording of four voices played for a second: track headers built', c.builds('_TrackHeader'), 'widgets');
+      expect(c.builds('_TrackHeader'), 0);
+      expect(c.built, lessThan(200));
+      expect((_time(t), _lanes(t).total), ('00:00:11.0', played.at));
       await close(t);
+    });
+
+    testWidgets('under the Chat tab and back: the Studio shows the recording as it is by then', (t) async {
+      final desk = await studio(t);
+      await t.tap(find.text('Chat'));
+      await settle(t);
+      for (var i = 0; i < 42; i++) {
+        desk.look();
+        await t.pump(frame);
+      }
+      desk.setFader('a1b2c3d4', 0.5);
+      desk.setMuted('e5f6a7b8', true);
+      desk.mark();
+      await t.pump(frame);
+      await t.tap(find.text('Studio'));
+      await t.pump();
+      expect(_time(t), '00:02:02.1');
+      expect((_lanes(t).total, _lanes(t).markers.length), (122.1, 1));
+      expect(find.descendant(of: _part('track-a1b2c3d4'), matching: find.text('-6.0')), findsOneWidget);
+      expect(_button(t, 'lane-mute-e5f6a7b8').on, isTrue);
+      await close(t);
+      expect(desk.meter.heard, isFalse, reason: 'nothing listens once it is closed');
+    });
+
+    testWidgets('the time and the lanes move on by themselves', (t) async {
+      final desk = await studio(t);
+      for (var i = 0; i < 40; i++) {
+        desk.look();
+        await t.pump(frame);
+        final tenths = desk.ran.inMilliseconds ~/ 100;
+        expect(_time(t), '00:02:${(tenths ~/ 10 - 120).toString().padLeft(2, '0')}.${tenths % 10}');
+        expect(_lanes(t).total, tenths / 10);
+      }
+      await close(t);
+    });
+
+    testWidgets('a recording longer than the page can be looked back over', (t) async {
+      final desk = await studio(t, recording: _Desk(steps: 100));
+      await t.drag(_part('lanes'), const Offset(200, 0));
+      await t.pump(frame);
+      expect((_lanes(t).start, find.bySemanticsLabel('Live').evaluate().length), (0.0, 0), reason: 'all of it is on the page');
+      for (var i = 0; i < 1200; i++) {
+        desk.look();
+      }
+      await t.pump(frame);
+      final double end = _lanes(t).start;
+      expect(end, greaterThan(20), reason: 'the end is followed');
+      await t.drag(_part('lanes'), const Offset(200, 0));
+      await t.pump(frame);
+      expect(_lanes(t).start, inInclusiveRange(end - 200 / 24, end - 5));
+      desk
+        ..look()
+        ..look();
+      await t.pump(frame);
+      expect(_lanes(t).start, greaterThan(end - 200 / 24), reason: 'as far back from the end as it was put');
+      await t.tap(find.bySemanticsLabel('Live'));
+      await t.pump(frame);
+      expect(_lanes(t).start, closeTo(end + 0.1, 1e-6));
+      await close(t);
+    });
+
+    testWidgets('a voice\'s track comes with its first sound, and its lamp lights and goes out', (t) async {
+      final desk = await studio(t, recording: _Desk(left: {'c9d0e1f2'}));
+      expect(_part('track-c9d0e1f2'), findsNothing);
+      expect(_lanes(t).tracks.length, 4);
+      desk.waves['c9d0e1f2'] = [0.5];
+      desk.look();
+      await t.pump(frame);
+      expect(find.descendant(of: _part('track-c9d0e1f2'), matching: find.text('Left')), findsOneWidget);
+      expect(_lanes(t).tracks.length, 5);
+      expect(find.bySemanticsLabel('Clipped. Clear'), findsNothing);
+      desk.say({'me': 1}, clipping: {'me'});
+      await t.pump(frame);
+      await t.tap(find.descendant(of: _part('track-me'), matching: find.bySemanticsLabel('Clipped. Clear')));
+      await t.pump(frame);
+      expect(find.bySemanticsLabel('Clipped. Clear'), findsNothing);
+      await close(t);
+    });
+
+    testWidgets('a mute, a solo, a fader and a mark are drawn in the lanes, and the mix\'s decibels in the mixer', (t) async {
+      final desk = await studio(t);
+      List<bool> out() => [for (final tr in _lanes(t).tracks) tr.out as bool];
+      await t.tap(_part('lane-mute-a1b2c3d4'));
+      await t.pump(frame);
+      expect(out(), [false, false, true, false, false]);
+      await t.tap(_part('lane-solo-me'));
+      await t.pump(frame);
+      expect(out(), [false, false, true, true, true]);
+      await t.tap(_part('mark'));
+      await t.pump(frame);
+      expect(_lanes(t).markers.length, 1);
+      await t.tap(_part('view'));
+      await t.pump(frame);
+      Finder said(String decibels) => find.descendant(of: _part('strip-*mix'), matching: find.text(decibels));
+      desk.say({'me': 0.5, 'a1b2c3d4': 0.9});
+      await t.pump(frame);
+      expect(said('-6'), findsOneWidget, reason: 'soloed, and no other in it');
+      desk.say({'me': 0.25});
+      await t.pump(frame);
+      expect(said('-12'), findsOneWidget);
+      desk.setFader('me', 2);
+      await t.pump(frame);
+      expect(said('-6'), findsOneWidget);
+      desk.say({});
+      await t.pump(frame);
+      expect(said('-∞'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('a kept one played: the page turns with the playhead, and the button is what a press does', (t) async {
+      final played = _Played();
+      addTearDown(played.dispose);
+      final h = await SpaceHarness.load(t);
+      await pumpScreen(t, h.sheet, RecordingPlaybackDrawer(recording: played.recording, playback: played), AppState(), size: const Size(1060, 720));
+      expect(find.bySemanticsLabel('Play'), findsOneWidget);
+      await t.tap(_part('play'));
+      await t.pump();
+      expect(find.bySemanticsLabel('Pause'), findsOneWidget);
+      final double from = _lanes(t).start;
+      for (var i = 0; i < 25 * 60 && _lanes(t).start == from; i++) {
+        played.follow();
+        await t.pump(const Duration(milliseconds: 40));
+      }
+      expect(_lanes(t).start, greaterThan(from));
+      expect(_lanes(t).total, inInclusiveRange(_lanes(t).start, _lanes(t).start + 10), reason: 'the playhead is near the new page\'s start');
+      await t.tap(_part('play'));
+      await t.pump();
+      expect(find.bySemanticsLabel('Play'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('given another recording, the panel follows that one', (t) async {
+      final one = _Desk(), other = _Desk(steps: 300)..ran = const Duration(seconds: 30);
+      addTearDown(one.dispose);
+      addTearDown(other.dispose);
+      final h = await SpaceHarness.load(t);
+      Future<void> show(_Desk desk) => pumpScreen(t, h.sheet, RecordingTimeline(recorder: desk, fullScreen: true, onClose: () {}), AppState(), size: const Size(900, 600));
+      await show(one);
+      expect(_time(t), '00:02:00.0');
+      await show(other);
+      expect((_time(t), _lanes(t).total), ('00:00:30.0', 30.0));
+      expect(one.meter.heard, isFalse);
+      other
+        ..look()
+        ..look();
+      await t.pump(frame);
+      expect((_time(t), _lanes(t).total), ('00:00:30.1', 30.1));
+      await close(t);
+      expect(other.meter.heard, isFalse);
     });
   });
 
