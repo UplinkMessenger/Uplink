@@ -66,6 +66,7 @@ class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
   }
 
   void _show(bool on, {double? from}) {
+    if (!on) _letGo();
     final time = Pace.time(context, widget.ms);
     if (time == Duration.zero) {
       _clock?.value = on ? 1 : 0;
@@ -83,6 +84,19 @@ class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
     on ? c.animateTo(1, duration: time) : c.animateBack(0, duration: time * Pace.leaving);
   }
 
+  /// What is on its way out holds no focus.
+  void _letGo() {
+    final node = FocusManager.instance.primaryFocus;
+    final at = node?.context;
+    if (at == null || !at.mounted) return;
+    var inside = false;
+    at.visitAncestorElements((e) {
+      if (identical(e, context)) inside = true;
+      return !inside;
+    });
+    if (inside) node!.unfocus();
+  }
+
   @override
   void dispose() {
     _clock?.dispose();
@@ -93,43 +107,16 @@ class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final held = _held;
     if (held == null) return const SizedBox.shrink();
-    final going = widget.child == null;
-    final clock = _clock;
-    final body = IgnorePointer(ignoring: going, child: ExcludeSemantics(excluding: going, child: ExcludeFocus(excluding: going, child: held)));
     // One tree throughout, so what is inside keeps its state as it opens and closes.
-    return AnimatedBuilder(
-      animation: clock ?? kAlwaysCompleteAnimation,
-      child: body,
-      builder: (context, child) {
-        final raw = clock?.value ?? 1;
-        // Leaving runs the clock back, so its curve is turned round to start gently and go.
-        final double p = going ? 1 - Pace.leave.transform(1 - raw) : Pace.arrive.transform(raw);
-        final still = raw == 1;
-        final away = Offset(widget.from.x, widget.from.y) * widget.rise * (1.0 - p);
-        final small = widget.scale + (1 - widget.scale) * p;
-        Widget out = Opacity(
-          opacity: p,
-          child: Transform(
-            alignment: widget.from,
-            transform: still ? Matrix4.identity() : (Matrix4.translationValues(away.dx, away.dy, 0)..scaleByDouble(small, small, 1, 1)),
-            child: child,
-          ),
-        );
-        if (widget.room) {
-          final vertical = widget.axis == Axis.vertical;
-          out = ClipRect(
-            clipBehavior: still ? Clip.none : Clip.hardEdge,
-            child: Align(
-              // Pinned to the far edge, so it comes out from behind the one it opens from.
-              alignment: vertical ? Alignment(-1, -widget.from.y) : Alignment(-widget.from.x, -1),
-              heightFactor: vertical ? p : null,
-              widthFactor: vertical ? null : p,
-              child: out,
-            ),
-          );
-        }
-        return out;
-      },
+    return Fold(
+      clock: _clock ?? kAlwaysCompleteAnimation,
+      going: widget.child == null,
+      from: widget.from,
+      room: widget.room,
+      axis: widget.axis,
+      rise: widget.rise,
+      scale: widget.scale,
+      child: held,
     );
   }
 }

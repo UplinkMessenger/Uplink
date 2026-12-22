@@ -766,6 +766,10 @@ void main() {
         newest.value++;
         await tester.pump();
         expect(c.offset, 40);
+        // On its way up, then where a plain list has it.
+        expect(onScreen(tester)[1003], inInclusiveRange(near[1003]! - _tall(1004), near[1003]!));
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump();
         expect(onScreen(tester)[1003], near[1003]! - _tall(1004));
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
@@ -835,6 +839,9 @@ void main() {
           newest.value++;
           await tester.pump();
           expect(c.offset, at, reason: 'the scroll stays');
+          await tester.pump(const Duration(milliseconds: 600));
+          await tester.pump();
+          expect(c.offset, at);
           expect(tester.getRect(find.text('m${newest.value}')).bottom, closeTo(600 + at, 0.01), reason: 'and each new message comes in at the foot, the page going up for it');
         }
         expect(rows.held, isNull);

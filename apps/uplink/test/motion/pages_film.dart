@@ -159,10 +159,11 @@ void main() {
     await f.open(over: (child) => ThemeWash(child: child));
     f.app.openThread(1, [Person.from(person(0))]);
     await f.rest();
-    f.place(const Offset(250, 560));
+    // The room above the messages, where a press opens nothing.
+    f.place(const Offset(760, 180));
     await f.shoot('theme-wash', const Rect.fromLTWH(0, 0, 1180, 760), () async {
       await f.roll(250);
-      await f.moveTo(const Offset(250, 640), ms: 260);
+      await f.moveTo(const Offset(700, 210), ms: 260);
       await f.press();
       f.state.setTheme('light');
       await f.roll(1100);
@@ -213,7 +214,7 @@ void main() {
       levels.value = {};
     }
 
-    await f.shoot('call', const Rect.fromLTWH(0, 0, 900, 640), () async {
+    await f.shoot('call', const Rect.fromLTWH(0, 0, 600, 640), () async {
       await f.roll(200);
       await say('p0', 900);
       at.currentState!.say(() => muted.add(0));
@@ -272,7 +273,7 @@ void main() {
     await until(find.text('Approve and send'));
     await f.rest();
     f.place(const Offset(760, 640));
-    await f.shoot('wallet', const Rect.fromLTWH(250, 200, 850, 660), () async {
+    await f.shoot('wallet', const Rect.fromLTWH(310, 200, 790, 360), () async {
       await f.roll(200);
       await f.click(find.text('Approve and send'), ms: 320);
       for (var i = 0; i < 90; i++) {
@@ -291,7 +292,7 @@ void main() {
     final at = GlobalKey<_StandingState>();
     final all = shippedPlugins.where((p) => const {'translate', 'record', 'embeds', 'actions', 'replies'}.contains(p.id)).take(3).toList();
     await f.open(
-      size: const Size(900, 460),
+      size: const Size(900, 150),
       screen: _Standing(key: at, child: (_) => Padding(
         padding: const EdgeInsets.all(28),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 16, children: [
@@ -300,8 +301,8 @@ void main() {
         ]),
       )),
     );
-    f.place(const Offset(420, 380));
-    await f.shoot('plugin-add', const Rect.fromLTWH(0, 0, 900, 460), () async {
+    f.place(const Offset(460, 134));
+    await f.shoot('plugin-add', const Rect.fromLTWH(12, 12, 600, 126), () async {
       await f.roll(200);
       await f.click(key('plugins-add-${all.first.id}'), ms: 340);
       at.currentState!.say(() => adding = true);
@@ -321,14 +322,14 @@ void main() {
       screen: _Standing(child: (_) => Padding(
         padding: const EdgeInsets.all(28),
         child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          VpnPill(vpn: v, relays: relays, side: 28, under: () => null),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [VpnPill(vpn: v, relays: relays, side: 28, under: () => null)]),
           const SizedBox(height: 20),
           SizedBox(width: double.infinity, child: VpnHero(vpn: v, relays: relays)),
         ]),
       )),
     );
     f.hideHand();
-    await f.shoot('vpn', const Rect.fromLTWH(0, 0, 560, 420), () async {
+    await f.shoot('vpn', const Rect.fromLTWH(0, 0, 560, 340), () async {
       await f.roll(300);
       v.say(VpnPhase.connecting);
       await f.roll(2100);
@@ -343,10 +344,11 @@ void main() {
     f.app.openThread(1, [Person.from(person(0))]);
     await f.rest();
     f.place(const Offset(820, 640));
-    await f.shoot('voice-note', const Rect.fromLTWH(386, 560, 794, 200), () async {
+    await f.shoot('voice-note', const Rect.fromLTWH(386, 690, 794, 70), () async {
       await f.roll(200);
       await f.click(key('composer-mic'), ms: 340);
-      await f.roll(2600);
+      f.hideHand();
+      await f.roll(2800);
     });
     data.phone.caps.remove('sendVoice');
   }, () => data);

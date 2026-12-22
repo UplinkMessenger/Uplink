@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../interaction_motion.dart';
 
 export '../interaction_motion.dart' show UiMotion;
+export 'fold.dart';
 export 'glide.dart';
 export 'light.dart';
 export 'passage.dart';

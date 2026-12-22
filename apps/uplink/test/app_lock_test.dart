@@ -439,6 +439,13 @@ void main() {
     await tester.pump();
   }
 
+  /// The time the lock screen takes to fade from over the app once it is open.
+  Future<void> uncovered(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+  }
+
   Future<void> type(WidgetTester tester, String pin, {bool submit = true}) async {
     for (final d in pin.split('')) {
       await tester.tap(find.byKey(ValueKey('pin-key-$d')));
@@ -546,9 +553,11 @@ void main() {
     expect(find.byType(AppLockScreen), findsOneWidget);
     await type(tester, '4821');
     expect(lock.locked, isFalse);
-    expect(find.byType(AppLockScreen), findsNothing);
+    // The app is there to use at once; the cover fades from over it and is gone.
     await tester.tap(find.byKey(const ValueKey('behind')));
     expect(presses.value, 1);
+    await uncovered(tester);
+    expect(find.byType(AppLockScreen), findsNothing);
     await close(tester);
   });
 
@@ -636,7 +645,21 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(device.asked, 1);
+    expect(lock.locked, isFalse);
+    // Locked again while the cover is still going: whole again in that frame.
+    await tester.pump(const Duration(milliseconds: 60));
+    device.gives = false;
+    lock.lockNow();
+    await tester.pump();
+    expect(tester.widget<Opacity>(find.ancestor(of: find.byType(AppLockScreen), matching: find.byType(Opacity)).first).opacity, 1);
+    await tester.pump();
+    await tester.pump();
+    expect(device.asked, 2, reason: 'a lock screen of its own, which asks as it comes up');
+    device.gives = true;
+    await type(tester, '4821');
+    await uncovered(tester);
     expect(find.byType(AppLockScreen), findsNothing);
+    device.asked = 1;
     // Put away: the lock stays, its key on the pad asks again, and the PIN still works.
     device.gives = false;
     lock.lockNow();

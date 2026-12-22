@@ -81,6 +81,22 @@ void main() {
     });
   }, () => data);
 
+  film('reply-bar', 'Unfold: the message being answered', (f) async {
+    await owls(f);
+    f.place(const Offset(760, 640));
+    final words = find.textContaining('Is the mobile crop ready too?').first;
+    await f.shoot('reply-bar', const Rect.fromLTWH(386, 440, 540, 320), () async {
+      await f.roll(100);
+      await f.moveTo(f.tester.getCenter(words), ms: 300);
+      await f.roll(260);
+      await f.click(key('hover-reply'), ms: 280);
+      await f.moveTo(const Offset(700, 600), ms: 300);
+      await f.roll(600);
+      await f.click(key('space-replying-stop'), ms: 320);
+      await f.roll(700);
+    });
+  }, () => data);
+
   film('menu-unfold', 'Unfold: a menu comes out of what was pressed', (f) async {
     await f.open();
     f.app.openThread(1, [Person.from(person(0))]);

@@ -17,6 +17,7 @@ import 'package:ghost_messaging/ui/settings.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart' show Fold, RenderFold;
 
 void main() {
   testWidgets('Appearance persists the style and Off reaches Glacier without replacing the navigator', (tester) async {
@@ -89,11 +90,12 @@ void main() {
         ),
       ),
     );
+    // How much of it is there (lib/ui/motion/fold.dart).
     double opacity(String id) => tester
-        .widget<Opacity>(
-          find.descendant(of: find.byKey(ValueKey(id), skipOffstage: false), matching: find.byType(Opacity, skipOffstage: false), skipOffstage: false),
+        .renderObject<RenderFold>(
+          find.descendant(of: find.byKey(ValueKey(id), skipOffstage: false), matching: find.byType(Fold, skipOffstage: false), skipOffstage: false),
         )
-        .opacity;
+        .shown;
     await draw(initial);
     expect(opacity(initial.first), 1);
     await draw(['pending', ...initial]);

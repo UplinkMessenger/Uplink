@@ -57,21 +57,26 @@ class _ViewPicker extends StatelessWidget {
           return GlacierFocusRing(
             visible: state.focused,
             radius: 10,
-            child: AnimatedContainer(
+            // The chosen one's ground goes from one to the next, and its words turn as it reaches them.
+            child: TravelMark(on: selected, color: t.color('app-ink'), radius: 10, child: AnimatedContainer(
               duration: UiMotion.of(context).time(145),
               alignment: Alignment.center,
               height: 34,
               constraints: const BoxConstraints(minWidth: 40),
               padding: EdgeInsets.symmetric(horizontal: labels ? 12 : 8),
               decoration: BoxDecoration(
-                color: t.color(selected ? 'app-ink' : state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                color: t.color('app-paper-3').withValues(alpha: !selected && (state.hovered || state.pressed) ? 1 : 0),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Row(mainAxisSize: MainAxisSize.min, spacing: 7, children: [
-                AppIcon(v.icon, size: 17, wash: false, color: ink),
-                if (labels) Text(v.label.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
-              ]),
-            ),
+              child: TweenAnimationBuilder<Color?>(
+                tween: ColorTween(end: ink),
+                duration: Pace.time(context, Pace.touch),
+                builder: (context, ink, _) => Row(mainAxisSize: MainAxisSize.min, spacing: 7, children: [
+                  AppIcon(v.icon, size: 17, wash: false, color: ink),
+                  if (labels) Text(v.label.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+                ]),
+              ),
+            )),
           );
         },
       );
@@ -81,10 +86,10 @@ class _ViewPicker extends StatelessWidget {
       decoration: dialup ? null : BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(13)),
       margin: EdgeInsetsDirectional.only(end: t.space(2)),
       padding: EdgeInsets.all(dialup ? 0 : 3),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
+      child: TravelScope(axis: Axis.horizontal, ms: Pace.medium, child: Row(mainAxisSize: MainAxisSize.min, children: [
         for (final v in _ContactView.values)
           HoverTip(message: v.label.t, below: true, end: true, child: option(v)),
-      ]),
+      ])),
     );
   }
 }
@@ -142,23 +147,23 @@ class _SourcesState extends State<_Sources> {
         builder: (context, state) => GlacierFocusRing(
           visible: state.focused,
           radius: rail ? 10 : 24,
-          child: AnimatedContainer(
+          child: TravelMark(on: rail && on, color: t.color('app-paper-2'), radius: 10, child: AnimatedContainer(
             duration: UiMotion.of(context).time(120),
             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: rail ? 12 : 8),
             decoration: BoxDecoration(
-              color: on ? t.color(rail ? 'app-paper-2' : 'app-ink')
+              color: on ? (rail ? const Color(0x00000000) : t.color('app-ink'))
                   : state.hovered || state.pressed ? t.color('app-paper-3')
                   : rail ? const Color(0x00000000) : t.color('app-paper-2'),
               borderRadius: BorderRadius.circular(rail ? 10 : 24),
             ),
             child: content,
-          ),
+          )),
         ),
       );
     }
 
     if (rail) {
-      return ListView(
+      return TravelScope(child: ListView(
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         children: [
           for (final id in ids) ...[
@@ -170,7 +175,7 @@ class _SourcesState extends State<_Sources> {
             item(id),
           ],
         ],
-      );
+      ));
     }
     return Padding(
       padding: EdgeInsets.only(bottom: t.space(2)),

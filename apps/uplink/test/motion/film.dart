@@ -19,6 +19,7 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
+import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:glacier/glacier.dart';
@@ -54,6 +55,10 @@ Future<StudioData> filmSet() async {
     },
   );
   addInboxSettings();
+  // The app keeps each face's read for good. One begun under a film's clock never lands in the next film's.
+  for (var i = 0; i < names.length; i++) {
+    if (photo(i) case final String uri) await Sms.instance.photo(uri);
+  }
   return data;
 }
 

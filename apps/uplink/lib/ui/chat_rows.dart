@@ -426,13 +426,12 @@ class _SendTransitionState extends State<_SendTransition> with SingleTickerProvi
   }
 
   @override
-  Widget build(BuildContext context) => ClipRect(child: AnimatedBuilder(
-    animation: clock,
+  Widget build(BuildContext context) => ClipRect(child: Fold(
+    clock: clock,
+    fade: false,
+    rise: _motion == UiMotion.playful ? 48 : 32,
+    curve: _theirs ? Pace.arrive : Curves.easeOutCubic,
     child: widget.child,
-    builder: (context, child) => Transform.translate(
-      offset: Offset(0, (_motion == UiMotion.playful ? 48 : 32) * (1 - (_theirs ? Pace.arrive : Curves.easeOutCubic).transform(clock.value))),
-      child: child,
-    ),
   ));
 }
 
@@ -452,16 +451,6 @@ class SendBubble extends StatefulWidget {
 
 class _SendBubbleState extends State<SendBubble> {
   bool _updated = false;
-  _SendTransitionState? _send;
-
-  void _tick() => setState(() {});
-
-  @override
-  void dispose() {
-    _send?.clock.removeListener(_tick);
-    super.dispose();
-  }
-
   @override
   void didUpdateWidget(SendBubble old) {
     super.didUpdateWidget(old);
@@ -470,19 +459,15 @@ class _SendBubbleState extends State<SendBubble> {
 
   @override
   Widget build(BuildContext context) {
-    // Only the head follows the clock. Keep the child mounted when it
-    // moves down, without an idle AnimatedBuilder on every older bubble.
+    // Only the head follows the clock, and only its paint does. The child stays mounted when it moves down.
     final send = widget.newest ? context.findAncestorStateOfType<_SendTransitionState>() : null;
-    if (send != _send) {
-      _send?.clock.removeListener(_tick);
-      _send = send;
-      send?.clock.addListener(_tick);
-    }
-    final p = send == null ? 1.0 : send._motion.curve.transform(send.clock.value);
     final theirs = send?._theirs ?? false;
-    return Opacity(
-      opacity: p.clamp(0, 1),
-      child: Transform.scale(scale: .94 + .06 * p, alignment: theirs ? AlignmentDirectional.bottomStart : AlignmentDirectional.bottomEnd, child: widget.child),
+    return Fold(
+      clock: send?.clock ?? kAlwaysCompleteAnimation,
+      from: theirs ? AlignmentDirectional.bottomStart : AlignmentDirectional.bottomEnd,
+      scale: .94,
+      curve: send?._motion.curve ?? Pace.arrive,
+      child: widget.child,
     );
   }
 }

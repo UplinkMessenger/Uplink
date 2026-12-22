@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/ui/thread.dart' show ThreadScreen;
 
 import '../studio/fixtures.dart';
 import 'film.dart';
@@ -87,22 +86,6 @@ void main() {
       await f.roll(1100);
       say(1, 'Tell me what you think.');
       await f.roll(1000);
-    });
-  }, () => data);
-
-  film('reply-bar', 'Unfold: the message being answered', (f) async {
-    await chat(f, size: const Size(1010, 760));
-    f.place(const Offset(700, 560));
-    final words = find.descendant(of: find.byType(ThreadScreen), matching: find.textContaining('The desktop version is ready.')).first;
-    await f.shoot('reply-bar', box, () async {
-      await f.roll(100);
-      await f.moveTo(f.tester.getCenter(words), ms: 300);
-      await f.roll(200);
-      await f.click(key('hover-reply'), ms: 260);
-      await f.moveTo(const Offset(720, 600), ms: 300);
-      await f.roll(500);
-      await f.click(key('thread-replying-stop'), ms: 300);
-      await f.roll(600);
     });
   }, () => data);
 

@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import 'motion.dart';
-import 'passage.dart';
 
 /// **Light**, for the whole window: another theme or accent spreads from where it was chosen, with a soft edge, over
 /// the one before it. Put once, under the theme and over the pages. It holds nothing while no theme changes.

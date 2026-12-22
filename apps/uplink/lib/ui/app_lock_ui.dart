@@ -151,11 +151,16 @@ class _CoverState extends State<_Cover> with SingleTickerProviderStateMixin {
       if (s == AnimationStatus.dismissed && mounted) setState(() {});
     });
 
+  /// Each time it locks is a lock screen of its own, which asks for the fingerprint as it comes up; never the one
+  /// still going from the time before.
+  int _turn = 0;
+
   @override
   void didUpdateWidget(_Cover old) {
     super.didUpdateWidget(old);
     if (widget.locked == old.locked) return;
     if (widget.locked) {
+      _turn++;
       _clock.value = 1;
     } else {
       final time = Pace.time(context);
@@ -180,7 +185,7 @@ class _CoverState extends State<_Cover> with SingleTickerProviderStateMixin {
           excluding: !widget.locked,
           child: AnimatedBuilder(
             animation: _clock,
-            child: widget.child,
+            child: KeyedSubtree(key: ValueKey(_turn), child: widget.child),
             builder: (_, child) {
               final gone = widget.locked ? 0.0 : Pace.arrive.transform(1 - _clock.value);
               return Opacity(opacity: 1 - gone, child: Transform.scale(scale: 1 + .035 * gone, child: child));

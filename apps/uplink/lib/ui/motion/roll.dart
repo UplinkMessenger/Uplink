@@ -219,7 +219,7 @@ class _FigureReel extends CustomPainter {
     )..layout(maxWidth: size.width);
     final foot = whole.computeDistanceToActualBaseline(TextBaseline.alphabetic);
     // Compared by where they stand from the point, so 9.50 to 10.50 turns no decimals.
-    final dot = to.indexOf('.') < 0 ? to.length : to.indexOf('.'), wasDot = from.indexOf('.') < 0 ? from.length : from.indexOf('.');
+    final dot = to.contains('.') ? to.indexOf('.') : to.length, wasDot = from.contains('.') ? from.indexOf('.') : from.length;
     canvas.save();
     canvas.clipRect(Rect.fromLTWH(-1, whole.height * .06, size.width + 2, whole.height * .88));
     var turning = 0;

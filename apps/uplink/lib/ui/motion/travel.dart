@@ -69,12 +69,24 @@ class _Trip extends ChangeNotifier {
   /// Where the mark was when its holder let go, until the end of that frame.
   Rect? _left;
 
+  /// Where the holder was last seen standing, for one that is taken out of the list with everything round it.
+  Rect? _last;
+  void saw(_RenderTravelMark mark) {
+    if (identical(mark, holder)) _last = _whereIs(mark);
+  }
+
   bool get moving => _clock?.isAnimating ?? false;
   double get t => _clock?.value ?? 1;
 
   Rect? _whereIs(_RenderTravelMark? mark) {
     final under = ground;
     if (mark == null || under == null || !mark.attached || !under.attached || !mark.hasSize) return null;
+    // A row that is just being taken out is told so when it is already loose: it no longer stands anywhere.
+    RenderObject? at = mark;
+    while (at != null && !identical(at, under)) {
+      at = at.parent;
+    }
+    if (at == null) return null;
     // Through any scale it is drawn at (a circle's rows are fitted a little larger).
     return MatrixUtils.transformRect(mark.getTransformTo(under), mark.box(Offset.zero & mark.size));
   }
@@ -114,7 +126,8 @@ class _Trip extends ChangeNotifier {
 
   void let(_RenderTravelMark mark) {
     if (!identical(holder, mark)) return;
-    _left = drawn;
+    _left = drawn ?? _last;
+    _last = null;
     holder = null;
     // Nothing else was chosen in this frame: the mark is simply gone.
     SchedulerBinding.instance.addPostFrameCallback((_) => _left = null);
@@ -289,7 +302,10 @@ class _RenderTravelMark extends RenderProxyBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final travelling = _trip != null && _trip!.moving && identical(_trip!.holder, this);
-    if (_on && !travelling) drawGround(context.canvas, box(offset & size));
+    if (_on && !travelling) {
+      drawGround(context.canvas, box(offset & size));
+      _trip?.saw(this);
+    }
     super.paint(context, offset);
   }
 }

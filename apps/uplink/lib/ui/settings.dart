@@ -1135,7 +1135,8 @@ class SettingsSectionRow extends StatelessWidget {
               child: TravelMark(on: selected, color: t.color('app-paper-3'), radius: radius, child: ClipRRect(
                 borderRadius: BorderRadius.circular(radius),
                 child: SettingsHover(
-                  hovered: state.hovered && !selected, active: state.pressed && !selected,
+                  // Pressed, it keeps the hover's tone: the chosen one's comes to it from the row it was on.
+                  hovered: highlighted && !selected, active: false,
                   color: settingsGraphite(t) ? t.colorOf('var(--app-row-hover, #212123)') : t.color('app-paper-2'),
                   child: Container(
                     foregroundDecoration: t.rowMark(selected, radius),

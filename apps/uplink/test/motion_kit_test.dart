@@ -1,9 +1,9 @@
+import 'package:flutter/rendering.dart' show OpacityLayer;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart';
-import 'package:ghost_messaging/ui/motion/ticks.dart';
 
 import 'support/list_harness.dart';
 
@@ -152,6 +152,64 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('Travel: the chosen row taken out of its list, alone or with another chosen, leaves nothing behind', (tester) async {
+    var rows = [0, 1, 2, 3], chosen = 3;
+    final set = await stage(tester, () => TravelScope(child: ListView(shrinkWrap: true, children: [for (final i in rows) Padding(key: ValueKey('p$i'), padding: const EdgeInsets.all(2), child: row(i, chosen))])));
+    set(() => rows = [0, 1, 2]);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await settle(tester);
+    still();
+    set(() {
+      rows = [0, 1, 2, 3];
+      chosen = 2;
+    });
+    await settle(tester);
+    // Deleted, and the one before it opened in the same frame: the ground sets out from where it was.
+    set(() {
+      rows = [0, 1, 3];
+      chosen = 0;
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(SchedulerBinding.instance.hasScheduledFrame, isTrue);
+    // And gone altogether on its way.
+    set(() => rows = [1, 3]);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await settle(tester);
+    still();
+  });
+
+  testWidgets('Unfold: at rest it is its child, and on its way nothing is built again', (tester) async {
+    var there = true;
+    var built = 0;
+    final set = await stage(tester, () => SizedBox(
+          width: 300,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Unfold(key: const ValueKey('unfold'), child: there ? Builder(key: const ValueKey('in'), builder: (_) {
+              built++;
+              return const SizedBox(height: 60);
+            }) : null),
+          ]),
+        ));
+    expect(tester.getSize(find.byKey(const ValueKey('in'))), const Size(300, 60), reason: 'as wide as its column makes it');
+    expect(tester.layers.whereType<OpacityLayer>(), isEmpty);
+    set(() => there = false);
+    await tester.pump();
+    final before = built;
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(built, before);
+    expect(tester.layers.whereType<OpacityLayer>(), isNotEmpty);
+    expect(tester.getSize(find.byKey(const ValueKey('unfold'))).height, inExclusiveRange(0, 60));
+    // Pressed on its way out, it is not there.
+    expect(find.byKey(const ValueKey('in')).hitTestable(), findsNothing);
+    await settle(tester);
+    expect(tester.getSize(find.byKey(const ValueKey('unfold'))).height, 0);
+  });
 
   testWidgets('stillness asked for halfway is given at once', (tester) async {
     final app = AppState();

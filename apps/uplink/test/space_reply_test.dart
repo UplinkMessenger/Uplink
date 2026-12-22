@@ -109,6 +109,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('composer-send')));
     await tester.pump(const Duration(milliseconds: 300));
+    // The bar goes back the way it came.
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('space-replying')), findsNothing, reason: 'the bar goes once sent');
     final sent = room.messages.lastWhere((m) => m.text == 'Says you');
     expect(sent.reply?.id, 'm2');
