@@ -339,6 +339,14 @@ class ClaudeDm extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Says again, to the devices that are there, how the tasks this computer is at work on stand: one of them has come
+  /// back, and the lines said while it was away were kept for nobody.
+  void sayRunning() {
+    for (final s in _states.values.toList()) {
+      if (s.status == ClaudeTaskStatus.running && s.runner == _readyHere) _send({'s': s.toJson()}, live: true);
+    }
+  }
+
   /// What was to be kept for the account's other devices and could not be sent (the connection down, this computer
   /// asleep): the newest of each message and each task's state, by what it is (`m:<id>`, `s:<task>`), oldest first. Sent
   /// again by [retryOwed]: lost, a task done on the computer was left running on the phone for ever, its answer unsaid.

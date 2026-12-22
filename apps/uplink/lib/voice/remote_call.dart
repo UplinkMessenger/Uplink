@@ -11,7 +11,7 @@
 ///   [stale] is taken as gone (that device closed, or lost the hub).
 /// - **rcc**, another device asks the one in the call (`to`) to mute or unmute, deafen or undeafen, set the output
 ///   volume, or leave. Only this account's own devices are listened to, and only the one named does it.
-/// - **rcq**, a device that has just started asks whether any other is in a call; one that is says so.
+/// - **rcq**, a device that has just started, or has come back, asks whether any other is in a call; one that is says so.
 ///
 /// Switch to this device is joining the call here: the device in it is moved out by the call itself, as any device of
 /// the same person coming into a call moves the last one out (VoiceSession's takeover, GMFB-50).
@@ -236,14 +236,31 @@ class RemoteCall extends ChangeNotifier {
     // Asked once the hub is likely up, and once more in case it wasn't yet (an ask that can't go is dropped).
     for (final after in const [Duration(seconds: 3), Duration(seconds: 12)]) {
       _probes.add(Timer(after, () {
-        if (_watching) unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'rcq', 'd': _port.device})).catchError((_) {}));
+        if (_watching) _probe();
       }));
     }
+    _routes();
+    Net.instance.addListener(_routes);
+  }
+
+  /// Asks the other devices whether one of them is in a call.
+  void _probe({bool live = false}) => unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'rcq', 'd': _port.device}), live: live).catchError((_) {}));
+
+  /// Whether this device is in the account's own room (lib/net/own_room.dart); null until it first was.
+  bool? _in;
+
+  /// Asks again as this device comes back into that room, as a phone does that was put away: the beats said meanwhile
+  /// were kept for nobody ([_NetPort.sendMine]), and it would hear how a call stands only with the next.
+  void _routes() {
+    final own = Net.instance.own, now = own?.joined ?? false;
+    if (now && _in == false && own!.siblings) _probe(live: true);
+    if (now || _in != null) _in = now;
   }
 
   @override
   void dispose() {
     if (_watching) _here.changes.removeListener(_changed);
+    Net.instance.removeListener(_routes);
     _watching = false;
     for (final probe in _probes) {
       probe.cancel();

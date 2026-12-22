@@ -90,6 +90,10 @@ class AppClaudeDmPort implements ClaudeDmPort {
         dm.heard(r.envelope.body);
       } else if (r.envelope.kind == OwnRoom.helloKind) {
         unawaited(dm.ask());
+      } else if (r.envelope.kind == 'voice' && r.envelope.body['t'] == 'rcq') {
+        // A device that has just started, or has come back, asks the others after a call (lib/voice/remote_call.dart):
+        // it is told how the tasks at work here stand as well, not only at their next beat.
+        dm.sayRunning();
       }
     });
   }

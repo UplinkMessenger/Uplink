@@ -15,6 +15,7 @@ import 'package:ghost_messaging/claude/claude_agent.dart';
 import 'package:ghost_messaging/claude/claude_dm.dart';
 import 'package:ghost_messaging/claude/claude_network.dart';
 import 'package:ghost_messaging/claude/claude_runner.dart';
+import 'package:ghost_messaging/friends/buddies.dart' show Buddies, BuddiesPort;
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';
@@ -112,6 +113,19 @@ class _Book implements PeerBook {
   @override
   Peer? byId(String id) => id == me.id ? me : null;
 }
+
+class _NoFriends extends Fake implements BuddiesPort {}
+
+/// This account's own name, by which what its other devices say is known for theirs.
+class _Mine extends Buddies {
+  _Mine(this.id) : super(_NoFriends());
+  final String id;
+  @override
+  ({String id, String key}) get me => (id: id, key: '');
+}
+
+/// The account's other device: its routes, the account's own room as it is in it, and what it is told, by either.
+typedef _Phone = ({Switchboard board, HubCarrier hub, OwnRoom own, List<Received> got});
 
 /// A device's own call.
 class _Here extends ChangeNotifier implements RemoteCallHere {
@@ -388,6 +402,30 @@ void main() {
       return (relay: r, dm: dm, task: task, here: here, call: call);
     }
 
+    /// The account's other device, on [r] and in the account's own room.
+    Future<_Phone> phoneOn(_Relay r) async {
+      final hub = HubCarrier(url: r.url, signer: KeysSigner(keys), retry: const Duration(milliseconds: 50), dial: (u) async => DeviceLink(await dialHub(u), 'phone'));
+      final board = Switchboard(me: keys.id, peers: _Book(Peer(id: keys.id, key: mine)), carriers: [hub]);
+      final own = OwnRoom(hub: hub, key: mine, device: 'phone', handled: () => board.handled);
+      board
+        ..add(own.kept)
+        ..add(own.live);
+      own.start();
+      final got = <Received>[];
+      board.received.listen(got.add);
+      stops.add(() async {
+        await own.dispose();
+        await hub.stop();
+        await board.dispose();
+      });
+      await hub.start();
+      await _until(() => own.joined, 'the phone never came into the account\'s own room: ${hub.problem}');
+      return (board: board, hub: hub, own: own, got: got);
+    }
+
+    /// Says [body] from [phone] to whoever is in the account's own room now, and nobody else.
+    Future<void> phoneSays(_Phone phone, String kind, Map<String, Object?> body) => phone.board.send(Peer(id: keys.id, key: mine), Envelope(kind: kind, body: body, ack: false), only: const {OwnRoom.liveId});
+
     var marks = 0;
 
     /// Once everything this device was asked to say before now has reached the relay: [live] packets for whoever is in
@@ -435,27 +473,9 @@ void main() {
     });
 
     test('with another device there, on the relay and in the room: how many copies of each it is handed', () async {
-      late Switchboard board;
-      late HubCarrier hub;
-      late OwnRoom own;
-      final got = <Received>[];
-      final (:relay, :dm, :task, here: _, :call) = await atWork(first: (r) async {
-        hub = HubCarrier(url: r.url, signer: KeysSigner(keys), retry: const Duration(milliseconds: 50), dial: (u) async => DeviceLink(await dialHub(u), 'phone'));
-        board = Switchboard(me: keys.id, peers: _Book(Peer(id: keys.id, key: mine)), carriers: [hub]);
-        own = OwnRoom(hub: hub, key: mine, device: 'phone', handled: () => board.handled);
-        board
-          ..add(own.kept)
-          ..add(own.live);
-        own.start();
-        board.received.listen(got.add);
-        stops.add(() async {
-          await own.dispose();
-          await hub.stop();
-          await board.dispose();
-        });
-        await hub.start();
-        await _until(() => own.joined, 'the phone never came into the account\'s own room: ${hub.problem}');
-      });
+      late final _Phone phone;
+      final (:relay, :dm, :task, here: _, :call) = await atWork(first: (r) async => phone = await phoneOn(r));
+      final (:board, :hub, :own, :got) = phone;
       int lines() => got.where((x) => x.envelope.kind == 'claude-dm-live').length;
       int beats() => got.where((x) => x.envelope.kind == 'voice' && x.envelope.body['t'] == 'rcs').length;
       await _until(() => beats() == 1 && got.any((x) => x.envelope.kind == 'claude-dm'), 'the phone never heard the call\'s first word');
@@ -481,6 +501,80 @@ void main() {
       for (final s in subs) {
         await s.cancel();
       }
+    });
+
+    test('a device that comes back, and asks, is told how the task and the call stand, though none of it was kept', () async {
+      late final _Phone phone;
+      final (:relay, :dm, :task, here: _, :call) = await atWork(first: (r) async => phone = await phoneOn(r));
+      // The app's own ears for its other devices: the chat's, and the call's as lib/voice/channels.dart has them.
+      Buddies.instance = _Mine(keys.id);
+      stops.add(() async => Buddies.instance = null);
+      AppClaudeDmPort(AppState()).listen(dm);
+      void calls(Received r) {
+        if (r.envelope.kind == 'voice') call.call.received(r.envelope.body, mine: r.peer.id == keys.id, at: r.envelope.at);
+      }
+
+      Net.instance.listen(calls);
+      stops.add(() async => Net.instance.unlisten(calls));
+      dm.here('Mac');
+      await gone(relay, live: 2);
+      await _until(() => phone.got.any((x) => x.envelope.kind == 'mark'), 'the mark never came');
+
+      await phone.hub.stop();
+      await _until(() => relay.hub.connected == 1, 'the phone never went');
+      final held = relay.hub.heldFor(keys.id), room = relay.packets(0, Hub.toRoom);
+      sixty(dm, task, call);
+      await gone(relay, live: room + 60);
+      expect(relay.hub.heldFor(keys.id), held + 1, reason: 'the mark alone');
+      phone.got.clear();
+      await phone.hub.start();
+      await _until(() => phone.own.joined && phone.got.any((x) => x.envelope.kind == 'mark'), 'the phone never came back');
+      expect([for (final x in phone.got) x.envelope.kind], everyElement(isNot(anyOf('claude-dm-live', 'voice'))));
+
+      // As RemoteCall asks, there (the next test).
+      await phoneSays(phone, 'voice', const {'t': 'rcq', 'd': 'phone'});
+      Received? told(String kind) => phone.got.where((x) => x.envelope.kind == kind).firstOrNull;
+      await _until(() => told('claude-dm-live') != null && told('voice') != null, 'the phone was told only ${[for (final x in phone.got) x.envelope.kind]}');
+      expect(told('claude-dm-live')!.envelope.body['s'], allOf(containsPair('k', task), containsPair('s', 'running'), containsPair('d', 'Running step 49')));
+      expect(told('claude-dm-live')!.via, OwnRoom.liveId);
+      expect(told('voice')!.envelope.body, allOf(containsPair('t', 'rcs'), containsPair('n', isNotEmpty), containsPair('m', 0)));
+    });
+
+    test('a device that comes back into the account\'s own room asks the others there, once, where it has any', () async {
+      final (:relay, dm: _, task: _, here: _, call: _) = await atWork();
+      final own = Net.instance.own!;
+      Future<void> awayAndBack() async {
+        await Net.instance.hub!.stop();
+        await _until(() => !own.joined, 'this device never left the room');
+        await Net.instance.hub!.start();
+        await _until(() => own.joined, 'this device never came back into it');
+      }
+
+      Future<void> mark() async => expect((await Net.instance.sendMine(Envelope(kind: 'mark', body: {'n': ++marks}, ack: false), room: 'live', relay: false)).sent, isTrue);
+
+      // What is asked, as it is asked: beside the app's own, which goes on the wire.
+      final asks = _Saying(), watching = _Call(_Here(), port: asks);
+      stops.add(() async => watching.call.dispose());
+      expect(own.siblings, isFalse);
+      await awayAndBack();
+      expect(asks.said, isEmpty, reason: 'no other device has ever been heard');
+
+      final phone = await phoneOn(relay);
+      int asked() => phone.got.where((x) => x.envelope.kind == 'voice' && x.envelope.body['t'] == 'rcq').length;
+      await phoneSays(phone, 'mark', const {'n': 'phone'});
+      await _until(() => own.siblings, 'the phone was never heard');
+      await mark();
+      await _until(() => phone.got.any((x) => x.envelope.body['n'] == marks), 'the mark never came');
+      expect(asked(), 0, reason: 'heard for the first time, and nobody has come back');
+      final held = relay.hub.heldFor(keys.id);
+      await awayAndBack();
+      await _until(() => asked() > 0, 'the phone was never asked');
+      await mark();
+      await _until(() => phone.got.any((x) => x.envelope.body['n'] == marks), 'the mark never came');
+      expect(asked(), 1);
+      expect([for (final s in asks.said) (s.body['t'], s.live)], [('rcq', true)]);
+      expect(phone.got.lastWhere((x) => x.envelope.body['t'] == 'rcq').via, OwnRoom.liveId);
+      expect(relay.hub.heldFor(keys.id), held, reason: 'and nothing of it is kept');
     });
 
     test('where this device is not in the account\'s own room just now, the relay carries them as ever', () async {
@@ -515,6 +609,15 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect([for (final s in port.sent) s.body.keys.single], ['here', 'm', 'm', 'm', 's', 'a']);
       expect(port.sent.any((s) => s.keep || s.live), isFalse);
+
+      // One that has come back is told how the tasks at work on this computer stand, as they stand, and no others.
+      dm.heard({'s': ClaudeTaskState(task: 'm1', status: ClaudeTaskStatus.running, at: dm.stateOf('m0').at + 1, runner: 'PC', doing: 'Running tests').toJson()});
+      port.writes = 0;
+      expect(said(dm.sayRunning), [('s', false, true)]);
+      expect(port.sent.single.body['s'], dm.stateOf('m0').toJson());
+      expect(port.writes, 0);
+      dm.say(dm.stateOf('m0').copyWith(status: ClaudeTaskStatus.done, doing: ''));
+      expect(said(dm.sayRunning), isEmpty);
       dm.dispose();
     });
 
