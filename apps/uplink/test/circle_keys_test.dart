@@ -1212,6 +1212,18 @@ void main() {
         expect(boxed(asked: false), boxed(), reason: 'with the change, as he might have been away: not only once he asked');
       });
 
+      test('changes of the key asked for while they are checked are one, not each its own under the same number', () async {
+        late Future<List<bool>> changed;
+        await asMade(() => changed = Future.wait([for (var i = 0; i < 2; i++) hers.rotateKey(hers.bySeed(c.seed)!)]));
+        expect(await changed, [true, true]);
+        await _until(() => [his, mine].every((x) => x.keys!.current(c.seed) != null));
+        await _settle();
+        for (final x in [hers, his, mine]) {
+          expect(x.keys!.current(c.seed)!.epoch, 1);
+          expect(x.keys!.split(c.seed), isFalse);
+        }
+      });
+
       test('the week\'s look the moment she is made an admin counts and seals once all are checked', () async {
         hers.keys!.noteSaid(c.seed);
         final later = DateTime.now().add(const Duration(days: 9)).millisecondsSinceEpoch;

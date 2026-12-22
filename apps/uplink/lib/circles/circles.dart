@@ -2026,10 +2026,14 @@ class Circles extends ChangeNotifier {
     // Not made by any device yet (CircleKeys.makes): taken where a device that makes them hands one over.
     if (k == null || s == null || !CircleKeys.makes) return false;
     final room = _rooms[c.seed];
-    // Heard before this device could change the key: checked first, for a key is sealed to none that isn't.
+    // Heard before this device could change the key: checked first, for a key is sealed to none that isn't. One new key
+    // for every change asked for meanwhile (two banned, one after the other): each would make its own, all at once and
+    // under the same number.
     if (room != null && room.unchecked.isNotEmpty && c.manifest.canSign(s.id)) {
-      await room.checkInboxes();
-      return rotateKey(bySeed(c.seed) ?? c);
+      return _rotatesOnceChecked[c.seed] ??= room.checkInboxes().then((_) {
+        _rotatesOnceChecked.remove(c.seed);
+        return rotateKey(bySeed(c.seed) ?? c);
+      });
     }
     final to = [for (final i in room?.inboxes.values ?? const <CircleInbox>[]) if (mayHaveKey(c.seed, i.id)) i];
     final said = await k.rotate(c, s, to);
@@ -2044,6 +2048,9 @@ class Circles extends ChangeNotifier {
     await _publish(bySeed(c.seed) ?? c, (m) => m.next(extra: {...m.extra, 'ke': epoch}));
     return true;
   }
+
+  /// The new keys that wait for their circle's inboxes to be checked ([rotateKey]), by its seed.
+  final Map<String, Future<bool>> _rotatesOnceChecked = {};
 
   /// Whether [id] may be handed [seed]'s circle's key: someone the circle has seen openly (its owner, an admin, this
   /// identity's own devices, or someone seen come in or write: [noteSeen], a join heard), not banned, and not kicked
