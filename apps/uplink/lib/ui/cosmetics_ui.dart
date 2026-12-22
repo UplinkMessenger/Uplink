@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 
 import '../kit/gradient_fill.dart';
+import '../kit/resting_ticker.dart';
 import '../kit/picture_decode.dart';
 import '../app_seen.dart';
 import '../me/cosmetics.dart';
@@ -263,7 +264,7 @@ class NameEffectText extends StatefulWidget {
   State<NameEffectText> createState() => _NameEffectTextState();
 }
 
-class _NameEffectTextState extends State<NameEffectText> with SingleTickerProviderStateMixin {
+class _NameEffectTextState extends State<NameEffectText> with RestingTicker {
   /// Made the first time an effect has to move: a plain name, and an effect that stands still, have none.
   AnimationController? _move;
 
@@ -272,6 +273,9 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
   final _texture = _CosmeticImage();
 
   Cosmetic? get _piece => CosmeticCatalog.find(CosmeticKind.name, widget.id);
+
+  @override
+  bool get standsUnseen => true;
 
   @override
   void didChangeDependencies() {
@@ -353,6 +357,7 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
           key: key,
           blendMode: BlendMode.srcIn,
           shaderCallback: (rect) {
+            painted();
             final v = move?.value ?? 0;
             final tex = _texture.image;
             if (p.style == NameStyle.texture && tex != null) {
@@ -382,16 +387,21 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
     // Standing still (a gradient, a texture with no art, reduced motion): the one picture, built again by nothing.
     if (move == null || !_moves) return masked(letters, key: ValueKey('name-${p.id}'));
     // Moving, on a layer of its own (as the Ion and shader names are): each frame repaints the name alone, not the
-    // message or card it is on.
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        key: ValueKey('name-${p.id}'),
-        animation: move,
-        builder: (context, child) => masked(child),
-        child: letters,
-      ),
-    );
+    // message or card it is on, and builds nothing.
+    return RepaintBoundary(child: CustomPaint(painter: _Again(move), child: masked(letters, key: ValueKey('name-${p.id}'))));
   }
+}
+
+/// Draws nothing: has its child painted again at each step of [move].
+class _Again extends CustomPainter {
+  const _Again(this.move) : super(repaint: move);
+  final Animation<double> move;
+
+  @override
+  void paint(Canvas canvas, Size size) {}
+
+  @override
+  bool shouldRepaint(_Again old) => false;
 }
 
 /// A profile effect over a whole card: the art, else a few motes of its colours drifting in from the card's edges.

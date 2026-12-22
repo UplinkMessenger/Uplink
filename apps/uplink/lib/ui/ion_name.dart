@@ -12,6 +12,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/resting_ticker.dart';
 import '../kit/gradient_fill.dart';
 import 'name_raster_cache.dart';
 
@@ -117,6 +118,7 @@ class IonClock extends ChangeNotifier {
     _awaited = double.infinity;
     final frame = ((s + _near) * fps).floor();
     if (frame == _lastFrame) return;
+    RestingTicker.stepped();
     _lastFrame = frame;
     _seconds = s;
     notifyListeners();

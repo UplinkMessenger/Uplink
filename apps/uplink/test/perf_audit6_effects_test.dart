@@ -374,11 +374,9 @@ void main() {
       testWidgets('a name that does move ($id) keeps moving, on its own layer', (tester) async {
         final key = GlobalKey();
         final m = await measure(tester, name(id), key: key);
-        _perf('cosmetics3', 'tickers running for one $id name (it moves: stays 1)', m.tickers, 'tickers');
-        _perf('cosmetics3', 'frames produced in one second at 60 Hz by one $id name (it moves: stays 60)', m.frames, 'frames');
+        _perf('cosmetics3', 'frames produced in one second at 60 Hz by one $id name (it moves, in thirty steps)', m.frames, 'frames');
         _perf('cosmetics3', 'times the rest of its row was painted again in that second, one $id name in it', m.beside, 'paints');
-        expect(m.tickers, 1);
-        expect(m.frames, 60);
+        expect(m.frames, inInclusiveRange(28, 32), reason: 'was 60: its ticker rests between its steps (batch "plates")');
         expect(m.beside, 0, reason: 'was 60: the name repaints itself, not the row it is in');
         // It is seen to move: the row's picture a quarter of a second on is another.
         final a = await shot(tester, key);
@@ -406,9 +404,8 @@ void main() {
       _assets(tester, (key) async => key == flame.asset ? _fixture() : null);
       final key = GlobalKey();
       final withArt = await measure(tester, name('flame'), key: key, ready: () => until(tester, () => hasTexture(tester)));
-      _perf('cosmetics2+lens-timers1', 'tickers running for a texture name whose art has arrived (it slides: stays 1)', withArt.tickers, 'tickers');
-      expect(withArt.tickers, 1, reason: 'art that arrives after the name is shown starts sliding');
-      expect(withArt.frames, 60);
+      _perf('cosmetics2+lens-timers1', 'frames produced in one second at 60 Hz by a texture name whose art has arrived (it slides, in thirty steps)', withArt.frames, 'frames');
+      expect(withArt.frames, inInclusiveRange(28, 32), reason: 'art that arrives after the name is shown starts sliding');
       final a = await shot(tester, key);
       await tester.pump(const Duration(milliseconds: 500));
       final b = await shot(tester, key);
@@ -446,7 +443,6 @@ void main() {
       expect(find.text('Person 7'), findsOneWidget);
       // A name given an effect later still gets its motion.
       await tester.pumpWidget(await host(tester, name('shimmer')));
-      await tester.pump();
       expect(tester.binding.transientCallbackCount, 1);
       await tester.pumpWidget(const SizedBox());
     });

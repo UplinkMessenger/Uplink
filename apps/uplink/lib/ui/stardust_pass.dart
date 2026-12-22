@@ -6,6 +6,7 @@ import 'package:glacier/glacier.dart';
 
 import '../app_seen.dart';
 import '../art/app_icon.dart';
+import '../kit/resting_ticker.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import 'interaction_motion.dart';
@@ -27,7 +28,7 @@ class StardustPass extends StatefulWidget {
 }
 
 class _StardustPassState extends State<StardustPass> with TickerProviderStateMixin {
-  late final _drift = AnimationController(vsync: this, duration: const Duration(seconds: 36));
+  late final _drift = RestingController(duration: const Duration(seconds: 36));
   late final Ticker _tilt;
   final _pose = ValueNotifier((Offset.zero, 0.0));
   bool _active = false;

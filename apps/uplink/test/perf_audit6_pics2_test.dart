@@ -357,13 +357,16 @@ void main() {
       await _put(t, h, GhostPage(title: '# Friday hang', body: HangoutChat(room: room)));
     }
 
-    double shimmer(WidgetTester t) => (t.widget<AnimatedBuilder>(find.byKey(const ValueKey('name-shimmer')).first).animation as Animation<double>).value;
+    double shimmer(WidgetTester t) {
+      final painted = find.ancestor(of: find.byKey(const ValueKey('name-shimmer')), matching: find.byType(CustomPaint)).first;
+      return ((t.widget<CustomPaint>(painted).painter as dynamic).move as Animation<double>).value;
+    }
 
     testWidgets('names in Rainbow and Shimmer', (t) async {
       await space(t, maya: const Cosmetics(name: 'rainbow'), riley: const Cosmetics(name: 'shimmer'));
       final front = await _idle(t, 10);
       _perf('pics22', 'frames in 10 s, a space whose people wear Rainbow and Shimmer, in front', front.frames, 'frames');
-      expect(front.frames, 625);
+      expect(front.frames, inInclusiveRange(290, 340));
       await _behind(t);
       final behind = await _idle(t, 4);
       _perf('pics22', 'frames in 4 s, the same space behind another window', behind.frames, 'frames');
@@ -374,10 +377,10 @@ void main() {
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final from = _frames;
       await t.pump(const Duration(milliseconds: 16));
-      await t.pump(const Duration(milliseconds: 16));
+      await t.pump(const Duration(milliseconds: 32));
       expect(_frames - from, 2);
       expect((shimmer(t) - held) % 1, inInclusiveRange(0.0001, 0.02));
-      expect((await _idle(t, 1)).frames, 63);
+      expect((await _idle(t, 1)).frames, inInclusiveRange(28, 34));
       await _away(t);
     });
 
@@ -417,7 +420,7 @@ void main() {
       Animation<double> drift() => t.widgetList<StardustIcon>(find.byType(StardustIcon)).map((i) => i.drift).whereType<Animation<double>>().single;
       final front = await _idle(t, 10);
       _perf('pics22', 'frames in 10 s, the Stardust pass in front', front.frames, 'frames');
-      expect(front.frames, 625);
+      expect(front.frames, inInclusiveRange(290, 340));
       await _behind(t);
       final behind = await _idle(t, 4);
       _perf('pics22', 'frames in 4 s, the pass behind another window', behind.frames, 'frames');
@@ -425,9 +428,9 @@ void main() {
       final held = drift().value;
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.pump(const Duration(milliseconds: 16));
-      await t.pump(const Duration(milliseconds: 16));
+      await t.pump(const Duration(milliseconds: 32));
       expect((drift().value - held) % 1, inInclusiveRange(0.0001, 0.005));
-      expect((await _idle(t, 1)).frames, 63);
+      expect((await _idle(t, 1)).frames, inInclusiveRange(28, 34));
       await _away(t);
     });
   });
@@ -455,17 +458,17 @@ void main() {
     await _behind(t);
     expect(await wear('rainbow'), 0, reason: 'put on behind another window, it waits for its own');
     await _behind(t, on: false);
-    expect(await wear('rainbow'), 63);
+    expect(await wear('rainbow'), inInclusiveRange(28, 34));
     expect(await wear('rainbow', still: true), 0);
     await _behind(t);
     await _behind(t, on: false);
     expect(await wear('rainbow', still: true), 0, reason: 'still under "Remove animations", back in front too');
-    expect(await wear('shimmer'), 63);
+    expect(await wear('shimmer'), inInclusiveRange(28, 34));
     expect(await wear(''), 0);
     await _behind(t);
     await _behind(t, on: false);
     expect(await wear(''), 0);
-    expect(await wear('shimmer'), 63);
+    expect(await wear('shimmer'), inInclusiveRange(28, 34));
     await t.pumpWidget(const SizedBox());
     await _behind(t);
     await _behind(t, on: false);

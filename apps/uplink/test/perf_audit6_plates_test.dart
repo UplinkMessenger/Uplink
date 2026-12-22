@@ -156,8 +156,16 @@ void main() {
   const pass = SizedBox(width: 360, child: StardustPass(headline: 'Earn up to', reward: '100 Stardust', detail: 'For each friend'));
   Widget name(String id) => NameEffectText('Finch', id: id, style: const TextStyle(fontSize: 24));
 
-  /// How far the jewel on the Stardust pass has gone round.
-  double drift(WidgetTester t) => t.widgetList<StardustIcon>(find.byType(StardustIcon)).map((i) => i.drift).whereType<Animation<double>>().single.value;
+  /// How far the jewel on the Stardust pass has gone round, and a name's effect, in sight or not.
+  double drift(WidgetTester t) => t.widgetList<StardustIcon>(find.byType(StardustIcon, skipOffstage: false)).map((i) => i.drift).whereType<Animation<double>>().single.value;
+  double light(WidgetTester t) {
+    final painted = find.descendant(
+      of: find.byType(NameEffectText, skipOffstage: false),
+      matching: find.byWidgetPredicate((w) => w is CustomPaint && w.painter != null, skipOffstage: false),
+      skipOffstage: false,
+    );
+    return ((t.widget<CustomPaint>(painted).painter as dynamic).move as Animation<double>).value;
+  }
 
   // plates1: every moving name, plate and frame was brought to thirty pictures a second but the free Shimmer and Rainbow,
   // a texture that slides and the Stardust pass, each of which had a ticker of its own and drew the whole window at every
@@ -175,8 +183,9 @@ void main() {
         _assets(tester, (key) async => key == flame.asset ? ByteData.sublistView(File('test/fixtures/circle-face.png').readAsBytesSync()) : null);
         await tester.pumpWidget(await host(tester, piece));
         await _real(tester);
-        // The texture's picture read: it slides once it is here.
-        for (var i = 0; i < 300 && !tester.binding.hasScheduledFrame && !clock.running; i++) {
+        // The texture's picture read: it slides once it is here, on a layer of its own.
+        final layer = find.descendant(of: find.byType(NameEffectText), matching: find.byType(RepaintBoundary));
+        for (var i = 0; i < 300 && piece != pass && layer.evaluate().isEmpty; i++) {
           await _real(tester, turns: 1);
         }
         for (final hz in [60, 120]) {
@@ -184,7 +193,7 @@ void main() {
           await aSecond(tester, hz);
           final s = await aSecond(tester, hz);
           _perf('plates1', 'frames in one second on a $hz Hz screen, $says in front and nothing else moving', s.frames, 'frames');
-          expect(s.frames, greaterThanOrEqualTo(25), reason: 'it moves');
+          expect(s.frames, inInclusiveRange(28, 32), reason: 'was $hz: it takes thirty steps a second');
         }
         await tester.pumpWidget(const SizedBox());
         expect(clock.users, 0);
@@ -201,9 +210,21 @@ void main() {
       await tester.pump();
       final s = await aSecond(tester);
       _perf('plates1', 'frames in one second on a 60 Hz screen, a Shimmer name, a Rainbow name and a moving nameplate in front', s.frames, 'frames');
+      expect(s.frames, inInclusiveRange(25, 32), reason: 'was 60: the three move in the same frames');
       expect(s.drawn, inInclusiveRange(25, 31), reason: 'the plate goes on as it did');
       await tester.pumpWidget(const SizedBox());
       expect(clock.users, 0);
+    });
+
+    testWidgets('a nameplate that comes a refresh after a Rainbow name', (tester) async {
+      _countFrames(tester);
+      Widget both(bool second) => Column(mainAxisSize: MainAxisSize.min, children: [name('rainbow'), if (second) plate]);
+      await tester.pumpWidget(await host(tester, both(false)));
+      await tester.pump(const Duration(microseconds: 16667));
+      await tester.pumpWidget(await host(tester, both(true)), duration: const Duration(microseconds: 16667));
+      await aSecond(tester);
+      expect((await aSecond(tester)).frames, inInclusiveRange(28, 32), reason: 'the name falls in with the clock the plate goes by');
+      await tester.pumpWidget(const SizedBox());
     });
 
     // Where such names are met: at the head of each message in a space's chat.
@@ -271,13 +292,16 @@ void main() {
       _perf('plates1', 'widgets built $says ($names names)', built, 'widgets');
       _perf('plates1', 'times the list of messages was laid out $says', lists, 'times');
       _perf('plates1', 'objects painted $says', painted, 'objects');
+      expect(s.frames, inInclusiveRange(25, 32), reason: 'was 60');
+      expect((built, lists), (0, 0), reason: 'a name moves by being painted again: nothing is built or laid out for it');
+      expect(painted, lessThanOrEqualTo(32 * names * 5), reason: 'the names alone, each with its few objects');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 6));
     });
 
     // Drawn at thirty moments a second, each is drawn at its moment as it was: the same light at the same share of its
-    // four seconds. The moments fall on the clock's own ticks.
+    // four seconds.
     for (final id in ['shimmer', 'rainbow']) {
       testWidgets('$id at seven moments, pixel for pixel', (tester) async {
         final key = GlobalKey(), wanted = GlobalKey();
@@ -532,6 +556,96 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       clock.detach();
       expect(clock.running, isFalse);
+    });
+
+    // What rests on a ticker of its own does the same.
+    for (final (says, piece, round, at) in [('the jewel on the pass', pass, 36, drift), ('a Shimmer name', name('shimmer'), 4, light)]) {
+      testWidgets('$says goes on from where it was last drawn, with no jump', (tester) async {
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        await tester.pumpWidget(await host(tester, list(scroll, piece)));
+        for (var turn = 0; turn < 3; turn++) {
+          scroll.jumpTo(300);
+          await aSecond(tester);
+          final from = at(tester);
+          await aSecond(tester);
+          expect((at(tester) - from) * round % round, closeTo(1, 0.04), reason: 'in sight it moves by the time');
+          scroll.jumpTo(0);
+          await aSecond(tester);
+          final left = at(tester);
+          await aSecond(tester);
+          await aSecond(tester);
+          expect(at(tester), left, reason: 'out of sight it stands');
+          scroll.jumpTo(300);
+          await tester.pump(const Duration(microseconds: 16667));
+          expect(at(tester), left, reason: 'in sight again it is drawn as it was');
+          await tester.pump(const Duration(microseconds: 33334));
+          expect((at(tester) - left) * round % round, closeTo(1 / 30, 0.001), reason: 'and goes on by a step');
+        }
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+    testWidgets('a name covered, its tickers off, taken off: it stops, and moves again at once', (tester) async {
+      _countFrames(tester);
+      final scroll = ScrollController(), nav = GlobalKey<NavigatorState>(), ticking = ValueNotifier(true);
+      addTearDown(scroll.dispose);
+      addTearDown(ticking.dispose);
+      final piece = name('shimmer');
+      await tester.pumpWidget(await host(
+        tester,
+        ValueListenableBuilder(
+          valueListenable: ticking,
+          builder: (_, on, child) => TickerMode(enabled: on, child: child!),
+          child: Navigator(key: nav, onGenerateRoute: (_) => PageRouteBuilder<void>(pageBuilder: (_, _, _) => Center(child: list(scroll, piece)))),
+        ),
+      ));
+      Future<void> moves(String when) async {
+        await tester.pump();
+        expect((await aSecond(tester)).frames, inInclusiveRange(28, 32), reason: when);
+      }
+
+      Future<void> rests(String when) async {
+        await aSecond(tester);
+        expect((await aSecond(tester)).frames, 0, reason: when);
+      }
+
+      scroll.jumpTo(300);
+      await moves('in sight');
+      nav.currentState!.push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const ColoredBox(color: Color(0xFF000000))));
+      await rests('covered');
+      nav.currentState!.pop();
+      await aSecond(tester);
+      await moves('uncovered');
+      ticking.value = false;
+      await rests('its tickers off');
+      ticking.value = true;
+      await moves('its tickers on');
+      // Off and on while it stands out of sight: a step, and it stands again.
+      scroll.jumpTo(0);
+      await rests('out of sight');
+      ticking.value = false;
+      await rests('its tickers off out of sight');
+      ticking.value = true;
+      await rests('its tickers on, still out of sight');
+      scroll.jumpTo(300);
+      await moves('scrolled into sight');
+      // Into sight while its tickers are off: it waits for them.
+      scroll.jumpTo(0);
+      await rests('out of sight');
+      ticking.value = false;
+      scroll.jumpTo(300);
+      await rests('in sight with its tickers off');
+      ticking.value = true;
+      await moves('its tickers on');
+      // Taken off while it stands, and between two steps: the test fails on a timer still waiting.
+      scroll.jumpTo(0);
+      await rests('out of sight');
+      await tester.pumpWidget(await host(tester, name('rainbow')));
+      await moves('another in its place');
+      await tester.pump(const Duration(milliseconds: 5));
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.binding.transientCallbackCount, 0);
     });
 
     testWidgets('a page over it and gone, tickers off and on, another window in front, a second piece: each moves at once', (tester) async {
