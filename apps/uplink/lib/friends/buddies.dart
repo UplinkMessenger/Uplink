@@ -304,7 +304,8 @@ class Buddies extends ChangeNotifier {
   final LookupBudget _lookups;
   final List<StreamSubscription<Object?>> _subs = [];
 
-  /// Everyone a request has passed between, whatever its state.
+  /// Everyone a request has passed between, whatever its state. Always replaced by a new list, never changed in place:
+  /// [byId] and [standingFor] keep what they worked out for as long as it is the same list.
   List<Buddy> all = [];
   bool _started = false;
 
