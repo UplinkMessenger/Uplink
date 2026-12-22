@@ -39,7 +39,7 @@ object CallRecorder {
     private val main = Handler(Looper.getMainLooper())
 
     /** One voice's file of raw samples, and how many it holds so far. */
-    private class Track(val file: File) {
+    internal class Track(val file: File) {
         private val out = BufferedOutputStream(FileOutputStream(file), 1 shl 16)
         /** Samples in the file, silence included. */
         var written = 0L

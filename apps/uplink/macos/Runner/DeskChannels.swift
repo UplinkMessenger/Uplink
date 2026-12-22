@@ -171,8 +171,7 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
   /// or a copied picture (a screenshot, an image copied from a page) written as a PNG to this run's folder. Nil where
   /// there is none, and
   /// the field pastes words as it always has.
-  static func pasteImage() -> String? {
-    let board = NSPasteboard.general
+  static func pasteImage(from board: NSPasteboard = .general) -> String? {
     if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
        let file = urls.first(where: { (try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType?.conforms(to: .image)) == true }) {
       return file.path

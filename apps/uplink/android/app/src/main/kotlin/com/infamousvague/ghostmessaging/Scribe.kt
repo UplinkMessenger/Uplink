@@ -107,9 +107,9 @@ object Scribe {
         val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         codec.configure(format, null, null, 0)
         codec.start()
-        var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        val raw = ByteArrayOutputStream()
+        var out = ShortArray(0)
+        val voice = MonoVoice(toRate) { out = it }
+        voice.format(format.getInteger(MediaFormat.KEY_SAMPLE_RATE), format.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
         val info = MediaCodec.BufferInfo()
         var inDone = false
         var outDone = false
@@ -129,14 +129,13 @@ object Scribe {
             }
             val ox = codec.dequeueOutputBuffer(info, 10_000)
             if (ox == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                rate = codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                channels = codec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                voice.format(codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE), codec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
             } else if (ox >= 0) {
                 val b = codec.getOutputBuffer(ox)!!
                 val bytes = ByteArray(info.size)
                 b.position(info.offset)
                 b.get(bytes)
-                raw.write(bytes)
+                voice.take(bytes)
                 codec.releaseOutputBuffer(ox, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outDone = true
             }
@@ -144,20 +143,7 @@ object Scribe {
         codec.stop()
         codec.release()
         ex.release()
-        // To 16 kHz mono: the nearest earlier frame for each sample, its channels averaged.
-        val all = raw.toByteArray()
-        val frames = all.size / 2 / channels.coerceAtLeast(1)
-        val n = (frames.toLong() * toRate / rate).toInt()
-        val out = ShortArray(n)
-        for (i in 0 until n) {
-            val at = (i.toLong() * rate / toRate).toInt().coerceAtMost(frames - 1)
-            var v = 0
-            for (c in 0 until channels) {
-                val k = (at * channels + c) * 2
-                v += (all[k].toInt() and 0xff) or (all[k + 1].toInt() shl 8)
-            }
-            out[i] = (v / channels).toShort()
-        }
+        voice.end()
         return out
     }
 
@@ -264,5 +250,40 @@ object Scribe {
         main.post { recognizer?.destroy() }
         runCatching { pipe[0].close() }
         return heard
+    }
+}
+
+/** What a decoder gives of a voice, 16-bit frames at whatever rate, as mono samples at [toRate], handed to [give]. */
+internal class MonoVoice(private val toRate: Int, private val give: (ShortArray) -> Unit) {
+    private var rate = 0
+    private var channels = 0
+    private val raw = ByteArrayOutputStream()
+
+    /** What the frames are that come from now on. */
+    fun format(rate: Int, channels: Int) {
+        this.rate = rate
+        this.channels = channels
+    }
+
+    fun take(bytes: ByteArray) = raw.write(bytes)
+
+    /** All of it has come: how many samples there are. */
+    fun end(): Int {
+        // To 16 kHz mono: the nearest earlier frame for each sample, its channels averaged.
+        val all = raw.toByteArray()
+        val frames = all.size / 2 / channels.coerceAtLeast(1)
+        val n = (frames.toLong() * toRate / rate).toInt()
+        val out = ShortArray(n)
+        for (i in 0 until n) {
+            val at = (i.toLong() * rate / toRate).toInt().coerceAtMost(frames - 1)
+            var v = 0
+            for (c in 0 until channels) {
+                val k = (at * channels + c) * 2
+                v += (all[k].toInt() and 0xff) or (all[k + 1].toInt() shl 8)
+            }
+            out[i] = (v / channels).toShort()
+        }
+        give(out)
+        return n
     }
 }
