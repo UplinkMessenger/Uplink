@@ -126,6 +126,29 @@ void main() {
       ]);
     });
 
+    test('a look that finds nothing changed leaves the month\'s count alone', () async {
+      await host.setLimits(const HostLimits(disk: 2 * _gb));
+      await host.setOn(true);
+      final traffic = host.traffic!, file = relayUsageFile(dir), old = DateTime(2020);
+      // [n] seconds of its clocks: its tick each second, its look every two.
+      void seconds(int n) {
+        for (var s = 1; s <= n; s++) {
+          if (s.isEven) host.lookAtStats();
+          traffic.tick();
+        }
+      }
+
+      traffic.room('a room', down: 20 << 10);
+      seconds(10);
+      expect(relay.HostUsage.decode(file.readAsStringSync())!.byRoom[roomHashOf('a room')]!.down, 20 << 10);
+      file.setLastModifiedSync(old);
+      seconds(600);
+      expect(file.lastModifiedSync(), old);
+      traffic.room('a room', down: 20 << 10);
+      seconds(10);
+      expect(file.lastModifiedSync().isAfter(old), isTrue);
+    });
+
     test('rates change in place; a new disk starts it again; forgotten, it is not set up', () async {
       await host.setLimits(const HostLimits(disk: 2 * _gb));
       await host.setOn(true);

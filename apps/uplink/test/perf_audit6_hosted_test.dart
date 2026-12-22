@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/relay_host/hosting.dart';
 import 'package:ghost_messaging/relay_host/limits.dart';
@@ -13,7 +14,8 @@ import 'package:ghost_relay/traffic.dart';
 import 'support/host_support.dart';
 
 /// The sixth performance audit, batch "hosted": what a relay hosted in the app writes and starts while nothing passes
-/// through it, and what its count of the month (`usage.json`) would lose if the app went at any second.
+/// through it, and what its count of the month (`usage.json`) would lose if the app went at any second. In each budget,
+/// what it was before.
 ///
 /// Each measurement prints one line, `PERF|<finding>|<what>|<number>|<unit>`.
 void _perf(String finding, String what, num n, String unit) {
@@ -178,6 +180,7 @@ void main() {
       _perf('hosted1', 'of them, writes that wait for the disk itself, on the thread that draws', c.flushes, 'fsyncs');
       _perf('hosted1', 'bytes of the month\'s count written in an hour with nothing passing', c.bytes, 'bytes');
       expect(c.flushes, c.writes, reason: 'each as sure as it was');
+      expect(c.writes, 1, reason: '360: one every ten seconds');
     });
 
     test('an hour linked to an official relay, whose pings alone pass', () async {
@@ -185,6 +188,8 @@ void main() {
       _perf('hosted1', 'writes of the month\'s count in an hour with a link\'s pings alone passing', c.writes, 'fsynced writes');
       _perf('hosted1', 'most of the month\'s count a crash loses while only pings pass', c.lost, 'bytes');
       _perf('hosted1', 'longest a counted byte waits to be written while only pings pass', c.waited, 'seconds');
+      expect(c.writes, lessThanOrEqualTo(13), reason: '360');
+      expect(c.lost, lessThan(Traffic.worth));
     });
 
     test('an hour with a little passing', () async {
@@ -194,12 +199,15 @@ void main() {
       });
       _perf('hosted1', 'writes of the month\'s count in an hour with a message a minute passing', c.writes, 'fsynced writes');
       _perf('hosted1', 'most of the month\'s count a crash loses with a message a minute passing', c.lost, 'bytes');
+      expect(c.writes, lessThanOrEqualTo(61), reason: '360');
     });
 
     test('an hour with bytes passing every second', () async {
       final c = await _hour(each: (t, s, _) => t.inWait(100000));
       _perf('hosted1', 'writes of the month\'s count in an hour with 100 KB passing every second', c.writes, 'fsynced writes');
       _perf('hosted1', 'most of the month\'s count a crash loses with 100 KB passing every second', c.lost, 'bytes');
+      expect(c.writes, 360, reason: 'in use, as often as it was');
+      expect(c.lost, lessThan(100000 * 10));
     });
 
     test('what a crash can lose beyond the last ten seconds, whatever the pace', () async {
@@ -211,12 +219,15 @@ void main() {
       }
       _perf('hosted1', 'most of the month\'s count a crash can lose beyond the bytes of the last ten seconds, at nine paces', max(0, worst), 'bytes');
       _perf('hosted1', 'longest a counted byte can wait to be written, at nine paces', waited, 'seconds');
+      expect(worst, lessThan(Traffic.worth));
+      expect(waited, lessThan(Traffic.restEvery.inSeconds));
     });
 
     test('the relay this app hosts, at rest for ten minutes', () async {
       final host = await _hosted(dir);
       final disk = _tenMinutes(host);
       _perf('hosted1', 'writes of the month\'s count by a relay hosted here, ten minutes at rest', disk.writes, 'fsynced writes');
+      expect(disk.writes, lessThanOrEqualTo(1), reason: '60');
     });
   });
 
@@ -232,6 +243,9 @@ void main() {
       _perf('hosted2', 'looks at the drive in an hour with a link\'s pings alone passing', linked.looks, 'processes started');
       _perf('hosted2', 'looks at the drive in an hour with a message a minute passing', little.looks, 'processes started');
       _perf('hosted2', 'looks at the drive in an hour with 1 KB passing every second', busy.looks, 'processes started');
+      expect([rest.looks, linked.looks], everyElement(lessThanOrEqualTo(13)), reason: '120: one every thirty seconds');
+      expect(little.looks, lessThanOrEqualTo(40), reason: '120');
+      expect(busy.looks, 120, reason: 'in use, as often as it was');
     });
 
     test('the relay this app hosts, at rest for ten minutes', () async {
@@ -239,6 +253,7 @@ void main() {
       final before = DriveSpace.debugProcesses;
       _tenMinutes(host);
       _perf('hosted2', 'processes started by a relay hosted here to ask its drive\'s room, ten minutes at rest', DriveSpace.debugProcesses - before, 'processes');
+      expect(DriveSpace.debugProcesses - before, lessThanOrEqualTo(host.traffic!.diskLow ? 20 : 3), reason: '20, as it still is where this drive is nearly full');
     });
 
     test('with its page open, the free space it shows is as fresh as it was', () async {
@@ -250,6 +265,13 @@ void main() {
       _tenMinutes(host);
       _perf('hosted2', 'processes started by a relay hosted here, ten minutes at rest with its page open', DriveSpace.debugProcesses - before, 'processes');
       expect(DriveSpace.debugProcesses - before, 20);
+      // The page still there in a window put away, as Uplink Relay's is in the menu bar: nobody sees it.
+      final binding = TestWidgetsFlutterBinding.instance;
+      addTearDown(() => binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      final shown = DriveSpace.debugProcesses;
+      _tenMinutes(host);
+      expect(DriveSpace.debugProcesses - shown, lessThanOrEqualTo(host.traffic!.diskLow ? 20 : 3));
     });
   });
 }
