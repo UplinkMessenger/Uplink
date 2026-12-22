@@ -204,6 +204,11 @@ void main() {
     final page = CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.roles);
     await pump(tester, page, size: const Size(390, 850));
     final cell = find.byKey(ValueKey('grant-circle-role-${cast.mods.id}-f'));
+    await tester.ensureVisible(cell);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    Focus.of(tester.element(find.descendant(of: cell, matching: find.byType(Container)).first)).requestFocus();
+    await tester.pump();
     await tap(tester, cell);
     bool granted() => Circles.instance.bySeed(c.seed)!.manifest.roles.firstWhere((r) => r.id == cast.mods.id).perms.contains(CirclePerm.files);
     expect(granted(), isFalse);

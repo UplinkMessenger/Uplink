@@ -155,4 +155,19 @@ void main() {
     expect(find.text('Ben Okoro'), findsNothing);
     expect(find.text('Benita Moss'), findsNothing);
   });
+
+  testWidgets('refining a network query preserves keyed rows across index shifts', (tester) async {
+    await _show(tester);
+    await tester.enterText(find.byType(EditableText), 'ben');
+    await _pumps(tester);
+    expect(find.text('Ben Carter'), findsOneWidget);
+    expect(find.text('Benita Moss'), findsOneWidget);
+    expect(find.text('Ben Okoro'), findsOneWidget);
+
+    await tester.enterText(find.byType(EditableText), 'benita');
+    await _pumps(tester);
+    expect(find.text('Ben Carter'), findsNothing);
+    expect(find.text('Benita Moss'), findsOneWidget);
+    expect(find.text('Ben Okoro'), findsNothing);
+  });
 }

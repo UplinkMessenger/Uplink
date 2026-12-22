@@ -172,6 +172,13 @@ void main() {
       final image = find.byKey(ValueKey(key));
       expect(t.widget<Image>(image).errorBuilder!(t.element(image), bad, null), isA<Widget>());
     }
+    for (final kind in McpImageKind.values) {
+      final chip = find.byKey(ValueKey('mcp-image-${kind.name}'));
+      final press = await t.startGesture(t.getCenter(chip));
+      await t.pump(const Duration(milliseconds: 50));
+      await press.cancel();
+      await t.pump();
+    }
     await t.tap(find.bySemanticsLabel('Close').first);
     await settle(t);
   });

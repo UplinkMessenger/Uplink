@@ -243,6 +243,7 @@ void main() {
     expect(await ground('mark'), of('mark').deflate(3));
     expect(await ground('none'), isNull);
     expect(await ground('bevel'), isNull, reason: 'Dial-Up\'s pieces answer in their own way');
+    expect(const Bevel().hoverInset, EdgeInsets.zero);
     still();
   });
 

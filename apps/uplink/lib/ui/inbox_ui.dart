@@ -609,29 +609,31 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     if (actions.isNotEmpty) showChoices(context, title: chat?.title, choices: actions);
   }
 
-  _Snapshot _chromeSnapshot() {
+  Object _chromeSnapshot() {
     final chat = _n.chatById(widget.chatId) ?? widget.fallback;
     final merged = _n is MergedChats;
     final w = workspacesOf(_n);
     final ws = w?.workspaceOf(widget.chatId);
     final ch = w?.channelOf(widget.chatId);
     final helper = _n is AccountHelper ? _n as AccountHelper : null;
-    return _Snapshot([
-      helper?.accessRevoked(widget.chatId),
-      chat?.id, chat?.title, chat?.avatar, chat?.group, chat?.service,
-      chat != null && linkable(chat),
-      _n.id, _n.name, _n.state, _n.error, _n.account, _n.listsGroupMembers, _n.hasProfiles, _n.canBlock,
-      workspaceCanWrite(_n, widget.chatId),
-      ws?.id, w?.kindOf(widget.chatId), w?.offers(WorkspaceFeature.people), w?.offers(WorkspaceFeature.pins),
-      ch?.name, ch?.members, ch?.member, ch?.archived, ch?.private, ch?.topic,
-      helper?.threadOrigin(widget.chatId),
-      if (_n is ClaudeNetwork) TaskLayout.of(_n as ClaudeNetwork),
-      if (merged) ...[
-        MergedChats.instance.target(widget.chatId),
-        for (final m in MergedChats.instance.membersOf(widget.chatId)) m.address,
-        _composer.currentState?._replying == null,
-      ],
-    ]);
+    return (
+      (
+        helper?.accessRevoked(widget.chatId),
+        chat?.id, chat?.title, chat?.avatar, chat?.group, chat?.service,
+        chat != null && linkable(chat),
+        _n.id, _n.name, _n.state, _n.error, _n.account, _n.listsGroupMembers, _n.hasProfiles, _n.canBlock,
+      ),
+      (
+        workspaceCanWrite(_n, widget.chatId),
+        ws?.id, w?.kindOf(widget.chatId), w?.offers(WorkspaceFeature.people), w?.offers(WorkspaceFeature.pins),
+        ch?.name, ch?.members, ch?.member, ch?.archived, ch?.private, ch?.topic,
+        helper?.threadOrigin(widget.chatId),
+        _n is ClaudeNetwork ? TaskLayout.of(_n as ClaudeNetwork) : null,
+        merged ? MergedChats.instance.target(widget.chatId) : null,
+        merged ? [for (final m in MergedChats.instance.membersOf(widget.chatId)) m.address].join('\x00') : null,
+        merged ? _composer.currentState?._replying == null : null,
+      ),
+    );
   }
 
 
@@ -639,7 +641,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   Widget build(BuildContext context) {
     final t = context.tokens;
     final app = AppState.of(context);
-    return Told<_Snapshot>(
+    return Told<Object>(
       listenable: _updates,
       of: _chromeSnapshot,
       builder: (context, _) {
@@ -3472,35 +3474,37 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   Widget build(BuildContext context) {
     final t = context.tokens;
     final app = AppState.of(context);
-    return Told<_Snapshot>(
+    return Told<Object>(
       listenable: _n.changesFor(widget.chatId),
       of: () {
         final route = _replying == null ? _n : _bound?.$1;
         final h = _helper;
         final picks = _n.picksIn(widget.chatId, thread: widget.thread);
         final scope = _currentScope;
-        return _Snapshot([
-          _n.name,
-          _n.state,
-          route?.canSendFiles,
-          route?.canSendEmoji,
-          _n.canSendFilesInThreads,
-          _n.canSendVoice,
-          _n.canSendStickers,
-          _n.canSendEmoji,
-          _canCreate,
-          _n.canStopIn(widget.chatId, thread: widget.thread),
-          workspacesOf(_n)?.workspaceOf(widget.chatId)?.id,
-          h?.workspaceOf(widget.chatId)?.connected,
-          scope,
-          h?.conversationV2,
-          h?.channelOf(widget.chatId)?.name,
-          if (_n is ClaudeNetwork) (_n as ClaudeNetwork).assistant,
-          if (_people.isNotEmpty && _suggestionScope == scope)
-            for (final p in _people) _n.faceOf(p.id),
-          picks.length,
-          for (final p in picks) ...[p.id, p.title, p.value, p.options.length, for (final o in p.options) o],
-        ]);
+        return (
+          (
+            _n.name,
+            _n.state,
+            route?.canSendFiles,
+            route?.canSendEmoji,
+            _n.canSendFilesInThreads,
+            _n.canSendVoice,
+            _n.canSendStickers,
+            _n.canSendEmoji,
+            _canCreate,
+            _n.canStopIn(widget.chatId, thread: widget.thread),
+          ),
+          (
+            workspacesOf(_n)?.workspaceOf(widget.chatId)?.id,
+            h?.workspaceOf(widget.chatId)?.connected,
+            scope,
+            h?.conversationV2,
+            h?.channelOf(widget.chatId)?.name,
+            _n is ClaudeNetwork ? (_n as ClaudeNetwork).assistant : null,
+            _people.isNotEmpty && _suggestionScope == scope ? [for (final p in _people) _n.faceOf(p.id) ?? '\x01'].join('\x00') : null,
+            [for (final p in picks) '${p.id}\x01${p.title}\x01${p.value}\x01${p.options.length}\x01${[for (final o in p.options) '${o.$1}\x03${o.$2}'].join('\x02')}'].join('\x00'),
+          ),
+        );
       },
       builder: (context, _) {
         _text.style=mentionStyle(t);
@@ -3743,17 +3747,6 @@ class _InboxBusyLineState extends State<InboxBusyLine> {
           return BusyLine(words: words, live: live, onStop: stop ? () => widget.network.stopIn(widget.chatId, thread: widget.thread) : null);
         },
       );
-}
-
-class _Snapshot {
-  const _Snapshot(this.values);
-  final List<Object?> values;
-
-  @override
-  bool operator ==(Object other) => other is _Snapshot && listEquals(values, other.values);
-
-  @override
-  int get hashCode => Object.hashAll(values);
 }
 
 /// The network's choices over a box ([InboxNetwork.picksIn]): each a small button saying what is chosen, with a menu

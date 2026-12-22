@@ -388,29 +388,11 @@ class _ProfileCardState extends State<_ProfileCard> {
   late final _dmFocus = FocusNode(onKeyEvent: (node, e) => _shortcodes.key(e) ?? KeyEventResult.ignored);
   bool _sending = false;
 
-  static bool _sameSubject(ProfileSubject a, ProfileSubject b) =>
-      identical(a.network, b.network) && a.id == b.id && a.username == b.username && a.room == b.room;
-
   @override
   void initState() {
     super.initState();
     _shortcodes = EmojiShortcodeSuggester(_dm, app: () => mounted ? AppState.maybeOf(context) : null);
     unawaited(_look());
-  }
-
-  @override
-  void didUpdateWidget(_ProfileCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!_sameSubject(oldWidget.who, widget.who)) {
-      _network = null;
-      _picture = null;
-      _avatarPath = null;
-      _avatarExists = null;
-      _looking = true;
-      unawaited(_look());
-    } else {
-      unawaited(_probeAvatar(_network?.avatar));
-    }
   }
 
   @override
@@ -430,9 +412,7 @@ class _ProfileCardState extends State<_ProfileCard> {
     var exists = false;
     try {
       exists = await File(target).exists();
-    } catch (_) {
-      exists = false;
-    }
+    } catch (_) {}
     if (!mounted || _avatarPath != target) return;
     if (_avatarExists != exists) setState(() => _avatarExists = exists);
   }
@@ -444,7 +424,7 @@ class _ProfileCardState extends State<_ProfileCard> {
     try {
       if (who.network != null) {
         final found = await who.network!.profileOf(user: who.id, username: who.username).timeout(const Duration(seconds: 10));
-        if (!mounted || !_sameSubject(widget.who, who)) return;
+        if (!mounted) return;
         _network = found;
         unawaited(_probeAvatar(found?.avatar));
       } else if (g != null) {
@@ -460,7 +440,7 @@ class _ProfileCardState extends State<_ProfileCard> {
         }
       }
     } catch (_) {}
-    if (mounted && _sameSubject(widget.who, who)) setState(() => _looking = false);
+    if (mounted) setState(() => _looking = false);
   }
 
   Future<void> _send() async {

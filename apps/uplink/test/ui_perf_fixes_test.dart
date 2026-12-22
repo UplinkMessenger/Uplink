@@ -198,6 +198,16 @@ void main() {
       expect(find.text('🔥'), findsWidgets);
       expect(react.lines, 1, reason: 'only the reacted row should rebuild');
       expect(react.bubbles, 1);
+
+      // 4. Shrinking the timeline prunes stale entries from _rowCache once excess exceeds 16.
+      for (var i = 10; i < 28; i++) {
+        await network.send('a', 'Event $i in a');
+        await settle(tester);
+      }
+      network.mutateChat('a', (list) => [list.last]);
+      await settle(tester);
+      expect(find.textContaining('Event 27 in a', findRichText: true), findsWidgets);
+      expect(find.textContaining('Event 0 in a', findRichText: true), findsNothing);
     });
   });
 

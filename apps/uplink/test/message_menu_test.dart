@@ -107,6 +107,10 @@ void main() {
       expect(picked, ['thread']);
       expect(menu, findsNothing);
       await rightClick(t, point);
+      final hold = await t.startGesture(t.getCenter(find.byKey(const ValueKey('react-👍'))));
+      await t.pump(const Duration(milliseconds: 120));
+      await hold.cancel();
+      await t.pump();
       await t.tap(more);
       await settle(t);
       expect(picked.last, 'more');
