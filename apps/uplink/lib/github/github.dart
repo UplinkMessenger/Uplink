@@ -12,6 +12,17 @@ typedef GitHubResponse = ({int status, Map data});
 typedef GitHubSend = Future<GitHubResponse> Function(Uri uri, String? token, Map<String, String>? form);
 typedef _Account = ({int id, String login, String token, String? refreshToken});
 
+/// A link's card, from when it is asked for until it is asked for again.
+class _Card {
+  _Card(this.until, this.shown);
+  final DateTime until;
+
+  /// What it came to; until it has, what the one it takes the place of came to. Null where nothing is known, or it
+  /// could not be read.
+  GitHubPreview? shown;
+  late final Future<GitHubPreview> result;
+}
+
 enum GitHubProblem {
   refused('GitHub couldn’t verify this account. Try signing in again.'),
   missing('Repository or item unavailable. Check your GitHub accounts and access.'),
@@ -82,7 +93,7 @@ class GitHub extends ChangeNotifier {
   final _accounts = <_Account>[];
   final _renewals = <_Account, Future<_Account?>>{};
   final _invalid = <int>{};
-  final _cards = <String, ({DateTime until, Future<GitHubPreview> result})>{};
+  final _cards = <String, _Card>{};
 
   /// What time it is, moved on by a test (test/perf_audit6_cards_test.dart).
   @visibleForTesting
@@ -265,15 +276,24 @@ class GitHub extends ChangeNotifier {
 
   void forget(GitHubLink link) => _cards.remove(link.path.toLowerCase());
 
+  /// What [link]'s card last came to, for its first frame, once [preview] has been asked for it.
+  GitHubPreview? shown(GitHubLink link) => _cards[link.path.toLowerCase()]?.shown;
+
   Future<GitHubPreview> preview(GitHubLink link) {
     final key = link.path.toLowerCase();
     final cached = _cards[key];
     if (cached != null && now().isBefore(cached.until)) return cached.result;
-    final result = _fetch(link, _version);
+    final card = _Card(now().add(const Duration(minutes: 3)), cached?.shown);
+    card.result = _fetch(link, _version);
+    card.result.then((preview) {
+      card.shown = preview;
+    }, onError: (_) {
+      card.shown = null;
+    });
     _cards.remove(key);
     if (_cards.length >= 96) _cards.remove(_cards.keys.first);
-    _cards[key] = (until: now().add(const Duration(minutes: 3)), result: result);
-    return result;
+    _cards[key] = card;
+    return card.result;
   }
 
   Future<GitHubPreview> _fetch(GitHubLink link, int version) async {

@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart' show Account;
 import 'package:ghost_messaging/agents/agents.dart';
 import 'package:ghost_messaging/api/api.dart';
 import 'package:ghost_messaging/api/methods.dart';
@@ -17,12 +18,17 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/github/github.dart';
 import 'package:ghost_messaging/github/link.dart';
+import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/sms.dart' show Attachment;
 import 'package:ghost_messaging/ui/boned.dart';
 import 'package:ghost_messaging/ui/chat_rows.dart';
+import 'package:ghost_messaging/ui/chat_text_file.dart';
 import 'package:ghost_messaging/ui/github_card.dart';
+import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/space_chat_files.dart';
+import 'package:ghost_messaging/ui/text_attachment.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
@@ -252,6 +258,48 @@ String _hold(List<int> bytes) {
 final _lounge = VoiceChannel.make('Lounge', owner: NetCrypto.hex(NetKeys.generate().public));
 
 const _notes = '# Weekend in Maine\n\nMeet at **the dock** at 9 am.\n\n- Pack a lunch\n- Bring binoculars\n- Check the tide chart\n- Charge the camera\n';
+
+/// A network signed in to, with one file.
+class _Net extends InboxNetwork {
+  _Net(this.path);
+  final String path;
+  int asked = 0, exits = 0;
+  @override
+  InboxState state = InboxState.ready;
+  @override
+  String get id => 'mastodon';
+  @override
+  String get name => 'Mastodon';
+  @override
+  String? get error => null;
+  @override
+  String? get account => 'maya';
+  @override
+  List<InboxChat> get chats => const [];
+  @override
+  List<InboxMessage> messagesOf(String chatId) => const [];
+  @override
+  Future<void> load(String chatId, {bool older = false}) async {}
+  @override
+  Future<void> send(String chatId, String text) async {}
+  @override
+  Future<void> markRead(String chatId) async {}
+  @override
+  set watching(String? chatId) {}
+  @override
+  Future<void> start(AppState app) async {}
+  @override
+  Future<String?> fileOf(int fileId) async {
+    asked++;
+    return path;
+  }
+
+  @override
+  Future<void> signOut() async {
+    exits++;
+    state = InboxState.signedOut;
+  }
+}
 
 /// A message with one file in a space's chat, as the chat draws it.
 Widget _fileRow(FilesStore files, {String id = 'notes', String name = 'notes.md', String mime = 'text/markdown', int size = _notes.length}) => SpaceChatFiles(
@@ -504,6 +552,199 @@ void main() {
       perf('cards2', "times a text file's card came back without its preview in the first frame, of 9", bare, 'times');
       perf('cards2', "how much a text file's row grew after its first frame, each time it came back", grew, 'px');
       perf('cards2', 'times the file was asked for and opened, the row shown ten times', files.reads, 'times');
+      expect([bare, grew, files.reads], [0, 0, 1]);
+    });
+
+    // What is kept, and what never may be: every way a preview gets in or out of what the rows look in.
+
+    Widget Function() note(_Files files, {String id = 'a', String name = 'todo.txt', int size = 4}) => () => _fileRow(files, id: id, name: name, mime: 'text/plain', size: size);
+    _Files holding(String words) => _Files(_hold(utf8.encode(words)));
+
+    testWidgets("a text file's is never another's of its name and size", (tester) async {
+      final here = holding('mine'), there = holding('ours');
+      var row = note(here);
+      final again = await _shown(tester, () => row());
+      expect(find.text('mine'), findsOneWidget);
+      here.url = _hold(utf8.encode('next'));
+      for (final (other, words) in [(note(here, id: 'b'), 'next'), (note(there), 'ours'), (note(here, name: 'list.txt'), 'next'), (note(here, size: 5), 'next')]) {
+        row = other;
+        await again();
+        expect(find.text('mine'), findsNothing);
+        expect(find.text(words), findsNothing);
+        await settle(tester);
+        expect(find.text(words), findsOneWidget);
+      }
+      row = note(here);
+      await again();
+      expect(find.text('mine'), findsOneWidget, reason: 'the first one is still kept, under its own');
+    });
+
+    testWidgets('a text file that could not be had is looked for again, and one that says nothing is not', (tester) async {
+      final late = _Files(null);
+      var row = note(late, id: 'late');
+      final again = await _shown(tester, () => row());
+      await again();
+      await settle(tester);
+      expect(late.reads, 2);
+      late.url = _hold(utf8.encode('here'));
+      await again();
+      await settle(tester);
+      expect(find.text('here'), findsOneWidget);
+      await again();
+      expect(find.text('here'), findsOneWidget);
+      expect(late.reads, 3);
+
+      for (final bytes in [<int>[], [0x68, 0, 0x69], [0xff, 0xfe, 0x41]]) {
+        final nothing = _Files(_hold(bytes));
+        row = note(nothing, id: 'nothing');
+        for (var i = 0; i < 3; i++) {
+          await again();
+          await settle(tester);
+          expect(find.descendant(of: find.byKey(_row), matching: find.byType(Text)), findsNWidgets(2), reason: 'its name and its size');
+        }
+        expect(nothing.reads, 1);
+      }
+    });
+
+    testWidgets('a large file is not fetched for its preview, which comes once the file is here', (tester) async {
+      var asked = 0;
+      String? local;
+      final again = await _shown(
+          tester,
+          () => ChatTextFile(
+              key: const ValueKey('large'), name: 'log.txt', kind: ChatTextKind.text, size: 1 << 20, held: true, local: local, resolve: () async {
+                asked++;
+                return null;
+              }));
+      await again();
+      await settle(tester);
+      expect(asked, 0);
+      local = _hold(utf8.encode('line one'));
+      await again();
+      await settle(tester);
+      expect(find.text('line one'), findsOneWidget);
+      await again();
+      expect(find.text('line one'), findsOneWidget);
+      // Let go of on this device: it has no preview until it is here again, as before one was kept.
+      local = null;
+      await again();
+      expect(find.text('line one'), findsNothing);
+      await settle(tester);
+      expect(find.text('line one'), findsNothing);
+      expect(asked, 0);
+    });
+
+    testWidgets('previews go with the account they were read for', (tester) async {
+      addTearDown(() => Account.instance = null);
+      void signIn(String address) => Account.instance.store.set('acct_address', address);
+      signIn('0xA');
+      final files = holding('for A');
+      final wait = Completer<String>();
+      var row = note(files);
+      final again = await _shown(tester, () => row());
+      await again();
+      expect(find.text('for A'), findsOneWidget);
+      signIn('0xB');
+      files.url = _hold(utf8.encode('for B'));
+      await again();
+      expect(find.text('for A'), findsNothing);
+      await settle(tester);
+      expect(find.text('for B'), findsOneWidget);
+
+      // One still being read as the account changes is not kept for the next.
+      var asked = 0;
+      row = () => ChatTextFile(key: const ValueKey('slow'), name: 'slow.txt', kind: ChatTextKind.text, size: 4, held: true, resolve: () {
+            asked++;
+            return wait.future;
+          });
+      await again();
+      signIn('0xC');
+      await tester.pump();
+      wait.complete(_hold(utf8.encode('slow')));
+      await settle(tester);
+      await again();
+      expect(find.text('slow'), findsNothing);
+      await settle(tester);
+      expect(asked, 2);
+    });
+
+    testWidgets('a preview is not drawn or read for a row in bones, nor kept for one with no key', (tester) async {
+      final files = holding('real words');
+      var row = note(files);
+      final again = await _shown(tester, () => row());
+      row = () => Boned(child: note(files)());
+      await again();
+      await settle(tester);
+      expect(find.text('real words'), findsNothing);
+      row = () => Boned(child: note(files, id: 'unseen')());
+      await again();
+      await settle(tester);
+      expect(files.reads, 1);
+
+      var asked = 0;
+      final path = _hold(utf8.encode('no key'));
+      row = () => ChatTextFile(name: 'a.txt', kind: ChatTextKind.text, size: 4, held: true, resolve: () async {
+            asked++;
+            return path;
+          });
+      for (var i = 1; i < 4; i++) {
+        await again();
+        await settle(tester);
+        expect(find.text('no key'), findsOneWidget);
+        expect(asked, i);
+      }
+    });
+
+    testWidgets('the sixty-four previews read last are kept', (tester) async {
+      final files = holding('note');
+      final again = await _shown(tester, () => SingleChildScrollView(child: Column(children: [for (var i = 0; i < 70; i++) note(files, id: 'n$i')()])));
+      expect(files.reads, 70);
+      await again();
+      expect(find.text('note'), findsNWidgets(64));
+      await settle(tester);
+      expect(find.text('note'), findsNWidgets(70));
+      expect(files.reads, 76);
+    });
+
+    testWidgets("a network's and a text's come back whole too, read from the disk once", (tester) async {
+      final dir = Directory.systemTemp.createTempSync('perf-cards');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = (File('${dir.path}/notes.md')..writeAsStringSync(_notes)).path;
+      final net = _Net(path);
+      var parts = 0;
+      final view = find.byType(MarkdownView);
+      for (final row in [
+        () => InboxMediaView(network: net, media: const InboxMedia(kind: 'file', fileId: 7, name: 'notes.md', mime: 'text/markdown', size: _notes.length), ink: const Color(0xFF111111)),
+        () => TextAttachmentPill(attachment: const Attachment(id: 7, type: 'text/markdown', name: 'notes.md'), ground: const Color(0xFFEEEEEE), ink: const Color(0xFF111111), folder: dir, read: (id) async {
+              parts++;
+              return Uint8List.fromList(utf8.encode(_notes));
+            }),
+      ]) {
+        final again = await _shown(tester, row);
+        for (var i = 0; i < 500 && view.evaluate().isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+          // With time passing: the program that marks a text's file as received is started by a timer.
+          await tester.pump(const Duration(milliseconds: 1));
+        }
+        expect(view, findsOneWidget);
+        final settled = _height(tester);
+        await again();
+        expect(view, findsOneWidget);
+        expect(_height(tester), settled);
+        await tester.pumpWidget(const SizedBox());
+      }
+      expect([net.asked, parts], [1, 1]);
+
+      // Signed out of the network: signed in again, its seventh file may be another.
+      final again = await _shown(tester, () => InboxMediaView(network: net, media: const InboxMedia(kind: 'file', fileId: 7, name: 'notes.md', mime: 'text/markdown', size: _notes.length), ink: const Color(0xFF111111)));
+      expect(view, findsOneWidget);
+      unawaited(turnOffNetwork(tester.element(find.byKey(_row)), net));
+      await settle(tester);
+      await tester.tap(find.text('Turn off and sign out'));
+      await settle(tester);
+      expect(net.exits, 1);
+      await again();
+      expect(view, findsNothing);
     });
 
     testWidgets("a GitHub link's, in the three minutes its answer is kept and after", (tester) async {
@@ -526,6 +767,7 @@ void main() {
       expect(api.calls, hasLength(calls), reason: 'the kept answer is used');
       perf('cards2', "times a GitHub card came back as a skeleton in the first frame, of 9", bones, 'times');
       perf('cards2', "how much a GitHub card's row changed height after its first frame, each time it came back", grew, 'px');
+      expect([bones, grew], [0, 0]);
 
       // Past its time it is asked for again, and the answer takes a while.
       final answer = Completer<void>();
@@ -537,6 +779,8 @@ void main() {
       github.now = () => DateTime.now().add(const Duration(minutes: 5));
       await again();
       perf('cards2', 'skeletons drawn over a card seen five minutes ago while GitHub is asked again', find.byType(Boned).evaluate().length, 'cards');
+      expect(find.byType(Boned), findsNothing);
+      expect(title, findsOneWidget);
       answer.complete();
       await settle(tester);
       expect(title, findsOneWidget);
@@ -596,6 +840,47 @@ void main() {
         if (moved.abs() > most) most = moved.abs();
       }
       perf('cards2', "how far the messages on the screen jump as a text file's row comes back under them", most, 'px');
+      expect(most, lessThan(0.1));
+      expect(files.reads, 1);
+    });
+
+    testWidgets("an old GitHub card gives way to the new answer, and is gone where there is none", (tester) async {
+      var title = 'First title';
+      final api = _GitHubApi((path, token) async => title.isEmpty ? _missing : _ok(path.contains('/pulls/') ? {..._pull, 'title': title} : _public));
+      final github = api.client();
+      var at = DateTime(2026, 12, 21, 9);
+      github.now = () => at;
+      final again = await _shown(tester, () => GitHubCard(github: github, link: _link('/pull/12')), size: const Size(300, 600));
+      expect(find.text('First title'), findsOneWidget);
+      at = at.add(const Duration(minutes: 4));
+      title = 'Second title';
+      await again();
+      expect(find.text('First title'), findsOneWidget);
+      await settle(tester);
+      expect(find.text('First title'), findsNothing);
+      expect(find.text('Second title'), findsOneWidget);
+      await again();
+      expect(find.text('Second title'), findsOneWidget);
+
+      at = at.add(const Duration(minutes: 4));
+      title = '';
+      await again();
+      await settle(tester);
+      expect(find.text(GitHubProblem.missing.message), findsOneWidget);
+      await again();
+      expect(find.text('Second title'), findsNothing, reason: 'what can no longer be read is not drawn again');
+
+      // Read again after Retry, and forgotten with it: its next row starts in bones.
+      title = 'Third title';
+      github.forget(_link('/pull/12'));
+      await again();
+      expect(find.byType(Boned), findsOneWidget);
+      await settle(tester);
+      expect(find.text('Third title'), findsOneWidget);
+
+      // Another account's GitHub knows nothing of it.
+      expect(github.shown(_link('/pull/12'))?.title, 'Third title');
+      expect(api.client().shown(_link('/pull/12')), isNull);
     });
 
     testWidgets('a card that could not be read, tried again', (tester) async {

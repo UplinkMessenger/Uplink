@@ -1953,6 +1953,7 @@ Future<void> turnOffNetwork(BuildContext context, InboxNetwork n) async {
   await showChoices(context, title: 'Turn off ${n.name}?', choices: [
     Choice('Turn off and sign out', Lucide.logOut, () {
       ScrollMemory.forgetAll('inbox:${n.id}:');
+      ChatTextFile.forgetPreviews();
       PluginSync.instance.switched('net${n.id}', false);
       Inbox.instance.disable(n);
     }, danger: true, hint: 'You can switch it on and sign in again any time.'),
@@ -2023,6 +2024,7 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
               // Its chats' kept spots go with it: signed in again, perhaps as someone else, the same ids may name other chats.
               Choice('Sign out', Lucide.logOut, () {
                 ScrollMemory.forgetAll('inbox:${n.id}:');
+                ChatTextFile.forgetPreviews();
                 n.signOut();
               }, danger: true),
             ]),

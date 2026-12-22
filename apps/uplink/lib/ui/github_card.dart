@@ -33,10 +33,13 @@ class _GitHubCardState extends State<GitHubCard> {
       listenable: github,
       builder: (context, _) {
         if (!github.active) return const SizedBox.shrink();
+        final preview = github.preview(link);
         return FutureBuilder<GitHubPreview>(
           // Never retain a previous account's private snapshot while loading.
           key: ValueKey((github, github.version, link.path)),
-          future: github.preview(link),
+          // Seen before, it has its words in the first frame, so nothing in the chat moves as its row comes back.
+          initialData: github.shown(link),
+          future: preview,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               final error = snapshot.error;
