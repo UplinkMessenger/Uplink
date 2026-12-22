@@ -58,9 +58,10 @@ import 'assistant_tasks.dart';
 import 'local_picker.dart';
 import 'inbox_cards.dart';
 import '../plugins/plugin.dart' show MessageFacts;
+import '../presence.dart' show Presence;
 import 'chat_rail.dart';
 import 'chat_rows.dart';
-import 'watched.dart' show DrawnFor;
+import 'watched.dart' show DrawnFor, Told;
 import 'boned.dart';
 import 'chat_text_file.dart';
 import 'common.dart';
@@ -355,13 +356,13 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// [child], [m]'s line or bubble, with the bar a computer's mouse brings up at its top corner (GMFB-127;
   /// lib/ui/message_hover_bar.dart): three of the network's reactions, Reply, Reply in thread where the chat has
   /// threads, and … for the menu a right click opens.
-  Widget _hover(InboxMessage m, Widget child, {required List<String> quick}) {
+  Widget _hover(InboxMessage m, Widget child, {required List<String> Function() quick}) {
     final sent = inboxMessageSent(m);
     final writable = workspaceCanWrite(_n, widget.chatId);
     final threads = writable && _n.threadsIn(widget.chatId);
     return MessageHoverBar(
       onMore: () => _messageMenu(m),
-      quick: _n.canReact && sent ? quick : const [],
+      quickNow: _n.canReact && sent ? quick : null,
       onReact: _n.canReact && sent ? (emoji) => _react(m, emoji) : null,
       onMoreReactions: sent && _n.canReact && _n.anyReaction ? () => pickReaction(context, onPick: (emoji) => _react(m, emoji)) : null,
       onReply: writable && _n.canReply && sent && (!threads || !_n.replyIsThread) ? () => _startReply(m) : null,
@@ -552,7 +553,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         // A prepend shifts every visible index. Match by message ID so a
         // running animation, selection or image stays with its own row.
         late final places = {for (final (i, m) in list.indexed) m.rowId: i};
-        late final quick = _n.canReact ? ReactionUsage.quick(app, _n.reactionChoices, any: _n.anyReaction) : const <String>[];
+        List<String> quick() => ReactionUsage.quick(app, _n.reactionChoices, any: _n.anyReaction);
         // The thread open beside the chat, by the message it hangs from: in the shell's aside, or in the chat's own
         // panel where there is no shell.
         final inAside = AppShell.asideOf(this.context);
@@ -689,14 +690,16 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                 else
                   title,
                 // One to one: whether they are on now, or when they were, where the network says (Telegram does).
-                ListenableBuilder(
-                  listenable: _n.presenceChanges,
-                  builder: (context, _) {
+                Told(
+                  // A merged chat's people are on their own networks: it has no news of its own of who is on.
+                  listenable: merged ? Presence.changes : _n.presenceChanges,
+                  of: () {
                     final seen = chat?.group == true ? null : _n.presenceOf(widget.chatId)?.words();
                     // A merged chat says every place it is on.
                     final where = merged ? [for (final m in MergedChats.instance.membersOf(widget.chatId)) MergedChats.placeName(m.address).t].join(' · ') : _n.name;
-                    return Text(chat?.group == true ? '${_n.name} group' : (seen == null ? where : '$where · $seen'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')));
+                    return chat?.group == true ? '${_n.name} group' : (seen == null ? where : '$where · $seen');
                   },
+                  builder: (context, words) => Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                 ),
                 ]);
                 return menuTitle ? ChatTitleMenu(onOpen: openTitle, onMenu: chatMenu, child: label) : label;

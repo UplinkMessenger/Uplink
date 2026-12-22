@@ -393,13 +393,13 @@ class Circles extends ChangeNotifier {
       _gone.addAll((jsonDecode(app.choice('circles_gone', '[]')) as List).whereType<String>());
       // The totals this identity signed for posts in paid circles, so the next is higher (lib/circles/paid_circle.dart).
       PaidPosts.instance.load((jsonDecode(app.choice('circles_paid_spent', '{}')) as Map).map((k, v) => MapEntry('$k', '$v')));
-      PaidPosts.instance.onSpent = (spent) => app.set('circles_paid_spent', jsonEncode(spent));
+      PaidPosts.instance.onSpent = (spent) => app.keep('circles_paid_spent', jsonEncode(spent));
       // The newest receipt of each poster, for an owner to collect.
       PaidPosts.instance.loadReceipts((jsonDecode(app.choice('circles_paid_receipts', '{}')) as Map).cast<String, Object?>());
-      PaidPosts.instance.onReceipts = (r) => app.set('circles_paid_receipts', jsonEncode(r));
+      PaidPosts.instance.onReceipts = (r) => app.keep('circles_paid_receipts', jsonEncode(r));
       // Which payment paid for which post, so none pays for another after a restart.
       PaidPosts.instance.loadSeen((jsonDecode(app.choice('circles_paid_seen', '{}')) as Map).cast<String, Object?>());
-      PaidPosts.instance.onSeen = (s) => app.set('circles_paid_seen', jsonEncode(s));
+      PaidPosts.instance.onSeen = (s) => app.keep('circles_paid_seen', jsonEncode(s));
       final seen = jsonDecode(app.choice('circles_seen', '{}')) as Map;
       for (final e in seen.entries) {
         _seen['${e.key}'] = {for (final p in ((e.value as Map?) ?? const {}).entries) '${p.key}': '${p.value}'};

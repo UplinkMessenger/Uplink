@@ -74,8 +74,9 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   static void Function(AppState app)? choicesChanged;
 
   /// Something kept here that no screen draws from these choices: a store's own bookkeeping (when a space was last
-  /// seen, a space's messages), whose owner tells its own listeners. Kept as [set] keeps, and nothing is drawn again
-  /// for it: a write a second while the app is open must not rebuild the app.
+  /// seen, a space's messages), whose owner tells its own listeners, or what is read only as something opens (the
+  /// reactions and emoji used most). Kept as [set] keeps, and nothing is drawn again for it: a write a second while the
+  /// app is open must not rebuild the app.
   void keep(String key, String value) {
     if (_prefs[key] == value) return;
     _prefs[key] = value;
