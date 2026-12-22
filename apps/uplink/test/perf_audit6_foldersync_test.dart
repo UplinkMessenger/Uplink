@@ -44,6 +44,12 @@ base class _Disk extends IOOverrides {
 
   /// Nothing waits for the disk itself: for the many short runs that look at what is written and not at how surely.
   final bool quick;
+
+  /// Every write ends half way, with no room for the rest.
+  bool full = false;
+
+  /// Told before each change is made, and of a write once more with only the first part of it there.
+  void Function()? look;
   bool gone = false;
 
   /// Every change so far, in words. The state's own begin with "state".
@@ -72,8 +78,14 @@ base class _Disk extends IOOverrides {
     return super.statSync(path);
   }
 
-  T change<T>(String what, T Function() make, {void Function()? part}) {
+  T change<T>(String what, T Function() make, {void Function()? part, void Function()? undo}) {
     if (gone) throw _Gone();
+    look?.call();
+    if (look != null && part != null) {
+      part();
+      look!();
+      undo!();
+    }
     steps.add(what);
     if (steps.length == stopAt) {
       gone = true;
@@ -147,12 +159,14 @@ class _DiskFile implements File {
   void writeAsBytesSync(List<int> bytes, {FileMode mode = FileMode.write, bool flush = false}) => at.writeAsBytesSync(bytes, mode: mode, flush: flush);
   @override
   void writeAsStringSync(String contents, {FileMode mode = FileMode.write, Encoding encoding = utf8, bool flush = false}) {
+    final had = disk.look != null && at.existsSync() ? at.readAsBytesSync() : null;
     disk.change('$_what written', () {
       final bytes = encoding.encode(contents);
       path.endsWith('.tmp') ? disk.wholes++ : disk.lines++;
       disk.written += bytes.length;
-      at.writeAsBytesSync(bytes, mode: mode, flush: flush && !disk.quick);
-    }, part: () => at.writeAsStringSync(contents.substring(0, contents.length * 2 ~/ 3), mode: mode, encoding: encoding));
+      at.writeAsBytesSync(disk.full ? bytes.sublist(0, bytes.length ~/ 2) : bytes, mode: mode, flush: flush && !disk.quick);
+      if (disk.full) throw FileSystemException('No space left on device', path);
+    }, part: () => at.writeAsStringSync(contents.substring(0, contents.length * 2 ~/ 3), mode: mode, encoding: encoding), undo: () => had == null ? at.deleteSync() : at.writeAsBytesSync(had));
   }
 
   @override
@@ -319,6 +333,7 @@ void main() {
   group('foldersync1, foldersync2: what a pass asks of the disk on the thread that draws', () {
     test('a folder of 2,000 files with nothing changed', () async {
       inStep(2000);
+      final kept = record.readAsStringSync(), when = record.lastModifiedSync();
       final disk = _Disk();
       final r = await disk.run(() => engine().run());
       expect(r.line, 'In step.');
@@ -327,6 +342,8 @@ void main() {
       perf('foldersync2', 'bytes of state read and decoded on the drawing thread by a pass over 2,000 files with nothing changed', disk.loaded, 'bytes');
       perf('foldersync2', 'whole records written by a pass over 2,000 files with nothing changed', disk.wholes, 'writes');
       perf('foldersync2', 'bytes of state written by a pass over 2,000 files with nothing changed', disk.written, 'bytes');
+      expect((disk.written, disk.steps.length), (0, 0));
+      expect((record.readAsStringSync(), record.lastModifiedSync()), (kept, when));
       perf('foldersync2', 'longest such a pass held the drawing thread in one go (the least of 15 passes)', await _held(15, engine().run), 'ms');
     });
 
@@ -365,6 +382,9 @@ void main() {
       expect(r.line, 'In step.');
       perf('foldersync3', 'whole records written by a first sync of 500 files', disk.wholes, 'writes');
       perf('foldersync3', 'bytes of state written by a first sync of 500 files', disk.written, 'bytes');
+      // The first save, with no record yet for a journal to go on from, and the end; a line for each of the others.
+      expect((disk.wholes, disk.lines), (2, 499));
+      expect(disk.written, lessThan(500 * 600));
       expect((jsonDecode(record.readAsStringSync()) as Map)['files'], hasLength(500));
       expect((await engine().run()).moved, 0);
     });
@@ -378,6 +398,12 @@ void main() {
       expect(drive.deletes, 1, reason: 'the older one replaced');
       perf('foldersync3', 'whole records written for one file changed in a folder of 2,000', disk.wholes, 'writes');
       perf('foldersync3', 'bytes of state written for one file changed in a folder of 2,000', disk.written, 'bytes');
+      // Of a build before, as here, the record is written at the first save; of this one, at the end.
+      expect((disk.wholes, disk.lines), (1, 0));
+      write('Projects 8/a file of some length, number 401.txt', 'changed here, and longer');
+      final again = _Disk();
+      expect((await again.run(() => engine().run())).up, 1);
+      expect((again.wholes, again.lines), (1, 1));
     });
   });
 
@@ -466,13 +492,180 @@ void main() {
           expect(disk.steps, all.steps.take(at));
           await s.settle();
           _expectKept(s, 'stopped ${torn ? 'half way through' : 'before'} step $at, ${all.steps[at - 1]}');
+          expect(SyncState(s.record).journal.existsSync(), isFalse, reason: 'taken into the record by the pass after');
           dir.deleteSync(recursive: true);
           stops++;
         }
       }
       perf('stops', 'places a pass with every kind of change in it was stopped at, and gone on from', stops, 'stops');
     });
+
+    test('leaves the state, the folder and the drive only as it could when each save wrote the whole record', () async {
+      final stage = await _Stage.set(Directory('${tmp.path}/stage')..createSync());
+      // By how many changes of the folder and the drive a pass had made: all that could be found if it stopped there.
+      Future<Map<int, Set<String>>> left(SyncState Function(File) state) async {
+        final dir = Directory('${tmp.path}/looked at')..createSync();
+        final s = stage.copy(dir), disk = _Disk(quick: true), out = <int, Set<String>>{};
+        void look() => (out[disk.steps.where((step) => !step.startsWith('state')).length] ??= {}).add('${s.known}\n${s.here}\n${s.there}');
+        disk.look = look;
+        expect((await s.pass(disk, state)).stopped, isNull);
+        look();
+        dir.deleteSync(recursive: true);
+        return out;
+      }
+
+      final before = await left(_Whole.new);
+      expect(before.length, greaterThan(20));
+      expect(await left(SyncState.new), before);
+      // And from a record of a build before, which no journal can go on from.
+      final j = jsonDecode(stage.record.readAsStringSync()) as Map;
+      expect(j.remove('n'), isNotNull);
+      stage.record.writeAsStringSync(jsonEncode(j));
+      expect(await left(SyncState.new), before);
+      // And from a record with the journal of a pass that was stopped, the last of its lines cut short.
+      final files = j['files'] as Map, changed = {'both.txt': files['both.txt'], 'gone both.txt': files['gone both.txt'], 'never.txt': null};
+      stage.record.writeAsStringSync(jsonEncode({...j, 'n': 'mark', 'files': {...files, 'both.txt': files['same.txt'], 'never.txt': files['both.txt']}..remove('gone both.txt')}));
+      SyncState(stage.record).journal.writeAsStringSync('mark\n${jsonEncode(changed)}\n{"touched.txt":nu');
+      expect(await left(SyncState.new), before);
+    });
   });
+
+  group('the record, and the journal beside it', () {
+    late SyncState state;
+    late File journal;
+    SyncEntry entry(int n) => SyncEntry(size: n, modified: n * 1000, id: 'f$n', sha: 'sha of $n', at: n);
+    Map<String, Object?> of(Map<String, SyncEntry> entries) => {for (final e in entries.entries) e.key: e.value.toJson()};
+    // What a pass that begins now would go by.
+    Map<String, Object?> kept() => of(SyncState.read(record.path).entries);
+
+    /// Each kind of change a pass makes to the entries.
+    final changes = <String, void Function(Map<String, SyncEntry>)>{
+      'a new one, with every kind of letter in its name': (e) => e['Trip/\u00e9 \u5c71 "1"\n{}.txt'] = entry(7),
+      'another in its place': (e) => e['0.txt'] = entry(8),
+      'its time learned': (e) => e['1.txt'] = e['1.txt']!..at = 90,
+      'a second copy kept': (e) => e['1.txt'] = e['1.txt']!..kept = 'f9',
+      'one removed': (e) => e.remove('2.txt'),
+      'one removed and set again': (e) => e['3.txt'] = e.remove('3.txt')!..size = 5,
+      'several forgotten at once': (e) => e.removeWhere((p, _) => p.startsWith('0') || p.startsWith('3')),
+      'every one': (e) => e.clear(),
+      'one after that': (e) => e['4.txt'] = entry(4),
+    };
+
+    setUp(() {
+      state = SyncState(record)..load();
+      journal = state.journal;
+      state.entries.addAll({for (var i = 0; i < 4; i++) '$i.txt': entry(i)});
+      state.end(root);
+      expect((record.existsSync(), journal.existsSync()), (true, false));
+      expect(kept().keys, ['0.txt', '1.txt', '2.txt', '3.txt']);
+    });
+
+    test('each change is on the disk once saved, as a line of the journal, and at the end in the record alone', () {
+      final before = record.readAsStringSync();
+      var lines = 1;
+      changes.forEach((what, change) {
+        change(state.entries);
+        state.save(root);
+        expect(kept(), of(state.entries), reason: what);
+        expect(journal.readAsLinesSync(), hasLength(++lines), reason: what);
+        // Nothing changed since: nothing written.
+        state.save(root);
+        expect(journal.readAsLinesSync(), hasLength(lines), reason: what);
+      });
+      expect(record.readAsStringSync(), before);
+      state.end(root);
+      expect(journal.existsSync(), isFalse);
+      expect(kept(), of(state.entries));
+      expect(kept().keys, ['4.txt']);
+    });
+
+    test('cut short at any byte, the journal says what its last whole line left', () {
+      final after = [kept()];
+      for (final change in changes.values) {
+        change(state.entries);
+        state.save(root);
+        after.add(of(state.entries));
+      }
+      final bytes = journal.readAsBytesSync();
+      for (var n = 0; n <= bytes.length; n++) {
+        journal.writeAsBytesSync(bytes.sublist(0, n));
+        // The first line is the record's mark.
+        final lines = bytes.take(n).where((b) => b == 10).length;
+        expect(kept(), after[math.max(0, lines - 1)], reason: '$n of ${bytes.length} bytes');
+      }
+      // A power cut can leave the end of the last line without the rest of it.
+      journal.writeAsBytesSync([...bytes, 0, 0, 0, 10]);
+      expect(kept(), after.last);
+      // A bad one before the last is nothing a stop leaves: as of a record that can't be read, nothing is gone by.
+      journal.writeAsBytesSync([...bytes, 0, 0, 0, 10, ...utf8.encode('{"0.txt":null}\n')]);
+      expect(kept(), isEmpty);
+    });
+
+    test('beside a record it doesn\'t go on from, the journal says nothing, and the next pass takes it away', () {
+      state
+        ..entries.remove('0.txt')
+        ..save(root);
+      final left = journal.readAsBytesSync();
+      state
+        ..entries['0.txt'] = entry(5)
+        ..end(root);
+      final now = of(state.entries);
+      expect(now, contains('0.txt'));
+      // The record written after it, where it couldn't be deleted.
+      journal.writeAsBytesSync(left);
+      expect(kept(), now);
+      // Written since by an older build, which knows of no journal and no mark.
+      final j = jsonDecode(record.readAsStringSync()) as Map;
+      record.writeAsStringSync(jsonEncode(j..remove('n')));
+      expect(kept(), now);
+      // Even where that pass has nothing to do.
+      SyncState(record)
+        ..load()
+        ..end(root);
+      expect(journal.existsSync(), isFalse);
+      expect(kept(), now);
+    });
+
+    test('where there can be no journal, or half a line of it, each save writes the record', () {
+      Directory(journal.path).createSync();
+      changes.forEach((what, change) {
+        change(state.entries);
+        state.save(root);
+        expect(kept(), of(state.entries), reason: what);
+      });
+      Directory(journal.path).deleteSync();
+      state
+        ..entries['5.txt'] = entry(5)
+        ..save(root);
+      expect(journal.existsSync(), isTrue);
+      final before = kept();
+      // The disk full half way through a line, and then for the record too: the save fails, as it always did, with what
+      // was saved before it still there.
+      final disk = _Disk()..full = true;
+      state.entries['6.txt'] = entry(6);
+      IOOverrides.runWithIOOverrides(() => expect(() => state.save(root), throwsA(isA<FileSystemException>())), disk);
+      expect(disk.steps, ['state .log written', 'state .tmp written']);
+      expect(kept(), before);
+      // Room again.
+      state.save(root);
+      expect(kept(), of(state.entries));
+      expect(kept(), contains('6.txt'));
+    });
+  });
+}
+
+/// The state as it was kept until this audit: the whole record at every save, and once more at the end of every pass.
+class _Whole extends SyncState {
+  _Whole(super.file);
+  @override
+  void save(String root) {
+    file.parent.createSync(recursive: true);
+    final tmp = File('${file.path}.tmp')..writeAsStringSync(jsonEncode({'v': 1, 'root': root, 'files': {for (final e in entries.entries) e.key: e.value.toJson()}}), flush: true);
+    tmp.renameSync(file.path);
+  }
+
+  @override
+  void end(String root) => save(root);
 }
 
 /// A line to the relay on which each request takes [late] more.
@@ -517,9 +710,9 @@ class _Stage {
     ..writeAsStringSync(words)
     ..setLastModifiedSync(_when.add(Duration(seconds: ++_at)));
 
-  Future<SyncReport> pass([_Disk? disk]) {
+  Future<SyncReport> pass([_Disk? disk, SyncState Function(File) state = SyncState.new]) {
     drive.disk = disk;
-    final engine = FolderSyncEngine(root: root, drive: drive, state: SyncState(record), now: _soon, forget: disk == null ? const {} : const {keep});
+    final engine = FolderSyncEngine(root: root, drive: drive, state: state(record), now: _soon, forget: disk == null ? const {} : const {keep});
     return disk == null ? engine.run() : disk.run(engine.run);
   }
 
@@ -599,6 +792,16 @@ class _Stage {
       ..addAll(drive.files);
     s.drive.refuse.addAll(drive.refuse);
     return s;
+  }
+
+  /// What the state on the disk says of each path, the time of a file as it is here (another in each run, where it came
+  /// down) said so.
+  Map<String, Object?> get known {
+    final kept = SyncState.read(record.path).entries;
+    return {
+      for (final p in kept.keys.toList()..sort())
+        p: {...kept[p]!.toJson(), if (_file(p).statSync().modified.millisecondsSinceEpoch == kept[p]!.modified) 'm': 'as here'},
+    };
   }
 
   /// The words of every file in the folder, by path; those of a pass's own temporary files are nobody's.
