@@ -350,11 +350,14 @@ void main() {
       expect((answer as Map)['messages'], hasLength(180));
       perf('cards1', 'walks over all circles and what the member may do there, one poll of 60 spaces', walks, 'walks');
       perf('cards1', 'space and circle handles hashed, first poll of 60 spaces', first, 'handles');
+      expect(walks, 1);
+      expect(first, 70, reason: 'one for each space and circle');
 
       final cursor = {'after': (answer as Map)['cursor'], 'afterId': (answer as Map)['cursorId']};
       final (_, later) = await _cost(() async => answer = await m.ask('agent.spaces.poll', cursor));
       expect(jsonEncode(answer), jsonEncode(m.polled(open, after: cursor['after'] as int, afterId: cursor['afterId'] as String)));
       perf('cards1', 'space and circle handles hashed, each later poll of 60 spaces', later, 'handles');
+      expect(later, 0);
 
       // In pages, as a waiting agent reads a burst: each page is what is owed, and together they are everything once.
       final read = <Object?>[];
@@ -378,6 +381,14 @@ void main() {
       perf('cards1', 'one later poll of 60 spaces, in one unbroken run (noisy timing, median of 9)', (took..sort())[4] / 1000, 'ms');
     });
 
+    test('by handles that are what they always were', () {
+      final seed = NetCrypto.hex(NetCrypto.randomBytes(32));
+      for (var i = 0; i < 2; i++) {
+        expect(AgentDelegation.circleHandle(seed), _handle('circle', seed));
+        expect(AgentDelegation.spaceHandle(seed), _handle('space', seed), reason: 'a space is never taken for a circle of its seed');
+      }
+    });
+
     test('one space, or reads its messages', () async {
       final (m, open) = await _member();
       final (circle, space) = open[29];
@@ -386,9 +397,11 @@ void main() {
       final (polls, _) = await _cost(() async => answer = await m.ask('agent.spaces.poll', {'spaceId': id}));
       expect(jsonEncode(answer), jsonEncode(m.polled([(circle, space)])));
       perf('cards1', 'walks over all circles, a poll of one space', polls, 'walks');
+      expect(polls, 1);
       final (reads, _) = await _cost(() async => answer = await m.ask('agent.spaces.messages', {'spaceId': id, 'circleId': _handle('circle', circle.seed), 'limit': 2}));
       expect((answer as List).map((x) => (x as Map)['id']), [for (final x in m.rooms[space.seed]!.messages.skip(1)) x.id]);
       perf('cards1', "walks over all circles, reading one space's messages", reads, 'walks');
+      expect(reads, 1);
       await expectLater(m.ask('agent.spaces.messages', {'spaceId': 'f' * 32}), throwsA(isA<ApiError>()));
       await expectLater(m.ask('agent.spaces.poll', {'spaceId': 'f' * 32}), throwsA(isA<ApiError>()));
     });
@@ -456,6 +469,7 @@ void main() {
       expect(sent['text'], 'Done.');
       expect((sent['agent'] as Map)['verified'], isTrue);
       perf('cards1', "times the whole app is told to draw again for one message an agent posts", app, 'times');
+      expect(app, 0);
       expect(agents, 1, reason: 'the Agents page listens to the manager itself');
       final kept = (jsonDecode(m.app.choice('agents_records_v2', '')) as List).single as Map;
       expect(kept['lu'], m.now.millisecondsSinceEpoch);

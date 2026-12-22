@@ -204,9 +204,11 @@ class AgentsManager extends ChangeNotifier {
   void _save() {
     final app = _app;
     if (app == null) return;
-    app.set(_recordsPref, jsonEncode([for (final r in _records) r.toMetadataJson()]));
+    app.set(_recordsPref, _recordsJson);
     app.set(_revokedPref, jsonEncode([for (final rev in _revocations.values) rev.toJson()]));
   }
+
+  String get _recordsJson => jsonEncode([for (final r in _records) r.toMetadataJson()]);
 
   String _keyName(String agentId) => 'agent_key_$agentId';
   String _tokenName(String agentId) => 'agent_tok_$agentId';
@@ -434,17 +436,20 @@ class AgentsManager extends ChangeNotifier {
     return null;
   }
 
-  /// Reads messages from an authorized space (never human-only spaces).
+  /// Reads messages from an authorized space (never human-only spaces):
+  /// [target], as [accessibleSpaces] or [resolveSpace] just gave it for
+  /// [agent]. Whether the agent may read it was settled there and isn't looked
+  /// at again here, so nothing may be awaited in between: after an await, ask
+  /// again.
   ///
   /// When [after] is provided, returns the **oldest** up to [limit] messages
   /// strictly after `(after, afterId)` so cursor-based polling never skips
   /// intermediate messages during bursts. When [after] is null, returns the
   /// most recent [limit] messages. Polling can request one extra matching
   /// message to determine whether another page exists.
-  List<HangoutMessage>? readMessages(
-    LocalAgentRecord agent, {
-    required String spaceId,
-    String? circleId,
+  List<HangoutMessage> readMessages(
+    LocalAgentRecord agent,
+    ({Circle circle, CircleSpace space}) target, {
     int limit = 50,
     int? after,
     String? afterId,
@@ -452,8 +457,6 @@ class AgentsManager extends ChangeNotifier {
     bool excludeSelf = false,
     bool lookAhead = false,
   }) {
-    final target = resolveSpace(agent, spaceId: spaceId, circleId: circleId);
-    if (target == null) return null;
     final room = _roomFor(target.circle.channelOf(target.space));
     if (room == null) return const [];
     bool passesCursor(HangoutMessage m) {
@@ -577,7 +580,8 @@ class AgentsManager extends ChangeNotifier {
     final idx = _records.indexWhere((r) => r.id == agent.id);
     if (idx >= 0) {
       _records[idx] = _records[idx].copyWith(lastUsedAt: now().millisecondsSinceEpoch);
-      _save();
+      // Kept, not set: no screen draws it from the app's choices, and setting it drew the whole app again for each message.
+      _app?.keep(_recordsPref, _recordsJson);
       notifyListeners();
     }
     return (message: sent, error: null);

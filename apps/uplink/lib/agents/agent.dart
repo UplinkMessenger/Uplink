@@ -148,12 +148,18 @@ class AgentDelegation {
   /// Safe to expose to delegated agents and embed in signed delegations.
   static String spaceHandle(String spaceSeed) => _handle('uplink-agent-space-id v1|$spaceSeed');
 
+  /// The handles worked out so far, by what each is made from: a seed's never changes, and an agent's poll asks for
+  /// every space's (as VoiceChannel keeps its rooms, lib/voice/voice.dart).
+  static final _handles = <String, String>{};
+
   static String _handle(String of) {
+    final kept = _handles[of];
+    if (kept != null) return kept;
     assert(() {
       debugHandles++;
       return true;
     }());
-    return NetCrypto.hex(NetCrypto.sha256(utf8.encode(of))).substring(0, 32);
+    return _handles[of] = NetCrypto.hex(NetCrypto.sha256(utf8.encode(of))).substring(0, 32);
   }
 
   /// Whether [v] is a valid 32-hex opaque handle.
