@@ -330,7 +330,10 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
     // In this space's call the page is the call's: nothing floats over it while it is on the screen (GMFB-64).
     return WindowTitle(name: widget.channel.name, child: ListenableBuilder(
       listenable: v.shape,
-      builder: (context, page) => CallPageMark(on: v.session?.channel.room == widget.channel.room && !widget.inSidebar, child: page!),
+      builder: (context, page) {
+        final on = v.session?.channel.room == widget.channel.room && !widget.inSidebar;
+        return CallPageMark(on: on, child: Door(open: on, from: Places.join, into: Places.leave, child: page!));
+      },
       child: ListenableBuilder(
       // The recorder too: Record call's icon in the header goes to Stop as it starts.
       // Nothing of the messages, which the chat in it draws by itself: the room's shape, not the room.
@@ -437,7 +440,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
                 ),
               ),
               SizedBox(width: t.space(2)),
-              _JoinButton(onPressed: () => _join(), busy: v.joining?.room == widget.channel.room),
+              Leaving(id: Places.join, child: _JoinButton(onPressed: () => _join(), busy: v.joining?.room == widget.channel.room)),
             ]),
           );
           // On a phone, with people talking in it: the call first, who is in it and Join, and the chat a tap away

@@ -34,6 +34,9 @@ abstract final class Places {
   static Object invite(String seed) => (invite: seed);
   static Object circle(String seed) => (circle: seed);
 
+  /// What a call is come into with, on the page of who is in it; what it is left with; and what brings its picture back.
+  static const join = 'join', leave = 'leave', popOut = 'popOut';
+
   /// What is on its way to a place ([sendOver]), and when each last set out for one: the frame's own time.
   static final coming = ValueNotifier<Set<Object>>(const {});
   static final _setOut = <Object, Duration>{};

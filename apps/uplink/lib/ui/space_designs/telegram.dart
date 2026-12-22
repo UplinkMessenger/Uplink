@@ -926,7 +926,7 @@ class _Controls extends StatelessWidget {
   Widget build(BuildContext context) {
     final call = spaceCall;
     Widget side(Widget child) => Expanded(child: Center(child: child));
-    final leave = _RoundButton(icon: Lucide.x, label: SpaceWords.leave, danger: true, onPressed: call.onLeave);
+    final leave = Leaving(id: Places.leave, child: _RoundButton(icon: Lucide.x, label: SpaceWords.leave, danger: true, place: Places.leave, onPressed: call.onLeave));
     // Under the call with the chat below it (SpaceSplit) the buttons are a group in the middle, each in a slot of the
     // same width, so the gaps between them are even.
     if (call.chatBelow) {
@@ -971,8 +971,11 @@ const double _slot = 112;
 /// One of the four round buttons round the microphone: a flat circle, its words under it. On, it is filled with the
 /// ink; Leave is the app's red.
 class _RoundButton extends StatelessWidget {
-  const _RoundButton({required this.icon, required this.label, required this.onPressed, this.on = false, this.danger = false, this.device});
+  const _RoundButton({required this.icon, required this.label, required this.onPressed, this.on = false, this.danger = false, this.device, this.place});
   final String? device;
+
+  /// What its circle is known by ([Places]), where the call closes into it.
+  final Object? place;
   final LucideIcon icon;
   final String label;
   final VoidCallback? onPressed;
@@ -990,6 +993,13 @@ class _RoundButton extends StatelessWidget {
         builder: (context, state) {
           final ground = danger ? _red(t) : (on ? t.color('app-accent') : t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'));
           final mark = danger ? const Color(0xFFFFFFFF) : (on ? t.color('app-paper') : t.color('app-ink'));
+          final face = Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: ground, border: on || danger ? null : Border.all(color: t.color('app-rule'))),
+            alignment: Alignment.center,
+            child: IconChange(icon, size: 22, wash: false, color: mark),
+          );
           return Padding(
             // Level with the middle of the microphone button.
             padding: const EdgeInsets.only(top: (_MicButton.box - 50) / 2),
@@ -997,13 +1007,7 @@ class _RoundButton extends StatelessWidget {
               AnimatedScale(
                 scale: state.pressed ? 0.94 : 1,
                 duration: const Duration(milliseconds: 100),
-                child: Container(
-                  width: 50,
-                  height: 50,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: ground, border: on || danger ? null : Border.all(color: t.color('app-rule'))),
-                  alignment: Alignment.center,
-                  child: IconChange(icon, size: 22, wash: false, color: mark),
-                ),
+                child: place == null ? face : Leaving(id: place!, child: face),
               ),
               const SizedBox(height: 6),
               ExcludeSemantics(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-2')))),

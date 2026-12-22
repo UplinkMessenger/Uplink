@@ -15,6 +15,7 @@ import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/ui/common.dart' show push;
 import 'package:ghost_messaging/ui/motion/motion.dart';
+import 'package:ghost_messaging/ui/call_float.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/shop/shop_page.dart';
 import 'package:ghost_messaging/ui/souls_send.dart';
@@ -123,6 +124,86 @@ void main() {
     });
     v.session = null;
     v.media = null;
+  }, () => data);
+
+  film('float-closed', 'The small picture closed: it goes into the button that brings it back, and comes back', (f) async {
+    final maya = Buddy(username: 'mayachen', id: 'maya', key: '', name: names[0], picture: base64Encode(studioFace(0)!));
+    Buddies.instance.all = [maya];
+    final v = Voice.instance;
+    final s = VoiceSession(channel: FriendCalls.channelWith('me-id', maya.id, maya.shown), route: spotify.FakeRoute(spotify.FakeHub(), 'me-id'), media: spotify.FakeMedia(), name: 'Jordan Lee');
+    s.members[maya.id] = VoiceMember(maya.id, name: maya.shown, username: maya.username, video: true);
+    final face = MemoryImage(studioFace(0)!);
+    // What her camera would show: the light of a room, and her in it.
+    StreamView.debugPicture = (_) => DecoratedBox(decoration: BoxDecoration(image: DecorationImage(image: face, fit: BoxFit.cover)), child: const SizedBox.expand());
+    v.media = RtcMedia()..remote.value = {maya.id: _Stream('maya-camera')};
+    v.session = s;
+    addTearDown(() {
+      StreamView.debugPicture = null;
+      Buddies.instance.all = [];
+    });
+    await f.open();
+    await f.tester.runAsync(() => precacheImage(face, f.tester.element(find.byType(AppShell))));
+    final shell = f.tester.state<AppShellState>(find.byType(AppShell));
+    await f.tester.tap(find.text(names[1]).first);
+    await f.rest();
+    shell.go('voice');
+    await f.rest();
+    shell.close();
+    await f.rest();
+    f.place(const Offset(700, 420));
+    await f.shoot('float-closed', const Rect.fromLTWH(0, 0, 1180, 760), () async {
+      await f.roll(200);
+      await f.moveTo(f.tester.getCenter(find.byKey(const ValueKey('call-float-tile'))), ms: 380);
+      await f.roll(260);
+      await f.click(find.bySemanticsLabel(FloatWords.close).last, ms: 260);
+      await f.roll(1300);
+      await f.click(find.byKey(const ValueKey('call-banner-pop-out')), ms: 480);
+      await f.roll(1200);
+    });
+    v.session = null;
+    v.media = null;
+  }, () => data);
+
+  film('call-door', 'A call opening out of the button that joins it, and closing into the one that ends it', (f) async {
+    final v = Voice.instance, c = data.circle.channels.firstWhere((c) => c.hasVoice);
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    void said() => v.notifyListeners();
+    final s = VoiceSession(channel: c, route: spotify.FakeRoute(spotify.FakeHub(), 'me-id'), media: spotify.FakeMedia(), name: 'Jordan Lee');
+    for (final i in [0, 1]) {
+      s.members['p$i'] = VoiceMember('p$i', name: names[i]);
+    }
+    Buddies.instance.all = [for (final i in [0, 1]) Buddy(username: 'friend$i', id: 'p$i', key: '', name: names[i], picture: base64Encode(studioFace(i)!))];
+    addTearDown(() {
+      v.session = null;
+      v.joining = null;
+      Buddies.instance.all = [];
+    });
+    await f.open();
+    final shell = f.tester.state<AppShellState>(find.byType(AppShell));
+    shell.openSpace(c);
+    await f.rest();
+    await f.tester.runAsync(s.join);
+    await f.rest();
+    f.place(const Offset(760, 420));
+    await f.shoot('call-door', const Rect.fromLTWH(0, 0, 1180, 760), () async {
+      await f.roll(240);
+      await f.moveTo(f.tester.getCenter(find.text('Join voice').first), ms: 400);
+      v.joining = c;
+      await f.press();
+      said();
+      await f.roll(420);
+      v.joining = null;
+      v.session = s;
+      said();
+      await f.roll(1700);
+      await f.moveTo(f.tester.getCenter(find.bySemanticsLabel('Leave').last), ms: 460);
+      await f.press();
+      v.session = null;
+      said();
+      await f.roll(1500);
+    });
+    // Not waited for: the test's clock stands still, and what it waits for never comes.
+    unawaited(s.leave());
   }, () => data);
 
   film('through', 'Out of the world the account is made in, into the app', (f) async {

@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'motion.dart';
@@ -17,8 +16,8 @@ class Through extends StatefulWidget {
   final bool outside;
   final Widget child;
 
-  /// Milliseconds; and the most it goes on in one frame.
-  static const ms = 1000, step = 34;
+  /// Milliseconds.
+  static const ms = 1000;
 
   @override
   State<Through> createState() => _ThroughState();
@@ -26,10 +25,8 @@ class Through extends StatefulWidget {
 
 class _ThroughState extends State<Through> with TickerProviderStateMixin {
   final _page = GlobalKey();
-  AnimationController? _way;
-  Ticker? _ticker;
+  SteadyClock? _clock;
   ui.Image? _world;
-  Duration _last = Duration.zero;
 
   @override
   void didUpdateWidget(Through old) {
@@ -38,29 +35,14 @@ class _ThroughState extends State<Through> with TickerProviderStateMixin {
     _over();
     _world = lastSeen(_page, MediaQuery.devicePixelRatioOf(context));
     if (_world == null) return;
-    _way = AnimationController(vsync: this);
-    _ticker = createTicker(_on);
-    final ticker = _ticker;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && identical(ticker, _ticker)) ticker!.start();
-    });
-  }
-
-  void _on(Duration now) {
-    final by = math.min((now - _last).inMicroseconds, Through.step * 1000);
-    _last = now;
-    _way!.value += by / (Through.ms * 1000);
-    if (_way!.value >= 1) setState(_over);
+    _clock = SteadyClock(this, Through.ms, () => setState(_over));
   }
 
   void _over() {
-    _ticker?.dispose();
-    _way?.dispose();
+    _clock?.dispose();
     _world?.dispose();
-    _ticker = null;
-    _way = null;
+    _clock = null;
     _world = null;
-    _last = Duration.zero;
   }
 
   @override
@@ -78,8 +60,8 @@ class _ThroughState extends State<Through> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => ApartPaint(
     on: _world != null,
-    foregroundPainter: _world == null ? null : _Ring(_way!, _world!),
-    child: RepaintBoundary(key: _page, child: Posed(clock: _way, way: _nearer, child: widget.child)),
+    foregroundPainter: _world == null ? null : _Ring(_clock!.way, _world!),
+    child: RepaintBoundary(key: _page, child: Posed(clock: _clock?.way, way: _nearer, child: widget.child)),
   );
 }
 

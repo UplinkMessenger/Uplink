@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui show Image;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -267,6 +268,10 @@ class CallFloat extends ChangeNotifier {
   bool get shown => _shown;
   CallPicture? get picture => _shown ? _picture : null;
 
+  /// Gone from the app's own screen with nothing in its place there: closed, or its call left. Not back onto the call's
+  /// page, which it goes to itself, nor with the app.
+  bool get putAway => !_shown && _pages.isEmpty && AppSeen.now.value && !CallPip.instance.inPip.value;
+
   /// A call's page is on the screen, so nothing floats.
   bool get onCallPage => _pages.isNotEmpty;
 
@@ -416,7 +421,7 @@ abstract final class FloatWords {
 
 /// The floating picture over the app, where [CallFloat] has it up; nothing otherwise, and nothing to press but the
 /// picture itself. [onOpen]: what Back to the call does (as the call's bar does, AppShell).
-class CallFloatLayer extends StatelessWidget {
+class CallFloatLayer extends StatefulWidget {
   const CallFloatLayer({super.key, required this.onOpen});
   final VoidCallback onOpen;
 
@@ -459,22 +464,68 @@ class CallFloatLayer extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: CallFloat.instance,
-        builder: (context, _) {
-          final p = CallFloat.instance.picture;
-          final s = Voice.instance.session;
-          if (p == null || s == null) return const SizedBox.shrink();
-          return _Float(key: const ValueKey('call-float'), session: s, picture: p, onOpen: onOpen);
-        },
-      );
+  State<CallFloatLayer> createState() => _CallFloatLayerState();
+}
+
+class _CallFloatLayerState extends State<CallFloatLayer> {
+  final _tile = GlobalKey();
+
+  /// The picture that was closed, or whose call was left, on its way out ([Parting]).
+  ui.Image? _going;
+  Rect _from = Rect.zero;
+  bool _up = false;
+
+  @override
+  void initState() {
+    super.initState();
+    CallFloat.instance.addListener(_changed);
+    _up = CallFloat.instance.shown;
+  }
+
+  @override
+  void dispose() {
+    CallFloat.instance.removeListener(_changed);
+    _going?.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    final was = _up, f = CallFloat.instance;
+    _up = f.shown;
+    setState(() {
+      if (_up) return _gone();
+      if (!was || !f.putAway || Pace.still(context)) return;
+      final box = _tile.currentContext?.findRenderObject();
+      _gone();
+      _going = lastSeen(_tile, MediaQuery.devicePixelRatioOf(context));
+      if (box is RenderBox && box.hasSize) _from = box.localToGlobal(Offset.zero) & box.size;
+    });
+  }
+
+  void _gone() {
+    _going?.dispose();
+    _going = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = CallFloat.instance.picture;
+    final s = Voice.instance.session;
+    if (p != null && s != null) return _Float(key: const ValueKey('call-float'), session: s, picture: p, onOpen: widget.onOpen, tile: _tile);
+    final going = _going;
+    if (going == null) return const SizedBox.shrink();
+    return Parting(key: ObjectKey(going), picture: going, from: _from, into: Places.popOut, radius: context.tokens.radius('lg'), gone: () => setState(_gone));
+  }
 }
 
 class _Float extends StatefulWidget {
-  const _Float({super.key, required this.session, required this.picture, required this.onOpen});
+  const _Float({super.key, required this.session, required this.picture, required this.onOpen, required this.tile});
   final VoiceSession session;
   final CallPicture picture;
   final VoidCallback onOpen;
+
+  /// What it is drawn in, for a picture of it as it goes.
+  final GlobalKey tile;
 
   @override
   State<_Float> createState() => _FloatState();
@@ -549,8 +600,9 @@ class _FloatState extends State<_Float> {
               top: at.dy,
               width: size.width,
               height: size.height,
-              // Out of its place on the call's page as that is left; from nowhere, where the picture is what came.
-              child: CarriedIn(id: Places.shown(p.key), arrives: true, child: Leaving(id: Places.floating(p.key), child: Semantics(
+              // Out of its place on the call's page as that is left, or out of the button that brings it back; from
+              // nowhere, where the picture is what came.
+              child: CarriedIn(id: Places.shown(p.key), orElse: () => Places.take(Places.popOut), arrives: true, child: Leaving(id: Places.floating(p.key), child: Semantics(
                 container: true,
                 label: '${p.label}, from ${s.channel.name.isEmpty ? 'the call' : s.channel.name}${p.muted ? ', muted' : ''}. Drag to move it.',
                 child: Focus(
@@ -575,7 +627,7 @@ class _FloatState extends State<_Float> {
                         setState(() => _drag = null);
                       },
                       onPanCancel: () => setState(() => _drag = null),
-                      child: tile,
+                      child: RepaintBoundary(key: widget.tile, child: tile),
                     ),
                   ),
                 ),

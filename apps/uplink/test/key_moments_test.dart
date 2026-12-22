@@ -278,6 +278,97 @@ void main() {
     });
   });
 
+  group('into a call and out of it', () {
+    const before = Color(0xFF102040), call = Color(0xFF000001);
+    const join = Rect.fromLTWH(680, 20, 100, 40), leave = Rect.fromLTWH(300, 500, 50, 50);
+    Widget page(bool open, {bool still = false, bool marks = true, bool within = false}) {
+      final inner = Stack(children: [
+        Positioned.fill(child: ColoredBox(color: open ? call : before)),
+        if (marks) Positioned.fromRect(rect: open ? leave : join, child: Leaving(id: open ? Places.leave : Places.join, child: const SizedBox.expand())),
+      ]);
+      Widget door(Widget child) => Door(open: open, from: Places.join, into: Places.leave, child: child);
+      return _page(door(within ? door(inner) : inner), still: still);
+    }
+
+    /// The ring, in the two halves of [Door]: where it is and how far open.
+    (Offset, double)? ring(WidgetTester tester) {
+      (Offset, double)? found;
+      final paint = find.descendant(of: find.byType(Door), matching: find.byWidgetPredicate((w) => w is CustomPaint && w.foregroundPainter != null));
+      if (paint.evaluate().isEmpty) return null;
+      expect(paint, paints..something((method, args) {
+        if (method != #drawCircle) return false;
+        found = (args[0] as Offset, args[1] as double);
+        return true;
+      }));
+      return found;
+    }
+
+    Future<void> on(WidgetTester tester, int ms) async {
+      for (var i = 0; i < ms ~/ 16; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    testWidgets('it opens in a ring out of what was pressed, and closes into what ended it', (tester) async {
+      await tester.pumpWidget(page(false));
+      expect(ring(tester), isNull);
+      expect(tester.hasRunningAnimations, isFalse);
+      await tester.pumpWidget(page(true));
+      await tester.pump();
+      // The first frame of the call took a second: none of the way is missed.
+      await tester.pump(const Duration(seconds: 1));
+      await on(tester, 100);
+      final early = ring(tester)!;
+      expect(early.$1, join.center);
+      await on(tester, 120);
+      expect(ring(tester)!.$2, greaterThan(early.$2));
+      await on(tester, 700);
+      expect(ring(tester), isNull);
+      expect(tester.hasRunningAnimations, isFalse);
+
+      await tester.pumpWidget(page(false));
+      await tester.pump();
+      await on(tester, 150);
+      final late = ring(tester)!;
+      expect(late.$1, leave.center);
+      await on(tester, 100);
+      expect(ring(tester)!.$2, lessThan(late.$2));
+      await on(tester, 700);
+      expect(ring(tester), isNull);
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('turned round on its way, it goes back from where it had got to', (tester) async {
+      await tester.pumpWidget(page(false, marks: false));
+      await tester.pumpWidget(page(true, marks: false));
+      await tester.pump();
+      await on(tester, 200);
+      final open = ring(tester)!;
+      expect(open.$1, const Offset(400, 300), reason: 'with nothing pressed on the page, out of its middle');
+      expect(open.$2, lessThan(480));
+      await tester.pumpWidget(page(false, marks: false));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(ring(tester)!.$2, closeTo(open.$2, 40));
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('one in another leaves it to the outer, and where nothing may move it is simply so', (tester) async {
+      await tester.pumpWidget(page(false, within: true));
+      await tester.pumpWidget(page(true, within: true));
+      await tester.pump();
+      await on(tester, 200);
+      expect(find.descendant(of: find.byType(Door), matching: find.byType(ApartPaint)), findsOneWidget);
+      expect(ring(tester), isNotNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(page(false, still: true));
+      await tester.pumpWidget(page(true, still: true));
+      expect(ring(tester), isNull);
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+  });
+
   group('what is sent is seen to arrive', () {
     const button = Rect.fromLTWH(60, 80, 20, 20), icon = Rect.fromLTWH(300, 500, 18, 18), gold = Color(0xFFFFBD65);
     const jewel = ValueKey('jewel');
