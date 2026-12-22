@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/desk_stamp.dart';
-import 'package:ghost_messaging/desktop/link/link.dart';
+import 'package:ghost_messaging/desktop/link/link.dart' show PhoneLink;
 import 'package:ghost_messaging/desktop/main.dart' show watchDeskHandover;
 import 'package:ghost_messaging/desktop/own_calls.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
@@ -36,6 +36,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'support/hub_pair.dart';
 import 'support/list_harness.dart';
 import 'support/relay_actions.dart';
+import 'support/relay_app.dart';
+import 'support/relay_net.dart';
 
 /// The sixth performance audit's "background" batch: what is asked and told in the background, counted.
 ///
@@ -69,7 +71,7 @@ class _Relays extends OfficialRelays {
 }
 
 /// Friends by username kept in memory: each save counted, and what is sent answered as the relay would answer it.
-class _Port implements BuddiesPort {
+class _Port implements BuddiesPort, BuddiesHeld {
   _Port(this.name) : keys = NetKeys.generate();
   final String name;
   final NetKeys keys;
@@ -87,6 +89,13 @@ class _Port implements BuddiesPort {
   final sent = <({String to, Envelope envelope})>[];
   bool takes = true;
 
+  /// Whether the relay says it keeps what it is given for someone who isn't there; which relay it is, started when.
+  bool holds = false;
+  @override
+  ({String relay, int since}) holder = (relay: 'wss://relay.test/hub', since: 1000000);
+  @override
+  bool heldFor(String id) => takes && holds;
+
   @override
   Future<({String id, String key})> me() async => (id: keys.id, key: base64Encode(keys.public));
   @override
@@ -94,7 +103,7 @@ class _Port implements BuddiesPort {
   @override
   String get displayName => name;
   @override
-  String get bio => '';
+  String bio = '';
   @override
   Future<({String id, String key})?> whois(String username) async {
     lookups++;
@@ -119,6 +128,25 @@ class _Port implements BuddiesPort {
   Stream<({String from, Envelope envelope})> get received => sealed.stream;
   @override
   Stream<({String from, Envelope envelope})> get greetings => hellos.stream;
+}
+
+/// An install over real relays in memory (test/support/relay_app.dart) that says what the relay did with what it was
+/// given, as the app's own port does.
+class _HeldApp extends RelayApp implements BuddiesHeld {
+  _HeldApp(super.net, super.name, super.relay);
+  final _held = <String>{};
+
+  @override
+  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
+    final d = await board!.send(byId(id) ?? Peer(id: id), envelope, sealed: sealed, only: const {'hub'});
+    d.handed == Handed.held ? _held.add(id) : _held.remove(id);
+    return d.sent;
+  }
+
+  @override
+  bool heldFor(String id) => _held.contains(id);
+  @override
+  ({String relay, int since}) get holder => (relay: hub.url, since: hub.relayStartedAt);
 }
 
 /// This device's address hidden or not, as the pill reads it.
@@ -1072,7 +1100,7 @@ void main() {
 
     test('sent again by the timer in a day, the relay holding it', () {
       fakeAsync((async) {
-        final port = _Port('maya');
+        final port = _Port('maya')..holds = true;
         // A profile with both its pictures as large as they go.
         final me = MemoryMeStore()
           ..set('me_picture', 'A' * 14000)
@@ -1083,6 +1111,8 @@ void main() {
           async.elapse(day);
           _perf('background6', 'a friend request held by the relay, sent again in a day', asks(port).length, 'envelopes');
           _perf('background6', 'sent for it in that day, with both pictures', asks(port).fold<int>(0, (n, e) => n + jsonEncode(e.body).length), 'bytes');
+          expect(asks(port), hasLength(26));
+          expect(asks(port).last.body['pp'], 'B' * 40000, reason: 'whole each time it goes');
         }));
         async.flushMicrotasks();
       });
@@ -1098,6 +1128,86 @@ void main() {
         }));
         async.flushMicrotasks();
       });
+    });
+
+    /// Lets [turns] of the timer go by: how many minutes in a request went.
+    List<int> minutes(FakeAsync async, _Port port, int turns) {
+      final at = <int>[];
+      for (var i = 1; i <= turns; i++) {
+        port.sent.clear();
+        async.elapse(Buddies.askEvery);
+        if (asks(port).isNotEmpty) at.add(i * Buddies.askEvery.inMinutes);
+      }
+      return at;
+    }
+
+    test('sent again after 10, 20 and 40 minutes, then hourly; and at the very next turn where the relay or its words are others', () {
+      fakeAsync((async) {
+        final port = _Port('maya')..holds = true;
+        final me = MemoryMeStore();
+        unawaited(Me.instance.start(me, ValueNotifier(0), () => null));
+        addTearDown(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
+        unawaited(asked(async, port, (b, theirs) {
+          expect(minutes(async, port, 41), [5, 15, 35, 75, 135, 195]);
+          // The relay started again: what it kept went with it. From there it goes as it began.
+          port.holder = (relay: port.holder.relay, since: port.holder.since + 3600000);
+          expect(minutes(async, port, 4), [5, 15]);
+          // Signed in again to the same one, whose start is worked out anew, a moment apart: nothing new.
+          port.holder = (relay: port.holder.relay, since: port.holder.since + 900);
+          expect(minutes(async, port, 3), [15]);
+          // Another relay.
+          port.holder = (relay: 'wss://other.test/hub', since: port.holder.since);
+          expect(minutes(async, port, 2), [5]);
+          // Another line about oneself, another status, another picture: what they see is the newest.
+          port.bio = 'Back on Monday';
+          expect(minutes(async, port, 2), [5]);
+          me.set('me_status', 'Out');
+          expect(minutes(async, port, 2), [5]);
+          me.set('me_picture', 'C' * 9000);
+          expect(minutes(async, port, 2), [5]);
+          // A relay that doesn't say when it started, and a send it didn't have to keep: every five minutes, as it was.
+          port.holder = (relay: port.holder.relay, since: 0);
+          expect(minutes(async, port, 4), [5, 10, 15, 20]);
+          port
+            ..holder = (relay: port.holder.relay, since: 1000000)
+            ..holds = false;
+          expect(minutes(async, port, 4), [5, 10, 15, 20]);
+          // Asked for outright it goes, whatever the timer waits for; and once answered, no more.
+          port.holds = true;
+          expect(minutes(async, port, 2), [5]);
+          port.sent.clear();
+          for (var i = 0; i < 3; i++) {
+            unawaited(b.askAgain());
+            async.flushMicrotasks();
+          }
+          expect(asks(port), hasLength(3));
+          port.sealed.add((from: theirs, envelope: Envelope(kind: 'buddy', body: const {'s': 'yes'})));
+          async.flushMicrotasks();
+          expect(b.friends.single.username, 'sam');
+          expect(minutes(async, port, 30), isEmpty);
+        }));
+        async.flushMicrotasks();
+      });
+    });
+
+    test('over real relays: someone away asked less and less, someone on another relay at every turn', () async {
+      final net = RelayNet(), a = net.relay('a.test'), b = net.relay('b.test');
+      final alex = _HeldApp(net, 'alex', a), maya = RelayApp(net, 'maya', a), sam = RelayApp(net, 'sam', b);
+      for (final x in [alex, maya, sam]) {
+        addTearDown(x.stop);
+        await x.start();
+      }
+      await maya.hub.stop();
+      await until(() => !(maya.pair?.isOpen ?? false), 'Maya never left');
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await alex.buddies.add('maya');
+      await alex.buddies.add('sam@b.test');
+      expect(alex.buddies.asked, hasLength(2));
+      final turns = [for (var i = 0; i < 8; i++) await alex.buddies.askAgain(inTurn: true)];
+      expect(turns, [2, 1, 2, 1, 1, 1, 2, 1], reason: 'Maya at the first, third and seventh; Sam at each');
+      // She has it as soon as she is back, however long it is until it is sent again.
+      await maya.back();
+      await until(() => maya.buddies.requests.isNotEmpty, 'the request never reached Maya');
     });
   });
 
