@@ -2407,25 +2407,33 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return true;
   }
 
+  static final _listedById = Expando<({Map<String, WorkspaceChannel> first, Map<String, WorkspaceChannel> last})>();
+
+  /// The channels of a workspace's [list] by their chat's id: the first of an id and the last, the same map where none
+  /// is listed twice. Worked out at the first look into the list and kept with it: a list in [_channelList] is never
+  /// changed, only put in the place of another.
+  static ({Map<String, WorkspaceChannel> first, Map<String, WorkspaceChannel> last}) _byId(List<WorkspaceChannel> list) => _listedById[list] ??= () {
+        final last = <String, WorkspaceChannel>{};
+        for (final ch in list) {
+          assert(_listedRead());
+          last[ch.chatId] = ch;
+        }
+        return (first: last.length == list.length ? last : {for (final ch in list.reversed) ch.chatId: ch}, last: last);
+      }();
+
   @override
   WorkspaceChannel? channelOf(String chatId) {
     final kind = kindOf(chatId);
     if (kind != WorkspaceChatKind.channel && kind != WorkspaceChatKind.private) {
       // One listed but not yet said as a chat (not joined).
       for (final l in _channelList.values) {
-        for (final ch in l.list) {
-          assert(_listedRead());
-          if (ch.chatId == chatId) return ch;
-        }
+        if (_byId(l.list).first[chatId] case final ch?) return ch;
       }
       return null;
     }
     final c = _chats[chatId]!;
-    WorkspaceChannel? listed;
-    for (final ch in _channelList[_teamOf(chatId)]?.list ?? const <WorkspaceChannel>[]) {
-      assert(_listedRead());
-      if (ch.chatId == chatId) listed = ch;
-    }
+    final list = _channelList[_teamOf(chatId)]?.list;
+    final listed = list == null ? null : _byId(list).last[chatId];
     final title = '${c['title'] ?? ''}';
     int? number(String k) => (c[k] as num?)?.toInt();
     return WorkspaceChannel(

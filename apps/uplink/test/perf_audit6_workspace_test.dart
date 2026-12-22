@@ -178,6 +178,7 @@ void main() {
         expect(n.channelOf(id)?.name, 'channel-$i');
       }
       perf('spaces23', 'listed channels gone through to find each of a server\'s 300 channels once', AccountHelper.debugListedRead, 'channels');
+      expect(AccountHelper.debugListedRead, lessThanOrEqualTo(300));
       AccountHelper.debugListedRead = 0;
       final micros = <int>[];
       for (var round = 0; round < 100; round++) {
@@ -188,6 +189,7 @@ void main() {
         micros.add(watch.elapsedMicroseconds);
       }
       perf('spaces23', 'listed channels gone through to find each of them 100 times more', AccountHelper.debugListedRead, 'channels');
+      expect(AccountHelper.debugListedRead, 0);
       perf('spaces23', 'noisy timing: finding each of the 300 once, the median of those 100 rounds (debug build)', _median(micros), 'microseconds');
     });
 
@@ -264,6 +266,7 @@ void main() {
       perf('spaces23', 'times the server\'s list was worked out for 10 words from elsewhere, a frame after each', once.lists, 'lists');
       perf('spaces23', 'listed channels gone through for those 10', once.read, 'channels');
       perf('spaces23', 'channel rows rebuilt for those 10 (only the rows on the screen are ever built)', once.rows, 'rows');
+      expect((once.lists, once.read), (0, 0));
       final micros = <int>[for (var round = 0; round < 5; round++) (await _paged(elsewhere)).micros];
       perf('spaces23', 'noisy timing: those 10 frames whole, the median of 5 rounds (debug build)', _median(micros), 'microseconds');
 
@@ -276,7 +279,7 @@ void main() {
       expect(tester.widget<WorkspaceChatTile>(find.byKey(_row(7))).unread, 1);
       perf('spaces23', 'times the list was worked out for one message in one of its channels', own.lists, 'lists');
       perf('spaces23', 'listed channels gone through for that message', own.read, 'channels');
-      expect(own.lists, 1);
+      expect((own.lists, own.read), (1, 0));
       await close(tester, n, other);
     });
 

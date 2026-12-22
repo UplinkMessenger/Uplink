@@ -248,9 +248,14 @@ class WorkspaceLayouts extends ChangeNotifier {
         }
       }();
 
+  /// How many times a layout has been changed: what was arranged by them stands while this is the same.
+  int get version => _version;
+  int _version = 0;
+
   /// Keeps [workspace]'s layout as changed and tells the listeners.
   void save(String workspace) {
     final l = layoutOf(workspace);
+    _version++;
     _app.set(pref(workspace), l.isEmpty ? '' : jsonEncode(l.toJson()));
     notifyListeners();
   }
