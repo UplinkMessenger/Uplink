@@ -24,6 +24,18 @@ Uplink moves so a person can tell where something came from, where it went and w
 - **Stop when there is nothing left to see.** The arriving curve is within a quarter of a point of its end after four fifths of its time. The clock lands there.
 - **Reduce motion means none.** The system setting and Settings › Appearance both cut every movement to its last frame. Dial-Up stays still.
 
+## Pointing at something
+
+There is one hover, and everything that can be pressed has it: a quiet ground in the shape of the thing itself. Between neighbours it is carried from the one to the next, its front edge first, as the mark of what is chosen is. Further away it goes out in one place and comes up in the other.
+
+- **You get it for nothing.** `GlacierPressable` draws it. Do not add a fill, a lift, an underline or a brighter ink for `state.hovered`.
+- **Something pressed that is not a `GlacierPressable`** (a face, a chip with gestures of its own) goes in a `HoverTarget`. `whole` is a row that keeps the ground while the pointer is on a button in it. `writing` is a box that is written in: it has the ground until it has the keyboard.
+- **The shape is found**: the first decoration or clip that is most of the control. Where that is not the right one, say so with `HoverShape`. `HoverShape.none` is for lists where pointing chooses, since the choice is what is seen there, and for pictures and video.
+- **Its tone comes from what it lies on**: light on the dark, dark on the light, and more of it on a solid button. A black call in a light theme needs nothing said.
+- **`state.hovered` is for what a pointer brings out**: the More button of a row, a name too long for its place that moves. Never for a look.
+- It is drawn in a layer of its own. What it is over is neither built, laid out nor painted for it, and at rest nothing runs.
+- Reduce motion has it at once. Dial-Up's pieces answer in their own way and have none.
+
 ## Building blocks
 
 They are in `apps/uplink/lib/ui/motion/`, beside the control effects in `lib/ui/control_motion.dart`. Use one of these before writing a new controller.
@@ -58,6 +70,7 @@ Things to keep in mind:
 - A test that presses something in a list which has just opened needs to let it open first.
 - A mark or row can be taken out of the tree in the middle of a movement. Measure it while it stands, not as it goes.
 - A `setState` below a `LayoutBuilder` lays that whole box out again and paints the layer it is in. Do not call it at every frame, and where something below one must, put a `RepaintBoundary` round the `LayoutBuilder`.
+- `test/hover_ground_test.dart` holds the hover to what is said above.
 - `test/motion_cost_test.dart` holds the building blocks to this, and that they still move.
 
 ## Filming a movement
