@@ -1009,6 +1009,7 @@ class Signal extends InboxNetwork with HelperWatch {
       return path;
     } catch (e) {
       _error = '$e';
+      touchFile(fileId);
       try {
         File(coming).deleteSync();
       } catch (_) {}
