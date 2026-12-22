@@ -16,6 +16,7 @@ import '../circles/circles.dart' show Circles;
 import '../files/files_store.dart' show FilesStore;
 import '../friends/buddies.dart' show Buddies;
 import '../voice/hangout.dart';
+import 'circles/circle_paid.dart' show payChanges;
 import 'common.dart';
 import 'composer_box.dart' show KeyboardFoot;
 import 'hangout_screen.dart' show SpaceComposer, SpaceComposerState, SpaceGoing, SpaceLine;
@@ -100,6 +101,9 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
   var _composer = GlobalKey<SpaceComposerState>();
   final _scroll = ScrollController();
 
+  /// Whether a reply can be paid for, where it costs: one of this person's offers Edit only while it can.
+  late final Look _paidFor;
+
   /// How many replies were here at the last look, those still on their way among them: one more, and the list follows
   /// it where it was at its foot.
   int _had = 0;
@@ -115,6 +119,7 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
   @override
   void initState() {
     super.initState();
+    _paidFor = Look(payChanges, () => [widget.room, widget.room.mayPay?.call()], () => setState(() {}));
     _had = widget.room.threadOf(widget.root.id).length + _going.length;
     // Its newest reply first: drawn from its foot up (ThreadList), a thread opens at what was said last.
     widget.room.addListener(_roomChanged);
@@ -141,6 +146,7 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
     widget.room.removeListener(_roomChanged);
     _blocks.dispose();
     _scroll.dispose();
+    _paidFor.dispose();
     super.dispose();
   }
 

@@ -30,6 +30,8 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
+import 'package:ghost_messaging/inbox/td_json.dart' show TdTransport;
+import 'package:ghost_messaging/inbox/telegram.dart' show Telegram;
 import 'package:ghost_messaging/kit/settings_css.dart' show installSettingsStyles;
 import 'package:ghost_messaging/main.dart' show GhostMessagingApp;
 import 'package:ghost_messaging/me/cosmetics.dart';
@@ -59,6 +61,7 @@ import 'package:ghost_messaging/ui/message_hover_bar.dart';
 import 'package:ghost_messaging/ui/ripple_avatar.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/sidebar_voice.dart';
+import 'package:ghost_messaging/ui/space_thread.dart' show SpaceThreadView;
 import 'package:ghost_messaging/ui/watched.dart' show DrawnFor, Told;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
@@ -199,6 +202,18 @@ class _Net extends InboxNetwork {
   }
 }
 
+/// TDLib, saying what the test has it say.
+class _Td implements TdTransport {
+  final _said = StreamController<Map<String, Object?>>.broadcast();
+  void say(Map<String, Object?> m) => _said.add(m);
+  @override
+  Stream<Map<String, Object?>> get received => _said.stream;
+  @override
+  void send(Map<String, Object?> request) {}
+  @override
+  void close() {}
+}
+
 /// Friends kept nowhere and sent nowhere: the list is put in by the test ([Buddies.all]).
 class _NoPort implements BuddiesPort {
   @override
@@ -293,13 +308,13 @@ Future<({AppState app, HangoutRoom room, _Net net})> _window(WidgetTester tester
   return (app: app, room: room, net: net);
 }
 
-/// The emoji a message's bar offers at once, and whether it has the + after them, as the mouse rests on [message].
-Future<List<String>> _offered(WidgetTester tester, TestGesture mouse, Finder message) async {
+/// The emoji a message's bar offers at once, and whether it has the + after them, as the mouse rests on [message]; with
+/// [start] `hover-`, every button of the bar.
+Future<List<String>> _offered(WidgetTester tester, TestGesture mouse, Finder message, {String start = 'hover-react-'}) async {
   await mouse.moveTo(tester.getCenter(message));
   await tester.pump();
   await tester.pump(MessageHoverBar.showAfter);
   await tester.pump(const Duration(milliseconds: 200));
-  const start = 'hover-react-';
   final shown = [
     for (final e in find.descendant(of: _key('message-hover-bar'), matching: find.byType(GlacierPressable)).evaluate())
       if (e.widget.key case ValueKey<String>(:final value) when value.startsWith(start)) value.substring(start.length),
@@ -664,7 +679,7 @@ void main() {
       );
       terms = draft.signedWith(NetCrypto.hex(NetCrypto.sign(owner, draft.signedText)));
       final public = NetCrypto.hex(owner.public);
-      circle = Circle(seed: 'c4' * 32, owner: public, manifest: CircleManifest(owner: public, name: 'Studio', version: 1, extra: {'pay': terms.toJson()}));
+      circle = Circle(seed: 'c4' * 32, owner: public, manifest: CircleManifest(owner: public, name: 'Studio', version: 1, spaces: [CircleSpace(seed: 'c5' * 32, name: 'Showcase', kind: SpaceKind.text, order: 0)], extra: {'pay': terms.toJson()}));
       circle = circle.copyWith(manifest: await circle.manifest.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b)));
       circles.all = [circle];
       PaidAccess.instance.hold(
@@ -753,6 +768,52 @@ void main() {
       await tester.pump();
       expect(find.text('Up to 0.5 Stardust in all'), findsOneWidget);
       _perf('faces3', 'times of 2 that what may be collected was right on its page two frames after a receipt came', right, 'times', most: 2, least: 2);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('what a message offers as the last post paid for is made elsewhere, and as more are', (tester) async {
+      circles.signerOverride = KeysSigner(member);
+      Voice.instance.testRoute = FakeRoute(FakeHub(), member.id);
+      final space = circle.channels.single, room = Voice.instance.hangoutFor(space)!;
+      addTearDown(() async {
+        await room.close();
+        Voice.instance.clearHangouts();
+        Voice.instance.testRoute = null;
+      });
+      room.messages = [
+        for (var i = 0; i < 4; i++) HangoutMessage(id: 'm$i', from: 'person-$i', name: 'Person $i', text: 'Message $i', at: 1000000 + i * 1000),
+        HangoutMessage(id: 'r', from: member.id, name: 'Kai', text: 'My reply', thread: 'm3', at: 1009000),
+      ];
+      await tester.runAsync(room.open);
+      for (var i = 0; i < 200 && room.receivingHistory; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      }
+      final beside = Row(children: [Expanded(child: HangoutChat(room: room)), SizedBox(width: 480, child: SpaceThreadView(room: room, root: room.messages[3]))]);
+      await pumpScreen(tester, await loadSheet(tester), beside, app, size: const Size(1400, 900), platform: 'desktop');
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      final message = find.descendant(of: find.byType(HangoutChat), matching: find.textContaining('Message 2', findRichText: true)).first;
+      final reply = find.descendant(of: find.byType(SpaceThreadView), matching: find.textContaining('My reply', findRichText: true)).first;
+      expect(await _offered(tester, mouse, message, start: 'hover-'), containsAll(['reply', 'thread']));
+      expect(await _offered(tester, mouse, reply, start: 'hover-'), contains('edit'));
+
+      // The whole balance, on a post in another space or from another of this person's devices.
+      expect(await PaidPosts.instance.pays(terms, member.id, 'post-32', receipt(32), me: member.id), isTrue);
+      expect(room.mayWrite, isFalse);
+      await tester.pump();
+      await tester.pump();
+      expect(await _offered(tester, mouse, message, start: 'hover-'), isNot(anyOf(contains('reply'), contains('thread'))));
+      expect(await _offered(tester, mouse, reply, start: 'hover-'), isNot(contains('edit')));
+
+      // Filled up.
+      PaidAccess.instance.hold(terms, member.id, wallet: purse.account.address, account: PassAccount(deposited: unit * BigInt.from(9), collected: BigInt.zero, leavingAt: 0, epoch: 1));
+      await tester.pump();
+      await tester.pump();
+      expect(await _offered(tester, mouse, message, start: 'hover-'), containsAll(['reply', 'thread']));
+      expect(await _offered(tester, mouse, reply, start: 'hover-'), contains('edit'));
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 2));
     });
@@ -868,6 +929,27 @@ void main() {
       next.says(() => next.online.add('3'));
       await tester.pump();
       expect(on('3', 'online'), findsOneWidget);
+    });
+
+    testWidgets('somebody Telegram tells of for the first time, on the face of their texts', (tester) async {
+      ListPhone(const []).install();
+      final td = _Td(), telegram = Telegram(apiId: 1, apiHash: 'test', transport: () async => td), app = AppState();
+      Inbox.instance = Inbox.of([telegram]);
+      await telegram.start(app);
+      await telegram.begin();
+      td.say({'@type': 'updateAuthorizationState', 'authorization_state': {'@type': 'authorizationStateReady'}});
+      await tester.pump();
+      expect(telegram.state, InboxState.ready);
+      await pumpScreen(tester, await loadSheet(tester), const Center(child: Avatar(people: [Person(address: '+15551230001', name: 'Jo')], size: 40)), app);
+      expect(find.byType(PresenceDot), findsNothing);
+      // Their number comes with the first word of them, and with it that they are on; nobody else is told of after them.
+      td.say({'@type': 'updateUser', 'user': {'id': 7, 'first_name': 'Jo', 'phone_number': '15551230001', 'status': {'@type': 'userStatusOnline', 'expires': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600}}});
+      await tester.pump();
+      await tester.pump();
+      expect(_key('presence-online'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      telegram.dispose();
+      await tester.pump(const Duration(minutes: 5));
     });
 
     testWidgets('what is told of is asked once at each telling, and drawn only as it changes', (tester) async {

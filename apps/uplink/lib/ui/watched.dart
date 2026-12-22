@@ -91,6 +91,7 @@ class _WatchedState extends State<Watched> {
 /// the same breath, so what changed is in the very next frame; and once each time it is drawn for another reason. What
 /// [of] gives is compared with `==`, so it is a value and holds everything that is drawn from it. Nothing is kept past
 /// the next asking: one that is no longer so without anyone telling is put right by the next word of anything.
+/// Whoever tells has everything in place before: it is not asked again in the frame, as a [ListenableBuilder] would be.
 class Told<T> extends StatefulWidget {
   const Told({super.key, required this.listenable, required this.of, required this.builder});
   final Listenable listenable;
