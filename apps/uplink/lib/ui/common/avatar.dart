@@ -16,6 +16,7 @@ import '../../platform_info.dart';
 import '../../presence.dart';
 import '../../sms.dart';
 import '../../standalone/chats.dart' show UsernameChats;
+import '../watched.dart' show Watched;
 import '../boned.dart';
 import '../dialup/dialup.dart';
 import '../watched.dart' show Told;
@@ -305,9 +306,18 @@ class _Face extends StatelessWidget {
         }
         if (photo.startsWith('https://')) return display(NetworkImage(photo));
         if (photo.startsWith(UsernameChats.photoPrefix)) {
-          final picture = Buddies.instance.byId(photo.substring(UsernameChats.photoPrefix.length))?.picture ?? '';
-          final bytes = picture.isEmpty ? null : pictureBytes(picture);
-          return bytes == null ? fallback : display(MemoryImage(bytes));
+          final id = photo.substring(UsernameChats.photoPrefix.length);
+          String picture() => Buddies.instance.byId(id)?.picture ?? '';
+          // Another, or none any more, comes with a word of the friends' alone: [photo] stays as it is, and nobody else
+          // is told of it (lib/friends/buddies.dart, keep).
+          return Watched(
+            listenable: Buddies.instance,
+            of: () => [picture()],
+            builder: (context) {
+              final now = picture(), bytes = now.isEmpty ? null : pictureBytes(now);
+              return bytes == null ? fallback : display(MemoryImage(bytes));
+            },
+          );
         }
         return FutureBuilder<Uint8List?>(
           key: ValueKey(photo),

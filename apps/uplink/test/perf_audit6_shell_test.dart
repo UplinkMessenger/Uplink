@@ -278,6 +278,17 @@ void main() {
     });
   }
 
+  /// What the networks tell of while [during] runs, by how often: news that is told to nobody (who is online is told
+  /// apart, to whoever draws it) proves nothing of who leaves it alone.
+  Future<int> toldIn(Future<void> Function() during) async {
+    var told = 0;
+    void hear() => told++;
+    Inbox.instance.changes.addListener(hear);
+    await during();
+    Inbox.instance.changes.removeListener(hear);
+    return told;
+  }
+
   Map<String, Object?> message(String chat, int i) =>
       {'ev': 'message', 'chat': chat, 'group': true, 'id': 'm-$chat-$i', 'from': 'jo-1', 'name': 'Jo', 'mine': false, 'ts': DateTime.now().millisecondsSinceEpoch + i, 'text': 'Word $i', 'media': const []};
 
@@ -288,25 +299,22 @@ void main() {
       expect(countOn('200', '3'), findsOneWidget);
       const events = 10;
       final counted = workspaceChatsCounted;
-      final presence = await _built(tester, () async {
-        for (var i = 0; i < events; i++) {
-          await says(tester, link, {'ev': 'presence', 'id': 'user-$i', 'presence': i.isEven ? 'online' : 'idle'});
-        }
-      });
-      _perf('shell1', 'rail widgets built for $events presence events of a linked Discord (2 servers, 200 chats), desktop', presence['NavRail'] ?? 0, 'widget builds');
-      final gone = workspaceChatsCounted - counted;
-      _perf('shell1', 'chats gone through to count what waits in the 2 servers for those $events events, desktop', gone, 'chats');
-      expect(gone, lessThanOrEqualTo(events * servers.length * channels));
       // A busy channel that is unread already: one more word in it changes no count on the rail.
+      late final int told;
       final words = await _built(tester, () async {
-        for (var i = 0; i < events; i++) {
-          await says(tester, link, message('guild:100:0', i));
-        }
+        told = await toldIn(() async {
+          for (var i = 0; i < events; i++) {
+            await says(tester, link, message('guild:100:0', i));
+          }
+        });
       });
+      final gone = workspaceChatsCounted - counted;
+      expect(told, greaterThanOrEqualTo(events));
       expect(n.chatById('guild:100:0')!.unread, 1 + events);
       expect(countOn('100', '3'), findsOneWidget);
       _perf('shell1', 'rail widgets built for $events messages in an already unread channel, desktop', words['NavRail'] ?? 0, 'widget builds');
-      expect(presence['NavRail'] ?? 0, 0, reason: '$presence');
+      _perf('shell1', 'chats gone through to count what waits in the 2 servers for those $events messages, desktop', gone, 'chats');
+      expect(gone, lessThanOrEqualTo(events * servers.length * channels));
       expect(words['NavRail'] ?? 0, 0, reason: '$words');
       await down(tester, n);
     });
@@ -319,12 +327,16 @@ void main() {
       expect(find.byType(NavRail), findsNothing, reason: 'off the stage under the page');
       expect(find.byType(NavRail, skipOffstage: false), findsOneWidget);
       const events = 10;
+      late final int told;
       final built = await _built(tester, () async {
-        for (var i = 0; i < events; i++) {
-          await says(tester, link, {'ev': 'presence', 'id': 'user-$i', 'presence': 'online'});
-        }
+        told = await toldIn(() async {
+          for (var i = 0; i < events; i++) {
+            await says(tester, link, message('guild:100:0', i));
+          }
+        });
       });
-      _perf('shell1', 'rail widgets built for $events presence events while a page covers the rail, phone', built['NavRail'] ?? 0, 'widget builds');
+      expect(told, greaterThanOrEqualTo(events));
+      _perf('shell1', 'rail widgets built for $events messages in an already unread channel while a page covers the rail, phone', built['NavRail'] ?? 0, 'widget builds');
       expect(built['NavRail'] ?? 0, 0, reason: '$built');
       // What came meanwhile is there when the page is left.
       await says(tester, link, message('guild:200:50', 0));
@@ -403,12 +415,16 @@ void main() {
       Finder onPill(String words) => find.descendant(of: find.byType(NavPill), matching: find.text(words));
       const events = 10;
       final counted = workspaceChatsCounted;
+      late final int told;
       final built = await _built(tester, () async {
-        for (var i = 0; i < events; i++) {
-          await says(tester, link, {'ev': 'presence', 'id': 'user-$i', 'presence': 'online'});
-        }
+        told = await toldIn(() async {
+          for (var i = 0; i < events; i++) {
+            await says(tester, link, message('guild:100:0', i));
+          }
+        });
       });
-      _perf('shell1', 'pill widgets built for $events presence events of a linked Discord, phone with the dock', built['NavPill'] ?? 0, 'widget builds');
+      expect(told, greaterThanOrEqualTo(events));
+      _perf('shell1', 'pill widgets built for $events messages in an already unread channel of a linked Discord, phone with the dock', built['NavPill'] ?? 0, 'widget builds');
       expect(built['NavPill'] ?? 0, 0, reason: '$built');
       expect(workspaceChatsCounted, counted, reason: 'the dock has no servers on it, so nothing is counted for them');
       // An unread channel archived here: the Archive ring counts it, and no longer once it is read.
@@ -418,7 +434,7 @@ void main() {
         n.flush();
         await helper.settle();
       });
-      await says(tester, link, {'ev': 'presence', 'id': 'user-x', 'presence': 'online'});
+      await tester.pump();
       expect(onPill('1'), findsOneWidget);
       await tester.runAsync(() async {
         await n.markRead('guild:100:0');
@@ -438,7 +454,8 @@ void main() {
       expect(unread('100'), findsNothing);
       expect(unread('200'), findsNothing);
       final counted = workspaceChatsCounted;
-      await says(tester, link, {'ev': 'presence', 'id': 'user-1', 'presence': 'online'});
+      // In a channel of theirs that was unread before.
+      expect(await toldIn(() => says(tester, link, message('guild:100:0', 0))), greaterThanOrEqualTo(1));
       expect(workspaceChatsCounted, counted);
       mutes.clear();
       for (final id in servers) {

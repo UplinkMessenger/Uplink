@@ -14,12 +14,14 @@ import 'package:glacier/glacier.dart';
 import '../analytics/analytics.dart';
 import '../circles/circles.dart' show Circles;
 import '../files/files_store.dart' show FilesStore;
+import '../friends/buddies.dart' show Buddies;
 import '../voice/hangout.dart';
 import 'common.dart';
 import 'composer_box.dart' show KeyboardFoot;
 import 'hangout_screen.dart' show SpaceComposer, SpaceComposerState, SpaceGoing, SpaceLine;
 import 'shell.dart' show ShellAside;
 import 'thread_aside.dart';
+import 'watched.dart' show Look;
 
 export 'thread_aside.dart' show ThreadLine, ago;
 
@@ -102,6 +104,9 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
   /// it where it was at its foot.
   int _had = 0;
 
+  /// Someone is blocked, or no longer: the map's marks go by it ([ChatMapData.space]).
+  late final Look _blocks;
+
   ChatUploads get _uploads => widget.uploads ?? FilesStore.instance;
 
   /// The thread's replies with files still on their way up, oldest first.
@@ -113,6 +118,7 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
     _had = widget.room.threadOf(widget.root.id).length + _going.length;
     // Its newest reply first: drawn from its foot up (ThreadList), a thread opens at what was said last.
     widget.room.addListener(_roomChanged);
+    _blocks = Look(Buddies.instance, () => ChatMapData.blockedIds().toList()..sort(), () => setState(() {}));
   }
 
   @override
@@ -133,6 +139,7 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
   @override
   void dispose() {
     widget.room.removeListener(_roomChanged);
+    _blocks.dispose();
     _scroll.dispose();
     super.dispose();
   }

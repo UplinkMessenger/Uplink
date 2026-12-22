@@ -272,8 +272,9 @@ class AppShell extends StatefulWidget {
   /// page asking is built again when that changes.
   static String? showingOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.showing)?.showing;
 
-  /// What is kept under the list's search field ([status]), or null.
-  static Widget? statusOf(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>()?.shell.widget.status;
+  /// What is kept under the list's search field ([status]), or null. The widget asking is built again when that changes:
+  /// one of its own round the line, not the whole list, since a computer makes the line anew at each word of its link.
+  static Widget? statusOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.status)?.status;
 
   @override
   State<AppShell> createState() => AppShellState();
@@ -326,14 +327,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         if (mounted) toast(context, message);
       });
     }
-  }
-
-  @override
-  void didUpdateWidget(AppShell oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // No page is told of the line under the search ([AppShell.statusOf]): the Archive says the new one as it is made
-    // again.
-    if (oldWidget.status != widget.status) _sidePages = null;
   }
 
   /// The list's width as dragged, kept between runs (PaneWidth 'list'); null for the width it is made with.
@@ -2292,6 +2285,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         showing: _open == null ? null : _showing,
         aside: aside?.id,
         rings: _dockRings,
+        status: widget.status,
         child: ListenableBuilder(
           listenable: _backs,
           builder: (_, frame) => PopScope(
@@ -2743,14 +2737,14 @@ class _WithFilesSidebar extends StatelessWidget {
 }
 
 /// What a page asks of the frame, one for each of [AppShell]'s static lookups.
-enum _Ask { wide, toggle, filesSidebar, aside, rail, pillRoom, docked, thread, showing }
+enum _Ask { wide, toggle, filesSidebar, aside, rail, pillRoom, docked, thread, showing, status }
 
 /// What the frame tells the pages under it: found by [AppShell]'s static lookups, each of which is told again only
 /// when what it asked of changes. Told of everything, the chat being left drew every message on the screen again for
 /// the page opened in its place (the sixth performance audit, shell22). A lookup of the scope itself, with no [_Ask],
 /// is still told of everything.
 class _ShellScope extends InheritedModel<_Ask> {
-  const _ShellScope({this.filesSidebar, this.dashboard, required this.shell, required this.wide, required this.canToggle, required this.openingCircle, required this.rail, this.panel = false, required this.docked, required this.open, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
+  const _ShellScope({this.filesSidebar, this.dashboard, required this.shell, required this.wide, required this.canToggle, required this.openingCircle, required this.rail, this.panel = false, required this.docked, required this.open, required this.thread, this.showing, this.aside, this.rings = 5, this.status, required super.child});
   final bool openingCircle;
   final TldrScope? dashboard;
 
@@ -2760,6 +2754,10 @@ class _ShellScope extends InheritedModel<_Ask> {
 
   /// How many rings the pill stood up has, its circle's face among them: what a list leaves room for under it.
   final int rings;
+
+  /// What is kept under the list's search field, as this frame has it ([AppShell.status]). Asked of the [shell], the
+  /// frame before would answer with this one's.
+  final Widget? status;
 
   /// What else is open in the pane, by its name ([AppShell.show]'s `showing`): a Signal or Telegram chat is
   /// `inbox:<network>:<chat>`.
@@ -2780,7 +2778,7 @@ class _ShellScope extends InheritedModel<_Ask> {
   final int? thread;
 
   @override
-  bool updateShouldNotify(_ShellScope old) => old.dashboard != dashboard || old.open != open || old.openingCircle != openingCircle || old.filesSidebar != filesSidebar || old.wide != wide || old.canToggle != canToggle || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
+  bool updateShouldNotify(_ShellScope old) => old.dashboard != dashboard || old.open != open || old.openingCircle != openingCircle || old.filesSidebar != filesSidebar || old.wide != wide || old.canToggle != canToggle || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings || old.status != status;
 
   @override
   bool updateShouldNotifyDependent(_ShellScope old, Set<_Ask> asked) => asked.any((ask) => switch (ask) {
@@ -2795,6 +2793,7 @@ class _ShellScope extends InheritedModel<_Ask> {
         _Ask.docked => old.docked != docked,
         _Ask.thread => old.thread != thread,
         _Ask.showing => old.showing != showing || old.open != open,
+        _Ask.status => old.status != status,
       });
 }
 
