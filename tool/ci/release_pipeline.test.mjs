@@ -56,6 +56,7 @@ test('warm web encodings decode to the current input, and corrupt entries are re
 test('the words of another language, as a browser is sent them', async t => {
   const root = mkdtempSync(join(tmpdir(), 'web-words-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
+  const words = ['app_en.arb', 'app_de.arb', 'emoji.tsv'];
   const files = ['l10n/app_en.arb', 'l10n/app_de.arb', 'emoji/emoji.tsv', 'art/orbit/peaks.webp'].map(name => {
     const file = join(root, name.split('/').at(-1));
     copyFileSync(new URL('../../apps/uplink/assets/' + name, import.meta.url), file);
@@ -65,6 +66,16 @@ test('the words of another language, as a browser is sent them', async t => {
   const sent = names => names.reduce((n, name) => n + sizes.get(name).sent, 0);
   console.log('PERF|web3|the words of the app in German, sent before the first frame|' + sent(['app_en.arb', 'app_de.arb']) + '|bytes');
   console.log('PERF|web3|the emoji list|' + sent(['emoji.tsv']) + '|bytes');
+  for (const name of words) {
+    const raw = readFileSync(join(root, name));
+    assert.deepEqual(brotliDecompressSync(readFileSync(join(root, name + '.br'))), raw);
+    assert.deepEqual(gunzipSync(readFileSync(join(root, name + '.gz'))), raw);
+  }
+  // A third of its size or less; the exact bytes are brotli's own to change.
+  const raw = words.slice(0, 2).reduce((n, name) => n + sizes.get(name).raw, 0);
+  assert(sent(words.slice(0, 2)) < raw * 0.35, sent(words.slice(0, 2)) + ' of ' + raw);
+  // A picture is packed as it is.
+  assert.deepEqual(readdirSync(root).filter(name => name.startsWith('peaks')), ['peaks.webp']);
 });
 
 test('every remote relay command parses as POSIX shell', () => {

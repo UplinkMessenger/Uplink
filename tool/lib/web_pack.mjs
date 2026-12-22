@@ -6,7 +6,7 @@ import { brotliCompress, brotliDecompressSync, constants, gzip, gunzipSync } fro
 
 const brotli = promisify(brotliCompress);
 const zip = promisify(gzip);
-const packable = /\.(js|mjs|wasm|json|html|css|ttf|otf|svg|map|txt|bin|frag)$|\/NOTICES$/;
+const packable = /\.(js|mjs|wasm|json|html|css|ttf|otf|svg|map|txt|bin|frag|arb|tsv)$|\/NOTICES$/;
 
 // Keep the encodings outside the served tree. A cache hit must decode to the
 // current bytes, including for incompressible files which ship unencoded.
