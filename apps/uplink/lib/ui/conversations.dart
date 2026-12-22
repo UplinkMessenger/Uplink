@@ -23,7 +23,7 @@ import '../inbox/human_check.dart' show HumanCheck;
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart';
 import '../inbox/scams.dart';
-import '../inbox/workspaces.dart' show workspaceOnly;
+import '../inbox/workspaces.dart' show workspaceOnly, workspacesOf;
 import '../keys.dart';
 import '../kit/fold.dart';
 import '../kit/graphite.dart';
@@ -126,6 +126,10 @@ class ConversationsScreen extends StatefulWidget {
   /// in the order shown, all of them, opening one, and Mark all as read. Null while there is none; never the
   /// Archived page.
   static ConversationList? live;
+
+  /// How many times the other networks' unread chats have been counted: a test counts by it.
+  @visibleForTesting
+  static int unreadChatWalks = 0;
   // The palette only observes this while open or running a saved rule.
   static final searchChanges = ValueNotifier<int>(0);
 
@@ -445,6 +449,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _wanted();
     // Telegram's and Bluesky's chats (lib/inbox): each signed-in network is a tab, and its chats come into it.
     _inbox.addListener(_summed);
+    _heard = Look(Inbox.instance.changes, _inboxNow, _summed);
     WidgetsBinding.instance.addObserver(this);
     _hold.watching = (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed;
     _openWas = _shell?.thread;
@@ -467,7 +472,57 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   // The links between one person's chats too (lib/inbox/chat_links.dart): a chat linked or let go is drawn again.
   // And the Claude chat (lib/claude/claude_network.dart), shown while its plugin is on.
-  final Listenable _inbox = Listenable.merge([Inbox.instance.changes, Inbox.instance.switches, ChatLinks.instance, ClaudeNetwork.changes]);
+  final Listenable _inbox = Listenable.merge([Inbox.instance.switches, ChatLinks.instance, ClaudeNetwork.changes]);
+
+  /// The networks themselves, heard only for what this list draws of them ([_inboxNow]). A network tells of
+  /// everything (someone typing, a receipt, a message deleted in one chat, a save, a helper being fetched), and each
+  /// telling drew the whole list and every row on the screen again (the sixth performance audit, convlist2).
+  late final Look _heard;
+
+  /// Everything the list and its rows read of the networks: whether each has a tab and is signed in, its chats shown
+  /// and archived as their rows are drawn and sorted, what Uplink's own lists and the Human check say of them, and
+  /// for the network whose own tab is shown every chat it has.
+  ///
+  /// And the day, by which every row says its time ("Yesterday"): nothing tells of midnight, so the first word of a
+  /// network in a new day draws the list, as each word did.
+  List<Object?> _inboxNow() {
+    final tab = widget.archived ? null : inboxOfTab(_section);
+    return [
+      ListHold.clock().day,
+      for (final n in Inbox.instance.networks) ...[
+        n.soon,
+        n.enabled,
+        n.state,
+        n.step,
+        n.name,
+        n.heldIds,
+        if (n.state == InboxState.ready) ...[
+          _ChatsSeen(n.shownChats, apart: workspacesOf(n) != null),
+          _ChatsSeen(n.archivedChats),
+          n.localList('pinned'),
+          n.localList('notspam'),
+          // As the build read them, where it is the build that asks ([_tabChats]).
+          if (identical(n, tab)) _ChatsSeen(_tabChats ?? n.chats),
+        ],
+      ],
+    ];
+  }
+
+  /// The chats of the network whose own tab is shown, as the build under way read them; null outside a build.
+  List<InboxChat>? _tabChats;
+
+  /// One person's linked chats as this page lists them (lib/inbox/merged_chats.dart: the archived ones on the Archived
+  /// page). Each asking walks every linked person's chats, and a build of Messages asked three times: the rows, and
+  /// the unread count twice. Asked once for a build now, and never kept past it ([_building]): what they are made
+  /// from changes without a word to this list, and a menu or the command palette asks between builds.
+  List<InboxChat> get _linkedHere {
+    final merged = MergedChats.instance;
+    if (!_building) return widget.archived ? merged.archivedChats : merged.shownChats;
+    return _linked ??= widget.archived ? merged.archivedChats : merged.shownChats;
+  }
+
+  List<InboxChat>? _linked;
+  bool _building = false;
 
   /// The archive's number as the archive's page last counted it (AppShellState.archived), for the Archived row.
   void _archivedHeard() {
@@ -552,6 +607,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     Circles.instance.removeListener(_summed);
     ConversationsScreen.wantTab.removeListener(_wanted);
     _inbox.removeListener(_summed);
+    _heard.dispose();
     _shell?.closed.removeListener(_back);
     _shell?.archived.removeListener(_archivedHeard);
     _recount?.cancel();
@@ -621,10 +677,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // merged_chats.dart); each chat is still in its own network's tab and a filter's section.
     final merged = MergedChats.instance;
     final folding = _section == null;
-    if (folding) merged.noteTexts([...?_all, ...shown]);
+    if (folding) {
+      merged.noteTexts([...?_all, ...shown]);
+      // The linked chats are made from the texts just told of.
+      _linked = null;
+    }
     final chats = [
       for (final n in [...Inbox.instance.ready, if (folding) merged, if (folding) ...ClaudeNetwork.visible])
-        for (final c in widget.archived ? n.archivedChats : n.shownChats)
+        for (final c in identical(n, merged) ? _linkedHere : widget.archived ? n.archivedChats : n.shownChats)
           if ((workspaceChatsHere || !workspaceOnly(c)) &&
               !(folding && merged.folds(c)) &&
               (q.isEmpty || c.title.toLowerCase().contains(q) || c.snippet.toLowerCase().contains(q) || (c.network == MergedChats.networkId && merged.answers(c.id, q))) &&
@@ -1281,15 +1341,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   /// The other networks' chats with unread messages that [section] holds; the archived ones on the Archived page.
   List<InboxChat> _unreadChats(String? section) {
+    ConversationsScreen.unreadChatWalks++;
     // One person's linked chats count once in Messages and the Archive, as their one row (lib/inbox/merged_chats.dart).
     final merged = MergedChats.instance;
-    if (widget.archived) return [for (final n in [...Inbox.instance.ready, merged]) for (final c in n.archivedChats) if (c.unread > 0 && !merged.folds(c)) c];
+    if (widget.archived) return [for (final n in [...Inbox.instance.ready, merged]) for (final c in identical(n, merged) ? _linkedHere : n.archivedChats) if (c.unread > 0 && !merged.folds(c)) c];
     if (section == circlesTab) return const [];
     final net = inboxOfTab(section);
     if (net != null) return net.state == InboxState.ready ? [for (final c in net.shownChats) if (c.unread > 0) c] : const [];
     return [
       for (final n in [...Inbox.instance.ready, if (section == null) merged, if (section == null) ...ClaudeNetwork.visible])
-        for (final c in n.shownChats)
+        for (final c in identical(n, merged) ? _linkedHere : n.shownChats)
           // Use the same eligibility as the main list and its filters.
           if (c.unread > 0 &&
               !workspaceOnly(c) &&
@@ -1581,12 +1642,24 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 
   @override
-  Widget build(BuildContext context) => UsageScreen(
+  Widget build(BuildContext context) {
+    _building = true;
+    try {
+      final page = UsageScreen(
         _usagePage,
         // Keep a stable accessibility boundary when a menu closes at the
         // same time as the list and the controls above it change.
         child: Semantics(container: true, child: _listPage(context)),
       );
+      // What the networks say now is what is drawn ([_heard]).
+      _heard.drawn();
+      return page;
+    } finally {
+      _tabChats = null;
+      _linked = null;
+      _building = false;
+    }
+  }
 
   Widget _listPage(BuildContext context) {
     final t = context.tokens;
@@ -1626,7 +1699,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final List<Object> rows = inbox != null
         // A network's own tab leaves out what the filters hide from Messages, as Messages does; a search finds it.
         ? [
-            for (final c in inbox.state == InboxState.ready ? inbox.chats : const <InboxChat>[])
+            for (final c in inbox.state == InboxState.ready ? (_tabChats = inbox.chats) : const <InboxChat>[])
               // Held by the Human check (lib/inbox/human_check.dart, GMFB-23): on its page, from the filter's menu, not here.
               if (!inbox.heldIds.contains(c.id) &&
                   (_query.isEmpty || c.title.toLowerCase().contains(_query.toLowerCase()) || c.snippet.toLowerCase().contains(_query.toLowerCase())) &&
@@ -1684,10 +1757,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // flat across the well, so its actions are too.
     final card = dialup ? (inset: EdgeInsets.zero, radius: 0.0) : (inset: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')), radius: t.lenOf('1rem'));
 
-    final unreadHere = unreadShown;
     // The Messages ring's number (GMFB-17): what is unread in Messages itself, whichever tab is open here.
-    if (!widget.archived && _all != null) {
-      final inMessages = _unreadTexts(null).length + _unreadChats(null).length + _unreadSpaces(null).length;
+    final inMessages = widget.archived || _all == null ? null : _unreadTexts(null).length + _unreadChats(null).length + _unreadSpaces(null).length;
+    // While Messages is the tab shown that is this tab's count too: every network's chats are walked once for it.
+    final unreadHere = _section == null && inMessages != null ? inMessages : unreadShown;
+    if (inMessages != null) {
       final shell = _shell;
       if (shell != null && shell.messagesUnread.value != inMessages) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2227,6 +2301,51 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 }
 
+/// A network's chats as the list drew them ([_ConversationsScreenState._inboxNow]): equal to another while every
+/// row they give is drawn the same and stands in the same place. The chats are copied, since some networks hand back
+/// the one list they keep and change it in place.
+class _ChatsSeen {
+  _ChatsSeen(List<InboxChat> chats, {bool apart = false})
+      : chats = List.of(chats, growable: false),
+        apart = apart ? [for (final c in chats) workspaceOnly(c)] : null;
+  final List<InboxChat> chats;
+
+  /// Which of them are a workspace's own, out of Messages ([workspaceOnly]), for a network that has workspaces: a
+  /// workspace hidden or no longer synced changes that, and nothing of the chat.
+  final List<bool>? apart;
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! _ChatsSeen || other.chats.length != chats.length || (other.apart == null) != (apart == null)) return false;
+    for (var i = 0; i < chats.length; i++) {
+      if (apart != null && apart![i] != other.apart![i]) return false;
+      final a = chats[i], b = other.chats[i];
+      if (identical(a, b)) continue;
+      if (a.network != b.network ||
+          a.id != b.id ||
+          a.title != b.title ||
+          a.snippet != b.snippet ||
+          a.unread != b.unread ||
+          a.date != b.date ||
+          a.avatar != b.avatar ||
+          a.lastFromMe != b.lastFromMe ||
+          a.group != b.group ||
+          a.pinned != b.pinned ||
+          a.muted != b.muted ||
+          a.service != b.service ||
+          a.stranger != b.stranger ||
+          a.cold != b.cold ||
+          a.flag != b.flag) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => chats.length;
+}
+
 /// A list that refreshes when pulled past its top. Its rows are built as they come into view, so a phone with
 /// thousands of conversations opens as fast as one with ten.
 class RefreshableList extends StatefulWidget {
@@ -2420,6 +2539,27 @@ String notePreviewWords(String note, {int most = 200}) {
   ].join(' ').replaceAll(RegExp(r'\s+'), ' ');
   return words.length <= most ? words : '${words.substring(0, most).trimRight()}…';
 }
+
+/// What a conversation's row says of its newest message, from its [snippet]: a reaction in words, a card without the
+/// line that is the app's, the marks of formatting gone, all on one line.
+///
+/// A row worked this out at every build and at every move of the pointer onto it or off it (three patterns matched,
+/// a look for links, a dozen strings made and dropped: the sixth performance audit, convlist8). The words are kept
+/// for the snippets last asked about, by the whole snippet. Nothing in them follows the language or the reading
+/// direction: [ownWords] is the row's own to add.
+String previewWords(String snippet) {
+  // A long one is worked out each time, as before, so nothing large is held.
+  if (snippet.length > 500) return _previewOf(snippet);
+  final had = _previews[snippet];
+  if (had != null) return had;
+  if (_previews.length >= 512) _previews.clear();
+  return _previews[snippet] = _previewOf(snippet);
+}
+
+String _previewOf(String snippet) =>
+    (reactionSnippet(snippet) ?? MessageFormat.plain(FileCard.preview(walletPreview(SoulsCard.preview(snippet))))).replaceAll('\n', ' ');
+
+final Map<String, String> _previews = {};
 
 class ConversationRow extends StatelessWidget {
   const ConversationRow({super.key, required this.conversation, required this.onPress, required this.onLongPress, this.onSecondary, this.selecting = false, this.selected = false, this.summary, this.badge, this.nameBadge, this.unreadCount, this.live, this.face, this.timed = true, this.mentioned = false, this.notes, this.typing, this.loadingPreview = false});
@@ -2635,7 +2775,7 @@ class ConversationRow extends StatelessWidget {
                       ),
                       TextSpan(text: summary),
                     ])
-                  : TextSpan(text: c.error ? 'Not sent' : ownWords((reactionSnippet(c.snippet) ?? MessageFormat.plain(FileCard.preview(walletPreview(SoulsCard.preview(c.snippet))))).replaceAll('\n', ' '))),
+                  : TextSpan(text: c.error ? 'Not sent' : ownWords(previewWords(c.snippet))),
           maxLines: t.graphite ? 1 : 2,
           overflow: TextOverflow.ellipsis,
           style: pageText(t, t.graphite ? t.lenOf('0.78125rem') : t.fontSize('sm'), weight: unread ? (t.graphite ? 'semibold' : 'medium') : 'regular', color: t.color(unread ? 'app-ink' : t.graphite ? 'app-ink-3' : 'app-ink-2'), height: 1.35),
@@ -2697,7 +2837,7 @@ class ConversationRow extends StatelessWidget {
                   ? TextSpan(text: '» $summary', style: const TextStyle(fontStyle: FontStyle.italic))
                   : c.error
                       ? TextSpan(text: 'Not sent', style: TextStyle(color: selected ? d.onHighlight : t.danger))
-                      : TextSpan(text: (reactionSnippet(c.snippet) ?? MessageFormat.plain(FileCard.preview(walletPreview(SoulsCard.preview(c.snippet))))).replaceAll('\n', ' '));
+                      : TextSpan(text: previewWords(c.snippet));
           return DecoratedBox(
             decoration: BoxDecoration(
               color: selected ? d.highlight : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
