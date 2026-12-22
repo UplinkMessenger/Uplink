@@ -15,6 +15,7 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/folder_sync.dart';
+import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError;
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -30,8 +31,8 @@ import 'folder_sync_test.dart' show FakeDrive;
 //   at each start, on every platform but a Mac; (b) a circle's invite word (60,000 rounds) in place on every platform,
 //   half a minute after every start for each circle with one, and at each look-up.
 // - keys2: the same words again for My files, the command palette and folder sync, on every platform but a Mac.
-// The account's are made aside now, everywhere but in a browser, which has no isolates (lib/aside.dart). So the app goes
-// on while they are, and what happens meanwhile (a sign-out, a new password) is tried here too.
+// Both are made aside now, everywhere but in a browser, which has no isolates (lib/aside.dart). So the app goes on while
+// they are, and what happens meanwhile (a sign-out, another choice of word) is tried here too.
 //
 // The counters are statics, and statics are an isolate's own: read here, they count what the screens' isolate did.
 // Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`. Counts are exact; the "ms" lines are timings on a
@@ -315,6 +316,77 @@ void main() {
       _perf('keys1', 'invite words stretched on the screens\' isolate: one looked up', looked, 'times');
 
       _perf('keys1', 'longest the screens\' isolate stood still while one word was looked up (rough)', await _stall(() => relay.words.resolve('club-2')), 'ms');
+      // 3 and 1 before.
+      expect(renewed, 0);
+      expect(looked, 0);
+    });
+
+    // Sealed by Node's WebCrypto as the site's page opens them (PBKDF2-SHA256, 60,000 rounds, AES-256-GCM): not by this app.
+    const link = 'https://uplinkmessenger.com/join/#c.7777777777777777777777777777777777777777777777777777777777777777.Qm9vayBDbHVi';
+    const sealed = 'AAECAwQFBgcICQoLcKLV2OrJGqmcm5G3CdmiOIR/fZ/dGlU/wyEMu+cfabAqWmETjwRSZkAiJuFENxpEbCEcKLVCdTYD9JiT2JJ5msCkBqlMvnwgXQaf/oLYWOrYQmFgOHjRchblTfDFkhuyNPMK5KHi55YhNDnsGv2buAmbsADMaWo/4/jn49JH1WFj';
+
+    test('what is sealed aside opens as before, and nothing opens that did not', () async {
+      expect(NetCrypto.hex(inviteWordKey('bookclub')), '0aa7ae5eae49a2ae971ba68330212808612cd076acd7d8a8a9ea34f4153c5585');
+      expect(openInviteWord('bookclub', sealed), link);
+      final relay = _Words();
+      relay.held[inviteWordHash('bookclub')] = sealed;
+      expect(await relay.words.resolve('bookclub'), link);
+      // Claimed by this app: opened in place, and the other way about.
+      await relay.words.claim('book-club', link);
+      expect(openInviteWord('book-club', relay.held[inviteWordHash('book-club')]!), link);
+      relay.held[inviteWordHash('book-club')] = sealInviteWord('book-club', link);
+      expect(await relay.words.resolve('book-club'), link);
+      // Another word's, one cut short, one that is no blob, no circle's link, and none at all.
+      relay.held[inviteWordHash('other-club')] = sealed;
+      expect(await relay.words.resolve('other-club'), isNull);
+      for (final bad in [sealed.substring(0, 60), 'not a blob!', sealInviteWord('bookclub', 'https://example.com/')]) {
+        relay.held[inviteWordHash('bookclub')] = bad;
+        expect(await relay.words.resolve('bookclub'), isNull, reason: bad);
+      }
+      relay.held.clear();
+      expect(await relay.words.resolve('bookclub'), isNull);
+      // What the relay says no to is thrown as it was.
+      final refused = InviteWords(ask: (_) async => throw const InviteRelayError('Taken'));
+      await expectLater(refused.claim('bookclub', link), throwsA(isA<InviteRelayError>()));
+      await expectLater(refused.resolve('bookclub'), throwsA(isA<InviteRelayError>()));
+    });
+
+    // Its key is made aside, so the person goes on meanwhile.
+    test('a word taken away while it is being claimed again is not claimed after', () async {
+      final circles = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+      final club = (await circles.make(name: 'Club', extra: {'iw': 'club'}))!, other = (await circles.make(name: 'Other', extra: {'iw': 'other'}))!;
+      final relay = _Words();
+      final renewing = circles.renewInviteWords(words: relay.words);
+      await _begun();
+      expect(relay.asked, isEmpty, reason: 'its key is still being made');
+      // The one under way is claimed, then dropped; the other, taken away before its turn, is never claimed.
+      await Future.wait([circles.setInviteWord(club, null, words: relay.words), circles.setInviteWord(other, null, words: relay.words)]);
+      await renewing;
+      expect(relay.asked, ['word-set', 'word-drop', 'word-drop']);
+      expect(relay.held, isEmpty);
+      expect(circles.all.map((c) => c.inviteWord), everyElement(isNull));
+    });
+
+    test('of two words chosen one after the other the last stays, and the first is let go', () async {
+      final circles = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+      final club = (await circles.make(name: 'Club'))!;
+      final relay = _Words();
+      await Future.wait([for (final word in ['first', 'second']) circles.setInviteWord(club, word, words: relay.words)]);
+      expect(relay.asked, ['word-set', 'word-set', 'word-drop']);
+      expect(relay.held.keys, [inviteWordHash('second')]);
+      expect(circles.bySeed(club.seed)!.inviteWord, 'second');
+      expect(openInviteWord('second', relay.held.values.single), circles.bySeed(club.seed)!.link);
+    });
+
+    test('a word that is refused holds nothing up after it', () async {
+      final circles = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+      final club = (await circles.make(name: 'Club'))!;
+      final relay = _Words();
+      final taken = InviteWords(ask: (_) async => throw const InviteRelayError('Taken'));
+      final refused = expectLater(circles.setInviteWord(club, 'taken', words: taken), throwsA(isA<InviteRelayError>()));
+      await circles.setInviteWord(club, 'free', words: relay.words);
+      await refused;
+      expect(circles.bySeed(club.seed)!.inviteWord, 'free');
     });
   });
 

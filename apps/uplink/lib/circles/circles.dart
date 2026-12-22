@@ -657,9 +657,10 @@ class Circles extends ChangeNotifier {
   /// relay for the circle's link first, then said in its manifest so every member's app shows it. The old word is let
   /// go. Throws an [InviteRelayError] where the relay refuses (the word is taken), and a [StateError] where this device
   /// may not change the circle.
-  Future<void> setInviteWord(Circle c, String? word, {InviteWords? words}) async {
+  Future<void> setInviteWord(Circle c, String? word, {InviteWords? words}) => _oneWord(() => _setInviteWord(bySeed(c.seed) ?? c, word, words ?? InviteWords()));
+
+  Future<void> _setInviteWord(Circle c, String? word, InviteWords w) async {
     if (!can(c, CirclePerm.circle)) throw StateError('Your role in ${c.name} can\'t change it.');
-    final w = words ?? InviteWords();
     final had = c.inviteWord;
     if (word != null) await w.claim(word, c.link);
     if (had != null && had != word) {
@@ -677,12 +678,34 @@ class Circles extends ChangeNotifier {
   /// a year after it was last set). A word another install holds is left as it is.
   Future<void> renewInviteWords({InviteWords? words}) async {
     final w = words ?? InviteWords();
-    for (final c in all) {
-      final word = c.inviteWord;
-      if (word == null || !can(c, CirclePerm.circle)) continue;
+    for (final had in all) {
+      if (had.inviteWord == null) continue;
       try {
-        await w.claim(word, c.link);
+        // The word it has by then: it may be changed or taken away while another is being claimed.
+        await _oneWord(() async {
+          final c = bySeed(had.seed), word = c?.inviteWord;
+          if (c != null && word != null && can(c, CirclePerm.circle)) await w.claim(word, c.link);
+        });
       } catch (_) {}
+    }
+  }
+
+  // The last thing asked to be done to an invite word, until it is done ([_oneWord]).
+  Future<void>? _wordWork;
+
+  /// Does [work] on an invite word once whatever was asked before it is done. A word's key is a second or more in the
+  /// making on another isolate (lib/circles/invite_word.dart), and the person goes on meanwhile: each piece of work
+  /// begins from what the one before it left, so a word they take away is not claimed again after by a renewal that
+  /// began before, and of two chosen one after the other the last stays.
+  Future<void> _oneWord(Future<void> Function() work) async {
+    final before = _wordWork, done = Completer<void>();
+    _wordWork = done.future;
+    if (before != null) await before;
+    try {
+      await work();
+    } finally {
+      if (identical(_wordWork, done.future)) _wordWork = null;
+      done.complete();
     }
   }
 
@@ -2609,6 +2632,7 @@ class Circles extends ChangeNotifier {
     // A completed future can still schedule its next callback on the
     // previous test's fake clock. Give the next account a fresh queue.
     _blendSync = Future.value();
+    _wordWork = null;
     blends._clear();
     relays._clear();
     Voice.instance.setCircled(const []);
