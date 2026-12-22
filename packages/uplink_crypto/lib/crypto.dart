@@ -30,8 +30,13 @@ class NetKeys {
 
   static NetKeys fromScalar(List<int> scalar) {
     final d = BigInt.parse(NetCrypto.hex(scalar), radix: 16);
+    assert(++multiplications > 0);
     return NetKeys._(ECPrivateKey(d, NetCrypto.curve), (NetCrypto.curve.G * d)!.getEncoded(true));
   }
+
+  /// How many public halves have been worked out from a private one (a P-256 multiplication, some milliseconds in Dart),
+  /// for a test that counts them.
+  static int multiplications = 0;
 }
 
 /// The cryptography of the app's routes (lib/net): names from keys, the key two installs share, sealing a packet

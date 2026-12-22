@@ -13,11 +13,16 @@ import 'package:pointycastle/export.dart';
 class FastGcm {
   FastGcm(List<int> key) : _aes = AESEngine()..init(true, KeyParameter(key is Uint8List ? key : Uint8List.fromList(key))) {
     final h = Uint8List(16);
+    assert((aesCalls += 2) > 0);
     _aes.processBlock(Uint8List(16), 0, h, 0);
     _table(_u64(h, 0), _u64(h, 8));
   }
 
   final AESEngine _aes;
+
+  /// How many times pointycastle's AES has been asked for something (a key's schedule, or one block of sixteen bytes),
+  /// for a test that counts them.
+  static int aesCalls = 0;
 
   /// The hash key H times each 4-bit value, as low and high 64-bit halves ([_table]).
   final _hl = List<int>.filled(16, 0), _hh = List<int>.filled(16, 0);
@@ -129,6 +134,7 @@ class FastGcm {
       counter[13] = (c >>> 16) & 0xff;
       counter[14] = (c >>> 8) & 0xff;
       counter[15] = c & 0xff;
+      assert(++aesCalls > 0);
       _aes.processBlock(counter, 0, ks, 0);
       final n = length - at < 16 ? length - at : 16;
       for (var i = 0; i < n; i++) {
@@ -151,6 +157,7 @@ class FastGcm {
     _put64(s, 0, _zh);
     _put64(s, 8, _zl);
     final ek = Uint8List(16);
+    assert(++aesCalls > 0);
     _aes.processBlock(j0, 0, ek, 0);
     for (var i = 0; i < 16; i++) {
       s[i] ^= ek[i];
