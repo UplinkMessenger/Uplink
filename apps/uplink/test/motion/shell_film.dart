@@ -88,7 +88,8 @@ void main() {
     await f.shoot('reply-bar', const Rect.fromLTWH(386, 440, 540, 320), () async {
       await f.roll(100);
       await f.moveTo(f.tester.getCenter(words), ms: 300);
-      await f.roll(260);
+      // The bar over a message comes half a second after the pointer rests on it.
+      await f.roll(640);
       await f.click(key('hover-reply'), ms: 280);
       await f.moveTo(const Offset(700, 600), ms: 300);
       await f.roll(600);
